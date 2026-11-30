@@ -12,9 +12,18 @@ function tf = sameBathMixture(a, b)
 %   sameMixture compares them; each pH / osmolarity row must have one partner
 %   with the same name (case aside; osm and osmolarity are one name), number
 %   and unit, its substance node and its position set aside.
+%
+%   Every row's terms are compared through the bath correction tables
+%   (did2.convert.bathTermCorrections; Decided by Jess Haley, 2026-11-30
+%   [bath chemicals take ChEBI] and [bath units corrected, not synonyms]): a
+%   chemical by the ChEBI node the table writes for it, so v1's NCIm node and
+%   that ChEBI node are one node, and the name of a chemical the table names
+%   by its node ([term names compare by node], Jess Haley, 2026-10-29); a
+%   unit by the unit the table writes for it. A term the tables do not name
+%   is compared as before, its name exactly.
 
-ra = mixtureRows(a);
-rb = mixtureRows(b);
+ra = viaTables(mixtureRows(a));
+rb = viaTables(mixtureRows(b));
 [ia, pa] = splitRows(ra);
 [ib, pb] = splitRows(rb);
 tf = numel(ia) == numel(ib) && numel(pa) == numel(pb);
@@ -41,6 +50,23 @@ for k = 1:numel(pa)
         return;
     end
     used(hit) = true;
+end
+end
+
+function rows = viaTables(rows)
+for k = 1:numel(rows)
+    if ~isempty(rows(k).node)
+        c = did2.convert.bathTermCorrections('chemicalKey', rows(k).node);
+        rows(k).node = c.node;
+        if c.mapped
+            rows(k).name = '';   % compared by its node
+        end
+    end
+    if ~isempty(rows(k).unode)
+        u = did2.convert.bathTermCorrections('unitKey', rows(k).unode, rows(k).uname);
+        rows(k).unode = u.node;
+        rows(k).uname = u.name;
+    end
 end
 end
 

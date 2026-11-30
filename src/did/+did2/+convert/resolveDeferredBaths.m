@@ -206,8 +206,19 @@ end
 % QUARANTINED (refused_bath_assembly_failed, its deferral reason kept): the
 % refusal is thrown by did2.build inside makeBath and caught at STAGE 4. Now
 % a refusal of that identifier carries the v1 source whole, stamped
-% 'did_v1', with a `carried_as_v1` note naming the refused term, counted in
-% `baths_carried_unregistered_term` (see STAGE 4).
+% 'did_v1', with a `carried_as_v1` note naming the refused term and citing
+% carry-180 ([bath with an unregistered term carry row], Decided by Jess
+% Haley, 2026-11-30), counted in `baths_carried_unregistered_term` (see
+% STAGE 4).
+% WHAT THE CHECK SEES ([bath chemicals take ChEBI], [bath units corrected,
+% not synonyms], Decided by Jess Haley, 2026-11-30): a mixture-table chemical
+% whose v1 NCIm node has a registered ChEBI row is written under the ChEBI
+% node, and v1's OM:MolarVolumeUnit "Molar" and OM:Acidity "pH" as the
+% registered om:molar and UO:0000196, through the tables in
+% did2.convert.bathTermCorrections (the round trip reverses them). A chemical
+% with no ChEBI row, the vasotocin antagonist's empty node `NCIm:` among them
+% ([vasotocin antagonist waits for the Dab import]), stays unregistered and
+% its bath is carried.
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration
@@ -407,7 +418,9 @@ for k = 1:numel(q)
             end
             carriedBodies{end+1} = v1Body; %#ok<AGROW>
             % (concatenated, not sprintf'd: the refusal's text is data)
-            carriedNotes{end+1} = ['needs_mapping: a term the term registry ' ...
+            % the register row is carry-180 ([bath with an unregistered term
+            % carry row], Decided by Jess Haley, 2026-11-30)
+            carriedNotes{end+1} = ['[carry-180] needs_mapping: a term the term registry ' ...
                 'does not hold: ' char(assembleErr.message) ' ([bath terms ' ...
                 'checked, unregistered baths carried]: the dataset''s import ' ...
                 'registers its own chemicals)']; %#ok<AGROW>
@@ -682,7 +695,12 @@ for i = 1:numel(mixture)
         continue;
     end
     a = mixture(i).amount;
-    unitTerm = did2.convert.registeredTerm(a.source_unit.node, a.source_unit.name);
+    % [bath units corrected, not synonyms] (Decided by Jess Haley,
+    % 2026-11-30): v1's OM:MolarVolumeUnit "Molar" is written as om:molar
+    % "molar", OM:Acidity "pH" as UO:0000196 "pH", through the two-row table
+    % in did2.convert.bathTermCorrections; any other unit as registeredTerm
+    % gives it. The canonical below still reads the unit name v1 wrote.
+    unitTerm = did2.convert.bathTermCorrections('unit', a.source_unit.node, a.source_unit.name);
     % A WHOLE-MIXTURE PROPERTY is not an ingredient: the pH row and the
     % osmolarity row land on the formulation's own `ph` / `osmolarity`, which
     % #88 declares for exactly these (the source writes them as table rows).
@@ -716,7 +734,12 @@ for i = 1:numel(mixture)
         end
         continue;
     end
-    sub = did2.convert.registeredTerm(chem.node, chem.name);
+    % [bath chemicals take ChEBI] (Decided by Jess Haley, 2026-11-30): a v1
+    % NCIm chemical with a registered ChEBI row is written under that ChEBI
+    % node and its registered name (did2.convert.bathTermCorrections); any
+    % other chemical as registeredTerm gives it, and an unregistered one is
+    % refused by the term check, so the bath is carried (carry-180)
+    sub = did2.convert.bathTermCorrections('chemical', chem.node, chem.name);
     c = did2.build.document('chemical', struct('value', struct('substance', sub)), o{:});
     bodies{end+1} = c; %#ok<AGROW>
     ids{end+1} = c.base.id; %#ok<AGROW>
@@ -823,9 +846,9 @@ for k = 1:numel(bodies)
     else
         result.passthrough = rec;
     end
-    % carry-register: carry-155 carry-157; none for a bath carried because a
-    %   term it names is not registered ([bath terms checked, unregistered
-    %   baths carried], Jess Haley, 2026-11-30: no register row yet)
+    % carry-register: carry-155 carry-157 carry-180 (carry-180: a bath
+    %   carried because a term it names is not registered, [bath with an
+    %   unregistered term carry row], Jess Haley, 2026-11-30)
     did2.convert.reportNote('carried_as_v1', 'stimulus_bath', id, notes{k});
 end
 fresh = did2.convert.reportNote('collect');

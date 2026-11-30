@@ -38,6 +38,19 @@ function [v1, spec] = stimulus_bath(bodies)
 %                                      round trip counts them equal ([bath ph
 %                                      and osmolarity are formulation fields],
 %                                      Jess Haley, 2026-10-27).
+%                                      Each row's chemical and unit are
+%                                      v1's again: the tables of
+%                                      did2.convert.bathTermCorrections
+%                                      reversed (v1's NCIm node and v1's own
+%                                      name for a chemical written under its
+%                                      ChEBI node, [bath chemicals take
+%                                      ChEBI]; OM:MolarVolumeUnit "Molar" and
+%                                      OM:Acidity "pH" for om:molar and
+%                                      UO:0000196, [bath units corrected, not
+%                                      synonyms]; Jess Haley, 2026-11-30), and
+%                                      sameBathMixture compares a row's terms
+%                                      through the same tables, a table
+%                                      chemical's name by its node.
 %
 %   The time reference must be the session anchor the pass makes (a
 %   relative_time_reference `intervalDuring` the manipulation's session, with no
@@ -102,6 +115,7 @@ rows = treatmentRows(p);
 props = getIn(p.formulation, 'formulation', 'value');
 rows = propertyRow(rows, getIn(props, 'ph'), 'pH');
 rows = propertyRow(rows, getIn(props, 'osmolarity'), 'osm');
+rows = v1Terms(rows);
 block = struct();
 if ~isempty(p.site)
     [node, name] = termParts(getIn(p.site, 'term', 'value'));
@@ -136,10 +150,30 @@ spec.same(end+1) = struct('path', 'stimulus_bath.mixture_table', ...
     'fn', @(a, b) sameBathMixture(a, b), 'why', ['the same rows in another ' ...
     'layout ([spelling is notation]); a pH or osmolarity row''s term id and ' ...
     'position are not kept ([bath ph and osmolarity are formulation fields], ' ...
-    'Jess Haley, 2026-10-27)']);
+    'Jess Haley, 2026-10-27); a row''s chemical and unit compared through ' ...
+    'the bath correction tables ([bath chemicals take ChEBI], [bath units ' ...
+    'corrected, not synonyms], Jess Haley, 2026-11-30)']);
 spec.same(end+1) = struct('path', 'stimulus_bath.location.ontologyNode', ...
     'fn', @(a, b) sameCurie(a, b), 'why', ['the site node in the registry''s ' ...
     'spelling ([spelling is notation]; V_eta_prefix_spelling_plan.md)']);
+end
+
+function rows = v1Terms(rows)
+% [bath chemicals take ChEBI], [bath units corrected, not synonyms] (Decided by
+% Jess Haley, 2026-11-30): the correction tables reversed, so each row names
+% v1's chemical and unit; a term the tables did not write is kept as written
+for k = 1:numel(rows)
+    if ~isempty(rows(k).node)
+        c = did2.convert.bathTermCorrections('v1chemical', rows(k).node, rows(k).name);
+        rows(k).node = c.node;
+        rows(k).name = c.name;
+    end
+    if ~isempty(rows(k).unode)
+        u = did2.convert.bathTermCorrections('v1unit', rows(k).unode, rows(k).uname);
+        rows(k).unode = u.node;
+        rows(k).uname = u.name;
+    end
+end
 end
 
 function rows = propertyRow(rows, q, name)
