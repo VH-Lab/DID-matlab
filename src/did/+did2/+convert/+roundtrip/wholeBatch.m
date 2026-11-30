@@ -904,8 +904,9 @@ end
 
 function tf = unlinkedDevice(v1, docs, ctx)
 % DOCS' entity is a `device` (by node), CTX holds no statement naming it as
-% instrument and no `connected to` wiring of it (deviceLinks, [any
-% instrument is a link]), and its documents keep
+% instrument, no `connected to` wiring of it and no carried v1 document
+% naming it (deviceLinks, [any instrument is a link], [a carried v1 document
+% naming a device is a link]), and its documents keep
 % no "ndi element class" assertion (one that is kept wins: [assertion wins
 % while written])
 tf = false;
