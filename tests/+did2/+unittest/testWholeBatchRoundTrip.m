@@ -74,6 +74,103 @@ verifyEqual(testCase, r.sources_without_row, 1);
 verifyEqual(testCase, r.sources_unaccounted, 0);
 end
 
+function testAnUncarriedSourceFailsTheRunAndNamesItsClass(testCase)
+% Decided by Jess Haley, 2026-11-30 [uncarried sources fail the run]
+% (did-schema did_v2_go_forward_class_audit.md), extending [unaccounted source
+% fails the run]: a whole-batch round trip fails the run when any of
+% sources_still_quarantined, sources_became_nothing or sources_without_row is
+% above 0, and each has a by-class breakdown so that a failure names its
+% classes and a few ids. did2.convert.roundtrip.requireSourcesCarried raises
+% 'did2:convert:sourcesNotCarried'; the corpus drivers make it fatal. Each
+% case breaks the batch ON PURPOSE.
+% CONTROL: a clean batch, all three 0, passes, and no class is listed.
+[bodies, result] = cleanBatch();
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.sources_still_quarantined, 0);
+verifyEqual(testCase, r.sources_became_nothing, 0);
+verifyEqual(testCase, r.sources_without_row, 0);
+for stem = {'still_quarantined', 'became_nothing', 'without_row'}
+    verifyEmpty(testCase, fieldnames(r.([stem{1} '_by_class'])), stem{1});
+    verifyEmpty(testCase, fieldnames(r.([stem{1} '_ids_by_class'])), stem{1});
+end
+verifyEmpty(testCase, notCarriedMessage(r), 'all three 0: the run does not fail');
+% STILL QUARANTINED: pass 1 deferred it and no final document holds its id
+[bodies, result] = cleanBatch();
+k = find(strcmp({result.source_outputs.id}, 'wb_subj_1'));
+result.source_outputs(k).done = false;
+result.source_outputs(k).id = '';
+result.source_outputs(k).class_name = '';
+result.source_outputs(k).output_ids = {};
+keep = true(1, numel(result.migrated));
+for j = 1:numel(result.migrated)
+    keep(j) = ~strcmp(char(result.migrated{j}.get('base.id')), 'wb_subj_1');
+end
+result.migrated = result.migrated(keep);
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.sources_still_quarantined, 1);
+verifyEqual(testCase, r.still_quarantined_by_class, struct('subject', 1), ...
+    'its class is read from the v1 body');
+verifyEqual(testCase, r.still_quarantined_ids_by_class, struct('subject', {{'wb_subj_1'}}));
+verifyError(testCase, @() did2.convert.roundtrip.requireSourcesCarried(r), ...
+    'did2:convert:sourcesNotCarried');
+msg = notCarriedMessage(r);
+verifySubstring(testCase, msg, 'of 3 inspected');
+verifySubstring(testCase, msg, 'sources_still_quarantined (still quarantined) 1');
+verifySubstring(testCase, msg, 'subject 1 (e.g. wb_subj_1)');
+verifyFalse(testCase, contains(msg, 'sources_became_nothing'), msg);
+verifyFalse(testCase, contains(msg, 'sources_without_row'), msg);
+% BECAME NOTHING: its migrator wrote no document
+[bodies, result] = cleanBatch();
+k = find(strcmp({result.source_outputs.id}, 'wb_subj_3'));
+result.source_outputs(k).output_ids = {};
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.sources_became_nothing, 1);
+verifyEqual(testCase, r.became_nothing_by_class, struct('subject', 1));
+verifyEqual(testCase, r.became_nothing_ids_by_class, struct('subject', {{'wb_subj_3'}}));
+verifyError(testCase, @() did2.convert.roundtrip.requireSourcesCarried(r), ...
+    'did2:convert:sourcesNotCarried');
+msg = notCarriedMessage(r);
+verifySubstring(testCase, msg, 'sources_became_nothing (became nothing) 1');
+verifySubstring(testCase, msg, 'subject 1 (e.g. wb_subj_3)');
+verifyFalse(testCase, contains(msg, 'sources_still_quarantined'), msg);
+% WITHOUT A ROW: no source_outputs row names it (the class from the v1 body)
+[bodies, result] = cleanBatch();
+k = find(strcmp({result.source_outputs.id}, 'wb_subj_2'));
+result.source_outputs(k) = [];
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.sources_without_row, 1);
+verifyEqual(testCase, r.without_row_by_class, struct('subject', 1));
+verifyEqual(testCase, r.without_row_ids_by_class, struct('subject', {{'wb_subj_2'}}));
+verifyError(testCase, @() did2.convert.roundtrip.requireSourcesCarried(r), ...
+    'did2:convert:sourcesNotCarried');
+msg = notCarriedMessage(r);
+verifySubstring(testCase, msg, 'sources_without_row (no source row) 1');
+verifySubstring(testCase, msg, 'subject 1 (e.g. wb_subj_2)');
+% a source with no v1 id is named by its input position
+bodies{2}.base.id = '';
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.without_row_ids_by_class, struct('subject', {{'<input 2>'}}));
+verifySubstring(testCase, notCarriedMessage(r), 'subject 1 (e.g. <input 2>)');
+% MORE THAN 5 of a class: 5 ids named, the rest counted
+[bodies, result] = cleanBatch();
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r.sources_became_nothing = 7;
+r.became_nothing_by_class = struct('subject', 7);
+r.became_nothing_ids_by_class = struct('subject', {{'a', 'b', 'c', 'd', 'e'}});
+verifySubstring(testCase, notCarriedMessage(r), ...
+    'subject 7 (e.g. a, b, c, d, e (and 2 more))');
+end
+
+function msg = notCarriedMessage(r)
+% the message requireSourcesCarried raises ('' when it raises none)
+msg = '';
+try
+    did2.convert.roundtrip.requireSourcesCarried(r);
+catch err
+    msg = err.message;
+end
+end
+
 function testTheResultRecordsWhatEachSourceBecame(testCase)
 [~, result] = cleanBatch();
 rows = result.source_outputs;
