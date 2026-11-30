@@ -423,15 +423,20 @@ function testTheClassIsRebuiltFromWhatTheElementIs(testCase)
 % probe type, NDI's `probetype2object.json`)"; [element recognised by its
 % links], [ensemble has members] (2026-11-10). A device takes its type's
 % probetype2object.json class; a cell or a multi-unit Group 'ndi.neuron'.
-% (an ingested session, so the two-photon probe converts: with no ingested
-% epoch it is carried, [element type not rebuilt carries the element], Jess
-% Haley, 2026-11-30)
-units = {neuronDoc('ne_c1', 'el_c_s', 'single'), neuronDoc('ne_c2', 'el_c_m', 'multi'), unitProbe(), ...
-    ingestedEpoch('ing_c_cls', '')};
+% THE TWO-PHOTON CASE LEFT THIS LIST 2026-11-30 ([element type not rebuilt
+% carries the element], Jess Haley, VH-Lab/DID-matlab#486). Its class was
+% rebuilt here from its `element type` statement. A microscope's kind is
+% shared, so its class needs its word, and its word needs its recordings'
+% mode: with no ingested epoch it is carried whole (below, the CONTROL that
+% the pass-1 round trip is the v1 document), and an unrecorded one reads
+% back no type ([unrecorded probe reads general type]: no general imaging
+% type). A RECORDED microscope rebuilds type and class from kind plus mode
+% in the whole batch: testWholeBatchRoundTrip's
+% testARecordedMicroscopeRebuildsItsTypeAndClass.
+units = {neuronDoc('ne_c1', 'el_c_s', 'single'), neuronDoc('ne_c2', 'el_c_m', 'multi'), unitProbe()};
 cases = { ...
     'n-trode', probeDoc('el_c_nt', 'p', 1, 'n-trode', 'ndi.probe.timeseries.mfdaq'), 'ndi.probe.timeseries.mfdaq'; ...
     'stimulator', probeDoc('el_c_st', 'p', 1, 'stimulator', 'ndi.probe.timeseries.stimulator'), 'ndi.probe.timeseries.stimulator'; ...
-    'two-photon', probeDoc('el_c_2p', 'p', 1, 'two-photon-imaging', 'ndi.probe.image'), 'ndi.probe.image'; ...
     'single unit', unitDoc('el_c_s', 'u', 1), 'ndi.neuron'; ...
     'multi unit', unitDoc('el_c_m', 'u', 2), 'ndi.neuron'};
 testCase.log(sprintf('DENOMINATOR: %d element(s)', size(cases, 1)));
@@ -447,6 +452,16 @@ for k = 1:size(cases, 1)
     verifyTrue(testCase, any(strcmp(r.matched, 'element.ndi_element_class')), ...
         sprintf('%s: class not matched: %s', label, describeLost(r)));
 end
+% the two-photon probe with no ingested epoch: carried whole, its round trip
+% the v1 document, class included
+v2p = probeDoc('el_c_2p', 'p', 1, 'two-photon-imaging', 'ndi.probe.image');
+out = runRaw([{v2p}, units]);
+verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, 'el_c_2p'))), 1, ...
+    'two-photon: not carried');
+r = did2.convert.roundtrip.check(v2p, elementOutputs(out, 'el_c_2p'));
+verifyTrue(testCase, r.carried, 'two-photon');
+verifyTrue(testCase, r.ok, sprintf('two-photon: %s', describeLost(r)));
+verifyEqual(testCase, did2.convert.elementClassOfKind('probe', 'two-photon-imaging'), 'ndi.probe.image');
 verifyEqual(testCase, did2.convert.elementClassOfKind('probe', 'patch-Vm'), 'ndi.probe.timeseries.mfdaq');
 verifyEqual(testCase, did2.convert.elementClassOfKind('probe', 'sharp-I'), '');
 verifyEqual(testCase, did2.convert.elementClassOfKind('unit', 'spikes'), 'ndi.neuron');
