@@ -59,15 +59,15 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       observation(pyraview),
 %       relative_time_reference(session anchor of a recording observation),
 %       relative_time_reference(epoch anchor), result.epoch_mint,
-%       manipulation(stimulus presentation), result.deferred_element_types
+%       manipulation(stimulus presentation), result.deferred_element_types,
+%       result.element_type_carries
 %   BATCH-PASS-ADDS: observation(recording per epoch),
 %       opaque_body(stimulus log), manipulation(stimulus log owner),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
 %       opaque_body(spike train), opaque_body(ingested archive),
 %       relative_time_reference(epoch anchor), relative_reference(epoch anchor),
 %       ingestion_manifest, directed_relation(wiring),
-%       observation(channel group owner), manipulation(channel group owner),
-%       assertion(element type)
+%       observation(channel group owner), manipulation(channel group owner)
 %   BATCH-PASS-CHANGES: sampled_body(pyraview level), calculation(spike sorter),
 %       calculation(spike times), calculation(spike waveforms)
 %   BATCH-PASS-REMOVES: element_epoch, acquisition_epoch, epochfiles_ingested,
@@ -238,7 +238,13 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   element's `element type` statement (+migrators_j/element.m) is then
 %   dropped where its device kind and those modes rebuild the word
 %   (mode_statements_dropped_recorded), or where the probe never recorded
-%   (mode_statements_dropped_unrecorded).
+%   (mode_statements_dropped_unrecorded). It is never built or kept here
+%   since [element type not rebuilt carries the element] (Jess Haley,
+%   2026-11-30): pass 1 carries the element whole as v1 where this pass would
+%   have kept the statement (elements_carried_type_not_ingested,
+%   elements_carried_type_not_rebuilt; carry-181), and a statement this pass
+%   would still keep is quarantined, unbuilt
+%   (mode_statements_quarantined_not_carried).
 %
 %   A PROBE IN SEVERAL ROWS IS ONE WIRING (Decided by Jess Haley, 2026-11-03,
 %   [probe in several rows is one wiring]). A probe listed in several rows of
@@ -452,6 +458,9 @@ report = struct( ...
     'mode_statements_deferred_read',  0, ...
     'mode_statements_built_kept',     0, ...
     'mode_statements_build_quarantined', 0, ...
+    'elements_carried_type_not_ingested', NaN, ...
+    'elements_carried_type_not_rebuilt', NaN, ...
+    'mode_statements_quarantined_not_carried', 0, ...
     'pyraview_anchor_to_time_key',    0, ...
     'pyraview_anchor_not_comparable_to_time_key', 0, ...
     'pyraview_kept_start_conflict',   0, ...
@@ -745,8 +754,23 @@ end
 % record when this pass emits nothing), so the final batch is unchanged.
 % Counted: mode_statements_deferred_read (the denominator),
 % mode_statements_built_kept, mode_statements_build_quarantined.
+% SINCE [element type not rebuilt carries the element] (Jess Haley,
+% 2026-11-30) nothing is built here: pass 1 carries the element whole where
+% the statement would be kept (carry-181), and a record still kept here is
+% quarantined unbuilt (quarantineNotCarried). mode_statements_built_kept and
+% mode_statements_build_quarantined have no path left and read 0.
 deferredTypes = deferredTypesInBatch(result, docIds, bodies);
 report.mode_statements_deferred_read = double(deferredTypes.Count);
+% [element type not rebuilt carries the element] (Jess Haley, 2026-11-30):
+% the elements pass 1 carried whole (carry-181) instead of deferring a
+% statement this pass would keep; NaN (not measured) when the result does
+% not carry pass 1's count
+if isfield(result, 'element_type_carries') && isstruct(result.element_type_carries) ...
+        && isfield(result.element_type_carries, 'not_ingested') ...
+        && isfield(result.element_type_carries, 'not_rebuilt')
+    report.elements_carried_type_not_ingested = double(result.element_type_carries.not_ingested);
+    report.elements_carried_type_not_rebuilt = double(result.element_type_carries.not_rebuilt);
+end
 deferredEnts = deferredTypes.keys;
 for i = 1:numel(deferredEnts)
     if ~isKey(elementTypeById, deferredEnts{i})
@@ -1418,12 +1442,25 @@ if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies)
     report.pyraview_kept_no_recording_observation = report.pyraview_observations_seen;
     report.sorter_input_fallback_entity = report.sorter_calculations_seen;
     report.spike_calculation_input_fallback = report.spike_calculations_seen;
-    % [patch element type no longer built]: with nothing emitted, no
-    % statement is dropped below, so every deferred one is built (kept)
-    [keptTypeDocs, report, result] = buildKeptTypeStatements( ...
-        deferredTypes.values, report, result, options);
-    if ~isempty(keptTypeDocs)
-        result.migrated = [reshape(result.migrated, 1, []), reshape(keptTypeDocs, 1, [])];
+    % [patch element type no longer built], [element type not rebuilt
+    % carries the element] (Jess Haley, 2026-11-30): with nothing emitted
+    % no recording rebuilds a word, so a deferred statement is dropped where
+    % the probe never recorded ([clamp mode of unrecorded probe dropped])
+    % and, where a row names the probe, quarantined unbuilt (pass 1 deferred
+    % it expecting its recordings; none was made). It is never built.
+    keptEarly = {};
+    earlyEnts = deferredTypes.keys;
+    for i = 1:numel(earlyEnts)
+        report.mode_statements_seen = report.mode_statements_seen + 1;
+        if isKey(namedInstruments, earlyEnts{i})
+            keptEarly{end+1} = deferredTypes(earlyEnts{i}); %#ok<AGROW>
+        else
+            report.mode_statements_dropped_unrecorded = ...
+                report.mode_statements_dropped_unrecorded + 1;
+        end
+    end
+    [report, result] = quarantineNotCarried(keptEarly, report, result);
+    if ~isempty(keptEarly)
         result.summary = recountSummary(result);
     end
     result.epoch_probemap_fold = report;
@@ -1946,7 +1983,11 @@ end
 % rebuild the word ([recording mode terms], below), and kept otherwise; it is
 % KEPT when the session has no ingested epoch (its recordings are minted
 % later, by NDI's second pass, which reads the mode from the statement).
-% Counters mode_statements_*.
+% Counters mode_statements_*. Since [element type not rebuilt carries the
+% element] (Jess Haley, 2026-11-30) pass 1 builds no such statement: the
+% kept cases are carried whole in pass 1, so this loop reads only a
+% statement a batch made before then, and the deferred loop below quarantines
+% what it would keep (quarantineNotCarried).
 modeRetire = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 modeIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
 sharedKind = containers.Map('KeyType', 'char', 'ValueType', 'char');   % entity -> its shared kind node
@@ -2051,11 +2092,12 @@ for i = 1:numel(deferredEnts)
         keptDeferred{end+1} = rec; %#ok<AGROW>
     end
 end
-[keptTypeDocs, report, result] = buildKeptTypeStatements(keptDeferred, ...
-    report, result, options);
-for j = 1:numel(keptTypeDocs)
-    appended{end+1} = keptTypeDocs{j}; %#ok<AGROW>
-end
+% [element type not rebuilt carries the element] (Jess Haley, 2026-11-30):
+% a statement this rule keeps is not built. Pass 1 carries the element whole
+% wherever it can see that the word will not be rebuilt (carry-181); one it
+% kept anyway (its rows made no surviving recording) is quarantined unbuilt,
+% a defect the 0-quarantine gate shows, never an `element type` statement.
+[report, result] = quarantineNotCarried(keptDeferred, report, result);
 
 % --- commit retirements, gated on a surviving replacement -----------------
 % A matched #30 observation is removed ONLY if at least one of the observations
@@ -2342,36 +2384,52 @@ if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
 end
 end
 
-function [docsOut, report, result] = buildKeptTypeStatements(recs, report, result, options)
-%BUILDKEPTTYPESTATEMENTS Build, validate and return the `element type`
-%   statements of the records RECS (a cell) that this pass keeps
-%   ([patch element type no longer built]): the statement
-%   +migrators_j/element.m built before 2026-11-30, under the id it reserved.
-%   A statement that does not validate goes to result.quarantine (a real
-%   defect) and is counted (mode_statements_build_quarantined).
-docsOut = {};
+function [report, result] = quarantineNotCarried(recs, report, result)
+%QUARANTINENOTCARRIED The `element type` statements of the records RECS (a
+%   cell) that this pass's rule would keep, quarantined unbuilt.
+%   [element type not rebuilt carries the element] (Decided by Jess Haley,
+%   2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#486): where the kind and the recording modes cannot
+%   rebuild the v1 word, the element is carried whole as v1, not kept with
+%   an `element type` statement. +migrators_j/element.m carries it in pass 1
+%   (carry-181) wherever its probe-map rows show it; a record reaching here
+%   kept is one pass 1 deferred expecting a recording this pass did not make
+%   (an epoch refused, an observation that did not validate). This pass
+%   cannot carry an element converted in pass 1, so the statement pass 1
+%   would have built goes to result.quarantine, word and all, and is counted
+%   (mode_statements_quarantined_not_carried): a defect for the team, not a
+%   statement. 0 in every corpus measured (Test code run 46434022080:
+%   mode_statements_built_kept 0).
+%   Proposed (not decided): quarantine, rather than carrying the element
+%   from this pass.
 if isempty(recs)
     return;
 end
-built = cell(1, numel(recs));
+q = struct('original_body', {}, 'class_name', {}, 'identifier', {}, ...
+    'reason', {}, 'failed_at', {});
 for i = 1:numel(recs)
-    built{i} = deferredTypeStatement(recs{i});
-end
-out = did2.convert.v1_to_v2(built, ...
-    'Validate',      options.Validate, ...
-    'SchemaCache',   options.SchemaCache, ...
-    'TargetVersion', options.TargetVersion);
-report.mode_statements_built_kept = report.mode_statements_built_kept + numel(out.migrated);
-report.mode_statements_build_quarantined = ...
-    report.mode_statements_build_quarantined + numel(out.quarantine);
-if ~isempty(out.quarantine)
-    if isfield(result, 'quarantine') && ~isempty(result.quarantine)
-        result.quarantine = [result.quarantine, out.quarantine];
-    else
-        result.quarantine = out.quarantine;
+    rec = recs{i};
+    try
+        body = jsonencode(deferredTypeStatement(rec));
+    catch
+        body = jsonencode(struct('element_id', char(rec.element_id), 'type', char(rec.type)));
     end
+    q(end+1) = struct('original_body', body, ...
+        'class_name', 'assertion', ...
+        'identifier', 'did2:convert:elementTypeNotCarried', ...
+        'reason', sprintf(['[element type not rebuilt carries the element]: the ' ...
+            '`element type` "%s" of element %s is not rebuilt by its kind and ' ...
+            'recording modes, and pass 1 did not carry the element'], ...
+            char(rec.type), char(rec.element_id)), ...
+        'failed_at', did2.convert.migrationTime()); %#ok<AGROW>
 end
-docsOut = reshape(out.migrated, 1, []);
+report.mode_statements_quarantined_not_carried = ...
+    report.mode_statements_quarantined_not_carried + numel(q);
+if isfield(result, 'quarantine') && ~isempty(result.quarantine)
+    result.quarantine = [reshape(result.quarantine, 1, []), q];
+else
+    result.quarantine = q;
+end
 end
 
 function b = deferredTypeStatement(rec)

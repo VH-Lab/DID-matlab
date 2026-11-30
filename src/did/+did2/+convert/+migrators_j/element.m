@@ -192,7 +192,14 @@ function v2Body = element(preBody)
 %       observation; and a bare `patch` or `sharp` has no mode term. ((iii)
 %       of [element type is a device kind term]: "until a type has its term,
 %       the migrator keeps writing the current statement".) The batch
-%       pass, which sees the recordings, stops it (below);
+%       pass, which sees the recordings, stops it (below). SINCE
+%       2026-11-30 IT IS NEVER WRITTEN FOR THESE: [patch element type no
+%       longer built] defers it to the batch pass, and [element type not
+%       rebuilt carries the element] (Decided by Jess Haley, 2026-11-30,
+%       VH-Lab/DID-matlab#486) carries the element whole as v1 (carry-181,
+%       elementTypeNotRebuilt) wherever the batch pass would have kept it:
+%       the session has no ingested epoch, or the probe-map rows naming the
+%       probe do not let kind plus recording mode rebuild the word;
 %     - for an ensemble (no device kind), which
 %       did2.convert.resolveEpochProbemap keys its epochs on.
 %   It is NOT written for a sorted unit: [cell spellings are one meaning] and
@@ -434,6 +441,24 @@ bodies = {subjectDoc};
 % --- kind assertions (nothing dropped) --------------------------------------
 [kindTerm, kindVariable] = did2.convert.elementDeviceKind(type);
 isDevice = strcmp(entityType, 'device') && ~isempty(kindTerm);
+% [element type not rebuilt carries the element] (Decided by Jess Haley,
+% 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+% VH-Lab/DID-matlab#486): a device of a kind several v1 types share whose
+% `element type` assertion the batch pass would keep -- the session has no
+% ingested epoch, or the kind and the recording modes cannot rebuild the v1
+% word -- is carried whole as v1 instead (its dependents follow it, by
+% v1_to_v2's carryDependents). elementTypeNotRebuilt (below) is the rule.
+if isDevice && isempty(did2.convert.elementTypeOfKind(kindTerm.node))
+    [why, reason] = elementTypeNotRebuilt(preBody, type, kindTerm);
+    if ~isempty(why)
+        did2.convert.deferredElementTypes('carried', reason);
+        % carry-register: carry-181 (Proposed, not decided: the row is not yet
+        % in did-schema's carry register; VH-Lab/DID-matlab#486)
+        did2.convert.reportNote('carried_as_v1', 'element', elementId, why);
+        v2Body = {preBody};
+        return;
+    end
+end
 % a sorted unit (entity type cell or Group) keeps no `element type` assertion:
 % [cell spellings are one meaning], [cell spellings amended] (header)
 isUnit = isSortedUnit(type) && any(strcmp(entityType, {'cell', 'Group'}));
@@ -443,8 +468,7 @@ if ~isempty(type) && ~isUnit ...
     % its name IS the word. jLabel matches the registry ignoring case, and since
     % [five probe kinds from NCIT] registered NCIT:C88166 "Accelerometer" it
     % turned `accelerometer` into "Accelerometer", which does not rebuild
-    if isDevice && isempty(did2.convert.elementTypeOfKind(kindTerm.node)) ...
-            && did2.convert.deferredElementTypes('ingested', jSid(preBody))
+    if isDevice && isempty(did2.convert.elementTypeOfKind(kindTerm.node))
         % [patch element type no longer built] (Decided by Jess Haley,
         % 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
         % Waltham-Data-Science/did-schema#378 item (i) D5): "pass 1 stops
@@ -455,8 +479,11 @@ if ~isempty(type) && ~isUnit ...
         % terms]). Nothing is built here; the id the statement would have
         % taken is reserved (so every later id of this element is what it
         % was), and resolveEpochProbemap builds the statement with that id
-        % where it keeps it (did2.convert.deferredElementTypes). In a session
-        % with no ingested epoch it is written here, as before.
+        % where it keeps it (did2.convert.deferredElementTypes). A session
+        % with no ingested epoch does not reach here: since [element type
+        % not rebuilt carries the element] (2026-11-30) its element is
+        % carried whole (above), and only a probe whose word the batch pass
+        % will rebuild, or a probe that never recorded, is deferred.
         did2.convert.deferredElementTypes('add', struct('element_id', elementId, ...
             'statement_id', did2.convert.mintId('build:assertion'), ...
             'session_id', jSid(preBody), 'creation_timestamp', jStamp(preBody), ...
@@ -587,6 +614,57 @@ v2Body = [bodies, recordingBodies];
 end
 
 % ===================== builders ========================================
+
+function [why, reason] = elementTypeNotRebuilt(preBody, type, kindTerm)
+%ELEMENTTYPENOTREBUILT '' when did2.convert.resolveEpochProbemap will drop the
+%   `element type` statement of this device of a shared kind (patch
+%   electrode, sharp electrode, microscope); else the carry note (carry-181).
+%   Decided by Jess Haley, 2026-11-30 [element type not rebuilt carries the
+%   element] (did-schema did_v2_go_forward_class_audit.md): "where the device
+%   kind and recording modes cannot rebuild the v1 word, or the session has
+%   no ingested epoch, the element is carried whole as v1 instead of keeping
+%   the interim `element type` assertion". The batch pass drops the
+%   statement when the session is ingested and either no probe-map row
+%   names the probe ([clamp mode of unrecorded probe dropped]) or the kind
+%   and the mode terms of its recording observations rebuild the word
+%   ([recording mode terms]). Pass 1 cannot see the observations, so it
+%   reads the rows that will make them (did2.convert.deferredElementTypes
+%   'rowtypes'): the word is rebuilt when every row naming the probe states
+%   its own type, that type has a decided mode term
+%   (did2.convert.elementRecordingMode, the mode each observation carries),
+%   and kind plus that mode name that type
+%   (did2.convert.elementTypeOfKindAndMode). Otherwise (a bare `patch` or
+%   `sharp`, whose row records nothing; a row of another type) it is not.
+%   REASON is 'not_ingested' or 'not_rebuilt' (the counter,
+%   did2.convert.deferredElementTypes 'carried'), '' with WHY.
+why = '';
+reason = '';
+ty = strtrim(char(type));
+if ~did2.convert.deferredElementTypes('ingested', jSid(preBody))
+    why = sprintf(['[carry-181] needs_mapping: element type "%s" (device kind %s "%s"): ' ...
+        'the session has no ingested epoch, so no recording observation carries its ' ...
+        'mode and the kind alone does not rebuild the word ([element type not rebuilt ' ...
+        'carries the element])'], ty, char(kindTerm.node), char(kindTerm.name));
+    reason = 'not_ingested';
+    return;
+end
+rowTypes = did2.convert.deferredElementTypes('rowtypes', preBody);
+if isempty(rowTypes)
+    return;   % never recorded: the statement is dropped
+end
+rebuilt = '';
+mode = did2.convert.elementRecordingMode(ty);
+if all(strcmp(rowTypes, ty)) && ~isempty(mode)
+    rebuilt = did2.convert.elementTypeOfKindAndMode(kindTerm.node, {char(mode.node)});
+end
+if ~strcmp(rebuilt, ty)
+    why = sprintf(['[carry-181] needs_mapping: element type "%s" (device kind %s "%s"): ' ...
+        'its probe-map rows (type %s) and the kind do not rebuild the word ' ...
+        '([element type not rebuilt carries the element])'], ty, ...
+        char(kindTerm.node), char(kindTerm.name), strjoin(strcat('"', rowTypes, '"'), ', '));
+    reason = 'not_rebuilt';
+end
+end
 
 function rel = lineageRelation(preBody, childId, parentId, relationName)
 %LINEAGERELATION child --relationName--> parent (both entities): `derived_from`.
