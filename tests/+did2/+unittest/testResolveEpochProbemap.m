@@ -742,6 +742,14 @@ verifyTrue(testCase, isfield(o, 'time'), 'the value kind is time');
 verifyEqual(testCase, depVal(o, 'instrument_id'), 'el_probe');
 verifyEqual(testCase, char(o.statement.variable.node), 'GO:0001508');
 verifyEqual(testCase, char(o.statement.variable.name), 'action potential');
+% [spike times share one variable, the subject decides] (Jess Haley,
+% 2026-11-30): it is a unit's train because its subject is a sorted unit
+% (the neuron, a `cell`), not because of its variable
+verifyTrue(testCase, did2.convert.isSpikeTimesObservation(o, entitiesOf(out)), ...
+    'the neuron''s train is a unit''s spike train');
+verifyEqual(testCase, rep.spike_trains_subject_unit, 1);
+verifyEqual(testCase, rep.spike_trains_subject_other, 0);
+verifyEqual(testCase, rep.spike_time_recordings_emitted, 0);
 b = {};
 ob = bodiesOfClass(out, 'opaque_body');
 for i = 1:numel(ob)
@@ -1458,6 +1466,59 @@ want = sort({'observation+voltage', 'observation+current', ...
 verifyEqual(testCase, got, want);
 end
 
+
+function testASpikesRowIsARecordingOfTheAnimalWithTheSpikeVariable(testCase)
+% [spike times share one variable, the subject decides] (Jess Haley,
+% 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): a
+% probe-map `spikes` row (the acquisition system detected spikes on the
+% probe, unsorted) is a recording observation of the row's subject (the
+% animal) whose variable is GO:0001508 "action potential", the registered
+% term a sorted unit's train takes too. It was the bare name "spike". About
+% the animal it is NOT a unit's spike train
+% (did2.convert.isSpikeTimesObservation), and it is counted as a recording.
+% The controls: a voltage row in the same batch keeps AFO:AFR_0001916, and
+% the same observation about a cell is a unit's train.
+subj = subjectBody('spec_k', 'sess_k', 'L');
+% (no `spikes` element: a v1 `spikes` element is a sorted unit, carried
+% without a sorting label; the row alone is the recording, as in
+% testModalityRowsResolveToTheRightObservationLeaf)
+elV  = elementBody('el_vk', 'sess_k', 'tet', '1', 'n-trode', 1, 'spec_k');
+ing  = ingestedWithRows('ing_k', 'sess_k', 't0k', { ...
+    {'spk', '1', 'spikes', 'L'}, {'tet', '1', 'n-trode', 'L'}});
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+did2.build.unregisteredTerms('-reset');
+restore = onCleanup(@() did2.build.unregisteredTerms('-collect', prevCollect)); %#ok<NASGU>
+[out, rep] = decompose({sessionBody('sd_k', 'sess_k', 'ref'), subj, elV, ing});
+unregistered = did2.build.unregisteredTerms();
+obs = bodiesNamed(out, 'migrated_probemap_observation');
+verifyEqual(testCase, rep.observations_emitted, 2, 'both rows are recordings');
+verifyEqual(testCase, rep.spike_time_recordings_emitted, 1);
+verifyEqual(testCase, rep.spike_trains_emitted, 0);
+spk = obs(cellfun(@(b) isfield(b, 'time'), obs));
+volt = obs(cellfun(@(b) isfield(b, 'voltage'), obs));
+assertEqual(testCase, numel(spk), 1, 'one time observation, the spikes row');
+assertEqual(testCase, numel(volt), 1, 'one voltage observation, the n-trode row');
+o = spk{1};
+verifyEqual(testCase, char(o.statement.variable.node), 'GO:0001508');
+verifyEqual(testCase, char(o.statement.variable.name), 'action potential');
+verifyEqual(testCase, depVal(o, 'entity_id'), 'spec_k', 'about the animal');
+entities = entitiesOf(out);
+verifyTrue(testCase, did2.convert.hasSpikeTimesVariable(o));
+verifyFalse(testCase, did2.convert.isSpikeTimesObservation(o, entities), ...
+    'about the animal, the spike-time variable is a recording, not a unit''s train');
+% the control: a voltage recording is unchanged
+verifyEqual(testCase, char(volt{1}.statement.variable.node), 'AFO:AFR_0001916');
+verifyFalse(testCase, did2.convert.isSpikeTimesObservation(volt{1}, entities));
+% the control: the same observation about a sorted unit is a unit's train
+unit = struct('document_class', struct('class_name', 'entity'), ...
+    'entity', struct('type', struct('node', 'CL:0000000', 'name', 'cell')));
+verifyTrue(testCase, did2.convert.isSpikeTimesObservation(o, containers.Map({'spec_k'}, {unit})));
+% the bare name "spike" is no longer written
+if ~isempty(unregistered)
+    verifyFalse(testCase, any(strcmpi({unregistered.name}, 'spike')), ...
+        'the bare name "spike" was written');
+end
+end
 
 % A stimulator type decomposes into a `term_manipulation` (#66 increment 3, the
 % T3 direction) -- NOT an observation; an unmapped type (lick-spout) is Guard A
@@ -2842,6 +2903,18 @@ for k = 1:numel(result.migrated)
     if isfield(b, 'document_class') && isfield(b.document_class, 'class_name') ...
             && strcmp(char(did2.unittest.helpers.classKey(b)), className)
         out{end+1} = b; %#ok<AGROW>
+    end
+end
+end
+
+function m = entitiesOf(result)
+% the batch's entities by id (the subjects did2.convert.isSpikeTimesObservation
+% reads)
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(result.migrated)
+    d = result.migrated{k}.toStruct();
+    if strcmp(char(d.document_class.class_name), 'entity')
+        m(char(d.base.id)) = d;
     end
 end
 end

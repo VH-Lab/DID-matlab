@@ -364,6 +364,44 @@ verifyTrue(testCase, anyClass(out, 'stimulus_response_scalar_parameters_basic'))
 verifyEqual(testCase, depValue(leaf, 'method_id'), 'param_77c19b');
 end
 
+function testASpikeTimeRecordingAboutAnAnimalIsNotTheResponsesInput(testCase)
+% [spike times share one variable, the subject decides] (Jess Haley,
+% 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+% same observation as the matching unit's train -- variable GO:0001508,
+% value kind time, on the response's epoch, about the response's entity --
+% but that entity is an organism, so it is a probe's spike-time recording,
+% not a unit's train: not counted, not linked, the response listed. The
+% control is testTheResponseListsItsUnitsSpikeTimesForItsEpoch (about a
+% cell); testAMultiUnitsSpikeTimesAreTheResponsesInput (about a Group).
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
+out = did2.convert.v1_to_v2({withEpochEdge(responseFixture('F1')), parametersFixture()}, ...
+    'Validate', false, 'TargetVersion', 'did_v2');
+verifyEmpty(testCase, out.quarantine, 'pass 1 quarantined a fixture');
+out = withSpikeTrain(out, 'elem_9c027e', 'epochdoc_5f21b0', SPIKES_ID(), 'organism');
+[out, rep] = did2.convert.resolveResponseParameters(out, ...
+    'Validate', false, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, rep.spike_observations_seen, 0);
+verifyEqual(testCase, rep.spike_input_linked, 0);
+verifyEqual(testCase, rep.spike_input_not_found, 1);
+verifyEqual(testCase, inputSet(findHarmonicCalc(testCase, out).toStruct()), {'pres_b671ff'});
+end
+
+function testAMultiUnitsSpikeTimesAreTheResponsesInput(testCase)
+% a sorted multi-unit is a Group ([sorter labels map]): its train is a
+% unit's, linked as a cell's is
+out = did2.convert.v1_to_v2({withEpochEdge(responseFixture('F1')), parametersFixture()}, ...
+    'Validate', false, 'TargetVersion', 'did_v2');
+verifyEmpty(testCase, out.quarantine, 'pass 1 quarantined a fixture');
+out = withSpikeTrain(out, 'elem_9c027e', 'epochdoc_5f21b0', SPIKES_ID(), 'Group');
+[out, rep] = did2.convert.resolveResponseParameters(out, ...
+    'Validate', false, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, rep.spike_observations_seen, 1);
+verifyEqual(testCase, rep.spike_input_linked, 1);
+verifyEqual(testCase, inputSet(findHarmonicCalc(testCase, out).toStruct()), ...
+    sort({'pres_b671ff', SPIKES_ID()}));
+end
+
 function testTwoMatchingSpikeTrainsAreNotGuessed(testCase)
 did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
@@ -692,12 +730,16 @@ function id = SPIKES_ID()
 id = 'spikes_obs_7e10aa';
 end
 
-function out = withSpikeTrain(out, entityId, epochId, obsId)
+function out = withSpikeTrain(out, entityId, epochId, obsId, subjectType)
 %WITHSPIKETRAIN Append a unit's spike-times observation on one epoch, as
 %   did2.convert.resolveEpochProbemap makes it from the unit's element_epoch:
 %   an `observation`, value kind `time`, variable GO:0001508 "action
 %   potential", `data_body` true, about the unit, with its own anchor onto the
-%   epoch entity.
+%   epoch entity. The unit's entity (SUBJECTTYPE, default cell) is added once
+%   too: [spike times share one variable, the subject decides] (Jess Haley,
+%   2026-11-30) makes the subject what tells a unit's train from a recording,
+%   and a migrated batch holds the unit (+migrators_j/element.m).
+if nargin < 5; subjectType = 'cell'; end
 sid = 'sess_0001';
 ts = '2024-06-01T12:00:00.000Z';
 sec = struct('node', 'om:second-Time', 'name', 'second');
@@ -712,10 +754,30 @@ obs = did2.build.statement('observation', entityId, ...
     did2.convert.registeredTerm('GO:0001508', 'action potential'), [], ...
     'ValueKind', 'time', 'DataBody', true, 'TimeReferenceIds', {anchor.base.id}, ...
     'SessionId', sid, 'CreationTimestamp', ts, 'Id', obsId, 'Validate', false);
-extra = did2.convert.v1_to_v2({obs, anchor}, 'Validate', false, 'TargetVersion', 'did_v2');
-assert(isempty(extra.quarantine) && numel(extra.migrated) == 2, ...
+add = {obs, anchor};
+have = cellfun(@(d) char(d.get('base.id')), out.migrated, 'UniformOutput', false);
+if ~any(strcmp(have, entityId))
+    add{end+1} = subjectEntity(entityId, subjectType, sid, ts);
+end
+extra = did2.convert.v1_to_v2(add, 'Validate', false, 'TargetVersion', 'did_v2');
+assert(isempty(extra.quarantine) && numel(extra.migrated) == numel(add), ...
     'the spike train fixture did not build');
 out.migrated = [out.migrated, extra.migrated];
+end
+
+function e = subjectEntity(id, subjectType, sid, ts)
+% the entity a spike-time observation is about: a sorted unit (cell, a
+% single unit; Group, a multi-unit) or an animal (organism)
+switch subjectType
+    case 'cell'
+        t = did2.convert.registeredTerm('CL:0000000', 'cell');
+    case 'Group'
+        t = did2.convert.registeredTerm('NCIT:C43359', 'Group');
+    case 'organism'
+        t = did2.convert.registeredTerm('COB:0000022', 'organism');
+end
+e = did2.build.document('entity', struct('type', t, 'local_identifier', [id ' | 1']), ...
+    'Id', id, 'SessionId', sid, 'CreationTimestamp', ts, 'Validate', false);
 end
 
 function [out, leaf, rep] = foldPair(testCase, responseType)

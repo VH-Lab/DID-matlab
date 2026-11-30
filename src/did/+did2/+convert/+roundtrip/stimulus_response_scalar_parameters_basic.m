@@ -229,24 +229,40 @@ function [tf, at] = hasSpikeInput(calc, bodies, ctx)
 %HASSPIKEINPUT Does the response CALC list a spike-times observation
 %   (did2.convert.isSpikeTimesObservation) as an input? AT are the positions
 %   in BODIES of the ones found there (read from CTX otherwise).
+%   A spike-times observation is a unit's train: its subject is a sorted
+%   unit, read from BODIES or CTX ([spike times share one variable, the
+%   subject decides], Jess Haley, 2026-11-30).
 tf = false;
 at = [];
+subjectOf = @(sid) subjectDocIn(bodies, ctx, sid);
 for id = edgeIds(calc, 'input_id')
     found = false;
     for k = 1:numel(bodies)
         if strcmp(fieldText(getIn(bodies{k}, 'base'), 'id'), id{1})
             found = true;
-            if did2.convert.isSpikeTimesObservation(bodies{k})
+            if did2.convert.isSpikeTimesObservation(bodies{k}, subjectOf)
                 tf = true;
                 at(end+1) = k; %#ok<AGROW>
             end
             break;
         end
     end
-    if ~found && did2.convert.isSpikeTimesObservation(ctxDoc(ctx, id{1}))
+    if ~found && did2.convert.isSpikeTimesObservation(ctxDoc(ctx, id{1}), subjectOf)
         tf = true;
     end
 end
+end
+
+function b = subjectDocIn(bodies, ctx, id)
+% the document of base.id ID in BODIES, else in the batch index CTX; []
+b = [];
+for k = 1:numel(bodies)
+    if strcmp(fieldText(getIn(bodies{k}, 'base'), 'id'), id)
+        b = bodies{k};
+        return;
+    end
+end
+b = ctxDoc(ctx, id);
 end
 
 function v1 = passedThrough(body)
