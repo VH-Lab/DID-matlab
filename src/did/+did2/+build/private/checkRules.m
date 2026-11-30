@@ -1284,26 +1284,46 @@ function [first, after] = instantBounds(c)
 first = NaN;
 after = NaN;
 u = strtrim(char(c.instant));
-tok = regexp(u, ['^(?<Y>\d{4})(?:-(?<M>\d{2})(?:-(?<D>\d{2})(?:[T ](?<h>\d{2}):(?<m>\d{2})' ...
-    '(?::(?<s>\d{2})(?<f>\.\d+)?)?(?<z>Z|[+-]\d{2}:?\d{2})?)?)?)?$'], 'names', 'once');
-if isempty(tok)
+% Read piece by piece with flat patterns (no optional groups nested in
+% optional groups: MATLAB and Octave report those differently, run
+% 46525290090): [zone] off the end, then the date, then the clock time.
+zone = regexp(u, '(Z|[+-]\d{2}:?\d{2})$', 'match', 'once');
+core = u(1:end - numel(zone));
+parts = regexp(core, '[T ]', 'split');
+if numel(parts) > 2 || isempty(parts{1})
     return;
 end
-% MATLAB leaves out the name of a group nested in an optional group that took
-% no part; every name is filled in here as ''
-for n = {'Y', 'M', 'D', 'h', 'm', 's', 'f', 'z'}
-    if ~isfield(tok, n{1}); tok.(n{1}) = ''; end
+dateText = parts{1};
+clockText = '';
+if numel(parts) == 2; clockText = parts{2}; end
+if isempty(regexp(dateText, '^\d{4}(-\d{2}){0,2}$', 'once')) ...
+        || (~isempty(clockText) && isempty(regexp(clockText, '^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$', 'once'))) ...
+        || (isempty(clockText) && ~isempty(zone))
+    return;
 end
 num = @(x) str2double(x);
-Y = num(tok.Y); M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0; offset = 0;
+dp = regexp(dateText, '-', 'split');
+Y = num(dp{1}); M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0; offset = 0;
+fracText = '';
 unit = 'year';
-if ~isempty(tok.M); M = num(tok.M); unit = 'month'; end
-if ~isempty(tok.D); D = num(tok.D); unit = 'day'; end
-if ~isempty(tok.h); h = num(tok.h); m = num(tok.m); unit = 'minute'; end
-if ~isempty(tok.s); sec = num(tok.s); unit = 'second'; end
-if ~isempty(tok.f); frac = num(tok.f); unit = 'fraction'; end
-if ~isempty(tok.z) && ~strcmp(tok.z, 'Z')
-    z = strrep(tok.z, ':', '');
+if numel(dp) >= 2; M = num(dp{2}); unit = 'month'; end
+if numel(dp) >= 3; D = num(dp{3}); unit = 'day'; end
+if ~isempty(clockText)
+    if numel(dp) < 3
+        return;   % a clock time needs a whole date
+    end
+    dot = find(clockText == '.', 1);
+    if ~isempty(dot)
+        fracText = clockText(dot:end);
+        clockText = clockText(1:dot - 1);
+    end
+    cp = regexp(clockText, ':', 'split');
+    h = num(cp{1}); m = num(cp{2}); unit = 'minute';
+    if numel(cp) >= 3; sec = num(cp{3}); unit = 'second'; end
+    if ~isempty(fracText); frac = num(fracText); unit = 'fraction'; end
+end
+if ~isempty(zone) && ~strcmp(zone, 'Z')
+    z = strrep(zone, ':', '');
     offset = (2 * strcmp(z(1), '+') - 1) * (num(z(2:3)) * 3600 + num(z(4:5)) * 60);
 end
 if isfield(c, 'precision') && ~isempty(c.precision)
@@ -1337,7 +1357,7 @@ switch unit
     case 'minute';   after = toPosix(Y, M, D, h, m + 1, 0) - offset;
     case 'second';   after = toPosix(Y, M, D, h, m, sec + 1) - offset;
     case 'fraction'
-        digits = numel(tok.f) - 1;
+        digits = numel(fracText) - 1;
         after = first + 10 ^ (-digits);
 end
 end
