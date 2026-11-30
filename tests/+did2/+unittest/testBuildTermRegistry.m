@@ -78,9 +78,10 @@ verifyFalse(testCase, isKey(ix.byName, did2.schema.termNameKey('95% O2 / 5% CO2'
 verifyEqual(testCase, ix.byNode(did2.schema.curieKey('CHEBI:15379')).name, 'dioxygen');
 verifyFalse(testCase, isKey(ix.byEquivalent, did2.schema.curieKey('CHEBI:15379')));
 verifyFalse(testCase, isKey(ix.bySynonym, did2.schema.termNameKey('dioxygen')));
-% a row with no lists has empty ones
-verifyEqual(testCase, ix.byName(did2.schema.termNameKey('body midpoint')).equivalent, {});
-verifyEqual(testCase, ix.byName(did2.schema.termNameKey('body midpoint')).synonyms, {});
+% a row whose lists are empty has empty ones (dioxygen; body midpoint's are not)
+verifyEqual(testCase, ix.byNode(did2.schema.curieKey('CHEBI:15379')).equivalent, {});
+verifyEqual(testCase, ix.byNode(did2.schema.curieKey('CHEBI:15379')).synonyms, {});
+verifyEqual(testCase, ix.byName(did2.schema.termNameKey('body midpoint')).equivalent, {'CHEBI:15379'});
 % the writer's rule: an equivalent node is not the registered term
 verifyFalse(testCase, did2.schema.termRegistered(term('NCIm:CL1445492', 'carbogen'), ix));
 verifyTrue(testCase, did2.schema.termRegistered(term('CHEBI:757169', 'carbogen'), ix));
