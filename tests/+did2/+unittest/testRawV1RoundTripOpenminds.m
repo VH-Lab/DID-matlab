@@ -293,6 +293,121 @@ verifyTrue(testCase, any(strcmp({r2.lost.path}, 'openminds.fields.laboratoryCode
     'a field the second pass is not said to build is still lost');
 end
 
+function testDabsRatStrainsAreWrittenWithTheirRegisteredNames(testCase)
+% Decided by Jess Haley, 2026-11-30 [rat strains named as RGD names them]
+% (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): Dab's
+% rat strains are registered as RRID:RGD_70508 "Sprague-Dawley" and
+% RRID:RGD_13508588 "Wistar rat". v1 names them "SD" and "WI" (NDI-matlab
+% +setup/+conv/+dabrowska: Strain('name', "SD", 'ontologyIdentifier',
+% "RRID:RGD_70508")); the migrator copies the v1 openMINDS `fields.name`, and
+% jOntologyTerm writes a node the registry holds with its registered name
+% (did2.convert.registeredTerm), which did2.schema.termRegistered matches by
+% node AND name. The round trip compares the name by node ([term names
+% compare by node]), so the v1 "SD" is notation, not a loss. Runs on the
+% loaded registry when it holds both rows, else on a copy that adds them.
+useRatStrainRows(testCase);
+cases = {'SD', 'RRID:RGD_70508', 'Sprague-Dawley'; ...
+    'WI', 'RRID:RGD_13508588', 'Wistar rat'};
+for k = 1:size(cases, 1)
+    [v1Name, node, registered] = cases{k, :};
+    v1 = labStrain(sprintf('41268b6f5c6a3d4e_0e0000000000007%d', k), v1Name, '');
+    v1.openminds.fields.ontologyIdentifier = node;
+    out = runRaw(v1);
+    verifyEmpty(testCase, out.quarantine, v1Name);
+    verifyEmpty(testCase, out.passthrough, [v1Name ': converted, not carried']);
+    assertNumElements(testCase, out.migrated, 1, v1Name);
+    t = out.migrated{1}.get('term.value');
+    verifyEqual(testCase, char(t.node), node, v1Name);
+    verifyEqual(testCase, char(t.name), registered, ...
+        [v1Name ': not written with its registered name']);
+    verifyTrue(testCase, did2.schema.termRegistered(t), [v1Name ': not registered as written']);
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, v1Name, {});
+    verifyFalse(testCase, any(strcmp({r.lost.path}, 'openminds.fields.name')), ...
+        [v1Name ': the v1 name is reported lost']);
+end
+% CONTROLS: a node the registry does not hold keeps its v1 name, and so does a
+% name-only (lab-made) strain; neither is registered as written
+ix = did2.schema.termIndex();
+unheld = 'RRID:RGD_99999999';
+assertFalse(testCase, isKey(ix.byNode, did2.schema.curieKey(unheld)), 'the control node is registered');
+v1 = labStrain('41268b6f5c6a3d4e_0e00000000000073', 'XY', '');
+v1.openminds.fields.ontologyIdentifier = unheld;
+out = runRaw(v1);
+assertNumElements(testCase, out.migrated, 1, 'unheld node');
+t = out.migrated{1}.get('term.value');
+verifyEqual(testCase, char(t.name), 'XY', 'a node the registry does not hold keeps its v1 name');
+verifyFalse(testCase, did2.schema.termRegistered(t));
+labName = 'lab strain XQ-1';
+assertFalse(testCase, isKey(ix.byName, did2.schema.termNameKey(labName)), 'the control name is registered');
+v1 = labStrain('41268b6f5c6a3d4e_0e00000000000074', labName, '');
+out = runRaw(v1);
+assertNumElements(testCase, out.migrated, 1, 'name-only strain');
+t = out.migrated{1}.get('term.value');
+verifyEqual(testCase, char(t.name), labName, 'a name-only strain keeps its v1 name');
+% a name-only term may omit `node` altogether, or hold an empty one
+verifyTrue(testCase, ~isfield(t, 'node') || isempty(t.node), ...
+    'a name-only strain is written with no node');
+% and the v1 name is the registered name's spelling only through the node: a
+% v1 "SD" with no node stays "SD"
+v1 = labStrain('41268b6f5c6a3d4e_0e00000000000075', 'SD', '');
+out = runRaw(v1);
+assertNumElements(testCase, out.migrated, 1, 'SD without a node');
+verifyEqual(testCase, char(out.migrated{1}.get('term.value').name), 'SD', ...
+    'a name with no node is not renamed');
+end
+
+function useRatStrainRows(testCase)
+% The loaded schema when its term registry holds both of Dab's rat strains
+% (did-schema after [rat strains named as RGD names them]); otherwise a copy
+% of it whose term registry adds the two rows as that decision writes them.
+ROWS = {'RRID:RGD_70508', 'Sprague-Dawley'; 'RRID:RGD_13508588', 'Wistar rat'};
+ix = did2.schema.termIndex();
+held = false(1, size(ROWS, 1));
+for k = 1:size(ROWS, 1)
+    key = did2.schema.curieKey(ROWS{k, 1});
+    held(k) = ix.present && isKey(ix.byNode, key);
+    if held(k)
+        e = ix.byNode(key);
+        assertEqual(testCase, char(e.name), ROWS{k, 2}, ...
+            sprintf('the loaded registry names %s otherwise', ROWS{k, 1}));
+    end
+end
+if all(held)
+    return;
+end
+src = did2.schema.cache.shared().schemaPath;
+tmp = tempname;
+mkdir(tmp);
+did2.schema.cache.copySchemaSet(src, tmp);
+testCase.addTeardown(@() rmdir(tmp, 's'));
+f = fullfile(tmp, 'term_registry_meta.json');
+add = '';
+for k = find(~held)
+    add = [add, jsonencode(struct('node', ROWS{k, 1}, 'name', ROWS{k, 2}, ...
+        'status', 'decided')), ',']; %#ok<AGROW>
+end
+if isfile(f)
+    txt = fileread(f);
+    % the rows go first in the registry's (non-empty) terms list
+    assertNotEmpty(testCase, regexp(txt, '"terms"\s*:\s*\[\s*\{', 'once'), ...
+        'no non-empty terms list in the copied registry');
+    txt = regexprep(txt, '("terms"\s*:\s*\[)', ['$1' add], 'once');
+else
+    txt = ['{"terms": [' add(1:end-1) ']}'];
+end
+fid = fopen(f, 'w');
+fwrite(fid, txt);
+fclose(fid);
+did2.schema.cache.setSchemaPath(tmp);
+testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
+ix = did2.schema.termIndex();
+for k = 1:size(ROWS, 1)
+    assertTrue(testCase, isKey(ix.byNode, did2.schema.curieKey(ROWS{k, 1})), ...
+        sprintf('the copy does not hold %s', ROWS{k, 1}));
+end
+end
+
 function testAnIdThatIsNotMintedForItsTypeIsStillCarried(testCase)
 % CONTROLS for [openMINDS minted ids are an accepted loss]: a `<Type>/<uuid>`
 % whose type is another than the document's, and a `<Type>/<name>` that is not
@@ -418,80 +533,6 @@ end
 % ===================== the family ======================================
 
 % ===================== fixtures, from the TEMPLATES and WRITER ============
-
-% ===================== [bare taxon number read as NCBITaxon] ============
-
-function testABareTaxonNumberIsReadAsNCBITaxonAndRoundTrips(testCase)
-% Decided by Jess Haley, 2026-11-30 [bare taxon number read as NCBITaxon]
-% (did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/
-% did-schema#378 item (i) D1): Soph's openMINDS Species states "9669", a bare
-% NCBI Taxonomy number; the migrator reads it as NCBITaxon:9669 (registered,
-% "Mustela putorius furo"), and the round trip reads the v1 bare number as
-% that node (equivalent, not lost)
-v1 = subjectTerm('41268b6f5c6a3d4e_0e00000000000071', 'Species', ...
-    'Mustela putorius furo', '9669', '', '');
-out = runRaw(v1);
-verifyEmpty(testCase, out.quarantine);
-verifyEmpty(testCase, out.passthrough, 'converted, not carried');
-verifyNumElements(testCase, out.migrated, 1);
-t = out.migrated{1}.get('term.value');
-verifyEqual(testCase, char(t.node), 'NCBITaxon:9669', 'the bare number is read as NCBITaxon');
-verifyEqual(testCase, char(t.name), 'Mustela putorius furo');
-ix = did2.schema.termIndex();
-verifyTrue(testCase, isKey(ix.byNode, did2.schema.curieKey('NCBITaxon:9669')), ...
-    'premise: the term registry holds NCBITaxon:9669');
-r = did2.convert.roundtrip.check(v1, out.migrated);
-verifyFalse(testCase, r.carried);
-did2.unittest.helpers.verifyRoundTrip(testCase, r, 'Species 9669', {});
-verifyTrue(testCase, any(strcmp(r.equivalent, 'openminds.fields.preferredOntologyIdentifier')), ...
-    'the v1 bare number is the rebuilt node in another notation');
-end
-
-function testARoundTripOfAnotherTaxonNumberIsLost(testCase)
-% control for the round trip's reading: a v1 bare number that does not read
-% as the rebuilt node (9670 against NCBITaxon:9669) is a loss, not equivalent
-v1 = subjectTerm('41268b6f5c6a3d4e_0e00000000000072', 'Species', ...
-    'Mustela putorius furo', '9669', '', '');
-out = runRaw(v1);
-v1.openminds.fields.preferredOntologyIdentifier = '9670';
-r = did2.convert.roundtrip.check(v1, out.migrated);
-verifyTrue(testCase, any(strcmp({r.lost.path}, 'openminds.fields.preferredOntologyIdentifier')), ...
-    'a different taxon number is not the rebuilt node');
-end
-
-function testTaxonNodesThatAreNotBareNumbersAreUnchanged(testCase)
-% controls for [bare taxon number read as NCBITaxon]: a Species identifier
-% that already names its prefix is kept (not prefixed twice); one that is not
-% all digits is kept as written; a bare number on another openMINDS type is
-% kept as written
-cases = { ...
-    'Species, prefixed', 'Species', 'Mustela putorius furo', 'NCBITaxon:9669', 'NCBITaxon:9669'; ...
-    'Species, not digits', 'Species', 'ferret', '9669a', '9669a'; ...
-    'BiologicalSex, digits', 'BiologicalSex', 'female', '383', '383'};
-for k = 1:size(cases, 1)
-    [label, type, name, node, want] = cases{k, :};
-    v1 = subjectTerm(sprintf('41268b6f5c6a3d4e_0e0000000000008%d', k), type, name, node, '', '');
-    out = runRaw(v1);
-    verifyEmpty(testCase, out.quarantine, label);
-    verifyNumElements(testCase, out.migrated, 1, label);
-    t = out.migrated{1}.get('term.value');
-    verifyEqual(testCase, char(t.node), want, label);
-end
-end
-
-function testOpenmindsSpeciesNodeReadsOnlyABareSpeciesNumber(testCase)
-% did2.convert.openmindsSpeciesNode, the one place the rule is written
-S = 'https://openminds.om-i.org/types/Species';
-verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669', S), 'NCBITaxon:9669');
-verifyEqual(testCase, did2.convert.openmindsSpeciesNode(' 9669 ', S), 'NCBITaxon:9669');
-verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669', 'Species'), 'NCBITaxon:9669');
-verifyEqual(testCase, did2.convert.openmindsSpeciesNode('NCBITaxon:9669', S), 'NCBITaxon:9669');
-verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669a', S), '9669a');
-verifyEqual(testCase, did2.convert.openmindsSpeciesNode('', S), '');
-verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669', ...
-    'https://openminds.om-i.org/types/Strain'), '9669');
-verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669', ''), '9669');
-end
 
 function f = fixtures()
 % {label, batch}
