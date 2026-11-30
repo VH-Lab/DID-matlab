@@ -96,6 +96,16 @@ if isfield(v1, 'openminds')
             spec.same(end+1) = struct('path', ['openminds.fields.' f{1}], ...
                 'fn', @(a, ~) isText(a), 'why', why);
         end
+        % [bare taxon number read as NCBITaxon] (Decided by Jess Haley,
+        % 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+        % Waltham-Data-Science/did-schema#378 item (i) D1): the migrator reads
+        % a bare-digit Species identifier (Soph's "9669") as
+        % NCBITaxon:<digits>, so a v1 bare number states the rebuilt node
+        % when it reads as that node (did2.convert.openmindsSpeciesNode)
+        spec.same(end+1) = struct('path', 'openminds.fields.preferredOntologyIdentifier', ...
+            'fn', @(a, b) bareTaxonOf(a, b), 'why', ['a bare taxon number is ' ...
+            'read as NCBITaxon ([bare taxon number read as NCBITaxon], Jess ' ...
+            'Haley, 2026-11-30)']);
     end
 end
 end
@@ -167,6 +177,22 @@ function n = MAX_STRAIN_EDGES()
 % depends_on positions a Strain's openminds_<n> edges may take: subject_id is
 % the first, and the writer adds one edge per ndi:// child (Dab: 3, JH: 2)
 n = 16;
+end
+
+function tf = bareTaxonOf(v1Value, rebuilt)
+% the v1 Species identifier V1VALUE is a bare taxon number that the migrator
+% reads as the rebuilt node REBUILT (NCBITaxon:<the same digits>)
+tf = false;
+if ~(ischar(v1Value) || (isstring(v1Value) && isscalar(v1Value))) ...
+        || ~(ischar(rebuilt) || (isstring(rebuilt) && isscalar(rebuilt)))
+    return;
+end
+v = strtrim(char(v1Value));
+if isempty(regexp(v, '^\d+$', 'once'))
+    return;
+end
+read = did2.convert.openmindsSpeciesNode(v, 'https://openminds.om-i.org/types/Species');
+tf = sameCurie(read, rebuilt);
 end
 
 function tf = isText(v)

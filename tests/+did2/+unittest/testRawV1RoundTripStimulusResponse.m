@@ -221,12 +221,30 @@ end
 end
 
 function testParametersBecomeAMethodAndRoundTrip(testCase)
-% the batch pass turns each parameters document into a `method` (id kept)
+% the batch pass turns each parameters document into a `method` (id kept).
+% INVERTED 2026-11-30 for a document that states isspike and that no
+% converted response uses: [isspike no longer built] (Decided by Jess Haley,
+% 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+% Waltham-Data-Science/did-schema#378 item (i) D4) stops building its isspike
+% method parameter, and nothing could rebuild it, so it stays v1 (carried)
+% and round trips as the v1 document it is. One that states no isspike value
+% still becomes a method, with the known finding.
 v1 = writerParameters('par_1', 1);
 out = runFold(testCase, {writerResponse('resp_w', 'F1', 6, 'par_1'), v1});
-m = bodyWithId(out, 'par_1');
+p = bodyWithId(out, 'par_1');
+verifyEqual(testCase, classNameOfBody(p), 'stimulus_response_scalar_parameters_basic', ...
+    'stated isspike, no converted user: carried');
+verifyEqual(testCase, out.response_parameters_fold.refused_isspike_no_converted_user, 1);
+r = did2.convert.roundtrip.check(v1, migratedWithId(out, 'par_1'));
+verifyTrue(testCase, r.carried);
+verifyRoundTrip(testCase, r, 'parameters carried, no converted user', {});
+
+v1e = writerParameters('par_1e', 1, []);
+out = runFold(testCase, {writerResponse('resp_we', 'F1', 6, 'par_1e'), v1e});
+m = bodyWithId(out, 'par_1e');
 verifyEqual(testCase, classNameOfBody(m), 'method');
-r = did2.convert.roundtrip.check(v1, {m});
+verifyEqual(testCase, out.response_parameters_fold.refused_isspike_no_converted_user, 0);
+r = did2.convert.roundtrip.check(v1e, {m});
 verifyRoundTrip(testCase, r, 'parameters as a method, no converted user', ...
     findingsFor('parameters as a method, no converted user'));
 
@@ -356,17 +374,67 @@ for c = 1:size(cases, 1)
 end
 end
 
-function testAMethodWithNoConvertedUserStillStatesIsspike(testCase)
-% no converted response uses it (the writer's response waits for its epoch):
-% nothing to rebuild isspike from, so it is written as before (a question for
-% the team, not decided by [response computed from the spike times])
+function testAMethodWithNoConvertedUserIsCarriedAndBuildsNoIsspike(testCase)
+% INVERTED 2026-11-30 (was testAMethodWithNoConvertedUserStillStatesIsspike,
+% which asserted isspike written as a method parameter): [isspike no longer
+% built] (Decided by Jess Haley, 2026-11-30; did-schema#378 item (i) D4):
+% "pass 1 stops building the isspike method parameter for a method no
+% converted response uses". No converted response uses it (the writer's
+% response waits for its epoch), so nothing could rebuild isspike: the
+% parameters document stays v1, carried and counted, and no "isspike" term is
+% built (the collector, controlled below, records none)
+did2.build.unregisteredTerms('-reset');
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
+testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
 v1 = writerParameters('par_u', 1);
 out = runFold(testCase, {writerResponse('resp_u', 'F1', 6, 'par_u'), v1}, {});
-m = bodyWithId(out, 'par_u');
+rows = did2.build.unregisteredTerms();
+rep = out.response_parameters_fold;
+p = bodyWithId(out, 'par_u');
+verifyEqual(testCase, classNameOfBody(p), 'stimulus_response_scalar_parameters_basic');
+verifyEqual(testCase, rep.refused_isspike_no_converted_user, 1);
+verifyEqual(testCase, rep.methods_minted, 0);
+verifyFalse(testCase, isfield(rep, 'isspike_written_no_converted_user'), ...
+    'the counter of isspike written for an unused method is gone');
+names = {};
+if ~isempty(rows); names = {rows.name}; end
+verifyFalse(testCase, any(strcmp(names, 'isspike')), 'no isspike term is built');
+did2.build.parameter(did2.convert.registeredTerm('', 'isspike'), 'Value', 1);
+control = did2.build.unregisteredTerms();
+verifyTrue(testCase, any(strcmp({control.name}, 'isspike')), ...
+    'CONTROL: the collector records an isspike parameter built in this window');
+r = did2.convert.roundtrip.check(v1, migratedWithId(out, 'par_u'));
+verifyTrue(testCase, r.carried);
+verifyRoundTrip(testCase, r, 'parameters with no converted user, carried', {});
+end
+
+function testAUsedMethodBuildsNoIsspikeTerm(testCase)
+% [isspike no longer built] (Jess Haley, 2026-11-30; did-schema#378 item (i)
+% D4): a method a converted response uses never builds the isspike parameter
+% (it was built and then dropped: Test code run 45938412942, 20211116 273
+% built, 0 kept). CONTROL: its other settings are still built
+% (spiketrain_dt, "bin width" EMPTY:0000308)
+did2.build.unregisteredTerms('-reset');
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
+testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
+[stamped, epoch] = onEpoch(convertibleResponse('resp_b1', 'F1', 't00003', 'par_b1'));
+out = runFold(testCase, {stamped, writerParameters('par_b1', 1)}, ...
+    {spikeTrain('el_unit_1', epoch.base.id, 'spk_b1')});
+rows = did2.build.unregisteredTerms();
+rep = out.response_parameters_fold;
+m = bodyWithId(out, 'par_b1');
 assertEqual(testCase, classNameOfBody(m), 'method');
-verifyEqual(testCase, out.response_parameters_fold.isspike_written_no_converted_user, 1);
-verifyTrue(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'), ...
-    asCellOf(m.method.parameters))));
+verifyEqual(testCase, rep.isspike_rebuilt_from_inputs, 1);
+names = {};
+if ~isempty(rows); names = {rows.name}; end
+verifyFalse(testCase, any(strcmp(names, 'isspike')), 'no isspike term is built');
+params = asCellOf(m.method.parameters);
+verifyFalse(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'), params)));
+verifyTrue(testCase, any(cellfun(@(e) isfield(e.variable, 'node') ...
+    && strcmp(char(e.variable.node), 'EMPTY:0000308'), params)), ...
+    'CONTROL: spiketrain_dt is still built');
 end
 
 % ===================== [orphaned response settings are an accepted loss] ===
@@ -397,7 +465,7 @@ verifyEqual(testCase, classNameOfBody(m), 'method');
 verifyEqual(testCase, rep.methods_minted, 1);
 verifyFalse(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'), ...
     asCellOf(m.method.parameters))), 'isspike is not written');
-verifyEqual(testCase, rep.isspike_written_no_converted_user, 0);
+verifyEqual(testCase, rep.refused_isspike_no_converted_user, 0);
 % recorded on the result ...
 verifyEqual(testCase, numel(out.not_migrated), 1);
 verifyEqual(testCase, out.not_migrated(1).id, 'par_o');
@@ -451,6 +519,18 @@ verifyEqual(testCase, wb.sources_unaccounted, 0, describeBatch(wb));
 verifyEmpty(testCase, wb.sources_unaccounted_ids);
 verifyEqual(testCase, did2.convert.roundtrip.closeSourceSum(wb).sources_unaccounted, 0, ...
     'closing the sum again reads what wholeBatch read');
+% and, [uncarried sources fail the run] (Jess Haley, 2026-11-30): the
+% orphan is not migrated by a decision, not "not carried", so nothing is
+% still quarantined, became nothing or lacks a row, and the run does not fail
+verifyEqual(testCase, [wb.sources_still_quarantined, wb.sources_became_nothing, ...
+    wb.sources_without_row], [0 0 0], describeBatch(wb));
+ncMsg = '';
+try
+    did2.convert.roundtrip.requireSourcesCarried(wb);
+catch err
+    ncMsg = err.message;
+end
+verifyEmpty(testCase, ncMsg);
 % THE SAME DOCUMENT, NOT COUNTED. The loop counts every source it reaches
 % under one reason, so no input can leave one uncounted; what can is a
 % defect of the instrument, and the defect the decision answers is the one
@@ -484,10 +564,14 @@ end
 verifySubstring(testCase, msg, 'no source id was identified');
 end
 
-function testAnOrphanWithNoIdenticalUsedTwinIsConvertedAndCounted(testCase)
-% not covered by the decision: converted as before (a method stating
-% isspike), counted apart, not listed, and its id kept. Two cases: another
-% value (freq_response 2), and identical values in another session.
+function testAnOrphanWithNoIdenticalUsedTwinIsCarriedAndCounted(testCase)
+% not covered by [orphaned response settings are an accepted loss]: counted
+% apart, not listed, and its id kept. Two cases: another value (freq_response
+% 2), and identical values in another session. INVERTED 2026-11-30 (was
+% ...IsConvertedAndCounted: a method stating isspike): [isspike no longer
+% built] (Jess Haley, 2026-11-30; did-schema#378 item (i) D4) builds no
+% isspike for a method no converted response uses, so an orphan that states
+% one stays v1, carried, and round trips as itself.
 other = writerParameters('par_s', 1, 0);
 other.base.session_id = '41268b6f5c6a3d4e_00000000000000b2';
 cases = {'another value', writerParameters('par_n', 2, 0), 'par_n'; ...
@@ -504,17 +588,16 @@ for c = 1:size(cases, 1)
     verifyEqual(testCase, rep.orphans_kept_no_identical_twin, 1, label);
     verifyFalse(testCase, isfield(out, 'not_migrated'), label);
     m = bodyWithId(out, oid);
-    verifyEqual(testCase, classNameOfBody(m), 'method', label);
-    verifyTrue(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'), ...
-        asCellOf(m.method.parameters))), [label ': isspike written as before']);
-    verifyEqual(testCase, rep.isspike_written_no_converted_user, 1, label);
+    verifyEqual(testCase, classNameOfBody(m), ...
+        'stimulus_response_scalar_parameters_basic', [label ': carried as v1']);
+    verifyEqual(testCase, rep.refused_isspike_no_converted_user, 1, label);
     verifyEqual(testCase, classNameOfBody(bodyWithId(out, 'par_t')), 'method', label);
     R = did2.convert.migrationReport('collect', out.migrated);
     verifyFalse(testCase, any(strcmp({R.known_v1_defects.document_id}, oid)), label);
     wb = did2.convert.roundtrip.wholeBatch(bodies, out);
     verifyEqual(testCase, wb.ids_accepted_lost, 0, label);
     verifyEqual(testCase, wb.ids_lost, 0, label);
-    % CONTROL for the count above: converted, so compared, not set aside
+    % CONTROL for the count above: carried, so compared, not set aside
     verifyEqual(testCase, wb.sources_not_migrated_by_decision, 0, label);
     verifyEqual(testCase, wb.sources_compared, 3, label);
     verifyEqual(testCase, wb.sources_unaccounted, 0, label);
@@ -751,6 +834,16 @@ end
 
 function c = asCellOf(x)
 if isstruct(x); c = num2cell(x); elseif iscell(x); c = x; else; c = {}; end
+end
+
+function c = migratedWithId(out, id)
+% the migrated documents (a cell of did2.document) whose base.id is ID
+c = {};
+for k = 1:numel(out.migrated)
+    if strcmp(char(out.migrated{k}.get('base.id')), id)
+        c{end+1} = out.migrated{k}; %#ok<AGROW>
+    end
+end
 end
 
 function b = bodyWithId(out, id)

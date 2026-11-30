@@ -46,40 +46,575 @@ function tests = testRawV1RoundTripBath
 %   carried whole as v1 (carry-155; Decided by Jess Haley, 2026-11-03 [Dab
 %   bath units are Dabrowska's]).
 %   Nothing is invented or unplaced.
+%   THE TERM CHECK ([bath terms checked, unregistered baths carried], Decided
+%   by Jess Haley, 2026-11-30): the pass runs with TermRegistry as its caller
+%   set it (armed by default), and the writer's tables name terms the registry
+%   does not hold, so with the check on those baths are carried whole as v1
+%   (testWriterBathsRoundTrip); a bath of registered terms converts
+%   (testARegisteredBathConvertsWithTheCheckOn). The tests of how a bath is
+%   assembled run with the check off (assembleWithTheCheckOff).
+%   THE CORRECTION TABLES ([bath chemicals take ChEBI], [bath units corrected,
+%   not synonyms], [bath with an unregistered term carry row], Decided by Jess
+%   Haley, 2026-11-30): a v1 NCIm chemical with a registered ChEBI row is
+%   written under the ChEBI node, OM:MolarVolumeUnit "Molar" and OM:Acidity
+%   "pH" as om:molar and UO:0000196 (did2.convert.bathTermCorrections), and
+%   the round trip reverses both; a bath with a chemical the table does not
+%   map, and the registry does not hold, is carried citing carry-180.
+%   THE NCIM-ONLY CHEMICALS (the same decision): Dab's NCIm:C0069860,
+%   NCIm:C1172904 and NCIm:C0078080 have no ChEBI node and keep their NCIm
+%   node. did-schema registers them under names that are not Dab's v1 names,
+%   and each ChEBI row's NCIm node as its `equivalent`; with those rows the
+%   three are written under their node and registered name and the round trip
+%   gives v1's name back. THE TESTS REQUIRE THOSE ROWS ([bath tests require
+%   the NCIm rows], Jess Haley, 2026-11-30, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md; the rows are on did-schema
+%   main since #406, aabe9311): requireNcimRows fails unless the registry
+%   holds all three NCIm-only chemicals and the NCIm `equivalent` on every
+%   ChEBI row (11 of 11, carbogen's NCIm:CL1445492 included), so a change
+%   that drops them fails. The "without the rows" branches #555 carried
+%   (the three carried under carry-180) are removed, not inverted: the
+%   decision makes that registry invalid.
 tests = functiontests(localfunctions);
 end
 
 % ===================== the writer's documents round trip ==================
 
 function testWriterBathsRoundTrip(testCase)
-% {label, the bath, carried?, known lost paths}
-coarse = {'epochid.epochid'};   % until epochMint re-points the anchor
+% THE CHECK IS ON ([bath terms checked, unregistered baths carried], Decided
+% by Jess Haley, 2026-11-30, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): "`resolveDeferredBaths` runs
+% with the term check on: a bath whose chemical or location term (taken from
+% the v1 dataset's own mixture table ...) is not registered stays carried as
+% v1, lossless". INVERTED: the writer's Dab and Marder baths converted while
+% the pass turned the check off; their chemicals (NCIm:C1098706, ...), their
+% unit OM:MolarVolumeUnit and the Marder location UBERON:8910010 are not in
+% the registry, so each is now carried whole as v1, nothing lost, counted in
+% baths_carried_unregistered_term, its note naming the refused term. The two
+% carried before assembly (carry-155; a field no resolver reads) are carried
+% as before. CONTROL: a bath whose every term is registered (CHEBI:26710
+% "sodium chloride" in om:molar, at the generic bath) still converts with the
+% check on (testARegisteredBathConvertsWithTheCheckOn).
+% INVERTED AGAIN 2026-11-30 for two cases ([bath chemicals take ChEBI], [bath
+% units corrected, not synonyms], Decided by Jess Haley, 2026-11-30): Dab's
+% one drug (NCIm:C1098706 in OM:MolarVolumeUnit "Molar") and the ACSF in read
+% units (each chemical NCIm with a ChEBI row, or CHEBI:86158; its pH row in
+% OM:Acidity) are written under their ChEBI nodes, om:molar and UO:0000196,
+% all registered, so they convert with the check on; the known finding is the
+% one testARegisteredBathConvertsWithTheCheckOn has (the anchor is on the
+% session until epochMint re-points it). Dab's two drugs (NCIm:C0078080 has no
+% ChEBI node) and Marder's bath (its location UBERON:8910010) are still
+% carried, now citing carry-180 ([bath with an unregistered term carry row]).
+% INVERTED 2026-11-30 for Dab's two drugs, with did-schema's NCIm-only rows
+% (requireNcimRows, [bath tests require the NCIm rows]): NCIm:C0078080 is
+% registered under its NCIm node, so the bath converts, and the round trip
+% gives back v1's name for it (did-schema #400's quick tests, run
+% 46359690064, lost stimulus_bath.mixture_table here before the round trip
+% did). CONTROL: Marder's bath is still carried (its location).
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+requireNcimRows(testCase);
+% {label, the bath, outcome: 'converts', 'unregistered' (carried, carry-180)
+% or 'carried' (before assembly)}
 cases = { ...
-    'Dab one drug', dabBath(oneDrug()), false, coarse; ...
-    'Dab two drugs (a name with commas)', dabBath(twoDrugs()), false, coarse; ...
-    'Dab ACSF (pH, carbogen, osm): carried, carry-155', dabBath(acsf()), true, {}; ...
-    'Dab ACSF with a drug: carried, carry-155', dabBath(acsfWithDrug()), true, {}; ...
-    'an ACSF in read units (pH)', dabBath(acsfReadUnits()), false, coarse; ...
-    'Marder anatomical location', marderBath(), false, coarse; ...
-    'a location field no resolver reads', withLocationExtra(), true, {}};
+    'Dab one drug (mapped to ChEBI)', dabBath(oneDrug()), 'converts'; ...
+    'Dab two drugs (a name with commas; one NCIm-only)', dabBath(twoDrugs()), 'converts'; ...
+    'Dab ACSF (pH, carbogen, osm): carried, carry-155', dabBath(acsf()), 'carried'; ...
+    'Dab ACSF with a drug: carried, carry-155', dabBath(acsfWithDrug()), 'carried'; ...
+    'an ACSF in read units (pH; mapped to ChEBI)', dabBath(acsfReadUnits()), 'converts'; ...
+    'Marder anatomical location (UBERON:8910010)', marderBath(), 'unregistered'; ...
+    'a location field no resolver reads', withLocationExtra(), 'carried'};
 for k = 1:size(cases, 1)
-    [label, v1, carried, known] = cases{k, :};
+    [label, v1, outcome] = cases{k, :};
     [mine, out] = bathOutputs(v1);
     verifyEmpty(testCase, quarantinedBaths(out), [label ': left quarantined']);
     r = did2.convert.roundtrip.check(v1, mine);
     verifyGreaterThan(testCase, r.fields_inspected, 0, [label ': inspected nothing']);
-    verifyEqual(testCase, r.carried, carried, [label ': carried?']);
-    verifyEqual(testCase, sort(lostPaths(r)), sort(known), ...
-        sprintf('%s: lost %s', label, describeLost(r)));
     verifyEmpty(testCase, r.invented, sprintf('%s: invented: %s', label, strjoin(r.invented, ', ')));
     verifyEmpty(testCase, r.unplaced, sprintf('%s: unplaced: %s', label, strjoin(r.unplaced, '; ')));
+    if isfield(out, 'deferred_bath_resolution')
+        verifyEqual(testCase, out.deferred_bath_resolution.baths_carried_unregistered_term, ...
+            double(strcmp(outcome, 'unregistered')), [label ': counted']);
+    end
+    switch outcome
+        case 'converts'
+            verifyFalse(testCase, r.carried, [label ': carried']);
+            verifyEqual(testCase, out.deferred_bath_resolution.baths_resolved, 1, label);
+            verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, ...
+                sprintf('%s: lost %s', label, describeLost(r)));
+            verifyTrue(testCase, any(strcmp('stimulus_bath.mixture_table', [r.matched, r.equivalent])), ...
+                [label ': the mixture table']);
+        otherwise
+            verifyTrue(testCase, r.carried, [label ': carried?']);
+            verifyEmpty(testCase, lostPaths(r), sprintf('%s: lost %s', label, describeLost(r)));
+    end
+    if strcmp(outcome, 'unregistered')
+        verifyEqual(testCase, out.deferred_bath_resolution.baths_resolved, 0, label);
+        n = out.summary.migration_notes.carried_as_v1;
+        ix = find(strcmp(n.ids, v1.base.id), 1);
+        assertNotEmpty(testCase, ix, [label ': no carried_as_v1 note']);
+        verifyTrue(testCase, contains(n.details{ix}, 'term registry does not hold'), ...
+            sprintf('%s: the note does not give the reason: %s', label, n.details{ix}));
+        verifyTrue(testCase, startsWith(n.details{ix}, '[carry-180] needs_mapping:'), ...
+            sprintf('%s: the note does not cite carry-180: %s', label, n.details{ix}));
+        verifyTrue(testCase, any(strcmp(n.register_rows, 'carry-180')), [label ': no carry-180 row']);
+    end
 end
+end
+
+function testARegisteredBathConvertsWithTheCheckOn(testCase)
+% CONTROL for testWriterBathsRoundTrip ([bath terms checked, unregistered
+% baths carried], Jess Haley, 2026-11-30): with the check on, a bath whose
+% chemical (CHEBI:26710 "sodium chloride") and unit (om:molar "molar") are
+% registered, at the generic bath (no location term written), converts: the
+% manipulation, its formulation and its chemical, nothing carried, the same
+% finding as before (the anchor is on the session until epochMint re-points
+% it), and the check is still on after the pass.
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+v1 = dabBath(registeredSaline());
+[mine, out] = bathOutputs(v1);
+verifyTrue(testCase, did2.schema.cache.strictMode('TermRegistry'), 'the pass left the check on');
+verifyEmpty(testCase, quarantinedBaths(out), 'left quarantined');
+rep = out.deferred_bath_resolution;
+verifyEqual(testCase, rep.baths_resolved, 1);
+verifyEqual(testCase, rep.baths_carried_unregistered_term, 0);
+verifyEqual(testCase, rep.refused_bath_assembly_failed, 0);
+classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), mine, 'UniformOutput', false);
+verifyTrue(testCase, any(strcmp(classes, 'manipulation+formulation')), strjoin(classes, ', '));
+verifyTrue(testCase, any(strcmp(classes, 'formulation')), strjoin(classes, ', '));
+verifyTrue(testCase, any(strcmp(classes, 'chemical')), strjoin(classes, ', '));
+r = did2.convert.roundtrip.check(v1, mine);
+verifyFalse(testCase, r.carried);
+verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, describeLost(r));
+verifyEmpty(testCase, r.invented, strjoin(r.invented, ', '));
+verifyEmpty(testCase, r.unplaced, strjoin(r.unplaced, '; '));
+end
+
+% ============ the bath correction tables (2026-11-30) =====================
+% Decided by Jess Haley, 2026-11-30 (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): [bath chemicals take ChEBI],
+% [bath units corrected, not synonyms], [bath with an unregistered term carry
+% row], [carbogen is one chemical], [vasotocin antagonist waits for the Dab
+% import]. The tables are did2.convert.bathTermCorrections.
+
+function testEveryTableChemicalIsARegisteredChEBITerm(testCase)
+% the 11 rows: v1's NCIm node -> the ChEBI node, written under the registry's
+% name, and reversed to v1's node and v1's own name; each ChEBI node is
+% registered (did-schema main ca0e296b). Carbogen is one chemical,
+% CHEBI:757169 ([carbogen is one chemical]).
+expected = { ...
+    'NCIm:C0032825',  'potassium chloride',                     'CHEBI:32588'; ...
+    'NCIm:C0074722',  'sodium bicarbonate',                     'CHEBI:32139'; ...
+    'NCIm:C1165377',  'sodium phosphate, monobasic, anhydrous', 'CHEBI:37585'; ...
+    'NCIm:C0017725',  'D-glucose',                              'CHEBI:17634'; ...
+    'NCIm:C0724622',  'magnesium chloride hexahydrate',         'CHEBI:86345'; ...
+    'NCIm:C1098706',  'arginine-vasopressin',                   'CHEBI:34543'; ...
+    'NCIm:C0030095',  'oxytocin',                               'CHEBI:7872'; ...
+    'NCIm:C0218068',  'relcovaptan',                            'CHEBI:93701'; ...
+    'NCIm:C1136571',  'nelivaptan',                             'CHEBI:749076'; ...
+    'NCIm:CL1445492', 'carbogen',                               'CHEBI:757169'; ...
+    'NCIm:C0037494',  'sodium chloride',                        'CHEBI:26710'};
+t = did2.convert.bathTermCorrections('tables');
+verifyEqual(testCase, numel(t.chemicals), size(expected, 1), 'the table has 11 rows');
+ix = did2.schema.termIndex();
+assertTrue(testCase, ix.present, 'no term registry: nothing could be checked');
+for k = 1:size(expected, 1)
+    [v1node, v1name, chebi] = expected{k, :};
+    w = did2.convert.bathTermCorrections('chemical', v1node, v1name);
+    verifyEqual(testCase, w.node, chebi, [v1node ': the ChEBI node']);
+    reg = did2.convert.registeredTerm(chebi, '');
+    verifyNotEmpty(testCase, reg.name, [chebi ': not registered']);
+    verifyEqual(testCase, w.name, reg.name, [v1node ': the registered name']);
+    verifyTrue(testCase, did2.schema.termRegistered(w, ix), [chebi ': refused by the term check']);
+    back = did2.convert.bathTermCorrections('v1chemical', w.node, w.name);
+    verifyEqual(testCase, back.node, v1node, [chebi ': v1''s node']);
+    verifyEqual(testCase, back.name, v1name, [chebi ': v1''s own name']);
+end
+% the ChEBI rows' `equivalent` ([bath tests require the NCIm rows]): every
+% ChEBI row, carbogen's included (did-schema #406 gave CHEBI:757169 the
+% equivalent NCIm:CL1445492), states exactly its v1 NCIm node; the table
+% still writes the ChEBI node
+requireNcimRows(testCase);
+for k = 1:size(expected, 1)
+    [v1node, ~, chebi] = expected{k, :};
+    e = ix.byNode(did2.schema.curieKey(chebi));
+    verifyEqual(testCase, e.equivalent, {v1node}, [chebi ': the equivalent is not v1''s node']);
+end
+% INVERTED 2026-11-30 (was: the three NCIm-only chemicals are written as
+% given and are not registered). With did-schema's NCIm-only rows, each is
+% written under its NCIm node and the registered name, which is not Dab's v1
+% name, passes the term check, and reverses to v1's node and v1's own name.
+ncimOnly = { ...
+    'NCIm:C0069860', '[Thr4, Gly7]-oxytocin',                     'oxytocin, Thr(4)-Gly(7)-'; ...
+    'NCIm:C1172904', 'argipressin, dCha(4)',                      'argipressin, dCha(4)-'; ...
+    'NCIm:C0078080', 'd(CH2)5(1),Tyr(Me)(2),Arg(8)]-vasopressin', ...
+    'vasopressin, 1-(1-mercaptocyclohexaneacetic acid)-2-(O-methyl-L-tyrosine)-8-L-arginine-'};
+t = did2.convert.bathTermCorrections('tables');
+verifyEqual(testCase, {t.ncim_only.node}, ncimOnly(:, 1)', 'the NCIm-only table');
+verifyEqual(testCase, {t.ncim_only.v1_name}, ncimOnly(:, 2)', 'the NCIm-only table''s v1 names');
+for k = 1:size(ncimOnly, 1)
+    [node, v1name, regname] = ncimOnly{k, :};
+    w = did2.convert.bathTermCorrections('chemical', node, v1name);
+    verifyEqual(testCase, w.node, node, [v1name ': the node changed']);
+    verifyTrue(testCase, did2.schema.termRegistered(w, ix), [v1name ': not registered']);
+    verifyEqual(testCase, w.name, regname, [v1name ': not the registered name']);
+    verifyNotEqual(testCase, w.name, v1name, [v1name ': the fixture''s names are the same']);
+    back = did2.convert.bathTermCorrections('v1chemical', w.node, w.name);
+    verifyEqual(testCase, back.node, node, [v1name ': v1''s node']);
+    verifyEqual(testCase, back.name, v1name, [v1name ': v1''s own name']);
+    key = did2.convert.bathTermCorrections('chemicalKey', node);
+    verifyTrue(testCase, key.mapped, [v1name ': not compared by its node']);
+end
+% CONTROL: the empty node of the vasotocin antagonist names no row in either
+% table, is written as given, and is not registered
+c = {'NCIm:', 'd(CH2)5(1), D-Tyr(2), Thr(4), Orn(8), des-Gly-NH2(9)]-Vasotocin trifluoroacetate salt'};
+w = did2.convert.bathTermCorrections('chemical', c{:});
+verifyEqual(testCase, w.node, c{1}, [c{2} ': changed']);
+verifyEqual(testCase, w.name, c{2}, [c{2} ': renamed']);
+verifyFalse(testCase, did2.schema.termRegistered(w, ix), [c{2} ': registered?']);
+key = did2.convert.bathTermCorrections('chemicalKey', c{1});
+verifyFalse(testCase, key.mapped, [c{2} ': in a table']);
+end
+
+function testAMappedChemicalBecomesChEBIAndRoundTrips(testCase)
+% [bath chemicals take ChEBI]: with the check on, a bath of the ten mapped
+% chemicals Dab states in molar converts; every chemical document names the
+% ChEBI node under its registered name (no NCIm node is written), and the
+% round trip rebuilds v1's NCIm node and v1's own name row by row
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+v1 = dabBath(mappedChemicals());
+[mine, out] = bathOutputs(v1);
+rep = out.deferred_bath_resolution;
+verifyEqual(testCase, rep.baths_resolved, 1, 'not converted');
+verifyEqual(testCase, rep.baths_carried_unregistered_term, 0);
+subs = substancesOf(mine);
+src = tableRows(v1.stimulus_bath.mixture_table);
+assertEqual(testCase, numel(subs), numel(src), 'one chemical per row');
+for k = 1:numel(src)
+    w = did2.convert.bathTermCorrections('chemical', src(k).node, src(k).name);
+    verifyTrue(testCase, startsWith(w.node, 'CHEBI:'), [src(k).node ': not mapped']);
+    verifyEqual(testCase, subs{k}.node, w.node, [src(k).name ': the ChEBI node']);
+    verifyEqual(testCase, subs{k}.name, did2.convert.registeredTerm(w.node, '').name, ...
+        [src(k).name ': the registered name']);
+end
+verifyEmpty(testCase, regexp(strjoin(cellfun(@(d) jsonencode(d.toStruct()), mine, ...
+    'UniformOutput', false), ' '), 'NCIm:C', 'once'), 'an NCIm node was written');
+back = did2.convert.roundtrip.stimulus_bath(structs(mine));
+rows = tableRows(back.stimulus_bath.mixture_table);
+assertEqual(testCase, numel(rows), numel(src), 'rows rebuilt');
+for k = 1:numel(src)
+    verifyEqual(testCase, rows(k).node, src(k).node, sprintf('row %d: v1''s node', k));
+    verifyEqual(testCase, rows(k).name, src(k).name, sprintf('row %d: v1''s own name', k));
+    verifyEqual(testCase, rows(k).unode, 'OM:MolarVolumeUnit', sprintf('row %d: v1''s unit', k));
+    verifyEqual(testCase, rows(k).uname, 'Molar', sprintf('row %d: v1''s unit name', k));
+end
+r = did2.convert.roundtrip.check(v1, mine);
+verifyFalse(testCase, r.carried);
+verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, describeLost(r));
+verifyEmpty(testCase, r.invented, strjoin(r.invented, ', '));
+verifyEmpty(testCase, r.unplaced, strjoin(r.unplaced, '; '));
+% CONTROL: the comparison still sees a different chemical -- v1 naming
+% potassium chloride where the output came from sodium chloride is lost
+other = v1;
+other.stimulus_bath.mixture_table = strrep(v1.stimulus_bath.mixture_table, ...
+    'NCIm:C0037494,"sodium chloride"', 'NCIm:C0032825,"potassium chloride"');
+verifyNotEqual(testCase, other.stimulus_bath.mixture_table, v1.stimulus_bath.mixture_table, ...
+    'the fixture changed the row');
+r = did2.convert.roundtrip.check(other, mine);
+verifyTrue(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), describeLost(r));
+% CONTROL: and a different name for a chemical the table does not map
+v2 = dabBath(alreadyChEBI());
+mine2 = bathOutputs(v2);
+renamed = v2;
+renamed.stimulus_bath.mixture_table = strrep(v2.stimulus_bath.mixture_table, ...
+    ',FE201874,', ',FE 201874,');
+verifyNotEqual(testCase, renamed.stimulus_bath.mixture_table, v2.stimulus_bath.mixture_table, ...
+    'the fixture renamed the row');
+r = did2.convert.roundtrip.check(renamed, mine2);
+verifyTrue(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), describeLost(r));
+end
+
+function testAnUnmappedChemicalCarriesCitingCarry180(testCase)
+% [bath with an unregistered term carry row], [vasotocin antagonist waits for
+% the Dab import]: a chemical the registry does not hold (the vasotocin
+% antagonist's empty node) is not registered, so with the check on the bath
+% is carried whole as v1, nothing lost, counted, its note citing carry-180.
+% Dab's three NCIm-only chemicals are registered ([bath tests require the
+% NCIm rows]) and convert (testAnNCImOnlyChemicalKeepsItsNodeAndRoundTrips).
+% CONTROL: a mapped chemical in the same shape (oneDrug) converts.
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+header = ['ontologyName,name,value,ontologyUnit,unitName' newline];
+cases = {{'the vasotocin antagonist (empty node)', 'NCIm:,"d(CH2)5(1), D-Tyr(2), Thr(4), Orn(8), des-Gly-NH2(9)]-Vasotocin trifluoroacetate salt",4e-07,OM:MolarVolumeUnit,Molar'}};
+for c = cases
+    label = c{1}{1};
+    row = c{1}{2};
+    v1 = dabBath([header row newline]);
+    [mine, out] = bathOutputs(v1);
+    rep = out.deferred_bath_resolution;
+    verifyEmpty(testCase, quarantinedBaths(out), [label ': left quarantined']);
+    verifyEqual(testCase, rep.baths_carried_unregistered_term, 1, [label ': counted']);
+    verifyEqual(testCase, rep.baths_resolved, 0, label);
+    verifyEqual(testCase, rep.refused_bath_assembly_failed, 0, label);
+    assertEqual(testCase, numel(mine), 1, [label ': not one document, the carry']);
+    verifyEqual(testCase, char(mine{1}.get('document_class.schema_version')), 'did_v1', label);
+    r = did2.convert.roundtrip.check(v1, mine);
+    verifyTrue(testCase, r.carried, label);
+    verifyEmpty(testCase, lostPaths(r), sprintf('%s: lost %s', label, describeLost(r)));
+    n = out.summary.migration_notes.carried_as_v1;
+    ix = find(strcmp(n.ids, v1.base.id), 1);
+    assertNotEmpty(testCase, ix, [label ': no carried_as_v1 note']);
+    verifyTrue(testCase, startsWith(n.details{ix}, '[carry-180] needs_mapping:'), ...
+        sprintf('%s: the note does not cite carry-180: %s', label, n.details{ix}));
+    verifyTrue(testCase, any(strcmp(n.register_rows, 'carry-180')), [label ': no carry-180 row']);
+end
+v1 = dabBath(oneDrug());
+[~, out] = bathOutputs(v1);
+verifyEqual(testCase, out.deferred_bath_resolution.baths_resolved, 1, 'control: a mapped chemical converts');
+verifyEqual(testCase, out.deferred_bath_resolution.baths_carried_unregistered_term, 0, 'control');
+end
+
+function testAnNCImOnlyChemicalKeepsItsNodeAndRoundTrips(testCase)
+% [bath chemicals take ChEBI] (Decided by Jess Haley, 2026-11-30): "a chemical
+% with no ChEBI node ... keeps its NCIm node". With did-schema's NCIm-only rows
+% (requireNcimRows, [bath tests require the NCIm rows]), a bath of each of
+% Dab's three converts with the check on: its chemical names the NCIm node
+% under the registered name, which is not Dab's v1 name, and the round trip
+% rebuilds v1's node and v1's own name, nothing lost but the known
+% epochid.epochid.
+% CONTROL: v1 naming another NCIm-only chemical's node is reported lost, so
+% the comparison by node still sees a different chemical.
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+requireNcimRows(testCase);
+header = ['ontologyName,name,value,ontologyUnit,unitName' newline];
+cases = ncimOnlyRows();
+for k = 1:numel(cases)
+    label = cases{k}{1};
+    row = cases{k}{2};
+    v1 = dabBath([header row newline]);
+    [mine, out] = bathOutputs(v1);
+    rep = out.deferred_bath_resolution;
+    verifyEmpty(testCase, quarantinedBaths(out), [label ': left quarantined']);
+    verifyEqual(testCase, rep.baths_resolved, 1, [label ': not converted']);
+    verifyEqual(testCase, rep.baths_carried_unregistered_term, 0, [label ': carried']);
+    src = tableRows(v1.stimulus_bath.mixture_table);
+    subs = substancesOf(mine);
+    assertEqual(testCase, numel(subs), 1, [label ': one chemical']);
+    reg = did2.convert.registeredTerm(src(1).node, '');
+    verifyEqual(testCase, subs{1}.node, src(1).node, [label ': the NCIm node']);
+    verifyEqual(testCase, subs{1}.name, reg.name, [label ': the registered name']);
+    verifyNotEqual(testCase, subs{1}.name, src(1).name, [label ': v1''s name was written']);
+    back = did2.convert.roundtrip.stimulus_bath(structs(mine));
+    rows = tableRows(back.stimulus_bath.mixture_table);
+    assertEqual(testCase, numel(rows), 1, [label ': rows rebuilt']);
+    verifyEqual(testCase, rows(1).node, src(1).node, [label ': v1''s node']);
+    verifyEqual(testCase, rows(1).name, src(1).name, [label ': v1''s own name']);
+    r = did2.convert.roundtrip.check(v1, mine);
+    verifyFalse(testCase, r.carried, label);
+    verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, sprintf('%s: lost %s', label, describeLost(r)));
+    verifyEmpty(testCase, r.invented, strjoin(r.invented, ', '));
+    verifyEmpty(testCase, r.unplaced, strjoin(r.unplaced, '; '));
+    % CONTROL: another NCIm-only node in v1 is lost
+    other = v1;
+    other.stimulus_bath.mixture_table = strrep(v1.stimulus_bath.mixture_table, ...
+        src(1).node, cases{mod(k, numel(cases)) + 1}{3});
+    verifyNotEqual(testCase, other.stimulus_bath.mixture_table, v1.stimulus_bath.mixture_table, ...
+        [label ': the fixture changed the node']);
+    r = did2.convert.roundtrip.check(other, mine);
+    verifyTrue(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), ...
+        sprintf('%s: control: %s', label, describeLost(r)));
+end
+end
+
+function c = ncimOnlyRows()
+% Dab's three NCIm-only chemicals as NDI's Dabrowska table writes them
+% (dabrowska_mixtures.json, NDI-matlab locked main): {label, row, node}
+c = {{'[Thr4, Gly7]-oxytocin', 'NCIm:C0069860,"[Thr4, Gly7]-oxytocin",4e-07,OM:MolarVolumeUnit,Molar', 'NCIm:C0069860'}, ...
+    {'dCha(4)-argipressin', 'NCIm:C1172904,"argipressin, dCha(4)",1e-06,OM:MolarVolumeUnit,Molar', 'NCIm:C1172904'}, ...
+    {'the vasopressin analogue', 'NCIm:C0078080,"d(CH2)5(1),Tyr(Me)(2),Arg(8)]-vasopressin",1e-06,OM:MolarVolumeUnit,Molar', 'NCIm:C0078080'}};
+end
+
+function requireNcimRows(testCase)
+% [bath tests require the NCIm rows] (Jess Haley, 2026-11-30, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): the registry must hold
+% did-schema's rows for [bath chemicals take ChEBI] -- the three NCIm-only
+% chemicals, and on every ChEBI row of the table (carbogen's included) its v1
+% NCIm node as `equivalent` -- or the bath tests fail. The counts are printed
+% with their denominators.
+ix = did2.schema.termIndex();
+assertTrue(testCase, ix.present, 'no term registry: nothing could be checked');
+t = did2.convert.bathTermCorrections('tables');
+nodes = {t.ncim_only.node};
+assertNotEmpty(testCase, nodes, 'the NCIm-only table is empty: nothing could be checked');
+assertNotEmpty(testCase, t.chemicals, 'the ChEBI table is empty: nothing could be checked');
+nOnly = sum(cellfun(@(n) isKey(ix.byNode, did2.schema.curieKey(n)), nodes));
+nEq = 0;
+for k = 1:numel(t.chemicals)
+    key = did2.schema.curieKey(t.chemicals(k).node);
+    if isKey(ix.byNode, key)
+        e = ix.byNode(key);
+        nEq = nEq + any(strcmp(e.equivalent, t.chemicals(k).v1_node));
+    end
+end
+fprintf(['NCIM ROWS: %d of %d NCIm-only bath chemicals registered; %d of %d ' ...
+    'ChEBI rows state their NCIm equivalent\n'], nOnly, numel(nodes), nEq, numel(t.chemicals));
+assertTrue(testCase, nOnly == numel(nodes) && nEq == numel(t.chemicals), sprintf(['the ' ...
+    'registry does not hold every NCIm row ([bath tests require the NCIm rows]): %d of %d ' ...
+    'NCIm-only, %d of %d equivalents'], nOnly, numel(nodes), nEq, numel(t.chemicals)));
+end
+
+function testBathUnitsAreCorrectedAndReversed(testCase)
+% [bath units corrected, not synonyms]: OM:MolarVolumeUnit "Molar" is written
+% as om:molar "molar" and OM:Acidity "pH" (the pH row) as UO:0000196 "pH";
+% the round trip rebuilds v1's ids. Neither v1 unit is written anywhere.
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+v1 = dabBath(acsfReadUnits());
+[mine, out] = bathOutputs(v1);
+verifyEqual(testCase, out.deferred_bath_resolution.baths_resolved, 1, 'not converted');
+f = formulationOf(mine);
+ing = ingredientsOf(f);
+assertNotEmpty(testCase, ing);
+for k = 1:numel(ing)
+    verifyEqual(testCase, ing{k}.concentration.source_unit.node, 'om:molar', sprintf('ingredient %d', k));
+    verifyEqual(testCase, ing{k}.concentration.source_unit.name, 'molar', sprintf('ingredient %d', k));
+end
+verifyEqual(testCase, f.formulation.value.ph.source_unit.node, 'UO:0000196');
+verifyEqual(testCase, f.formulation.value.ph.source_unit.name, 'pH');
+txt = strjoin(cellfun(@(d) jsonencode(d.toStruct()), mine, 'UniformOutput', false), ' ');
+verifyEmpty(testCase, strfind(txt, 'OM:MolarVolumeUnit'), 'OM:MolarVolumeUnit was written');
+verifyEmpty(testCase, strfind(txt, 'OM:Acidity'), 'OM:Acidity was written');
+back = did2.convert.roundtrip.stimulus_bath(structs(mine));
+rows = tableRows(back.stimulus_bath.mixture_table);
+isPh = strcmp({rows.name}, 'pH');
+assertEqual(testCase, nnz(isPh), 1, 'the pH row');
+verifyEqual(testCase, rows(isPh).unode, 'OM:Acidity');
+verifyEqual(testCase, rows(isPh).uname, 'pH');
+verifyTrue(testCase, all(strcmp({rows(~isPh).unode}, 'OM:MolarVolumeUnit')), strjoin({rows(~isPh).unode}, ', '));
+verifyTrue(testCase, all(strcmp({rows(~isPh).uname}, 'Molar')), strjoin({rows(~isPh).uname}, ', '));
+r = did2.convert.roundtrip.check(v1, mine);
+verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, describeLost(r));
+% CONTROL: another pH unit in v1 is lost, so the comparison reads the unit
+v3 = v1;
+v3.stimulus_bath.mixture_table = strrep(v1.stimulus_bath.mixture_table, ',OM:Acidity,pH', ',UO:0000000,pH');
+verifyNotEqual(testCase, v3.stimulus_bath.mixture_table, v1.stimulus_bath.mixture_table, 'the fixture changed the unit');
+r = did2.convert.roundtrip.check(v3, mine);
+verifyTrue(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), describeLost(r));
+% CONTROL: a unit not in the table, OM:MolarVolumeUnit under another name
+% ("mM"), is written as given (the check off: it is not registered)
+did2.schema.cache.strictMode('TermRegistry', false);
+v2 = dabBath(tableOf({'mM', 125, 0.125}));
+mine2 = bathOutputs(v2);
+c = ingredientsOf(formulationOf(mine2));
+verifyEqual(testCase, c{1}.concentration.source_unit.node, 'OM:MolarVolumeUnit');
+verifyEqual(testCase, c{1}.concentration.source_unit.name, 'mM');
+r = did2.convert.roundtrip.check(v2, mine2);
+verifyFalse(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), describeLost(r));
+end
+
+function testAnAlreadyChEBINodeIsUnchanged(testCase)
+% a v1 chemical already under a ChEBI node (Dab's CHEBI:234125 "FE201874" and
+% CHEBI:86158 "calcium chloride dihydrate") is not in the table: it is written
+% as the registry holds it, and the round trip gives back the same node and
+% name, not an NCIm one
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+v1 = dabBath(alreadyChEBI());
+[mine, out] = bathOutputs(v1);
+verifyEqual(testCase, out.deferred_bath_resolution.baths_resolved, 1, 'not converted');
+subs = substancesOf(mine);
+assertEqual(testCase, numel(subs), 2);
+verifyEqual(testCase, subs{1}.node, 'CHEBI:234125');
+verifyEqual(testCase, subs{1}.name, 'FE201874');
+verifyEqual(testCase, subs{2}.node, 'CHEBI:86158');
+verifyEqual(testCase, subs{2}.name, 'calcium chloride dihydrate');
+back = did2.convert.roundtrip.stimulus_bath(structs(mine));
+rows = tableRows(back.stimulus_bath.mixture_table);
+verifyEqual(testCase, {rows.node}, {'CHEBI:234125', 'CHEBI:86158'});
+verifyEqual(testCase, {rows.name}, {'FE201874', 'calcium chloride dihydrate'});
+r = did2.convert.roundtrip.check(v1, mine);
+verifyFalse(testCase, r.carried);
+verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, describeLost(r));
+end
+
+function t = mappedChemicals()
+% the ten mapped chemicals Dab states in molar (carbogen's Dab row is in
+% "saturation", carried before assembly), v1's nodes and names
+t = ['ontologyName,name,value,ontologyUnit,unitName' newline ...
+    'NCIm:C0037494,"sodium chloride",0.1225,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0032825,"potassium chloride",0.0035,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0074722,"sodium bicarbonate",0.025,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C1165377,"sodium phosphate, monobasic, anhydrous",0.001,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0017725,"D-glucose",0.02,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0724622,"magnesium chloride hexahydrate",0.001,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C1098706,arginine-vasopressin,2e-07,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0030095,oxytocin,2e-07,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0218068,relcovaptan,5e-06,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C1136571,nelivaptan,1e-06,OM:MolarVolumeUnit,Molar' newline];
+end
+
+function t = alreadyChEBI()
+t = ['ontologyName,name,value,ontologyUnit,unitName' newline ...
+    'CHEBI:234125,FE201874,2e-07,OM:MolarVolumeUnit,Molar' newline ...
+    'CHEBI:86158,"calcium chloride dihydrate",0.0025,OM:MolarVolumeUnit,Molar' newline];
+end
+
+function subs = substancesOf(docs)
+% the chemicals' substances, in the formulation's ingredient order
+% (edges read with did2.convert.v1read.readDependsOn: either spelling)
+f = formulationOf(docs);
+ids = did2.convert.v1read.readDependsOn(f, 'Name', '^ingredient_id$');
+subs = {};
+for j = 1:numel(ids)
+    for k = 1:numel(docs)
+        if strcmp(char(docs{k}.get('base.id')), char(ids(j).document_id))
+            subs{end+1} = docs{k}.get('chemical.value').substance; %#ok<AGROW>
+        end
+    end
+end
+end
+
+function rows = tableRows(raw)
+% a mixture_table text's rows {node, name, unode, uname}, the header skipped
+rows = struct('node', {}, 'name', {}, 'unode', {}, 'uname', {});
+lines = regexp(char(raw), '\r?\n', 'split');
+for i = 1:numel(lines)
+    line = strtrim(lines{i});
+    if isempty(line); continue; end
+    cols = regexp(line, '("([^"]|"")*"|[^,]*)(,|$)', 'tokens');
+    cols = cellfun(@(c) unq(c{1}), cols, 'UniformOutput', false);
+    if strcmpi(cols{1}, 'ontologyName'); continue; end
+    while numel(cols) < 5; cols{end+1} = ''; end %#ok<AGROW>
+    rows(end+1) = struct('node', cols{1}, 'name', cols{2}, 'unode', cols{4}, ...
+        'uname', cols{5}); %#ok<AGROW>
+end
+end
+
+function t = unq(t)
+t = strtrim(t);
+if numel(t) >= 2 && t(1) == '"' && t(end) == '"'
+    t = strrep(t(2:end-1), '""', '"');
+end
+end
+
+function assembleWithTheCheckOff(testCase)
+% [bath terms checked, unregistered baths carried] (Jess Haley, 2026-11-30):
+% the pass leaves the TermRegistry check as its caller set it, and the
+% writer's tables below name chemicals and units the registry does not hold,
+% so with the check on they are carried (testWriterBathsRoundTrip). A test of
+% how a bath is ASSEMBLED runs the pass with the check off, the condition the
+% pass itself imposed until that decision, so its assertions are unchanged.
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 end
 
 function testTheEpochAnchoredBathRoundTrips(testCase)
 % [one bath shape] (Jess Haley, 2026-10-27): once did2.convert.epochMint holds
 % the bath's epoch, the anchor names it and the bath round trips with its
 % stimulator AND its epoch
+assembleWithTheCheckOff(testCase);
 for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
         {'an ACSF in read units', dabBath(acsfReadUnits()), {}}, ...
         {'Marder anatomical location', marderBath(), {}}}
@@ -113,6 +648,7 @@ function testAPhOrOsmolarityRowIsComparedByWhatItStates(testCase)
 % equal; its number is kept and is compared
 % (the ACSF without its carbogen and osm rows, which [Dab bath units are
 % Dabrowska's] carries: testAnUnreadUnitCarriesTheBath)
+assembleWithTheCheckOff(testCase);
 v1 = dabBath(acsfReadUnits());
 mine = bathOutputs(v1);
 r = did2.convert.roundtrip.check(v1, mine);
@@ -175,6 +711,7 @@ end
 
 function testAPrefixedMolarUnitGetsItsMolar(testCase)
 % {unitName, number, molar}
+assembleWithTheCheckOff(testCase);
 rows = { ...
     'Molar',      0.002,  0.002; ...
     'M',          0.002,  0.002; ...
@@ -199,7 +736,17 @@ for k = 1:size(rows, 1)
     c = ing{k}.concentration;
     label = sprintf('row %d (%s)', k, rows{k, 1});
     verifyEqual(testCase, c.source_numeric, rows{k, 2}, [label ': the number as written']);   % the new numeric shape
-    verifyEqual(testCase, c.source_unit.name, rows{k, 1}, [label ': the unit as written']);
+    if strcmp(rows{k, 1}, 'Molar')
+        % INVERTED 2026-11-30 for this row ([bath units corrected, not
+        % synonyms], Decided by Jess Haley): OM:MolarVolumeUnit "Molar" is
+        % written as the registered om:molar "molar"; every other spelling
+        % under OM:MolarVolumeUnit is not in the table and is kept as written
+        verifyEqual(testCase, c.source_unit.node, 'om:molar', [label ': the corrected unit']);
+        verifyEqual(testCase, c.source_unit.name, 'molar', [label ': the corrected unit']);
+    else
+        verifyEqual(testCase, c.source_unit.node, 'OM:MolarVolumeUnit', [label ': the unit as written']);
+        verifyEqual(testCase, c.source_unit.name, rows{k, 1}, [label ': the unit as written']);
+    end
     assertTrue(testCase, isfield(c, 'molar') && ~isempty(c.molar), [label ': no molar']);
     verifyEqual(testCase, c.molar, rows{k, 3}, 'RelTol', 1e-12, label);
 end
@@ -230,6 +777,7 @@ end
 end
 
 function testANumberWithNoUnitIsAGap(testCase)
+assembleWithTheCheckOff(testCase);
 v1 = dabBath(tableOf({'Molar', 0.1, 0.1; '', 3, []}));
 did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
@@ -245,6 +793,7 @@ verifyEqual(testCase, {g.field}, {'formulation.value.ingredients(2).concentratio
 end
 
 function testAnOsmolarityInOsmolesPerLitreGetsItsOsmolar(testCase)
+assembleWithTheCheckOff(testCase);
 for c = {{'mOsm/L', 290, 0.29}, {'Osm/L', 0.3, 0.3}, {'mOsM', 300, 0.3}, ...
         {'milliosmolar', 280, 0.28}}
     [u, value, expected] = c{1}{:};
@@ -267,6 +816,7 @@ function testAnOsmolarityInAnotherUnitIsAGap(testCase)
 % a bare mOsm says neither per litre nor per kg ([Dab bath units are
 % Dabrowska's] says so of "osm", which unreadUnitRows carries); mOsm/kg is an
 % osmolality; no unit at all: each is a gap naming the canonical `osmolar`
+assembleWithTheCheckOff(testCase);
 for u = {'mOsm', 'mOsm/kg', ''}
     v1 = dabBath([tableOf({'Molar', 0.1, 0.1}) ...
         sprintf('NCIm:C0439186,"osmolarity",290,,%s\n', u{1})]);
@@ -329,6 +879,7 @@ function testEveryWriterFieldIsAccountedFor(testCase)
 % the denominator is the writer's document: every leaf is matched, restated,
 % equivalent, not set, exempt or one of the known findings, and the ones the
 % bath is built from by name
+assembleWithTheCheckOff(testCase);
 v1 = dabBath(oneDrug());
 r = did2.convert.roundtrip.check(v1, bathOutputs(v1));
 accounted = [r.matched, r.restated, r.equivalent, r.not_set, r.exempt, lostPaths(r)];
@@ -428,6 +979,7 @@ end
 
 function testABrokenAssemblyIsReportedLost(testCase)
 % a concentration changed
+assembleWithTheCheckOff(testCase);
 v1 = dabBath(oneDrug());
 docs = structs(bathOutputs(v1));
 for k = 1:numel(docs)
@@ -474,6 +1026,7 @@ verifyTrue(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.location.ontologyNo
 end
 
 function testADifferentSourceIsReportedLost(testCase)
+assembleWithTheCheckOff(testCase);
 v1 = dabBath(oneDrug());
 mine = bathOutputs(v1);
 v1.base.datestamp = '2025-01-01T00:00:00.000Z';
@@ -485,6 +1038,7 @@ verifyEqual(testCase, sort(lostPaths(r)), sort({'base.datestamp', ...
 end
 
 function testAnUnplacedDocumentFailsTheRoundTrip(testCase)
+assembleWithTheCheckOff(testCase);
 v1 = dabBath(oneDrug());
 mine = bathOutputs(v1);
 other = bathOutputs(marderBath());
@@ -670,6 +1224,13 @@ t = ['ontologyName,name,value,ontologyUnit,unitName' newline ...
     'NCIm:C4048290,"pH",7.4,OM:Acidity,pH' newline ...
     'NCIm:CL1445492,"carbogen",1,NCIm:C0522534,saturation' newline ...
     'NCIm:C0439186,"osm",0.29,NCIm:C0439186,osm' newline];
+end
+
+function t = registeredSaline()
+% one row whose chemical and unit the term registry holds (did-schema main
+% 6257fff8: CHEBI:26710 "sodium chloride", om:molar "molar")
+t = ['ontologyName,name,value,ontologyUnit,unitName' newline ...
+    'CHEBI:26710,"sodium chloride",0.125,om:molar,molar' newline];
 end
 
 function t = acsfReadUnits()

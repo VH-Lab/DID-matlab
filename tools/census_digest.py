@@ -156,6 +156,9 @@ POST_PASSES = [
         # [Dab bath units are Dabrowska's] (Jess Haley, 2026-11-03): a bath with
         # a mixture row in "osm" or "saturation" is carried as v1
         ("baths_carried_unread_unit", "baths CARRIED as v1: a row in osm / saturation (carry-155)"),
+        # [bath terms checked, unregistered baths carried] (Jess Haley,
+        # 2026-11-30): a bath naming a term the registry does not hold
+        ("baths_carried_unregistered_term", "baths CARRIED as v1: a term the registry does not hold"),
         ("bath_anchors_no_time", "  'no_time' clock: session anchor kept"),
         ("bath_anchors_handed_over", "anchors handed to epochMint for their epoch"),
     ]),
@@ -688,6 +691,12 @@ POST_PASSES = [
         ("mode_statements_dropped_recorded", "  DROPPED: a recorded probe whose kind and recording modes rebuild the word ([recording mode terms])"),
         ("mode_statements_kept_named_in_probemap", "  kept: a probe-map row names the probe and its modes do not rebuild the word"),
         ("mode_statements_kept_session_not_ingested", "  kept: the session has no ingested epoch (NDI's second pass reads it)"),
+        # Jess Haley 2026-11-30 [patch element type no longer built]: pass 1
+        # builds no `element type` statement for a shared-kind probe of an
+        # ingested session; this pass builds the ones it keeps.
+        ("mode_statements_deferred_read", "`element type` statements pass 1 did not build (read here)"),
+        ("mode_statements_built_kept", "  BUILT here, where kept"),
+        ("mode_statements_build_quarantined", "  QUARANTINED when built here"),
         ("channels_unbindable_type", "  rows whose channel type is not one of the ten channel types (no wiring)"),
         ("channels_derived_read_mode", "  channel groups naming a derived read mode (dep, den, dimp, ...; not a channel type)"),
         ("rigs_without_daqsystem", "  rigs a devicestring names with no daqsystem document (no system minted)"),
@@ -915,7 +924,10 @@ POST_PASSES = [
         ("spike_input_ambiguous", "  two or more matching (not guessed; listed)"),
         ("spike_input_link_quarantined", "  link did not validate (kept without it)"),
         ("isspike_rebuilt_from_inputs", "methods with isspike NOT written (rebuilt from inputs)"),
-        ("isspike_written_no_converted_user", "  methods still stating isspike (no converted user)"),
+        # Jess Haley 2026-11-30 [isspike no longer built]: no isspike
+        # parameter is built; a parameters document no converted response
+        # uses that states isspike keeps it v1.
+        ("refused_isspike_no_converted_user", "  REFUSED: states isspike, no converted user (kept v1)"),
         ("refused_isspike_disagrees", "  REFUSED: isspike disagrees with the inputs (kept v1)"),
         # Jess Haley 2026-11-12 [orphaned response settings are an accepted
         # loss]: a parameters document nothing refers to, with an identical
@@ -952,6 +964,9 @@ POST_PASSES = [
         # date_created/date_updated have no home in the data_body model is no
         # longer folded with the dates dropped; it is refused and carried as v1.
         ("refused_unplaced_dates", "  dates have no home: CARRIED AS v1"),
+        # [generic file with no format needs mapping] (Jess Haley, 2026-11-30):
+        # an empty formatOntology is carried as v1 (carry-179)
+        ("refused_no_format", "  no formatOntology: CARRIED AS v1 (carry-179)"),
         # pass 1 carried it as v1 (carry-100, carry-064): never folded
         ("refused_carried_as_v1", "  carried as v1 by pass 1: not folded"),
         ("fold_quarantined", "QUARANTINED by the fold"),

@@ -381,8 +381,12 @@ result.reference_integrity = ...
 % `audit_failed`, never as a clean result, and it gates nothing here, with
 % ONE exception, as there: [unaccounted source fails the run] (Decided by
 % Jess Haley, 2026-11-30; DID-matlab #536). 'did2:convert:sourcesUnaccounted'
-% is recorded here and made FATAL below, after writeCorpusReport.
+% is recorded here and made FATAL below, after writeCorpusReport; and so is
+% 'did2:convert:sourcesNotCarried' ([uncarried sources fail the run], Decided
+% by Jess Haley, 2026-11-30, the same document), raised by
+% did2.convert.roundtrip.requireSourcesCarried, with the whole report kept.
 sourcesUnaccountedFailure = '';
+sourcesNotCarriedFailure = '';
 try
     result.whole_batch_round_trip = did2.convert.roundtrip.wholeBatch(bodies, result);
     wb = result.whole_batch_round_trip;
@@ -401,6 +405,33 @@ try
         wb.sources_no_inverse, wb.sources_not_migrated_by_decision, ...
         wb.sources_became_nothing, wb.sources_without_row, ...
         wb.sources_unaccounted, wb.unattributed_documents);
+    % [uncarried sources fail the run] (Decided by Jess Haley, 2026-11-30,
+    % did-schema did_v2_go_forward_class_audit.md): a v1 source still
+    % quarantined, that became nothing, or that no source row names. Each
+    % class is printed with its count and up to 5 ids, and the whole report
+    % (with <term>_by_class and <term>_ids_by_class) is kept; the error is
+    % made FATAL below, after writeCorpusReport.
+    for term = {'still_quarantined', 'became_nothing', 'without_row'}
+        cnt = wb.([term{1} '_by_class']);
+        eg = wb.([term{1} '_ids_by_class']);
+        cs = fieldnames(cnt);
+        for k = 1:numel(cs)
+            ids = {};
+            if isfield(eg, cs{k}); ids = eg.(cs{k}); end
+            fprintf('[PRED]   not carried (%s) %s: %d, e.g. %s\n', term{1}, ...
+                cs{k}, cnt.(cs{k}), strjoin(ids, ', '));
+        end
+    end
+    try
+        did2.convert.roundtrip.requireSourcesCarried(wb);
+    catch ncErr
+        if ~strcmp(ncErr.identifier, 'did2:convert:sourcesNotCarried')
+            rethrow(ncErr);
+        end
+        sourcesNotCarriedFailure = ncErr.message;
+        result.whole_batch_round_trip.failed = ncErr.identifier;
+        fprintf('[PRED] WHOLE-BATCH ROUND TRIP FAILED: %s\n', ncErr.message);
+    end
 catch wbErr
     result.whole_batch_round_trip = struct('audit_failed', wbErr.message);
     if strcmp(wbErr.identifier, 'did2:convert:sourcesUnaccounted')
@@ -411,6 +442,10 @@ catch wbErr
         fprintf('[PRED] WHOLE-BATCH ROUND TRIP NOT MEASURED: %s\n', wbErr.message);
     end
 end
+
+% [instrument of an epoch interaction is a link] (Decided by Jess Haley,
+% 2026-11-26): the census asked for before it is built (report-only)
+result.epoch_instrument_census = did2.unittest.helpers.epochInstrumentCensus('PRED', result);
 
 reasons = did2.unittest.helpers.topQuarantineReasons(result.quarantine);
 did2.unittest.helpers.writeCorpusReport('PRED', result, reasons);
@@ -447,6 +482,12 @@ end
 verifyEmpty(testCase, sourcesUnaccountedFailure, sprintf( ...
     ['PRED: %s (the corpus report records this under ' ...
      'whole_batch_round_trip.audit_failed)'], sourcesUnaccountedFailure));
+% [uncarried sources fail the run] (Jess Haley, 2026-11-30): a v1 source
+% still quarantined, that became nothing, or that no source row names
+verifyEmpty(testCase, sourcesNotCarriedFailure, sprintf( ...
+    ['PRED: %s (the corpus report records each class under ' ...
+     'whole_batch_round_trip.<term>_by_class and <term>_ids_by_class)'], ...
+    sourcesNotCarriedFailure));
 
 % Build a readable diagnostic so a failure tells us *which* doc and *why*.
 if result.summary.quarantine_count > 0

@@ -602,9 +602,24 @@ verifyEqual(testCase, rep.parameters_documents_seen, 1);
 % UPDATED 2026-10-21 (Jess Haley, "b"): ONE `method` per source parameters
 % document, whether or not a FOLDED response uses it -- the unfolded response
 % still names it, and the converted document keeps its id, so it still resolves.
-verifyEqual(testCase, rep.methods_minted, 1);
-verifyEqual(testCase, rep.refused_total, 0);
+% INVERTED 2026-11-30 for a document that states isspike (this fixture's is
+% 1): [isspike no longer built] (Decided by Jess Haley, 2026-11-30, did-schema
+% did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#378 item
+% (i) D4) builds no isspike parameter for a method no converted response
+% uses, so it stays v1 (refused, counted) and the unfolded response still
+% names it by its own id
+verifyEqual(testCase, rep.methods_minted, 0);
+verifyEqual(testCase, rep.refused_isspike_no_converted_user, 1);
+verifyEqual(testCase, rep.refused_total, 1);
 verifyTrue(testCase, rep.ran);
+% CONTROL: the same document stating no isspike value still becomes the method
+p = parametersFixture();
+p.stimulus_response_scalar_parameters_basic.isspike = [];
+[~, rep] = runFold(testCase, {responseFixture('F1'), p});
+verifyEqual(testCase, rep.leaves_seen, 0);
+verifyEqual(testCase, rep.methods_minted, 1);
+verifyEqual(testCase, rep.refused_isspike_no_converted_user, 0);
+verifyEqual(testCase, rep.refused_total, 0);
 end
 
 function testTheSuppressedResponseIsLeftWhollyAloneByThisPass(testCase)

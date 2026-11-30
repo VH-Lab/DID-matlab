@@ -8,9 +8,12 @@ function [records, report] = migrationRecord(docs, options)
 %     RECORDS{1}  a `migration` document: only its `method`, the term
 %                 EDAM:operation_3434 "Conversion" and the run's parameters:
 %                 software (IAO:0000010) "DID-matlab", version number
-%                 (IAO:0000129) the DID-matlab commit, source format "did_v1"
-%                 and target format "did_v2" (both plain text: their variables
-%                 are not decided, [migration record details] (b)).
+%                 (IAO:0000129) the DID-matlab commit. No "source format" /
+%                 "target format" parameters (Decided by Jess Haley,
+%                 2026-11-30 [migration record writes no format parameters],
+%                 did-schema docs/plans/did_v2_go_forward_class_audit.md:
+%                 every migration record is written by this one v1-to-v2
+%                 migration, so they are constants the class already says).
 %     RECORDS{2}  an `opaque_body` owned by it, `format` EDAM:format_3464
 %                 "JSON", whose file `body_data_0` is REPORT written as JSON
 %                 (ingested when the documents are added to a
@@ -144,21 +147,19 @@ if isempty(anchor)
     anchor = anchors{1};
 end
 
-% The T19 TermRegistry check is OFF while this pass runs and restored after
-% (unregistered terms are still collected when
+% The T19 TermRegistry check is left as the caller set it (armed by default),
+% so a term this pass builds that the registry does not hold is an error,
+% did2:build:unregisteredTerm (it is still collected when
 % did2.build.unregisteredTerms('-collect') is on). [early migration pieces
 % fixed] item 3 (Jess Haley, 2026-10-26, did-schema
-% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486) keeps the check on
-% during migration, but this pass still builds terms the registry does not
-% hold, so it cannot be armed until the team registers them or decides
-% otherwise (VH-Lab/DID-matlab#526 measured it). The terms that block it:
-%   - the record's method parameters "source format" and "target format"
-%     (method.parameters(k).variable, by name with no node): "source format"
-%     is refused at its first build (did2:build:unregisteredTerm, every
-%     fromV1Database run and every ndi.migrate.local run); "target format"
-%     is built next and is not in the registry either.
-prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
-restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): the check stays on
+% during migration. The only terms that kept it off here
+% (VH-Lab/DID-matlab#526) were the method parameters "source format" and
+% "target format", which are no longer written ([migration record writes no
+% format parameters], Jess Haley, 2026-11-30). Every term the record builds
+% now is registered on did-schema main (6257fff8): EDAM:operation_3434
+% "Conversion", IAO:0000010 "software", IAO:0000129 "version number" and
+% EDAM:format_3464 "JSON".
 
 version = options.Version;
 if isempty(version)
@@ -174,10 +175,6 @@ if ~isempty(version)
     params{end+1} = did2.build.parameter(did2.build.term('IAO:0000129', 'version number'), ...
         'Text', version, 'SchemaCache', options.SchemaCache);
 end
-params{end+1} = did2.build.parameter('source format', 'Text', 'did_v1', ...
-    'SchemaCache', options.SchemaCache);
-params{end+1} = did2.build.parameter('target format', 'Text', 'did_v2', ...
-    'SchemaCache', options.SchemaCache);
 method = struct('term', did2.build.term('EDAM:operation_3434', 'Conversion'), ...
     'parameters', {did2.build.list(params{:})});
 

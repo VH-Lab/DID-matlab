@@ -74,6 +74,103 @@ verifyEqual(testCase, r.sources_without_row, 1);
 verifyEqual(testCase, r.sources_unaccounted, 0);
 end
 
+function testAnUncarriedSourceFailsTheRunAndNamesItsClass(testCase)
+% Decided by Jess Haley, 2026-11-30 [uncarried sources fail the run]
+% (did-schema did_v2_go_forward_class_audit.md), extending [unaccounted source
+% fails the run]: a whole-batch round trip fails the run when any of
+% sources_still_quarantined, sources_became_nothing or sources_without_row is
+% above 0, and each has a by-class breakdown so that a failure names its
+% classes and a few ids. did2.convert.roundtrip.requireSourcesCarried raises
+% 'did2:convert:sourcesNotCarried'; the corpus drivers make it fatal. Each
+% case breaks the batch ON PURPOSE.
+% CONTROL: a clean batch, all three 0, passes, and no class is listed.
+[bodies, result] = cleanBatch();
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.sources_still_quarantined, 0);
+verifyEqual(testCase, r.sources_became_nothing, 0);
+verifyEqual(testCase, r.sources_without_row, 0);
+for stem = {'still_quarantined', 'became_nothing', 'without_row'}
+    verifyEmpty(testCase, fieldnames(r.([stem{1} '_by_class'])), stem{1});
+    verifyEmpty(testCase, fieldnames(r.([stem{1} '_ids_by_class'])), stem{1});
+end
+verifyEmpty(testCase, notCarriedMessage(r), 'all three 0: the run does not fail');
+% STILL QUARANTINED: pass 1 deferred it and no final document holds its id
+[bodies, result] = cleanBatch();
+k = find(strcmp({result.source_outputs.id}, 'wb_subj_1'));
+result.source_outputs(k).done = false;
+result.source_outputs(k).id = '';
+result.source_outputs(k).class_name = '';
+result.source_outputs(k).output_ids = {};
+keep = true(1, numel(result.migrated));
+for j = 1:numel(result.migrated)
+    keep(j) = ~strcmp(char(result.migrated{j}.get('base.id')), 'wb_subj_1');
+end
+result.migrated = result.migrated(keep);
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.sources_still_quarantined, 1);
+verifyEqual(testCase, r.still_quarantined_by_class, struct('subject', 1), ...
+    'its class is read from the v1 body');
+verifyEqual(testCase, r.still_quarantined_ids_by_class, struct('subject', {{'wb_subj_1'}}));
+verifyError(testCase, @() did2.convert.roundtrip.requireSourcesCarried(r), ...
+    'did2:convert:sourcesNotCarried');
+msg = notCarriedMessage(r);
+verifySubstring(testCase, msg, 'of 3 inspected');
+verifySubstring(testCase, msg, 'sources_still_quarantined (still quarantined) 1');
+verifySubstring(testCase, msg, 'subject 1 (e.g. wb_subj_1)');
+verifyFalse(testCase, contains(msg, 'sources_became_nothing'), msg);
+verifyFalse(testCase, contains(msg, 'sources_without_row'), msg);
+% BECAME NOTHING: its migrator wrote no document
+[bodies, result] = cleanBatch();
+k = find(strcmp({result.source_outputs.id}, 'wb_subj_3'));
+result.source_outputs(k).output_ids = {};
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.sources_became_nothing, 1);
+verifyEqual(testCase, r.became_nothing_by_class, struct('subject', 1));
+verifyEqual(testCase, r.became_nothing_ids_by_class, struct('subject', {{'wb_subj_3'}}));
+verifyError(testCase, @() did2.convert.roundtrip.requireSourcesCarried(r), ...
+    'did2:convert:sourcesNotCarried');
+msg = notCarriedMessage(r);
+verifySubstring(testCase, msg, 'sources_became_nothing (became nothing) 1');
+verifySubstring(testCase, msg, 'subject 1 (e.g. wb_subj_3)');
+verifyFalse(testCase, contains(msg, 'sources_still_quarantined'), msg);
+% WITHOUT A ROW: no source_outputs row names it (the class from the v1 body)
+[bodies, result] = cleanBatch();
+k = find(strcmp({result.source_outputs.id}, 'wb_subj_2'));
+result.source_outputs(k) = [];
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.sources_without_row, 1);
+verifyEqual(testCase, r.without_row_by_class, struct('subject', 1));
+verifyEqual(testCase, r.without_row_ids_by_class, struct('subject', {{'wb_subj_2'}}));
+verifyError(testCase, @() did2.convert.roundtrip.requireSourcesCarried(r), ...
+    'did2:convert:sourcesNotCarried');
+msg = notCarriedMessage(r);
+verifySubstring(testCase, msg, 'sources_without_row (no source row) 1');
+verifySubstring(testCase, msg, 'subject 1 (e.g. wb_subj_2)');
+% a source with no v1 id is named by its input position
+bodies{2}.base.id = '';
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+verifyEqual(testCase, r.without_row_ids_by_class, struct('subject', {{'<input 2>'}}));
+verifySubstring(testCase, notCarriedMessage(r), 'subject 1 (e.g. <input 2>)');
+% MORE THAN 5 of a class: 5 ids named, the rest counted
+[bodies, result] = cleanBatch();
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r.sources_became_nothing = 7;
+r.became_nothing_by_class = struct('subject', 7);
+r.became_nothing_ids_by_class = struct('subject', {{'a', 'b', 'c', 'd', 'e'}});
+verifySubstring(testCase, notCarriedMessage(r), ...
+    'subject 7 (e.g. a, b, c, d, e (and 2 more))');
+end
+
+function msg = notCarriedMessage(r)
+% the message requireSourcesCarried raises ('' when it raises none)
+msg = '';
+try
+    did2.convert.roundtrip.requireSourcesCarried(r);
+catch err
+    msg = err.message;
+end
+end
+
 function testTheResultRecordsWhatEachSourceBecame(testCase)
 [~, result] = cleanBatch();
 rows = result.source_outputs;
@@ -438,6 +535,77 @@ verifyEmpty(testCase, r.accepted_losses(strcmp({r.accepted_losses.source_id}, 'w
 for k = 1:numel(r.failures)
     if any(strcmp(r.failures(k).source_id, {'wb_u_idle', 'wb_u_rec'}))
         verifyFalse(testCase, any(strcmp(r.failures(k).lost, 'element.ndi_element_class')), describe(r));
+    end
+end
+end
+
+function testADeviceNamedOnlyByAManipulationOnNoEpochIsAnElement(testCase)
+% Decided by Jess Haley, 2026-11-30 [any instrument is a link] (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): a device is an element when
+% ANY statement names it as `instrument_id`, whether or not its time is on an
+% epoch. Two stimulators with no epochs, no recording and no wiring; one
+% session-level manipulation, timed "during the session" (a
+% relative_time_reference onto the session, relation intervalDuring: on no
+% epoch), is added to the final batch with the first as its instrument (the
+% syringe case). That one
+% rebuilds its class and is not the accepted loss; the CONTROL, named by
+% nothing, is still listed as [unlinked device is not an element].
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+sid = '41268b6f5c6a3d4e_00000000000000c9';
+bodies = {sessionV1('wb_n_sess', sid), subjectV1('wb_n_spec', sid, 'L'), ...
+    elementV1('wb_n_rec', sid, 'p', 1, 'n-trode', 'wb_n_spec'), ...
+    elementV1('wb_n_syr', sid, 'syringe', 1, 'stimulator', 'wb_n_spec'), ...
+    elementV1('wb_n_idle', sid, 'idle', 1, 'stimulator', 'wb_n_spec'), ...
+    daqsystemV1('wb_n_daq', sid, 'intan1', 'wb_n_nav'), ...
+    manifestV1('wb_n_efi', sid, 't0001', 'wb_n_nav', ...
+        sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+        'p\t1\tn-trode\tintan1:ai1-2\tL\n']))};
+for k = 4:5
+    bodies{k}.element.ndi_element_class = 'ndi.probe.timeseries.stimulator';
+end
+% the probes' edges as ndi.element/newdocument writes them
+for k = 3:5
+    bodies{k}.depends_on = struct('name', {'underlying_element_id', 'subject_id'}, ...
+        'value', {'', 'wb_n_spec'});
+end
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
+    'TargetVersion', 'did_v2');
+% premise: both stimulators are device entities under their v1 ids, and,
+% with no statement naming them, both are the accepted loss
+finalBodies = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
+for id = {'wb_n_syr', 'wb_n_idle'}
+    ix = find(cellfun(@(b) strcmp(char(b.base.id), id{1}), finalBodies), 1);
+    assertNotEmpty(testCase, ix, ['premise: the entity of ' id{1} ' is in the batch']);
+    verifyEqual(testCase, did2.unittest.helpers.classKey(finalBodies{ix}), 'device', id{1});
+end
+r0 = did2.convert.roundtrip.wholeBatch(bodies, result);
+unlinked0 = r0.accepted_losses(strcmp({r0.accepted_losses.name}, ...
+    'device with no links is not an element'));
+verifyEqual(testCase, sort({unlinked0.source_id}), {'wb_n_idle', 'wb_n_syr'}, ...
+    ['premise: with no statement naming them, both stimulators are the accepted loss; ' ...
+     describe(r0)]);
+% the session-level manipulation made with the syringe (a bath's shape)
+during = did2.build.relativeTimeReference('wb_n_sess', 'Relation', 'intervalDuring', ...
+    'SessionId', sid, 'Validate', false);
+m = did2.build.statement('manipulation', 'wb_n_spec', 'bath solution', [], ...
+    'ValueKind', 'formulation', 'ValueId', 'wb_n_formulation', ...
+    'TimeReferenceIds', {during.base.id}, ...
+    'InstrumentId', 'wb_n_syr', 'SessionId', sid, 'Validate', false);
+result.migrated{end+1} = did2.document(during);
+result.migrated{end+1} = did2.document(m);
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+unlinked = r.accepted_losses(strcmp({r.accepted_losses.name}, ...
+    'device with no links is not an element'));
+verifyEqual(testCase, {unlinked.source_id}, {'wb_n_idle'}, ...
+    ['only the stimulator named by nothing is the accepted loss; ' describe(r)]);
+for k = 1:numel(r.failures)
+    if strcmp(r.failures(k).source_id, 'wb_n_syr')
+        verifyFalse(testCase, any(strcmp(r.failures(k).lost, 'element.ndi_element_class')), ...
+            ['the syringe class was not rebuilt from its manipulation link: ' describe(r)]);
     end
 end
 end

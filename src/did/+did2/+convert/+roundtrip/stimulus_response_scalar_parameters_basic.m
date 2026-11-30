@@ -57,8 +57,14 @@ function [v1, spec] = stimulus_response_scalar_parameters_basic(bodies, ctx)
 %                                        rebuilt when they disagree, or when
 %                                        no response using it is in BODIES or
 %                                        CTX. A method no converted response
-%                                        uses still states it as a parameter
-%     freq_response                      NOT a parameter: the batch pass checks
+%                                        uses stated it as a parameter until
+%                                        [isspike no longer built] (Jess
+%                                        Haley, 2026-11-30): such a document
+%                                        that states an isspike value is now
+%                                        carried as v1 (compared as itself);
+%                                        a method migrated before then that
+%                                        states it is read as before
+%     freq_response                     NOT a parameter: the batch pass checks
 %                                        it against the harmonic of the
 %                                        responses that use the method. Rebuilt
 %                                        from those responses when BODIES holds

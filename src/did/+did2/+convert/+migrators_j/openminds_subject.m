@@ -84,6 +84,12 @@ node = firstNonEmpty( ...
 % (RRID:RGD_13508588) "Wistar rat": Decided by Jess Haley, 2026-11-30 [rat
 % strains named as RGD names them] (did-schema did_v2_go_forward_class_audit.md;
 % VH-Lab/DID-matlab#486). The round trip compares the name by node.
+% [bare taxon number read as NCBITaxon] (Decided by Jess Haley, 2026-11-30,
+% did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/
+% did-schema#378 item (i) D1): a bare-digit openMINDS Species identifier
+% (Soph's "9669") is read as NCBITaxon:<digits>
+% (did2.convert.openmindsSpeciesNode); any other node is kept as written
+node = did2.convert.openmindsSpeciesNode(node, jGetChar(block, 'openminds_type'));
 valueTerm = jOntologyTerm(node, jGetChar(flds, 'name'));
 
 % A NODE FROM THE openMINDS IRI. Decided by Jess Haley, 2026-11-19 [openMINDS
@@ -145,6 +151,27 @@ if ~isempty(strtrim(omId)) && ~isLabStrain && ~isMinted ...
     return;
 end
 
+% A STRAIN WITH NO ONTOLOGY NODE. Decided by Jess Haley, 2026-11-30 [Dab Cre
+% lines carry row] (did-schema did_v2_go_forward_class_audit.md;
+% VH-Lab/DID-matlab#486): carry-178, a field-scoped `needs_mapping` row "for
+% an openMINDS Strain with no ontology node (Dab's OTR-IRES-Cre, AVP-Cre,
+% CRF-Cre): the subject converts, its strain term is written by name only, and
+% the Dab import supplies the node" (after [Dab Cre lines wait for the
+% import]). The document converts as before; the field the row names,
+% `openminds.fields.ontologyIdentifier`, is held in the run's migration report
+% as a carried field ([one-field carry in the migration report]), its value
+% as v1 wrote it. A Strain whose node is read (an ontology identifier of any
+% of the four fields above) records nothing.
+if isLabStrain
+    % carry-register: carry-178
+    did2.convert.migrationReport('carriedField', char(preBody.base.id), ...
+        'openminds_subject', 'openminds.fields.ontologyIdentifier', ...
+        v1OntologyIdentifier(flds), '[carry-178]', ...
+        sprintf(['needs_mapping: the Strain "%s" names no ontology node; its ' ...
+        'strain term is written by name only until the dataset''s import ' ...
+        'supplies the node ([Dab Cre lines carry row])'], jGetChar(flds, 'name')));
+end
+
 % An `assertion` with value kind `term`: timeless (no method/interaction).
 % did-schema #88: an `assertion` (value kind `term`) built through did2.build, id preserved.
 body = jStatement(preBody, 'assertion', jSubjectOf(preBody, {'subject_id'}), ...
@@ -191,6 +218,15 @@ function out = deCamel(s)
 s = char(s);
 out = lower(strtrim(regexprep(s, '([a-z0-9])([A-Z])', '$1 $2')));
 if isempty(out); out = 'openminds entity'; end
+end
+
+function v = v1OntologyIdentifier(flds)
+%V1ONTOLOGYIDENTIFIER `fields.ontologyIdentifier` as v1 wrote it ('' when the
+%   Strain's fields do not hold it).
+v = '';
+if isfield(flds, 'ontologyIdentifier')
+    v = flds.ontologyIdentifier;
+end
 end
 
 function s = firstNonEmpty(varargin)

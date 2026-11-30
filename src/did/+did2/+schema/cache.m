@@ -1846,8 +1846,9 @@ classdef cache < handle
                     ... terms; of the batch passes after it, those that
                     ... build no unregistered term leave it as the caller set
                     ... it ([early migration pieces fixed] item 3,
-                    ... VH-Lab/DID-matlab#486), and migrationRecord,
-                    ... resolveDeferredBaths, resolveEpochProbemap and
+                    ... VH-Lab/DID-matlab#486; migrationRecord and
+                    ... resolveDeferredBaths since 2026-11-30), and
+                    ... resolveEpochProbemap and
                     ... resolveResponseParameters still turn it off. A
                     ... schema with no registry (did-schema main) checks
                     ... nothing. DID_ENFORCE_TERM_REGISTRY=0 turns it off.

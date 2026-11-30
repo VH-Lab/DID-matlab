@@ -116,9 +116,15 @@ function [result, report] = resolveResponseParameters(result, options)
 %   parameters document whose `isspike` disagrees with those inputs (or states
 %   none, or not 0 or 1) is not converted: it stays v1, carried, and counted
 %   (`refused_isspike_disagrees`). A parameters document NO converted
-%   response uses has no input to rebuild `isspike` from; it is written as
-%   before (`isspike_written_no_converted_user`): the decision does not say
-%   what such a document becomes. One that NOTHING refers to and that has an
+%   response uses has no input to rebuild `isspike` from. It was written as a
+%   method parameter until [isspike no longer built] (Decided by Jess Haley,
+%   2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+%   Waltham-Data-Science/did-schema#378 item (i) D4: pass 1 stops building
+%   the `isspike` method parameter for a method no converted response uses);
+%   now no `isspike` parameter is ever built, and such a document that states
+%   an isspike value stays v1, carried, and counted
+%   (`refused_isspike_no_converted_user`; carrying it is Proposed (not
+%   decided)). One that NOTHING refers to and that has an
 %   identical used twin is not migrated at all (ORPHANED SETTINGS, below). `spiketrain_dt` stays ("bin width", EMPTY:0000308). The
 %   method keeps the parameters document's id, so method ids stay what they
 %   were and every response's `method_id` still names its shared method.
@@ -140,8 +146,9 @@ function [result, report] = resolveResponseParameters(result, options)
 %   twin_id}), and counted (`orphans_dropped_identical_twin`);
 %   did2.convert.roundtrip.wholeBatch counts its id as an ACCEPTED LOSS.
 %   An unreferenced parameters document with NO identical used twin is not
-%   covered by the decision: it is converted as before (a method, isspike
-%   written) and counted apart (`orphans_kept_no_identical_twin`).
+%   covered by the decision: it is converted as before (a method; one that
+%   states an isspike value is carried instead, [isspike no longer built],
+%   above) and counted apart (`orphans_kept_no_identical_twin`).
 %   `orphans_seen` is their denominator (= the two together). The
 %   `parameters_documents_*` sharing counters are read before the drop, over
 %   every parameters document seen.
@@ -317,10 +324,13 @@ end
 % hold, so it cannot be armed until the team registers them or decides
 % otherwise (VH-Lab/DID-matlab#526 measured it). The terms that block it:
 %   - the run knobs written as method parameters (method.parameters(k).variable,
-%     by name with no node, through did2.convert.tuningNames): "isspike" is
+%     by name with no node, through did2.convert.tuningNames): "isspike" was
 %     refused at its first build in NDI-matlab's 20211116 end-to-end
 %     migration (ndi.migrate.local then leaves the knobs in their v1
-%     stimulus_response_scalar_parameters_basic documents).
+%     stimulus_response_scalar_parameters_basic documents). Since [isspike no
+%     longer built] (Jess Haley, 2026-11-30) no "isspike" parameter is built;
+%     whether this pass now builds only registered terms is not measured
+%     here (the corpus census, did2.build.unregisteredTerms, measures it).
 prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
 restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
@@ -368,7 +378,7 @@ report = struct( ...
     'spike_input_ambiguous',                   0, ...
     'spike_input_link_quarantined',            0, ...
     'isspike_rebuilt_from_inputs',             0, ...
-    'isspike_written_no_converted_user',       0, ...
+    'refused_isspike_no_converted_user',       0, ...
     'refused_isspike_disagrees',               0, ...
     ... % [orphaned response settings are an accepted loss] (Jess Haley, 2026-11-12)
     'orphans_seen',                            0, ...
@@ -517,7 +527,6 @@ copiedPer = [];
 emptyPer = [];
 definedPer = [];
 droppedPer = false(1, 0);
-keptIsspikePer = false(1, 0);
 for k = 1:n
     if ~strcmp(classes{k}, PARAMS); continue; end
     if dropMask(k); continue; end   % an orphan with an identical used twin
@@ -564,8 +573,17 @@ for k = 1:n
         report.refused_unknown_setting = report.refused_unknown_setting + 1;
         continue;
     end
-    [params, copied, emptied, defined] = knobsOf(pBlk, KNOBS);
-    if copied == 0
+    % [isspike no longer built] (Decided by Jess Haley, 2026-11-30, did-schema
+    % did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#378
+    % item (i) D4): `isspike` is never built as a method parameter. The knobs
+    % are built without it (before, they were built with it and built again
+    % without it, so a used method built an "isspike" term it then dropped:
+    % 20211116 273, Soph 1,680+ built, 0 kept, Test code run 45938412942 and
+    % Soph run 45943752706); ISSPIKESTATED says whether the source states a
+    % value, which counts as a setting for the test below, as it did.
+    [params, copied, emptied, defined, isspikeStated, isspikeEmpty] = ...
+        knobsOf(pBlk, KNOBS, {'isspike'});
+    if copied + isspikeStated == 0
         % A method with no settings records nothing the source said.
         report.refused_no_fields = report.refused_no_fields + 1;
         continue;
@@ -573,7 +591,7 @@ for k = 1:n
 
     % [response computed from the spike times] (2): `isspike` is not written
     % when it is what the responses' inputs rebuild; one that disagrees stays
-    % v1. With no converted user there is nothing to rebuild it from.
+    % v1.
     dropIsspike = false;
     if ~isempty(users)
         [agrees, why] = isspikeAgrees(pBlk, hasSpike(users));
@@ -585,14 +603,30 @@ for k = 1:n
                 'from the inputs of the responses that use the method)']);
             continue;
         end
-        dropIsspike = true;
-    end
-    if dropIsspike
         % (when isspike was its only stated setting the method states no
         % parameter: method.parameters may be empty, and isspike is rebuilt
         % from the inputs)
-        [params, copied, emptied, defined] = knobsOf(pBlk, ...
-            KNOBS(~strcmp(KNOBS, 'isspike')));
+        dropIsspike = true;
+    elseif isspikeStated > 0
+        % [isspike no longer built] (Jess Haley, 2026-11-30): a method NO
+        % converted response uses has no input to rebuild `isspike` from, and
+        % pass 1 no longer builds it (it was written as a method parameter
+        % before, `isspike_written_no_converted_user`). So the parameters
+        % document is not converted: it stays v1, carried, and counted
+        % (`refused_isspike_no_converted_user`), so its value is not lost.
+        % (Carrying it, rather than converting it without its isspike, is
+        % Proposed (not decided).)
+        report.refused_isspike_no_converted_user = ...
+            report.refused_isspike_no_converted_user + 1;
+        % carry-register: none (a reason the team has not registered yet)
+        did2.convert.reportNote('carried_as_v1', PARAMS, pid, ['unplaced: ' ...
+            'isspike, and no converted response uses the method to rebuild it ' ...
+            'from ([isspike no longer built])']);
+        continue;
+    else
+        % no converted user and no isspike value: nothing to rebuild, nothing
+        % lost; an empty isspike is counted as an unstated knob, as before
+        emptied = emptied + isspikeEmpty;
     end
 
     sid = depValue(bodies{k}, 'session_id');
@@ -611,7 +645,6 @@ for k = 1:n
     rebuilt{end+1} = mdoc;       %#ok<AGROW>
     changedIdx(end+1) = k;       %#ok<AGROW>
     droppedPer(end+1) = dropIsspike; %#ok<AGROW>
-    keptIsspikePer(end+1) = ~dropIsspike && hasKnob(pBlk, 'isspike'); %#ok<AGROW>
     copiedPer(end+1) = copied;   %#ok<AGROW>
     emptyPer(end+1) = emptied;   %#ok<AGROW>
     definedPer(end+1) = defined; %#ok<AGROW>
@@ -624,7 +657,8 @@ report.refused_total = report.refused_not_in_batch ...
     + report.refused_inline_present ...
     + report.refused_harmonic_mismatch ...
     + report.refused_unknown_setting ...
-    + report.refused_isspike_disagrees;
+    + report.refused_isspike_disagrees ...
+    + report.refused_isspike_no_converted_user;
 
 if ~isempty(changedIdx)
     % --- validate through the same door every other pass uses --------------
@@ -665,8 +699,6 @@ if ~isempty(changedIdx)
                 report.knobs_empty_ndi_defined + definedPer(j);
             report.isspike_rebuilt_from_inputs = ...
                 report.isspike_rebuilt_from_inputs + droppedPer(j);
-            report.isspike_written_no_converted_user = ...
-                report.isspike_written_no_converted_user + keptIsspikePer(j);
         end
     end
 
@@ -1037,7 +1069,7 @@ checked = true;
 agrees = (double(fr) == double(h));
 end
 
-function [params, copied, emptied, defined] = knobsOf(pBlk, knobs)
+function [params, copied, emptied, defined, omittedStated, omittedEmpty] = knobsOf(pBlk, knobs, omit)
 %KNOBSOF The run knobs as did-schema #88 `method.parameters` entries, in the
 %   plan's order. Snake + camelCase fallback per the standing migrator lesson.
 %   An ABSENT knob is skipped. A PRESENT-but-EMPTY one cannot be an entry (#88:
@@ -1059,10 +1091,18 @@ function [params, copied, emptied, defined] = knobsOf(pBlk, knobs)
 %   written]). All are counted in DEFINED, not EMPTIED. Never NaN. Any OTHER empty knob has no defined
 %   meaning, is not stated, and is counted in EMPTIED.
 %   NOT named `inline`: that was a MATLAB function name for two decades.
+%
+%   OMITTED KNOBS (a cell of knob names, optional): never built ([isspike no
+%   longer built], Jess Haley, 2026-11-30: no term is built for them); one
+%   the source states with a value is counted in OMITTEDSTATED, one it states
+%   empty in OMITTEDEMPTY, and neither is in COPIED or EMPTIED.
+if nargin < 3; omit = {}; end
 params = [];
 copied = 0;
 emptied = 0;
 defined = 0;
+omittedStated = 0;
+omittedEmpty = 0;
 entries = {};
 for k = 1:numel(knobs)
     name = knobs{k};
@@ -1072,6 +1112,14 @@ for k = 1:numel(knobs)
     elseif isfield(pBlk, camel)
         v = pBlk.(camel);
     else
+        continue;
+    end
+    if any(strcmp(name, omit))
+        if isempty(v)
+            omittedEmpty = omittedEmpty + 1;
+        else
+            omittedStated = omittedStated + 1;
+        end
         continue;
     end
     % [parameter names map by table] (Jess Haley, 2026-10-27)
