@@ -3,15 +3,31 @@ function rep = variableTermsInFinal(docs, ix)
 %
 %   REP = did2.unittest.helpers.variableTermsInFinal(DOCS, IX) walks DOCS, a
 %   run's FINAL documents (did2.document, struct or cell of either), and reads
-%   every variable term at
-%     statement.variable                     (every statement)
-%     <...>method.parameters[].variable      (a standalone `method` document's
-%                                             `method.parameters`, and an
-%                                             interaction's inline
-%                                             `interaction.method.parameters`)
+%   every variable term at every BOUND `variable` slot of V_eta. The eleven
+%   slots are the `variable` fields of did-schema `schemas/did_v2/` that carry
+%   a `binding` (read from the class files, 2026-11-30):
+%     statement.variable
+%     statement.conditions[].variable
+%     directed_relation.conditions[].variable
+%     data_body.conditions[].variable
+%     data_body.compression.parameters[].variable
+%     data.covariates[].variable
+%     method.parameters[].variable                       (a `method` document)
+%     interaction.method.parameters[].variable
+%     migration.method.parameters[].variable
+%     relation.method.parameters[].variable
+%     clock_alignment_configuration.method.parameters[].variable
+%   A `<...>method.parameters[].variable` at any other path is read too (it is
+%   the same entry shape) and gets a row of its own. The fit-model variables
+%   (`model_fit` independent_variables / dependent_variable / coefficients /
+%   constraints) are UNBOUND by design and are not read.
+%
 %   It is the instrument for did-schema #89 / [variable terms registered before
-%   required]: a corpus's variable bindings switch to required once it reads 0
-%   unregistered.
+%   required]; [every variable slot measured before required] (Jess Haley,
+%   2026-11-30, did-schema did_v2_go_forward_class_audit.md) is why every bound
+%   slot is read, not only statement.variable and the method parameters: a
+%   corpus's variable bindings switch to required once every slot is measured
+%   and it reads 0 unregistered.
 %
 %   IX is a did2.schema.termIndex ([] = the shared schema cache's).
 %
@@ -27,12 +43,23 @@ function rep = variableTermsInFinal(docs, ix)
 %                       then `unregistered` was not measured
 %     docs_walked       the final documents read (THE DENOMINATOR)
 %     docs_unread       documents that could not be read as a struct
-%     variables_read    variable terms read (the second denominator)
+%     variables_read    variable terms read, all slots (the second denominator)
 %     empty_node        of those, how many have an empty node
 %     unregistered      of those, how many have a node the registry lacks
 %     offenders         struct array {name, node, kind, count}, one per
 %                       distinct (name, node) that is empty-node or
 %                       unregistered; kind is 'empty node' or 'unregistered'
+%     slots             struct array, one row per slot, the eleven declared
+%                       slots first and always present (a slot nothing carries
+%                       reads 0 entries: NOT MEASURED, not "0 unregistered"):
+%                         slot          the slot, as listed above
+%                         block_docs    documents carrying the slot's class
+%                                       block (`statement`, `data_body`, ...)
+%                         docs          documents with >= 1 entry at the slot
+%                         entries       variable terms read at the slot
+%                         empty_node    of those, empty node
+%                         unregistered  of those, a node the registry lacks
+%                       The slots' entries sum to variables_read.
 %
 %   REPORT ONLY; it asserts nothing.
 
@@ -46,7 +73,13 @@ if isempty(ix)
 end
 rep = struct('registry_present', logical(ix.present), 'docs_walked', 0, ...
     'docs_unread', 0, 'variables_read', 0, 'empty_node', 0, 'unregistered', 0, ...
-    'offenders', struct('name', {}, 'node', {}, 'kind', {}, 'count', {}));
+    'offenders', struct('name', {}, 'node', {}, 'kind', {}, 'count', {}), ...
+    'slots', struct('slot', {}, 'block_docs', {}, 'docs', {}, 'entries', {}, ...
+    'empty_node', {}, 'unregistered', {}));
+decl = declaredSlots();
+for k = 1:size(decl, 1)
+    rep.slots(k) = newSlot(decl{k, 2});
+end
 if isa(docs, 'did2.document') || isstruct(docs)
     docs = num2cell(docs(:));
 end
@@ -66,16 +99,42 @@ for d = 1:numel(docs)
         continue;
     end
     rep.docs_walked = rep.docs_walked + 1;
+    top = fieldnames(s);
+    for k = 1:size(decl, 1)
+        if any(strcmp(top, decl{k, 3}))
+            rep.slots(k).block_docs = rep.slots(k).block_docs + 1;
+        end
+    end
     vars = {};
-    vars = collect(s, '', vars);
+    paths = {};
+    [vars, paths] = collect(s, '', vars, paths);
+    seen = false(1, numel(rep.slots));
     for v = 1:numel(vars)
         [name, node] = termOf(vars{v});
+        si = slotIndex(paths{v}, decl);
+        if si == 0
+            % a method.parameters path outside the declared list: its own row
+            lbl = labelOf(paths{v});
+            si = find(strcmp({rep.slots.slot}, lbl), 1);
+            if isempty(si)
+                rep.slots(end+1) = newSlot(lbl);
+                seen(end+1) = false; %#ok<AGROW>
+                si = numel(rep.slots);
+            end
+        end
+        if ~seen(si)
+            rep.slots(si).docs = rep.slots(si).docs + 1;
+            seen(si) = true;
+        end
         rep.variables_read = rep.variables_read + 1;
+        rep.slots(si).entries = rep.slots(si).entries + 1;
         if isempty(node)
             rep.empty_node = rep.empty_node + 1;
+            rep.slots(si).empty_node = rep.slots(si).empty_node + 1;
             kind = 'empty node';
         elseif rep.registry_present && ~isKey(ix.byNode, did2.schema.curieKey(node))
             rep.unregistered = rep.unregistered + 1;
+            rep.slots(si).unregistered = rep.slots(si).unregistered + 1;
             kind = 'unregistered';
         else
             continue;
@@ -96,11 +155,12 @@ if off.Count > 0
 end
 end
 
-function vars = collect(x, path, vars)
-% Every value at a variable path, one cell per element.
+function [vars, paths] = collect(x, path, vars, paths)
+% Every value at a variable path, one cell per element, with the path it was
+% read at (field names joined by '.', array indices dropped).
 if iscell(x)
     for c = 1:numel(x)
-        vars = collect(x{c}, path, vars);
+        [vars, paths] = collect(x{c}, path, vars, paths);
     end
     return;
 end
@@ -118,23 +178,61 @@ for e = 1:numel(x)
         v = x(e).(f{j});
         if strcmp(f{j}, 'variable') && isVariablePath(p)
             if iscell(v)
-                vars = [vars, reshape(v, 1, [])]; %#ok<AGROW>
+                got = reshape(v, 1, []);
             elseif isstruct(v) && ~isempty(v)
-                vars = [vars, reshape(num2cell(v), 1, [])]; %#ok<AGROW>
+                got = reshape(num2cell(v), 1, []);
             else
-                vars{end+1} = v; %#ok<AGROW>
+                got = {v};
             end
+            vars = [vars, got]; %#ok<AGROW>
+            paths = [paths, repmat({p}, 1, numel(got))]; %#ok<AGROW>
             continue;
         end
         if isstruct(v) || iscell(v)
-            vars = collect(v, p, vars);
+            [vars, paths] = collect(v, p, vars, paths);
         end
     end
 end
 end
 
+function d = declaredSlots()
+% {path as collect joins it, slot label, class block} for the eleven bound
+% `variable` fields of did-schema schemas/did_v2/ ([every variable slot
+% measured before required]).
+d = { ...
+    'statement.variable',                      'statement.variable',                        'statement'; ...
+    'statement.conditions.variable',           'statement.conditions[].variable',           'statement'; ...
+    'directed_relation.conditions.variable',   'directed_relation.conditions[].variable',   'directed_relation'; ...
+    'data_body.conditions.variable',           'data_body.conditions[].variable',           'data_body'; ...
+    'data_body.compression.parameters.variable', 'data_body.compression.parameters[].variable', 'data_body'; ...
+    'data.covariates.variable',                'data.covariates[].variable',                'data'; ...
+    'method.parameters.variable',              'method.parameters[].variable',              'method'; ...
+    'interaction.method.parameters.variable',  'interaction.method.parameters[].variable',  'interaction'; ...
+    'migration.method.parameters.variable',    'migration.method.parameters[].variable',    'migration'; ...
+    'relation.method.parameters.variable',     'relation.method.parameters[].variable',     'relation'; ...
+    'clock_alignment_configuration.method.parameters.variable', ...
+        'clock_alignment_configuration.method.parameters[].variable', 'clock_alignment_configuration'};
+end
+
+function r = newSlot(label)
+r = struct('slot', label, 'block_docs', 0, 'docs', 0, 'entries', 0, ...
+    'empty_node', 0, 'unregistered', 0);
+end
+
+function i = slotIndex(p, decl)
+i = find(strcmp(decl(:, 1), p), 1);
+if isempty(i)
+    i = 0;
+end
+end
+
+function lbl = labelOf(p)
+lbl = regexprep(p, '\.parameters\.variable$', '.parameters[].variable');
+end
+
 function tf = isVariablePath(p)
-tf = strcmp(p, 'statement.variable') ...
+d = declaredSlots();
+tf = any(strcmp(p, d(:, 1))) ...
     || ~isempty(regexp(p, '(^|\.)method\.parameters\.variable$', 'once'));
 end
 
