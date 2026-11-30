@@ -588,6 +588,60 @@ verifyTrue(testCase, any(contains(details, 'documents_session_id')), ...
     sprintf('plan: %s', strjoin(details, ' | ')));
 end
 
+function testAnOrBesideATermInABranchDoesNotScan(testCase)
+% NDI's element class assertion search has the shape
+% ((isa assertion | isa subject_assertion) & isa term) | isa term_assertion.
+% With its small `or` written to lead, SQLite could not start from it (the
+% `or` shares its branch with another term) and scanned every document of
+% the database, the session index switched off: about 0.6 s a call on Soph
+% shards 0 and 3 (VH-Lab/NDI-matlab#1266, run 45938163468). The search now
+% walks the session, or starts from the branch's other term when that is
+% small. The answers, and their order, are the in-memory evaluator's and the
+% same as with no lead at all.
+db = testCase.TestData.db;
+inS = @(d) d.set('base.session_id', 'S1');
+for k = 1:60
+    db.add(inS(makeDemoA(sprintf('a%02d', k), 'x')));
+end
+for k = 1:3
+    db.add(inS(makeDemoB(sprintf('b%d', k), 'x', 'p')));
+end
+db.add(makeDemoB('b9', 'x', 'q'));   % another session
+for k = 1:2
+    db.add(inS(makeDemoC(sprintf('c%d', k), 'S1', {'item1', 'id-1'})), 'Validate', false);
+end
+db.add(makeDemoC('c9', 'S2', {'item1', 'id-1'}), 'Validate', false);
+sess = did2.query('base.session_id', 'exact_string', 'S1');
+isa_ = @(c) did2.query('', 'isa', c);
+names = @(q) cellfun(@(h) char(h.get('base.name')), db.search(q), 'UniformOutput', false);
+all_ = db.search(did2.query());
+expect = @(q) cellfun(@(h) char(h.get('base.name')), all_(cellfun(@(h) q.matches(h), all_)), ...
+    'UniformOutput', false);
+valueIds = @(q) valueRowIds(db, q);
+searchIds = @(q) cellfun(@(h) char(h.get('base.id')), db.search(q), 'UniformOutput', false);
+% the small `or` (demoB, demoArray) beside the big demoA: the session leads
+walked = (((isa_('demoB') | isa_('demoArray')) & isa_('demoA')) | isa_('demoC')) & sess;
+% the small demoB beside a big `or`: demoB leads its branch
+started = (((isa_('demoA') | isa_('demoArray')) & isa_('demoB')) | isa_('demoC')) & sess;
+for q = {walked, started}
+    verifyEqual(testCase, names(q{1}), {'b1', 'b2', 'b3', 'c1', 'c2'});
+    verifyEqual(testCase, names(q{1}), expect(q{1}));
+    verifyEqual(testCase, valueIds(q{1}), searchIds(q{1}));
+    details = planDetails(db, q{1});
+    verifyFalse(testCase, any(contains(details, 'SCAN documents')), ...
+        sprintf('every document was scanned: %s', strjoin(details, ' | ')));
+end
+verifyTrue(testCase, any(contains(planDetails(db, walked), 'documents_session_id')));
+r = db.testHookExplain(started);
+verifyEqual(testCase, numel(strfind(r.sql, 'IN (SELECT sc.doc_id')), 2, r.sql);
+end
+
+function ids = valueRowIds(db, q)
+% the doc_id of each row searchValues returns for Q, in its order
+rows = db.searchValues(q, {'base.name'});
+ids = {rows.doc_id};
+end
+
 function testTheClassCountsFollowTheWrites(testCase)
 % the counts that pick the plan are read again once enough documents were
 % added: a class that grew past 1/8 of its session stops leading
