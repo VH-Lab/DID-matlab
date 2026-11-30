@@ -699,6 +699,13 @@ POST_PASSES = [
         ("mode_statements_deferred_read", "`element type` statements pass 1 did not build (read here)"),
         ("mode_statements_built_kept", "  BUILT here, where kept"),
         ("mode_statements_build_quarantined", "  QUARANTINED when built here"),
+        # Jess Haley 2026-11-30 [element type not rebuilt carries the element]:
+        # where this pass would keep the statement, pass 1 carries the element
+        # whole as v1 (carry-181); what this pass would still keep is
+        # quarantined unbuilt. NaN: pass 1's count not in the result.
+        ("elements_carried_type_not_ingested", "elements pass 1 CARRIED as v1 (carry-181): shared device kind, session has no ingested epoch"),
+        ("elements_carried_type_not_rebuilt", "elements pass 1 CARRIED as v1 (carry-181): probe-map rows and kind do not rebuild the word"),
+        ("mode_statements_quarantined_not_carried", "  QUARANTINED unbuilt: kept here although pass 1 did not carry the element"),
         ("channels_unbindable_type", "  rows whose channel type is not one of the ten channel types (no wiring)"),
         ("channels_derived_read_mode", "  channel groups naming a derived read mode (dep, den, dimp, ...; not a channel type)"),
         ("rigs_without_daqsystem", "  rigs a devicestring names with no daqsystem document (no system minted)"),

@@ -189,7 +189,11 @@ function testABarePatchOrSharpRowIsCarriedNotGuessed(testCase)
 % so a bare `patch` or `sharp` row is unresolved: it writes nothing, and its
 % epoch's v1 epochfiles_ingested is carried whole, untouched. (The element
 % kept its `observes` until [no observes relation in v2], Jess Haley,
-% 2026-11-26; pass 1 writes none, so none is retired either way.)
+% 2026-11-26; pass 1 writes none, so none is retired either way.) Since
+% [element type not rebuilt carries the element] (Jess Haley, 2026-11-30,
+% VH-Lab/DID-matlab#486) the element is carried whole too (carry-181): with
+% no recording, kind and mode cannot rebuild its word. Its control is
+% testAProbeWhoseRowsDoNotRebuildTheWordIsCarried's patch-Vm element.
 for ty = {'patch', 'sharp'}
     subj = subjectBody('specimen_2', 'sess_2', 'L');
     el   = elementBody('el_2', 'sess_2', 'pat', '1', ty{1}, 1, 'specimen_2');
@@ -207,6 +211,8 @@ for ty = {'patch', 'sharp'}
     verifyEqual(testCase, numel(src), 1, ty{1});
     verifyEqual(testCase, src{1}.epochfiles_ingested.epochprobemap, ...
         ing.epochfiles_ingested.epochprobemap, ty{1});
+    verifyTrue(testCase, any(strcmp(carriedIds(out), 'el_2')), [ty{1} ': element not carried']);
+    verifyEqual(testCase, rep.elements_carried_type_not_rebuilt, 1, ty{1});
 end
 end
 
@@ -2246,38 +2252,51 @@ verifyEqual(testCase, assertionsAbout(out, 'el_crec', 'element type'), {});
 verifyEqual(testCase, assertionsAbout(out, 'el_crec', 'equipment type'), {'EMPTY:0000411'});
 end
 
-function testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord(testCase)
-% [recording mode terms]: the statement of a recorded probe is dropped only
-% where its kind and its observations' modes rebuild its word. A patch-I
-% element whose one row says patch-Vm (current clamp) would read back as
-% patch-Vm, so its statement is kept (mode_statements_kept_named_in_probemap);
-% a bare `patch` element whose row is a bare `patch` is not recorded at all
-% since 2026-11-26 (code audit batch 1 (C13): the row is unresolved), so no
-% observation rebuilds its word and its statement is kept too.
-% INVERTED 2026-11-30 for the patch-I element: [probe map type mismatch is
-% malformed] (Jess Haley, 2026-11-30, did-schema
-% did_v2_go_forward_class_audit.md): a probe-map row whose type differs from
-% its element's is malformed, so the patch-I element whose row says patch-Vm
-% is carried whole as v1 (carry-170) and has no statement for this pass to
-% keep; its statement was kept (mode_statements_kept_named_in_probemap 2).
-% The bare `patch` element, whose row states its own type, is the case left.
+function testAProbeWhoseRowsDoNotRebuildTheWordIsCarried(testCase)
+% [element type not rebuilt carries the element] (Decided by Jess Haley,
+% 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+% VH-Lab/DID-matlab#486): "where the device kind and recording modes cannot
+% rebuild the v1 word ... the element is carried whole as v1 instead of
+% keeping the interim `element type` assertion". INVERTS
+% testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord, which kept the
+% statement (mode_statements_kept_named_in_probemap) of a bare `patch`
+% element whose row is a bare `patch`: that row records nothing (code audit
+% batch 1 (C13): unresolved), so no recording carries a mode and the word is
+% not rebuilt. Pass 1 now carries the element whole, citing carry-181, and
+% this pass sees no statement of it. (Its other case, a patch-I element
+% whose row says patch-Vm, is a row of another type: [probe map type
+% mismatch is malformed], carry-170, VH-Lab/DID-matlab#559.) CONTROL: a
+% patch-Vm element whose row says patch-Vm converts, and its word, rebuilt
+% from kind and mode, is dropped as before.
 subj = subjectBody('spec_k', 'sess_k', 'L');
-odd  = elementBody('el_kodd', 'sess_k', 'pk', '1', 'patch-I', 1, 'spec_k');
 bare = elementBody('el_kbare', 'sess_k', 'pb', '1', 'patch', 1, 'spec_k');
+vm   = elementBody('el_kvm', 'sess_k', 'pv', '1', 'patch-Vm', 1, 'spec_k');
 daq  = daqsystemBody('acqsys_k', 'sess_k', 'intan1');
 ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
-    {'pk', '1', 'patch-Vm', 'intan1:ai1', 'L'}, ...
-    {'pb', '1', 'patch', 'intan1:ai2', 'L'}});
-[out, rep] = decompose({sessionBody('sd_k', 'sess_k', 'ref'), subj, odd, bare, daq, ing});
-verifyTrue(testCase, any(strcmp(carriedIds(out), 'el_kodd')), ...
-    'the patch-I element whose row says patch-Vm is carried whole');
-verifyFalse(testCase, any(strcmp(carriedIds(out), 'el_kbare')), 'the bare patch element converts');
-verifyEqual(testCase, rep.mode_statements_seen, 1, 'denominator');
-verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 1);
-verifyEqual(testCase, rep.mode_statements_dropped_recorded, 0);
+    {'pb', '1', 'patch', 'intan1:ai2', 'L'}, ...
+    {'pv', '1', 'patch-Vm', 'intan1:ai1', 'L'}});
+batch = {sessionBody('sd_k', 'sess_k', 'ref'), subj, bare, vm, daq, ing};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+d = carryNoteOf(p1, 'el_kbare');
+verifyTrue(testCase, startsWith(d, '[carry-181] needs_mapping: element type "patch"'), d);
+verifyTrue(testCase, contains(d, 'do not rebuild the word'), d);
+verifyEqual(testCase, p1.element_type_carries.not_rebuilt, 1);
+verifyEqual(testCase, p1.element_type_carries.not_ingested, 0);
+verifyEqual(testCase, {p1.deferred_element_types.element_id}, {'el_kvm'}, ...
+    'only the control is deferred');
+[out, rep] = decompose(batch);
+verifyTrue(testCase, any(strcmp(carriedIds(out), 'el_kbare')), 'the bare patch element is carried whole');
+verifyFalse(testCase, any(strcmp(carriedIds(out), 'el_kvm')), 'CONTROL: the patch-Vm element converts');
+verifyEqual(testCase, rep.elements_carried_type_not_rebuilt, 1);
+verifyEqual(testCase, rep.elements_carried_type_not_ingested, 0);
+verifyEqual(testCase, rep.mode_statements_seen, 1, 'denominator: the control');
+verifyEqual(testCase, rep.mode_statements_dropped_recorded, 1, 'CONTROL');
+verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 0);
+verifyEqual(testCase, rep.mode_statements_quarantined_not_carried, 0);
 verifyEqual(testCase, rep.rows_unresolved_modality, 1, 'the bare patch row');
-verifyEqual(testCase, numel(assertionsAbout(out, 'el_kodd', 'element type')), 0);
-verifyEqual(testCase, numel(assertionsAbout(out, 'el_kbare', 'element type')), 1);
+verifyEqual(testCase, assertionsAbout(out, 'el_kbare', 'element type'), {});
+verifyEqual(testCase, assertionsAbout(out, 'el_kvm', 'element type'), {});
+verifyEqual(testCase, assertionsAbout(out, 'el_kvm', 'equipment type'), {'EMPTY:0000411'});
 verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('EMPTY:0000411', {'OBI:0002185'}), 'patch-Vm');
 verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('EMPTY:0000412', {'OBI:0002182'}), 'sharp-Im');
 verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('EMPTY:0000411', {'OBI:0002185', 'OBI:0002182'}), '');
@@ -2285,14 +2304,38 @@ verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('OBI:0400169', {'', 
 verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('EMPTY:0000411', {}), '');
 end
 
-function testTheModeIsKeptInASessionWithNoIngestedEpoch(testCase)
-% a session with no epochfiles_ingested: its recordings are minted later (NDI's
-% second pass reads the mode from the statement), so it is kept
+function testAProbeOfASessionWithNoIngestedEpochIsCarried(testCase)
+% [element type not rebuilt carries the element] (Jess Haley, 2026-11-30):
+% "... or the session has no ingested epoch, the element is carried whole as
+% v1". INVERTS testTheModeIsKeptInASessionWithNoIngestedEpoch, which kept
+% the statement (NDI's second pass read the mode from it). CONTROL: the same
+% probe in a session with an ingested epoch (no row of which names it)
+% converts, and its word is dropped as a probe that never recorded.
 subj = subjectBody('spec_e', 'sess_e', 'L');
 idle = elementBody('el_eidle', 'sess_e', 'pi', '1', 'patch-I', 1, 'spec_e');
-[out, rep] = decompose({sessionBody('sd_e', 'sess_e', 'ref'), subj, idle});
+batch = {sessionBody('sd_e', 'sess_e', 'ref'), subj, idle};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+d = carryNoteOf(p1, 'el_eidle');
+verifyTrue(testCase, startsWith(d, '[carry-181] needs_mapping: element type "patch-I"'), d);
+verifyTrue(testCase, contains(d, 'no ingested epoch'), d);
+verifyEqual(testCase, p1.element_type_carries.not_ingested, 1);
+verifyEmpty(testCase, p1.deferred_element_types);
+[out, rep] = decompose(batch);
+verifyTrue(testCase, any(strcmp(carriedIds(out), 'el_eidle')), 'the element is carried whole');
+verifyEqual(testCase, rep.elements_carried_type_not_ingested, 1);
+verifyEqual(testCase, rep.mode_statements_kept_session_not_ingested, 0);
 verifyEqual(testCase, rep.mode_statements_dropped_unrecorded, 0);
-verifyEqual(testCase, numel(assertionsAbout(out, 'el_eidle', 'element type')), 1);
+verifyEqual(testCase, assertionsAbout(out, 'el_eidle', 'element type'), {});
+% CONTROL: an ingested session
+subj2 = subjectBody('spec_e2', 'sess_e2', 'L');
+idle2 = elementBody('el_eidle2', 'sess_e2', 'pi', '1', 'patch-I', 1, 'spec_e2');
+ing2  = ingestedWithDeviceRows('ing_e2', 'sess_e2', 't0e2', {});
+[out2, rep2] = decompose({sessionBody('sd_e2', 'sess_e2', 'ref'), subj2, idle2, ing2});
+verifyFalse(testCase, any(strcmp(carriedIds(out2), 'el_eidle2')), 'CONTROL: carried');
+verifyEqual(testCase, rep2.elements_carried_type_not_ingested, 0, 'CONTROL');
+verifyEqual(testCase, rep2.mode_statements_dropped_unrecorded, 1, 'CONTROL');
+verifyEqual(testCase, assertionsAbout(out2, 'el_eidle2', 'element type'), {});
+verifyEqual(testCase, assertionsAbout(out2, 'el_eidle2', 'equipment type'), {'EMPTY:0000411'});
 end
 
 % ===================== [patch element type no longer built] ==============
@@ -2307,8 +2350,9 @@ function testPassOneBuildsNoModeStatementInAnIngestedSession(testCase)
 % the batch of testTheModeOfAProbeThatNeverRecordedIsDropped, after pass 1
 % alone: no `element type` statement and no "patch-Vm" / "patch-I" term is
 % built; both words are recorded, each with a reserved id that is one of its
-% element's outputs. CONTROL: the collector records "patch-I" when pass 1
-% builds it (a session with no ingested epoch, below)
+% element's outputs. CONTROL: the collector records "patch-I" when the
+% statement is built (below; since 2026-11-30 pass 1 builds it nowhere, a
+% session with no ingested epoch carrying the element whole)
 did2.build.unregisteredTerms('-reset');
 prevCollect = did2.build.unregisteredTerms('-collect', true);
 testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
@@ -2349,7 +2393,9 @@ verifyEqual(testCase, rep.mode_statements_dropped_unrecorded, 1);
 verifyEqual(testCase, rep.mode_statements_dropped_recorded, 1);
 verifyEqual(testCase, assertionsAbout(out, 'el_crec', 'element type'), {});
 verifyEqual(testCase, assertionsAbout(out, 'el_cidle', 'element type'), {});
-% CONTROL: a session with no ingested epoch still builds it in pass 1
+% A session with no ingested epoch builds nothing either since [element type
+% not rebuilt carries the element] (Jess Haley, 2026-11-30): its element is
+% carried whole. INVERTED: it built "patch-I" and the statement here.
 did2.build.unregisteredTerms('-reset');
 idleE = elementBody('el_eidle', 'sess_e', 'pi', '1', 'patch-I', 1, 'spec_e');
 p1e = did2.convert.v1_to_v2({sessionBody('sd_e', 'sess_e', 'ref'), ...
@@ -2357,19 +2403,34 @@ p1e = did2.convert.v1_to_v2({sessionBody('sd_e', 'sess_e', 'ref'), ...
 rows = did2.build.unregisteredTerms();
 names = {};
 if ~isempty(rows); names = {rows.name}; end
-verifyTrue(testCase, any(strcmp(names, 'patch-I')), ...
-    'CONTROL: the collector records the patch-I term pass 1 builds');
-verifyEqual(testCase, numel(assertionsAbout(p1e, 'el_eidle', 'element type')), 1);
+verifyFalse(testCase, any(strcmp(names, 'patch-I')), 'no patch-I term is built for a carried element');
+verifyEqual(testCase, numel(assertionsAbout(p1e, 'el_eidle', 'element type')), 0);
+verifyTrue(testCase, any(strcmp(carriedIds(p1e), 'el_eidle')), 'the element is carried whole');
 verifyEmpty(testCase, p1e.deferred_element_types);
+% CONTROL: the collector records the patch-I term when the statement pass 1
+% built before 2026-11-30 is built (the registry check off, as in a pass)
+prevStrict = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prevStrict));
+did2.build.statement('assertion', 'el_eidle', ...
+    did2.convert.registeredTerm('', 'element type'), did2.build.term('', 'patch-I'), ...
+    'SessionId', 'sess_e', 'Validate', false, 'ValueKind', 'term');
+rows = did2.build.unregisteredTerms();
+names = {};
+if ~isempty(rows); names = {rows.name}; end
+verifyTrue(testCase, any(strcmp(names, 'patch-I')), ...
+    'CONTROL: the collector records the patch-I term a built statement holds');
 end
 
-function testAKeptModeStatementIsBuiltWithItsReservedId(testCase)
-% the batch of testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord: both
-% statements are kept, so this pass builds them, each under the id pass 1
-% reserved, with the v1 word exactly as v1 wrote it.
-% INVERTED 2026-11-30 for el_kodd ([probe map type mismatch is malformed],
-% Jess Haley, 2026-11-30): its row's type is not its own, so it is carried
-% whole as v1 and pass 1 records no word for it; both were recorded and built
+function testAProbeWhoseRowNamesAnotherTypeIsCarriedWithNoStatement(testCase)
+% The el_kodd case of testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord
+% and testAKeptModeStatementIsBuiltWithItsReservedId, as #559 left them,
+% kept here when #561 replaced those tests: [probe map type mismatch is
+% malformed] (Jess Haley, 2026-11-30, did-schema
+% did_v2_go_forward_class_audit.md): a patch-I element whose row says
+% patch-Vm is carried whole as v1 (carry-170), pass 1 records no word for
+% it, and this pass builds no statement of it. CONTROL: the bare `patch`
+% element of the same batch, whose row states its own type, is the carry-181
+% case ([element type not rebuilt carries the element]), not carry-170.
 subj = subjectBody('spec_k', 'sess_k', 'L');
 odd  = elementBody('el_kodd', 'sess_k', 'pk', '1', 'patch-I', 1, 'spec_k');
 bare = elementBody('el_kbare', 'sess_k', 'pb', '1', 'patch', 1, 'spec_k');
@@ -2379,27 +2440,73 @@ ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
     {'pb', '1', 'patch', 'intan1:ai2', 'L'}});
 batch = {sessionBody('sd_k', 'sess_k', 'ref'), subj, odd, bare, daq, ing};
 p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+d = carryNoteOf(p1, 'el_kodd');
+verifyTrue(testCase, startsWith(d, '[carry-170]'), d);
+verifyTrue(testCase, startsWith(carryNoteOf(p1, 'el_kbare'), '[carry-181]'), ...
+    'CONTROL: the bare patch element is the carry-181 case');
+if isempty(p1.deferred_element_types)
+    deferred = {};
+else
+    deferred = {p1.deferred_element_types.element_id};
+end
+verifyFalse(testCase, any(strcmp(deferred, 'el_kodd')), 'pass 1 records no word for el_kodd');
+[out, ~] = decompose(batch);
+verifyTrue(testCase, any(strcmp(carriedIds(out), 'el_kodd')), ...
+    'the patch-I element whose row says patch-Vm is carried whole');
+verifyEqual(testCase, numel(assertionsAbout(out, 'el_kodd', 'element type')), 0);
+end
+
+function testAStatementPassOneDidNotForeseeIsQuarantinedUnbuilt(testCase)
+% [element type not rebuilt carries the element] (Jess Haley, 2026-11-30):
+% no `element type` statement is built here any more. Pass 1 defers the
+% statement of a probe whose rows will rebuild its word; when this pass
+% makes no recording of it after all (here: no session document, so no epoch
+% is minted and the ingested epoch is refused) the rule would keep it, and
+% this pass, which cannot carry an element pass 1 converted, quarantines the
+% statement unbuilt (mode_statements_quarantined_not_carried), the word in
+% the quarantine entry. INVERTS testAKeptModeStatementIsBuiltWithItsReservedId,
+% which built kept statements under their reserved ids
+% (mode_statements_built_kept). CONTROL: a probe of the same session that no
+% row names is dropped, as a probe that never recorded, and not quarantined.
+subj = subjectBody('spec_q', 'sess_q', 'L');
+rec  = elementBody('el_qrec', 'sess_q', 'pv', '1', 'patch-Vm', 1, 'spec_q');
+idle = elementBody('el_qidle', 'sess_q', 'pi', '1', 'patch-I', 1, 'spec_q');
+ing  = ingestedWithDeviceRows('ing_q', 'sess_q', 't0q', { ...
+    {'pv', '1', 'patch-Vm', 'intan1:ai1', 'L'}});
+batch = {subj, rec, idle, ing};   % no session document: no epoch is minted
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
 recs = p1.deferred_element_types;
-verifyEqual(testCase, {recs.element_id}, {'el_kbare'});
+verifyEqual(testCase, sort({recs.element_id}), {'el_qidle', 'el_qrec'}, 'premise: both deferred');
 [out, rep] = decompose(batch);
-verifyEqual(testCase, rep.mode_statements_deferred_read, 1, 'denominator');
-verifyEqual(testCase, rep.mode_statements_built_kept, 1);
-verifyEqual(testCase, rep.mode_statements_build_quarantined, 0);
-verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 1);
-for k = 1:numel(recs)
-    hit = {};
-    for j = 1:numel(out.migrated)
-        d = out.migrated{j}.toStruct();
-        if strcmp(char(d.base.id), recs(k).statement_id)
-            hit{end+1} = d; %#ok<AGROW>
-        end
-    end
-    verifyNumElements(testCase, hit, 1, recs(k).element_id);
-    if isempty(hit); continue; end
-    verifyEqual(testCase, char(hit{1}.document_class.class_name), 'assertion');
-    verifyEqual(testCase, char(hit{1}.statement.variable.name), 'element type');
-    verifyEqual(testCase, char(hit{1}.term.value.name), recs(k).type);
-    verifyEqual(testCase, depVal(hit{1}, 'entity_id'), recs(k).element_id);
+verifyEqual(testCase, rep.refused_no_epoch, 1, 'premise');
+verifyEqual(testCase, rep.observations_emitted, 0, 'premise');
+verifyEqual(testCase, rep.mode_statements_deferred_read, 2, 'denominator');
+verifyEqual(testCase, rep.mode_statements_quarantined_not_carried, 1);
+verifyEqual(testCase, rep.mode_statements_dropped_unrecorded, 1, 'CONTROL');
+verifyEqual(testCase, rep.mode_statements_built_kept, 0);
+verifyEqual(testCase, assertionsAbout(out, 'el_qrec', 'element type'), {});
+verifyEqual(testCase, assertionsAbout(out, 'el_qidle', 'element type'), {});
+q = out.quarantine(strcmp({out.quarantine.identifier}, 'did2:convert:elementTypeNotCarried'));
+verifyNumElements(testCase, q, 1);
+if isscalar(q)
+    verifyTrue(testCase, contains(q.reason, 'el_qrec') && contains(q.reason, '"patch-Vm"'), q.reason);
+    body = jsondecode(q.original_body);
+    verifyEqual(testCase, char(body.base.id), ...
+        recs(strcmp({recs.element_id}, 'el_qrec')).statement_id, 'the reserved id');
+end
+end
+
+function d = carryNoteOf(result, id)
+% the carried_as_v1 note pass 1 wrote for ID, '' when none
+d = '';
+if ~isfield(result, 'summary') || ~isfield(result.summary, 'migration_notes') ...
+        || ~isfield(result.summary.migration_notes, 'carried_as_v1')
+    return;
+end
+n = result.summary.migration_notes.carried_as_v1;
+ix = find(strcmp(n.ids, id), 1);
+if ~isempty(ix)
+    d = n.details{ix};
 end
 end
 

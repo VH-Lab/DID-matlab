@@ -340,6 +340,12 @@ function testABarePatchSharpOrEventRowIsCarried(testCase)
 % unresolved: the row writes no observation and no manipulation, the epoch's
 % v1 epochfiles_ingested is carried whole (rows_unresolved_modality), the
 % element is flagged `modality_unresolved`, and its `observes` is kept.
+% Since [element type not rebuilt carries the element] (Jess Haley,
+% 2026-11-30, VH-Lab/DID-matlab#486) the bare `patch` and `sharp` ELEMENT is
+% carried whole as v1 too (carry-181): no recording carries a mode, so kind
+% and mode cannot rebuild its word (elements_carried_type_not_rebuilt 1). The
+% `event` element is carried by [element types batch 4] (carry-063), not
+% this rule (0). CONTROL: testAnExactPipetteTypeStillRecordsOneQuantity.
 cases = {'patch', 'ndi.probe.timeseries.mfdaq'; ...
          'sharp', 'ndi.probe.timeseries.mfdaq'; ...
          'event', 'ndi.probe.timeseries.stimulator'};
@@ -357,6 +363,8 @@ for k = 1:size(cases, 1)
     verifyEqual(testCase, rep.rows_unresolved_modality, 1, ty);
     verifyEqual(testCase, rep.observations_emitted, 0, ty);
     verifyEqual(testCase, rep.rows_stimulator, 0, ty);
+    verifyEqual(testCase, rep.elements_carried_type_not_rebuilt, ...
+        double(~strcmp(ty, 'event')), [ty ': carried under carry-181']);
 end
 end
 
@@ -364,13 +372,17 @@ function testAnExactPipetteTypeStillRecordsOneQuantity(testCase)
 % Control for C13: the decided exact types keep their rows -- patch-Vm one
 % voltage observation, patch-I one current observation, by node ([voltage
 % AFO, current NCIT], Jess Haley, 2026-11-03).
-out = runEpoch(elementDoc('pv', 'patch-Vm', 'ndi.probe.timeseries.mfdaq', 1, 'specimen_1', ''), ...
+[out, rep] = runEpoch(elementDoc('pv', 'patch-Vm', 'ndi.probe.timeseries.mfdaq', 1, 'specimen_1', ''), ...
     {'/data/t00001/t00001.abf'});
 verifyEqual(testCase, countOfClass(out, 'observation+voltage'), 1);
 verifyEqual(testCase, countOfClass(out, 'observation+current'), 0);
 volt = firstOfClass(out, 'observation+voltage');
 verifyEqual(testCase, volt.get('statement.variable').node, 'AFO:AFR_0001916');
 verifyEqual(testCase, depValue(volt, 'entity_id'), 'specimen_1');
+% (and, the control of testABarePatchSharpOrEventRowIsCarried, the element is
+% not carried: kind and mode rebuild patch-Vm)
+verifyEqual(testCase, rep.elements_carried_type_not_rebuilt, 0);
+verifyEqual(testCase, rep.elements_carried_type_not_ingested, 0);
 out = runEpoch(elementDoc('pi', 'patch-I', 'ndi.probe.timeseries.mfdaq', 1, 'specimen_1', ''), ...
     {'/data/t00001/t00001.abf'});
 verifyEqual(testCase, countOfClass(out, 'observation+current'), 1);
