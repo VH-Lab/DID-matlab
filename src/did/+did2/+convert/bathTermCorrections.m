@@ -4,7 +4,9 @@ function out = bathTermCorrections(cmd, node, name)
 %   T = did2.convert.bathTermCorrections('chemical', NODE, NAME) is the term a
 %   v1 mixture-table chemical {NODE, NAME} is written as: for a v1 NCIm node in
 %   the CHEMICALS table below, its ChEBI node under the term registry's name
-%   for it (did2.convert.registeredTerm); any other chemical as
+%   for it (did2.convert.registeredTerm); for a node in the NCIM-ONLY table,
+%   that node under the registry's name for it, or, when the registry does not
+%   hold it, v1's node and name unchanged; any other chemical as
 %   registeredTerm gives it (unchanged when it is not registered, so the term
 %   check then refuses it and resolveDeferredBaths carries the bath).
 %
@@ -16,20 +18,20 @@ function out = bathTermCorrections(cmd, node, name)
 %   T = did2.convert.bathTermCorrections('v1chemical', NODE, NAME) and
 %   T = did2.convert.bathTermCorrections('v1unit', NODE, NAME) reverse them,
 %   for the round trip (did2.convert.roundtrip.stimulus_bath): a v2 term the
-%   table wrote comes back as v1's node and v1's own name; any other term as
-%   given.
+%   tables wrote comes back as v1's node and v1's own name (an NCIM-ONLY node
+%   keeps its node and gets v1's name back); any other term as given.
 %
 %   K = did2.convert.bathTermCorrections('chemicalKey', NODE) and
 %   K = did2.convert.bathTermCorrections('unitKey', NODE, NAME) are the forms
 %   two mixture rows are compared in (private/sameBathMixture): a chemical's
 %   node through the table (so v1's NCIm node and the ChEBI node it is written
 %   as compare equal), K.mapped true when the node is one the table names on
-%   either side (its name is then compared by node, [term names compare by
-%   node]); a unit's {node, name} through the table.
+%   either side, or an NCIM-ONLY node (its name is then compared by node,
+%   [term names compare by node]); a unit's {node, name} through the table.
 %
 %   S = did2.convert.bathTermCorrections('tables') returns the tables, as
-%   S.chemicals {v1_node, v1_name, node} and S.units {v1_node, v1_name, node,
-%   name}.
+%   S.chemicals {v1_node, v1_name, node}, S.ncim_only {node, v1_name} and
+%   S.units {v1_node, v1_name, node, name}.
 %
 %   THE CHEMICALS. Decided by Jess Haley, 2026-11-30 [bath chemicals take
 %   ChEBI] (did-schema docs/plans/did_v2_go_forward_class_audit.md): "a bath
@@ -39,12 +41,20 @@ function out = bathTermCorrections(cmd, node, name)
 %   Dab chemicals with a ChEBI node, each registered on did-schema main
 %   ca0e296b (the census of 2026-11-30, VH-Lab/DID-matlab#486); their v1 names
 %   are the ones NDI's Dabrowska table writes (dabrowska_mixtures.json).
-%   Carbogen is one chemical, CHEBI:757169 ([carbogen is one chemical]). The
-%   chemicals with no ChEBI node (NCIm:C0069860, NCIm:C1172904, NCIm:C0078080)
-%   and the vasotocin antagonist written with an empty node `NCIm:` ([vasotocin
-%   antagonist waits for the Dab import]) are not in the table: they are not
-%   registered, so the bath is carried ([bath with an unregistered term carry
-%   row], carry-180).
+%   Carbogen is one chemical, CHEBI:757169 ([carbogen is one chemical]).
+%
+%   THE NCIM-ONLY CHEMICALS. The same decision: "a chemical with no ChEBI node
+%   (Dab's [Thr4, Gly7]-oxytocin NCIm:C0069860, dCha(4)-argipressin
+%   NCIm:C1172904 and the vasopressin analogue NCIm:C0078080 ...) keeps its
+%   NCIm node". did-schema registers each under its NCIm node and a name that
+%   is not Dab's v1 name (NCIm:C0069860 "oxytocin, Thr(4)-Gly(7)-", ...), so
+%   the node is written under the registered name and the round trip gives
+%   v1's name back. With a registry that does not hold the row (did-schema
+%   main before those rows), the chemical is written as v1 gave it, is not
+%   registered, and its bath is carried ([bath with an unregistered term carry
+%   row], carry-180). The vasotocin antagonist, written with an empty node
+%   `NCIm:` ([vasotocin antagonist waits for the Dab import]), is in neither
+%   table: it is not registered, so its bath is carried.
 %
 %   THE UNITS. Decided by Jess Haley, 2026-11-30 [bath units corrected, not
 %   synonyms]: Dab's v1 bath tables give a concentration's unit as
@@ -75,6 +85,12 @@ C = { ...
     'NCIm:C0218068',  'relcovaptan',                             'CHEBI:93701'; ...
     'NCIm:C1136571',  'nelivaptan',                              'CHEBI:749076'; ...
     'NCIm:CL1445492', 'carbogen',                                'CHEBI:757169'};
+% {NCIm node, v1 name (NDI's Dabrowska table)}: written under the node, with
+% the registry's name for it when the registry holds it
+N = { ...
+    'NCIm:C0069860', '[Thr4, Gly7]-oxytocin'; ...
+    'NCIm:C1172904', 'argipressin, dCha(4)'; ...
+    'NCIm:C0078080', 'd(CH2)5(1),Tyr(Me)(2),Arg(8)]-vasopressin'};
 % {v1 node, v1 name, the unit written: node, registered name}
 U = { ...
     'OM:MolarVolumeUnit', 'Molar', 'om:molar',   'molar'; ...
@@ -86,6 +102,7 @@ switch cmd
     case 'tables'
         out = struct();
         out.chemicals = struct('v1_node', C(:, 1), 'v1_name', C(:, 2), 'node', C(:, 3));
+        out.ncim_only = struct('node', N(:, 1), 'v1_name', N(:, 2));
         out.units = struct('v1_node', U(:, 1), 'v1_name', U(:, 2), ...
             'node', U(:, 3), 'name', U(:, 4));
     case 'chemical'
@@ -96,6 +113,13 @@ switch cmd
                 % a schema whose registry does not hold the row (an older
                 % did-schema): the ChEBI node under v1's own name
                 out.name = C{k, 2};
+            end
+        elseif rowOf(N(:, 1), node) > 0
+            out = did2.convert.registeredTerm(node, '');
+            if isempty(out.name)
+                % not registered: v1's term as given, which the term check
+                % refuses, so the bath is carried
+                out = struct('node', node, 'name', name);
             end
         else
             out = did2.convert.registeredTerm(node, name);
@@ -109,8 +133,11 @@ switch cmd
         end
     case 'v1chemical'
         k = rowOf(C(:, 3), node);
+        j = rowOf(N(:, 1), node);
         if k > 0
             out = struct('node', C{k, 1}, 'name', C{k, 2});
+        elseif j > 0
+            out = struct('node', N{j, 1}, 'name', N{j, 2});
         else
             out = struct('node', node, 'name', name);
         end
@@ -128,6 +155,8 @@ switch cmd
         end
         if k > 0
             out = struct('node', keyOf(C{k, 3}), 'mapped', true);
+        elseif rowOf(N(:, 1), node) > 0
+            out = struct('node', keyOf(node), 'mapped', true);
         else
             out = struct('node', keyOf(node), 'mapped', false);
         end
