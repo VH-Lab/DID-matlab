@@ -105,6 +105,9 @@ function report = wholeBatch(v1Bodies, result)
 %                              emitted" while its level bodies were
 %                              in the batch.
 %       sources_still_quarantined  no final document holds its id
+%                              (still_quarantined_by_class, and
+%                              still_quarantined_ids_by_class: UNCARRIED,
+%                              below)
 %     ids_kept / ids_lost      sources whose v1 id some final document holds,
 %                              or does not ([every v1 id survives]);
 %                              ids_lost_by_class, ids_lost_ids (all of them)
@@ -209,9 +212,13 @@ function report = wholeBatch(v1Bodies, result)
 %                              loss of the whole document, so there is no
 %                              document of it to compare
 %       sources_became_nothing a source whose migrator wrote no document
+%                              (became_nothing_by_class,
+%                              became_nothing_ids_by_class)
 %       sources_without_row    a source no RESULT.source_outputs row names
 %                              (source_rows_out_of_range: rows whose
-%                              input_index names no source)
+%                              input_index names no source;
+%                              without_row_by_class, without_row_ids_by_class,
+%                              the class read from the v1 body)
 %       sources_unaccounted    sources_inspected minus sources_compared,
 %                              sources_still_quarantined, the three above,
 %                              sources_changed_by_batch_pass and
@@ -229,6 +236,23 @@ function report = wholeBatch(v1Bodies, result)
 %       sources_unaccounted_ids  the v1 id of every source counted under no
 %                              reason ('<input K>' when it states none); the
 %                              error names up to 5
+%     UNCARRIED                sources_still_quarantined,
+%                              sources_became_nothing and sources_without_row
+%                              each count v1 documents the batch does not
+%                              carry. Each has a by-class count
+%                              (<term>_by_class, keyed as failures_by_class)
+%                              and the first 5 source ids of each class
+%                              (<term>_ids_by_class, '<input K>' for a source
+%                              stating no id). Decided by Jess Haley,
+%                              2026-11-30 [uncarried sources fail the run]
+%                              (did-schema did_v2_go_forward_class_audit.md),
+%                              extending [unaccounted source fails the run]:
+%                              any of the three above 0 fails the run. This
+%                              function only counts them, so that a caller
+%                              keeps the whole report;
+%                              did2.convert.roundtrip.requireSourcesCarried
+%                              raises 'did2:convert:sourcesNotCarried', and
+%                              the corpus drivers call it after this
 %     unattributed_documents   final documents no source became (minted by a
 %                              batch pass)
 %     failures_total, failures_by_class   compared sources that are not
@@ -276,6 +300,7 @@ passOutputs = batchPassOutputs(result);
 report = struct('sources_inspected', numel(bodies), 'final_documents', numel(final), ...
     'sources_quarantined', 0, 'sources_resolved_by_batch_pass', 0, ...
     'resolved_by_batch_pass_by_class', struct(), 'sources_still_quarantined', 0, ...
+    'still_quarantined_by_class', struct(), 'still_quarantined_ids_by_class', struct(), ...
     'ids_kept', 0, 'ids_lost', 0, ...
     'ids_lost_by_class', struct(), 'ids_lost_ids', {{}}, ...
     'ids_released', 0, 'ids_released_by_class', struct(), ...
@@ -293,7 +318,10 @@ report = struct('sources_inspected', numel(bodies), 'final_documents', numel(fin
     'sources_changed_by_batch_pass', 0, 'changed_by_class', struct(), ...
     'sources_no_inverse', 0, 'no_inverse_by_class', struct(), ...
     'sources_not_migrated_by_decision', 0, 'not_migrated_by_decision_by_class', struct(), ...
-    'sources_became_nothing', 0, 'sources_without_row', 0, ...
+    'sources_became_nothing', 0, 'became_nothing_by_class', struct(), ...
+    'became_nothing_ids_by_class', struct(), ...
+    'sources_without_row', 0, 'without_row_by_class', struct(), ...
+    'without_row_ids_by_class', struct(), ...
     'source_rows_out_of_range', 0, 'sources_unaccounted', 0, ...
     'sources_unaccounted_ids', {{}}, ...
     'unattributed_documents', 0, 'failures_total', 0, 'failures_by_class', struct(), ...
@@ -328,6 +356,9 @@ for r = 1:numel(rows)
         report.sources_quarantined = report.sources_quarantined + 1;
         if isempty(row.id) || ~any(strcmp(finalIds, row.id))
             report.sources_still_quarantined = report.sources_still_quarantined + 1;
+            report.still_quarantined_by_class = bump(report.still_quarantined_by_class, cls);
+            report.still_quarantined_ids_by_class = noteId( ...
+                report.still_quarantined_ids_by_class, cls, row.id, row.input_index);
             accounted(row.input_index) = true;
             continue;
         end
@@ -399,6 +430,9 @@ for r = 1:numel(rows)
     if isempty(outs)
         % a source that became nothing (its migrator wrote none)
         report.sources_became_nothing = report.sources_became_nothing + 1;
+        report.became_nothing_by_class = bump(report.became_nothing_by_class, cls);
+        report.became_nothing_ids_by_class = noteId( ...
+            report.became_nothing_ids_by_class, cls, row.id, row.input_index);
         accounted(row.input_index) = true;
         continue;
     end
@@ -480,6 +514,12 @@ for r = 1:numel(rows)
 end
 report.unattributed_documents = nnz(~attributed);
 report.sources_without_row = nnz(~hasRow);
+for k = find(~hasRow)
+    cls = v1ClassName(bodies{k});
+    report.without_row_by_class = bump(report.without_row_by_class, cls);
+    report.without_row_ids_by_class = noteId(report.without_row_ids_by_class, ...
+        cls, v1Id(bodies{k}), k);
+end
 accounted(~hasRow) = true;   % counted in sources_without_row
 for k = find(~accounted)
     id = v1Id(bodies{k});
@@ -1223,5 +1263,19 @@ if isfield(s, f)
     s.(f) = s.(f) + 1;
 else
     s.(f) = 1;
+end
+end
+
+function s = noteId(s, name, id, inputIndex)
+% the first CLASS_CAP (5) source ids of a class, keyed as bump keys it
+% ('<input K>' for a source that states no id), so that a count
+% that [uncarried sources fail the run] fails on names its classes and some ids
+if isempty(id); id = sprintf('<input %d>', inputIndex); end
+f = matlab.lang.makeValidName(name);
+if ~isfield(s, f)
+    s.(f) = {};
+end
+if numel(s.(f)) < 5
+    s.(f){end+1} = char(id);
 end
 end

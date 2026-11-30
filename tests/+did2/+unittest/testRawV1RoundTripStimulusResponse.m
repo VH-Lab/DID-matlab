@@ -415,6 +415,18 @@ verifyEqual(testCase, wb.sources_unaccounted, 0, describeBatch(wb));
 verifyEmpty(testCase, wb.sources_unaccounted_ids);
 verifyEqual(testCase, did2.convert.roundtrip.closeSourceSum(wb).sources_unaccounted, 0, ...
     'closing the sum again reads what wholeBatch read');
+% and, [uncarried sources fail the run] (Jess Haley, 2026-11-30): the
+% orphan is not migrated by a decision, not "not carried", so nothing is
+% still quarantined, became nothing or lacks a row, and the run does not fail
+verifyEqual(testCase, [wb.sources_still_quarantined, wb.sources_became_nothing, ...
+    wb.sources_without_row], [0 0 0], describeBatch(wb));
+ncMsg = '';
+try
+    did2.convert.roundtrip.requireSourcesCarried(wb);
+catch err
+    ncMsg = err.message;
+end
+verifyEmpty(testCase, ncMsg);
 % THE SAME DOCUMENT, NOT COUNTED. The loop counts every source it reaches
 % under one reason, so no input can leave one uncounted; what can is a
 % defect of the instrument, and the defect the decision answers is the one
