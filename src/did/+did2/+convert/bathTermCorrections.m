@@ -1,0 +1,185 @@
+function out = bathTermCorrections(cmd, node, name)
+%BATHTERMCORRECTIONS The two tables a v1 bath mixture table's terms pass through.
+%
+%   T = did2.convert.bathTermCorrections('chemical', NODE, NAME) is the term a
+%   v1 mixture-table chemical {NODE, NAME} is written as: for a v1 NCIm node in
+%   the CHEMICALS table below, its ChEBI node under the term registry's name
+%   for it (did2.convert.registeredTerm); any other chemical as
+%   registeredTerm gives it (unchanged when it is not registered, so the term
+%   check then refuses it and resolveDeferredBaths carries the bath).
+%
+%   T = did2.convert.bathTermCorrections('unit', NODE, NAME) is the term a v1
+%   mixture-table unit {NODE, NAME} is written as: a pair in the UNITS table
+%   below its corrected unit (registeredTerm), any other unit as
+%   registeredTerm gives it.
+%
+%   T = did2.convert.bathTermCorrections('v1chemical', NODE, NAME) and
+%   T = did2.convert.bathTermCorrections('v1unit', NODE, NAME) reverse them,
+%   for the round trip (did2.convert.roundtrip.stimulus_bath): a v2 term the
+%   table wrote comes back as v1's node and v1's own name; any other term as
+%   given.
+%
+%   K = did2.convert.bathTermCorrections('chemicalKey', NODE) and
+%   K = did2.convert.bathTermCorrections('unitKey', NODE, NAME) are the forms
+%   two mixture rows are compared in (private/sameBathMixture): a chemical's
+%   node through the table (so v1's NCIm node and the ChEBI node it is written
+%   as compare equal), K.mapped true when the node is one the table names on
+%   either side (its name is then compared by node, [term names compare by
+%   node]); a unit's {node, name} through the table.
+%
+%   S = did2.convert.bathTermCorrections('tables') returns the tables, as
+%   S.chemicals {v1_node, v1_name, node} and S.units {v1_node, v1_name, node,
+%   name}.
+%
+%   THE CHEMICALS. Decided by Jess Haley, 2026-11-30 [bath chemicals take
+%   ChEBI] (did-schema docs/plans/did_v2_go_forward_class_audit.md): "a bath
+%   chemical from a v1 mixture table is registered and written under its
+%   ChEBI node, its v1 NCIm node kept as the registry row's `equivalent`; a
+%   chemical with no ChEBI node ... keeps its NCIm node". The rows are the 11
+%   Dab chemicals with a ChEBI node, each registered on did-schema main
+%   ca0e296b (the census of 2026-11-30, VH-Lab/DID-matlab#486); their v1 names
+%   are the ones NDI's Dabrowska table writes (dabrowska_mixtures.json).
+%   Carbogen is one chemical, CHEBI:757169 ([carbogen is one chemical]). The
+%   chemicals with no ChEBI node (NCIm:C0069860, NCIm:C1172904, NCIm:C0078080)
+%   and the vasotocin antagonist written with an empty node `NCIm:` ([vasotocin
+%   antagonist waits for the Dab import]) are not in the table: they are not
+%   registered, so the bath is carried ([bath with an unregistered term carry
+%   row], carry-180).
+%
+%   THE UNITS. Decided by Jess Haley, 2026-11-30 [bath units corrected, not
+%   synonyms]: Dab's v1 bath tables give a concentration's unit as
+%   `OM:MolarVolumeUnit` "Molar", a class of units, and the pH row's unit as
+%   `OM:Acidity` "pH", a quantity; "the migrator writes the unit itself, the
+%   registered `om:molar` "molar" and `UO:0000196` "pH" ([pH unit is UO pH]),
+%   through a two-row correction table, and the round trip reverses it to
+%   rebuild v1's ids. They are not recorded as synonyms or equivalents". A row
+%   is the v1 node AND its unit name, ignoring case: OM:MolarVolumeUnit under
+%   another name (e.g. "mM") states another unit and is written as given.
+
+arguments
+    cmd (1,:) char
+    node = ''
+    name = ''
+end
+
+% {v1 NCIm node, v1 name (NDI's Dabrowska table), ChEBI node}
+C = { ...
+    'NCIm:C0037494',  'sodium chloride',                         'CHEBI:26710'; ...
+    'NCIm:C0032825',  'potassium chloride',                      'CHEBI:32588'; ...
+    'NCIm:C0074722',  'sodium bicarbonate',                      'CHEBI:32139'; ...
+    'NCIm:C1165377',  'sodium phosphate, monobasic, anhydrous',  'CHEBI:37585'; ...
+    'NCIm:C0017725',  'D-glucose',                               'CHEBI:17634'; ...
+    'NCIm:C0724622',  'magnesium chloride hexahydrate',          'CHEBI:86345'; ...
+    'NCIm:C1098706',  'arginine-vasopressin',                    'CHEBI:34543'; ...
+    'NCIm:C0030095',  'oxytocin',                                'CHEBI:7872'; ...
+    'NCIm:C0218068',  'relcovaptan',                             'CHEBI:93701'; ...
+    'NCIm:C1136571',  'nelivaptan',                              'CHEBI:749076'; ...
+    'NCIm:CL1445492', 'carbogen',                                'CHEBI:757169'};
+% {v1 node, v1 name, the unit written: node, registered name}
+U = { ...
+    'OM:MolarVolumeUnit', 'Molar', 'om:molar',   'molar'; ...
+    'OM:Acidity',         'pH',    'UO:0000196', 'pH'};
+
+node = strtrim(char(node));
+name = strtrim(char(name));
+switch cmd
+    case 'tables'
+        out = struct();
+        out.chemicals = struct('v1_node', C(:, 1), 'v1_name', C(:, 2), 'node', C(:, 3));
+        out.units = struct('v1_node', U(:, 1), 'v1_name', U(:, 2), ...
+            'node', U(:, 3), 'name', U(:, 4));
+    case 'chemical'
+        k = rowOf(C(:, 1), node);
+        if k > 0
+            out = did2.convert.registeredTerm(C{k, 3}, '');
+            if isempty(out.name)
+                % a schema whose registry does not hold the row (an older
+                % did-schema): the ChEBI node under v1's own name
+                out.name = C{k, 2};
+            end
+        else
+            out = did2.convert.registeredTerm(node, name);
+        end
+    case 'unit'
+        k = unitRowOf(U(:, 1), U(:, 2), node, name);
+        if k > 0
+            out = did2.convert.registeredTerm(U{k, 3}, U{k, 4});
+        else
+            out = did2.convert.registeredTerm(node, name);
+        end
+    case 'v1chemical'
+        k = rowOf(C(:, 3), node);
+        if k > 0
+            out = struct('node', C{k, 1}, 'name', C{k, 2});
+        else
+            out = struct('node', node, 'name', name);
+        end
+    case 'v1unit'
+        k = unitRowOf(U(:, 3), U(:, 4), node, name);
+        if k > 0
+            out = struct('node', U{k, 1}, 'name', U{k, 2});
+        else
+            out = struct('node', node, 'name', name);
+        end
+    case 'chemicalKey'
+        k = rowOf(C(:, 1), node);
+        if k == 0
+            k = rowOf(C(:, 3), node);
+        end
+        if k > 0
+            out = struct('node', keyOf(C{k, 3}), 'mapped', true);
+        else
+            out = struct('node', keyOf(node), 'mapped', false);
+        end
+    case 'unitKey'
+        k = unitRowOf(U(:, 1), U(:, 2), node, name);
+        if k > 0
+            out = struct('node', keyOf(U{k, 3}), 'name', U{k, 4});
+        else
+            out = struct('node', keyOf(node), 'name', name);
+        end
+    otherwise
+        error('did2:convert:bathTermCorrections:unknownCommand', ...
+            'bathTermCorrections: unknown command "%s".', cmd);
+end
+end
+
+function k = rowOf(nodes, node)
+% the row whose node names NODE (compared as CURIE keys); 0 for none. An
+% empty node, or a prefix with no id ('NCIm:'), names no row.
+k = 0;
+if isempty(node) || isempty(regexp(node, ':.+$', 'once'))
+    return;
+end
+key = keyOf(node);
+for j = 1:numel(nodes)
+    if strcmp(keyOf(nodes{j}), key)
+        k = j;
+        return;
+    end
+end
+end
+
+function k = unitRowOf(nodes, names, node, name)
+% the row whose node names NODE and whose name is NAME (ignoring case)
+k = 0;
+if isempty(node) || isempty(regexp(node, ':.+$', 'once'))
+    return;
+end
+key = keyOf(node);
+for j = 1:numel(nodes)
+    if strcmp(keyOf(nodes{j}), key) && strcmpi(names{j}, name)
+        k = j;
+        return;
+    end
+end
+end
+
+function k = keyOf(node)
+node = strtrim(char(node));
+try
+    k = char(did2.schema.curieKey(node));
+catch
+    k = lower(node);
+end
+end
