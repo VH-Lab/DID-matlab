@@ -733,8 +733,8 @@ end
 % record when this pass emits nothing), so the final batch is unchanged.
 % Counted: mode_statements_deferred_read (the denominator),
 % mode_statements_built_kept, mode_statements_build_quarantined.
-deferredTypes = deferredTypesInBatch(result, classOf, docIds, bodies);
-report.mode_statements_deferred_read = deferredTypes.Count;
+deferredTypes = deferredTypesInBatch(result, docIds, bodies);
+report.mode_statements_deferred_read = double(deferredTypes.Count);
 deferredEnts = deferredTypes.keys;
 for i = 1:numel(deferredEnts)
     if ~isKey(elementTypeById, deferredEnts{i})
@@ -2284,7 +2284,7 @@ if isstruct(modeMethod) && isscalar(modeMethod) && isfield(modeMethod, 'node')
 end
 end
 
-function deferred = deferredTypesInBatch(result, classOf, docIds, bodies)
+function deferred = deferredTypesInBatch(result, docIds, bodies)
 %DEFERREDTYPESINBATCH The `element type` statements pass 1 did not build
 %   ([patch element type no longer built], Jess Haley, 2026-11-30;
 %   did2.convert.deferredElementTypes) whose element is an `entity` of this
@@ -2298,7 +2298,9 @@ entityIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 stated = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(bodies)
     if isempty(bodies{k}); continue; end
-    if strcmp(classOf{k}, 'entity') && ~isempty(docIds{k})
+    % classOf reads an entity as its TYPE ('device', 'cell', ...; see
+    % classNameOf), never 'entity', so the stored class is read here
+    if strcmp(storedClassOf(bodies{k}), 'entity') && ~isempty(docIds{k})
         entityIds(docIds{k}) = true;
     end
     if ~isempty(elementTypeOfAssertion(bodies{k}))
@@ -2311,6 +2313,15 @@ for i = 1:numel(ids)
     if isKey(entityIds, ids{i}) && ~isKey(stated, ids{i})
         deferred(ids{i}) = recs(ids{i});
     end
+end
+end
+
+function c = storedClassOf(b)
+% the stored document_class.class_name ('entity' for every entity)
+c = '';
+if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
+        && isfield(b.document_class, 'class_name')
+    c = char(b.document_class.class_name);
 end
 end
 

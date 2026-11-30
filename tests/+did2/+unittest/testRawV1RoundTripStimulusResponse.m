@@ -239,12 +239,12 @@ r = did2.convert.roundtrip.check(v1, migratedWithId(out, 'par_1'));
 verifyTrue(testCase, r.carried);
 verifyRoundTrip(testCase, r, 'parameters carried, no converted user', {});
 
-v1 = writerParameters('par_1e', 1, []);
-out = runFold(testCase, {writerResponse('resp_we', 'F1', 6, 'par_1e'), v1});
+v1e = writerParameters('par_1e', 1, []);
+out = runFold(testCase, {writerResponse('resp_we', 'F1', 6, 'par_1e'), v1e});
 m = bodyWithId(out, 'par_1e');
 verifyEqual(testCase, classNameOfBody(m), 'method');
 verifyEqual(testCase, out.response_parameters_fold.refused_isspike_no_converted_user, 0);
-r = did2.convert.roundtrip.check(v1, {m});
+r = did2.convert.roundtrip.check(v1e, {m});
 verifyRoundTrip(testCase, r, 'parameters as a method, no converted user', ...
     findingsFor('parameters as a method, no converted user'));
 
