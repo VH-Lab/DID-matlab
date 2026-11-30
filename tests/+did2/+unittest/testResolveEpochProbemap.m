@@ -1565,8 +1565,12 @@ for i = 1:size(cases, 1)
     m = manips{1};
     verifyEqual(testCase, char(m.term.value.node), cases{i, 2}, ['value of ' typ]);
     verifyEqual(testCase, char(m.statement.variable.node), cases{i, 2}, ['variable of ' typ]);
-    verifyNotEqual(testCase, lower(char(m.term.value.name)), lower(typ), ...
-        ['the term of ' typ ' is not its v1 word']);
+    if ~strcmp(typ, 'stimulator')
+        % the registered kind's name, not the v1 word (for `stimulator` the
+        % two coincide: SNOMEDCT:36645008 is named "Stimulator")
+        verifyNotEqual(testCase, lower(char(m.term.value.name)), lower(typ), ...
+            ['the term of ' typ ' is not its v1 word']);
+    end
 end
 end
 function testStimNoObservationBody(testCase)

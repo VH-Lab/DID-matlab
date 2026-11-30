@@ -1467,7 +1467,15 @@ end
 report.spike_calculations_seen = numel(spikeCalcIdx);
 
 renameBodies = renameBodyBySrcId.values;
-if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies)
+% An archive's clock references are minted whenever its epochtable is read;
+% the stimulus-log owners (stimulusLogOwners, below) need them validated even
+% when no statement or wiring was made, e.g. an epoch whose v1
+% epochfiles_ingested is carried whole and writes no stimulator manipulation
+% ([no stimulator manipulation on a carried row], Jess Haley, 2026-11-30).
+% Before that decision such an epoch's manipulations kept this pass running.
+haveClockRefs = clockBodyById.Count > 0;
+if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies) ...
+        && ~haveClockRefs
     % nothing emitted: no archive file has a new owner, and no pyraview has a
     % recording observation to move to -- both kept, and counted as such
     report.archive_docs_kept_unowned_files = report.archive_docs_inspected;
@@ -1496,7 +1504,7 @@ end
 % not resolve references (that is the corpus orphan gate), so this is fine.
 % A quarantined observation is a defect and propagates to the 0-quarantine gate.
 producedById = containers.Map('KeyType', 'char', 'ValueType', 'any');
-if ~isempty(newBodies) || ~isempty(wiringOnlyRows)
+if ~isempty(newBodies) || ~isempty(wiringOnlyRows) || haveClockRefs
     anchorBodies = anchorBodyById.values;
     acBodies = acBodyById.values;
     clockBodies = clockBodyById.values;
