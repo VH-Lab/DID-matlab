@@ -77,6 +77,13 @@ node = firstNonEmpty( ...
     jGetChar(flds, 'ontologyIdentifier'), ...
     jGetChar(flds, 'interlexIdentifier'), ...
     jGetChar(flds, 'alternateIdentifier'));
+% The name is the v1 openMINDS `fields.name`; jOntologyTerm writes a node the
+% term registry holds with its REGISTERED name instead (did2.convert.registeredTerm),
+% because did2.schema.termRegistered matches node and exact name. So Dab's
+% Strain "SD" (RRID:RGD_70508) is written "Sprague-Dawley" and "WI"
+% (RRID:RGD_13508588) "Wistar rat": Decided by Jess Haley, 2026-11-30 [rat
+% strains named as RGD names them] (did-schema did_v2_go_forward_class_audit.md;
+% VH-Lab/DID-matlab#486). The round trip compares the name by node.
 % [bare taxon number read as NCBITaxon] (Decided by Jess Haley, 2026-11-30,
 % did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/
 % did-schema#378 item (i) D1): a bare-digit openMINDS Species identifier
