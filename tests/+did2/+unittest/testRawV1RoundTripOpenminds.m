@@ -534,6 +534,80 @@ end
 
 % ===================== fixtures, from the TEMPLATES and WRITER ============
 
+% ===================== [bare taxon number read as NCBITaxon] ============
+
+function testABareTaxonNumberIsReadAsNCBITaxonAndRoundTrips(testCase)
+% Decided by Jess Haley, 2026-11-30 [bare taxon number read as NCBITaxon]
+% (did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/
+% did-schema#378 item (i) D1): Soph's openMINDS Species states "9669", a bare
+% NCBI Taxonomy number; the migrator reads it as NCBITaxon:9669 (registered,
+% "Mustela putorius furo"), and the round trip reads the v1 bare number as
+% that node (equivalent, not lost)
+v1 = subjectTerm('41268b6f5c6a3d4e_0e00000000000071', 'Species', ...
+    'Mustela putorius furo', '9669', '', '');
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine);
+verifyEmpty(testCase, out.passthrough, 'converted, not carried');
+verifyNumElements(testCase, out.migrated, 1);
+t = out.migrated{1}.get('term.value');
+verifyEqual(testCase, char(t.node), 'NCBITaxon:9669', 'the bare number is read as NCBITaxon');
+verifyEqual(testCase, char(t.name), 'Mustela putorius furo');
+ix = did2.schema.termIndex();
+verifyTrue(testCase, isKey(ix.byNode, did2.schema.curieKey('NCBITaxon:9669')), ...
+    'premise: the term registry holds NCBITaxon:9669');
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyFalse(testCase, r.carried);
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'Species 9669', {});
+verifyTrue(testCase, any(strcmp(r.equivalent, 'openminds.fields.preferredOntologyIdentifier')), ...
+    'the v1 bare number is the rebuilt node in another notation');
+end
+
+function testARoundTripOfAnotherTaxonNumberIsLost(testCase)
+% control for the round trip's reading: a v1 bare number that does not read
+% as the rebuilt node (9670 against NCBITaxon:9669) is a loss, not equivalent
+v1 = subjectTerm('41268b6f5c6a3d4e_0e00000000000072', 'Species', ...
+    'Mustela putorius furo', '9669', '', '');
+out = runRaw(v1);
+v1.openminds.fields.preferredOntologyIdentifier = '9670';
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyTrue(testCase, any(strcmp({r.lost.path}, 'openminds.fields.preferredOntologyIdentifier')), ...
+    'a different taxon number is not the rebuilt node');
+end
+
+function testTaxonNodesThatAreNotBareNumbersAreUnchanged(testCase)
+% controls for [bare taxon number read as NCBITaxon]: a Species identifier
+% that already names its prefix is kept (not prefixed twice); one that is not
+% all digits is kept as written; a bare number on another openMINDS type is
+% kept as written
+cases = { ...
+    'Species, prefixed', 'Species', 'Mustela putorius furo', 'NCBITaxon:9669', 'NCBITaxon:9669'; ...
+    'Species, not digits', 'Species', 'ferret', '9669a', '9669a'; ...
+    'BiologicalSex, digits', 'BiologicalSex', 'female', '383', '383'};
+for k = 1:size(cases, 1)
+    [label, type, name, node, want] = cases{k, :};
+    v1 = subjectTerm(sprintf('41268b6f5c6a3d4e_0e0000000000008%d', k), type, name, node, '', '');
+    out = runRaw(v1);
+    verifyEmpty(testCase, out.quarantine, label);
+    verifyNumElements(testCase, out.migrated, 1, label);
+    t = out.migrated{1}.get('term.value');
+    verifyEqual(testCase, char(t.node), want, label);
+end
+end
+
+function testOpenmindsSpeciesNodeReadsOnlyABareSpeciesNumber(testCase)
+% did2.convert.openmindsSpeciesNode, the one place the rule is written
+S = 'https://openminds.om-i.org/types/Species';
+verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669', S), 'NCBITaxon:9669');
+verifyEqual(testCase, did2.convert.openmindsSpeciesNode(' 9669 ', S), 'NCBITaxon:9669');
+verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669', 'Species'), 'NCBITaxon:9669');
+verifyEqual(testCase, did2.convert.openmindsSpeciesNode('NCBITaxon:9669', S), 'NCBITaxon:9669');
+verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669a', S), '9669a');
+verifyEqual(testCase, did2.convert.openmindsSpeciesNode('', S), '');
+verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669', ...
+    'https://openminds.om-i.org/types/Strain'), '9669');
+verifyEqual(testCase, did2.convert.openmindsSpeciesNode('9669', ''), '9669');
+end
+
 function f = fixtures()
 % {label, batch}
 s = [subjectFixtures(); elementFixtures(); ...
