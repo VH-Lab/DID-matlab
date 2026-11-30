@@ -3798,8 +3798,9 @@ function [stmt, report] = groupOwner(prefix, group, slot, archive, sp, ctx, repo
 %   [event channel observes its wired device]); no `instrument_id` is
 %   written. An `instrument_id` naming the rig's device would make the rig a
 %   probe: NDI-matlab's ndi.vintage.linkedElements (probeLinks) and
-%   +roundtrip/private/deviceLinks read a device an observation names as its
-%   instrument as a recording probe ([element recognised by its links]), and
+%   +roundtrip/private/deviceLinks read a device any statement names as its
+%   instrument as a probe ([element recognised by its links], [any
+%   instrument is a link], Jess Haley, 2026-11-30), and
 %   ndi.vintage.ingestedEpochs reads a statement with an instrument and a rig
 %   as a probe-map row; a statement with no instrument is "not a probe-map
 %   row". The analog output manipulation's instrument is the wired
