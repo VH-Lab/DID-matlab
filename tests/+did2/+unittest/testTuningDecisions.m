@@ -1672,9 +1672,21 @@ function testEmptyPrestimulusNormalizationIsZero(testCase)
 % Haley): the writer's empty prestimulus_normalization is no longer written as
 % 0; the round trip writes the empty default back, so it compares equal
 % (matched or not set) rather than through the [] = 0 equivalence.
-p = parameters('par_e1');   % the writer's prestimulus_normalization []
+% UPDATED 2026-11-30 ([isspike no longer built], Decided by Jess Haley,
+% 2026-11-30; did-schema#378 item (i) D4): a parameters document no converted
+% response uses that states isspike (the writer's 1) is carried as v1, not
+% made a method; so the method is made from the same document stating no
+% isspike value, and the carry is checked first
+p = parameters('par_e0');
 out = runRaw({p});
 out = did2.convert.resolveResponseParameters(out, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, out.response_parameters_fold.refused_isspike_no_converted_user, 1);
+verifyEqual(testCase, out.response_parameters_fold.methods_minted, 0);
+p = parameters('par_e1');   % the writer's prestimulus_normalization []
+p.stimulus_response_scalar_parameters_basic.isspike = [];
+out = runRaw({p});
+out = did2.convert.resolveResponseParameters(out, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, out.response_parameters_fold.methods_minted, 1);
 m = outputsOf(out, 'par_e1');
 r = did2.convert.roundtrip.check(p, m);
 P = 'stimulus_response_scalar_parameters_basic.';
