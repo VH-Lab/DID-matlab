@@ -651,9 +651,13 @@ a(end+1) = struct('name', 'mode of a probe that never recorded', ...
     'classes', {{'element'}}, 'paths', {{'element.type'}}, ...
     'id', false, 'when', @unrecordedModeDropped);
 % [unlinked device is not an element] (Decided by Jess Haley, 2026-11-11): a
-% migrated v1 probe whose device has no recording observation (`instrument_id`)
-% and no wiring (`connected to`, RO:0002170) in the final batch is not an
-% element ([element recognised by its links]); it keeps its device entity
+% migrated v1 probe whose device no statement names as its `instrument_id`
+% and no wiring (`connected to`, RO:0002170) names in the final batch is not
+% an element ([element recognised by its links]). Since Decided by Jess Haley,
+% 2026-11-30 [any instrument is a link], ANY statement naming it links it
+% (an observation, a manipulation or a calculation, on an epoch or not), so
+% this loss is left only for a device named by nothing; it still applies
+% (PRED's `rayostim`, named by no statement). It keeps its device entity
 % (type, subject link), and no "ndi element class" assertion is kept for it,
 % so its v1 ndi_element_class is not rebuilt: a known difference from v1 (a
 % probe with no epochs reads back as a device, not an element). Accepted only
@@ -835,8 +839,9 @@ end
 end
 
 function tf = unlinkedDevice(v1, docs, ctx)
-% DOCS' entity is a `device` (by node), CTX holds no recording observation
-% and no `connected to` wiring of it (deviceLinks), and its documents keep
+% DOCS' entity is a `device` (by node), CTX holds no statement naming it as
+% instrument and no `connected to` wiring of it (deviceLinks, [any
+% instrument is a link]), and its documents keep
 % no "ndi element class" assertion (one that is kept wins: [assertion wins
 % while written])
 tf = false;

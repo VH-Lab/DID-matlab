@@ -2,10 +2,14 @@ function eic = epochInstrumentCensus(corpusName, result)
 %EPOCHINSTRUMENTCENSUS Print did2.convert.roundtrip.epochInstrumentCensus of a
 %   corpus run's final batch (RESULT.migrated) to the log, and return it.
 %
-%   Decided by Jess Haley, 2026-11-26 [instrument of an epoch interaction is
-%   a link] (did-schema docs/plans/did_v2_go_forward_class_audit.md): before
-%   it is built, the corpora are counted for interactions that name an
-%   instrument_id and are not on an epoch. REPORT-ONLY and best-effort: a
+%   Written for Decided by Jess Haley, 2026-11-26 [instrument of an epoch
+%   interaction is a link] (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md), whose epoch condition is
+%   replaced by 2026-11-30 [any instrument is a link]: any statement naming a
+%   device as instrument_id makes it an element, on an epoch or not. "linked
+%   before" is the old observation-or-wiring test, "after" the test now
+%   (deviceLinks); the on/not-on-an-epoch counts are information only.
+%   REPORT-ONLY and best-effort: a
 %   throw is printed as NOT MEASURED and returned as `audit_failed`, never as
 %   a zero.
 

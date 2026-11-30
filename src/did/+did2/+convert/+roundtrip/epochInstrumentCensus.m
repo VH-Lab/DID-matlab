@@ -1,14 +1,18 @@
 function c = epochInstrumentCensus(docs)
 %EPOCHINSTRUMENTCENSUS Interactions that name an instrument, on an epoch or
-%   not, and the device entities they would make elements.
+%   not, and the device entities they make elements.
 %
 %   C = did2.convert.roundtrip.epochInstrumentCensus(DOCS). DOCS is a final
 %   migrated batch (a cell of did2.document or of their toStruct structs).
 %   Measures what Decided by Jess Haley, 2026-11-26 [instrument of an epoch
 %   interaction is a link] (did-schema
-%   docs/plans/did_v2_go_forward_class_audit.md) asks to be counted before it
-%   is built: the interactions that name an `instrument_id` and whose time is
-%   NOT on an epoch.
+%   docs/plans/did_v2_go_forward_class_audit.md) asked to be counted before it
+%   was built: the interactions that name an `instrument_id` and whose time is
+%   NOT on an epoch. Its epoch condition is replaced by Decided by Jess Haley,
+%   2026-11-30 [any instrument is a link]: ANY statement naming a device as
+%   `instrument_id` makes it an element, on an epoch or not. The
+%   on/not-on-an-epoch counts are still reported, as information; they no
+%   longer decide anything.
 %
 %   ON AN EPOCH: one of the interaction's `time_reference_id` documents is a
 %   `relative_time_reference` whose `referent_id` is an entity of type
@@ -25,8 +29,10 @@ function c = epochInstrumentCensus(docs)
 %     not_on_epoch_why             struct array: why, count
 %     not_on_epoch_examples        up to 10: id, class_name, instrument_id, why
 %     devices                      device entities
-%     devices_linked_before        by a recording observation or wiring
-%     devices_linked_after         ... or by an interaction on an epoch
+%     devices_linked_before        by an observation or wiring (the test
+%                                  before [any instrument is a link])
+%     devices_linked_after         by any statement or wiring (deviceLinks,
+%                                  the test now)
 %     devices_gained               struct array: id, local_identifier, by (the
 %                                  classes of the interactions that link it)
 %     devices_element_class_asserted  device entities an "ndi element class"
@@ -61,7 +67,8 @@ c = struct('documents_inspected', numel(bodies), 'interactions', 0, ...
 isInteraction = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 classRow = containers.Map('KeyType', 'char', 'ValueType', 'double');
 whyRow = containers.Map('KeyType', 'char', 'ValueType', 'double');
-epochLinks = containers.Map('KeyType', 'char', 'ValueType', 'any');   % device id -> classes
+epochLinks = containers.Map('KeyType', 'char', 'ValueType', 'any');   % device id -> classes (on an epoch)
+anyLinks = containers.Map('KeyType', 'char', 'ValueType', 'any');     % device id -> classes (any)
 asserted = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 devices = {};
 for k = 1:numel(bodies)
@@ -102,6 +109,13 @@ for k = 1:numel(bodies)
     end
     r = classRow(cn);
     c.by_class(r).with_instrument = c.by_class(r).with_instrument + 1;
+    for i = 1:numel(inst)
+        if isKey(anyLinks, inst{i})
+            anyLinks(inst{i}) = unique([anyLinks(inst{i}), {cn}], 'stable');
+        else
+            anyLinks(inst{i}) = {cn};
+        end
+    end
     [on, why] = onAnEpoch(ctx, b);
     if on
         c.on_epoch = c.on_epoch + 1;
@@ -132,20 +146,42 @@ end
 c.devices = numel(devices);
 for k = 1:numel(devices)
     id = devices{k};
-    before = ~isempty(deviceLinks(ctx, id));
-    after = before || isKey(epochLinks, id);
+    before = observationOrWiring(ctx, id);
+    after = ~isempty(deviceLinks(ctx, id));
     isAsserted = isKey(asserted, id);
     c.devices_linked_before = c.devices_linked_before + before;
     c.devices_linked_after = c.devices_linked_after + after;
     c.devices_element_class_asserted = c.devices_element_class_asserted + isAsserted;
     if after && ~before
         e = ctxDoc(ctx, id);
+        by = {};
+        if isKey(anyLinks, id); by = anyLinks(id); end
         c.devices_gained(end+1) = struct('id', id, ...
             'local_identifier', fieldText(getIn(e, 'entity'), 'local_identifier'), ...
-            'by', strjoin(epochLinks(id), ','));
+            'by', strjoin(by, ','));
     end
     if ~after && ~isAsserted
         c.devices_unlinked_after = c.devices_unlinked_after + 1;
+    end
+end
+end
+
+function tf = observationOrWiring(ctx, id)
+% the link test before [any instrument is a link]: an observation naming ID
+% as its instrument, or a `connected to` (RO:0002170) wiring naming it as child
+tf = false;
+for k = ctxReferrers(ctx, id)
+    b = ctx.docs{k};
+    switch classNameOf(b)
+        case 'observation'
+            tf = any(strcmp(edgeIds(b, 'instrument_id'), id));
+        case 'directed_relation'
+            [node, ~] = termParts(getIn(b, 'directed_relation', 'relation'));
+            tf = sameCurie(node, 'RO:0002170') && ...
+                (any(strcmp(edgeIds(b, 'child_id'), id)) || any(strcmp(edgeIds(b, 'child'), id)));
+    end
+    if tf
+        return;
     end
 end
 end
