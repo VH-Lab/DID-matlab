@@ -291,6 +291,13 @@ did2.convert.nTrodeElectrodeCounts('load', bodies);
 % ([dataset-specific logic leaves the generic migration]).
 did2.convert.probemapSubjects('reset');
 did2.convert.probemapSubjects('load', bodies);
+% The sessions with a v1 epochfiles_ingested, read by migrators_j.element,
+% which builds no `element type` statement for a probe of a kind several types
+% share in such a session and records it instead ([patch element type no
+% longer built], Jess Haley, 2026-11-30); the records are handed on in
+% result.deferred_element_types, below.
+did2.convert.deferredElementTypes('reset');
+did2.convert.deferredElementTypes('load', bodies);
 
 % Asked ONCE per call, of the schema the documents validate against: does
 % `base` declare `session_id` as an edge (did-schema
@@ -930,6 +937,18 @@ for k = 1:numel(bodies)
         srcOut{k} = nBefore + 1:numel(migrated);
         srcOutIds{k} = cellfun(@(d) char(d.get('base.id')), migrated(srcOut{k}), ...
             'UniformOutput', false);
+        % [patch element type no longer built] (Jess Haley, 2026-11-30): the
+        % id migrators_j.element reserved for an `element type` statement it
+        % did not build is one of the element's outputs, as when it was built:
+        % resolveEpochProbemap builds it under that id where it keeps it, and
+        % the whole-batch round trip finds it there, or (dropped) gone
+        if strcmp(className, 'element') && ~carried
+            deferredRec = did2.convert.deferredElementTypes('get', srcId{k});
+            if isstruct(deferredRec) && ~isempty(deferredRec.statement_id) ...
+                    && any(strcmp(srcOutIds{k}, srcId{k}))
+                srcOutIds{k}{end+1} = char(deferredRec.statement_id);
+            end
+        end
     catch err
         did2.convert.reportNote('truncate', noteMark);
         % a body that quarantines did not pass through: drop its record if
@@ -1090,6 +1109,11 @@ result.migration_report = did2.convert.migrationReport('collect', migrated);
 % relation, and a later v1_to_v2 call resets did2.convert.elementSubjects
 % (see its 'snapshot').
 result.element_subjects = batchElementSubjects;
+% The `element type` statements pass 1 did not build ([patch element type no
+% longer built], Jess Haley, 2026-11-30), handed on to
+% did2.convert.resolveEpochProbemap, which builds the ones it keeps; taken now,
+% before a batch pass's own v1_to_v2 call resets the store.
+result.deferred_element_types = did2.convert.deferredElementTypes('snapshot');
 
 % PHASE 1, REPORT-ONLY (V_eta_ground_truth_plan.md). Count the data that
 % migrates away without a trace: required depends_on edges left empty, and
