@@ -644,7 +644,6 @@ POST_PASSES = [
         ("stimulator_manipulations_not_written", "  stimulator rows held by their wiring and element: no manipulation written"),
         ("stimulator_manipulations_kept_no_wiring", "  manipulation kept: the row has no wiring relation"),
         ("stimulator_manipulations_kept_other_subject", "  manipulation kept: the row names another subject than its element's"),
-        ("stimulator_manipulations_kept_other_type", "  manipulation kept: the row's type is not its element's"),
         ("stimulator_manipulations_not_written_row_carried", "  no manipulation: the row's v1 epochfiles_ingested is carried whole and holds it"),
         ("stimulator_manipulations_withheld_manifest_kept", "  manipulation withheld: the row's manifest failed validation, so its v1 document is carried"),
         ("instrument_resolved", "  with an instrument_id edge (probe resolved)"),
@@ -691,7 +690,6 @@ POST_PASSES = [
         ("mode_statements_seen", "`element type` statements of a shared device kind (patch, sharp, microscope)"),
         ("mode_statements_dropped_unrecorded", "  DROPPED: the probe never recorded (ingested session, no probe-map row names it)"),
         ("mode_statements_dropped_recorded", "  DROPPED: a recorded probe whose kind and recording modes rebuild the word ([recording mode terms])"),
-        ("mode_statements_kept_named_in_probemap", "  kept: a probe-map row names the probe and its modes do not rebuild the word"),
         ("mode_statements_kept_session_not_ingested", "  kept: the session has no ingested epoch (NDI's second pass reads it)"),
         # Jess Haley 2026-11-30 [patch element type no longer built]: pass 1
         # builds no `element type` statement for a shared-kind probe of an
@@ -699,6 +697,13 @@ POST_PASSES = [
         ("mode_statements_deferred_read", "`element type` statements pass 1 did not build (read here)"),
         ("mode_statements_built_kept", "  BUILT here, where kept"),
         ("mode_statements_build_quarantined", "  QUARANTINED when built here"),
+        # Jess Haley 2026-11-30 [element type not rebuilt carries the element]:
+        # where this pass would keep the statement, pass 1 carries the element
+        # whole as v1 (carry-181); what this pass would still keep is
+        # quarantined unbuilt. NaN: pass 1's count not in the result.
+        ("elements_carried_type_not_ingested", "elements pass 1 CARRIED as v1 (carry-181): shared device kind, session has no ingested epoch"),
+        ("elements_carried_type_not_rebuilt", "elements pass 1 CARRIED as v1 (carry-181): probe-map rows and kind do not rebuild the word"),
+        ("mode_statements_quarantined_not_carried", "  QUARANTINED unbuilt: kept here although pass 1 did not carry the element"),
         ("channels_unbindable_type", "  rows whose channel type is not one of the ten channel types (no wiring)"),
         ("channels_derived_read_mode", "  channel groups naming a derived read mode (dep, den, dimp, ...; not a channel type)"),
         ("rigs_without_daqsystem", "  rigs a devicestring names with no daqsystem document (no system minted)"),
@@ -744,6 +749,12 @@ POST_PASSES = [
         # observation (time, data_body, its element_epoch .vhsb as the body).
         ("spike_epochs_seen", "spikes element_epochs seen  <- SPIKE DENOMINATOR"),
         ("spike_trains_emitted", "  spike-train observations emitted"),
+        # 2026-11-30 (Jess Haley, [spike times share one variable, the
+        # subject decides]): the trains by subject, and the probe-map
+        # `spikes` rows' recordings with the same variable (GO:0001508)
+        ("spike_trains_subject_unit", "    about a sorted unit (cell or Group)"),
+        ("spike_trains_subject_other", "    about another entity (0 by construction)"),
+        ("spike_time_recordings_emitted", "  probe-map spikes-row recordings (GO:0001508, about the row's subject)"),
         ("spike_instrument_resolved", "    with the sorted-from instrument resolved"),
         ("spike_bodies", "  spike-train bodies (epoch_binary_data.vhsb)"),
         ("spike_bodies_quarantined", "  spike-train bodies QUARANTINED"),

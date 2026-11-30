@@ -477,6 +477,52 @@ for k = 1:numel(r.failures)
 end
 end
 
+function testARecordedMicroscopeRebuildsItsTypeAndClass(testCase)
+% [element type not rebuilt carries the element] (Jess Haley, 2026-11-30,
+% VH-Lab/DID-matlab#486): a microscope (a kind several v1 types share) keeps
+% no `element type` statement; RECORDED, its type rebuilds from its kind plus
+% its recording observation's imaging mode ([imaging mode terms]), and its
+% class from that type (moved here from testRawV1RoundTripElement's
+% testTheClassIsRebuiltFromWhatTheElementIs, whose pass-1 batch can no
+% longer rebuild it). CONTROL: an n-trode recorded in the same epoch
+% rebuilds both too, and neither probe is an accepted loss.
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+sid = '41268b6f5c6a3d4e_00000000000000c7';
+bodies = {sessionV1('wb_i_sess', sid), subjectV1('wb_i_spec', sid, 'L'), ...
+    elementV1('wb_i_cam', sid, 'cam', 1, 'two-photon-imaging', 'wb_i_spec'), ...
+    elementV1('wb_i_nt', sid, 'p', 1, 'n-trode', 'wb_i_spec'), ...
+    daqsystemV1('wb_i_daq', sid, 'intan1', 'wb_i_nav'), ...
+    manifestV1('wb_i_efi', sid, 't0001', 'wb_i_nav', ...
+        sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+        'cam\t1\ttwo-photon-imaging\tintan1:ai1\tL\n' ...
+        'p\t1\tn-trode\tintan1:ai2-3\tL\n']))};
+bodies{3}.element.ndi_element_class = 'ndi.probe.image';
+for k = 3:4
+    bodies{k}.depends_on = struct('name', {'underlying_element_id', 'subject_id'}, ...
+        'value', {'', 'wb_i_spec'});
+end
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+assertEqual(testCase, result.element_type_carries.not_ingested, 0, 'premise');
+assertEqual(testCase, result.element_type_carries.not_rebuilt, 0, 'premise: not carried');
+result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
+[result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
+    'TargetVersion', 'did_v2');
+assertEqual(testCase, rep.mode_statements_dropped_recorded, 1, 'premise: the microscope recorded');
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+for id = {'wb_i_cam', 'wb_i_nt'}
+    verifyEmpty(testCase, r.accepted_losses(strcmp({r.accepted_losses.source_id}, id{1})), ...
+        [id{1} ': taken as an accepted loss']);
+    for k = 1:numel(r.failures)
+        if strcmp(r.failures(k).source_id, id{1})
+            verifyFalse(testCase, any(ismember(r.failures(k).lost, ...
+                {'element.type', 'element.ndi_element_class'})), describe(r));
+        end
+    end
+end
+end
+
 function testADeviceWithNoLinksIsNotAnElement(testCase)
 % [unlinked device is not an element] (Decided by Jess Haley, 2026-11-11,
 % did-schema docs/plans/did_v2_go_forward_class_audit.md): a migrated v1 probe
