@@ -402,7 +402,12 @@ out = runEpoch(elementDoc('camera', 'two-photon-imaging', 'ndi.probe.image', 1, 
     {'/data/t00001/frames.tif'});
 obs = firstOfClass(out, 'observation+intensity');
 verifyNotEmpty(testCase, obs);
-verifyEqual(testCase, obs.get('statement.variable').name, 'intensity');
+% INVERTED 2026-11-30 ([imaging intensity is the registered term], Jess
+% Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+% variable is NCIT:C221750 "Imaging Signal Intensity", no longer the bare
+% name "intensity"; the value kind stays `intensity` (the class key above)
+verifyEqual(testCase, obs.get('statement.variable').node, 'NCIT:C221750');
+verifyEqual(testCase, obs.get('statement.variable').name, 'Imaging Signal Intensity');
 verifyEqual(testCase, depValue(obs, 'instrument_id'), 'el_1');
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'specimen_1');
 verifyFalse(testCase, hasRelation(out, 'observes'));

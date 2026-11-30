@@ -119,11 +119,12 @@ method = m.get('migration.method');
 verifyEqual(testCase, char(method.term.node), 'EDAM:operation_3434');
 names = arrayfun(@(p) char(p.variable.name), method.parameters, 'UniformOutput', false);
 % (the stored list reads back as a column)
-verifyEqual(testCase, reshape(names, 1, []), ...
-    {'software', 'version number', 'source format', 'target format'});
+% INVERTED 2026-11-30 ([migration record writes no format parameters], Jess
+% Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+% "source format" (did_v1) and "target format" (did_v2) parameters are no
+% longer written
+verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
 verifyEqual(testCase, char(method.parameters(1).text), 'DID-matlab');
-verifyEqual(testCase, char(method.parameters(3).text), 'did_v1');
-verifyEqual(testCase, char(method.parameters(4).text), 'did_v2');
 ms = m.toStruct();
 sid = ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id;
 verifyEqual(testCase, char(sid), 'aabb1122ccdd3344_9900aabbccddeeff', ...
@@ -209,6 +210,36 @@ verifyNotEqual(testCase, records{1}.get('base.id'), records{3}.get('base.id'));
 docs{end+1} = entityDoc('ob00000000000010_0000000000000000', 'organism', 'elsewhere0000000_0000000000000000');
 verifyError(testCase, @() did2.convert.migrationRecord(docs, 'Validate', false, ...
     'Version', 'test'), 'did2:convert:migrationAnchor');
+end
+
+function testTheRecordIsBuiltWithTheTermCheckOn(testCase)
+% [migration record writes no format parameters] (Decided by Jess Haley,
+% 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% with the two parameters gone, migrationRecord leaves the TermRegistry check
+% as the caller set it. With the check ON the record builds (every term it
+% writes is registered), writes only the software and version number
+% parameters, and leaves the check on. CONTROL: with the check on, a
+% parameter named "source format" (no node) is refused in the same window.
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+sid = 'se00000000000003_0000000000000003';
+docs = {entityDoc(sid, 'session', sid), ...
+    entityDoc('ob00000000000003_0000000000000000', 'organism', sid)};
+[records, report] = did2.convert.migrationRecord(docs, 'Validate', false, ...
+    'Version', 'test');
+verifyNumElements(testCase, records, 2);
+verifyEqual(testCase, report.counts.documents, 2);
+m = records{1}.toStruct();
+verifyEqual(testCase, m.document_class.class_name, 'migration');
+p = m.migration.method.parameters;
+if isstruct(p); p = num2cell(p); end
+names = cellfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
+verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
+verifyTrue(testCase, did2.schema.cache.strictMode('TermRegistry'), ...
+    'the pass left the check on');
+verifyError(testCase, @() did2.build.parameter('source format', 'Text', 'did_v1'), ...
+    'did2:build:unregisteredTerm', ...
+    'CONTROL: the check refuses an unregistered parameter name in this window');
 end
 
 % ---- quarantine ----

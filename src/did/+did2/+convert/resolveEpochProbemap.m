@@ -283,12 +283,24 @@ restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
 % did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486) keeps the check on
 % during migration, but this pass still builds terms the registry does not
 % hold, so it cannot be armed until the team registers them or decides
-% otherwise (VH-Lab/DID-matlab#526 measured it). The terms that block it:
-%   - the imaging observation's variable "intensity" (statement.variable, by
-%     name with no node; recordingVariable), refused in mkObservation
-%     (testResolveEpochProbemap, testMigratorsJRecordingObservation);
-%   - the opaque body format EDAM:format_2330 "Textual format"
-%     (formatForExtension, for a .txt/.csv/.tsv epoch file).
+% otherwise (VH-Lab/DID-matlab#526 measured it). The two it listed are
+% resolved (Jess Haley, 2026-11-30, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): the imaging observation's
+% variable is NCIT:C221750 "Imaging Signal Intensity" ([imaging intensity is
+% the registered term]), and a text epoch file's format is CSV, TSV or Textual
+% format, all registered ([text epoch files take their own format]). The terms
+% that still block it, read from this file's code against did-schema main's
+% registry (6257fff8):
+%   - a probe-map `spikes` row's observation variable, the bare name "spike"
+%     (localModality mkEntry('time', 'spike'); recordingVariable looks it up
+%     by name and the registry holds no "spike"), refused in mkObservation;
+%     testResolveEpochProbemap's testModalityRowsResolveToTheRightObservationLeaf
+%     builds one;
+%   - a kept stimulator manipulation's variable and value, the row's type by
+%     name (mkManipulation), for every stimulator type but `stimulator`
+%     (registered as SNOMEDCT:36645008 "Stimulator"): "intraoral-cannula",
+%     "optogenetic-fiber", "display", "stim-n-trode", "n-led" are not in the
+%     registry.
 prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
 restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
@@ -2265,12 +2277,17 @@ function t = recordingVariable(name)
 %   observation's variable for a voltage is AFO:AFR_0001916 "voltage" and for
 %   a current NCIT:C48434 "Electrical Current"". Written by node and name, so
 %   the node is there before did-schema registers AFO:AFR_0001916 (siblings
-%   first). Any other variable is looked up by name, as before.
+%   first). Decided by Jess Haley, 2026-11-30 [imaging intensity is the
+%   registered term]: an imaging row's variable is NCIT:C221750 "Imaging Signal
+%   Intensity" (localModality names it). Any other variable is looked up by
+%   name, as before.
 switch char(name)
     case 'voltage'
         t = did2.convert.registeredTerm('AFO:AFR_0001916', 'voltage');
     case 'current'
         t = did2.convert.registeredTerm('NCIT:C48434', 'Electrical Current');
+    case 'Imaging Signal Intensity'
+        t = did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity');
     otherwise
         t = did2.convert.registeredTerm('', name);
 end
@@ -2834,7 +2851,11 @@ end
 % needed, so there is nothing to leave blank.
 if any(strcmp(key, {'wide-field-imaging', 'two-photon-imaging', ...
         'one-photon-imaging', 'brightfield-imaging'}))
-    entries = mkEntry('intensity', 'intensity');
+    % [imaging intensity is the registered term] (Decided by Jess Haley,
+    % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+    % variable is NCIT:C221750 "Imaging Signal Intensity" (recordingVariable),
+    % no longer the bare name "intensity"; the value kind stays `intensity`
+    entries = mkEntry('intensity', 'Imaging Signal Intensity');
     disposition = 'recording';
     return;
 end
@@ -4322,12 +4343,19 @@ end
 function f = formatForExtension(ext)
 %FORMATFOREXTENSION An EDAM file-format term for a raw file, by extension, as
 %   the native v2 Haley import chooses one (sessionDocuments.m: .mp4 MPEG-4,
-%   .tif TIFF); text files are Textual format; every other acquisition format
-%   (Intan .rhd, Spike2 .smr, .mat, ...) has no EDAM term and is Binary format.
+%   .tif TIFF); every other acquisition format (Intan .rhd, Spike2 .smr, .dat,
+%   .mat, ...) has no EDAM term and is Binary format.
+%   TEXT FILES TAKE THEIR OWN FORMAT (Decided by Jess Haley, 2026-11-30 [text
+%   epoch files take their own format], did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): a .csv file is
+%   EDAM:format_3752 "CSV", a .tsv file EDAM:format_3475 "TSV" and a .txt file
+%   EDAM:format_2330 "Textual format" (it was format_2330 for all three).
 switch lower(char(ext))
     case '.mp4',            f = struct('node', 'EDAM:format_3997', 'name', 'MPEG-4');
     case {'.tif', '.tiff'}, f = struct('node', 'EDAM:format_3591', 'name', 'TIFF');
-    case {'.txt', '.csv', '.tsv'}, f = struct('node', 'EDAM:format_2330', 'name', 'Textual format');
+    case '.csv',            f = struct('node', 'EDAM:format_3752', 'name', 'CSV');
+    case '.tsv',            f = struct('node', 'EDAM:format_3475', 'name', 'TSV');
+    case '.txt',            f = struct('node', 'EDAM:format_2330', 'name', 'Textual format');
     otherwise,              f = binaryFormat();
 end
 end
