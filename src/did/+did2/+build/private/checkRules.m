@@ -1284,11 +1284,15 @@ function [first, after] = instantBounds(c)
 first = NaN;
 after = NaN;
 u = strtrim(char(c.instant));
-% named tokens: every name is present, '' when its group took no part
 tok = regexp(u, ['^(?<Y>\d{4})(?:-(?<M>\d{2})(?:-(?<D>\d{2})(?:[T ](?<h>\d{2}):(?<m>\d{2})' ...
     '(?::(?<s>\d{2})(?<f>\.\d+)?)?(?<z>Z|[+-]\d{2}:?\d{2})?)?)?)?$'], 'names', 'once');
 if isempty(tok)
     return;
+end
+% MATLAB leaves out the name of a group nested in an optional group that took
+% no part; every name is filled in here as ''
+for n = {'Y', 'M', 'D', 'h', 'm', 's', 'f', 'z'}
+    if ~isfield(tok, n{1}); tok.(n{1}) = ''; end
 end
 num = @(x) str2double(x);
 Y = num(tok.Y); M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0; offset = 0;
