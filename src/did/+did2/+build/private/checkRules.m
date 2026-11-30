@@ -1284,21 +1284,22 @@ function [first, after] = instantBounds(c)
 first = NaN;
 after = NaN;
 u = strtrim(char(c.instant));
-tok = regexp(u, ['^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:[T ](\d{2}):(\d{2})' ...
-    '(?::(\d{2})(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?)?)?$'], 'tokens', 'once');
+% named tokens: every name is present, '' when its group took no part
+tok = regexp(u, ['^(?<Y>\d{4})(?:-(?<M>\d{2})(?:-(?<D>\d{2})(?:[T ](?<h>\d{2}):(?<m>\d{2})' ...
+    '(?::(?<s>\d{2})(?<f>\.\d+)?)?(?<z>Z|[+-]\d{2}:?\d{2})?)?)?)?$'], 'names', 'once');
 if isempty(tok)
     return;
 end
 num = @(x) str2double(x);
-Y = num(tok{1}); M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0; offset = 0;
+Y = num(tok.Y); M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0; offset = 0;
 unit = 'year';
-if ~isempty(tok{2}); M = num(tok{2}); unit = 'month'; end
-if ~isempty(tok{3}); D = num(tok{3}); unit = 'day'; end
-if ~isempty(tok{4}); h = num(tok{4}); m = num(tok{5}); unit = 'minute'; end
-if ~isempty(tok{6}); sec = num(tok{6}); unit = 'second'; end
-if ~isempty(tok{7}); frac = num(tok{7}); unit = 'fraction'; end
-if ~isempty(tok{8}) && ~strcmp(tok{8}, 'Z')
-    z = strrep(tok{8}, ':', '');
+if ~isempty(tok.M); M = num(tok.M); unit = 'month'; end
+if ~isempty(tok.D); D = num(tok.D); unit = 'day'; end
+if ~isempty(tok.h); h = num(tok.h); m = num(tok.m); unit = 'minute'; end
+if ~isempty(tok.s); sec = num(tok.s); unit = 'second'; end
+if ~isempty(tok.f); frac = num(tok.f); unit = 'fraction'; end
+if ~isempty(tok.z) && ~strcmp(tok.z, 'Z')
+    z = strrep(tok.z, ':', '');
     offset = (2 * strcmp(z(1), '+') - 1) * (num(z(2:3)) * 3600 + num(z(4:5)) * 60);
 end
 if isfield(c, 'precision') && ~isempty(c.precision)
@@ -1332,7 +1333,7 @@ switch unit
     case 'minute';   after = toPosix(Y, M, D, h, m + 1, 0) - offset;
     case 'second';   after = toPosix(Y, M, D, h, m, sec + 1) - offset;
     case 'fraction'
-        digits = numel(tok{7}) - 1;
+        digits = numel(tok.f) - 1;
         after = first + 10 ^ (-digits);
 end
 end
