@@ -9,7 +9,7 @@ function ix = termIndex(registry)
 %              main): nothing can be checked against it
 %     count    the number of registered terms
 %     byNode   curieKey(node) -> the registered term {node, name, status,
-%              number_unit, equivalent} (number_unit: [] or the {node, name}
+%              number_unit, equivalent, synonyms} (number_unit: [] or the {node, name}
 %              of the unit the term's number takes; equivalent: a cellstr of
 %              the ids in other vocabularies that mean the same thing, {} when
 %              the row states none or the registry predates the column --
@@ -17,6 +17,19 @@ function ix = termIndex(registry)
 %     byName   did2.schema.termNameKey(name) -> the registered term, for every
 %              term (case, spaces, underscores and hyphens ignored: [term
 %              names match ignoring spacing], Jess Haley, 2026-10-29)
+%     byEquivalent  curieKey(id) -> the registered term, for each id in a
+%              row's `equivalent` list (a node a document written before the
+%              row's node was chosen may still hold, e.g. NCIm:CL1445492 for
+%              CHEBI:757169 carbogen)
+%     bySynonym     termNameKey(synonym) -> the registered term, for each
+%              entry in a row's `synonyms` list (spacing ignored, as byName)
+%   Each registered term also carries `synonyms` (a cellstr, {} when none).
+%   byEquivalent and bySynonym are for a READER resolving what a user typed
+%   ([entity search resolves a term through the registry], Jess Haley,
+%   2026-11-30; VH-Lab/NDI-matlab#1332). termRegistered and registeredTerm
+%   do not read them: an equivalent node or a synonym is not the registered
+%   term, so a writer still refuses or rewrites it as before. A key already
+%   taken in byNode or byName is not added to byEquivalent or bySynonym.
 %
 %   REGISTRY ([] = the shared schema cache's) is the struct jsondecode makes of
 %   the file. With REGISTRY empty the index is built once per shared cache.
@@ -56,7 +69,9 @@ end
 
 ix = struct('present', false, 'count', 0, ...
     'byNode', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
-    'byName', containers.Map('KeyType', 'char', 'ValueType', 'any'));
+    'byName', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+    'byEquivalent', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+    'bySynonym', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 if ~isstruct(registry) || ~isscalar(registry) || ~isfield(registry, 'terms')
     return;
 end
@@ -65,6 +80,7 @@ if isstruct(terms)
     terms = num2cell(terms);   % one row per cell: rows may differ in keys
 end
 ix.present = true;
+rows = {};
 for k = 1:numel(terms)
     t = terms{k};
     if ~isstruct(t) || ~isscalar(t)
@@ -72,24 +88,46 @@ for k = 1:numel(terms)
     end
     e = struct('node', textOf(t, 'node'), 'name', textOf(t, 'name'), ...
         'status', textOf(t, 'status'), 'number_unit', unitOf(t), ...
-        'equivalent', {equivalentOf(t)});
+        'equivalent', {listOf(t, 'equivalent')}, 'synonyms', {listOf(t, 'synonyms')});
     if ~isempty(e.node)
         ix.byNode(did2.schema.curieKey(e.node)) = e;
     end
     if ~isempty(e.name)
         ix.byName(did2.schema.termNameKey(e.name)) = e;
     end
+    rows{end+1} = e; %#ok<AGROW>
+end
+% the equivalents and synonyms after every row's own node and name, so a row's
+% own node or name always wins over another row's equivalent or synonym
+for k = 1:numel(rows)
+    e = rows{k};
+    for j = 1:numel(e.equivalent)
+        key = did2.schema.curieKey(e.equivalent{j});
+        if ~isempty(key) && ~isKey(ix.byNode, key) && ~isKey(ix.byEquivalent, key)
+            ix.byEquivalent(key) = e;
+        end
+    end
+    for j = 1:numel(e.synonyms)
+        key = did2.schema.termNameKey(e.synonyms{j});
+        if ~isempty(key) && ~isKey(ix.byName, key) && ~isKey(ix.bySynonym, key)
+            ix.bySynonym(key) = e;
+        end
+    end
 end
 ix.count = numel(terms);
 end
 
-function c = equivalentOf(s)
-% The row's `equivalent` list as a cellstr ({} when none).
+function c = listOf(s, f)
+% The row's list F (`equivalent`, `synonyms`) as a cellstr ({} when none).
+arguments
+    s struct
+    f {mustBeText}
+end
 c = {};
-if ~isfield(s, 'equivalent') || isempty(s.equivalent)
+if ~isfield(s, f) || isempty(s.(f))
     return;
 end
-v = s.equivalent;
+v = s.(f);
 if ischar(v) || isstring(v)
     c = cellstr(v);
 elseif iscell(v)
