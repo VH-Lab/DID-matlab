@@ -59,15 +59,15 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       observation(pyraview),
 %       relative_time_reference(session anchor of a recording observation),
 %       relative_time_reference(epoch anchor), result.epoch_mint,
-%       manipulation(stimulus presentation), result.deferred_element_types
+%       manipulation(stimulus presentation), result.deferred_element_types,
+%       result.element_type_carries
 %   BATCH-PASS-ADDS: observation(recording per epoch),
 %       opaque_body(stimulus log), manipulation(stimulus log owner),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
 %       opaque_body(spike train), opaque_body(ingested archive),
 %       relative_time_reference(epoch anchor), relative_reference(epoch anchor),
 %       ingestion_manifest, directed_relation(wiring),
-%       observation(channel group owner), manipulation(channel group owner),
-%       assertion(element type)
+%       observation(channel group owner), manipulation(channel group owner)
 %   BATCH-PASS-CHANGES: sampled_body(pyraview level), calculation(spike sorter),
 %       calculation(spike times), calculation(spike waveforms)
 %   BATCH-PASS-REMOVES: element_epoch, acquisition_epoch, epochfiles_ingested,
@@ -138,7 +138,16 @@ function [result, report] = resolveEpochProbemap(result, options)
 %                    the element it was sorted from (`derived_from`), variable
 %                    GO:0001508 "action potential", `data_body` true -- and its
 %                    element_epoch's epoch_binary_data.vhsb is the opaque_body
-%                    owned by it (spike_* counters).
+%                    owned by it (spike_* counters). A probe-map `spikes` row
+%                    (the acquisition system detected spikes on the probe,
+%                    unsorted) is a RECORDING with the same variable, about
+%                    the animal: [spike times share one variable, the subject
+%                    decides] (Jess Haley, 2026-11-30, did-schema
+%                    docs/plans/did_v2_go_forward_class_audit.md;
+%                    recordingVariable). The two are told apart by subject
+%                    (did2.convert.isSpikeTimesObservation): the trains are
+%                    counted by it (spike_trains_subject_unit, _other), the
+%                    rows' observations as spike_time_recordings_emitted.
 %     v1 ARCHIVES    a daqreader_*_epochdata_ingested is RETIRED once every file
 %                    it holds is carried by a surviving per-epoch body, verified
 %                    per document, and only if nothing that survives names it;
@@ -213,8 +222,13 @@ function [result, report] = resolveEpochProbemap(result, options)
 %
 %   A stimulator row writes its per-epoch Stimulator manipulation only when it
 %   carries something its wiring relation and its element do not: no wiring
-%   relation, another subject than the element's, or another type
-%   (stimulator_manipulations_kept_*). Otherwise it writes none and its wiring
+%   relation, or another subject than the element's
+%   (stimulator_manipulations_kept_*). A row of another type than its
+%   element's is not one of them: its element is carried whole in pass 1
+%   ([probe map type mismatch is malformed], carry-170), and the branch that
+%   kept a manipulation for it is removed ([unreachable element branches
+%   removed], Jess Haley, 2026-11-30, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md). Otherwise it writes none and its wiring
 %   relation and epoch anchor are kept for it
 %   (stimulator_manipulations_not_written; [stimulator manipulation dropped],
 %   Jess Haley, 2026-11-09, did-schema did_v2_standing_wiring_plan.md).
@@ -251,7 +265,13 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   element's `element type` statement (+migrators_j/element.m) is then
 %   dropped where its device kind and those modes rebuild the word
 %   (mode_statements_dropped_recorded), or where the probe never recorded
-%   (mode_statements_dropped_unrecorded).
+%   (mode_statements_dropped_unrecorded). It is never built or kept here
+%   since [element type not rebuilt carries the element] (Jess Haley,
+%   2026-11-30): pass 1 carries the element whole as v1 where this pass would
+%   have kept the statement (elements_carried_type_not_ingested,
+%   elements_carried_type_not_rebuilt; carry-181), and a statement this pass
+%   would still keep is quarantined, unbuilt
+%   (mode_statements_quarantined_not_carried).
 %
 %   A PROBE IN SEVERAL ROWS IS ONE WIRING (Decided by Jess Haley, 2026-11-03,
 %   [probe in several rows is one wiring]). A probe listed in several rows of
@@ -301,14 +321,12 @@ restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
 % docs/plans/did_v2_go_forward_class_audit.md): the imaging observation's
 % variable is NCIT:C221750 "Imaging Signal Intensity" ([imaging intensity is
 % the registered term]), and a text epoch file's format is CSV, TSV or Textual
-% format, all registered ([text epoch files take their own format]). The terms
+% format, all registered ([text epoch files take their own format]). A
+% probe-map `spikes` row's variable, the bare name "spike" before, is
+% GO:0001508 "action potential" (registered; [spike times share one variable,
+% the subject decides], Jess Haley, 2026-11-30, same document). The terms
 % that still block it, read from this file's code against did-schema main's
 % registry (6257fff8; rechecked at 84f9950, 2026-11-30):
-%   - a probe-map `spikes` row's observation variable, the bare name "spike"
-%     (localModality mkEntry('time', 'spike'); recordingVariable looks it up
-%     by name and the registry holds no "spike"), refused in mkObservation;
-%     testResolveEpochProbemap's testModalityRowsResolveToTheRightObservationLeaf
-%     builds one. No term is chosen for it here;
 %   - a kept `element type` mode statement (deferredTypeStatement): its
 %     variable is the bare name "element type" and its value the v1 word by
 %     name, and the registry holds no "element type" (with no node, a term
@@ -347,7 +365,6 @@ report = struct( ...
     'stimulator_manipulations_not_written',     0, ...
     'stimulator_manipulations_kept_no_wiring',  0, ...
     'stimulator_manipulations_kept_other_subject', 0, ...
-    'stimulator_manipulations_kept_other_type', 0, ...
     'stimulator_manipulations_not_written_row_carried', 0, ...
     'stimulator_manipulations_withheld_manifest_kept', 0, ...
     'instrument_resolved',            0, ...
@@ -408,6 +425,13 @@ report = struct( ...
     'observes_retired',               0, ...
     'spike_epochs_seen',              0, ...
     'spike_trains_emitted',           0, ...
+    ... % [spike times share one variable, the subject decides] (Jess Haley,
+    ... % 2026-11-30): the emitted trains by subject (a sorted unit: cell or
+    ... % Group; any other: 0 by construction), and the probe-map `spikes`
+    ... % rows' recordings, GO:0001508 about the row's subject
+    'spike_trains_subject_unit',      0, ...
+    'spike_trains_subject_other',     0, ...
+    'spike_time_recordings_emitted',  0, ...
     'spike_refused_no_epoch',         0, ...
     'spike_epochs_no_file',           0, ...
     'spike_instrument_resolved',      0, ...
@@ -467,11 +491,13 @@ report = struct( ...
     'mode_statements_seen',           0, ...
     'mode_statements_dropped_unrecorded', 0, ...
     'mode_statements_dropped_recorded', 0, ...
-    'mode_statements_kept_named_in_probemap', 0, ...
     'mode_statements_kept_session_not_ingested', 0, ...
     'mode_statements_deferred_read',  0, ...
     'mode_statements_built_kept',     0, ...
     'mode_statements_build_quarantined', 0, ...
+    'elements_carried_type_not_ingested', NaN, ...
+    'elements_carried_type_not_rebuilt', NaN, ...
+    'mode_statements_quarantined_not_carried', 0, ...
     'pyraview_anchor_to_time_key',    0, ...
     'pyraview_anchor_not_comparable_to_time_key', 0, ...
     'pyraview_kept_start_conflict',   0, ...
@@ -520,6 +546,18 @@ for k = 1:n
         docIds{k} = baseField(b, 'id');
     catch
         report.documents_unreadable = report.documents_unreadable + 1;
+    end
+end
+
+% the batch's entities by id: what a spike-time observation is about decides
+% whether it is a unit's train ([spike times share one variable, the subject
+% decides]; did2.convert.isSpikeTimesObservation)
+entityById = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:n
+    if isstruct(bodies{k}) && isfield(bodies{k}, 'document_class') ...
+            && isfield(bodies{k}.document_class, 'class_name') ...
+            && strcmp(char(bodies{k}.document_class.class_name), 'entity') && ~isempty(docIds{k})
+        entityById(docIds{k}) = bodies{k};
     end
 end
 
@@ -765,8 +803,23 @@ end
 % record when this pass emits nothing), so the final batch is unchanged.
 % Counted: mode_statements_deferred_read (the denominator),
 % mode_statements_built_kept, mode_statements_build_quarantined.
+% SINCE [element type not rebuilt carries the element] (Jess Haley,
+% 2026-11-30) nothing is built here: pass 1 carries the element whole where
+% the statement would be kept (carry-181), and a record still kept here is
+% quarantined unbuilt (quarantineNotCarried). mode_statements_built_kept and
+% mode_statements_build_quarantined have no path left and read 0.
 deferredTypes = deferredTypesInBatch(result, docIds, bodies);
 report.mode_statements_deferred_read = double(deferredTypes.Count);
+% [element type not rebuilt carries the element] (Jess Haley, 2026-11-30):
+% the elements pass 1 carried whole (carry-181) instead of deferring a
+% statement this pass would keep; NaN (not measured) when the result does
+% not carry pass 1's count
+if isfield(result, 'element_type_carries') && isstruct(result.element_type_carries) ...
+        && isfield(result.element_type_carries, 'not_ingested') ...
+        && isfield(result.element_type_carries, 'not_rebuilt')
+    report.elements_carried_type_not_ingested = double(result.element_type_carries.not_ingested);
+    report.elements_carried_type_not_rebuilt = double(result.element_type_carries.not_rebuilt);
+end
 deferredEnts = deferredTypes.keys;
 for i = 1:numel(deferredEnts)
     if ~isKey(elementTypeById, deferredEnts{i})
@@ -1128,9 +1181,15 @@ for k = 1:n
             % ([probe map rows compared as a set]; NDI-matlab
             % ndi.vintage.ingestedEpochs, +roundtrip/private/manifestProbemap).
             % So the manipulation is still written for a row with no wiring
-            % relation, a row whose subject is not its element's, and a row
-            % whose type is not its element's, when the row's epoch is
-            % converted. The census (VH-Lab/DID-matlab#486, 2026-11-30)
+            % relation and a row whose subject is not its element's, when the
+            % row's epoch is converted. A row whose type is not its
+            % element's had a branch of its own (kept_other_type); since
+            % [probe map type mismatch is malformed] (Jess Haley,
+            % 2026-11-30) its element is carried whole in pass 1 (carry-170),
+            % so only an element outside the batch could reach it, and it is
+            % removed ([unreachable element branches removed], Jess Haley,
+            % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+            % 0 in every corpus). The census (VH-Lab/DID-matlab#486, 2026-11-30)
             % finds no row of another subject in any corpus: the 25 Dab bath
             % rows that name a second rat (bath_230616_BNSTIII_a,
             % bath_230620_BNSTIII_a) belong to elements carried whole under
@@ -1149,9 +1208,6 @@ for k = 1:n
                     || (isKey(derivedParent, instrumentId) ...
                     && strcmp(derivedParent(instrumentId), subjectId)))
                 keptAs = 'stimulator_manipulations_kept_other_subject';
-            elseif ~strcmp(strtrim(char(row.type)), stimulatorElementType( ...
-                    instrumentId, elementTypeById, kindTypeById))
-                keptAs = 'stimulator_manipulations_kept_other_type';
             else
                 report.stimulator_manipulations_not_written = ...
                     report.stimulator_manipulations_not_written + 1;
@@ -1484,12 +1540,25 @@ if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies) ...
     report.pyraview_kept_no_recording_observation = report.pyraview_observations_seen;
     report.sorter_input_fallback_entity = report.sorter_calculations_seen;
     report.spike_calculation_input_fallback = report.spike_calculations_seen;
-    % [patch element type no longer built]: with nothing emitted, no
-    % statement is dropped below, so every deferred one is built (kept)
-    [keptTypeDocs, report, result] = buildKeptTypeStatements( ...
-        deferredTypes.values, report, result, options);
-    if ~isempty(keptTypeDocs)
-        result.migrated = [reshape(result.migrated, 1, []), reshape(keptTypeDocs, 1, [])];
+    % [patch element type no longer built], [element type not rebuilt
+    % carries the element] (Jess Haley, 2026-11-30): with nothing emitted
+    % no recording rebuilds a word, so a deferred statement is dropped where
+    % the probe never recorded ([clamp mode of unrecorded probe dropped])
+    % and, where a row names the probe, quarantined unbuilt (pass 1 deferred
+    % it expecting its recordings; none was made). It is never built.
+    keptEarly = {};
+    earlyEnts = deferredTypes.keys;
+    for i = 1:numel(earlyEnts)
+        report.mode_statements_seen = report.mode_statements_seen + 1;
+        if isKey(namedInstruments, earlyEnts{i})
+            keptEarly{end+1} = deferredTypes(earlyEnts{i}); %#ok<AGROW>
+        else
+            report.mode_statements_dropped_unrecorded = ...
+                report.mode_statements_dropped_unrecorded + 1;
+        end
+    end
+    [report, result] = quarantineNotCarried(keptEarly, report, result);
+    if ~isempty(keptEarly)
         result.summary = recountSummary(result);
     end
     result.epoch_probemap_fold = report;
@@ -1613,8 +1682,18 @@ for j = 1:numel(newBodies)
     elseif isKey(spikeObsIds, id)
         c = seriesKindById(id);
         report.(c) = report.(c) + 1;
+        if strcmp(c, 'spike_trains_emitted')
+            if did2.convert.isSpikeTimesObservation(newBodies{j}, entityById)
+                report.spike_trains_subject_unit = report.spike_trains_subject_unit + 1;
+            else
+                report.spike_trains_subject_other = report.spike_trains_subject_other + 1;
+            end
+        end
     else
         report.observations_emitted = report.observations_emitted + 1;
+        if did2.convert.hasSpikeTimesVariable(newBodies{j})
+            report.spike_time_recordings_emitted = report.spike_time_recordings_emitted + 1;
+        end
         instr = depValueOf(newBodies{j}, 'instrument_id');
         if ~isempty(instr)
             if isKey(recIdsByInstr, instr)
@@ -2023,7 +2102,11 @@ end
 % rebuild the word ([recording mode terms], below), and kept otherwise; it is
 % KEPT when the session has no ingested epoch (its recordings are minted
 % later, by NDI's second pass, which reads the mode from the statement).
-% Counters mode_statements_*.
+% Counters mode_statements_*. Since [element type not rebuilt carries the
+% element] (Jess Haley, 2026-11-30) pass 1 builds no such statement: the
+% kept cases are carried whole in pass 1, so this loop reads only a
+% statement a batch made before then, and the deferred loop below quarantines
+% what it would keep (quarantineNotCarried).
 modeRetire = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 modeIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
 sharedKind = containers.Map('KeyType', 'char', 'ValueType', 'char');   % entity -> its shared kind node
@@ -2055,6 +2138,14 @@ end
 % (rows of another type, two modes, no surviving observation): nothing is
 % dropped that the round trip could not rebuild. (`sharp-I` never reaches
 % here: such an element is carried whole, [element types batch 4] (9).)
+% The KEPT outcome for a recorded probe (mode_statements_kept_named_in_probemap)
+% is removed ([unreachable element branches removed], Jess Haley, 2026-11-30,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md; 0 in every corpus):
+% since [probe map type mismatch is malformed] and [element type not rebuilt
+% carries the element] pass 1 carries such an element whole (carry-170,
+% carry-181). What is not rebuilt is left as it is: a statement already in
+% the batch is not retired, and a deferred record is quarantined unbuilt
+% (quarantineNotCarried), as when this pass emits nothing.
 modesByInstr = containers.Map('KeyType', 'char', 'ValueType', 'any');
 obsKeys = modeNodeByObsId.keys;
 for i = 1:numel(obsKeys)
@@ -2084,9 +2175,6 @@ for i = 1:numel(modeEnts)
             modeRetire(docIds{k}) = true;
             report.mode_statements_dropped_recorded = ...
                 report.mode_statements_dropped_recorded + 1;
-        else
-            report.mode_statements_kept_named_in_probemap = ...
-                report.mode_statements_kept_named_in_probemap + 1;
         end
     elseif ~isempty(docIds{k})
         modeRetire(docIds{k}) = true;
@@ -2114,9 +2202,6 @@ for i = 1:numel(deferredEnts)
                 keep = false;
                 report.mode_statements_dropped_recorded = ...
                     report.mode_statements_dropped_recorded + 1;
-            else
-                report.mode_statements_kept_named_in_probemap = ...
-                    report.mode_statements_kept_named_in_probemap + 1;
             end
         else
             keep = false;
@@ -2128,11 +2213,12 @@ for i = 1:numel(deferredEnts)
         keptDeferred{end+1} = rec; %#ok<AGROW>
     end
 end
-[keptTypeDocs, report, result] = buildKeptTypeStatements(keptDeferred, ...
-    report, result, options);
-for j = 1:numel(keptTypeDocs)
-    appended{end+1} = keptTypeDocs{j}; %#ok<AGROW>
-end
+% [element type not rebuilt carries the element] (Jess Haley, 2026-11-30):
+% a statement this rule keeps is not built. Pass 1 carries the element whole
+% wherever it can see that the word will not be rebuilt (carry-181); one it
+% kept anyway (its rows made no surviving recording) is quarantined unbuilt,
+% a defect the 0-quarantine gate shows, never an `element type` statement.
+[report, result] = quarantineNotCarried(keptDeferred, report, result);
 
 % --- commit retirements, gated on a surviving replacement -----------------
 % A matched #30 observation is removed ONLY if at least one of the observations
@@ -2356,13 +2442,20 @@ function t = recordingVariable(name)
 %   the node is there before did-schema registers AFO:AFR_0001916 (siblings
 %   first). Decided by Jess Haley, 2026-11-30 [imaging intensity is the
 %   registered term]: an imaging row's variable is NCIT:C221750 "Imaging Signal
-%   Intensity" (localModality names it). Any other variable is looked up by
-%   name, as before.
+%   Intensity" (localModality names it). A `spikes` row's spike times
+%   (localModality's 'spike') are GO:0001508 "action potential" (registered),
+%   the variable a sorted unit's train takes too: [spike times share one variable, the subject decides]
+%   (Jess Haley, 2026-11-30, same document); the row's observation is about
+%   the row's subject (the animal), which tells it from a unit's train. It was
+%   the bare name "spike", with no node, before. Any other variable is looked
+%   up by name, as before.
 switch char(name)
     case 'voltage'
         t = did2.convert.registeredTerm('AFO:AFR_0001916', 'voltage');
     case 'current'
         t = did2.convert.registeredTerm('NCIT:C48434', 'Electrical Current');
+    case 'spike'
+        t = did2.convert.registeredTerm('GO:0001508', 'action potential');
     case 'Imaging Signal Intensity'
         t = did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity');
     otherwise
@@ -2419,36 +2512,52 @@ if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
 end
 end
 
-function [docsOut, report, result] = buildKeptTypeStatements(recs, report, result, options)
-%BUILDKEPTTYPESTATEMENTS Build, validate and return the `element type`
-%   statements of the records RECS (a cell) that this pass keeps
-%   ([patch element type no longer built]): the statement
-%   +migrators_j/element.m built before 2026-11-30, under the id it reserved.
-%   A statement that does not validate goes to result.quarantine (a real
-%   defect) and is counted (mode_statements_build_quarantined).
-docsOut = {};
+function [report, result] = quarantineNotCarried(recs, report, result)
+%QUARANTINENOTCARRIED The `element type` statements of the records RECS (a
+%   cell) that this pass's rule would keep, quarantined unbuilt.
+%   [element type not rebuilt carries the element] (Decided by Jess Haley,
+%   2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#486): where the kind and the recording modes cannot
+%   rebuild the v1 word, the element is carried whole as v1, not kept with
+%   an `element type` statement. +migrators_j/element.m carries it in pass 1
+%   (carry-181) wherever its probe-map rows show it; a record reaching here
+%   kept is one pass 1 deferred expecting a recording this pass did not make
+%   (an epoch refused, an observation that did not validate). This pass
+%   cannot carry an element converted in pass 1, so the statement pass 1
+%   would have built goes to result.quarantine, word and all, and is counted
+%   (mode_statements_quarantined_not_carried): a defect for the team, not a
+%   statement. 0 in every corpus measured (Test code run 46434022080:
+%   mode_statements_built_kept 0).
+%   Proposed (not decided): quarantine, rather than carrying the element
+%   from this pass.
 if isempty(recs)
     return;
 end
-built = cell(1, numel(recs));
+q = struct('original_body', {}, 'class_name', {}, 'identifier', {}, ...
+    'reason', {}, 'failed_at', {});
 for i = 1:numel(recs)
-    built{i} = deferredTypeStatement(recs{i});
-end
-out = did2.convert.v1_to_v2(built, ...
-    'Validate',      options.Validate, ...
-    'SchemaCache',   options.SchemaCache, ...
-    'TargetVersion', options.TargetVersion);
-report.mode_statements_built_kept = report.mode_statements_built_kept + numel(out.migrated);
-report.mode_statements_build_quarantined = ...
-    report.mode_statements_build_quarantined + numel(out.quarantine);
-if ~isempty(out.quarantine)
-    if isfield(result, 'quarantine') && ~isempty(result.quarantine)
-        result.quarantine = [result.quarantine, out.quarantine];
-    else
-        result.quarantine = out.quarantine;
+    rec = recs{i};
+    try
+        body = jsonencode(deferredTypeStatement(rec));
+    catch
+        body = jsonencode(struct('element_id', char(rec.element_id), 'type', char(rec.type)));
     end
+    q(end+1) = struct('original_body', body, ...
+        'class_name', 'assertion', ...
+        'identifier', 'did2:convert:elementTypeNotCarried', ...
+        'reason', sprintf(['[element type not rebuilt carries the element]: the ' ...
+            '`element type` "%s" of element %s is not rebuilt by its kind and ' ...
+            'recording modes, and pass 1 did not carry the element'], ...
+            char(rec.type), char(rec.element_id)), ...
+        'failed_at', did2.convert.migrationTime()); %#ok<AGROW>
 end
-docsOut = reshape(out.migrated, 1, []);
+report.mode_statements_quarantined_not_carried = ...
+    report.mode_statements_quarantined_not_carried + numel(q);
+if isfield(result, 'quarantine') && ~isempty(result.quarantine)
+    result.quarantine = [reshape(result.quarantine, 1, []), q];
+else
+    result.quarantine = q;
+end
 end
 
 function b = deferredTypeStatement(rec)
@@ -2526,18 +2635,6 @@ if isempty(t)
     t = did2.build.term('SNOMEDCT:36645008', 'Stimulator');
 end
 t = did2.convert.registeredTerm(char(t.node), char(t.name));
-end
-
-function t = stimulatorElementType(instrumentId, elementTypeById, kindTypeById)
-% the element's v1 type, as the round trip reads it (+roundtrip/private/
-% manifestProbemap rowTypeOf): its `element type` assertion, else the type its
-% device kind names ('' when neither)
-t = '';
-if isKey(elementTypeById, instrumentId)
-    t = strtrim(char(elementTypeById(instrumentId)));
-elseif isKey(kindTypeById, instrumentId)
-    t = strtrim(char(kindTypeById(instrumentId)));
-end
 end
 
 function et = archiveEpochTable(b)

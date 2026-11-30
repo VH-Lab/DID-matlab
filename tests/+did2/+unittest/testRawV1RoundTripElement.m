@@ -81,14 +81,13 @@ end
 % ===================== converted writer shapes ==========================
 
 function testConvertedElementsRoundTrip(testCase)
+% (INVERTED 2026-11-30 for the patch-I, patch, patch-attached, sharp-Vm,
+% two-photon, one-photon, wide-field and brightfield probes, which converted
+% here with an `element type` statement; see the note after the list)
 units = {neuronDoc('ne_1', 'el_unit_s', 'single'), neuronDoc('ne_2', 'el_unit_m', 'multi'), ...
     unitProbe()};
 cases = { ...
     'n-trode probe', probeDoc('el_probe', 'leftcortex', 2, 'n-trode', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
-    'patch-I probe', probeDoc('el_patch', 'patch1', 1, 'patch-I', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
-    'patch probe', probeDoc('el_patch0', 'patch0', 1, 'patch', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
-    'patch-attached probe', probeDoc('el_patcha', 'patcha', 1, 'patch-attached', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
-    'sharp-Vm probe', probeDoc('el_sharp', 'sharp1', 1, 'sharp-Vm', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
     'electrode-$ probe', probeDoc('el_edollar', 'el', 1, 'electrode-$', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
     'lick spout probe', probeDoc('el_lick', 'lick', 1, 'lick-spout', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
     'reward well probe', probeDoc('el_rw', 'rw', 1, 'reward-well', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
@@ -101,11 +100,11 @@ cases = { ...
     'multi unit', unitDoc('el_unit_m', 'leftcortex_18', 1), 'group'; ...
     'accelerometer probe', probeDoc('el_acc', 'acc', 1, 'accelerometer', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
     'ecg probe', probeDoc('el_ecg', 'ecg', 1, 'ecg', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
-    'eeg probe', probeDoc('el_eeg', 'eeg', 1, 'eeg', 'ndi.probe.timeseries.mfdaq'), 'device'; ...
-    'two-photon probe', probeDoc('el_2p', 'tp', 1, 'two-photon-imaging', 'ndi.probe.image'), 'device'; ...
-    'one-photon probe', probeDoc('el_1p', 'op', 1, 'one-photon-imaging', 'ndi.probe.image'), 'device'; ...
-    'wide-field imaging probe', probeDoc('el_wf', 'cam', 1, 'wide-field-imaging', 'ndi.probe.image'), 'device'; ...
-    'brightfield imaging probe', probeDoc('el_bf', 'cam', 1, 'brightfield-imaging', 'ndi.probe.image'), 'device'};
+    'eeg probe', probeDoc('el_eeg', 'eeg', 1, 'eeg', 'ndi.probe.timeseries.mfdaq'), 'device'};
+% The patch, sharp and imaging probes (a kind several v1 types share) left
+% this list on 2026-11-30: [element type not rebuilt carries the element]
+% (Jess Haley) carries such a probe whole as v1 in a batch with no ingested
+% epoch, as here (testASharedKindProbeWithNoIngestedEpochIsCarried).
 for k = 1:size(cases, 1)
     [label, v1, entityType] = cases{k, :};
     out = runRaw([{v1}, units]);
@@ -121,6 +120,53 @@ for k = 1:size(cases, 1)
         sprintf('%s: lost paths are not the listed findings; lost: %s', label, describeLost(r)));
     verifyEmpty(testCase, r.invented, sprintf('%s: invented: %s', label, strjoin(r.invented, ', ')));
     verifyEmpty(testCase, r.unplaced, sprintf('%s: unplaced: %s', label, strjoin(r.unplaced, '; ')));
+end
+end
+
+function testASharedKindProbeWithNoIngestedEpochIsCarried(testCase)
+% [element type not rebuilt carries the element] (Decided by Jess Haley,
+% 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+% VH-Lab/DID-matlab#486): "where the device kind and recording modes cannot
+% rebuild the v1 word, or the session has no ingested epoch, the element is
+% carried whole as v1 instead of keeping the interim `element type`
+% assertion". A probe of a kind several v1 types share, in a batch with no
+% ingested epoch, is carried whole, citing carry-181, and its round trip is
+% the v1 document. CONTROLS: an n-trode (a kind one type has) in the same
+% batch converts; the same shared-kind probe in an ingested session converts.
+shared = {'patch-I', 'patch', 'patch-attached', 'sharp-Vm', 'two-photon-imaging', ...
+    'one-photon-imaging', 'wide-field-imaging', 'brightfield-imaging'};
+testCase.log(sprintf('DENOMINATOR: %d v1 type(s) of a shared device kind', numel(shared)));
+for k = 1:numel(shared)
+    ty = shared{k};
+    id = sprintf('el_share_%d', k);
+    ndiClass = 'ndi.probe.timeseries.mfdaq';
+    if endsWith(ty, 'imaging'); ndiClass = 'ndi.probe.image'; end
+    v1 = probeDoc(id, sprintf('p%d', k), 1, ty, ndiClass);
+    ctl = probeDoc(sprintf('el_share_nt_%d', k), sprintf('t%d', k), 1, 'n-trode', ...
+        'ndi.probe.timeseries.mfdaq');
+    out = runRaw({v1, ctl});
+    verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, id))), 1, ...
+        [ty ': not carried']);
+    d = carryNoteFor(out, id);
+    verifyTrue(testCase, startsWith(d, ['[carry-181] needs_mapping: element type "' ty '"']), ...
+        sprintf('%s: %s', ty, d));
+    verifyTrue(testCase, contains(d, 'no ingested epoch'), sprintf('%s: %s', ty, d));
+    verifyEmpty(testCase, assertionsAbout(out, id, 'element type'), [ty ': element type assertion written']);
+    docs = elementOutputs(out, id);
+    verifyEqual(testCase, numel(docs), 1, [ty ': one document, the v1 source']);
+    r = did2.convert.roundtrip.check(v1, docs);
+    verifyTrue(testCase, r.carried, ty);
+    verifyTrue(testCase, r.ok, sprintf('%s: %s', ty, describeLost(r)));
+    verifyEqual(testCase, out.element_type_carries.not_ingested, 1, [ty ': counter']);
+    verifyEqual(testCase, out.element_type_carries.not_rebuilt, 0, [ty ': counter']);
+    % CONTROL: the n-trode of the same batch converts
+    verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, ctl.base.id))), 0, ...
+        [ty ': CONTROL n-trode carried']);
+    % CONTROL: in an ingested session the same probe converts
+    outI = runRaw({v1, ingestedEpoch(sprintf('ing_share_%d', k), '')});
+    verifyEqual(testCase, numel(outI.passthrough(strcmp({outI.passthrough.id}, id))), 0, ...
+        sprintf('%s: CONTROL carried in an ingested session (%s)', ty, carryNoteFor(outI, id)));
+    verifyEqual(testCase, outI.element_type_carries.not_ingested, 0, [ty ': CONTROL counter']);
 end
 end
 
@@ -284,11 +330,16 @@ cases = { ...
 [~, ~, kindTable] = did2.convert.elementDeviceKind('');
 verifyEqual(testCase, sort(kindTable(:, 1)), sort(cases(:, 1)), ...
     'the device-kind table is not the decided list');
+% Every probe is in an ingested session that no probe-map row of which names
+% it (ingestedEpoch): since [element type not rebuilt carries the element]
+% (Jess Haley, 2026-11-30) a patch, sharp or imaging probe of a session with
+% no ingested epoch is carried whole (testASharedKindProbeWithNoIngestedEpochIsCarried).
 for k = 1:size(cases, 1)
     [ty, cls, node] = cases{k, :};
     id = sprintf('el_kind_%d', k);
-    out = runRaw(probeDoc(id, 'p', 1, ty, cls));
-    verifyEqual(testCase, numel(out.passthrough), 0, [ty ': carried']);
+    out = runRaw({probeDoc(id, 'p', 1, ty, cls), ingestedEpoch(sprintf('ing_kind_%d', k), '')});
+    verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, id))), 0, ...
+        sprintf('%s: carried (%s)', ty, carryNoteFor(out, id)));
     kinds = assertionsAbout(out, id, 'Equipment Type');
     verifyNumElements(testCase, kinds, 1, ty);
     if numel(kinds) == 1
@@ -298,37 +349,56 @@ for k = 1:size(cases, 1)
 end
 end
 
-function testTheElementTypeAssertionIsKeptOnlyWhereTheKindDoesNotRebuildIt(testCase)
+function testNoDeviceKeepsAnElementTypeAssertion(testCase)
 % [element type is a device kind term] (Jess Haley, 2026-10-27): the
-% `element type` assertion is replaced by the device kind, and "until a type
-% has its term, the migrator keeps writing the current statement". A kind
-% one v1 type has rebuilds the word alone, so the assertion is not written;
-% a kind several types share (patch electrode, sharp electrode, microscope)
-% needs the recording or imaging mode, which goes on the recording
-% observation the batch pass mints and is not decided for every mode yet
-% ([element types batch 1], [element types batch 2]), so the word is kept.
-% A sorted unit (no device kind) does NOT keep it: [cell spellings are one
-% meaning], [cell spellings amended] (Jess Haley, 2026-10-27). INVERTED
-% 2026-11-10: the `ndi element class` assertion was asserted present for
-% every element; [ndi element class not kept] (Jess Haley, 2026-10-27), built
-% on NDI-matlab's side by #1214 ([element recognised by its links]), stops it
-% wherever the class rebuilds (testTheClassIsRebuiltFromWhatTheElementIs).
+% `element type` assertion is replaced by the device kind. A kind one v1
+% type has rebuilds the word alone, so the assertion is not written.
+% INVERTED 2026-11-30 (was
+% testTheElementTypeAssertionIsKeptOnlyWhereTheKindDoesNotRebuildIt, which
+% asserted the assertion written for every type of a kind several types share
+% -- patch electrode, sharp electrode, microscope -- in a batch with no
+% ingested epoch): [element type not rebuilt carries the element] (Decided by
+% Jess Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+% VH-Lab/DID-matlab#486) carries such a probe whole as v1 instead, citing
+% carry-181, and in an ingested session pass 1 writes none
+% ([patch element type no longer built]). CONTROL: the same probe in an
+% ingested session converts, with its kind and no assertion. A sorted unit
+% (no device kind) does NOT keep it: [cell spellings are one meaning], [cell
+% spellings amended] (Jess Haley, 2026-10-27). The `ndi element class`
+% assertion is not written where the class rebuilds ([ndi element class not
+% kept]; testTheClassIsRebuiltFromWhatTheElementIs).
 dropped = {'n-trode', 'electrode-$', 'lick-spout', 'reward-well', 'intraoral-cannula', ...
     'optogenetic-fiber', 'ecg', 'eeg', 'accelerometer', 'thermometer', 'ppg', 'stimulator'};
-kept = {'patch', 'patch-Vm', 'patch-I', 'patch-attached', 'sharp', 'sharp-Vm', ...
+shared = {'patch', 'patch-Vm', 'patch-I', 'patch-attached', 'sharp', 'sharp-Vm', ...
     'sharp-Im', 'wide-field-imaging', 'two-photon-imaging', 'one-photon-imaging', ...
     'brightfield-imaging'};
-types = [dropped, kept];
+types = [dropped, shared];
+testCase.log(sprintf('DENOMINATOR: %d device type(s), %d of a shared kind', ...
+    numel(types), numel(shared)));
 for k = 1:numel(types)
     ty = types{k};
+    isShared = any(strcmp(ty, shared));
     id = sprintf('el_word_%d', k);
     % its probetype2object.json class, so the class rebuilds
-    out = runRaw(probeDoc(id, 'p', 1, ty, did2.convert.elementClassOfKind('probe', ty)));
-    vars = cellfun(@(b) char(b.statement.variable.name), assertionsAbout(out, id, ''), ...
-        'UniformOutput', false);
-    verifyEqual(testCase, any(strcmp(vars, 'element type')), any(strcmp(ty, kept)), ...
-        [ty ': element type assertion written or dropped wrongly']);
-    verifyEmpty(testCase, classAssertionsAbout(out, id), [ty ': element class assertion written']);
+    v1 = probeDoc(id, 'p', 1, ty, did2.convert.elementClassOfKind('probe', ty));
+    out = runRaw(v1);
+    verifyEmpty(testCase, assertionsAbout(out, id, 'element type'), ...
+        [ty ': element type assertion written (no ingested epoch)']);
+    verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, id))), ...
+        double(isShared), [ty ': carried wrongly (no ingested epoch)']);
+    if isShared
+        d = carryNoteFor(out, id);
+        verifyTrue(testCase, startsWith(d, ['[carry-181] needs_mapping: element type "' ty '"']), ...
+            sprintf('%s: %s', ty, d));
+    end
+    % CONTROL: in an ingested session it converts, with no assertion either
+    outI = runRaw({v1, ingestedEpoch(sprintf('ing_word_%d', k), '')});
+    verifyEqual(testCase, numel(outI.passthrough(strcmp({outI.passthrough.id}, id))), 0, ...
+        sprintf('%s: carried in an ingested session (%s)', ty, carryNoteFor(outI, id)));
+    verifyEmpty(testCase, assertionsAbout(outI, id, 'element type'), ...
+        [ty ': element type assertion written (ingested session)']);
+    verifyNumElements(testCase, assertionsAbout(outI, id, 'Equipment Type'), 1, ty);
+    verifyEmpty(testCase, classAssertionsAbout(outI, id), [ty ': element class assertion written']);
     kind = did2.convert.elementDeviceKind(ty);
     expected = '';
     if any(strcmp(ty, dropped)); expected = ty; end
@@ -353,11 +423,20 @@ function testTheClassIsRebuiltFromWhatTheElementIs(testCase)
 % probe type, NDI's `probetype2object.json`)"; [element recognised by its
 % links], [ensemble has members] (2026-11-10). A device takes its type's
 % probetype2object.json class; a cell or a multi-unit Group 'ndi.neuron'.
+% THE TWO-PHOTON CASE LEFT THIS LIST 2026-11-30 ([element type not rebuilt
+% carries the element], Jess Haley, VH-Lab/DID-matlab#486). Its class was
+% rebuilt here from its `element type` statement. A microscope's kind is
+% shared, so its class needs its word, and its word needs its recordings'
+% mode: with no ingested epoch it is carried whole (below, the CONTROL that
+% the pass-1 round trip is the v1 document), and an unrecorded one reads
+% back no type ([unrecorded probe reads general type]: no general imaging
+% type). A RECORDED microscope rebuilds type and class from kind plus mode
+% in the whole batch: testWholeBatchRoundTrip's
+% testARecordedMicroscopeRebuildsItsTypeAndClass.
 units = {neuronDoc('ne_c1', 'el_c_s', 'single'), neuronDoc('ne_c2', 'el_c_m', 'multi'), unitProbe()};
 cases = { ...
     'n-trode', probeDoc('el_c_nt', 'p', 1, 'n-trode', 'ndi.probe.timeseries.mfdaq'), 'ndi.probe.timeseries.mfdaq'; ...
     'stimulator', probeDoc('el_c_st', 'p', 1, 'stimulator', 'ndi.probe.timeseries.stimulator'), 'ndi.probe.timeseries.stimulator'; ...
-    'two-photon', probeDoc('el_c_2p', 'p', 1, 'two-photon-imaging', 'ndi.probe.image'), 'ndi.probe.image'; ...
     'single unit', unitDoc('el_c_s', 'u', 1), 'ndi.neuron'; ...
     'multi unit', unitDoc('el_c_m', 'u', 2), 'ndi.neuron'};
 testCase.log(sprintf('DENOMINATOR: %d element(s)', size(cases, 1)));
@@ -373,6 +452,16 @@ for k = 1:size(cases, 1)
     verifyTrue(testCase, any(strcmp(r.matched, 'element.ndi_element_class')), ...
         sprintf('%s: class not matched: %s', label, describeLost(r)));
 end
+% the two-photon probe with no ingested epoch: carried whole, its round trip
+% the v1 document, class included
+v2p = probeDoc('el_c_2p', 'p', 1, 'two-photon-imaging', 'ndi.probe.image');
+out = runRaw([{v2p}, units]);
+verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, 'el_c_2p'))), 1, ...
+    'two-photon: not carried');
+r = did2.convert.roundtrip.check(v2p, elementOutputs(out, 'el_c_2p'));
+verifyTrue(testCase, r.carried, 'two-photon');
+verifyTrue(testCase, r.ok, sprintf('two-photon: %s', describeLost(r)));
+verifyEqual(testCase, did2.convert.elementClassOfKind('probe', 'two-photon-imaging'), 'ndi.probe.image');
 verifyEqual(testCase, did2.convert.elementClassOfKind('probe', 'patch-Vm'), 'ndi.probe.timeseries.mfdaq');
 verifyEqual(testCase, did2.convert.elementClassOfKind('probe', 'sharp-I'), '');
 verifyEqual(testCase, did2.convert.elementClassOfKind('unit', 'spikes'), 'ndi.neuron');
@@ -599,11 +688,19 @@ for k = 1:size(rows, 1)
     ndiClass = 'ndi.probe.timeseries.mfdaq';
     if endsWith(ty, 'imaging'); ndiClass = 'ndi.probe.image'; end
     v1 = probeDoc(id, 'p', 1, ty, ndiClass);
-    docs = elementOutputs(runRaw(v1), id);
+    % an ingested session no probe-map row of which names the probe: pass 1
+    % builds no `element type` statement ([patch element type no longer
+    % built]) and resolveEpochProbemap builds none for it (it never
+    % recorded). INVERTED 2026-11-30 from a batch with no ingested epoch,
+    % whose statement this test removed by hand: such a probe is now carried
+    % ([element type not rebuilt carries the element]).
+    out = runRaw({v1, ingestedEpoch(sprintf('ing_nrec_%d', k), '')});
+    assertEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, id))), 0, ...
+        sprintf('%s: premise, converted (%s)', ty, carryNoteFor(out, id)));
+    docs = elementOutputs(out, id);
     isType = cellfun(@(b) strcmp(char(b.document_class.class_name), 'assertion') ...
         && strcmpi(char(b.statement.variable.name), 'element type'), docs);
-    assertEqual(testCase, nnz(isType), 1, [ty ': premise, one element type assertion']);
-    docs = docs(~isType);   % what resolveEpochProbemap leaves of a probe that never recorded
+    assertEqual(testCase, nnz(isType), 0, [ty ': premise, no element type assertion']);
     [rebuilt, spec] = did2.convert.roundtrip.element(docs);
     verifyEqual(testCase, rebuilt.element.type, want, ty);
     verifyEmpty(testCase, spec.unplaced, [ty ': unplaced: ' strjoin(spec.unplaced, '; ')]);
@@ -1041,6 +1138,19 @@ function v1 = derivedCopy(id)
 % +element/downsample.m: an ndi.element.timeseries with its probe's type
 v1 = ndiElement(id, 'leftcortex_ds', 2, 'n-trode', 'ndi.element.timeseries', false, ...
     'el_probe', 'subj_1', {});
+end
+
+function v1 = ingestedEpoch(id, probemap)
+% a v1 epochfiles_ingested of probeDoc's session, its serialized probe map
+% PROBEMAP ('' names no probe): the session has an ingested epoch
+% (did2.convert.deferredElementTypes 'ingested')
+v1 = struct();
+v1.document_class = struct('class_name', 'epochfiles_ingested', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+v1.depends_on = struct('name', {}, 'value', {});
+v1.base = struct('id', id, 'session_id', '41268b6f5c6a3d4e_00000000000000a1', ...
+    'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
+v1.epochfiles_ingested = struct('epochprobemap', probemap);
 end
 
 function v1 = ndiElement(id, name, reference, type, ndiClass, direct, underlying, subject, extra)
