@@ -645,6 +645,8 @@ POST_PASSES = [
         ("stimulator_manipulations_kept_no_wiring", "  manipulation kept: the row has no wiring relation"),
         ("stimulator_manipulations_kept_other_subject", "  manipulation kept: the row names another subject than its element's"),
         ("stimulator_manipulations_kept_other_type", "  manipulation kept: the row's type is not its element's"),
+        ("stimulator_manipulations_not_written_row_carried", "  no manipulation: the row's v1 epochfiles_ingested is carried whole and holds it"),
+        ("stimulator_manipulations_withheld_manifest_kept", "  manipulation withheld: the row's manifest failed validation, so its v1 document is carried"),
         ("instrument_resolved", "  with an instrument_id edge (probe resolved)"),
         ("instrument_omitted", "  instrument_id OMITTED (probe unresolved; edge optional)"),
         # device half (increment 2): the devicestring -> acq system + channels.
