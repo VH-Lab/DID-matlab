@@ -610,6 +610,67 @@ for k = 1:numel(r.failures)
 end
 end
 
+function testADeviceNamedOnlyByACarriedV1DocumentIsAnElement(testCase)
+% Decided by Jess Haley, 2026-11-30 [a carried v1 document naming a device is
+% a link] (did-schema docs/plans/did_v2_go_forward_class_audit.md): a document
+% carried whole as v1 that names a device counts as a link, so the device is
+% an element. Two stimulators with no epochs, no recording and no wiring; a v1
+% stimulus_presentation, stamped 'did_v1' as a carried document is, naming the
+% first by `stimulus_element_id` (the v1 writer's edge, NDI-matlab origin/main
+% +ndi/+app/+stimulus/decoder.m) is added to the final batch: the 20211116
+% shape, whose 11 presentations are carried ([presentation clock read from its
+% time file]). That stimulator rebuilds its class and is not the accepted loss;
+% the CONTROL, named by nothing, is still [unlinked device is not an element].
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+sid = '41268b6f5c6a3d4e_00000000000000ca';
+bodies = {sessionV1('wb_c_sess', sid), subjectV1('wb_c_spec', sid, 'L'), ...
+    elementV1('wb_c_rec', sid, 'p', 1, 'n-trode', 'wb_c_spec'), ...
+    elementV1('wb_c_vis', sid, 'vis', 1, 'stimulator', 'wb_c_spec'), ...
+    elementV1('wb_c_idle', sid, 'idle', 1, 'stimulator', 'wb_c_spec'), ...
+    daqsystemV1('wb_c_daq', sid, 'intan1', 'wb_c_nav'), ...
+    manifestV1('wb_c_efi', sid, 't0001', 'wb_c_nav', ...
+        sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+        'p\t1\tn-trode\tintan1:ai1-2\tL\n']))};
+for k = 4:5
+    bodies{k}.element.ndi_element_class = 'ndi.probe.timeseries.stimulator';
+end
+for k = 3:5
+    bodies{k}.depends_on = struct('name', {'underlying_element_id', 'subject_id'}, ...
+        'value', {'', 'wb_c_spec'});
+end
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
+    'TargetVersion', 'did_v2');
+% premise: with nothing naming them, both stimulators are the accepted loss
+r0 = did2.convert.roundtrip.wholeBatch(bodies, result);
+unlinked0 = r0.accepted_losses(strcmp({r0.accepted_losses.name}, ...
+    'device with no links is not an element'));
+verifyEqual(testCase, sort({unlinked0.source_id}), {'wb_c_idle', 'wb_c_vis'}, ...
+    ['premise: with nothing naming them, both stimulators are the accepted loss; ' ...
+     describe(r0)]);
+% the carried v1 presentation, as ndi.app.stimulus.decoder writes it
+pres = struct('document_class', struct('class_name', 'stimulus_presentation', ...
+        'schema_version', 'did_v1'), ...
+    'base', struct('id', 'wb_c_pres', 'session_id', sid), ...
+    'depends_on', struct('name', 'stimulus_element_id', 'value', 'wb_c_vis'), ...
+    'stimulus_presentation', struct('presentation_order', 1));
+result.migrated{end+1} = did2.document(pres);
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+unlinked = r.accepted_losses(strcmp({r.accepted_losses.name}, ...
+    'device with no links is not an element'));
+verifyEqual(testCase, {unlinked.source_id}, {'wb_c_idle'}, ...
+    ['only the stimulator named by nothing is the accepted loss; ' describe(r)]);
+for k = 1:numel(r.failures)
+    if strcmp(r.failures(k).source_id, 'wb_c_vis')
+        verifyFalse(testCase, any(strcmp(r.failures(k).lost, 'element.ndi_element_class')), ...
+            ['the stimulator class was not rebuilt from its carried v1 link: ' describe(r)]);
+    end
+end
+end
+
 function [bodies, result] = sessionBatch(testCase, stem, tail, description)
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
