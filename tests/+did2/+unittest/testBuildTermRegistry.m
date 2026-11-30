@@ -56,6 +56,36 @@ verifyTrue(testCase, contains(why, 'give the node'), 'found by its spelling, so 
 verifyFalse(testCase, did2.schema.termRegistered(term('', 'mid point'), ix));
 end
 
+function testEquivalentsAndSynonymsAreIndexedForAReader(testCase)
+% [entity search resolves a term through the registry] (Jess Haley,
+% 2026-11-30; VH-Lab/NDI-matlab#1332): an `equivalent` node and a `synonyms`
+% entry find their registered row, for a reader. A writer's rule is unchanged:
+% an equivalent node or a synonym is not the registered term.
+ix = did2.schema.termIndex(resolveRegistry());
+verifyEqual(testCase, ix.count, 3);
+c = ix.byNode(did2.schema.curieKey('CHEBI:757169'));
+verifyEqual(testCase, c.equivalent, {'NCIm:CL1445492'});
+verifyEqual(testCase, c.synonyms, {'95% O2 / 5% CO2'});
+% by its equivalent, prefix by key and case as for a node
+verifyTrue(testCase, isKey(ix.byEquivalent, did2.schema.curieKey('ncim:CL1445492')));
+verifyEqual(testCase, ix.byEquivalent(did2.schema.curieKey('NCIm:CL1445492')).node, 'CHEBI:757169');
+% by its synonym, spacing ignored as for a name
+verifyEqual(testCase, ix.bySynonym(did2.schema.termNameKey('95%  O2 / 5% co2')).name, 'carbogen');
+% control: the equivalent and the synonym are not in byNode or byName
+verifyFalse(testCase, isKey(ix.byNode, did2.schema.curieKey('NCIm:CL1445492')));
+verifyFalse(testCase, isKey(ix.byName, did2.schema.termNameKey('95% O2 / 5% CO2')));
+% control: a row's own node or name wins over another row's equivalent or synonym
+verifyEqual(testCase, ix.byNode(did2.schema.curieKey('CHEBI:15379')).name, 'dioxygen');
+verifyFalse(testCase, isKey(ix.byEquivalent, did2.schema.curieKey('CHEBI:15379')));
+verifyFalse(testCase, isKey(ix.bySynonym, did2.schema.termNameKey('dioxygen')));
+% a row with no lists has empty ones
+verifyEqual(testCase, ix.byName(did2.schema.termNameKey('body midpoint')).equivalent, {});
+verifyEqual(testCase, ix.byName(did2.schema.termNameKey('body midpoint')).synonyms, {});
+% the writer's rule: an equivalent node is not the registered term
+verifyFalse(testCase, did2.schema.termRegistered(term('NCIm:CL1445492', 'carbogen'), ix));
+verifyTrue(testCase, did2.schema.termRegistered(term('CHEBI:757169', 'carbogen'), ix));
+end
+
 function testNoRegistryRegistersNothing(testCase)
 ix = did2.schema.termIndex(struct('title', 'not a term registry'));
 verifyFalse(testCase, ix.present);
@@ -323,6 +353,18 @@ r = jsondecode(['{"terms": [' ...
     '{"node": "NCIT:C28007", "name": "Median", "status": "decided"},' ...
     '{"node": "UBERON:0000033", "name": "head", "status": "decided"},' ...
     '{"node": "", "name": "body midpoint", "status": "staged"}]}']);
+end
+
+function r = resolveRegistry()
+% carbogen with an equivalent and a synonym; dioxygen, whose node another row
+% lists as an equivalent and whose name another row lists as a synonym
+r = jsondecode(['{"terms": [' ...
+    '{"node": "CHEBI:757169", "name": "carbogen", "status": "decided", ' ...
+    '"equivalent": ["NCIm:CL1445492"], "synonyms": ["95% O2 / 5% CO2"]},' ...
+    '{"node": "CHEBI:15379", "name": "dioxygen", "status": "decided", ' ...
+    '"equivalent": [], "synonyms": []},' ...
+    '{"node": "", "name": "body midpoint", "status": "staged", ' ...
+    '"equivalent": ["CHEBI:15379"], "synonyms": ["dioxygen"]}]}']);
 end
 
 function t = symbol(name)
