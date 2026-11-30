@@ -35,10 +35,13 @@ end
 
 % ===================== harness =========================================
 
-function [out, rep] = decompose(v1)
+function [out, rep] = decompose(v1, stripDeviceOf)
 %DECOMPOSE Pass 1, then the batch chain up to and including this pass. Validation
 %   is ON for this pass so the minted observations and
-%   anchors are checked against the real V_eta schema.
+%   anchors are checked against the real V_eta schema. STRIPDEVICEOF, when
+%   given, is the id of an acquisition system whose `device_id` edge is
+%   removed before this pass (a configuration no migration writes).
+if nargin < 2; stripDeviceOf = ''; end
 % the sorted units below are labelled single units by their sorting run:
 % [sorted units are cells or groups] (Jess Haley, 2026-10-26); an unlabelled
 % one is carried ([unlabelled units need a map])
@@ -47,6 +50,19 @@ labels = {'el_neuron', 'single', 'el_neuron_x', 'single', 'el_neuron_u', 'single
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2', ...
     'UnitQualityLabels', labels);
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
+if ~isempty(stripDeviceOf)
+    removed = false;
+    for k = 1:numel(out.migrated)
+        d = out.migrated{k}.toStruct();
+        if strcmp(char(d.base.id), stripDeviceOf)
+            keep = ~strcmp({d.depends_on.name}, 'device_id');
+            removed = any(~keep);
+            d.depends_on = d.depends_on(keep);
+            out.migrated{k} = did2.document(d);
+        end
+    end
+    assert(removed, 'premise: the system names its device');
+end
 [out, rep] = did2.convert.resolveEpochProbemap(out, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 end
@@ -93,7 +109,15 @@ verifyEqual(testCase, rep.epoch_anchors_minted, 1);
 verifyEqual(testCase, rep.session30_observations_retired, 0);   % none emitted by pass 1 now
 verifyEqual(testCase, rep.retire_skipped_ambiguous, 0);
 verifyEqual(testCase, rep.fold_quarantined, 0);
-verifyEqual(testCase, rep.observes_retired, 1);
+% INVERTED 2026-11-27 for [no observes relation in v2] (Jess Haley,
+% 2026-11-26): pass 1 writes no `observes`, so none is retired (it was 1);
+% the specimen is on the observation (control below)
+verifyEqual(testCase, rep.observes_retired, 0);
+verifyEmpty(testCase, relationsNamed(out, 'observes'), 'an `observes` relation is in the batch');
+obsRows = bodiesNamed(out, 'migrated_probemap_observation');
+verifyTrue(testCase, any(cellfun(@(o) strcmp(depVal(o, 'instrument_id'), 'el_1') ...
+    && strcmp(depVal(o, 'entity_id'), 'specimen_1'), obsRows)), ...
+    'no observation names el_1 as instrument and specimen_1 as entity');
 verifyEqual(testCase, rep.epochs_with_observations, 1);
 verifyEqual(testCase, rep.epochs_no_file_named, 1);
 verifyEqual(testCase, rep.bodies_by_location + rep.bodies_from_archive, 0);
@@ -162,9 +186,10 @@ function testABarePatchOrSharpRowIsCarriedNotGuessed(testCase)
 % observations (voltage + current) for one bare `patch` row. Code audit batch
 % 1 (C13) (Jess Haley, 2026-11-26, under [one correct reading]): a recording
 % holds one quantity per channel and the type does not say which is which,
-% so a bare `patch` or `sharp` row is unresolved: it writes nothing, its
-% epoch's v1 epochfiles_ingested is carried whole, untouched, and the
-% element keeps its `observes`.
+% so a bare `patch` or `sharp` row is unresolved: it writes nothing, and its
+% epoch's v1 epochfiles_ingested is carried whole, untouched. (The element
+% kept its `observes` until [no observes relation in v2], Jess Haley,
+% 2026-11-26; pass 1 writes none, so none is retired either way.)
 for ty = {'patch', 'sharp'}
     subj = subjectBody('specimen_2', 'sess_2', 'L');
     el   = elementBody('el_2', 'sess_2', 'pat', '1', ty{1}, 1, 'specimen_2');
@@ -249,7 +274,8 @@ ing  = ingestedWithRows('ing_sp', 'sess_sp', 't00sp', { ...
 [out, rep] = decompose({sessionBody('sd_sp', 'sess_sp', 'ref'), subj, elP, elN, ing});
 verifyEqual(testCase, rep.observations_emitted, 1);
 verifyEqual(testCase, rep.session30_observations_retired, 0);
-verifyEqual(testCase, rep.observes_retired, 1);
+% 0, was 1: no `observes` since [no observes relation in v2] (INVERTED 2026-11-27)
+verifyEqual(testCase, rep.observes_retired, 0);
 verifyEqual(testCase, numel(bodiesNamed(out, 'migrated_recording_observation')), 0);
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 verifyEqual(testCase, depVal(obs{1}, 'instrument_id'), 'el_probe');
@@ -1540,7 +1566,7 @@ verifyEqual(testCase, char(dev.entity.name), 'intan1');
 % the rig's device writes `name` only
 verifyTrue(testCase, ~isfield(dev.entity, 'local_identifier') || isempty(dev.entity.local_identifier));
 verifyEqual(testCase, rep.wiring_parent_device, 1);
-verifyEqual(testCase, rep.wiring_parent_acquisition_system, 0);
+verifyEqual(testCase, rep.rows_unwirable_rig_no_device, 0);
 verifyEqual(testCase, rep.rig_devices_indexed, 1, 'denominator: the rigs with a device');
 verifyEqual(testCase, depVal(w, 'time_reference_id'), depVal(obs{1}, 'time_reference_id'));
 ch = w.directed_relation.conditions;
@@ -1551,6 +1577,51 @@ verifyEqual(testCase, char(ch(2).variable.node), 'EMPTY:0000372');   % di
 verifyEqual(testCase, double(ch(2).numeric(:))', [0 1 2]);
 % every row decomposed, so the source is renamed to the manifest
 verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
+end
+
+function testARigWhoseSystemNamesNoDeviceIsNotWiredToTheSystem(testCase)
+% Decided by Jess Haley, 2026-11-26 [unnamed rig is malformed] (did-schema
+% docs/plans/did_v2_standing_wiring_plan.md), unblocking [acquisition system
+% is a device entity] (2026-11-19): the wiring names the rig's device, with
+% no fallback to the acquisition_configuration. The batch is the one of
+% testDeviceStringResolvesAcqSystemAndParsesGroupedChannels (the control: it
+% is wired to the device there) with the system's `device_id` removed before
+% this pass, a configuration no migration writes (+migrators_j/daqsystem.m
+% gives every rig its device, and carries a rig with no name as v1). Its
+% rows are unwirable, as a rig with no system is: no relation names the
+% configuration, and the v1 document is carried whole.
+subj = subjectBody('spec_dn', 'sess_dn', 'L');
+el   = elementBody('el_dn', 'sess_dn', 'p', '1', 'n-trode', 1, 'spec_dn');
+daq  = daqsystemBody('acqsys_dn', 'sess_dn', 'intan1');
+ing  = ingestedWithDeviceRows('ing_dn', 'sess_dn', 't0dn', { ...
+    {'p', '1', 'n-trode', 'intan1:ai27-28,45;di0-2', 'L'}});
+v1 = {sessionBody('sd_dn', 'sess_dn', 'ref'), subj, el, daq, ing};
+
+% the control, the same batch with the device: wired to it
+[outC, repC] = decompose(v1);
+assertEqual(testCase, repC.wiring_relations_minted, 1, 'premise: the control is wired');
+assertEqual(testCase, repC.wiring_parent_device, 1);
+assertEqual(testCase, repC.rows_unwirable_rig_no_device, 0);
+obsC = bodiesNamed(outC, 'migrated_probemap_observation');
+assertNumElements(testCase, obsC, 1);
+wC = wiringOf(outC, obsC{1});
+assertEqual(testCase, depVal(wC, 'parent_id'), rigDeviceOf(outC, 'acqsys_dn'));
+
+[out, rep] = decompose(v1, 'acqsys_dn');
+verifyEqual(testCase, rep.device_strings_seen, 1, 'denominator');
+verifyEqual(testCase, rep.device_acqsystem_resolved, 1, 'the system is found by name');
+verifyEqual(testCase, rep.rig_devices_indexed, 0, 'the system names no device');
+verifyEqual(testCase, rep.wiring_relations_minted, 0);
+verifyEqual(testCase, rep.wiring_parent_device, 0);
+verifyEqual(testCase, rep.rows_unwirable, 1);
+verifyEqual(testCase, rep.rows_unwirable_rig_no_device, 1);
+for b = bodiesOfClass(out, 'directed_relation')
+    verifyNotEqual(testCase, depVal(b{1}, 'parent_id'), 'acqsys_dn', ...
+        'a relation names the acquisition_configuration as its parent');
+end
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
+verifyNotEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'), ...
+    'the v1 document is carried whole, its devicestring intact');
 end
 
 % ===================== the rename-thin guard (increment 3) =============
@@ -1625,11 +1696,19 @@ verifyEqual(testCase, double(ch(1).numeric(:))', [1 2 3]);
 verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
 end
 
-function testAStimulatorRowNamingAnotherSubjectKeepsItsManipulation(testCase)
-% [stimulator manipulation dropped]: "except for a row that carries something
-% the wiring and the element do not, such as the 12 Dab epochs whose bath rows
-% name another subject". The element's subject is spec_m1; the row names
-% spec_m2, which only the manipulation says.
+function testAStimulatorRowNamingAnotherSubjectIsCarriedWhole(testCase)
+% Decided by Jess Haley, 2026-11-26 [element whose probe maps name another
+% subject is malformed] (did-schema did_v2_go_forward_class_audit.md; built
+% in migrators_j.element, carry-170): the stimulator's subject is spec_m1 and
+% its row names spec_m2, so it is malformed v1 and carried whole. As for a
+% probe recorded from two subjects (testAProbeRecordedFromTwoSubjectsIsCarriedWhole),
+% its row then has no probe entity to wire: no wiring relation, and the v1
+% epochfiles_ingested is carried whole beside the row's statement
+% (rows_unwirable), which names the subject the row names and, with its
+% element carried, no instrument. INVERTED 2026-11-26: until then the row
+% kept a wired Stimulator manipulation under the [stimulator manipulation
+% dropped] exception for "a row whose subject is not its element's" (the 12
+% Dab epochs whose bath rows name another subject, which are this case).
 subjA = subjectBody('spec_m1', 'sess_m', 'L');
 subjB = subjectBody('spec_m2', 'sess_m', 'R');
 stim = elementBody('stim_m', 'sess_m', 'vis', '1', 'stimulator', 1, 'spec_m1');
@@ -1637,15 +1716,23 @@ daq  = daqsystemBody('acqsys_m', 'sess_m', 'vis');
 ing  = ingestedWithDeviceRows('ing_m', 'sess_m', 't0m', { ...
     {'vis', '1', 'stimulator', 'vis:mk1', 'R'}});
 [out, rep] = decompose({sessionBody('sd_m', 'sess_m', 'ref'), subjA, subjB, stim, daq, ing});
+verifyTrue(testCase, any(strcmp(carriedIds(out), 'stim_m')), 'the stimulator is carried whole');
 verifyEqual(testCase, rep.rows_stimulator, 1);
-verifyEqual(testCase, rep.stimulator_manipulations_kept_other_subject, 1);
+verifyEqual(testCase, rep.rows_unwirable, 1);
+verifyEqual(testCase, rep.instrument_omitted, 1);
+verifyEqual(testCase, rep.stimulator_manipulations_kept_other_subject, 0);
 verifyEqual(testCase, rep.stimulator_manipulations_not_written, 0);
+verifyEqual(testCase, rep.wiring_relations_minted, 0);
+verifyEmpty(testCase, wiringsOfChild(out, 'stim_m'));
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
+src = bodiesOfClass(out, 'epochfiles_ingested');
+assertEqual(testCase, numel(src), 1, 'the v1 epochfiles_ingested is carried whole');
+verifyEqual(testCase, src{1}.epochfiles_ingested.epochprobemap, ing.epochfiles_ingested.epochprobemap);
 verifyEqual(testCase, rep.manipulations_emitted, 1);
 m = bodiesNamed(out, 'migrated_probemap_manipulation');
 assertEqual(testCase, numel(m), 1);
 verifyEqual(testCase, depVal(m{1}, 'entity_id'), 'spec_m2');
-verifyEqual(testCase, depVal(m{1}, 'instrument_id'), 'stim_m');
-verifyNotEmpty(testCase, wiringOf(out, m{1}));
+verifyEmpty(testCase, depVal(m{1}, 'instrument_id'));
 end
 
 function testTheStimulatorRowRebuildsFromTheWiringAndTheElement(testCase)
@@ -1653,9 +1740,13 @@ function testTheStimulatorRowRebuildsFromTheWiringAndTheElement(testCase)
 % (Jess Haley, 2026-11-09, did-schema did_v2_standing_wiring_plan.md): the
 % pass writes no manipulation for a stimulator row its wiring relation and
 % element hold, and the round trip rebuilds the row from them (name,
-% reference, type, the rig's channels, the subject the element observes),
-% comparing the probe map's rows as an unordered set. The stimulator is the
-% FIRST v1 row; rebuilt from the wiring it comes back last.
+% reference, type, the rig's channels, the element's subject), comparing the
+% probe map's rows as an unordered set. The stimulator is the FIRST v1 row;
+% rebuilt from the wiring it comes back last. Since [no observes relation in
+% v2] (Jess Haley, 2026-11-26) the row's subject is compared with the
+% element's v1 subject_id (result.element_subjects), and the rebuilt row's
+% subjectstring is deferred to NDI's second pass (the batch holds no
+% `observes`).
 subj = subjectBody('spec_w', 'sess_w', 'L');
 stim = elementBody('stim_w', 'sess_w', 'vis', '1', 'stimulator', 1, 'spec_w');
 rec  = elementBody('rec_w', 'sess_w', 'cortex', '1', 'n-trode', 1, 'spec_w');
@@ -1694,10 +1785,17 @@ function testAStimulatorSubjectCarriedInTheReportRoundTripsTheWholeBatch(testCas
 % migration report as a carried field (carry-172,
 % did2.convert.carryElementSubject). The whole-batch round trip reads it
 % there: the stimulator's subject_id and direct, and the subjectstring of
-% the probe-map row rebuilt from its wiring (manifestProbemap). Without the
-% entry (the control) the element and the manifest both fail. The run is
+% the probe-map row rebuilt from its wiring (manifestProbemap). The run is
 % held by a run writer, as NDI-matlab's ndi.migrate.local holds it, so the
 % batch passes' own v1_to_v2 calls do not replace it.
+% INVERTED 2026-11-27 for [no observes relation in v2] (Jess Haley,
+% 2026-11-26): pass 1 writes no `observes` (the premise removed the one it
+% wrote), and "its round trip defers the element's v1 `subject_id` to the
+% second pass". So without the entry the element and the manifest are not
+% failures: their subject is DEFERRED (deferred_to_second_pass), where they
+% were failures before. With the entry nothing of theirs is deferred. The
+% control that a wrong value is still caught: a carried subject other than
+% v1's fails the stimulator.
 for withEntry = [true false]
     did2.convert.migrationReport('begin');
     cleanup = onCleanup(@() did2.convert.migrationReport('end'));
@@ -1718,10 +1816,10 @@ for withEntry = [true false]
     bodies = {sessionBody('sd_c', 'sess_c', 'ref'), subj, stim, rec, daq, ing};
     [out, rep] = decompose(bodies);
     assertEqual(testCase, rep.stimulator_manipulations_not_written, 1, 'premise');
-    % what NDI's second pass does: the stimulator's `observes` goes, and
-    % (with the entry) its v1 subject is carried in the report
+    % pass 1 wrote no `observes` for the stimulator; (with the entry) NDI's
+    % second pass carries its v1 subject in the report
     [out, nRemoved] = withoutObserves(out, 'stim_c');
-    assertEqual(testCase, nRemoved, 1, 'premise: pass 1 wrote one observes for the stimulator');
+    assertEqual(testCase, nRemoved, 0, 'premise: pass 1 wrote no observes for the stimulator');
     label = 'without the entry (control)';
     if withEntry
         label = 'with the entry';
@@ -1730,12 +1828,28 @@ for withEntry = [true false]
     end
     r = did2.convert.roundtrip.wholeBatch(bodies, out);
     verifyGreaterThan(testCase, r.sources_compared, 0, label);
-    verifyEqual(testCase, failedSource(r, 'stim_c'), ~withEntry, ...
+    verifyFalse(testCase, failedSource(r, 'stim_c'), ...
         sprintf('%s: the stimulator: %s', label, failureText(r, 'stim_c')));
-    verifyEqual(testCase, failedSource(r, 'ing_c'), ~withEntry, ...
+    verifyFalse(testCase, failedSource(r, 'ing_c'), ...
         sprintf('%s: the manifest: %s', label, failureText(r, 'ing_c')));
+    deferredFields = r.deferred_to_second_pass.fields;
+    isElement = strcmp({deferredFields.class_name}, 'element');
+    isManifest = strcmp({deferredFields.class_name}, 'epochfiles_ingested');
+    verifyEqual(testCase, any(isElement), ~withEntry, ...
+        sprintf('%s: the stimulator''s subject deferred', label));
+    verifyEqual(testCase, any(isManifest), ~withEntry, ...
+        sprintf('%s: the manifest''s subjectstring deferred', label));
     clear cleanup
 end
+% the control: a carried subject other than v1's is lost, not deferred
+did2.convert.migrationReport('begin');
+cleanup = onCleanup(@() did2.convert.migrationReport('end'));
+[out, ~] = decompose(bodies);
+did2.convert.carryElementSubject('stim_c', 'subj_other', 'a wrong entry');
+r = did2.convert.roundtrip.wholeBatch(bodies, out);
+verifyTrue(testCase, failedSource(r, 'stim_c'), ...
+    'a carried subject other than v1''s did not fail the stimulator');
+clear cleanup
 end
 
 function [result, n] = withoutObserves(result, childId)
@@ -1822,17 +1936,24 @@ end
 
 function testSeveralRowsThatDisagreeKeepTheirV1Document(testCase)
 % Guard (3): rows of one probe that disagree on anything but the devicestring
-% (here the subject column of a stimulator's rows) do not merge. They keep
+% (here the type column of a stimulator's rows) do not merge. They keep
 % their statements, no relation is minted for them, the v1 document is
 % carried whole, and the rows are counted (wiring_several_rows_disagree).
+% CHANGED 2026-11-26: the rows disagreed on the subject column; under
+% [element whose probe maps name another subject is malformed] (Jess Haley,
+% 2026-11-26) such a stimulator is carried whole before this guard is
+% reached (testAStimulatorRowNamingAnotherSubjectIsCarriedWhole, and
+% testMigratorsJ for two rows naming two subjects), so the guard is checked
+% on rows that disagree on their type, both naming the stimulator's subject.
 subjL = subjectBody('spec_d1', 'sess_q', 'L');
-subjR = subjectBody('spec_d2', 'sess_q', 'R');
 stim = elementBody('stim_q', 'sess_q', 'vis', '1', 'stimulator', 1, 'spec_d1');
 daq  = daqsystemBody('acqsys_q', 'sess_q', 'vis');
 ing  = ingestedWithDeviceRows('ing_q', 'sess_q', 't0q', { ...
     {'vis', '1', 'stimulator', 'vis:mk1', 'L'}, ...
-    {'vis', '1', 'stimulator', 'vis:mk2', 'R'}});
-[out, rep] = decompose({sessionBody('sd_q', 'sess_q', 'ref'), subjL, subjR, stim, daq, ing});
+    {'vis', '1', 'display', 'vis:mk2', 'L'}});
+[out, rep] = decompose({sessionBody('sd_q', 'sess_q', 'ref'), subjL, stim, daq, ing});
+verifyFalse(testCase, any(strcmp(carriedIds(out), 'stim_q')), ...
+    'premise: the stimulator, its rows naming only its own subject, converts');
 verifyEqual(testCase, rep.wiring_several_rows_disagree, 2);
 verifyEqual(testCase, rep.wiring_several_rows_merged, 0);
 verifyEqual(testCase, rep.wiring_several_rows_folded, 0);
@@ -2156,6 +2277,20 @@ function tf = isDirection(key, direction)
 % '<direction>+<kind>'. A joined old name does NOT count, so an emitter that
 % regressed to one fails here.
 tf = strcmp(key, direction) || strncmp(key, [direction '+'], numel(direction) + 1);
+end
+
+function out = relationsNamed(result, handle)
+% the directed_relations of RESULT whose relation is HANDLE (by
+% did2.build.vocabularyHandle)
+out = {};
+for k = 1:numel(result.migrated)
+    d = result.migrated{k};
+    if isa(d, 'did2.document'); d = d.toStruct(); end
+    if strcmp(char(d.document_class.class_name), 'directed_relation') ...
+            && strcmp(did2.build.vocabularyHandle('relation', d.directed_relation.relation), handle)
+        out{end+1} = d; %#ok<AGROW>
+    end
+end
 end
 
 function out = bodiesNamed(result, baseName)
