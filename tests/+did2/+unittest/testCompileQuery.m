@@ -325,6 +325,42 @@ verifyFalse(testCase, contains(sql, 'IN (SELECT sc.doc_id'), sql);
 verifyFalse(testCase, contains(sql, '+documents.session_id'), sql);
 end
 
+function testAnOrBesideATermInABranchDoesNotLead(testCase)
+% NDI's element class assertion search has the shape
+% ((isa assertion | isa subject_assertion) & isa term) | isa term_assertion.
+% Its first branch holds an `or` beside another term, which SQLite cannot
+% start from: written to lead, the search was a SCAN of every document with
+% the session index switched off (VH-Lab/NDI-matlab#1266, run 45938163468).
+% Such an `or` neither leads nor counts toward its `or`'s cost; the other
+% term of the branch may lead, and the SQL is otherwise what it was.
+counts = containers.Map({'a', 'sa', 'term', 'ta', 'big1', 'big2', 'small'}, ...
+    {10, 0, 500, 0, 400, 400, 10});
+opts = {'ClassCount', @(c) counts(c), 'SessionCount', @(s) 1000};
+sess = did2.query('base.session_id', 'exact_string', 'sid1');
+isa_ = @(c) did2.query('', 'isa', c);
+% the small `or` shares its branch with a big isa: nothing leads
+q = (((isa_('a') | isa_('sa')) & isa_('term')) | isa_('ta')) & sess;
+sql = did2.database.compileQuery(q, opts{:});
+verifyFalse(testCase, contains(sql, 'IN (SELECT sc.doc_id'), sql);
+verifyFalse(testCase, contains(sql, '+documents.session_id'), sql);
+verifyEqual(testCase, sql, did2.database.compileQuery(q));
+% the small isa beside a big `or` leads its branch; the `or` keeps EXISTS
+q = (((isa_('big1') | isa_('big2')) & isa_('small')) | isa_('ta')) & sess;
+[sql, params] = did2.database.compileQuery(q, opts{:});
+verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 2, sql);
+verifyEqual(testCase, numel(strfind(sql, 'EXISTS (SELECT 1 FROM superclasses sc')), 2, sql);
+verifySubstring(testCase, sql, '(+documents.session_id = ?)');
+verifyEqual(testCase, params, {'big1', 'big2', 'small', 'ta', 'sid1'});
+% an `or` alone in its branch is flattened by SQLite, and still leads
+q = ((isa_('a') | isa_('sa')) | isa_('ta')) & sess;
+sql = did2.database.compileQuery(q, opts{:});
+verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 3, sql);
+% at the top of the search an `or` beside other terms still leads
+q = (isa_('a') | isa_('ta')) & isa_('term') & sess;
+sql = did2.database.compileQuery(q, opts{:});
+verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 2, sql);
+end
+
 function testIsaNegated(testCase)
 q = did2.query('', '~isa', 'demoA');
 [sql, ~] = did2.database.compileQuery(q);
