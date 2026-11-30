@@ -453,8 +453,10 @@ restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
 % in NDI-matlab's No Cloud, end-to-end, assemblers and Dab runs (checked on
 % VH-Lab/DID-matlab#526), so it does not turn the check off;
 % did2.convert.v1_to_v2 and the batch passes that still build unregistered
-% terms (migrationRecord, resolveDeferredBaths, resolveEpochProbemap,
-% resolveResponseParameters) do.
+% terms (resolveEpochProbemap, resolveResponseParameters) do; migrationRecord
+% and resolveDeferredBaths leave it as set since the 2026-11-30 decisions
+% ([migration record writes no format parameters], [bath terms checked,
+% unregistered baths carried]).
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration
@@ -479,6 +481,7 @@ report = struct( ...
     'refused_no_document_id',        0, ...
     'refused_referent_not_in_batch', 0, ...
     'refused_unplaced_dates',        0, ...
+    'refused_no_format',             0, ...
     'refused_carried_as_v1',         0, ...
     'refused_total',                 0, ...
     'fold_quarantined',              0, ...
@@ -616,6 +619,7 @@ rebuilt    = {};      % the new bodies, statement and body interleaved
 changedIdx = [];      % index into docs of the source each PAIR replaces
 pairBodyId = {};      % the fresh opaque_body id of each pair
 pairAnchorId = {};    % the session time reference each statement names (#88)
+noFormatIds = {};    % [generic file with no format needs mapping]: carried, noted
 fileIds = genericIdx.keys();
 for f = 1:numel(fileIds)
     id  = fileIds{f};
@@ -678,6 +682,19 @@ for f = 1:numel(fileIds)
         report.refused_unplaced_dates = report.refused_unplaced_dates + 1;
         continue;
     end
+    % [generic file with no format needs mapping] (Decided by Jess Haley,
+    % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): a
+    % v1 generic_file whose formatOntology is empty (NDI's
+    % +gene/makeSourceFile.m and +lightsheet/makeSourceFile.m default it to
+    % '') is carried whole as v1 under carry-179 (needs_mapping, document
+    % level), resolved by the dataset's import stating the format. An
+    % opaque_body requires a format, and the migration writes no "generic
+    % file" name for one (it did until this decision).
+    if isempty(strtrim(charField(blk, {'format_ontology', 'formatOntology'})))
+        report.refused_no_format = report.refused_no_format + 1;
+        noFormatIds{end+1} = id; %#ok<AGROW>
+        continue;
+    end
 
     bodyId = did2.convert.mintId('opaque_body', id);   % derived (practice (b))
     [stmt, anchor] = makeStatement(b, node, subjectId);
@@ -695,9 +712,11 @@ report.refused_total = report.refused_no_label ...
     + report.refused_no_document_id ...
     + report.refused_referent_not_in_batch ...
     + report.refused_unplaced_dates ...
+    + report.refused_no_format ...
     + report.refused_carried_as_v1;
 
 if isempty(changedIdx)
+    result = noteNoFormatCarries(result, noFormatIds);
     [result, report] = foldStoreRecords(result, report, options);
     result.generic_file_fold = report;
     return;
@@ -748,8 +767,36 @@ end
 
 result.migrated = [docs, appended];
 result.summary = recountSummary(result);
+% recorded after this pass's v1_to_v2 call, which resets the note buffer
+result = noteNoFormatCarries(result, noFormatIds);
 [result, report] = foldStoreRecords(result, report, options);
 result.generic_file_fold = report;
+end
+
+function result = noteNoFormatCarries(result, ids)
+%NOTENOFORMATCARRIES The `carried_as_v1` note of each generic_file in IDS (an
+%   empty formatOntology, left in the batch as pass 1 handed it on, stamped
+%   'did_v1'), merged into RESULT.summary.migration_notes ([generic file with
+%   no format needs mapping], Jess Haley, 2026-11-30; register row carry-179).
+if isempty(ids); return; end
+did2.convert.reportNote('reset');
+for k = 1:numel(ids)
+    % carry-register: carry-179
+    did2.convert.reportNote('carried_as_v1', 'generic_file', ids{k}, ...
+        ['[carry-179] needs_mapping: generic_file.formatOntology is empty, and ' ...
+         'an opaque_body requires a format ([generic file with no format ' ...
+         'needs mapping]: the dataset''s import states it)']);
+end
+fresh = did2.convert.reportNote('collect');
+did2.convert.reportNote('reset');
+if ~isfield(result, 'summary') || ~isstruct(result.summary)
+    result.summary = struct();
+end
+old = struct();
+if isfield(result.summary, 'migration_notes')
+    old = result.summary.migration_notes;
+end
+result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
 end
 
 % ===================== the store records =================================
@@ -1636,15 +1683,14 @@ end
 function body = makeOpaqueBody(src, blk, bodyId, statementId)
 %MAKEOPAQUEBODY The bytes. Fresh id; owner_id -> the observation.
 %   format       <- format_ontology as a bound term (did2.build.formatTerm);
-%                   'generic file' by name when the source states none, since
-%                   an opaque_body requires a format
+%                   a source that states none is not folded at all ([generic
+%                   file with no format needs mapping], Jess Haley,
+%                   2026-11-30: carried as v1, carry-179), so it is never
+%                   named "generic file" here
 %   filename     <- filename
 %   content_hash <- checksum
 %   The BYTES ARE NOT READ; the manifest moves verbatim.
 fmt = formatOf(charField(blk, {'format_ontology', 'formatOntology'}));
-if isempty(fmt) || (isstruct(fmt) && isempty(fmt.node) && isempty(fmt.name))
-    fmt = struct('node', '', 'name', 'generic file');
-end
 [sid, ds] = sessionAndTime(src);
 f = struct();
 fn = charField(blk, {'filename'});
