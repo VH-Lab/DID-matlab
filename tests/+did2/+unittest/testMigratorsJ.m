@@ -1322,8 +1322,10 @@ for c = 1:size(cases, 1)
         given = did2.convert.bathTermCorrections('unit', cases{c, 1}, cases{c, 2});
         verifyEqual(testCase, char(conc.source_unit.name), char(given.name), ...
             [label ': the source unit is the term the row gives']);
-        verifyEqual(testCase, char(conc.source_unit.node), char(given.node), ...
-            [label ': the source unit node']);
+        % a term with no node is written with no `node` field ('' / 'M')
+        writtenNode = '';
+        if isfield(conc.source_unit, 'node'); writtenNode = char(conc.source_unit.node); end
+        verifyEqual(testCase, writtenNode, char(given.node), [label ': the source unit node']);
         fs = form.toStruct();
         verifyFalse(testCase, any(contains(gapFieldsJ(fs), 'concentration')), ...
             [label ': no gap for a computed canonical']);
