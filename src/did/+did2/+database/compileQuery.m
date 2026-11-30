@@ -76,9 +76,11 @@ function [whereSQL, params, exact] = compileQuery(q, opts)
 %   session, 5 daq systems): `isa daqsystem | isa acquisition_system` in a
 %   session took 83 ms through the session index and 0.08 ms from the class
 %   index; a class holding a quarter of a session's documents is slower
-%   from its class index (103 ms against 80 ms), hence the 1/8. Jess
-%   Haley, 2026-11-06 ([read speed margin]): "Speed can't be slower than
-%   v1. We need to match or beat."
+%   from its class index (103 ms against 80 ms), hence the 1/8. Inside an
+%   `or` branch of more than one term, an `or` term does not lead
+%   (canStartBranch): SQLite cannot start from it there and would scan
+%   every document instead. Jess Haley, 2026-11-06 ([read speed
+%   margin]): "Speed can't be slower than v1. We need to match or beat."
 %
 %   QueryablePaths and QueryableArrayPaths may also be given already
 %   normalised, as the containers.Map (path -> affinity) this function
@@ -350,11 +352,17 @@ off = ctx;
 off.isaLead = 'off';
 termCtx = repmat({off}, 1, numel(ssArray));
 leader = 0;
-if ctx.inElement || strcmp(isaLeadOf(ctx), 'off') || isempty(ssArray) || anyLeads(ssArray, off)
+if ctx.inElement || strcmp(isaLeadOf(ctx), 'off') || isempty(ssArray)
+    return;
+end
+% 'force' is an `or` branch of a term that leads; in a branch of more than
+% one term, an `or` term cannot be started from (canStartBranch)
+startable = canStartBranch(ssArray, strcmp(isaLeadOf(ctx), 'force'));
+if anyLeads(ssArray(startable), off)
     return;
 end
 cost = inf(1, numel(ssArray));
-for k = 1:numel(ssArray)
+for k = find(startable)
     cost(k) = isaLeadCost(ssArray(k), ctx);
 end
 [c, k] = min(cost);
@@ -400,8 +408,34 @@ end
 function c = isaLeadCostArray(ssArray, ctx)
 % the cheapest term of a conjunction to start from (an `or` branch)
 c = inf;
-for k = 1:numel(ssArray)
+for k = find(canStartBranch(ssArray, true))
     c = min(c, isaLeadCost(ssArray(k), ctx));
+end
+end
+
+function tf = canStartBranch(ssArray, inBranch)
+% Which terms of the conjunction SSARRAY SQLite can start from when SSARRAY
+% is one branch of an `or` (INBRANCH). It answers an `or` from indexes only
+% when every branch holds an indexed term, which may be AND-ed with others
+% ((IN AND x) OR IN), or is itself an `or` (which it flattens). An `or` that
+% shares its branch with other terms ((IN OR IN) AND x) is not reached: the
+% whole `or` is then tested on every row of a SCAN of documents, with the
+% session index switched off by the unary + (sessionScopeFollows). So such
+% an `or` neither leads nor counts toward its `or`'s cost; its own `isa`
+% terms are written as the correlated EXISTS.
+%
+% Measured on SQLite 3.45, 20,000 documents in 5 sessions: NDI's element
+% class assertion search, of the form ((isa A | isa B) & isa term) | isa C,
+% with its A and B leading, was a SCAN of
+% documents (47 ms) where the session index took 9.5 ms and `isa term`
+% leading took 9.2 ms. On Soph shards 0 and 3 the scan was about 0.6 s a
+% session (NDI-matlab run 45938163468; VH-Lab/NDI-matlab#1266).
+tf = true(1, numel(ssArray));
+if ~inBranch || numel(ssArray) < 2
+    return;
+end
+for k = 1:numel(ssArray)
+    tf(k) = ~strcmp(char(ssArray(k).operation), 'or');
 end
 end
 
