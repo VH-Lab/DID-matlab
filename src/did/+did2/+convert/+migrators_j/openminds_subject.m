@@ -77,6 +77,12 @@ node = firstNonEmpty( ...
     jGetChar(flds, 'ontologyIdentifier'), ...
     jGetChar(flds, 'interlexIdentifier'), ...
     jGetChar(flds, 'alternateIdentifier'));
+% [bare taxon number read as NCBITaxon] (Decided by Jess Haley, 2026-11-30,
+% did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/
+% did-schema#378 item (i) D1): a bare-digit openMINDS Species identifier
+% (Soph's "9669") is read as NCBITaxon:<digits>
+% (did2.convert.openmindsSpeciesNode); any other node is kept as written
+node = did2.convert.openmindsSpeciesNode(node, jGetChar(block, 'openminds_type'));
 valueTerm = jOntologyTerm(node, jGetChar(flds, 'name'));
 
 % A NODE FROM THE openMINDS IRI. Decided by Jess Haley, 2026-11-19 [openMINDS

@@ -443,12 +443,32 @@ if ~isempty(type) && ~isUnit ...
     % its name IS the word. jLabel matches the registry ignoring case, and since
     % [five probe kinds from NCIT] registered NCIT:C88166 "Accelerometer" it
     % turned `accelerometer` into "Accelerometer", which does not rebuild
-    typeTerm = jLabel(type);
-    if ~strcmp(char(typeTerm.name), type)
-        typeTerm = did2.build.term('', type);
+    if isDevice && isempty(did2.convert.elementTypeOfKind(kindTerm.node)) ...
+            && did2.convert.deferredElementTypes('ingested', jSid(preBody))
+        % [patch element type no longer built] (Decided by Jess Haley,
+        % 2026-11-30, did-schema did_v2_go_forward_class_audit.md;
+        % Waltham-Data-Science/did-schema#378 item (i) D5): "pass 1 stops
+        % building the `element type` patch-I / patch-Vm terms it later
+        % drops". A kind several types share, in an ingested session: the
+        % only case in which did2.convert.resolveEpochProbemap can drop the
+        % statement ([clamp mode of unrecorded probe dropped], [recording mode
+        % terms]). Nothing is built here; the id the statement would have
+        % taken is reserved (so every later id of this element is what it
+        % was), and resolveEpochProbemap builds the statement with that id
+        % where it keeps it (did2.convert.deferredElementTypes). In a session
+        % with no ingested epoch it is written here, as before.
+        did2.convert.deferredElementTypes('add', struct('element_id', elementId, ...
+            'statement_id', did2.convert.mintId('build:assertion'), ...
+            'session_id', jSid(preBody), 'creation_timestamp', jStamp(preBody), ...
+            'type', type));
+    else
+        typeTerm = jLabel(type);
+        if ~strcmp(char(typeTerm.name), type)
+            typeTerm = did2.build.term('', type);
+        end
+        bodies{end+1} = jStatement(preBody, 'assertion', elementId, ...
+            jLabel('element type'), typeTerm, 'ValueKind', 'term');
     end
-    bodies{end+1} = jStatement(preBody, 'assertion', elementId, ...
-        jLabel('element type'), typeTerm, 'ValueKind', 'term');
 end
 % [ndi element class not kept] (Decided by Jess Haley, 2026-10-27): the
 % "ndi element class" assertion is not written; the class is rebuilt from
