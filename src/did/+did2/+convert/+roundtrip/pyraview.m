@@ -46,7 +46,12 @@ function [v1, spec] = pyraview(bodies)
 %     filter.type, label, algorithm      the method's band and design terms;
 %                                        label restates type (a label that
 %                                        differs carries the document, carry-007)
-%     filter.parameters                  the method's parameters: sampleFrequency,
+%     filter.parameters                  the method's parameters: sampleFrequency
+%                                        (the parameter whose variable is
+%                                        NCIT:C142234 "Digital Sampling Rate",
+%                                        read by node: [sample frequency is NCIT
+%                                        digital sampling rate], Jess Haley,
+%                                        2026-11-30),
 %                                        order, filterFrequency (the passband
 %                                        edge: low for a high-pass, high for a
 %                                        low-pass, [low; high] for a band-pass),
@@ -396,7 +401,14 @@ edges = struct();
 entries = asCell(getIn(m, 'method', 'parameters'));
 for k = 1:numel(entries)
     e = entries{k};
-    [~, vname] = termParts(getIn(e, 'variable'));
+    [vnode, vname] = termParts(getIn(e, 'variable'));
+    if sameCurie(vnode, SAMPLE_RATE_NODE)
+        % the filter's sample frequency, read by its node: NCIT:C142234
+        % "Digital Sampling Rate" ([sample frequency is NCIT digital sampling
+        % rate], Jess Haley, 2026-11-30); the migrator wrote the name-only
+        % 'sample frequency' before, which is no longer a v1 place
+        vname = SAMPLE_RATE_NODE;
+    end
     switch vname
         case 'filter band'
             bnode = termParts(getIn(e, 'term'));
@@ -416,7 +428,7 @@ for k = 1:numel(entries)
             params.passBandRipple = quantityOf(e);
         case 'stopband attenuation'
             params.stopbandAttentuation = quantityOf(e);
-        case 'sample frequency'
+        case SAMPLE_RATE_NODE
             sampleFrequency = numberOf(itemNumbers(e));
             params.sampleFrequency = sampleFrequency;
         otherwise
@@ -457,4 +469,11 @@ if ~(isnumeric(v) && isscalar(v))
     v = NaN;
 end
 v = double(v);
+end
+
+function n = SAMPLE_RATE_NODE()
+% the variable of the filter method's sample-frequency parameter
+% ([sample frequency is NCIT digital sampling rate], Jess Haley, 2026-11-30;
+% private/jFrequencyFilter writes it)
+n = 'NCIT:C142234';
 end
