@@ -590,11 +590,27 @@ verifyEqual(testCase, p(strcmp(vars, 'passband ripple')).numeric, 0.8);
 verifyEqual(testCase, p(strcmp(vars, 'passband ripple')).variable.node, 'EMPTY:0000395');
 verifyFalse(testCase, any(strcmp(vars, 'stopband attenuation')), 'NaN is absent');
 % the design's sample frequency, a parameter in hertz ([small unread settings]
-% (2), Jess Haley, 2026-10-26)
-sf = p(strcmp(vars, 'sample frequency'));
+% (2), Jess Haley, 2026-10-26), its variable the registered NCIT:C142234
+% "Digital Sampling Rate" ([sample frequency is NCIT digital sampling rate],
+% Jess Haley, 2026-11-30; VH-Lab/DID-matlab#486). INVERTED: it was the
+% name-only 'sample frequency'.
+sf = p(strcmp(vars, 'Digital Sampling Rate'));
 assertNumElements(testCase, sf, 1);
+verifyEqual(testCase, sf.variable.node, 'NCIT:C142234');
 verifyEqual(testCase, sf.numeric, 20000);
 verifyEqual(testCase, sf.unit.node, 'om:hertz');
+verifyFalse(testCase, any(strcmp(vars, 'sample frequency')), ...
+    'the name-only variable is no longer written');
+verifyEqual(testCase, sort(vars(:))', sort({'filter band', 'passband low edge', ...
+    'filter order', 'passband ripple', 'Digital Sampling Rate'}), ...
+    'only the sample frequency''s variable changed');
+% CONTROL: a filter that states no sampleFrequency writes no sampling-rate
+% parameter (the term is the sample frequency's, not added to every method)
+m0 = filterMethodOf(testCase, predFilterBlock());
+[p0, vars0] = methodParams(m0);
+verifyFalse(testCase, any(strcmp(vars0, 'Digital Sampling Rate')), 'no rate stated');
+verifyFalse(testCase, any(arrayfun(@(x) strcmp(char(x.variable.node), 'NCIT:C142234'), p0)), ...
+    'no rate stated (by node)');
 bodies = out.migrated(strcmp(names, 'sampled_body'));
 verifyEqual(testCase, numel(bodies), 2);
 for k = 1:numel(bodies)

@@ -235,6 +235,42 @@ for b = {'high', 'low'}
 end
 end
 
+function testTheSampleFrequencyIsReadBackByItsNode(testCase)
+% Decided by Jess Haley, 2026-11-30 [sample frequency is NCIT digital sampling
+% rate] (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486):
+% the filter method's sample-frequency parameter is NCIT:C142234 "Digital
+% Sampling Rate", and the round trip reads filter.parameters.sampleFrequency
+% back from the parameter with that node.
+v1 = writerShape('high');
+out = runRaw(stamped(v1));
+verifyEmpty(testCase, out.quarantine);
+docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
+isMethod = cellfun(@(d) strcmp(d.document_class.class_name, 'method'), docs);
+assertEqual(testCase, sum(isMethod), 1, 'one filter method');
+m = docs{isMethod};
+nodes = arrayfun(@(x) char(x.variable.node), m.method.parameters, 'UniformOutput', false);
+k = find(strcmp(nodes, 'NCIT:C142234'));
+assertNumElements(testCase, k, 1, 'one Digital Sampling Rate parameter');
+verifyEqual(testCase, char(m.method.parameters(k).variable.name), 'Digital Sampling Rate');
+r = did2.convert.roundtrip.check(v1, [docs, {epochEntity(v1)}]);
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'by node', {});
+verifyTrue(testCase, any(strcmp(r.matched, 'filter.parameters.sampleFrequency')), ...
+    'the sample frequency did not come back');
+% CONTROL: the same parameter under the old name-only variable ('sample
+% frequency', no node) is not read as the sample frequency: the round trip
+% names it unplaced and does not rebuild the rate
+old = m;
+old.method.parameters(k).variable = struct('node', '', 'name', 'sample frequency');
+docsOld = docs;
+docsOld{isMethod} = old;
+r2 = did2.convert.roundtrip.check(v1, [docsOld, {epochEntity(v1)}]);
+verifyFalse(testCase, r2.ok, 'the name-only variable was accepted');
+verifyTrue(testCase, any(contains(r2.unplaced, ...
+    'the method parameter "sample frequency" has no v1 place')), strjoin(r2.unplaced, '; '));
+verifyFalse(testCase, any(strcmp(r2.matched, 'filter.parameters.sampleFrequency')), ...
+    'the rate was rebuilt from the name-only variable');
+end
+
 function testADifferentSourceIsReportedLost(testCase)
 v1 = writerShape('high');
 out = runRaw(stamped(v1));
