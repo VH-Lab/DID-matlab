@@ -65,6 +65,11 @@ function out = bathTermCorrections(cmd, node, name)
 %   rebuild v1's ids. They are not recorded as synonyms or equivalents". A row
 %   is the v1 node AND its unit name, ignoring case: OM:MolarVolumeUnit under
 %   another name (e.g. "mM") states another unit and is written as given.
+%   Decided by Jess Haley, 2026-11-30 [treatment units corrected like baths]:
+%   the same unit table applies to a v1 drug treatment's mixture table
+%   (migrators_j private/jMixtureTable 'unit'; the round trip
+%   did2.convert.roundtrip.treatment_drug 'v1unit'). The CHEMICALS tables are
+%   for baths only.
 
 arguments
     cmd (1,:) char

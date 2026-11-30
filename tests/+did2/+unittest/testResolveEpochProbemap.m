@@ -2130,7 +2130,7 @@ end
 
 function testSeveralRowsThatDisagreeKeepTheirV1Document(testCase)
 % Guard (3): rows of one probe that disagree on anything but the devicestring
-% (here the type column of a stimulator's rows) do not merge. They keep
+% (here the subject column of a stimulator's rows) do not merge. They keep
 % their statements, no relation is minted for them, the v1 document is
 % carried whole, and the rows are counted (wiring_several_rows_disagree).
 % CHANGED 2026-11-26: the rows disagreed on the subject column; under
@@ -2139,15 +2139,24 @@ function testSeveralRowsThatDisagreeKeepTheirV1Document(testCase)
 % reached (testAStimulatorRowNamingAnotherSubjectIsCarriedWhole, and
 % testMigratorsJ for two rows naming two subjects), so the guard is checked
 % on rows that disagree on their type, both naming the stimulator's subject.
+% CHANGED 2026-11-30: under [probe map type mismatch is malformed] (Jess
+% Haley, 2026-11-30) a stimulator whose rows name another type is carried
+% whole too (testMigratorsJ testAnElementWhoseRowsNameAnotherTypeIsCarried).
+% The guard is checked on rows that disagree on their subject, of the
+% stimulator's own type, for a stimulator whose own subject is not in the
+% batch (so no row names "another" subject than its own: probemapSubjects
+% 'others' has nothing to compare with, and a stimulator is not carried for
+% rows naming two subjects).
 subjL = subjectBody('spec_d1', 'sess_q', 'L');
-stim = elementBody('stim_q', 'sess_q', 'vis', '1', 'stimulator', 1, 'spec_d1');
+subjR = subjectBody('spec_d2', 'sess_q', 'R');
+stim = elementBody('stim_q', 'sess_q', 'vis', '1', 'stimulator', 1, 'spec_absent');
 daq  = daqsystemBody('acqsys_q', 'sess_q', 'vis');
 ing  = ingestedWithDeviceRows('ing_q', 'sess_q', 't0q', { ...
     {'vis', '1', 'stimulator', 'vis:mk1', 'L'}, ...
-    {'vis', '1', 'display', 'vis:mk2', 'L'}});
-[out, rep] = decompose({sessionBody('sd_q', 'sess_q', 'ref'), subjL, stim, daq, ing});
+    {'vis', '1', 'stimulator', 'vis:mk2', 'R'}});
+[out, rep] = decompose({sessionBody('sd_q', 'sess_q', 'ref'), subjL, subjR, stim, daq, ing});
 verifyFalse(testCase, any(strcmp(carriedIds(out), 'stim_q')), ...
-    'premise: the stimulator, its rows naming only its own subject, converts');
+    'premise: the stimulator, its rows of its own type, converts');
 verifyEqual(testCase, rep.wiring_several_rows_disagree, 2);
 verifyEqual(testCase, rep.wiring_several_rows_merged, 0);
 verifyEqual(testCase, rep.wiring_several_rows_folded, 0);
@@ -2245,6 +2254,13 @@ function testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord(testCase)
 % a bare `patch` element whose row is a bare `patch` is not recorded at all
 % since 2026-11-26 (code audit batch 1 (C13): the row is unresolved), so no
 % observation rebuilds its word and its statement is kept too.
+% INVERTED 2026-11-30 for the patch-I element: [probe map type mismatch is
+% malformed] (Jess Haley, 2026-11-30, did-schema
+% did_v2_go_forward_class_audit.md): a probe-map row whose type differs from
+% its element's is malformed, so the patch-I element whose row says patch-Vm
+% is carried whole as v1 (carry-170) and has no statement for this pass to
+% keep; its statement was kept (mode_statements_kept_named_in_probemap 2).
+% The bare `patch` element, whose row states its own type, is the case left.
 subj = subjectBody('spec_k', 'sess_k', 'L');
 odd  = elementBody('el_kodd', 'sess_k', 'pk', '1', 'patch-I', 1, 'spec_k');
 bare = elementBody('el_kbare', 'sess_k', 'pb', '1', 'patch', 1, 'spec_k');
@@ -2253,11 +2269,14 @@ ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
     {'pk', '1', 'patch-Vm', 'intan1:ai1', 'L'}, ...
     {'pb', '1', 'patch', 'intan1:ai2', 'L'}});
 [out, rep] = decompose({sessionBody('sd_k', 'sess_k', 'ref'), subj, odd, bare, daq, ing});
-verifyEqual(testCase, rep.mode_statements_seen, 2, 'denominator');
-verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 2);
+verifyTrue(testCase, any(strcmp(carriedIds(out), 'el_kodd')), ...
+    'the patch-I element whose row says patch-Vm is carried whole');
+verifyFalse(testCase, any(strcmp(carriedIds(out), 'el_kbare')), 'the bare patch element converts');
+verifyEqual(testCase, rep.mode_statements_seen, 1, 'denominator');
+verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 1);
 verifyEqual(testCase, rep.mode_statements_dropped_recorded, 0);
 verifyEqual(testCase, rep.rows_unresolved_modality, 1, 'the bare patch row');
-verifyEqual(testCase, numel(assertionsAbout(out, 'el_kodd', 'element type')), 1);
+verifyEqual(testCase, numel(assertionsAbout(out, 'el_kodd', 'element type')), 0);
 verifyEqual(testCase, numel(assertionsAbout(out, 'el_kbare', 'element type')), 1);
 verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('EMPTY:0000411', {'OBI:0002185'}), 'patch-Vm');
 verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('EMPTY:0000412', {'OBI:0002182'}), 'sharp-Im');
@@ -2347,7 +2366,10 @@ end
 function testAKeptModeStatementIsBuiltWithItsReservedId(testCase)
 % the batch of testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord: both
 % statements are kept, so this pass builds them, each under the id pass 1
-% reserved, with the v1 word exactly as v1 wrote it
+% reserved, with the v1 word exactly as v1 wrote it.
+% INVERTED 2026-11-30 for el_kodd ([probe map type mismatch is malformed],
+% Jess Haley, 2026-11-30): its row's type is not its own, so it is carried
+% whole as v1 and pass 1 records no word for it; both were recorded and built
 subj = subjectBody('spec_k', 'sess_k', 'L');
 odd  = elementBody('el_kodd', 'sess_k', 'pk', '1', 'patch-I', 1, 'spec_k');
 bare = elementBody('el_kbare', 'sess_k', 'pb', '1', 'patch', 1, 'spec_k');
@@ -2358,12 +2380,12 @@ ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
 batch = {sessionBody('sd_k', 'sess_k', 'ref'), subj, odd, bare, daq, ing};
 p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
 recs = p1.deferred_element_types;
-verifyEqual(testCase, sort({recs.element_id}), {'el_kbare', 'el_kodd'});
+verifyEqual(testCase, {recs.element_id}, {'el_kbare'});
 [out, rep] = decompose(batch);
-verifyEqual(testCase, rep.mode_statements_deferred_read, 2, 'denominator');
-verifyEqual(testCase, rep.mode_statements_built_kept, 2);
+verifyEqual(testCase, rep.mode_statements_deferred_read, 1, 'denominator');
+verifyEqual(testCase, rep.mode_statements_built_kept, 1);
 verifyEqual(testCase, rep.mode_statements_build_quarantined, 0);
-verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 2);
+verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 1);
 for k = 1:numel(recs)
     hit = {};
     for j = 1:numel(out.migrated)

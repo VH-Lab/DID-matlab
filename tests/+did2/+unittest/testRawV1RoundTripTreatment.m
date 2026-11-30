@@ -444,6 +444,163 @@ verifyFalse(testCase, r.ok);
 verifyTrue(testCase, any(strcmp('virus_injection.virusLocation_OntologyName', {r.lost.path})));
 end
 
+% ===================== [treatment units corrected like baths] ===========
+
+function testATreatmentMolarUnitIsCorrectedAndReversed(testCase)
+% Decided by Jess Haley, 2026-11-30 [treatment units corrected like baths]
+% (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486,
+% answer "9. A"): the bath unit table applies to a v1 drug treatment.
+% Birren's OM:MolarVolumeUnit "Molar" is written as om:molar "molar", in an
+% immersion (the bath) and in a dose (a body site), OM:MolarVolumeUnit is
+% written nowhere, and the round trip rebuilds v1's unit exactly.
+sites = {'NCIm:C0179246', 'bath'; 'UBERON:0001179', 'peritoneal cavity'};
+for s = 1:size(sites, 1)
+    v1 = birrenCno();
+    v1.treatment_drug.location_ontologyName = sites{s, 1};
+    v1.treatment_drug.location_name = sites{s, 2};
+    label = sites{s, 2};
+    out = runRaw(v1);
+    assertEmpty(testCase, out.quarantine, [label ': quarantined']);
+    conc = concentrationOf(testCase, out);
+    verifyEqual(testCase, conc.source_unit.node, 'om:molar', label);
+    verifyEqual(testCase, conc.source_unit.name, 'molar', label);
+    verifyEqual(testCase, conc.molar, 1e-5, 'AbsTol', 1e-15, [label ': the canonical']);
+    txt = strjoin(cellfun(@(d) jsonencode(d.toStruct()), out.migrated, 'UniformOutput', false), ' ');
+    verifyEmpty(testCase, strfind(txt, 'OM:MolarVolumeUnit'), [label ': OM:MolarVolumeUnit was written']);
+    back = did2.convert.roundtrip.treatment_drug(structsOf(out.migrated));
+    rows = tableRowsOf(back.treatment_drug.mixture_table);
+    assertEqual(testCase, numel(rows), 1, [label ': rows rebuilt']);
+    verifyEqual(testCase, rows(1).unode, 'OM:MolarVolumeUnit', [label ': v1''s unit node']);
+    verifyEqual(testCase, rows(1).uname, 'Molar', [label ': v1''s unit name']);
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyFalse(testCase, r.carried, label);
+    verifyEmpty(testCase, r.lost, sprintf('%s: lost %s', label, describeLost(r)));
+end
+% a row matches ignoring case: OM:MolarVolumeUnit "molar" is corrected too
+v1 = birrenCno();
+v1.treatment_drug.mixture_table = strrep(v1.treatment_drug.mixture_table, ',Molar', ',molar');
+out = runRaw(v1);
+conc = concentrationOf(testCase, out);
+verifyEqual(testCase, conc.source_unit.node, 'om:molar', 'lower-case molar');
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyEmpty(testCase, r.lost, describeLost(r));
+end
+
+function testATreatmentMolarUnitComparisonReadsTheUnit(testCase)
+% CONTROL for the comparison through the table: a v1 unit the table does not
+% write as om:molar is still reported lost against the same output
+v1 = birrenCno();
+out = runRaw(v1);
+v1b = v1;
+v1b.treatment_drug.mixture_table = strrep(v1.treatment_drug.mixture_table, ...
+    'OM:MolarVolumeUnit,Molar', 'OM:MolarVolumeUnit,mM');
+verifyNotEqual(testCase, v1b.treatment_drug.mixture_table, v1.treatment_drug.mixture_table, ...
+    'the fixture changed the unit');
+r = did2.convert.roundtrip.check(v1b, out.migrated);
+verifyTrue(testCase, any(strcmp('treatment_drug.mixture_table', {r.lost.path})), describeLost(r));
+end
+
+function testATreatmentMolarVolumeUnitUnderAnotherNameIsAsGiven(testCase)
+% CONTROL: OM:MolarVolumeUnit under another name ("mM") states another unit
+% and is not in the table: it is written as given. "mM" is not a unit the
+% unit table converts (jSourceUnit), so the treatment is carried whole as v1
+% under carry-155, its mixture table unchanged.
+u = did2.convert.bathTermCorrections('unit', 'OM:MolarVolumeUnit', 'mM');
+verifyEqual(testCase, u.node, 'OM:MolarVolumeUnit');
+verifyEqual(testCase, u.name, 'mM');
+v1 = birrenCno();
+v1.treatment_drug.mixture_table = strrep(v1.treatment_drug.mixture_table, ...
+    'OM:MolarVolumeUnit,Molar', 'OM:MolarVolumeUnit,mM');
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine);
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyTrue(testCase, r.carried, 'carried whole as v1');
+verifyEmpty(testCase, r.lost, describeLost(r));
+d = strjoin(cellstr(out.summary.migration_notes.carried_as_v1.distinct_details), ' || ');
+verifyNotEmpty(testCase, strfind(d, '[carry-155]'), d);
+verifyNotEmpty(testCase, strfind(d, '"mM"'), d);
+end
+
+function testATreatmentNonMolarUnitIsUnchanged(testCase)
+% CONTROL: a unit the table does not name is written as before, and round
+% trips exactly: Babu's percent volume per volume (NCIT:C48571) as an
+% ingredient's concentration, and the treatmentMaker drug's mg/kg as the
+% dose's amount per body mass
+v1 = birrenCno();
+v1.treatment_drug.location_ontologyName = 'UBERON:0001179';
+v1.treatment_drug.location_name = 'peritoneal cavity';
+v1.treatment_drug.mixture_table = sprintf(['ontologyName,name,value,ontologyUnit,unitName\n' ...
+    'CHEBI:15837,isoamylol,10,NCIT:C48571,Percent Volume per Volume\n']);
+out = runRaw(v1);
+assertEmpty(testCase, out.quarantine);
+conc = concentrationOf(testCase, out);
+given = did2.convert.registeredTerm('NCIT:C48571', 'Percent Volume per Volume');
+verifyEqual(testCase, conc.source_unit.node, given.node);
+verifyEqual(testCase, conc.source_unit.name, given.name);
+back = did2.convert.roundtrip.treatment_drug(structsOf(out.migrated));
+rows = tableRowsOf(back.treatment_drug.mixture_table);
+assertEqual(testCase, numel(rows), 1);
+verifyEqual(testCase, rows(1).unode, 'NCIT:C48571');
+verifyEqual(testCase, rows(1).uname, given.name);
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyEmpty(testCase, r.lost, describeLost(r));
+% the mg/kg dose amount
+v2 = drugAtSite();
+out2 = runRaw(v2);
+assertEmpty(testCase, out2.quarantine);
+back2 = did2.convert.roundtrip.treatment_drug(structsOf(out2.migrated));
+rows2 = tableRowsOf(back2.treatment_drug.mixture_table);
+assertEqual(testCase, numel(rows2), 1);
+given2 = did2.convert.registeredTerm('SNOMED:396163008', 'mg/kg');
+verifyEqual(testCase, rows2(1).unode, given2.node);
+verifyEqual(testCase, rows2(1).uname, given2.name);
+r2 = did2.convert.roundtrip.check(v2, out2.migrated);
+verifyEmpty(testCase, r2.lost, describeLost(r2));
+end
+
+function conc = concentrationOf(testCase, out)
+% the first ingredient's concentration of the one formulation in OUT
+conc = [];
+n = 0;
+for k = 1:numel(out.migrated)
+    b = out.migrated{k}.toStruct();
+    if strcmp(b.document_class.class_name, 'formulation')
+        n = n + 1;
+        ing = b.formulation.value.ingredients;
+        if iscell(ing); e = ing{1}; else; e = ing(1); end
+        conc = e.concentration;
+    end
+end
+assertEqual(testCase, n, 1, 'one formulation');
+end
+
+function c = structsOf(docs)
+c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
+end
+
+function rows = tableRowsOf(raw)
+% a mixture_table text's rows {node, name, unode, uname}, the header skipped
+rows = struct('node', {}, 'name', {}, 'unode', {}, 'uname', {});
+lines = regexp(char(raw), '\r?\n', 'split');
+for i = 1:numel(lines)
+    line = strtrim(lines{i});
+    if isempty(line); continue; end
+    cols = regexp(line, '("([^"]|"")*"|[^,]*)(,|$)', 'tokens');
+    cols = cellfun(@(c) unquoteCell(c{1}), cols, 'UniformOutput', false);
+    if strcmpi(cols{1}, 'ontologyName'); continue; end
+    while numel(cols) < 5; cols{end+1} = ''; end %#ok<AGROW>
+    rows(end+1) = struct('node', cols{1}, 'name', cols{2}, 'unode', cols{4}, ...
+        'uname', cols{5}); %#ok<AGROW>
+end
+end
+
+function t = unquoteCell(t)
+t = strtrim(t);
+if numel(t) >= 2 && t(1) == '"' && t(end) == '"'
+    t = strrep(t(2:end-1), '""', '"');
+end
+end
+
 % ===================== the switch changes nothing converted ==============
 
 function testALegacyIdentityBlockConverts(testCase)

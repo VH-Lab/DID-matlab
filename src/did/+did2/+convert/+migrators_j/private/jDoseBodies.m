@@ -37,8 +37,13 @@ function [docs, formulationId] = jDoseBodies(preBody, chemicals)
 %       row's factor. A unit given as a term (jMixtureTable) is looked up by
 %       its NAME, as jDoseValue's amountSlot does: NDI's writers name molar
 %       'Molar' under the node OM:MolarVolumeUnit, which is not molar (OM's
-%       molar volume unit), so the node is not read; the term is kept as the
-%       source wrote it (the round trip restates it);
+%       molar volume unit), so the node is not read. The term is the one
+%       jMixtureTable gives: [treatment units corrected like baths] (Decided
+%       by Jess Haley, 2026-11-30, did-schema did_v2_go_forward_class_audit.md)
+%       writes `OM:MolarVolumeUnit` "Molar" as `om:molar` "molar" and
+%       `OM:Acidity` "pH" as `UO:0000196` "pH" through the bath unit table
+%       (did2.convert.bathTermCorrections 'unit'); any other term as the
+%       source wrote it. The round trip reverses it;
 %     - a number with any OTHER unit: jTreatmentBodies has already carried
 %       the document (carry-155: "A unit spelling the migrator does not
 %       recognise is carried for mapping, not written without a canonical").
