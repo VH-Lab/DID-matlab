@@ -1892,6 +1892,30 @@ verifyEqual(testCase, double(ch(1).numeric(:))', [1 2 3]);
 verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
 end
 
+function testAStimulatorRowOfAnotherTypeIsCarriedWithNoManipulation(testCase)
+% [unreachable element branches removed] (Jess Haley, 2026-11-30, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): a
+% stimulator row whose type is not its element's kept its manipulation
+% (stimulator_manipulations_kept_other_type) until [probe map type mismatch
+% is malformed] (Jess Haley, 2026-11-30) carried such an element whole in
+% pass 1 (carry-170). The branch and its counter are removed: the element of
+% this batch is carried, and no manipulation is written for its row.
+% CONTROL: testStimConvertedRowWithNoWiringKeepsItsManipulation, a row of
+% the element's own type, writes one.
+subj = subjectBody('spec_t', 'sess_t', 'L');
+stim = elementBody('stim_t', 'sess_t', 'vis', '1', 'stimulator', 1, 'spec_t');
+daq  = daqsystemBody('acqsys_t', 'sess_t', 'vis');
+ing  = ingestedWithDeviceRows('ing_t', 'sess_t', 't0t', { ...
+    {'vis', '1', 'display', 'vis:mk1', 'L'}});
+[out, rep] = decompose({sessionBody('sd_t', 'sess_t', 'ref'), subj, stim, daq, ing});
+verifyTrue(testCase, any(strcmp(carriedIds(out), 'stim_t')), ...
+    'the stimulator whose row names another type is carried whole');
+verifyEqual(testCase, rep.manipulations_emitted, 0);
+verifyEmpty(testCase, bodiesNamed(out, 'migrated_probemap_manipulation'));
+verifyFalse(testCase, isfield(rep, 'stimulator_manipulations_kept_other_type'), ...
+    'the kept-other-type branch and its counter are gone');
+end
+
 function testAStimulatorRowNamingAnotherSubjectIsCarriedWhole(testCase)
 % Decided by Jess Haley, 2026-11-26 [element whose probe maps name another
 % subject is malformed] (did-schema did_v2_go_forward_class_audit.md; built
@@ -2244,7 +2268,8 @@ ing  = ingestedWithDeviceRows('ing_c', 'sess_c', 't0c', { ...
 verifyEqual(testCase, rep.mode_statements_seen, 2, 'denominator');
 verifyEqual(testCase, rep.mode_statements_dropped_unrecorded, 1);
 verifyEqual(testCase, rep.mode_statements_dropped_recorded, 1);
-verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 0);
+verifyFalse(testCase, isfield(rep, 'mode_statements_kept_named_in_probemap'), ...
+    '[unreachable element branches removed]: the kept-named outcome and its counter are gone');
 verifyEqual(testCase, rep.mode_statements_kept_session_not_ingested, 0);
 verifyEqual(testCase, assertionsAbout(out, 'el_cidle', 'element type'), {});
 verifyEqual(testCase, assertionsAbout(out, 'el_cidle', 'equipment type'), {'EMPTY:0000411'});
@@ -2291,7 +2316,8 @@ verifyEqual(testCase, rep.elements_carried_type_not_rebuilt, 1);
 verifyEqual(testCase, rep.elements_carried_type_not_ingested, 0);
 verifyEqual(testCase, rep.mode_statements_seen, 1, 'denominator: the control');
 verifyEqual(testCase, rep.mode_statements_dropped_recorded, 1, 'CONTROL');
-verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 0);
+verifyFalse(testCase, isfield(rep, 'mode_statements_kept_named_in_probemap'), ...
+    '[unreachable element branches removed]: the kept-named outcome and its counter are gone');
 verifyEqual(testCase, rep.mode_statements_quarantined_not_carried, 0);
 verifyEqual(testCase, rep.rows_unresolved_modality, 1, 'the bare patch row');
 verifyEqual(testCase, assertionsAbout(out, 'el_kbare', 'element type'), {});

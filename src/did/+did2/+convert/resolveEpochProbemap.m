@@ -213,8 +213,13 @@ function [result, report] = resolveEpochProbemap(result, options)
 %
 %   A stimulator row writes its per-epoch Stimulator manipulation only when it
 %   carries something its wiring relation and its element do not: no wiring
-%   relation, another subject than the element's, or another type
-%   (stimulator_manipulations_kept_*). Otherwise it writes none and its wiring
+%   relation, or another subject than the element's
+%   (stimulator_manipulations_kept_*). A row of another type than its
+%   element's is not one of them: its element is carried whole in pass 1
+%   ([probe map type mismatch is malformed], carry-170), and the branch that
+%   kept a manipulation for it is removed ([unreachable element branches
+%   removed], Jess Haley, 2026-11-30, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md). Otherwise it writes none and its wiring
 %   relation and epoch anchor are kept for it
 %   (stimulator_manipulations_not_written; [stimulator manipulation dropped],
 %   Jess Haley, 2026-11-09, did-schema did_v2_standing_wiring_plan.md).
@@ -353,7 +358,6 @@ report = struct( ...
     'stimulator_manipulations_not_written',     0, ...
     'stimulator_manipulations_kept_no_wiring',  0, ...
     'stimulator_manipulations_kept_other_subject', 0, ...
-    'stimulator_manipulations_kept_other_type', 0, ...
     'stimulator_manipulations_not_written_row_carried', 0, ...
     'stimulator_manipulations_withheld_manifest_kept', 0, ...
     'instrument_resolved',            0, ...
@@ -473,7 +477,6 @@ report = struct( ...
     'mode_statements_seen',           0, ...
     'mode_statements_dropped_unrecorded', 0, ...
     'mode_statements_dropped_recorded', 0, ...
-    'mode_statements_kept_named_in_probemap', 0, ...
     'mode_statements_kept_session_not_ingested', 0, ...
     'mode_statements_deferred_read',  0, ...
     'mode_statements_built_kept',     0, ...
@@ -1152,9 +1155,15 @@ for k = 1:n
             % ([probe map rows compared as a set]; NDI-matlab
             % ndi.vintage.ingestedEpochs, +roundtrip/private/manifestProbemap).
             % So the manipulation is still written for a row with no wiring
-            % relation, a row whose subject is not its element's, and a row
-            % whose type is not its element's, when the row's epoch is
-            % converted. The census (VH-Lab/DID-matlab#486, 2026-11-30)
+            % relation and a row whose subject is not its element's, when the
+            % row's epoch is converted. A row whose type is not its
+            % element's had a branch of its own (kept_other_type); since
+            % [probe map type mismatch is malformed] (Jess Haley,
+            % 2026-11-30) its element is carried whole in pass 1 (carry-170),
+            % so only an element outside the batch could reach it, and it is
+            % removed ([unreachable element branches removed], Jess Haley,
+            % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+            % 0 in every corpus). The census (VH-Lab/DID-matlab#486, 2026-11-30)
             % finds no row of another subject in any corpus: the 25 Dab bath
             % rows that name a second rat (bath_230616_BNSTIII_a,
             % bath_230620_BNSTIII_a) belong to elements carried whole under
@@ -1173,9 +1182,6 @@ for k = 1:n
                     || (isKey(derivedParent, instrumentId) ...
                     && strcmp(derivedParent(instrumentId), subjectId)))
                 keptAs = 'stimulator_manipulations_kept_other_subject';
-            elseif ~strcmp(strtrim(char(row.type)), stimulatorElementType( ...
-                    instrumentId, elementTypeById, kindTypeById))
-                keptAs = 'stimulator_manipulations_kept_other_type';
             else
                 report.stimulator_manipulations_not_written = ...
                     report.stimulator_manipulations_not_written + 1;
@@ -2096,6 +2102,14 @@ end
 % (rows of another type, two modes, no surviving observation): nothing is
 % dropped that the round trip could not rebuild. (`sharp-I` never reaches
 % here: such an element is carried whole, [element types batch 4] (9).)
+% The KEPT outcome for a recorded probe (mode_statements_kept_named_in_probemap)
+% is removed ([unreachable element branches removed], Jess Haley, 2026-11-30,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md; 0 in every corpus):
+% since [probe map type mismatch is malformed] and [element type not rebuilt
+% carries the element] pass 1 carries such an element whole (carry-170,
+% carry-181). What is not rebuilt is left as it is: a statement already in
+% the batch is not retired, and a deferred record is quarantined unbuilt
+% (quarantineNotCarried), as when this pass emits nothing.
 modesByInstr = containers.Map('KeyType', 'char', 'ValueType', 'any');
 obsKeys = modeNodeByObsId.keys;
 for i = 1:numel(obsKeys)
@@ -2125,9 +2139,6 @@ for i = 1:numel(modeEnts)
             modeRetire(docIds{k}) = true;
             report.mode_statements_dropped_recorded = ...
                 report.mode_statements_dropped_recorded + 1;
-        else
-            report.mode_statements_kept_named_in_probemap = ...
-                report.mode_statements_kept_named_in_probemap + 1;
         end
     elseif ~isempty(docIds{k})
         modeRetire(docIds{k}) = true;
@@ -2155,9 +2166,6 @@ for i = 1:numel(deferredEnts)
                 keep = false;
                 report.mode_statements_dropped_recorded = ...
                     report.mode_statements_dropped_recorded + 1;
-            else
-                report.mode_statements_kept_named_in_probemap = ...
-                    report.mode_statements_kept_named_in_probemap + 1;
             end
         else
             keep = false;
@@ -2584,18 +2592,6 @@ if isempty(t)
     t = did2.build.term('SNOMEDCT:36645008', 'Stimulator');
 end
 t = did2.convert.registeredTerm(char(t.node), char(t.name));
-end
-
-function t = stimulatorElementType(instrumentId, elementTypeById, kindTypeById)
-% the element's v1 type, as the round trip reads it (+roundtrip/private/
-% manifestProbemap rowTypeOf): its `element type` assertion, else the type its
-% device kind names ('' when neither)
-t = '';
-if isKey(elementTypeById, instrumentId)
-    t = strtrim(char(elementTypeById(instrumentId)));
-elseif isKey(kindTypeById, instrumentId)
-    t = strtrim(char(kindTypeById(instrumentId)));
-end
 end
 
 function et = archiveEpochTable(b)

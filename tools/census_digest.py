@@ -644,7 +644,6 @@ POST_PASSES = [
         ("stimulator_manipulations_not_written", "  stimulator rows held by their wiring and element: no manipulation written"),
         ("stimulator_manipulations_kept_no_wiring", "  manipulation kept: the row has no wiring relation"),
         ("stimulator_manipulations_kept_other_subject", "  manipulation kept: the row names another subject than its element's"),
-        ("stimulator_manipulations_kept_other_type", "  manipulation kept: the row's type is not its element's"),
         ("stimulator_manipulations_not_written_row_carried", "  no manipulation: the row's v1 epochfiles_ingested is carried whole and holds it"),
         ("stimulator_manipulations_withheld_manifest_kept", "  manipulation withheld: the row's manifest failed validation, so its v1 document is carried"),
         ("instrument_resolved", "  with an instrument_id edge (probe resolved)"),
@@ -691,7 +690,6 @@ POST_PASSES = [
         ("mode_statements_seen", "`element type` statements of a shared device kind (patch, sharp, microscope)"),
         ("mode_statements_dropped_unrecorded", "  DROPPED: the probe never recorded (ingested session, no probe-map row names it)"),
         ("mode_statements_dropped_recorded", "  DROPPED: a recorded probe whose kind and recording modes rebuild the word ([recording mode terms])"),
-        ("mode_statements_kept_named_in_probemap", "  kept: a probe-map row names the probe and its modes do not rebuild the word"),
         ("mode_statements_kept_session_not_ingested", "  kept: the session has no ingested epoch (NDI's second pass reads it)"),
         # Jess Haley 2026-11-30 [patch element type no longer built]: pass 1
         # builds no `element type` statement for a shared-kind probe of an
