@@ -409,8 +409,14 @@ end
 % did_v2_go_forward_class_audit.md; DID-matlab #536). wholeBatch raises
 % 'did2:convert:sourcesUnaccounted' when a v1 source is counted under no
 % reason; that is recorded and printed here, and made FATAL below, after
-% writeCorpusReport, so the report still reaches the artifact.
+% writeCorpusReport, so the report still reaches the artifact. And, extending
+% it, [uncarried sources fail the run] (Decided by Jess Haley, 2026-11-30, the
+% same document): did2.convert.roundtrip.requireSourcesCarried raises
+% 'did2:convert:sourcesNotCarried' when a source is still quarantined, became
+% nothing, or has no source row; the whole report is kept, and that too is
+% made FATAL below.
 sourcesUnaccountedFailure = '';
+sourcesNotCarriedFailure = '';
 try
     result.whole_batch_round_trip = did2.convert.roundtrip.wholeBatch(bodies, result);
     wb = result.whole_batch_round_trip;
@@ -458,6 +464,33 @@ try
         h = ic.referenced(k);
         fprintf('[%s]   id %s (%s) is named by %s (%s) at %s\n', corpusName, h.id, ...
             h.class_name, h.by_id, h.by_class, h.field);
+    end
+    % [uncarried sources fail the run] (Decided by Jess Haley, 2026-11-30,
+    % did-schema did_v2_go_forward_class_audit.md): a v1 source still
+    % quarantined, that became nothing, or that no source row names. Each
+    % class is printed with its count and up to 5 ids, and the whole report
+    % (with <term>_by_class and <term>_ids_by_class) is kept; the error is
+    % made FATAL below, after writeCorpusReport.
+    for term = {'still_quarantined', 'became_nothing', 'without_row'}
+        cnt = wb.([term{1} '_by_class']);
+        eg = wb.([term{1} '_ids_by_class']);
+        cs = fieldnames(cnt);
+        for k = 1:numel(cs)
+            ids = {};
+            if isfield(eg, cs{k}); ids = eg.(cs{k}); end
+            fprintf('[%s]   not carried (%s) %s: %d, e.g. %s\n', corpusName, term{1}, ...
+                cs{k}, cnt.(cs{k}), strjoin(ids, ', '));
+        end
+    end
+    try
+        did2.convert.roundtrip.requireSourcesCarried(wb);
+    catch ncErr
+        if ~strcmp(ncErr.identifier, 'did2:convert:sourcesNotCarried')
+            rethrow(ncErr);
+        end
+        sourcesNotCarriedFailure = ncErr.message;
+        result.whole_batch_round_trip.failed = ncErr.identifier;
+        fprintf('[%s] WHOLE-BATCH ROUND TRIP FAILED: %s\n', corpusName, ncErr.message);
     end
 catch wbErr
     result.whole_batch_round_trip = struct('audit_failed', wbErr.message);
@@ -735,6 +768,12 @@ verifyEmpty(testCase, sourcesUnaccountedFailure, sprintf( ...
     ['%s: %s (the corpus report at %s was still written, and records this ' ...
      'under whole_batch_round_trip.audit_failed)'], ...
     corpusName, sourcesUnaccountedFailure, reportPath));
+% [uncarried sources fail the run] (Jess Haley, 2026-11-30): a v1 source
+% still quarantined, that became nothing, or that no source row names
+verifyEmpty(testCase, sourcesNotCarriedFailure, sprintf( ...
+    ['%s: %s (the corpus report at %s was still written, and records each ' ...
+     'class under whole_batch_round_trip.<term>_by_class and ' ...
+     '<term>_ids_by_class)'], corpusName, sourcesNotCarriedFailure, reportPath));
 
 % Per-term routing inventory (best-effort): makes the heuristic
 % treatment / ontology_table_row routing auditable against real corpus
