@@ -425,8 +425,8 @@ function tf = canStartBranch(ssArray, inBranch)
 % terms are written as the correlated EXISTS.
 %
 % Measured on SQLite 3.45, 20,000 documents in 5 sessions: NDI's element
-% class assertion search, ((isa assertion | isa subject_assertion) & isa
-% term) | isa term_assertion, with its isa assertion leading, was a SCAN of
+% class assertion search, of the form ((isa A | isa B) & isa term) | isa C,
+% with its A and B leading, was a SCAN of
 % documents (47 ms) where the session index took 9.5 ms and `isa term`
 % leading took 9.2 ms. On Soph shards 0 and 3 the scan was about 0.6 s a
 % session (NDI-matlab run 45938163468; VH-Lab/NDI-matlab#1266).
