@@ -192,11 +192,14 @@ end
 
 function testAnObservationWithNoValueAndNoBodyIsRefused(testCase)
 % control: the validator is live on these leaves -- neither an inline value
-% nor `data_body` breaks value_inline_or_body
+% nor `data_body` breaks value_inline_or_body. The time reference is given
+% (an observation needs one, did2:build:missingEdge), so only the value is
+% missing.
 for kind = {'label', 'text'}
     [~, variable] = channelTerms(ternary(strcmp(kind{1}, 'label'), 'marker', 'text'));
     verifyError(testCase, @() did2.build.statement('observation', did.ido.unique_id(), ...
-        variable, [], 'ValueKind', kind{1}, 'SessionId', did.ido.unique_id()), ...
+        variable, [], 'ValueKind', kind{1}, 'TimeReferenceIds', {did.ido.unique_id()}, ...
+        'SessionId', did.ido.unique_id()), ...
         'did2:build:ruleViolated', kind{1});
 end
 end
