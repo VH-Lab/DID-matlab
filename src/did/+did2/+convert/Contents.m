@@ -86,7 +86,10 @@
 %     raw tuning curves named from their v1 label), inputEdgeNames (input edge names
 %     rebuilt from their classes), isSpikeTimesObservation (a unit's
 %     per-epoch spike-times observation, the input a stimulus response is
-%     computed from), regionPart, regionPartIds (a region part's documents,
+%     computed from: the spike-time variable and a sorted-unit subject),
+%     hasSpikeTimesVariable (an observation of the spike-time variable, a
+%     unit's train or a probe's spike-time recording), isSortedUnitEntity
+%     (a cell or Group entity), regionPart, regionPartIds (a region part's documents,
 %     their ids computed from (subject, region, side); NDI-matlab's
 %     pathSPromotion takes its part ids from regionPartIds too),
 %     lateralityOf (is a location term a side, read from its node)

@@ -137,7 +137,16 @@ function [result, report] = resolveEpochProbemap(result, options)
 %                    the element it was sorted from (`derived_from`), variable
 %                    GO:0001508 "action potential", `data_body` true -- and its
 %                    element_epoch's epoch_binary_data.vhsb is the opaque_body
-%                    owned by it (spike_* counters).
+%                    owned by it (spike_* counters). A probe-map `spikes` row
+%                    (the acquisition system detected spikes on the probe,
+%                    unsorted) is a RECORDING with the same variable, about
+%                    the animal: [spike times share one variable, the subject
+%                    decides] (Jess Haley, 2026-11-30, did-schema
+%                    docs/plans/did_v2_go_forward_class_audit.md;
+%                    recordingVariable). The two are told apart by subject
+%                    (did2.convert.isSpikeTimesObservation): the trains are
+%                    counted by it (spike_trains_subject_unit, _other), the
+%                    rows' observations as spike_time_recordings_emitted.
 %     v1 ARCHIVES    a daqreader_*_epochdata_ingested is RETIRED once every file
 %                    it holds is carried by a surviving per-epoch body, verified
 %                    per document, and only if nothing that survives names it;
@@ -375,6 +384,13 @@ report = struct( ...
     'observes_retired',               0, ...
     'spike_epochs_seen',              0, ...
     'spike_trains_emitted',           0, ...
+    ... % [spike times share one variable, the subject decides] (Jess Haley,
+    ... % 2026-11-30): the emitted trains by subject (a sorted unit: cell or
+    ... % Group; any other: 0 by construction), and the probe-map `spikes`
+    ... % rows' recordings, GO:0001508 about the row's subject
+    'spike_trains_subject_unit',      0, ...
+    'spike_trains_subject_other',     0, ...
+    'spike_time_recordings_emitted',  0, ...
     'spike_refused_no_epoch',         0, ...
     'spike_epochs_no_file',           0, ...
     'spike_instrument_resolved',      0, ...
@@ -484,6 +500,18 @@ for k = 1:n
         docIds{k} = baseField(b, 'id');
     catch
         report.documents_unreadable = report.documents_unreadable + 1;
+    end
+end
+
+% the batch's entities by id: what a spike-time observation is about decides
+% whether it is a unit's train ([spike times share one variable, the subject
+% decides]; did2.convert.isSpikeTimesObservation)
+entityById = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:n
+    if isstruct(bodies{k}) && isfield(bodies{k}, 'document_class') ...
+            && isfield(bodies{k}.document_class, 'class_name') ...
+            && strcmp(char(bodies{k}.document_class.class_name), 'entity') && ~isempty(docIds{k})
+        entityById(docIds{k}) = bodies{k};
     end
 end
 
@@ -1488,8 +1516,18 @@ for j = 1:numel(newBodies)
     elseif isKey(spikeObsIds, id)
         c = seriesKindById(id);
         report.(c) = report.(c) + 1;
+        if strcmp(c, 'spike_trains_emitted')
+            if did2.convert.isSpikeTimesObservation(newBodies{j}, entityById)
+                report.spike_trains_subject_unit = report.spike_trains_subject_unit + 1;
+            else
+                report.spike_trains_subject_other = report.spike_trains_subject_other + 1;
+            end
+        end
     else
         report.observations_emitted = report.observations_emitted + 1;
+        if did2.convert.hasSpikeTimesVariable(newBodies{j})
+            report.spike_time_recordings_emitted = report.spike_time_recordings_emitted + 1;
+        end
         instr = depValueOf(newBodies{j}, 'instrument_id');
         if ~isempty(instr)
             if isKey(recIdsByInstr, instr)
@@ -2190,12 +2228,20 @@ function t = recordingVariable(name)
 %   observation's variable for a voltage is AFO:AFR_0001916 "voltage" and for
 %   a current NCIT:C48434 "Electrical Current"". Written by node and name, so
 %   the node is there before did-schema registers AFO:AFR_0001916 (siblings
-%   first). Any other variable is looked up by name, as before.
+%   first). A `spikes` row's spike times (localModality's 'spike') are
+%   GO:0001508 "action potential" (registered), the variable a sorted unit's
+%   train takes too: [spike times share one variable, the subject decides]
+%   (Jess Haley, 2026-11-30, same document); the row's observation is about
+%   the row's subject (the animal), which tells it from a unit's train. It was
+%   the bare name "spike", with no node, before. Any other variable is looked
+%   up by name, as before.
 switch char(name)
     case 'voltage'
         t = did2.convert.registeredTerm('AFO:AFR_0001916', 'voltage');
     case 'current'
         t = did2.convert.registeredTerm('NCIT:C48434', 'Electrical Current');
+    case 'spike'
+        t = did2.convert.registeredTerm('GO:0001508', 'action potential');
     otherwise
         t = did2.convert.registeredTerm('', name);
 end

@@ -242,7 +242,9 @@ verifyFalse(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'),
     asCellOf(m.method.parameters))), 'isspike is not written');
 calc = bodyWithId(out, 'resp_c3');
 obs = bodyWithId(out, 'spk_c3');
-r = did2.convert.roundtrip.check(v1, {m, calc, obs});
+% the spike input's subject (the unit) is read from the batch: [spike times
+% share one variable, the subject decides] (Jess Haley, 2026-11-30)
+r = did2.convert.roundtrip.check(v1, {m, calc, obs}, context(out));
 verifyRoundTrip(testCase, r, 'parameters as a method, with its response', {});
 verifyTrue(testCase, any(strcmp([ ...
     'stimulus_response_scalar_parameters_basic.freq_response'], r.matched)));
@@ -269,13 +271,47 @@ emitted = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     % the response's own documents, and the spike train it reads (its anchor
-    % is the spike train's source's, and the method is the parameters')
-    if ~any(strcmp(char(b.base.id), {'par_s1', 'spk_s1_anchor'}))
+    % is the spike train's source's, the method is the parameters', and the
+    % unit is the train's subject, read from the batch)
+    if ~any(strcmp(char(b.base.id), {'par_s1', 'spk_s1_anchor', 'el_unit_1'}))
         emitted{end+1} = b; %#ok<AGROW>
     end
 end
-r = did2.convert.roundtrip.check(v1, [emitted, {epoch}]);
+r = did2.convert.roundtrip.check(v1, [emitted, {epoch}], context(out));
 verifyRoundTrip(testCase, r, 'response with its spike-times input', {});
+end
+
+function testASpikeTimeRecordingAboutAnAnimalDoesNotRebuildIsspikeOne(testCase)
+% [spike times share one variable, the subject decides] (Jess Haley,
+% 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): a
+% response input with the spike-time variable whose subject is an animal is
+% a probe's spike-time recording, not a unit's train, so the round trip
+% does not rebuild isspike 1 from it (the v1 value 1 is then not matched).
+% The control is
+% testParametersBecomeAMethodAndRoundTrip (the same input about a cell
+% rebuilds isspike 1).
+[stamped, epoch] = onEpoch(convertibleResponse('resp_a1', 'F1', 't00003', 'par_a1'));
+out = runFold(testCase, {stamped, writerParameters('par_a1', 1)}, ...
+    {spikeTrain('el_unit_1', epoch.base.id, 'spk_a1')});
+calc = bodyWithId(out, 'resp_a1');
+obs = bodyWithId(out, 'spk_a1');
+assertTrue(testCase, any(strcmp(edgeIds(calc, 'input_id'), 'spk_a1')), 'linked about the cell');
+% the same batch with the train's subject an organism
+docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
+for k = 1:numel(docs)
+    if strcmp(char(docs{k}.base.id), 'el_unit_1')
+        docs{k}.entity.type = did2.convert.registeredTerm('COB:0000022', 'organism');
+    end
+end
+ctxAnimal = contextOf(docs);
+v1 = writerParameters('par_a1', 1);
+m = bodyWithId(out, 'par_a1');
+rCell = did2.convert.roundtrip.check(v1, {m, calc, obs}, context(out));
+rAnimal = did2.convert.roundtrip.check(v1, {m, calc, obs}, ctxAnimal);
+verifyTrue(testCase, any(strcmp('stimulus_response_scalar_parameters_basic.isspike', ...
+    rCell.matched)), 'about the cell: isspike 1 rebuilt');
+verifyFalse(testCase, any(strcmp('stimulus_response_scalar_parameters_basic.isspike', ...
+    rAnimal.matched)), 'about the animal: isspike is not rebuilt as 1');
 end
 
 function testAContinuousInputRebuildsIsspikeZero(testCase)
@@ -674,7 +710,27 @@ obs = did2.build.statement('observation', unitId, ...
     did2.convert.registeredTerm('GO:0001508', 'action potential'), [], ...
     'ValueKind', 'time', 'DataBody', true, 'TimeReferenceIds', {anchor.base.id}, ...
     'SessionId', sid, 'CreationTimestamp', ts, 'Id', obsId, 'Validate', false);
-docs = {obs, anchor};
+% the unit it is about, as +migrators_j/element.m writes a single unit
+unit = did2.build.document('entity', struct('type', ...
+    did2.convert.registeredTerm('CL:0000000', 'cell'), 'local_identifier', [unitId ' | 1']), ...
+    'Id', unitId, 'SessionId', sid, 'CreationTimestamp', ts, 'Validate', false);
+docs = {obs, anchor, unit};
+end
+
+function ctx = context(out)
+% the whole batch as did2.convert.roundtrip's private batchContext holds it
+ctx = contextOf(cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false));
+end
+
+function ctx = contextOf(docs)
+% the shape of did2.convert.roundtrip's private batchContext
+ctx = struct('docs', {docs}, ...
+    'byId', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
+    'referrers', containers.Map('KeyType', 'char', 'ValueType', 'any'));
+for k = 1:numel(docs)
+    id = char(docs{k}.base.id);
+    if ~isKey(ctx.byId, id); ctx.byId(id) = k; end
+end
 end
 
 function ids = edgeIds(b, name)

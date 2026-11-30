@@ -733,6 +733,12 @@ POST_PASSES = [
         # observation (time, data_body, its element_epoch .vhsb as the body).
         ("spike_epochs_seen", "spikes element_epochs seen  <- SPIKE DENOMINATOR"),
         ("spike_trains_emitted", "  spike-train observations emitted"),
+        # 2026-11-30 (Jess Haley, [spike times share one variable, the
+        # subject decides]): the trains by subject, and the probe-map
+        # `spikes` rows' recordings with the same variable (GO:0001508)
+        ("spike_trains_subject_unit", "    about a sorted unit (cell or Group)"),
+        ("spike_trains_subject_other", "    about another entity (0 by construction)"),
+        ("spike_time_recordings_emitted", "  probe-map spikes-row recordings (GO:0001508, about the row's subject)"),
         ("spike_instrument_resolved", "    with the sorted-from instrument resolved"),
         ("spike_bodies", "  spike-train bodies (epoch_binary_data.vhsb)"),
         ("spike_bodies_quarantined", "  spike-train bodies QUARANTINED"),

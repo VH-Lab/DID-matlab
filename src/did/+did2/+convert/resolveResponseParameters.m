@@ -93,7 +93,10 @@ function [result, report] = resolveResponseParameters(result, options)
 %   (the harmonic_component calculation) also lists, as an `input_id`, the
 %   spike-times observation of its unit for the MATCHING EPOCH: the
 %   `observation` whose value kind is `time` and whose variable is GO:0001508
-%   "action potential" (did2.convert.isSpikeTimesObservation), about the same
+%   "action potential", about a sorted unit (did2.convert.isSpikeTimesObservation;
+%   [spike times share one variable, the subject decides], Jess Haley,
+%   2026-11-30: the same variable about the animal is a probe's spike-time
+%   recording, not a unit's train), about the same
 %   entity (`entity_id`), whose time anchor names the same epoch entity as the
 %   response's own anchor. Those observations are minted from the unit's
 %   element_epoch by did2.convert.resolveEpochProbemap, after the migrator, so
@@ -829,11 +832,22 @@ for k = 1:n
         if ~isempty(r); anchorReferent(docIds{k}) = r; end
     end
 end
+% the batch's entities by id: a spike-time observation is a unit's train
+% only when its subject is a sorted unit ([spike times share one variable,
+% the subject decides], Jess Haley, 2026-11-30, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md;
+% did2.convert.isSpikeTimesObservation)
+entityById = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:n
+    if strcmp(classes{k}, 'entity') && ~isempty(docIds{k})
+        entityById(docIds{k}) = bodies{k};
+    end
+end
 % entity|epoch -> the spike-times observations of that unit on that epoch
 byUnitEpoch = containers.Map('KeyType', 'char', 'ValueType', 'any');
 spikeObsIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:n
-    if isempty(docIds{k}) || ~did2.convert.isSpikeTimesObservation(bodies{k})
+    if isempty(docIds{k}) || ~did2.convert.isSpikeTimesObservation(bodies{k}, entityById)
         continue;
     end
     report.spike_observations_seen = report.spike_observations_seen + 1;

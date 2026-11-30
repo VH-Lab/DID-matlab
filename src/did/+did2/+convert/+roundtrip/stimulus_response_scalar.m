@@ -33,7 +33,8 @@ function [v1, spec] = stimulus_response_scalar(bodies, ctx)
 %                                        2026-11-12), the spike-times
 %                                        observation of the unit for the
 %                                        epoch (did2.convert.
-%                                        isSpikeTimesObservation), read from
+%                                        isSpikeTimesObservation: its
+%                                        subject a sorted unit), read from
 %                                        BODIES or CTX and rebuilt as no edge;
 %                                        it is what the parameters' isspike is
 %                                        rebuilt from
@@ -156,16 +157,20 @@ inputs = edgeIds(calc, 'input_id');
 % [response computed from the spike times] (Jess Haley, 2026-11-12): the
 % spike-times input has no v1 edge; it is set apart before the others are
 % named back (inputEdgeNames names by position where the class gives no name)
+% A spike-times input is a unit's train: its subject is a sorted unit,
+% read from BODIES or CTX ([spike times share one variable, the subject
+% decides], Jess Haley, 2026-11-30)
 isSpikeIn = false(1, numel(inputs));
+subjectOf = @(id) docIn(bodies, ctx, id);
 for k = 1:numel(inputs)
     hit = find(strcmp(cellfun(@idOf, bodies, 'UniformOutput', false), inputs{k}), 1);
     if ~isempty(hit)
-        isSpikeIn(k) = did2.convert.isSpikeTimesObservation(bodies{hit});
+        isSpikeIn(k) = did2.convert.isSpikeTimesObservation(bodies{hit}, subjectOf);
         if isSpikeIn(k)
             used(hit) = true;   % read for the response, placed by its own source
         end
     else
-        isSpikeIn(k) = did2.convert.isSpikeTimesObservation(ctxDoc(ctx, inputs{k}));
+        isSpikeIn(k) = did2.convert.isSpikeTimesObservation(ctxDoc(ctx, inputs{k}), subjectOf);
     end
 end
 inputs = inputs(~isSpikeIn);
@@ -263,6 +268,18 @@ id = '';
 if ~isempty(ids)
     id = ids{1};
 end
+end
+
+function b = docIn(bodies, ctx, id)
+% the document of base.id ID in BODIES, else in the batch index CTX; []
+b = [];
+for k = 1:numel(bodies)
+    if strcmp(idOf(bodies{k}), id)
+        b = bodies{k};
+        return;
+    end
+end
+b = ctxDoc(ctx, id);
 end
 
 function id = idOf(body)
