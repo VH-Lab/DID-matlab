@@ -78,13 +78,22 @@
 %     checkPipelineMembers   a software parent's `member of` members are
 %                            software, ordered 0..N-1 ([pipeline order
 %                            counts from 0])
+%     checkTimeOrigins       a time's origin chain does not loop, a relative
+%                            reading from an epoch or device names its clock's
+%                            owner, and a reading's frame is not a group
+%                            (rules origin_acyclic, relative_reading_owner,
+%                            reading_one_epoch_frame; [time combinations
+%                            refused by rule])
 %
 %   Checks beyond per-field types (the list lives in private/checkRules.m):
 %     the schema's own `rules` (data_type_when_bytes, clock_with_start,
 %     end_consistent, value_inline_or_body, ingredients_or_product,
 %     ingredients_match_edges, method_shared_and_own,
 %     assertion_no_time_dimension, datum_order_multidimensional,
-%     fit_metric_unit; the `dimensions` / `covariates` rules are checked by
+%     fit_metric_unit, and the time-model rules absolute_reading_no_origin,
+%     reading_one_epoch_frame, reading_end_not_before_start, origin_acyclic,
+%     time_shared_or_inline, assertion_no_time, relative_reading_owner (its
+%     origin is another document, see checkTimeOrigins); the `dimensions` / `covariates` rules are checked by
 %     the builder's own dimension and covariate checks whether or not the
 %     schema names them; ingredient_in_formulation is known but needs the
 %     formulation, see checkDoseIngredients) -- an UNKNOWN rule is an error,

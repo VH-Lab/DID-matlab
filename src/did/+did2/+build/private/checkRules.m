@@ -45,6 +45,49 @@ function checkRules(cache, className, doc, chain)
 %                                     variable and the curve's covariate along
 %                                     it agree on the unit
 %
+%      The time-model rules (Decided by Jess Haley, 2026-11-30 [time
+%      combinations refused by rule], did-schema
+%      did_v2_go_forward_class_audit.md; design in did-schema #306). They land
+%      here before did-schema declares them on the new `time_reference` class
+%      and on `interaction` / `assertion` (siblings first). A TIME is either
+%      the document's own (a block holding `reading`: a shared
+%      `time_reference` document) or inline, the struct `time_reference` in a
+%      block (an interaction's own moment; [shared time for a moment in its
+%      own right]). Its edges are the document's: `frame_id` (one or more),
+%      `origin_id`, `clock_owner_id`. A reading is `reading.start` and
+%      `reading.end`, each a cell: an ABSOLUTE cell (a date) carries
+%      `instant` (ISO 8601 UTC, its written precision; `precision` when
+%      given), a RELATIVE cell carries `seconds` ([time readings have no
+%      clock term]). Field names follow #306; did-schema fixes them when it
+%      adds the class.
+%        absolute_reading_no_origin   a date reading counts from nothing: no
+%                                     `origin_id` beside an `instant`
+%        relative_reading_owner       a relative reading whose origin (the
+%                                     `origin_id`, else the one `frame_id`) is
+%                                     an epoch or a device names the clock's
+%                                     owner (`clock_owner_id`). The origin is
+%                                     another document, so it is KNOWN here and
+%                                     checked by did2.build.checkTimeOrigins
+%        reading_one_epoch_frame      no reading on a time whose frame lists
+%                                     several epochs: more than one `frame_id`
+%                                     here; a frame that is a group entity in
+%                                     did2.build.checkTimeOrigins
+%        reading_end_not_before_start `reading.end` is not before
+%                                     `reading.start`; ends are inclusive, so
+%                                     end == start is allowed ([interval ends
+%                                     are inclusive]); a date's end covers its
+%                                     last unit at its precision
+%        origin_acyclic               `origin_id` chains do not loop: an
+%                                     `origin_id` naming the document itself
+%                                     here; a longer loop in
+%                                     did2.build.checkTimeOrigins
+%        time_shared_or_inline        an interaction's time is shared
+%                                     (`time_reference_id`) or inline
+%                                     (`time_reference`), never both
+%        assertion_no_time            an assertion carries no time: no
+%                                     `time_reference_id`, no inline
+%                                     `time_reference`, no reading
+%
 %      BOTH NUMERIC SHAPES are read ([one shape for measured numbers], Jess
 %      Haley, 2026-11-17, did-schema did_v2_numeric_shape_plan.md, step 1 of
 %      its section 9): a covariate, condition or parameter may carry the new
@@ -324,6 +367,19 @@ for c = 1:numel(chain)
                 continue;
             case 'fit_metric_unit'
                 fitMetricUnit(doc, blocks, ruleName, className);
+            case {'absolute_reading_no_origin', 'reading_one_epoch_frame', ...
+                    'reading_end_not_before_start', 'origin_acyclic', ...
+                    'time_shared_or_inline', 'assertion_no_time'}
+                % Jess Haley 2026-11-30 [time combinations refused by rule]:
+                % the per-document halves (see the header and timeRule)
+                timeRule(doc, ruleName, className);
+            case 'relative_reading_owner'
+                % [time combinations refused by rule], [time readings have no
+                % clock term]: whether the origin is an epoch or a device is a
+                % fact of the ORIGIN document, which did2.build never has at
+                % hand. KNOWN, and left to the caller that holds it (a
+                % migrator, an import): did2.build.checkTimeOrigins(time, docs).
+                continue;
             otherwise
                 error('did2:build:unknownRule', ...
                     ['Class "%s" declares rule "%s", which did2.build does ' ...
@@ -1114,6 +1170,170 @@ for b = 1:numel(blocks)
             end
         end
     end
+end
+end
+
+function timeRule(doc, ruleName, className)
+%TIMERULE The per-document halves of the time-model rules (Decided by Jess
+%   Haley, 2026-11-30 [time combinations refused by rule], did-schema
+%   did_v2_go_forward_class_audit.md; #306). The time and its reading are
+%   read by private/timeReading; the edges are DOC's own. The halves that need
+%   another document are did2.build.checkTimeOrigins.
+t = timeReading(doc);
+switch ruleName
+    case 'absolute_reading_no_origin'
+        % an absolute reading is UTC by definition ([time readings have no
+        % clock term]): it counts from no other document
+        origins = edgeIdsOf(doc, 'origin_id');
+        if any(strcmp(t.kinds, 'absolute')) && ~isempty(origins)
+            violated(ruleName, className, sprintf( ...
+                ['the reading is a date (`instant`), which counts from nothing, ' ...
+                 'so the time names no `origin_id` (got %s).'], strjoin(origins, ', ')));
+        end
+    case 'reading_one_epoch_frame'
+        % a frame of several epochs is a fact that holds across them (a
+        % wiring), which has no one position to read; each epoch's reading
+        % is on that epoch's own time
+        frames = edgeIdsOf(doc, 'frame_id');
+        if t.hasReading && numel(frames) > 1
+            violated(ruleName, className, sprintf( ...
+                ['the time''s frame lists %d documents (several epochs), so it carries ' ...
+                 'no reading; a reading belongs on one epoch''s time.'], numel(frames)));
+        end
+    case 'reading_end_not_before_start'
+        readingEndNotBeforeStart(t, ruleName, className);
+    case 'origin_acyclic'
+        % the one loop one document shows: an origin that is itself
+        if isfield(doc, 'base') && isstruct(doc.base) && isfield(doc.base, 'id')
+            me = char(doc.base.id);
+            if ~isempty(me) && any(strcmp(edgeIdsOf(doc, 'origin_id'), me))
+                violated(ruleName, className, sprintf( ...
+                    'the time''s `origin_id` names the document itself (%s); a time does not count from itself.', me));
+            end
+        end
+    case 'time_shared_or_inline'
+        % [shared time for a moment in its own right]: "inline in the
+        % interaction for a record's own moment, never both"
+        if t.inline && hasEdge(doc, 'time_reference_id')
+            violated(ruleName, className, ...
+                ['the interaction names a shared time (`time_reference_id`) and carries ' ...
+                 'an inline `time_reference`; give one.']);
+        end
+    case 'assertion_no_time'
+        % #306 case 15: "every interaction has exactly one time, an
+        % assertion none"
+        given = {};
+        if hasEdge(doc, 'time_reference_id'); given{end+1} = '`time_reference_id`'; end
+        if t.inline; given{end+1} = 'an inline `time_reference`'; end
+        if t.shared && t.hasReading; given{end+1} = 'a `reading`'; end
+        if ~isempty(given)
+            violated(ruleName, className, sprintf( ...
+                ['an assertion is a timeless fact and carries no time (got %s); ' ...
+                 'what holds at a time is stated by an interaction (T2).'], strjoin(given, ', ')));
+        end
+end
+end
+
+function readingEndNotBeforeStart(t, ruleName, className)
+% [interval ends are inclusive]: `end` is the last instant the time covers,
+% so end == start (an instant read as an interval) is allowed and only an
+% end strictly before the start is refused. A date's end covers its last
+% unit at its precision ("a date's last day at its precision"), so it is
+% compared by the last instant it covers against the first its start
+% covers. A start and an end of different kinds, or a cell that cannot be
+% read, are not compared here.
+if size(t.cells, 1) < 2
+    return;
+end
+s = t.cells{strcmp(t.cells(:, 1), 'start'), 2};
+e = t.cells{strcmp(t.cells(:, 1), 'end'), 2};
+ks = t.kinds{strcmp(t.cells(:, 1), 'start')};
+ke = t.kinds{strcmp(t.cells(:, 1), 'end')};
+if ~strcmp(ks, ke) || isempty(ks)
+    return;
+end
+if strcmp(ks, 'relative')
+    t0 = double(s.seconds);
+    t1 = double(e.seconds);
+    if isscalar(t0) && isscalar(t1) && t1 < t0
+        violated(ruleName, className, sprintf( ...
+            '`reading.end` (%g s) is before `reading.start` (%g s).', t1, t0));
+    end
+    return;
+end
+[startFirst, ~] = instantBounds(s);
+[~, endLast] = instantBounds(e);
+if isnan(startFirst) || isnan(endLast)
+    return;
+end
+% endLast is the first instant AFTER the end's last unit, so the end covers
+% nothing at or after the start exactly when endLast <= startFirst (to a
+% microsecond, so rounding cannot refuse an end equal to its start)
+if endLast <= startFirst + 1e-6
+    violated(ruleName, className, sprintf( ...
+        '`reading.end` (%s) is before `reading.start` (%s).', ...
+        char(e.instant), char(s.instant)));
+end
+end
+
+function [first, after] = instantBounds(c)
+% FIRST: the instant (posix seconds, UTC) an ISO 8601 `instant` starts at;
+% AFTER: the first instant after the unit it is written to (a year, month,
+% day, minute, second or fraction of one), or after `precision` when the cell
+% names one of those units. NaN when the text or the precision cannot be read.
+first = NaN;
+after = NaN;
+u = strtrim(char(c.instant));
+tok = regexp(u, ['^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:[T ](\d{2}):(\d{2})' ...
+    '(?::(\d{2})(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?)?)?$'], 'tokens', 'once');
+if isempty(tok)
+    return;
+end
+num = @(x) str2double(x);
+Y = num(tok{1}); M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0; offset = 0;
+unit = 'year';
+if ~isempty(tok{2}); M = num(tok{2}); unit = 'month'; end
+if ~isempty(tok{3}); D = num(tok{3}); unit = 'day'; end
+if ~isempty(tok{4}); h = num(tok{4}); m = num(tok{5}); unit = 'minute'; end
+if ~isempty(tok{6}); sec = num(tok{6}); unit = 'second'; end
+if ~isempty(tok{7}); frac = num(tok{7}); unit = 'fraction'; end
+if ~isempty(tok{8}) && ~strcmp(tok{8}, 'Z')
+    z = strrep(tok{8}, ':', '');
+    offset = (2 * strcmp(z(1), '+') - 1) * (num(z(2:3)) * 3600 + num(z(4:5)) * 60);
+end
+if isfield(c, 'precision') && ~isempty(c.precision)
+    p = lower(strtrim(char(c.precision)));
+    known = {'year', 'month', 'day', 'hour', 'minute', 'second'};
+    if ~any(strcmp(p, known))
+        return;   % a precision this check cannot read: not compared
+    end
+    unit = p;
+end
+% A precision coarser than the written form widens the cell to that whole
+% unit: its first instant is the unit's start, as its last is the unit's end.
+switch unit
+    case 'year';   M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0;
+    case 'month';  D = 1; h = 0; m = 0; sec = 0; frac = 0;
+    case 'day';    h = 0; m = 0; sec = 0; frac = 0;
+    case 'hour';   m = 0; sec = 0; frac = 0;
+    case 'minute'; sec = 0; frac = 0;
+    case 'second'; frac = 0;
+end
+% datenum arithmetic is exact to well under a millisecond here and
+% normalises a month of 13 or a day past the month's end
+base = datenum(1970, 1, 1); %#ok<DATNM>
+toPosix = @(y, mo, d, hh, mi, ss) (datenum(y, mo, d, hh, mi, ss) - base) * 86400; %#ok<DATNM>
+first = toPosix(Y, M, D, h, m, sec + frac) - offset;
+switch unit
+    case 'year';     after = toPosix(Y + 1, 1, 1, 0, 0, 0) - offset;
+    case 'month';    after = toPosix(Y, M + 1, 1, 0, 0, 0) - offset;
+    case 'day';      after = toPosix(Y, M, D + 1, 0, 0, 0) - offset;
+    case 'hour';     after = toPosix(Y, M, D, h + 1, 0, 0) - offset;
+    case 'minute';   after = toPosix(Y, M, D, h, m + 1, 0) - offset;
+    case 'second';   after = toPosix(Y, M, D, h, m, sec + 1) - offset;
+    case 'fraction'
+        digits = numel(tok{7}) - 1;
+        after = first + 10 ^ (-digits);
 end
 end
 
