@@ -413,8 +413,10 @@ if ~isstruct(entity) || ~isfield(entity, 'type')
 end
 if did2.build.isVocabulary(entity.type, 'entity_type', 'device')
     % [unlinked device is not an element] (Decided by Jess Haley, 2026-11-11):
-    % in the whole batch (CTX), a device with no recording observation
-    % (`instrument_id`) and no wiring (`connected to`, RO:0002170) is not an
+    % in the whole batch (CTX), a device that no statement names as its
+    % `instrument_id` (any observation, manipulation or calculation, on an
+    % epoch or not: Decided by Jess Haley, 2026-11-30 [any instrument is a
+    % link]) and no wiring (`connected to`, RO:0002170) names is not an
     % element, as NDI-matlab's ndi.vintage.linkedElements reads it: it
     % rebuilds no class, and did2.convert.roundtrip.wholeBatch reports its v1
     % class as that decided difference. With no CTX (a per-class round trip)
