@@ -677,10 +677,13 @@ result.reference_integrity = ...
     did2.unittest.helpers.referenceIntegrityBlock(refRep, refErrMsg);
 
 did2.unittest.helpers.printUnregisteredTerms(corpusName, result.migrated);
-% did-schema #89 / [variable terms registered before required]: every
-% statement.variable and method.parameters[].variable in the final documents,
-% how many have an empty node and how many a node the registry lacks. REPORT
-% ONLY; never throws, and prints NOT MEASURED when it read nothing.
+% did-schema #89 / [variable terms registered before required]: every bound
+% `variable` slot in the final documents ([every variable slot measured before
+% required], Jess Haley, 2026-11-30: statement.variable, the conditions,
+% compression parameters, covariates and method parameters), totals and one
+% row per slot, how many have an empty node and how many a node the registry
+% lacks. REPORT ONLY; never throws, and prints NOT MEASURED when it read
+% nothing (a slot with 0 entries read included).
 did2.unittest.helpers.printVariableTerms(corpusName, result.migrated);
 printV1NameCheck(corpusName, result);
 printUnnamedRigs(corpusName, result);
