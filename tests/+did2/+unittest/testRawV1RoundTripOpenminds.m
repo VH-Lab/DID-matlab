@@ -145,6 +145,64 @@ verifyFalse(testCase, r.carried);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'openminds_subject, lab-made strain', {});
 end
 
+function testAStrainWithNoNodeRecordsTheCarry178Field(testCase)
+% Decided by Jess Haley, 2026-11-30 [Dab Cre lines carry row] (did-schema
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): carry-178 is a
+% field-scoped `needs_mapping` row for an openMINDS Strain with no ontology
+% node (Dab's OTR-IRES-Cre, AVP-Cre, CRF-Cre). The document converts (its
+% strain term by name only) and the field the row names,
+% `openminds.fields.ontologyIdentifier`, is held in the run's migration
+% report's carried fields ([one-field carry in the migration report]).
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
+names = {'OTR-IRES-Cre', 'AVP-Cre', 'CRF-Cre'};
+for k = 1:numel(names)
+    id = sprintf('41268b6f5c6a3d4e_0e0000000000008%d', k);
+    v1 = labStrain(id, names{k}, '');
+    out = runRaw(v1);
+    verifyEmpty(testCase, out.quarantine, names{k});
+    verifyEmpty(testCase, out.passthrough, [names{k} ': converted, not carried whole']);
+    assertNumElements(testCase, out.migrated, 1, names{k});
+    t = out.migrated{1}.get('term.value');
+    verifyEqual(testCase, char(t.name), names{k}, [names{k} ': written by name']);
+    verifyTrue(testCase, ~isfield(t, 'node') || isempty(t.node), [names{k} ': no node']);
+    f = did2.convert.migrationReport('carriedFields', id);
+    assertNumElements(testCase, f, 1, [names{k} ': one carried field']);
+    verifyEqual(testCase, f(1).field, 'openminds.fields.ontologyIdentifier', names{k});
+    verifyEqual(testCase, f(1).carry, 'carry-178', names{k});
+    verifyEqual(testCase, f(1).value, '', [names{k} ': the v1 value, as v1 wrote it']);
+    verifyTrue(testCase, contains(f(1).reason, names{k}), f(1).reason);
+    r = out.migration_report;
+    verifyEqual(testCase, {r.carried_fields.document_id}, {id}, names{k});
+    verifyEqual(testCase, {r.counts.carried_fields_by_register_row.row}, {'carry-178'});
+    rt = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyFalse(testCase, rt.carried, names{k});
+    did2.unittest.helpers.verifyRoundTrip(testCase, rt, ['openminds_subject, ' names{k}], {});
+end
+% a lab-made strain with an openMINDS id records the carry the same way
+id = '41268b6f5c6a3d4e_0e00000000000084';
+runRaw(labStrain(id, 'AVP-Cre', 'https://openminds.om-i.org/instances/strain/5b9a95df'));
+verifyNumElements(testCase, did2.convert.migrationReport('carriedFields', id), 1);
+% CONTROLS: a Strain with a node records nothing (JH's OP50 strain, the
+% node in preferredOntologyIdentifier; a lab-made Strain shape with its
+% ontologyIdentifier filled), nor does a term of another kind
+controls = {subjectTerm('41268b6f5c6a3d4e_0e00000000000085', 'Strain', ...
+        'Escherichia coli OP50', 'NCBITaxon:637912', '', ''), ...
+    labStrain('41268b6f5c6a3d4e_0e00000000000086', 'XY', ''), ...
+    subjectTerm('41268b6f5c6a3d4e_0e00000000000087', 'Species', ...
+        'Caenorhabditis elegans', 'NCBITaxon:6239', '', '')};
+controls{2}.openminds.fields.ontologyIdentifier = 'RRID:RGD_99999999';
+for k = 1:numel(controls)
+    c = controls{k};
+    out = runRaw(c);
+    verifyEmpty(testCase, out.passthrough, sprintf('control %d converts', k));
+    assertNumElements(testCase, out.migrated, 1, sprintf('control %d', k));
+    verifyEmpty(testCase, did2.convert.migrationReport('carriedFields', char(c.base.id)), ...
+        sprintf('control %d: a term with a node records no carried field', k));
+    verifyEmpty(testCase, out.migration_report.carried_fields, sprintf('control %d', k));
+end
+end
+
 function testAGeneticStrainTypeIriResolvesItsNodeAndRoundTrips(testCase)
 % Decided by Jess Haley, 2026-11-19 [openMINDS ids rebuild the subject terms]
 % and [knockin is NCIT Knock-in] (did-schema did_v2_go_forward_class_audit.md;

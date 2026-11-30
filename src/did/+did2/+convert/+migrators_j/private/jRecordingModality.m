@@ -239,7 +239,12 @@ switch key
         % (#73 review item 51, decided 2026-09-25): "a raster goes by what its
         % pixels measure ... camera frames are an intensity_observation" (quoted  (pre-#88)
         % as decided; built as an `observation` with the `intensity` mixin).
-        entries = mk('intensity', 'intensity', false);
+        % [imaging intensity is the registered term] (Decided by Jess Haley,
+        % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+        % the variable is NCIT:C221750 "Imaging Signal Intensity", no longer
+        % the bare name "intensity" (the value kind stays `intensity`);
+        % resolveEpochProbemap's localModality and recordingVariable write it
+        entries = mk('intensity', 'Imaging Signal Intensity', false);
 
     % --- the one DERIVED type with a signed shape ---------------------------
     % TEAM-SIGN-OFF [spike train leaf], V_eta_ensemble_plan.md:218,
