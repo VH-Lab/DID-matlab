@@ -345,7 +345,9 @@ out = runRaw(v1);
 assertNumElements(testCase, out.migrated, 1, 'name-only strain');
 t = out.migrated{1}.get('term.value');
 verifyEqual(testCase, char(t.name), labName, 'a name-only strain keeps its v1 name');
-verifyEmpty(testCase, char(t.node));
+% a name-only term may omit `node` altogether, or hold an empty one
+verifyTrue(testCase, ~isfield(t, 'node') || isempty(t.node), ...
+    'a name-only strain is written with no node');
 % and the v1 name is the registered name's spelling only through the node: a
 % v1 "SD" with no node stays "SD"
 v1 = labStrain('41268b6f5c6a3d4e_0e00000000000075', 'SD', '');
