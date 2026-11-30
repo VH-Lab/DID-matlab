@@ -217,7 +217,18 @@ function report = wholeBatch(v1Bodies, result)
 %                              sources_changed_by_batch_pass and
 %                              sources_no_inverse: 0 when every source is
 %                              accounted for; anything else is a defect of
-%                              this instrument, not of the batch
+%                              this instrument, not of the batch. ABOVE 0 IS
+%                              AN ERROR, 'did2:convert:sourcesUnaccounted'
+%                              (Decided by Jess Haley, 2026-11-30
+%                              [unaccounted source fails the run]: "a
+%                              whole-batch migration whose
+%                              `sources_unaccounted` count is above 0 fails
+%                              the run"; DID-matlab #536), raised by
+%                              did2.convert.roundtrip.closeSourceSum, which
+%                              closes the sum
+%       sources_unaccounted_ids  the v1 id of every source counted under no
+%                              reason ('<input K>' when it states none); the
+%                              error names up to 5
 %     unattributed_documents   final documents no source became (minted by a
 %                              batch pass)
 %     failures_total, failures_by_class   compared sources that are not
@@ -284,6 +295,7 @@ report = struct('sources_inspected', numel(bodies), 'final_documents', numel(fin
     'sources_not_migrated_by_decision', 0, 'not_migrated_by_decision_by_class', struct(), ...
     'sources_became_nothing', 0, 'sources_without_row', 0, ...
     'source_rows_out_of_range', 0, 'sources_unaccounted', 0, ...
+    'sources_unaccounted_ids', {{}}, ...
     'unattributed_documents', 0, 'failures_total', 0, 'failures_by_class', struct(), ...
     'failures', struct('source_id', {}, 'class_name', {}, 'lost', {}, ...
         'lost_values', {}, 'invented', {}, 'unplaced', {}, 'deferred', {}), 'ok', false);
@@ -294,6 +306,7 @@ uidIndex = [];   % bodyUidIndex, built on first use (uidIndexBuilt)
 uidIndexBuilt = false;
 attributed = false(1, numel(final));
 hasRow = false(1, numel(bodies));
+accounted = false(1, numel(bodies));   % counted under a reason (sources_unaccounted_ids)
 for r = 1:numel(rows)
     row = rows(r);
     if row.input_index < 1 || row.input_index > numel(bodies)
@@ -315,6 +328,7 @@ for r = 1:numel(rows)
         report.sources_quarantined = report.sources_quarantined + 1;
         if isempty(row.id) || ~any(strcmp(finalIds, row.id))
             report.sources_still_quarantined = report.sources_still_quarantined + 1;
+            accounted(row.input_index) = true;
             continue;
         end
         % a later pass put a document under its v1 id (sources_resolved_by_batch_pass)
@@ -351,6 +365,7 @@ for r = 1:numel(rows)
                 report.sources_not_migrated_by_decision + 1;
             report.not_migrated_by_decision_by_class = ...
                 bump(report.not_migrated_by_decision_by_class, cls);
+            accounted(row.input_index) = true;
             continue;
         end
     else
@@ -376,6 +391,7 @@ for r = 1:numel(rows)
         if ~any(strcmp(cls, BATCH_PASS_INVERSES())) || (~any(present) && isempty(located))
             report.sources_changed_by_batch_pass = report.sources_changed_by_batch_pass + 1;
             report.changed_by_class = bump(report.changed_by_class, cls);
+            accounted(row.input_index) = true;
             continue;
         end
         afterPass = true;   % compared on what remains (AN INVERSE FOR A BATCH PASS)
@@ -383,6 +399,7 @@ for r = 1:numel(rows)
     if isempty(outs)
         % a source that became nothing (its migrator wrote none)
         report.sources_became_nothing = report.sources_became_nothing + 1;
+        accounted(row.input_index) = true;
         continue;
     end
     docs = finalBodies(where(present));
@@ -413,6 +430,7 @@ for r = 1:numel(rows)
         if strcmp(err.identifier, 'did2:convert:roundtrip:noInverse')
             report.sources_no_inverse = report.sources_no_inverse + 1;
             report.no_inverse_by_class = bump(report.no_inverse_by_class, cls);
+            accounted(row.input_index) = true;
             continue;
         end
         rethrow(err);
@@ -427,6 +445,7 @@ for r = 1:numel(rows)
         c.ok = isempty(c.lost) && isempty(c.invented) && isempty(c.unplaced);
     end
     report.sources_compared = report.sources_compared + 1;
+    accounted(row.input_index) = true;
     report.deferred_to_second_pass = noteDeferred(report.deferred_to_second_pass, c, cls);
     if afterPass
         report.sources_compared_after_batch_pass = report.sources_compared_after_batch_pass + 1;
@@ -461,13 +480,18 @@ for r = 1:numel(rows)
 end
 report.unattributed_documents = nnz(~attributed);
 report.sources_without_row = nnz(~hasRow);
-report.sources_unaccounted = report.sources_inspected - report.sources_compared ...
-    - report.sources_still_quarantined - report.sources_not_migrated_by_decision ...
-    - report.sources_became_nothing - report.sources_without_row ...
-    - report.sources_changed_by_batch_pass - report.sources_no_inverse;
+accounted(~hasRow) = true;   % counted in sources_without_row
+for k = find(~accounted)
+    id = v1Id(bodies{k});
+    if isempty(id); id = sprintf('<input %d>', k); end
+    report.sources_unaccounted_ids{end+1} = id;
+end
 report.deferred_to_second_pass.sources_compared = report.sources_compared;
 report.ok = report.sources_ok == report.sources_compared && report.ids_lost == 0 ...
     && report.sources_changed_by_batch_pass == 0 && report.sources_no_inverse == 0;
+% sources_unaccounted, and [unaccounted source fails the run]: an error when
+% it is above 0
+report = did2.convert.roundtrip.closeSourceSum(report);
 end
 
 % ===================== helpers =========================================

@@ -378,7 +378,11 @@ result.reference_integrity = ...
 % go through it, had no `whole_batch_round_trip` in its report at all (Test
 % code run 43077600408, DID-matlab 299fa0f2), so its lossless reading was not
 % measured. REPORT-ONLY, as there, and best-effort: a throw is recorded as
-% `audit_failed`, never as a clean result, and it gates nothing here.
+% `audit_failed`, never as a clean result, and it gates nothing here, with
+% ONE exception, as there: [unaccounted source fails the run] (Decided by
+% Jess Haley, 2026-11-30; DID-matlab #536). 'did2:convert:sourcesUnaccounted'
+% is recorded here and made FATAL below, after writeCorpusReport.
+sourcesUnaccountedFailure = '';
 try
     result.whole_batch_round_trip = did2.convert.roundtrip.wholeBatch(bodies, result);
     wb = result.whole_batch_round_trip;
@@ -399,7 +403,13 @@ try
         wb.sources_unaccounted, wb.unattributed_documents);
 catch wbErr
     result.whole_batch_round_trip = struct('audit_failed', wbErr.message);
-    fprintf('[PRED] WHOLE-BATCH ROUND TRIP NOT MEASURED: %s\n', wbErr.message);
+    if strcmp(wbErr.identifier, 'did2:convert:sourcesUnaccounted')
+        sourcesUnaccountedFailure = wbErr.message;
+        result.whole_batch_round_trip.failed = wbErr.identifier;
+        fprintf('[PRED] WHOLE-BATCH ROUND TRIP FAILED: %s\n', wbErr.message);
+    else
+        fprintf('[PRED] WHOLE-BATCH ROUND TRIP NOT MEASURED: %s\n', wbErr.message);
+    end
 end
 
 % [instrument of an epoch interaction is a link] (Decided by Jess Haley,
@@ -436,6 +446,11 @@ for passField = {'deferred_bath_resolution', 'dataset_entity_resolution', ...
          'form and the corpus report records this under %s.pass_failed: %s'], ...
         passField{1}, passField{1}, failMsg));
 end
+% [unaccounted source fails the run] (Jess Haley, 2026-11-30; DID-matlab
+% #536): a v1 source the whole-batch round trip counted under no reason
+verifyEmpty(testCase, sourcesUnaccountedFailure, sprintf( ...
+    ['PRED: %s (the corpus report records this under ' ...
+     'whole_batch_round_trip.audit_failed)'], sourcesUnaccountedFailure));
 
 % Build a readable diagnostic so a failure tells us *which* doc and *why*.
 if result.summary.quarantine_count > 0

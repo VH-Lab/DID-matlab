@@ -111,12 +111,16 @@ function [ff, edgeName, unplaced] = jFrequencyFilter(preBody, nativeRate)
 %                                is the same number.
 %     parameters.stopbandAttentuation -> stopband_attenuation, same treatment.
 %
-%     parameters.sampleFrequency -> a method parameter 'sample frequency' in
-%                                hertz ([small unread settings] (2), Jess
-%                                Haley, 2026-10-26; it was not carried, as the
-%                                frequency_filter model has no sample_rate). For
-%                                an all-pass (no method is built) it has no
-%                                home and the document is carried as v1.
+%     parameters.sampleFrequency -> a method parameter in hertz ([small
+%                                unread settings] (2), Jess Haley, 2026-10-26;
+%                                it was not carried, as the frequency_filter
+%                                model has no sample_rate), its variable
+%                                NCIT:C142234 "Digital Sampling Rate" ([sample
+%                                frequency is NCIT digital sampling rate], Jess
+%                                Haley, 2026-11-30; name-only 'sample
+%                                frequency' before). For an all-pass (no method
+%                                is built) it has no home and the document is
+%                                carried as v1.
 %     label     -> method.name   Not written when it equals `type`: in the
 %                                  real PRED document `type` and `label` are
 %                                  BOTH "high" -- the same fact twice. The
@@ -358,9 +362,14 @@ for k = 1:size(dbNames, 1)
 end
 % the design's sample frequency, as the writer states it (Hz: filterData
 % normalises by 0.5 * sr) -- [small unread settings] (2), Jess Haley,
-% 2026-10-26. The variable has no registered term yet, so it is name-only.
+% 2026-10-26. Its variable is NCIT:C142234 "Digital Sampling Rate": Decided by
+% Jess Haley, 2026-11-30 [sample frequency is NCIT digital sampling rate]
+% (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486). It was
+% the name-only 'sample frequency' before. The round trip reads it by that node
+% (did2.convert.roundtrip.pyraview).
 if ~isempty(sampleFrequency)
-    p{end+1} = did2.build.parameter(jLabel('sample frequency'), ...
+    p{end+1} = did2.build.parameter( ...
+        did2.convert.registeredTerm('NCIT:C142234', 'Digital Sampling Rate'), ...
         'Value', sampleFrequency, 'Unit', did2.convert.registeredTerm('om:hertz', 'hertz'), ...
         'SourceValue', sampleFrequency, 'SourceUnit', jSourceUnit('Hz'));
 end
