@@ -1114,6 +1114,10 @@ result.element_subjects = batchElementSubjects;
 % did2.convert.resolveEpochProbemap, which builds the ones it keeps; taken now,
 % before a batch pass's own v1_to_v2 call resets the store.
 result.deferred_element_types = did2.convert.deferredElementTypes('snapshot');
+% The elements migrators_j.element carried whole under carry-181 instead of
+% keeping an `element type` statement ([element type not rebuilt carries the
+% element], Jess Haley, 2026-11-30), counted for the batch pass's report.
+result.element_type_carries = did2.convert.deferredElementTypes('carries');
 
 % PHASE 1, REPORT-ONLY (V_eta_ground_truth_plan.md). Count the data that
 % migrates away without a trace: required depends_on edges left empty, and
