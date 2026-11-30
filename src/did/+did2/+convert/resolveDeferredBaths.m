@@ -215,10 +215,13 @@ end
 % whose v1 NCIm node has a registered ChEBI row is written under the ChEBI
 % node, and v1's OM:MolarVolumeUnit "Molar" and OM:Acidity "pH" as the
 % registered om:molar and UO:0000196, through the tables in
-% did2.convert.bathTermCorrections (the round trip reverses them). A chemical
-% with no ChEBI row, the vasotocin antagonist's empty node `NCIm:` among them
-% ([vasotocin antagonist waits for the Dab import]), stays unregistered and
-% its bath is carried.
+% did2.convert.bathTermCorrections (the round trip reverses them). Dab's
+% three chemicals with no ChEBI node (NCIm:C0069860, NCIm:C1172904,
+% NCIm:C0078080) keep their NCIm node, written under the registry's name for
+% it (the round trip gives v1's name back); a registry that does not hold one
+% leaves it unregistered and its bath is carried. The vasotocin antagonist's
+% empty node `NCIm:` ([vasotocin antagonist waits for the Dab import]) stays
+% unregistered and its bath is carried.
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration
@@ -736,9 +739,10 @@ for i = 1:numel(mixture)
     end
     % [bath chemicals take ChEBI] (Decided by Jess Haley, 2026-11-30): a v1
     % NCIm chemical with a registered ChEBI row is written under that ChEBI
-    % node and its registered name (did2.convert.bathTermCorrections); any
-    % other chemical as registeredTerm gives it, and an unregistered one is
-    % refused by the term check, so the bath is carried (carry-180)
+    % node and its registered name, and an NCIm-only chemical under its NCIm
+    % node and registered name (did2.convert.bathTermCorrections); any other
+    % chemical as registeredTerm gives it, and an unregistered one is refused
+    % by the term check, so the bath is carried (carry-180)
     sub = did2.convert.bathTermCorrections('chemical', chem.node, chem.name);
     c = did2.build.document('chemical', struct('value', struct('substance', sub)), o{:});
     bodies{end+1} = c; %#ok<AGROW>

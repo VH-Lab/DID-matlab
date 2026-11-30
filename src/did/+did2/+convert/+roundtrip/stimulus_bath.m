@@ -44,7 +44,10 @@ function [v1, spec] = stimulus_bath(bodies)
 %                                      reversed (v1's NCIm node and v1's own
 %                                      name for a chemical written under its
 %                                      ChEBI node, [bath chemicals take
-%                                      ChEBI]; OM:MolarVolumeUnit "Molar" and
+%                                      ChEBI]; v1's own name for an NCIm-only
+%                                      chemical written under its registered
+%                                      name, the same decision;
+%                                      OM:MolarVolumeUnit "Molar" and
 %                                      OM:Acidity "pH" for om:molar and
 %                                      UO:0000196, [bath units corrected, not
 %                                      synonyms]; Jess Haley, 2026-11-30), and
