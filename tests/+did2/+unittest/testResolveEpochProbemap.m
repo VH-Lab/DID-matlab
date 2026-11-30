@@ -320,7 +320,10 @@ function testTwoProbesInOneFileShareItsBodyAndEachKeepsItsChannels(testCase)
 % channel-grouping .txt), each owned by BOTH observations; each probe keeps its
 % own channels on its own wiring relation to the rig (Jess Haley 2026-11-01
 % [probe wiring is a relation]). `epochid://` is not a
-% file. Formats by extension: .rhd Binary format, .txt Textual format.
+% file. Formats by extension: .rhd Binary format, .txt Textual format
+% ([text epoch files take their own format], Jess Haley, 2026-11-30: a .txt
+% file stays EDAM:format_2330; .csv and .tsv:
+% testTextEpochFilesTakeTheirOwnFormat).
 subj = subjectBody('spec_f', 'sess_f', 'L');
 elA  = elementBody('el_fa', 'sess_f', 'a', '1', 'n-trode', 1, 'spec_f');
 elB  = elementBody('el_fb', 'sess_f', 'b', '1', 'n-trode', 1, 'spec_f');
@@ -351,6 +354,109 @@ verifyEqual(testCase, sort(fmts), sort({'EDAM:format_2333', 'EDAM:format_2330'})
 ch1 = channelsOf(out, obs{1}); ch2 = channelsOf(out, obs{2});
 verifyNotEmpty(testCase, ch1); verifyNotEmpty(testCase, ch2);
 verifyNotEqual(testCase, double(ch1(1).numeric(:))', double(ch2(1).numeric(:))');
+end
+
+function testTextEpochFilesTakeTheirOwnFormat(testCase)
+% Decided by Jess Haley, 2026-11-30 [text epoch files take their own format]
+% (did-schema docs/plans/did_v2_go_forward_class_audit.md): a .csv epoch file
+% is EDAM:format_3752 "CSV", a .tsv file EDAM:format_3475 "TSV" and a .txt file
+% EDAM:format_2330 "Textual format". INVERTED: all three were format_2330.
+% CONTROL: a .dat file keeps its existing path, Binary format
+% (EDAM:format_2333). With did2.build.unregisteredTerms collecting, none of
+% the four formats is recorded; the collector is live (a label built in the
+% same window is recorded).
+subj = subjectBody('spec_x', 'sess_x', 'L');
+el   = elementBody('el_x', 'sess_x', 'a', '1', 'n-trode', 1, 'spec_x');
+daq  = daqsystemBody('acqsys_x', 'sess_x', 'intan1');
+ing  = ingestedWithDeviceRows('ing_x', 'sess_x', 't0x', { ...
+    {'a', '1', 'n-trode', 'intan1:ai1-4', 'L'}}, ...
+    {'/data/t0x/t0x.dat', '/data/t0x/table.csv', '/data/t0x/table.tsv', ...
+     '/data/t0x/notes.txt'});
+did2.build.unregisteredTerms('-reset');
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
+testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
+[out, rep] = decompose({sessionBody('sd_x', 'sess_x', 'ref'), subj, el, daq, ing});
+rows = did2.build.unregisteredTerms();
+% the control label is built with the check off, so it is collected, not refused
+prevCheck = did2.schema.cache.strictMode('TermRegistry', false);
+did2.build.parameter('zz control label not in the registry', 'Text', 'x');
+did2.schema.cache.strictMode('TermRegistry', prevCheck);
+control = did2.build.unregisteredTerms();
+verifyTrue(testCase, any(strcmp({control.name}, 'zz control label not in the registry')), ...
+    'CONTROL: the collector records an unregistered label built in this window');
+verifyEqual(testCase, rep.bodies_by_location, 4);
+verifyEqual(testCase, rep.bodies_quarantined, 0);
+want = containers.Map({'t0x.dat', 'table.csv', 'table.tsv', 'notes.txt'}, ...
+    {'EDAM:format_2333', 'EDAM:format_3752', 'EDAM:format_3475', 'EDAM:format_2330'});
+names = containers.Map({'EDAM:format_2333', 'EDAM:format_3752', 'EDAM:format_3475', 'EDAM:format_2330'}, ...
+    {'Binary format', 'CSV', 'TSV', 'Textual format'});
+bodies = bodiesOfClass(out, 'opaque_body');
+seen = {};
+for i = 1:numel(bodies)
+    loc = char(bodies{i}.files.file_info(1).locations.location);
+    [~, n, e] = fileparts(loc);
+    key = [n e];
+    if ~isKey(want, key); continue; end
+    seen{end+1} = key; %#ok<AGROW>
+    f = bodies{i}.data_body.format;
+    verifyEqual(testCase, char(f.node), want(key), key);
+    verifyEqual(testCase, char(f.name), names(want(key)), key);
+end
+verifyEqual(testCase, sort(seen), sort(keys(want)), 'every file body inspected');
+recorded = {};
+if ~isempty(rows); recorded = [{rows.name}, {rows.node}]; end
+for t = {'Textual format', 'CSV', 'TSV', 'Binary format', 'EDAM:format_2330', ...
+        'EDAM:format_3752', 'EDAM:format_3475', 'EDAM:format_2333'}
+    verifyFalse(testCase, any(strcmp(recorded, t{1})), [t{1} ': not registered']);
+end
+end
+
+function testAnImagingRowsVariableIsTheRegisteredTerm(testCase)
+% Decided by Jess Haley, 2026-11-30 [imaging intensity is the registered term]
+% (did-schema docs/plans/did_v2_go_forward_class_audit.md): an imaging row's
+% recording observation has the variable NCIT:C221750 "Imaging Signal
+% Intensity", not the bare name "intensity"; its value kind stays
+% `intensity`. With did2.build.unregisteredTerms collecting, "intensity" is
+% never recorded. CONTROL: a voltage row in the same batch keeps its
+% AFO:AFR_0001916 variable, and the collector is live.
+subj = subjectBody('spec_i', 'sess_i', 'L');
+ing  = ingestedWithRows('ing_i', 'sess_i', 't0i', { ...
+    {'cam', '', 'two-photon-imaging', 'L'}, ...
+    {'v',   '', 'n-trode',            'L'}});
+did2.build.unregisteredTerms('-reset');
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
+testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
+[out, rep] = decompose({sessionBody('sd_i', 'sess_i', 'ref'), subj, ing});
+rows = did2.build.unregisteredTerms();
+% the control label is built with the check off, so it is collected, not refused
+prevCheck = did2.schema.cache.strictMode('TermRegistry', false);
+did2.build.parameter('zz control label not in the registry', 'Text', 'x');
+did2.schema.cache.strictMode('TermRegistry', prevCheck);
+control = did2.build.unregisteredTerms();
+verifyTrue(testCase, any(strcmp({control.name}, 'zz control label not in the registry')), ...
+    'CONTROL: the collector records an unregistered label built in this window');
+verifyEqual(testCase, rep.observations_emitted, 2);
+nImg = 0; nVolt = 0;
+for b = bodiesNamed(out, 'migrated_probemap_observation')
+    k = char(did2.unittest.helpers.classKey(b{1}));
+    v = b{1}.statement.variable;
+    switch k
+        case 'observation+intensity'
+            nImg = nImg + 1;
+            verifyEqual(testCase, char(v.node), 'NCIT:C221750');
+            verifyEqual(testCase, char(v.name), 'Imaging Signal Intensity');
+        case 'observation+voltage'
+            nVolt = nVolt + 1;
+            verifyEqual(testCase, char(v.node), 'AFO:AFR_0001916', 'CONTROL: voltage');
+    end
+end
+verifyEqual(testCase, [nImg nVolt], [1 1]);
+names = {};
+if ~isempty(rows); names = {rows.name}; end
+verifyFalse(testCase, any(strcmp(names, 'intensity')), 'the bare name "intensity" is built');
+verifyFalse(testCase, any(strcmp(names, 'Imaging Signal Intensity')), 'the term is registered');
 end
 
 function testAnIngestedEpochTakesItsArchiveAsAttached(testCase)

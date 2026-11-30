@@ -358,6 +358,106 @@ d = onlyClass(testCase, out, 'generic_file');
 verifyEqual(testCase, char(d.get('document_class.schema_version')), 'did_v1');
 end
 
+% ============ [generic file with no format needs mapping] ==================
+% Decided by Jess Haley, 2026-11-30 (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): "a v1 `generic_file` whose
+% `formatOntology` is empty ... is carried whole as v1 under a document-level
+% `needs_mapping` carry row, carry-179, resolved by the dataset's import
+% stating the format; an `opaque_body` requires a format, so the document
+% cannot convert without it, and the migration writes no "generic file" name".
+
+function testAGenericFileWithNoFormatIsCarriedAndOneWithAFormatFolds(testCase)
+% INVERTED: the fold used to convert a generic_file with an empty
+% formatOntology, its opaque_body's format the name "generic file". CONTROL:
+% a generic_file WITH a format, labelled the same way in the same batch,
+% still folds, its body's format the source's. With
+% did2.build.unregisteredTerms collecting, "generic file" is never built; the
+% collector is live (a label built in the same window is recorded).
+did2.build.unregisteredTerms('-reset');
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
+testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
+[out, rep] = genericFileFold();
+rows = did2.build.unregisteredTerms();
+did2.build.parameter('zz control label not in the registry', 'Text', 'x');
+control = did2.build.unregisteredTerms();
+verifyTrue(testCase, any(strcmp({control.name}, 'zz control label not in the registry')), ...
+    'CONTROL: the collector records an unregistered label built in this window');
+names = {};
+if ~isempty(rows); names = {rows.name}; end
+verifyFalse(testCase, any(strcmp(names, 'generic file')), 'the name "generic file" is built');
+verifyEqual(testCase, rep.generic_files_seen, 2);
+verifyEqual(testCase, rep.files_folded, 1, 'CONTROL: the file with a format folds');
+verifyEqual(testCase, rep.refused_no_format, 1);
+verifyEqual(testCase, rep.refused_total, 1);
+verifyEqual(testCase, rep.fold_quarantined, 0);
+verifyNoQuarantine(testCase, out, 'generic_file');
+% the file with no format: its v1 document, untouched, stamped did_v1
+nf = byId(out, 'gf_nf');
+assertNotEmpty(testCase, nf, 'the file with no format is not in the batch');
+verifyEqual(testCase, char(nf.get('document_class.class_name')), 'generic_file');
+verifyEqual(testCase, char(nf.get('document_class.schema_version')), 'did_v1');
+verifyEqual(testCase, char(nf.get('generic_file').formatOntology), '');
+% its carry note cites carry-179
+n = out.summary.migration_notes.carried_as_v1;
+ix = find(strcmp(n.ids, 'gf_nf'), 1);
+assertNotEmpty(testCase, ix, 'no carried_as_v1 note for the file with no format');
+verifyTrue(testCase, startsWith(n.details{ix}, '[carry-179] needs_mapping:'), n.details{ix});
+verifyTrue(testCase, any(strcmp(n.register_rows, 'carry-179')));
+% CONTROL: the file with a format is the statement, and its bytes' body
+% states the source's format
+wf = byId(out, 'gf_wf');
+assertNotEmpty(testCase, wf, 'the file with a format is not in the batch');
+verifyEqual(testCase, char(did2.unittest.helpers.classKey(wf)), 'observation+term');
+body = [];
+for k = 1:numel(out.migrated)
+    b = out.migrated{k};
+    if strcmp(b.className(), 'opaque_body') && strcmp(depValue(b, 'owner_id'), 'gf_wf')
+        body = b;
+    end
+end
+assertNotEmpty(testCase, body, 'CONTROL: no opaque_body owned by the folded file');
+verifyEqual(testCase, char(body.get('data_body.format').node), 'EMPTY:0000253');
+end
+
+function [out, rep] = genericFileFold()
+% pass 1 then the fold on two labelled generic_files of one subject, neither
+% stating its dates (a file that states one is refused first, for its dates):
+% gf_nf with an empty formatOntology, gf_wf with the writer's
+sub = struct();
+sub.document_class = struct('class_name', 'subject', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+sub.depends_on = struct('name', {}, 'value', {});
+sub.base = struct('id', 'subj_gf', 'session_id', 'sess_1', ...
+    'name', 'subject', 'datestamp', '2024-06-01T12:00:00.000Z');
+sub.subject = struct('local_identifier', 'plasmidHostStrain', 'description', '');
+nf = genericFileWriterBody('gf_nf', 'sess_1', 'subj_gf');
+nf.generic_file = rmfield(nf.generic_file, {'dateCreated', 'dateUpdated'});
+nf.generic_file.formatOntology = '';
+wf = genericFileWriterBody('gf_wf', 'sess_1', 'subj_gf');
+wf.generic_file = rmfield(wf.generic_file, {'dateCreated', 'dateUpdated'});
+batch = {sub, nf, labelOf('gf_nf_lbl', 'gf_nf'), wf, labelOf('gf_wf_lbl', 'gf_wf')};
+out = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+[out, rep] = did2.convert.foldGenericFiles(out, 'Validate', false, 'TargetVersion', 'did_v2');
+end
+
+function v1 = labelOf(id, targetId)
+% the writer's sibling ontologyLabel (+ndi/+setup/+conv/+babu/import.m)
+v1 = did2.unittest.helpers.ndiDocument('ontologyLabel', 'Id', id, ...
+    'SessionId', 'sess_1', 'Name', 'ol', 'Datestamp', '2024-06-01T12:00:00.000Z');
+v1 = did2.unittest.helpers.setDependency(v1, 'document_id', targetId);
+v1.ontologyLabel = struct('ontologyNode', 'EDAM:data_1286');
+end
+
+function d = byId(out, id)
+d = [];
+for k = 1:numel(out.migrated)
+    if strcmp(char(out.migrated{k}.get('base.id')), id)
+        d = out.migrated{k};
+    end
+end
+end
+
 % ===================== valid_interval ======================================
 
 function testValidIntervalPassesThroughIdAndEdgePreserved(testCase)

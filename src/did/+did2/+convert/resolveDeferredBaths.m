@@ -191,22 +191,23 @@ arguments
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
 end
 
-% The T19 TermRegistry check is OFF while this pass runs and restored after
-% (unregistered terms are still collected when
-% did2.build.unregisteredTerms('-collect') is on). [early migration pieces
-% fixed] item 3 (Jess Haley, 2026-10-26, did-schema
-% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486) keeps the check on
-% during migration, but this pass still builds terms the registry does not
-% hold, so it cannot be armed until the team registers them or decides
-% otherwise (VH-Lab/DID-matlab#526 measured it). The terms that block it:
-%   - the bath's chemicals (chemical.value.substance), taken from the v1
-%     mixture table's own nodes, e.g. NCIm:C1098706 "arginine-vasopressin",
-%     NCIm:C0078080, NCIm:C0037494 "sodium chloride", NCIm:C0032825
-%     "potassium chloride" (testRawV1RoundTripBath's Dabrowska and Marder
-%     baths), and the bath location's anatomy term, e.g. UBERON:8910010; with
-%     the check on, every one of those baths is left quarantined.
-prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
-restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default),
+% so a term this pass builds that the registry does not hold is an error,
+% did2:build:unregisteredTerm (it is still collected when
+% did2.build.unregisteredTerms('-collect') is on). Decided by Jess Haley,
+% 2026-11-30 [bath terms checked, unregistered baths carried] (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): "`resolveDeferredBaths` runs
+% with the term check on: a bath whose chemical or location term (taken from
+% the v1 dataset's own mixture table, e.g. NCIm:C1098706
+% arginine-vasopressin, UBERON:8910010) is not registered stays carried as v1,
+% lossless, and each dataset's import registers its own chemicals; the
+% substance slot is not exempted". Until then the pass turned the check off
+% (VH-Lab/DID-matlab#526), and with the check on a refused bath was left
+% QUARANTINED (refused_bath_assembly_failed, its deferral reason kept): the
+% refusal is thrown by did2.build inside makeBath and caught at STAGE 4. Now
+% a refusal of that identifier carries the v1 source whole, stamped
+% 'did_v1', with a `carried_as_v1` note naming the refused term, counted in
+% `baths_carried_unregistered_term` (see STAGE 4).
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration
@@ -244,6 +245,7 @@ report = struct( ...
     'bath_clocks_defaulted',          0, ...
     'baths_carried_no_clock',         0, ...
     'baths_carried_unread_unit',      0, ...
+    'baths_carried_unregistered_term', 0, ...
     'unexpected_error_reasons',       {{}}, ...
     'ran',                            false);
 result.deferred_bath_resolution = report;
@@ -389,11 +391,31 @@ for k = 1:numel(q)
         end
     end
 
-    % STAGE 4: assembly. A throw here is always a defect in this file.
+    % STAGE 4: assembly. A throw here is a defect in this file, except one:
+    % did2:build:unregisteredTerm, a chemical, unit or location term the term
+    % registry does not hold. [bath terms checked, unregistered baths carried]
+    % (Decided by Jess Haley, 2026-11-30): that bath "stays carried as v1,
+    % lossless", its v1 source leaving the quarantine whole, stamped
+    % 'did_v1', with the refusal as the note's reason.
     try
         [bathBodies, anchorInfo] = makeBath(v1Body, subjectId, stimulatorId, ...
             clockByElementEpoch, options.TargetVersion);
     catch assembleErr
+        if strcmp(assembleErr.identifier, 'did2:build:unregisteredTerm')
+            if isfield(v1Body, 'document_class') && isstruct(v1Body.document_class)
+                v1Body.document_class.schema_version = 'did_v1';
+            end
+            carriedBodies{end+1} = v1Body; %#ok<AGROW>
+            % (concatenated, not sprintf'd: the refusal's text is data)
+            carriedNotes{end+1} = ['needs_mapping: a term the term registry ' ...
+                'does not hold: ' char(assembleErr.message) ' ([bath terms ' ...
+                'checked, unregistered baths carried]: the dataset''s import ' ...
+                'registers its own chemicals)']; %#ok<AGROW>
+            report.baths_carried_unregistered_term = ...
+                report.baths_carried_unregistered_term + 1;
+            keep(k) = false;   % carried -> drop the original deferral
+            continue;
+        end
         report.refused_bath_assembly_failed = ...
             report.refused_bath_assembly_failed + 1;
         [report, seenErrorIds] = noteUnexpected(report, seenErrorIds, ...
@@ -801,7 +823,9 @@ for k = 1:numel(bodies)
     else
         result.passthrough = rec;
     end
-    % carry-register: carry-157
+    % carry-register: carry-155 carry-157; none for a bath carried because a
+    %   term it names is not registered ([bath terms checked, unregistered
+    %   baths carried], Jess Haley, 2026-11-30: no register row yet)
     did2.convert.reportNote('carried_as_v1', 'stimulus_bath', id, notes{k});
 end
 fresh = did2.convert.reportNote('collect');

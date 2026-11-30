@@ -156,6 +156,9 @@ POST_PASSES = [
         # [Dab bath units are Dabrowska's] (Jess Haley, 2026-11-03): a bath with
         # a mixture row in "osm" or "saturation" is carried as v1
         ("baths_carried_unread_unit", "baths CARRIED as v1: a row in osm / saturation (carry-155)"),
+        # [bath terms checked, unregistered baths carried] (Jess Haley,
+        # 2026-11-30): a bath naming a term the registry does not hold
+        ("baths_carried_unregistered_term", "baths CARRIED as v1: a term the registry does not hold"),
         ("bath_anchors_no_time", "  'no_time' clock: session anchor kept"),
         ("bath_anchors_handed_over", "anchors handed to epochMint for their epoch"),
     ]),
@@ -946,6 +949,9 @@ POST_PASSES = [
         # date_created/date_updated have no home in the data_body model is no
         # longer folded with the dates dropped; it is refused and carried as v1.
         ("refused_unplaced_dates", "  dates have no home: CARRIED AS v1"),
+        # [generic file with no format needs mapping] (Jess Haley, 2026-11-30):
+        # an empty formatOntology is carried as v1 (carry-179)
+        ("refused_no_format", "  no formatOntology: CARRIED AS v1 (carry-179)"),
         # pass 1 carried it as v1 (carry-100, carry-064): never folded
         ("refused_carried_as_v1", "  carried as v1 by pass 1: not folded"),
         ("fold_quarantined", "QUARANTINED by the fold"),
