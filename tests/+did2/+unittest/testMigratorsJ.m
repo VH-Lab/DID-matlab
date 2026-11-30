@@ -1268,15 +1268,18 @@ if ~isempty(form)
     verifyEqual(testCase, form.get('document_class.class_name'), 'formulation');
     conc = form.get('formulation.value').ingredients(1).concentration;
     verifyEqual(testCase, conc.source_numeric, 1e-5, 'AbsTol', 1e-12);
-    verifyEqual(testCase, conc.source_unit.name, 'Molar');
     % [canonical absent only as needs info] (Jess Haley, 2026-10-30): the
-    % unit table knows Molar (om:molar), so the canonical is filled; the
-    % source's term {OM:MolarVolumeUnit, Molar} is kept as written
+    % unit table knows Molar (om:molar), so the canonical is filled.
+    % INVERTED 2026-11-30: the source's term {OM:MolarVolumeUnit, Molar} was
+    % kept as written; [treatment units corrected like baths] (Decided by
+    % Jess Haley, 2026-11-30) writes it as om:molar "molar"
+    % (did2.convert.bathTermCorrections 'unit')
     verifyTrue(testCase, isfield(conc, 'molar'), 'a Molar row gets its canonical molar');
     if isfield(conc, 'molar')
         verifyEqual(testCase, conc.molar, 1e-5, 'AbsTol', 1e-12);
     end
-    verifyEqual(testCase, conc.source_unit.node, 'OM:MolarVolumeUnit');
+    verifyEqual(testCase, conc.source_unit.node, 'om:molar');
+    verifyEqual(testCase, conc.source_unit.name, 'molar');
 end
 % the header row is not a chemical
 verifyEqual(testCase, m.get('statement.variable').name, 'clozapine N-oxide');
@@ -1312,9 +1315,15 @@ for c = 1:size(cases, 1)
         if isfield(conc, 'molar')
             verifyEqual(testCase, conc.molar, 2.5e-6, 'AbsTol', 1e-15, label);
         end
-        given = did2.convert.registeredTerm(cases{c, 1}, cases{c, 2});
+        % CHANGED 2026-11-30: the term the row gives is read through the bath
+        % unit table ([treatment units corrected like baths], Decided by Jess
+        % Haley, 2026-11-30): OM:MolarVolumeUnit "Molar" is om:molar "molar";
+        % every other case here is as registeredTerm gives it
+        given = did2.convert.bathTermCorrections('unit', cases{c, 1}, cases{c, 2});
         verifyEqual(testCase, char(conc.source_unit.name), char(given.name), ...
             [label ': the source unit is the term the row gives']);
+        verifyEqual(testCase, char(conc.source_unit.node), char(given.node), ...
+            [label ': the source unit node']);
         fs = form.toStruct();
         verifyFalse(testCase, any(contains(gapFieldsJ(fs), 'concentration')), ...
             [label ': no gap for a computed canonical']);
@@ -7832,4 +7841,75 @@ verifyFalse(testCase, contains(notes, 'carry-170'), notes);
 verifyNotEmpty(testCase, firstOfClassJ(out.migrated, 'device'), 'the stimulator must convert');
 verifyEmpty(testCase, did2.convert.probemapSubjects('others', 'el_1'), ...
     'its own subject is not "another"');
+end
+
+% ============ a probe-map row of another type ============================
+%
+% Decided by Jess Haley, 2026-11-30 [probe map type mismatch is malformed]
+% (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486,
+% answer "11. A"): a probe-map row whose type differs from its element's type
+% is malformed, as a row naming another subject is under carry-170; the
+% element is carried whole as v1 citing carry-170, nothing lost.
+
+function batch = typedRowsBatch(rows)
+% otherSubjectBatch's stimulator el_1 and its two subjects, with one
+% epochfiles_ingested per row of ROWS ({subjectstring, type} each) naming el_1
+batch = otherSubjectBatch({});
+for k = 1:size(rows, 1)
+    efi = struct();
+    efi.document_class = struct('class_name', 'epochfiles_ingested', 'class_version', '1.0.0', ...
+        'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+    efi.depends_on = struct('name', {'filenavigator_id'}, 'value', {'fn_1'});
+    efi.base = struct('id', sprintf('efi_%d', k), 'session_id', 'sess_09', ...
+        'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
+    efi.epochfiles_ingested = struct('epoch_id', sprintf('t%05d', k), ...
+        'files', {{sprintf('t%05d.abf', k)}}, ...
+        'epochprobemap', sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+        'bath_a\t1\t%s\tdab_ephys:ao1\t%s\n'], rows{k, 2}, rows{k, 1}));
+    batch{end+1} = jsondecode(jsonencode(efi)); %#ok<AGROW>
+end
+end
+
+function testAnElementWhoseRowsNameAnotherTypeIsCarried(testCase)
+% the carried case: one of its rows names the type 'display', not its own
+% 'stimulator'; the note cites carry-170 and names both types
+batch = typedRowsBatch({'rat_own@lab', 'stimulator'; 'rat_own@lab', 'display'});
+[carried, notes] = did2.unittest.helpers.carryNote(batch);
+verifyTrue(testCase, carried, ['the element is carried as its untouched v1 ' ...
+    'source: ' notes]);
+verifyTrue(testCase, contains(notes, ['[carry-170] malformed: its epochprobemap rows ' ...
+    'name a type other than its own "stimulator" ("display") ([probe map type ' ...
+    'mismatch is malformed])']), notes);
+verifyEqual(testCase, did2.convert.probemapSubjects('othertypes', 'el_1'), {'display'});
+c = did2.convert.probemapSubjects('census');
+verifyEqual(testCase, [c.elements, c.elements_named, c.elements_other_subject, ...
+    c.elements_other_type], [1 1 0 1], 'the census');
+% every row of another type is the same case
+[carried, notes] = did2.unittest.helpers.carryNote(typedRowsBatch({'rat_own@lab', 'display'}));
+verifyTrue(testCase, carried, notes);
+end
+
+function testAnElementWhoseRowsStateItsTypeConverts(testCase)
+% the control: every row states the element's own type (whitespace aside),
+% so it converts
+batch = typedRowsBatch({'rat_own@lab', 'stimulator'; 'rat_own@lab', ' stimulator '});
+[carried, notes, out] = did2.unittest.helpers.carryNote(batch);
+verifyFalse(testCase, carried, notes);
+verifyFalse(testCase, contains(notes, 'carry-170'), notes);
+verifyNotEmpty(testCase, firstOfClassJ(out.migrated, 'device'), 'the stimulator must convert');
+verifyEmpty(testCase, did2.convert.probemapSubjects('othertypes', 'el_1'));
+c = did2.convert.probemapSubjects('census');
+verifyEqual(testCase, [c.elements, c.elements_named, c.elements_other_subject, ...
+    c.elements_other_type], [1 1 0 0], 'the census');
+end
+
+function testAnElementWhoseRowsNameAnotherSubjectStillCarries(testCase)
+% the control: a row naming another subject, of the element's own type, is
+% still carried under carry-170 for its subject, not for its type
+batch = typedRowsBatch({'rat_own@lab', 'stimulator'; 'rat_other@lab', 'stimulator'});
+[carried, notes] = did2.unittest.helpers.carryNote(batch);
+verifyTrue(testCase, carried, notes);
+verifyTrue(testCase, contains(notes, ['[carry-170] malformed: its epochprobemap rows ' ...
+    'name a subject other than its own (rat_other@lab)']), notes);
+verifyFalse(testCase, contains(notes, 'name a type other than its own'), notes);
 end

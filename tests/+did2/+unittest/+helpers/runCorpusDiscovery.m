@@ -95,6 +95,22 @@ restoreCollect = onCleanup(@() did2.build.unregisteredTerms('-collect', prevColl
 result = did2.convert.v1_to_v2(bodies, 'Validate', true, ...
     'TargetVersion', options.TargetVersion);
 
+% The probe-map census v1_to_v2 indexed (did2.convert.probemapSubjects), read
+% before any later pass resets it: how many v1 elements the batch holds, how
+% many a probe-map row names, and how many migrators_j.element carries under
+% carry-170 for a row naming another subject or another type ([element whose
+% probe maps name another subject is malformed], 2026-11-26; [probe map type
+% mismatch is malformed], Jess Haley, 2026-11-30).
+try
+    pmc = did2.convert.probemapSubjects('census');
+    fprintf(['  probe-map census: %d v1 element(s) indexed, %d named by a ' ...
+             'probe-map row; %d whose rows name another subject, %d whose ' ...
+             'rows name another type (carry-170)\n'], pmc.elements, ...
+        pmc.elements_named, pmc.elements_other_subject, pmc.elements_other_type);
+catch err
+    fprintf('  probe-map census: not measured (%s)\n', err.message);
+end
+
 % Coarse, DID-only second pass: resolve the stimulus_baths the per-document
 % converter deferred (needsSessionContext), using the migrated element docs
 % already in this batch for subject_id + a session_relative anchor. This is

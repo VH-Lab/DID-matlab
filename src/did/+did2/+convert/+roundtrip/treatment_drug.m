@@ -12,7 +12,11 @@ function [v1, spec] = treatment_drug(bodies)
 %     depends_on(1) subject_id         the manipulation's `entity_id`, or the
 %                                     `part_of` parent of the region part it names
 %     treatment_drug.mixture_table     one row per chemical (treatmentRows),
-%                                      compared row by row (sameMixture)
+%                                      each unit through the bath unit table
+%                                      reversed (v1Units: [treatment units
+%                                      corrected like baths], Jess Haley,
+%                                      2026-11-30), compared row by row
+%                                      (sameMixture, units through the table)
 %     treatment_drug.location_ontologyNode, location_ontologyName,
 %     location_name                    a dose: the site observation's term;
 %                                      an immersion: the bath (SPEC). The
@@ -50,7 +54,7 @@ if isempty(p.manip)
 end
 [base, ~] = rebuildBase(p.manip);
 
-block = struct('mixture_table', mixtureText(treatmentRows(p)));
+block = struct('mixture_table', mixtureText(v1Units(treatmentRows(p))));
 if ~isempty(p.site)
     [block.location_ontologyNode, block.location_name] = ...
         termParts(getIn(p.site, 'term', 'value'));
@@ -93,8 +97,10 @@ v1.base = struct('id', base.id, 'session_id', base.session_id, ...
 v1.treatment_drug = block;
 
 spec.same(end+1) = struct('path', 'treatment_drug.mixture_table', ...
-    'fn', @(a, b) sameMixture(a, b), 'why', ['the same rows in another ' ...
-    'layout ([spelling is notation])']);
+    'fn', @(a, b) sameMixture(a, b, true), 'why', ['the same rows in another ' ...
+    'layout ([spelling is notation]); a row''s unit compared through the ' ...
+    'bath unit table ([treatment units corrected like baths], Jess Haley, ' ...
+    '2026-11-30)']);
 spec.same(end+1) = struct('path', 'treatment_drug.location_ontologyNode', ...
     'fn', @(a, b) sameCurie(a, b), 'why', ['the site node in the registry''s ' ...
     'spelling ([spelling is notation]; V_eta_prefix_spelling_plan.md)']);
@@ -102,4 +108,20 @@ spec.same(end+1) = struct('path', 'treatment_drug.location_ontologyName', ...
     'fn', @(a, b) sameCurie(a, b), 'why', ['the site node in the registry''s ' ...
     'spelling ([spelling is notation]); the writer''s spelling of the field ' ...
     '([treatment location name is the node])']);
+end
+
+function rows = v1Units(rows)
+% [treatment units corrected like baths] (Decided by Jess Haley, 2026-11-30,
+% did-schema did_v2_go_forward_class_audit.md): the bath unit table reversed,
+% so a row written as om:molar "molar" or UO:0000196 "pH" names v1's
+% OM:MolarVolumeUnit "Molar" or OM:Acidity "pH" again; any other unit as
+% written. The chemicals are not corrected for a treatment, so they are not
+% reversed.
+for k = 1:numel(rows)
+    if ~isempty(rows(k).unode)
+        u = did2.convert.bathTermCorrections('v1unit', rows(k).unode, rows(k).uname);
+        rows(k).unode = u.node;
+        rows(k).uname = u.name;
+    end
+end
 end
