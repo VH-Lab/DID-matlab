@@ -16,7 +16,24 @@ function chemicals = jMixtureTable(raw)
 %   Each row becomes
 %       substance     {node, name}
 %       source_value  [] or the row's number
-%       source_unit   [] or the row's unit as a term (did2.convert.registeredTerm)
+%       source_unit   [] or the row's unit as a term: through the bath unit
+%                     table (did2.convert.bathTermCorrections 'unit'), else
+%                     as did2.convert.registeredTerm gives it
+%
+%   THE UNIT. Decided by Jess Haley, 2026-11-30 [treatment units corrected
+%   like baths] (did-schema did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#486, answer "9. A"): the correction [bath units
+%   corrected, not synonyms] makes for a bath table applies to a v1 drug
+%   treatment's table too, through the same table: `OM:MolarVolumeUnit`
+%   "Molar" is written as the registered `om:molar` "molar", and `OM:Acidity`
+%   "pH" as `UO:0000196` "pH". A row is the v1 node AND its unit name,
+%   ignoring case, so `OM:MolarVolumeUnit` under another name (e.g. "mM") is
+%   written as given. This reader is where every treatment path's v1 unit
+%   becomes a term (treatment_drug's mixture_table; jDoseValue and
+%   jDoseBodies write what it returns; virus_injection and treatment state no
+%   unit), and the round trip reverses it (did2.convert.roundtrip.
+%   treatment_drug).
+%
 %   Always returns >= 1 record (a blank one when nothing parses) so the
 %   formulation still names one ingredient; the blank is the curator's signal.
 
@@ -46,7 +63,8 @@ if ischar(raw) && ~isempty(strtrim(raw))
         unode = cellAt(cells, col.unode);
         uname = cellAt(cells, col.uname);
         if ~isempty(unode) || ~isempty(uname)
-            unit = did2.convert.registeredTerm(unode, uname);
+            % [treatment units corrected like baths] (header)
+            unit = did2.convert.bathTermCorrections('unit', unode, uname);
         end
         chemicals(end+1) = struct('substance', jOntologyTerm(node, name), ...
             'source_value', value, 'source_unit', unit); %#ok<AGROW>

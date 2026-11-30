@@ -218,6 +218,19 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   relation and epoch anchor are kept for it
 %   (stimulator_manipulations_not_written; [stimulator manipulation dropped],
 %   Jess Haley, 2026-11-09, did-schema did_v2_standing_wiring_plan.md).
+%   A stimulator row whose v1 epochfiles_ingested is carried whole writes no
+%   manipulation either, because the carried document already holds the row
+%   ([no stimulator manipulation on a carried row], Jess Haley, 2026-11-30,
+%   did-schema docs/plans/did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#486). The document is carried whole when it is not
+%   renamed: a row without a home, or no filenavigator_id
+%   (stimulator_manipulations_not_written_row_carried), or a manifest that
+%   fails validation (stimulator_manipulations_withheld_manifest_kept, after
+%   validation). The stimulator_manipulations_kept_* counters count the
+%   manipulations written (before validation). A manipulation that is
+%   written takes as its term the row type's registered device kind
+%   (did2.convert.elementDeviceKind), else SNOMEDCT:36645008 "Stimulator"
+%   (mkManipulation).
 %
 %   `subject_id` is the ONE required edge on the observation chain, and an empty
 %   required edge validates clean because +did2/+validate/references.m:90 skips
@@ -290,17 +303,22 @@ restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
 % the registered term]), and a text epoch file's format is CSV, TSV or Textual
 % format, all registered ([text epoch files take their own format]). The terms
 % that still block it, read from this file's code against did-schema main's
-% registry (6257fff8):
+% registry (6257fff8; rechecked at 84f9950, 2026-11-30):
 %   - a probe-map `spikes` row's observation variable, the bare name "spike"
 %     (localModality mkEntry('time', 'spike'); recordingVariable looks it up
 %     by name and the registry holds no "spike"), refused in mkObservation;
 %     testResolveEpochProbemap's testModalityRowsResolveToTheRightObservationLeaf
-%     builds one;
-%   - a kept stimulator manipulation's variable and value, the row's type by
-%     name (mkManipulation), for every stimulator type but `stimulator`
-%     (registered as SNOMEDCT:36645008 "Stimulator"): "intraoral-cannula",
-%     "optogenetic-fiber", "display", "stim-n-trode", "n-led" are not in the
-%     registry.
+%     builds one. No term is chosen for it here;
+%   - a kept `element type` mode statement (deferredTypeStatement): its
+%     variable is the bare name "element type" and its value the v1 word by
+%     name, and the registry holds no "element type" (with no node, a term
+%     passes only as a registered staged name, did2.schema.termRegistered).
+% The stimulator types no longer block it ([no stimulator manipulation on a
+% carried row], Jess Haley, 2026-11-30): a manipulation is written only for a
+% row on a converted epoch, and its term is the type's registered device kind
+% (did2.convert.elementDeviceKind: "stimulator", "intraoral-cannula",
+% "optogenetic-fiber") or SNOMEDCT:36645008 "Stimulator" ("display",
+% "stim-n-trode", "n-LED"), all registered.
 prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
 restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
@@ -330,6 +348,8 @@ report = struct( ...
     'stimulator_manipulations_kept_no_wiring',  0, ...
     'stimulator_manipulations_kept_other_subject', 0, ...
     'stimulator_manipulations_kept_other_type', 0, ...
+    'stimulator_manipulations_not_written_row_carried', 0, ...
+    'stimulator_manipulations_withheld_manifest_kept', 0, ...
     'instrument_resolved',            0, ...
     'instrument_omitted',             0, ...
     'device_strings_seen',            0, ...
@@ -802,6 +822,10 @@ epochSpecs = struct('src', {}, 'obsIds', {}, 'sid', {}, 'datestamp', {}, ...
 % #73 review item 61: per epochfiles_ingested document, the stimulator
 % manipulations it minted -- the owners of that epoch's metadata archive.
 stimSpecs = struct('manipIds', {}, 'sid', {}, 'epochString', {}, 'navId', {});
+% [no stimulator manipulation on a carried row]: manipulation id -> the
+% epochfiles_ingested it was minted from, so a manipulation whose source's
+% manifest fails validation (the source is then carried whole) is withheld
+manipSrcById = containers.Map('KeyType', 'char', 'ValueType', 'char');
 obsPairById = containers.Map('KeyType', 'char', 'ValueType', 'char');
 modeNodeByObsId = containers.Map('KeyType', 'char', 'ValueType', 'char');   % obs id -> its mode node ('' none)
 recByInstrEpoch = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -885,6 +909,11 @@ for k = 1:n
     rowsWithoutHome = 0;
     specObsIds = {};
     specManipIds = {};
+    % [no stimulator manipulation on a carried row]: this document's
+    % stimulator manipulations wait until every row is read, since whether
+    % the document is carried whole is known only then. Per entry: {the
+    % manipulation, its anchor id, its wiring id, the kept_* counter}
+    pendingManips = cell(0, 4);
     pm = probemapCharOf(b);
     rowsPM = [];
     if ~isempty(pm); rowsPM = parseProbemapRows(pm); end
@@ -1099,22 +1128,30 @@ for k = 1:n
             % ([probe map rows compared as a set]; NDI-matlab
             % ndi.vintage.ingestedEpochs, +roundtrip/private/manifestProbemap).
             % So the manipulation is still written for a row with no wiring
-            % relation, a row whose subject is not its element's (12 Dab
-            % epochs' bath rows), and a row whose type is not its element's.
+            % relation, a row whose subject is not its element's, and a row
+            % whose type is not its element's, when the row's epoch is
+            % converted. The census (VH-Lab/DID-matlab#486, 2026-11-30)
+            % finds no row of another subject in any corpus: the 25 Dab bath
+            % rows that name a second rat (bath_230616_BNSTIII_a,
+            % bath_230620_BNSTIII_a) belong to elements carried whole under
+            % carry-170 ([element whose probe maps name another subject is
+            % malformed]), so they have no wiring, and no carry row covers a
+            % row whose type is not its element's. A row whose v1
+            % epochfiles_ingested is carried whole writes none: the carried
+            % document already holds it ([no stimulator manipulation on a
+            % carried row], Jess Haley, 2026-11-30); see pendingManips,
+            % decided after the last row.
             if isempty(acId)
-                report.stimulator_manipulations_kept_no_wiring = ...
-                    report.stimulator_manipulations_kept_no_wiring + 1;
+                keptAs = 'stimulator_manipulations_kept_no_wiring';
             elseif ~((isKey(elementSubjectOf, char(instrumentId)) ...
                     && strcmp(elementSubjectOf(char(instrumentId)), subjectId)) ...
                     || isKey(observesIdxByPair, [char(instrumentId) '|' char(subjectId)]) ...
                     || (isKey(derivedParent, instrumentId) ...
                     && strcmp(derivedParent(instrumentId), subjectId)))
-                report.stimulator_manipulations_kept_other_subject = ...
-                    report.stimulator_manipulations_kept_other_subject + 1;
+                keptAs = 'stimulator_manipulations_kept_other_subject';
             elseif ~strcmp(strtrim(char(row.type)), stimulatorElementType( ...
                     instrumentId, elementTypeById, kindTypeById))
-                report.stimulator_manipulations_kept_other_type = ...
-                    report.stimulator_manipulations_kept_other_type + 1;
+                keptAs = 'stimulator_manipulations_kept_other_type';
             else
                 report.stimulator_manipulations_not_written = ...
                     report.stimulator_manipulations_not_written + 1;
@@ -1123,11 +1160,7 @@ for k = 1:n
             end
             manip = mkManipulation(row.type, subjectId, instrumentId, ...
                 anchorId, sid, datestamp, acqSystemId);
-            newBodies{end+1} = manip;              %#ok<AGROW>
-            newGroupAnchor{end+1} = anchorId;      %#ok<AGROW>
-            newGroupAc{end+1} = acId;              %#ok<AGROW>
-            newGroupClock{end+1} = {};             %#ok<AGROW>
-            specManipIds{end+1} = manip.base.id;   %#ok<AGROW>
+            pendingManips(end+1, :) = {manip, anchorId, acId, keptAs}; %#ok<AGROW>
             continue;
         end
 
@@ -1181,6 +1214,31 @@ for k = 1:n
         else
             report.instrument_resolved = report.instrument_resolved + numel(entries);
         end
+    end
+
+    % [no stimulator manipulation on a carried row] (Jess Haley, 2026-11-30,
+    % did-schema docs/plans/did_v2_go_forward_class_audit.md;
+    % VH-Lab/DID-matlab#486): "When a stimulator probe-map row's
+    % epochfiles_ingested document is carried whole as v1, ... writes no
+    % stimulator manipulation for it, because the carried document already
+    % holds the row." The document is carried whole when it is not renamed
+    % (the rename guard below: no filenavigator_id, or a row without a
+    % home); a manifest that fails validation is handled after validation.
+    srcCarried = isempty(fnId) || rowsWithoutHome > 0;
+    for pmi = 1:size(pendingManips, 1)
+        if srcCarried
+            report.stimulator_manipulations_not_written_row_carried = ...
+                report.stimulator_manipulations_not_written_row_carried + 1;
+            continue;
+        end
+        [manip, mAnchor, mAc, keptAs] = pendingManips{pmi, :};
+        report.(keptAs) = report.(keptAs) + 1;
+        newBodies{end+1} = manip;              %#ok<AGROW>
+        newGroupAnchor{end+1} = mAnchor;       %#ok<AGROW>
+        newGroupAc{end+1} = mAc;               %#ok<AGROW>
+        newGroupClock{end+1} = {};             %#ok<AGROW>
+        specManipIds{end+1} = manip.base.id;   %#ok<AGROW>
+        manipSrcById(char(manip.base.id)) = char(docIds{k});
     end
 
     if ~isempty(specObsIds)
@@ -1409,7 +1467,15 @@ end
 report.spike_calculations_seen = numel(spikeCalcIdx);
 
 renameBodies = renameBodyBySrcId.values;
-if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies)
+% An archive's clock references are minted whenever its epochtable is read;
+% the stimulus-log owners (stimulusLogOwners, below) need them validated even
+% when no statement or wiring was made, e.g. an epoch whose v1
+% epochfiles_ingested is carried whole and writes no stimulator manipulation
+% ([no stimulator manipulation on a carried row], Jess Haley, 2026-11-30).
+% Before that decision such an epoch's manipulations kept this pass running.
+haveClockRefs = clockBodyById.Count > 0;
+if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies) ...
+        && ~haveClockRefs
     % nothing emitted: no archive file has a new owner, and no pyraview has a
     % recording observation to move to -- both kept, and counted as such
     report.archive_docs_kept_unowned_files = report.archive_docs_inspected;
@@ -1438,7 +1504,7 @@ end
 % not resolve references (that is the corpus orphan gate), so this is fine.
 % A quarantined observation is a defect and propagates to the 0-quarantine gate.
 producedById = containers.Map('KeyType', 'char', 'ValueType', 'any');
-if ~isempty(newBodies) || ~isempty(wiringOnlyRows)
+if ~isempty(newBodies) || ~isempty(wiringOnlyRows) || haveClockRefs
     anchorBodies = anchorBodyById.values;
     acBodies = acBodyById.values;
     clockBodies = clockBodyById.values;
@@ -1524,6 +1590,17 @@ for j = 1:numel(newBodies)
         % owner and the v1 archive (which states the clock) is kept
         report.observations_withheld_clock = report.observations_withheld_clock + 1;
         continue;
+    end
+    if isKey(manipSrcById, id)
+        manipSrc = manipSrcById(id);
+        if isKey(renameBodyBySrcId, manipSrc) && ~isKey(manifestById, manipSrc)
+            % [no stimulator manipulation on a carried row]: its source's
+            % manifest failed validation, so the v1 epochfiles_ingested is
+            % carried whole and already holds the row
+            report.stimulator_manipulations_withheld_manifest_kept = ...
+                report.stimulator_manipulations_withheld_manifest_kept + 1;
+            continue;
+        end
     end
     for c = 1:numel(cids); clockHasSurvivor(cids{c}) = true; end
     appended{end+1} = producedById(id); %#ok<AGROW>
@@ -2421,17 +2498,34 @@ end
 
 function m = mkManipulation(stimType, subjectId, instrumentId, anchorId, ...
         sessionId, datestamp, acqSystemId)
-% A stimulator row -> a `manipulation` with value kind `term` of the specimen: the stimulator type
-% as both the variable and the term value (#66 increment 3), the stimulator
+% A stimulator row -> a `manipulation` with value kind `term` of the specimen: the stimulator's
+% term as both the variable and the term value (#66 increment 3), the stimulator
 % element-subject as instrument (T7), the rig as acquisition_system_id, the
 % channels on the stimulator's wiring relation ([probe wiring is a relation]).
+% THE TERM ([no stimulator manipulation on a carried row], Jess Haley,
+% 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+% device's registered kind, did2.convert.elementDeviceKind of the row's v1
+% type, where one exists ("stimulator" SNOMEDCT:36645008, "intraoral-cannula"
+% NCIT:C50343, "optogenetic-fiber" NCIT:C50358), and SNOMEDCT:36645008
+% "Stimulator" otherwise ("display", "stim-n-trode", "n-LED"). It was the row's
+% type by name, which the registry held only for "stimulator".
 if nargin < 7; acqSystemId = ''; end
-typeTerm = did2.convert.registeredTerm('', stimType);
+typeTerm = stimulatorManipulationTerm(stimType);
 m = did2.build.statement('manipulation', char(subjectId), typeTerm, typeTerm, ...
     'TimeReferenceIds', {anchorId}, 'InstrumentId', char(instrumentId), ...
     'AcquisitionSystemId', char(acqSystemId), ...
     'SessionId', char(sessionId), 'CreationTimestamp', char(datestamp), ...
     'Validate', false, 'ValueKind', 'term');
+end
+
+function t = stimulatorManipulationTerm(stimType)
+% a kept stimulator manipulation's term (mkManipulation): the v1 type's
+% registered device kind, else SNOMEDCT:36645008 "Stimulator"
+t = did2.convert.elementDeviceKind(stimType);
+if isempty(t)
+    t = did2.build.term('SNOMEDCT:36645008', 'Stimulator');
+end
+t = did2.convert.registeredTerm(char(t.node), char(t.name));
 end
 
 function t = stimulatorElementType(instrumentId, elementTypeById, kindTypeById)

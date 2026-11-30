@@ -1480,16 +1480,98 @@ end
 function testStimObservationsEmittedZero(testCase)
 [~, rep, ~] = stimDecompose(); verifyEqual(testCase, rep.observations_emitted, 0);
 end
-function testStimManipulationsEmittedOne(testCase)
-[~, rep, ~] = stimDecompose(); verifyEqual(testCase, rep.manipulations_emitted, 1);
+function testStimManipulationsEmittedNoneOnACarriedEpoch(testCase)
+% INVERTED 2026-11-30 (was testStimManipulationsEmittedOne) for [no
+% stimulator manipulation on a carried row] (Jess Haley, 2026-11-30, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): the lick-spout row and the
+% stimulator's unwirable row have no home, so the v1 epochfiles_ingested is
+% carried whole and already holds the stimulator row
+[~, rep, ~] = stimDecompose(); verifyEqual(testCase, rep.manipulations_emitted, 0);
 end
-function testStimRowWithNoWiringKeepsItsManipulation(testCase)
-% [stimulator manipulation dropped] (Jess Haley, 2026-11-09): a row with no
-% devicestring has no wiring relation to be read back from, so it is one of
-% the rows that carry something the wiring and the element do not
-[~, rep, ~] = stimDecompose();
-verifyEqual(testCase, rep.stimulator_manipulations_kept_no_wiring, 1);
+function testStimRowWithNoWiringOnACarriedEpochWritesNoManipulation(testCase)
+% INVERTED 2026-11-30 (was testStimRowWithNoWiringKeepsItsManipulation):
+% [stimulator manipulation dropped] (Jess Haley, 2026-11-09) kept a
+% manipulation for a row with no wiring relation; [no stimulator manipulation
+% on a carried row] (Jess Haley, 2026-11-30) writes none when the row's v1
+% epochfiles_ingested is carried whole. The control, the same kind of row on
+% a converted epoch, is testStimConvertedRowWithNoWiringKeepsItsManipulation.
+[out, rep, manips] = stimDecompose();
+verifyEqual(testCase, rep.rows_stimulator, 1, 'denominator');
+verifyEqual(testCase, rep.stimulator_manipulations_not_written_row_carried, 1);
+verifyEqual(testCase, rep.stimulator_manipulations_kept_no_wiring, 0);
 verifyEqual(testCase, rep.stimulator_manipulations_not_written, 0);
+verifyEmpty(testCase, manips);
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
+src = bodiesOfClass(out, 'epochfiles_ingested');
+assertEqual(testCase, numel(src), 1, 'premise: the v1 epochfiles_ingested is carried whole');
+verifyNotEmpty(testCase, strfind(src{1}.epochfiles_ingested.epochprobemap, ...
+    sprintf('stim\t1\tstimulator\t')), 'the carried document holds the stimulator row');
+end
+
+% THE CONTROL: the same stimulator row on an epoch that converts (every row
+% has a home: the row names no devicestring, so it has no channels to wire,
+% and the document names its filenavigator). No corpus has this case
+% (VH-Lab/DID-matlab#486, 2026-11-30: a row with no channels occurs 0 times).
+% TYP is the stimulator's v1 type, for its row and its element.
+function [out, rep, manips] = stimConvertedDecompose(typ)
+if nargin < 1; typ = 'stimulator'; end
+subj = subjectBody('spec_v', 'sess_v', 'L');
+stim = elementBody('stim_v', 'sess_v', 'stim', '1', typ, 1, 'spec_v');
+ing  = ingestedWithDeviceRows('ing_v', 'sess_v', 't0v', {{'stim', '1', typ, '', 'L'}});
+[out, rep] = decompose({sessionBody('sd_v', 'sess_v', 'ref'), subj, stim, ing});
+manips = bodiesNamed(out, 'migrated_probemap_manipulation');
+end
+
+function testStimConvertedRowWithNoWiringKeepsItsManipulation(testCase)
+% [stimulator manipulation dropped] (Jess Haley, 2026-11-09): a row with no
+% wiring relation keeps its manipulation when its epoch converts; [no
+% stimulator manipulation on a carried row] (Jess Haley, 2026-11-30): "For a
+% row whose epoch is converted ..., keep writing the manipulation"
+[out, rep, manips] = stimConvertedDecompose('stimulator');
+verifyEqual(testCase, rep.rows_stimulator, 1, 'denominator');
+assertEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1, ...
+    'premise: the epoch converts');
+verifyEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'));
+verifyEqual(testCase, rep.stimulator_manipulations_kept_no_wiring, 1);
+verifyEqual(testCase, rep.stimulator_manipulations_not_written_row_carried, 0);
+verifyEqual(testCase, rep.stimulator_manipulations_withheld_manifest_kept, 0);
+verifyEqual(testCase, rep.manipulations_emitted, 1);
+verifyEqual(testCase, numel(manips), 1);
+end
+
+function testAConvertedRowsManipulationTakesTheDevicesRegisteredKind(testCase)
+% [no stimulator manipulation on a carried row] (Jess Haley, 2026-11-30): the
+% manipulation's term is "the device's registered kind from
+% did2.convert.elementDeviceKind where one exists, and SNOMEDCT:36645008
+% "Stimulator" otherwise". Cases: two kinds that are not Stimulator, the
+% stimulator's own kind, and (the control) two types with no kind.
+cases = {
+    'intraoral-cannula', 'NCIT:C50343'
+    'optogenetic-fiber', 'NCIT:C50358'
+    'stimulator',        'SNOMEDCT:36645008'
+    'display',           'SNOMEDCT:36645008'
+    'n-LED',             'SNOMEDCT:36645008'};
+for i = 1:size(cases, 1)
+    typ = cases{i, 1};
+    kind = did2.convert.elementDeviceKind(typ);
+    if any(strcmp(typ, {'display', 'n-LED'}))
+        assertEmpty(testCase, kind, ['premise: no device kind for ' typ]);
+    else
+        assertEqual(testCase, char(kind.node), cases{i, 2}, ['premise: the kind of ' typ]);
+    end
+    [~, rep, manips] = stimConvertedDecompose(typ);
+    assertEqual(testCase, rep.manipulations_emitted, 1, ['one manipulation for ' typ]);
+    assertEqual(testCase, numel(manips), 1, typ);
+    m = manips{1};
+    verifyEqual(testCase, char(m.term.value.node), cases{i, 2}, ['value of ' typ]);
+    verifyEqual(testCase, char(m.statement.variable.node), cases{i, 2}, ['variable of ' typ]);
+    if ~strcmp(typ, 'stimulator')
+        % the registered kind's name, not the v1 word (for `stimulator` the
+        % two coincide: SNOMEDCT:36645008 is named "Stimulator")
+        verifyNotEqual(testCase, lower(char(m.term.value.name)), lower(typ), ...
+            ['the term of ' typ ' is not its v1 word']);
+    end
+end
 end
 function testStimNoObservationBody(testCase)
 [out, ~, ~] = stimDecompose();
@@ -1502,30 +1584,32 @@ verifyEqual(testCase, rep.fold_quarantined, 0);
 end
 
 function testStimOneManipulationValidatedAndEmitted(testCase)
-[~, ~, manips] = stimDecompose();
+% on a converted epoch (stimConvertedDecompose; 2026-11-30, [no stimulator
+% manipulation on a carried row])
+[~, ~, manips] = stimConvertedDecompose();
 verifyEqual(testCase, numel(manips), 1);
 end
 
 function testStimManipulationClassSubjectAnchor(testCase)
-[~, ~, manips] = stimDecompose();
+[~, ~, manips] = stimConvertedDecompose();
 assertNotEmpty(testCase, manips);
 m = manips{1};
 verifyEqual(testCase, char(did2.unittest.helpers.classKey(m)), 'manipulation+term');
-verifyEqual(testCase, depVal(m, 'entity_id'), 'spec_s');
+verifyEqual(testCase, depVal(m, 'entity_id'), 'spec_v');
 verifyNotEmpty(testCase, depVal(m, 'time_reference_id'));
 end
 
 
 function testStimManipulationCarriesTheStimulatorType(testCase)
-% UPDATED for #88: no storage_mode; the stimulator type is the variable and the
-% term value.
-[~, ~, manips] = stimDecompose();
+% UPDATED for #88: no storage_mode; the stimulator's term is the variable and the
+% term value. UPDATED 2026-11-30 ([no stimulator manipulation on a carried
+% row]): on a converted epoch, the term is the stimulator's device kind,
+% SNOMEDCT:36645008 "Stimulator", by node.
+[~, ~, manips] = stimConvertedDecompose('stimulator');
 assertNotEmpty(testCase, manips);
 m = manips{1};
-% [migrator writes the registry spelling]: once the term registry holds the
-% stimulator (did-schema [stimulator is SNOMED CT Stimulator], "Stimulator"),
-% the name written is the registry's; before that, the v1 spelling. Compare
-% without case so the test reads either schema.
+verifyEqual(testCase, char(m.statement.variable.node), 'SNOMEDCT:36645008');
+verifyEqual(testCase, char(m.term.value.node), 'SNOMEDCT:36645008');
 verifyEqual(testCase, lower(char(m.statement.variable.name)), 'stimulator');
 verifyEqual(testCase, lower(char(m.term.value.name)), 'stimulator');
 end
@@ -1815,6 +1899,11 @@ function testAStimulatorRowNamingAnotherSubjectIsCarriedWhole(testCase)
 % kept a wired Stimulator manipulation under the [stimulator manipulation
 % dropped] exception for "a row whose subject is not its element's" (the 12
 % Dab epochs whose bath rows name another subject, which are this case).
+% INVERTED AGAIN 2026-11-30 for [no stimulator manipulation on a carried row]
+% (Jess Haley, 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% the row's v1 epochfiles_ingested is carried whole and already holds the
+% row, so no manipulation is written (Dab's 25 kept manipulations,
+% bath_230616_BNSTIII_a and bath_230620_BNSTIII_a, were this case).
 subjA = subjectBody('spec_m1', 'sess_m', 'L');
 subjB = subjectBody('spec_m2', 'sess_m', 'R');
 stim = elementBody('stim_m', 'sess_m', 'vis', '1', 'stimulator', 1, 'spec_m1');
@@ -1834,11 +1923,10 @@ verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
 src = bodiesOfClass(out, 'epochfiles_ingested');
 assertEqual(testCase, numel(src), 1, 'the v1 epochfiles_ingested is carried whole');
 verifyEqual(testCase, src{1}.epochfiles_ingested.epochprobemap, ing.epochfiles_ingested.epochprobemap);
-verifyEqual(testCase, rep.manipulations_emitted, 1);
-m = bodiesNamed(out, 'migrated_probemap_manipulation');
-assertEqual(testCase, numel(m), 1);
-verifyEqual(testCase, depVal(m{1}, 'entity_id'), 'spec_m2');
-verifyEmpty(testCase, depVal(m{1}, 'instrument_id'));
+verifyEqual(testCase, rep.stimulator_manipulations_kept_no_wiring, 0);
+verifyEqual(testCase, rep.stimulator_manipulations_not_written_row_carried, 1);
+verifyEqual(testCase, rep.manipulations_emitted, 0);
+verifyEmpty(testCase, bodiesNamed(out, 'migrated_probemap_manipulation'));
 end
 
 function testTheStimulatorRowRebuildsFromTheWiringAndTheElement(testCase)
@@ -2042,7 +2130,7 @@ end
 
 function testSeveralRowsThatDisagreeKeepTheirV1Document(testCase)
 % Guard (3): rows of one probe that disagree on anything but the devicestring
-% (here the type column of a stimulator's rows) do not merge. They keep
+% (here the subject column of a stimulator's rows) do not merge. They keep
 % their statements, no relation is minted for them, the v1 document is
 % carried whole, and the rows are counted (wiring_several_rows_disagree).
 % CHANGED 2026-11-26: the rows disagreed on the subject column; under
@@ -2051,20 +2139,33 @@ function testSeveralRowsThatDisagreeKeepTheirV1Document(testCase)
 % reached (testAStimulatorRowNamingAnotherSubjectIsCarriedWhole, and
 % testMigratorsJ for two rows naming two subjects), so the guard is checked
 % on rows that disagree on their type, both naming the stimulator's subject.
+% CHANGED 2026-11-30: under [probe map type mismatch is malformed] (Jess
+% Haley, 2026-11-30) a stimulator whose rows name another type is carried
+% whole too (testMigratorsJ testAnElementWhoseRowsNameAnotherTypeIsCarried).
+% The guard is checked on rows that disagree on their subject, of the
+% stimulator's own type, for a stimulator whose own subject is not in the
+% batch (so no row names "another" subject than its own: probemapSubjects
+% 'others' has nothing to compare with, and a stimulator is not carried for
+% rows naming two subjects).
 subjL = subjectBody('spec_d1', 'sess_q', 'L');
-stim = elementBody('stim_q', 'sess_q', 'vis', '1', 'stimulator', 1, 'spec_d1');
+subjR = subjectBody('spec_d2', 'sess_q', 'R');
+stim = elementBody('stim_q', 'sess_q', 'vis', '1', 'stimulator', 1, 'spec_absent');
 daq  = daqsystemBody('acqsys_q', 'sess_q', 'vis');
 ing  = ingestedWithDeviceRows('ing_q', 'sess_q', 't0q', { ...
     {'vis', '1', 'stimulator', 'vis:mk1', 'L'}, ...
-    {'vis', '1', 'display', 'vis:mk2', 'L'}});
-[out, rep] = decompose({sessionBody('sd_q', 'sess_q', 'ref'), subjL, stim, daq, ing});
+    {'vis', '1', 'stimulator', 'vis:mk2', 'R'}});
+[out, rep] = decompose({sessionBody('sd_q', 'sess_q', 'ref'), subjL, subjR, stim, daq, ing});
 verifyFalse(testCase, any(strcmp(carriedIds(out), 'stim_q')), ...
-    'premise: the stimulator, its rows naming only its own subject, converts');
+    'premise: the stimulator, its rows of its own type, converts');
 verifyEqual(testCase, rep.wiring_several_rows_disagree, 2);
 verifyEqual(testCase, rep.wiring_several_rows_merged, 0);
 verifyEqual(testCase, rep.wiring_several_rows_folded, 0);
 verifyEqual(testCase, rep.wiring_relations_minted, 0);
-verifyEqual(testCase, rep.manipulations_emitted, 2);
+% 2026-11-30 ([no stimulator manipulation on a carried row]): the v1 document
+% is carried whole and holds both rows, so neither writes a manipulation (it
+% was 2)
+verifyEqual(testCase, rep.manipulations_emitted, 0);
+verifyEqual(testCase, rep.stimulator_manipulations_not_written_row_carried, 2);
 verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
 src = bodiesOfClass(out, 'epochfiles_ingested');
 verifyEqual(testCase, numel(src), 1);
@@ -2105,7 +2206,10 @@ ing  = ingestedWithDeviceRows('ing_i', 'sess_i', 't0i', { ...
 [out, rep] = decompose({sessionBody('sd_i', 'sess_i', 'ref'), subj, stim, daq, ing});
 verifyEqual(testCase, rep.wiring_types_interleaved, 1);
 verifyEqual(testCase, rep.wiring_relations_minted, 0);
-verifyEqual(testCase, rep.manipulations_emitted, 1);
+% 2026-11-30 ([no stimulator manipulation on a carried row]): the carried v1
+% document holds the row (it was 1 manipulation)
+verifyEqual(testCase, rep.manipulations_emitted, 0);
+verifyEqual(testCase, rep.stimulator_manipulations_not_written_row_carried, 1);
 verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
 src = bodiesOfClass(out, 'epochfiles_ingested');
 verifyEqual(testCase, numel(src), 1);
@@ -2150,6 +2254,13 @@ function testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord(testCase)
 % a bare `patch` element whose row is a bare `patch` is not recorded at all
 % since 2026-11-26 (code audit batch 1 (C13): the row is unresolved), so no
 % observation rebuilds its word and its statement is kept too.
+% INVERTED 2026-11-30 for the patch-I element: [probe map type mismatch is
+% malformed] (Jess Haley, 2026-11-30, did-schema
+% did_v2_go_forward_class_audit.md): a probe-map row whose type differs from
+% its element's is malformed, so the patch-I element whose row says patch-Vm
+% is carried whole as v1 (carry-170) and has no statement for this pass to
+% keep; its statement was kept (mode_statements_kept_named_in_probemap 2).
+% The bare `patch` element, whose row states its own type, is the case left.
 subj = subjectBody('spec_k', 'sess_k', 'L');
 odd  = elementBody('el_kodd', 'sess_k', 'pk', '1', 'patch-I', 1, 'spec_k');
 bare = elementBody('el_kbare', 'sess_k', 'pb', '1', 'patch', 1, 'spec_k');
@@ -2158,11 +2269,14 @@ ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
     {'pk', '1', 'patch-Vm', 'intan1:ai1', 'L'}, ...
     {'pb', '1', 'patch', 'intan1:ai2', 'L'}});
 [out, rep] = decompose({sessionBody('sd_k', 'sess_k', 'ref'), subj, odd, bare, daq, ing});
-verifyEqual(testCase, rep.mode_statements_seen, 2, 'denominator');
-verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 2);
+verifyTrue(testCase, any(strcmp(carriedIds(out), 'el_kodd')), ...
+    'the patch-I element whose row says patch-Vm is carried whole');
+verifyFalse(testCase, any(strcmp(carriedIds(out), 'el_kbare')), 'the bare patch element converts');
+verifyEqual(testCase, rep.mode_statements_seen, 1, 'denominator');
+verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 1);
 verifyEqual(testCase, rep.mode_statements_dropped_recorded, 0);
 verifyEqual(testCase, rep.rows_unresolved_modality, 1, 'the bare patch row');
-verifyEqual(testCase, numel(assertionsAbout(out, 'el_kodd', 'element type')), 1);
+verifyEqual(testCase, numel(assertionsAbout(out, 'el_kodd', 'element type')), 0);
 verifyEqual(testCase, numel(assertionsAbout(out, 'el_kbare', 'element type')), 1);
 verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('EMPTY:0000411', {'OBI:0002185'}), 'patch-Vm');
 verifyEqual(testCase, did2.convert.elementTypeOfKindAndMode('EMPTY:0000412', {'OBI:0002182'}), 'sharp-Im');
@@ -2252,7 +2366,10 @@ end
 function testAKeptModeStatementIsBuiltWithItsReservedId(testCase)
 % the batch of testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord: both
 % statements are kept, so this pass builds them, each under the id pass 1
-% reserved, with the v1 word exactly as v1 wrote it
+% reserved, with the v1 word exactly as v1 wrote it.
+% INVERTED 2026-11-30 for el_kodd ([probe map type mismatch is malformed],
+% Jess Haley, 2026-11-30): its row's type is not its own, so it is carried
+% whole as v1 and pass 1 records no word for it; both were recorded and built
 subj = subjectBody('spec_k', 'sess_k', 'L');
 odd  = elementBody('el_kodd', 'sess_k', 'pk', '1', 'patch-I', 1, 'spec_k');
 bare = elementBody('el_kbare', 'sess_k', 'pb', '1', 'patch', 1, 'spec_k');
@@ -2263,12 +2380,12 @@ ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
 batch = {sessionBody('sd_k', 'sess_k', 'ref'), subj, odd, bare, daq, ing};
 p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
 recs = p1.deferred_element_types;
-verifyEqual(testCase, sort({recs.element_id}), {'el_kbare', 'el_kodd'});
+verifyEqual(testCase, {recs.element_id}, {'el_kbare'});
 [out, rep] = decompose(batch);
-verifyEqual(testCase, rep.mode_statements_deferred_read, 2, 'denominator');
-verifyEqual(testCase, rep.mode_statements_built_kept, 2);
+verifyEqual(testCase, rep.mode_statements_deferred_read, 1, 'denominator');
+verifyEqual(testCase, rep.mode_statements_built_kept, 1);
 verifyEqual(testCase, rep.mode_statements_build_quarantined, 0);
-verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 2);
+verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 1);
 for k = 1:numel(recs)
     hit = {};
     for j = 1:numel(out.migrated)

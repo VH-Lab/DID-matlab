@@ -42,16 +42,38 @@ function subjects = probemapSubjects(action, arg)
 %       carried whole, citing carry-170 (migrators_j.element). In the corpora
 %       (2026-11-26): Dab 6 elements, the 4 two-subject probes carry-170
 %       already carried and 2 stimulators; B, 20211116, JH, Soph and PRED 0.
+%   TYPES = did2.convert.probemapSubjects('othertypes', ELEMENTID): the
+%       distinct `type` texts (trimmed, compared exactly, as
+%       resolveEpochProbemap compares a stimulator row's type with its
+%       element's) of the rows that name the v1 element ELEMENTID and are not
+%       its own `element.type`. {} when no row names it or every row states
+%       its type. Decided by Jess Haley, 2026-11-30 [probe map type mismatch
+%       is malformed] (did-schema did_v2_go_forward_class_audit.md;
+%       VH-Lab/DID-matlab#486): such a row is malformed, as a row naming
+%       another subject is under carry-170, and the element is carried whole
+%       as v1 citing carry-170 (migrators_j.element).
+%   C = did2.convert.probemapSubjects('census'): what the index holds, for a
+%       corpus run to print, denominator first: C.elements (v1 elements
+%       indexed), C.elements_named (of those, named by at least one probe-map
+%       row), C.elements_other_subject ('others' not empty) and
+%       C.elements_other_type ('othertypes' not empty).
 %
 %   See also did2.convert.migrators_j.element, did2.convert.nTrodeElectrodeCounts,
 %            did2.convert.resolveEpochProbemap.
 
 arguments
-    action (1,:) char {mustBeMember(action, {'reset', 'load', 'get', 'others'})}
+    action (1,:) char {mustBeMember(action, {'reset', 'load', 'get', 'others', ...
+        'othertypes', 'census'})}
     arg = []
 end
 
-persistent elements rowSubjects elementSubject subjectNames
+persistent elements rowSubjects elementSubject subjectNames rowTypes elementType
+if isempty(rowTypes) || ~isa(rowTypes, 'containers.Map')
+    rowTypes = containers.Map('KeyType', 'char', 'ValueType', 'any');
+end
+if isempty(elementType) || ~isa(elementType, 'containers.Map')
+    elementType = containers.Map('KeyType', 'char', 'ValueType', 'char');
+end
 if isempty(elements) || ~isa(elements, 'containers.Map')
     elements = containers.Map('KeyType', 'char', 'ValueType', 'char');
 end
@@ -71,6 +93,8 @@ switch action
         rowSubjects = containers.Map('KeyType', 'char', 'ValueType', 'any');
         elementSubject = containers.Map('KeyType', 'char', 'ValueType', 'char');
         subjectNames = containers.Map('KeyType', 'char', 'ValueType', 'char');
+        rowTypes = containers.Map('KeyType', 'char', 'ValueType', 'any');
+        elementType = containers.Map('KeyType', 'char', 'ValueType', 'char');
     case 'load'
         bodies = arg;
         if isstruct(bodies); bodies = num2cell(bodies); end
@@ -98,6 +122,7 @@ switch action
                     if ~isempty(sj)
                         elementSubject(id) = sj;
                     end
+                    elementType(id) = strtrim(textOf(fieldOf(el, 'type')));
                 case 'subject'
                     id = baseText(b, 'id');
                     if isempty(id); continue; end
@@ -108,8 +133,17 @@ switch action
                     session = baseText(b, 'session_id');
                     rows = parseRows(pm);
                     for r = 1:numel(rows)
-                        if isempty(rows(r).subjectstring); continue; end
                         key = rowKey(session, rows(r).name, rows(r).reference);
+                        % every row's type, whatever its subjectstring
+                        if isKey(rowTypes, key)
+                            have = rowTypes(key);
+                            if ~any(strcmp(have, rows(r).type))
+                                rowTypes(key) = [have, {rows(r).type}];
+                            end
+                        else
+                            rowTypes(key) = {rows(r).type};
+                        end
+                        if isempty(rows(r).subjectstring); continue; end
                         if isKey(rowSubjects, key)
                             have = rowSubjects(key);
                             if ~any(strcmp(have, rows(r).subjectstring))
@@ -142,6 +176,38 @@ switch action
             named = rowSubjects(key);
             subjects = named(~strcmp(named, subjectNames(sj)) & ~strcmp(named, sj));
         end
+    case 'othertypes'
+        subjects = otherTypes(char(arg), elements, elementType, rowTypes);
+    case 'census'
+        ids = keys(elements);
+        c = struct('elements', numel(ids), 'elements_named', 0, ...
+            'elements_other_subject', 0, 'elements_other_type', 0);
+        for k = 1:numel(ids)
+            key = elements(ids{k});
+            if isKey(rowTypes, key)
+                c.elements_named = c.elements_named + 1;
+            end
+            if ~isempty(did2.convert.probemapSubjects('others', ids{k}))
+                c.elements_other_subject = c.elements_other_subject + 1;
+            end
+            if ~isempty(otherTypes(ids{k}, elements, elementType, rowTypes))
+                c.elements_other_type = c.elements_other_type + 1;
+            end
+        end
+        subjects = c;
+end
+end
+
+function types = otherTypes(id, elements, elementType, rowTypes)
+% the types of the rows naming element ID that are not its own `element.type`
+types = {};
+if isempty(id) || ~isKey(elements, id) || ~isKey(elementType, id)
+    return;
+end
+key = elements(id);
+if isKey(rowTypes, key)
+    named = rowTypes(key);
+    types = named(~strcmp(named, elementType(id)));
 end
 end
 
@@ -166,7 +232,7 @@ function rows = parseRows(s)
 % name / reference / subjectstring of each row of a serialized epochprobemap
 % (NDI epochprobemap_daqsystem.serialize), read as resolveEpochProbemap reads
 % it: with an unrecognised header every non-empty line is a row
-rows = struct('name', {}, 'reference', {}, 'subjectstring', {});
+rows = struct('name', {}, 'reference', {}, 'type', {}, 'subjectstring', {});
 tab = sprintf('\t');
 lines = strsplit(char(s), sprintf('\n'), 'CollapseDelimiters', false);
 lines = lines(~cellfun(@(l) isempty(strtrim(l)), lines));
@@ -180,7 +246,7 @@ for i = 1:numel(lines)
     c = strsplit(lines{i}, tab, 'CollapseDelimiters', false);
     c(end+1:5) = {''};
     rows(end+1) = struct('name', strtrim(c{1}), 'reference', strtrim(c{2}), ...
-        'subjectstring', strtrim(c{5})); %#ok<AGROW>
+        'type', strtrim(c{3}), 'subjectstring', strtrim(c{5})); %#ok<AGROW>
 end
 end
 

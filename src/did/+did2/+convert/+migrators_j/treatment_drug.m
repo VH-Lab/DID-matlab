@@ -56,6 +56,11 @@ function v2Body = treatment_drug(preBody)
 %                                 per-ingredient amounts, jDoseValue); a
 %                                 row's concentration in Molar gets its
 %                                 canonical `molar` (jSourceUnit, jDoseBodies);
+%                                 OM:MolarVolumeUnit "Molar" is written as
+%                                 om:molar "molar" and OM:Acidity "pH" as
+%                                 UO:0000196 "pH" (jMixtureTable, [treatment
+%                                 units corrected like baths], Jess Haley,
+%                                 2026-11-30);
 %                                 a concentration in a unit the unit table
 %                                 does not know carries the document as v1
 %                                 (carry-155, [canonical absent only as needs

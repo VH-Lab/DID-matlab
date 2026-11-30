@@ -421,6 +421,24 @@ if ~isempty(otherSubjects)
     v2Body = {preBody};
     return;
 end
+% --- a probe-map row of another type -----------------------------------------
+% Decided by Jess Haley, 2026-11-30 [probe map type mismatch is malformed]
+% (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): a
+% probe-map row whose type differs from its element's type is malformed, as a
+% row naming another subject is under carry-170; the element is carried whole
+% as v1 with nothing lost. The type is compared as resolveEpochProbemap
+% compares a stimulator row's (trimmed, exactly). Every element, a stimulator
+% included.
+otherTypes = did2.convert.probemapSubjects('othertypes', elementId);
+if ~isempty(otherTypes)
+    % carry-register: carry-170
+    did2.convert.reportNote('carried_as_v1', 'element', elementId, ...
+        sprintf(['[carry-170] malformed: its epochprobemap rows name a type ' ...
+        'other than its own "%s" (%s) ([probe map type mismatch is malformed])'], ...
+        strtrim(type), strjoin(strcat('"', otherTypes, '"'), ', ')));
+    v2Body = {preBody};
+    return;
+end
 
 % --- the element as an entity (id preserved) -------------------------------
 % did-schema #88: one `entity` class with a bound `type`
