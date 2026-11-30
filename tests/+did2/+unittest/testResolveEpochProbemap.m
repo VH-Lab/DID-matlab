@@ -320,7 +320,10 @@ function testTwoProbesInOneFileShareItsBodyAndEachKeepsItsChannels(testCase)
 % channel-grouping .txt), each owned by BOTH observations; each probe keeps its
 % own channels on its own wiring relation to the rig (Jess Haley 2026-11-01
 % [probe wiring is a relation]). `epochid://` is not a
-% file. Formats by extension: .rhd Binary format, .txt Textual format.
+% file. Formats by extension: .rhd Binary format, .txt Textual format
+% ([text epoch files take their own format], Jess Haley, 2026-11-30: a .txt
+% file stays EDAM:format_2330; .csv and .tsv:
+% testTextEpochFilesTakeTheirOwnFormat).
 subj = subjectBody('spec_f', 'sess_f', 'L');
 elA  = elementBody('el_fa', 'sess_f', 'a', '1', 'n-trode', 1, 'spec_f');
 elB  = elementBody('el_fb', 'sess_f', 'b', '1', 'n-trode', 1, 'spec_f');
@@ -351,6 +354,109 @@ verifyEqual(testCase, sort(fmts), sort({'EDAM:format_2333', 'EDAM:format_2330'})
 ch1 = channelsOf(out, obs{1}); ch2 = channelsOf(out, obs{2});
 verifyNotEmpty(testCase, ch1); verifyNotEmpty(testCase, ch2);
 verifyNotEqual(testCase, double(ch1(1).numeric(:))', double(ch2(1).numeric(:))');
+end
+
+function testTextEpochFilesTakeTheirOwnFormat(testCase)
+% Decided by Jess Haley, 2026-11-30 [text epoch files take their own format]
+% (did-schema docs/plans/did_v2_go_forward_class_audit.md): a .csv epoch file
+% is EDAM:format_3752 "CSV", a .tsv file EDAM:format_3475 "TSV" and a .txt file
+% EDAM:format_2330 "Textual format". INVERTED: all three were format_2330.
+% CONTROL: a .dat file keeps its existing path, Binary format
+% (EDAM:format_2333). With did2.build.unregisteredTerms collecting, none of
+% the four formats is recorded; the collector is live (a label built in the
+% same window is recorded).
+subj = subjectBody('spec_x', 'sess_x', 'L');
+el   = elementBody('el_x', 'sess_x', 'a', '1', 'n-trode', 1, 'spec_x');
+daq  = daqsystemBody('acqsys_x', 'sess_x', 'intan1');
+ing  = ingestedWithDeviceRows('ing_x', 'sess_x', 't0x', { ...
+    {'a', '1', 'n-trode', 'intan1:ai1-4', 'L'}}, ...
+    {'/data/t0x/t0x.dat', '/data/t0x/table.csv', '/data/t0x/table.tsv', ...
+     '/data/t0x/notes.txt'});
+did2.build.unregisteredTerms('-reset');
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
+testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
+[out, rep] = decompose({sessionBody('sd_x', 'sess_x', 'ref'), subj, el, daq, ing});
+rows = did2.build.unregisteredTerms();
+% the control label is built with the check off, so it is collected, not refused
+prevCheck = did2.schema.cache.strictMode('TermRegistry', false);
+did2.build.parameter('zz control label not in the registry', 'Text', 'x');
+did2.schema.cache.strictMode('TermRegistry', prevCheck);
+control = did2.build.unregisteredTerms();
+verifyTrue(testCase, any(strcmp({control.name}, 'zz control label not in the registry')), ...
+    'CONTROL: the collector records an unregistered label built in this window');
+verifyEqual(testCase, rep.bodies_by_location, 4);
+verifyEqual(testCase, rep.bodies_quarantined, 0);
+want = containers.Map({'t0x.dat', 'table.csv', 'table.tsv', 'notes.txt'}, ...
+    {'EDAM:format_2333', 'EDAM:format_3752', 'EDAM:format_3475', 'EDAM:format_2330'});
+names = containers.Map({'EDAM:format_2333', 'EDAM:format_3752', 'EDAM:format_3475', 'EDAM:format_2330'}, ...
+    {'Binary format', 'CSV', 'TSV', 'Textual format'});
+bodies = bodiesOfClass(out, 'opaque_body');
+seen = {};
+for i = 1:numel(bodies)
+    loc = char(bodies{i}.files.file_info(1).locations.location);
+    [~, n, e] = fileparts(loc);
+    key = [n e];
+    if ~isKey(want, key); continue; end
+    seen{end+1} = key; %#ok<AGROW>
+    f = bodies{i}.data_body.format;
+    verifyEqual(testCase, char(f.node), want(key), key);
+    verifyEqual(testCase, char(f.name), names(want(key)), key);
+end
+verifyEqual(testCase, sort(seen), sort(keys(want)), 'every file body inspected');
+recorded = {};
+if ~isempty(rows); recorded = [{rows.name}, {rows.node}]; end
+for t = {'Textual format', 'CSV', 'TSV', 'Binary format', 'EDAM:format_2330', ...
+        'EDAM:format_3752', 'EDAM:format_3475', 'EDAM:format_2333'}
+    verifyFalse(testCase, any(strcmp(recorded, t{1})), [t{1} ': not registered']);
+end
+end
+
+function testAnImagingRowsVariableIsTheRegisteredTerm(testCase)
+% Decided by Jess Haley, 2026-11-30 [imaging intensity is the registered term]
+% (did-schema docs/plans/did_v2_go_forward_class_audit.md): an imaging row's
+% recording observation has the variable NCIT:C221750 "Imaging Signal
+% Intensity", not the bare name "intensity"; its value kind stays
+% `intensity`. With did2.build.unregisteredTerms collecting, "intensity" is
+% never recorded. CONTROL: a voltage row in the same batch keeps its
+% AFO:AFR_0001916 variable, and the collector is live.
+subj = subjectBody('spec_i', 'sess_i', 'L');
+ing  = ingestedWithRows('ing_i', 'sess_i', 't0i', { ...
+    {'cam', '', 'two-photon-imaging', 'L'}, ...
+    {'v',   '', 'n-trode',            'L'}});
+did2.build.unregisteredTerms('-reset');
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
+testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
+[out, rep] = decompose({sessionBody('sd_i', 'sess_i', 'ref'), subj, ing});
+rows = did2.build.unregisteredTerms();
+% the control label is built with the check off, so it is collected, not refused
+prevCheck = did2.schema.cache.strictMode('TermRegistry', false);
+did2.build.parameter('zz control label not in the registry', 'Text', 'x');
+did2.schema.cache.strictMode('TermRegistry', prevCheck);
+control = did2.build.unregisteredTerms();
+verifyTrue(testCase, any(strcmp({control.name}, 'zz control label not in the registry')), ...
+    'CONTROL: the collector records an unregistered label built in this window');
+verifyEqual(testCase, rep.observations_emitted, 2);
+nImg = 0; nVolt = 0;
+for b = bodiesNamed(out, 'migrated_probemap_observation')
+    k = char(did2.unittest.helpers.classKey(b{1}));
+    v = b{1}.statement.variable;
+    switch k
+        case 'observation+intensity'
+            nImg = nImg + 1;
+            verifyEqual(testCase, char(v.node), 'NCIT:C221750');
+            verifyEqual(testCase, char(v.name), 'Imaging Signal Intensity');
+        case 'observation+voltage'
+            nVolt = nVolt + 1;
+            verifyEqual(testCase, char(v.node), 'AFO:AFR_0001916', 'CONTROL: voltage');
+    end
+end
+verifyEqual(testCase, [nImg nVolt], [1 1]);
+names = {};
+if ~isempty(rows); names = {rows.name}; end
+verifyFalse(testCase, any(strcmp(names, 'intensity')), 'the bare name "intensity" is built');
+verifyFalse(testCase, any(strcmp(names, 'Imaging Signal Intensity')), 'the term is registered');
 end
 
 function testAnIngestedEpochTakesItsArchiveAsAttached(testCase)
@@ -2073,6 +2179,111 @@ idle = elementBody('el_eidle', 'sess_e', 'pi', '1', 'patch-I', 1, 'spec_e');
 [out, rep] = decompose({sessionBody('sd_e', 'sess_e', 'ref'), subj, idle});
 verifyEqual(testCase, rep.mode_statements_dropped_unrecorded, 0);
 verifyEqual(testCase, numel(assertionsAbout(out, 'el_eidle', 'element type')), 1);
+end
+
+% ===================== [patch element type no longer built] ==============
+% Decided by Jess Haley, 2026-11-30 (did-schema did_v2_go_forward_class_audit.md;
+% Waltham-Data-Science/did-schema#378 item (i) D5): "pass 1 stops building the
+% `element type` patch-I / patch-Vm terms it later drops". For a probe of a
+% kind several types share in an ingested session pass 1 builds nothing and
+% records the word (did2.convert.deferredElementTypes); this pass builds the
+% statement, under the id pass 1 reserved, only where it keeps it.
+
+function testPassOneBuildsNoModeStatementInAnIngestedSession(testCase)
+% the batch of testTheModeOfAProbeThatNeverRecordedIsDropped, after pass 1
+% alone: no `element type` statement and no "patch-Vm" / "patch-I" term is
+% built; both words are recorded, each with a reserved id that is one of its
+% element's outputs. CONTROL: the collector records "patch-I" when pass 1
+% builds it (a session with no ingested epoch, below)
+did2.build.unregisteredTerms('-reset');
+prevCollect = did2.build.unregisteredTerms('-collect', true);
+testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
+testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
+subj = subjectBody('spec_c', 'sess_c', 'L');
+rec  = elementBody('el_crec', 'sess_c', 'pv', '1', 'patch-Vm', 1, 'spec_c');
+idle = elementBody('el_cidle', 'sess_c', 'pi', '1', 'patch-I', 1, 'spec_c');
+daq  = daqsystemBody('acqsys_c', 'sess_c', 'intan1');
+ing  = ingestedWithDeviceRows('ing_c', 'sess_c', 't0c', { ...
+    {'pv', '1', 'patch-Vm', 'intan1:ai1', 'L'}});
+batch = {sessionBody('sd_c', 'sess_c', 'ref'), subj, rec, idle, daq, ing};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+rows = did2.build.unregisteredTerms();
+names = {};
+if ~isempty(rows); names = {rows.name}; end
+verifyFalse(testCase, any(strcmp(names, 'patch-Vm')), 'no patch-Vm term is built in pass 1');
+verifyFalse(testCase, any(strcmp(names, 'patch-I')), 'no patch-I term is built in pass 1');
+verifyEqual(testCase, assertionsAbout(p1, 'el_crec', 'element type'), {});
+verifyEqual(testCase, assertionsAbout(p1, 'el_cidle', 'element type'), {});
+verifyEqual(testCase, assertionsAbout(p1, 'el_cidle', 'equipment type'), {'EMPTY:0000411'});
+recs = p1.deferred_element_types;
+verifyEqual(testCase, sort({recs.element_id}), {'el_cidle', 'el_crec'});
+for k = 1:numel(recs)
+    verifyEqual(testCase, recs(k).session_id, 'sess_c');
+    verifyNotEmpty(testCase, recs(k).statement_id);
+    so = p1.source_outputs(strcmp({p1.source_outputs.id}, recs(k).element_id));
+    verifyNumElements(testCase, so, 1);
+    verifyTrue(testCase, any(strcmp(so.output_ids, recs(k).statement_id)), ...
+        'the reserved id is one of the element''s outputs');
+end
+verifyEqual(testCase, recs(strcmp({recs.element_id}, 'el_crec')).type, 'patch-Vm');
+verifyEqual(testCase, recs(strcmp({recs.element_id}, 'el_cidle')).type, 'patch-I');
+% and the pass decides both as before: dropped, never built
+[out, rep] = decompose(batch);
+verifyEqual(testCase, rep.mode_statements_deferred_read, 2, 'denominator');
+verifyEqual(testCase, rep.mode_statements_built_kept, 0);
+verifyEqual(testCase, rep.mode_statements_dropped_unrecorded, 1);
+verifyEqual(testCase, rep.mode_statements_dropped_recorded, 1);
+verifyEqual(testCase, assertionsAbout(out, 'el_crec', 'element type'), {});
+verifyEqual(testCase, assertionsAbout(out, 'el_cidle', 'element type'), {});
+% CONTROL: a session with no ingested epoch still builds it in pass 1
+did2.build.unregisteredTerms('-reset');
+idleE = elementBody('el_eidle', 'sess_e', 'pi', '1', 'patch-I', 1, 'spec_e');
+p1e = did2.convert.v1_to_v2({sessionBody('sd_e', 'sess_e', 'ref'), ...
+    subjectBody('spec_e', 'sess_e', 'L'), idleE}, 'Validate', false, 'TargetVersion', 'did_v2');
+rows = did2.build.unregisteredTerms();
+names = {};
+if ~isempty(rows); names = {rows.name}; end
+verifyTrue(testCase, any(strcmp(names, 'patch-I')), ...
+    'CONTROL: the collector records the patch-I term pass 1 builds');
+verifyEqual(testCase, numel(assertionsAbout(p1e, 'el_eidle', 'element type')), 1);
+verifyEmpty(testCase, p1e.deferred_element_types);
+end
+
+function testAKeptModeStatementIsBuiltWithItsReservedId(testCase)
+% the batch of testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord: both
+% statements are kept, so this pass builds them, each under the id pass 1
+% reserved, with the v1 word exactly as v1 wrote it
+subj = subjectBody('spec_k', 'sess_k', 'L');
+odd  = elementBody('el_kodd', 'sess_k', 'pk', '1', 'patch-I', 1, 'spec_k');
+bare = elementBody('el_kbare', 'sess_k', 'pb', '1', 'patch', 1, 'spec_k');
+daq  = daqsystemBody('acqsys_k', 'sess_k', 'intan1');
+ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
+    {'pk', '1', 'patch-Vm', 'intan1:ai1', 'L'}, ...
+    {'pb', '1', 'patch', 'intan1:ai2', 'L'}});
+batch = {sessionBody('sd_k', 'sess_k', 'ref'), subj, odd, bare, daq, ing};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+recs = p1.deferred_element_types;
+verifyEqual(testCase, sort({recs.element_id}), {'el_kbare', 'el_kodd'});
+[out, rep] = decompose(batch);
+verifyEqual(testCase, rep.mode_statements_deferred_read, 2, 'denominator');
+verifyEqual(testCase, rep.mode_statements_built_kept, 2);
+verifyEqual(testCase, rep.mode_statements_build_quarantined, 0);
+verifyEqual(testCase, rep.mode_statements_kept_named_in_probemap, 2);
+for k = 1:numel(recs)
+    hit = {};
+    for j = 1:numel(out.migrated)
+        d = out.migrated{j}.toStruct();
+        if strcmp(char(d.base.id), recs(k).statement_id)
+            hit{end+1} = d; %#ok<AGROW>
+        end
+    end
+    verifyNumElements(testCase, hit, 1, recs(k).element_id);
+    if isempty(hit); continue; end
+    verifyEqual(testCase, char(hit{1}.document_class.class_name), 'assertion');
+    verifyEqual(testCase, char(hit{1}.statement.variable.name), 'element type');
+    verifyEqual(testCase, char(hit{1}.term.value.name), recs(k).type);
+    verifyEqual(testCase, depVal(hit{1}, 'entity_id'), recs(k).element_id);
+end
 end
 
 function vals = assertionsAbout(result, entityId, variableName)

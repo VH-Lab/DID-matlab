@@ -1,14 +1,25 @@
-function rep = printVariableTerms(corpusName, finalDocs)
+function rep = printVariableTerms(corpusName, finalDocs, ix)
 %PRINTVARIABLETERMS Print the variable-term census of a corpus run's final documents.
 %
 %   REP = did2.unittest.helpers.printVariableTerms(CORPUSNAME, FINALDOCS)
-%   prints one line, then the distinct offenders, if any:
+%   REP = did2.unittest.helpers.printVariableTerms(CORPUSNAME, FINALDOCS, IX)
+%   (IX a did2.schema.termIndex; [] or omitted = the shared schema cache's)
+%   prints one totals line, then one row per bound `variable` slot, then the
+%   distinct offenders, if any:
 %
 %     --- VARIABLE TERMS IN FINAL DOCUMENTS (<corpus>): <docs> document(s),
 %         <n> variable(s); empty node <a>; unregistered <b> ---
+%       per slot: <s> slot(s); denominators first (documents carrying the
+%       slot's class block, documents with an entry, entries read)
+%       slot   block docs   docs   entries   empty node   unregistered
+%       ...
 %
-%   counting every statement.variable and method.parameters[].variable
-%   (did2.unittest.helpers.variableTermsInFinal has the paths and the rules:
+%   The totals line keeps its format (it predates the per-slot rows) and now
+%   counts every bound slot: statement.variable, statement / directed_relation
+%   / data_body conditions[].variable, data_body.compression.parameters[].variable,
+%   data.covariates[].variable and every method.parameters[].variable
+%   ([every variable slot measured before required], Jess Haley, 2026-11-30;
+%   did2.unittest.helpers.variableTermsInFinal has the paths and the rules:
 %   `unregistered` is a non-empty node the term registry does not hold, and is
 %   disjoint from `empty node`). It is the measurement did-schema #89 /
 %   [variable terms registered before required] waits on: a corpus's variable
@@ -22,11 +33,12 @@ function rep = printVariableTerms(corpusName, finalDocs)
 arguments
     corpusName (1,:) char
     finalDocs
+    ix = []   % a did2.schema.termIndex, or [] for the shared cache's (tests pass one)
 end
 
 rep = [];
 try
-    rep = did2.unittest.helpers.variableTermsInFinal(finalDocs);
+    rep = did2.unittest.helpers.variableTermsInFinal(finalDocs, ix);
 catch err
     fprintf('\n--- VARIABLE TERMS IN FINAL DOCUMENTS (%s): NOT MEASURED (%s) ---\n', ...
         corpusName, err.message);
@@ -41,6 +53,7 @@ try
     if rep.variables_read == 0
         fprintf(['\n--- VARIABLE TERMS IN FINAL DOCUMENTS (%s): NOT MEASURED ' ...
             '(%d document(s) walked, 0 variables read) ---\n'], corpusName, rep.docs_walked);
+        printSlots(rep);
         return;
     end
     if rep.registry_present
@@ -55,6 +68,7 @@ try
         fprintf('  (%d further document(s) could not be read and are not in the count)\n', ...
             rep.docs_unread);
     end
+    printSlots(rep);
     if isempty(rep.offenders); return; end
     [~, order] = sort([rep.offenders.count], 'descend');
     fprintf('  %7s  %-12s  %-40s %s\n', 'count', 'kind', 'name', 'node');
@@ -65,5 +79,35 @@ try
 catch err
     fprintf('\n--- VARIABLE TERMS IN FINAL DOCUMENTS (%s): NOT MEASURED (printing failed: %s) ---\n', ...
         corpusName, err.message);
+end
+end
+
+function printSlots(rep)
+% One row per slot, denominators first. A slot with 0 entries is NOT
+% MEASURED, never "0 unregistered".
+if ~isfield(rep, 'slots') || isempty(rep.slots)
+    fprintf('  per slot: NOT MEASURED (the report carries no slot rows)\n');
+    return;
+end
+fprintf(['  per slot: %d slot(s); denominators first (block docs = documents ' ...
+    'carrying the slot''s class block; docs = documents with an entry at the slot)\n'], ...
+    numel(rep.slots));
+fprintf('  %-60s %10s %8s %8s %10s  %s\n', 'slot', 'block docs', 'docs', ...
+    'entries', 'empty node', 'unregistered');
+for k = 1:numel(rep.slots)
+    r = rep.slots(k);
+    if r.entries == 0
+        en = '-';
+        un = 'NOT MEASURED (0 entries read)';
+    else
+        en = sprintf('%d', r.empty_node);
+        if rep.registry_present
+            un = sprintf('%d', r.unregistered);
+        else
+            un = 'NOT MEASURED (no term registry)';
+        end
+    end
+    fprintf('  %-60s %10d %8d %8d %10s  %s\n', r.slot, r.block_docs, r.docs, ...
+        r.entries, en, un);
 end
 end

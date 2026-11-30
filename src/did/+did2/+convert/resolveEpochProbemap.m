@@ -59,14 +59,15 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       observation(pyraview),
 %       relative_time_reference(session anchor of a recording observation),
 %       relative_time_reference(epoch anchor), result.epoch_mint,
-%       manipulation(stimulus presentation)
+%       manipulation(stimulus presentation), result.deferred_element_types
 %   BATCH-PASS-ADDS: observation(recording per epoch),
 %       opaque_body(stimulus log), manipulation(stimulus log owner),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
 %       opaque_body(spike train), opaque_body(ingested archive),
 %       relative_time_reference(epoch anchor), relative_reference(epoch anchor),
 %       ingestion_manifest, directed_relation(wiring),
-%       observation(channel group owner), manipulation(channel group owner)
+%       observation(channel group owner), manipulation(channel group owner),
+%       assertion(element type)
 %   BATCH-PASS-CHANGES: sampled_body(pyraview level), calculation(spike sorter),
 %       calculation(spike times), calculation(spike waveforms)
 %   BATCH-PASS-REMOVES: element_epoch, acquisition_epoch, epochfiles_ingested,
@@ -282,12 +283,24 @@ restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
 % did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486) keeps the check on
 % during migration, but this pass still builds terms the registry does not
 % hold, so it cannot be armed until the team registers them or decides
-% otherwise (VH-Lab/DID-matlab#526 measured it). The terms that block it:
-%   - the imaging observation's variable "intensity" (statement.variable, by
-%     name with no node; recordingVariable), refused in mkObservation
-%     (testResolveEpochProbemap, testMigratorsJRecordingObservation);
-%   - the opaque body format EDAM:format_2330 "Textual format"
-%     (formatForExtension, for a .txt/.csv/.tsv epoch file).
+% otherwise (VH-Lab/DID-matlab#526 measured it). The two it listed are
+% resolved (Jess Haley, 2026-11-30, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): the imaging observation's
+% variable is NCIT:C221750 "Imaging Signal Intensity" ([imaging intensity is
+% the registered term]), and a text epoch file's format is CSV, TSV or Textual
+% format, all registered ([text epoch files take their own format]). The terms
+% that still block it, read from this file's code against did-schema main's
+% registry (6257fff8):
+%   - a probe-map `spikes` row's observation variable, the bare name "spike"
+%     (localModality mkEntry('time', 'spike'); recordingVariable looks it up
+%     by name and the registry holds no "spike"), refused in mkObservation;
+%     testResolveEpochProbemap's testModalityRowsResolveToTheRightObservationLeaf
+%     builds one;
+%   - a kept stimulator manipulation's variable and value, the row's type by
+%     name (mkManipulation), for every stimulator type but `stimulator`
+%     (registered as SNOMEDCT:36645008 "Stimulator"): "intraoral-cannula",
+%     "optogenetic-fiber", "display", "stim-n-trode", "n-led" are not in the
+%     registry.
 prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
 restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
@@ -436,6 +449,9 @@ report = struct( ...
     'mode_statements_dropped_recorded', 0, ...
     'mode_statements_kept_named_in_probemap', 0, ...
     'mode_statements_kept_session_not_ingested', 0, ...
+    'mode_statements_deferred_read',  0, ...
+    'mode_statements_built_kept',     0, ...
+    'mode_statements_build_quarantined', 0, ...
     'pyraview_anchor_to_time_key',    0, ...
     'pyraview_anchor_not_comparable_to_time_key', 0, ...
     'pyraview_kept_start_conflict',   0, ...
@@ -712,6 +728,30 @@ for k = 1:n
                 obs30ByTriple(tk) = {k};
             end
         end
+    end
+end
+
+% --- [patch element type no longer built] ---------------------------------
+% Decided by Jess Haley, 2026-11-30 (did-schema did_v2_go_forward_class_audit.md;
+% Waltham-Data-Science/did-schema#378 item (i) D5): "pass 1 stops building the
+% `element type` patch-I / patch-Vm terms it later drops". For a probe of a
+% kind several types share in an ingested session, +migrators_j/element.m
+% builds no `element type` statement and records the v1 word
+% (did2.convert.deferredElementTypes, handed on in
+% result.deferred_element_types). Here the word is read as the statement was
+% (the element's type, elementTypeById), and the statement is built, under
+% the id pass 1 reserved, exactly where it would have been kept ([clamp mode
+% of unrecorded probe dropped], [recording mode terms], below; and every
+% record when this pass emits nothing), so the final batch is unchanged.
+% Counted: mode_statements_deferred_read (the denominator),
+% mode_statements_built_kept, mode_statements_build_quarantined.
+deferredTypes = deferredTypesInBatch(result, docIds, bodies);
+report.mode_statements_deferred_read = double(deferredTypes.Count);
+deferredEnts = deferredTypes.keys;
+for i = 1:numel(deferredEnts)
+    if ~isKey(elementTypeById, deferredEnts{i})
+        rec = deferredTypes(deferredEnts{i});
+        elementTypeById(deferredEnts{i}) = lower(strtrim(char(rec.type)));
     end
 end
 
@@ -1378,6 +1418,14 @@ if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies)
     report.pyraview_kept_no_recording_observation = report.pyraview_observations_seen;
     report.sorter_input_fallback_entity = report.sorter_calculations_seen;
     report.spike_calculation_input_fallback = report.spike_calculations_seen;
+    % [patch element type no longer built]: with nothing emitted, no
+    % statement is dropped below, so every deferred one is built (kept)
+    [keptTypeDocs, report, result] = buildKeptTypeStatements( ...
+        deferredTypes.values, report, result, options);
+    if ~isempty(keptTypeDocs)
+        result.migrated = [reshape(result.migrated, 1, []), reshape(keptTypeDocs, 1, [])];
+        result.summary = recountSummary(result);
+    end
     result.epoch_probemap_fold = report;
     return;
 end
@@ -1969,6 +2017,45 @@ for i = 1:numel(modeEnts)
             report.mode_statements_dropped_unrecorded + 1;
     end
 end
+% [patch element type no longer built] (Jess Haley, 2026-11-30): a statement
+% pass 1 did not build is decided by the same rule, and BUILT only where the
+% rule keeps it (a dropped one is never built)
+keptDeferred = {};
+for i = 1:numel(deferredEnts)
+    ent = deferredEnts{i};
+    rec = deferredTypes(ent);
+    keep = true;
+    if isKey(sharedKind, ent)
+        report.mode_statements_seen = report.mode_statements_seen + 1;
+        if ~isKey(ingestedSessions, char(rec.session_id))
+            report.mode_statements_kept_session_not_ingested = ...
+                report.mode_statements_kept_session_not_ingested + 1;
+        elseif isKey(namedInstruments, ent)
+            if isKey(modesByInstr, ent) ...
+                    && strcmp(rebuiltWord(sharedKind(ent), modesByInstr(ent)), ...
+                        strtrim(char(rec.type)))
+                keep = false;
+                report.mode_statements_dropped_recorded = ...
+                    report.mode_statements_dropped_recorded + 1;
+            else
+                report.mode_statements_kept_named_in_probemap = ...
+                    report.mode_statements_kept_named_in_probemap + 1;
+            end
+        else
+            keep = false;
+            report.mode_statements_dropped_unrecorded = ...
+                report.mode_statements_dropped_unrecorded + 1;
+        end
+    end
+    if keep
+        keptDeferred{end+1} = rec; %#ok<AGROW>
+    end
+end
+[keptTypeDocs, report, result] = buildKeptTypeStatements(keptDeferred, ...
+    report, result, options);
+for j = 1:numel(keptTypeDocs)
+    appended{end+1} = keptTypeDocs{j}; %#ok<AGROW>
+end
 
 % --- commit retirements, gated on a surviving replacement -----------------
 % A matched #30 observation is removed ONLY if at least one of the observations
@@ -2190,12 +2277,17 @@ function t = recordingVariable(name)
 %   observation's variable for a voltage is AFO:AFR_0001916 "voltage" and for
 %   a current NCIT:C48434 "Electrical Current"". Written by node and name, so
 %   the node is there before did-schema registers AFO:AFR_0001916 (siblings
-%   first). Any other variable is looked up by name, as before.
+%   first). Decided by Jess Haley, 2026-11-30 [imaging intensity is the
+%   registered term]: an imaging row's variable is NCIT:C221750 "Imaging Signal
+%   Intensity" (localModality names it). Any other variable is looked up by
+%   name, as before.
 switch char(name)
     case 'voltage'
         t = did2.convert.registeredTerm('AFO:AFR_0001916', 'voltage');
     case 'current'
         t = did2.convert.registeredTerm('NCIT:C48434', 'Electrical Current');
+    case 'Imaging Signal Intensity'
+        t = did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity');
     otherwise
         t = did2.convert.registeredTerm('', name);
 end
@@ -2207,6 +2299,93 @@ node = '';
 if isstruct(modeMethod) && isscalar(modeMethod) && isfield(modeMethod, 'node')
     node = char(modeMethod.node);
 end
+end
+
+function deferred = deferredTypesInBatch(result, docIds, bodies)
+%DEFERREDTYPESINBATCH The `element type` statements pass 1 did not build
+%   ([patch element type no longer built], Jess Haley, 2026-11-30;
+%   did2.convert.deferredElementTypes) whose element is an `entity` of this
+%   batch with no `element type` assertion of its own: element_id -> record.
+deferred = containers.Map('KeyType', 'char', 'ValueType', 'any');
+recs = did2.convert.deferredElementTypes('map', result);
+if recs.Count == 0
+    return;
+end
+entityIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+stated = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for k = 1:numel(bodies)
+    if isempty(bodies{k}); continue; end
+    % classOf reads an entity as its TYPE ('device', 'cell', ...; see
+    % classNameOf), never 'entity', so the stored class is read here
+    if strcmp(storedClassOf(bodies{k}), 'entity') && ~isempty(docIds{k})
+        entityIds(docIds{k}) = true;
+    end
+    if ~isempty(elementTypeOfAssertion(bodies{k}))
+        e = depValueOf(bodies{k}, 'entity_id');
+        if ~isempty(e); stated(e) = true; end
+    end
+end
+ids = recs.keys;
+for i = 1:numel(ids)
+    if isKey(entityIds, ids{i}) && ~isKey(stated, ids{i})
+        deferred(ids{i}) = recs(ids{i});
+    end
+end
+end
+
+function c = storedClassOf(b)
+% the stored document_class.class_name ('entity' for every entity)
+c = '';
+if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
+        && isfield(b.document_class, 'class_name')
+    c = char(b.document_class.class_name);
+end
+end
+
+function [docsOut, report, result] = buildKeptTypeStatements(recs, report, result, options)
+%BUILDKEPTTYPESTATEMENTS Build, validate and return the `element type`
+%   statements of the records RECS (a cell) that this pass keeps
+%   ([patch element type no longer built]): the statement
+%   +migrators_j/element.m built before 2026-11-30, under the id it reserved.
+%   A statement that does not validate goes to result.quarantine (a real
+%   defect) and is counted (mode_statements_build_quarantined).
+docsOut = {};
+if isempty(recs)
+    return;
+end
+built = cell(1, numel(recs));
+for i = 1:numel(recs)
+    built{i} = deferredTypeStatement(recs{i});
+end
+out = did2.convert.v1_to_v2(built, ...
+    'Validate',      options.Validate, ...
+    'SchemaCache',   options.SchemaCache, ...
+    'TargetVersion', options.TargetVersion);
+report.mode_statements_built_kept = report.mode_statements_built_kept + numel(out.migrated);
+report.mode_statements_build_quarantined = ...
+    report.mode_statements_build_quarantined + numel(out.quarantine);
+if ~isempty(out.quarantine)
+    if isfield(result, 'quarantine') && ~isempty(result.quarantine)
+        result.quarantine = [result.quarantine, out.quarantine];
+    else
+        result.quarantine = out.quarantine;
+    end
+end
+docsOut = reshape(out.migrated, 1, []);
+end
+
+function b = deferredTypeStatement(rec)
+% the `element type` term assertion +migrators_j/element.m wrote (jStatement:
+% session and timestamp of the v1 element, the v1 word exactly as v1 wrote it,
+% a registered term only when its name IS the word), with the reserved id
+typeTerm = did2.convert.registeredTerm('', char(rec.type));
+if ~strcmp(char(typeTerm.name), char(rec.type))
+    typeTerm = did2.build.term('', char(rec.type));
+end
+b = did2.build.statement('assertion', char(rec.element_id), ...
+    did2.convert.registeredTerm('', 'element type'), typeTerm, ...
+    'SessionId', char(rec.session_id), 'CreationTimestamp', char(rec.creation_timestamp), ...
+    'Id', char(rec.statement_id), 'Validate', false, 'ValueKind', 'term');
 end
 
 function w = rebuiltWord(kindNode, modeNodes)
@@ -2672,7 +2851,11 @@ end
 % needed, so there is nothing to leave blank.
 if any(strcmp(key, {'wide-field-imaging', 'two-photon-imaging', ...
         'one-photon-imaging', 'brightfield-imaging'}))
-    entries = mkEntry('intensity', 'intensity');
+    % [imaging intensity is the registered term] (Decided by Jess Haley,
+    % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+    % variable is NCIT:C221750 "Imaging Signal Intensity" (recordingVariable),
+    % no longer the bare name "intensity"; the value kind stays `intensity`
+    entries = mkEntry('intensity', 'Imaging Signal Intensity');
     disposition = 'recording';
     return;
 end
@@ -4160,12 +4343,19 @@ end
 function f = formatForExtension(ext)
 %FORMATFOREXTENSION An EDAM file-format term for a raw file, by extension, as
 %   the native v2 Haley import chooses one (sessionDocuments.m: .mp4 MPEG-4,
-%   .tif TIFF); text files are Textual format; every other acquisition format
-%   (Intan .rhd, Spike2 .smr, .mat, ...) has no EDAM term and is Binary format.
+%   .tif TIFF); every other acquisition format (Intan .rhd, Spike2 .smr, .dat,
+%   .mat, ...) has no EDAM term and is Binary format.
+%   TEXT FILES TAKE THEIR OWN FORMAT (Decided by Jess Haley, 2026-11-30 [text
+%   epoch files take their own format], did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): a .csv file is
+%   EDAM:format_3752 "CSV", a .tsv file EDAM:format_3475 "TSV" and a .txt file
+%   EDAM:format_2330 "Textual format" (it was format_2330 for all three).
 switch lower(char(ext))
     case '.mp4',            f = struct('node', 'EDAM:format_3997', 'name', 'MPEG-4');
     case {'.tif', '.tiff'}, f = struct('node', 'EDAM:format_3591', 'name', 'TIFF');
-    case {'.txt', '.csv', '.tsv'}, f = struct('node', 'EDAM:format_2330', 'name', 'Textual format');
+    case '.csv',            f = struct('node', 'EDAM:format_3752', 'name', 'CSV');
+    case '.tsv',            f = struct('node', 'EDAM:format_3475', 'name', 'TSV');
+    case '.txt',            f = struct('node', 'EDAM:format_2330', 'name', 'Textual format');
     otherwise,              f = binaryFormat();
 end
 end
