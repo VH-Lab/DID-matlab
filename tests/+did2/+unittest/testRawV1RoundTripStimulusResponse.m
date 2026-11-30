@@ -395,6 +395,59 @@ verifyEqual(testCase, wb.sources_unaccounted, 0, describeBatch(wb));
 verifyTrue(testCase, wb.ok, describeBatch(wb));
 end
 
+function testAnUnaccountedSourceFailsTheRun(testCase)
+% Decided by Jess Haley, 2026-11-30 [unaccounted source fails the run]
+% (did-schema did_v2_go_forward_class_audit.md; DID-matlab #536): "a
+% whole-batch migration whose `sources_unaccounted` count is above 0 fails
+% the run: every v1 document it does not carry must be counted as not
+% migrated by a recorded decision". The orphan below is not carried, and is
+% counted by [orphaned response settings are an accepted loss].
+did2.convert.migrationReport('begin');
+endRun = onCleanup(@() did2.convert.migrationReport('end')); %#ok<NASGU>
+bodies = {convertibleResponse('resp_t', 'F1', '', 'par_t'), ...
+    writerParameters('par_t', 1, 0), writerParameters('par_o', 1, 0)};
+out = runFold(testCase, bodies);
+% CONTROL: counted by a decision, so the run does not fail
+wb = did2.convert.roundtrip.wholeBatch(bodies, out);
+verifyEqual(testCase, wb.sources_inspected, 3);
+verifyEqual(testCase, wb.sources_not_migrated_by_decision, 1, describeBatch(wb));
+verifyEqual(testCase, wb.sources_unaccounted, 0, describeBatch(wb));
+verifyEmpty(testCase, wb.sources_unaccounted_ids);
+verifyEqual(testCase, did2.convert.roundtrip.closeSourceSum(wb).sources_unaccounted, 0, ...
+    'closing the sum again reads what wholeBatch read');
+% THE SAME DOCUMENT, NOT COUNTED. The loop counts every source it reaches
+% under one reason, so no input can leave one uncounted; what can is a
+% defect of the instrument, and the defect the decision answers is the one
+% DID-matlab #537 fixed: wholeBatch skipped this orphan without counting it
+% (Soph run 45870909504, shard 2: 1,316 such sources named nowhere). That
+% report, rebuilt from the control's: the decision's count gone, and the
+% orphan listed as counted under no reason.
+skipped = wb;
+skipped.sources_not_migrated_by_decision = 0;
+skipped.not_migrated_by_decision_by_class = struct();
+skipped.sources_unaccounted_ids = {'par_o'};
+verifyError(testCase, @() did2.convert.roundtrip.closeSourceSum(skipped), ...
+    'did2:convert:sourcesUnaccounted');
+msg = '';
+try
+    did2.convert.roundtrip.closeSourceSum(skipped);
+catch err
+    msg = err.message;
+end
+verifySubstring(testCase, msg, '1 of 3 v1 source(s) are not accounted for');
+verifySubstring(testCase, msg, 'not migrated by a decision 0');
+verifySubstring(testCase, msg, 'e.g. par_o');
+% with no id listed, the message says so rather than naming none silently
+skipped.sources_unaccounted_ids = {};
+try
+    did2.convert.roundtrip.closeSourceSum(skipped);
+    msg = '';
+catch err
+    msg = err.message;
+end
+verifySubstring(testCase, msg, 'no source id was identified');
+end
+
 function testAnOrphanWithNoIdenticalUsedTwinIsConvertedAndCounted(testCase)
 % not covered by the decision: converted as before (a method stating
 % isspike), counted apart, not listed, and its id kept. Two cases: another

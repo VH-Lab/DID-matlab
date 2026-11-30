@@ -404,7 +404,13 @@ end
 % REPORT-ONLY here: it is written to the summary and printed, denominators
 % first; a source a batch pass changed (no inverse for that pass yet) or a
 % class with no inverse is counted, not compared. Best-effort for the same
-% reason as the census above.
+% reason as the census above, with ONE exception: [unaccounted source fails
+% the run] (Decided by Jess Haley, 2026-11-30, did-schema
+% did_v2_go_forward_class_audit.md; DID-matlab #536). wholeBatch raises
+% 'did2:convert:sourcesUnaccounted' when a v1 source is counted under no
+% reason; that is recorded and printed here, and made FATAL below, after
+% writeCorpusReport, so the report still reaches the artifact.
+sourcesUnaccountedFailure = '';
 try
     result.whole_batch_round_trip = did2.convert.roundtrip.wholeBatch(bodies, result);
     wb = result.whole_batch_round_trip;
@@ -455,7 +461,13 @@ try
     end
 catch wbErr
     result.whole_batch_round_trip = struct('audit_failed', wbErr.message);
-    fprintf('[%s] WHOLE-BATCH ROUND TRIP NOT MEASURED: %s\n', corpusName, wbErr.message);
+    if strcmp(wbErr.identifier, 'did2:convert:sourcesUnaccounted')
+        sourcesUnaccountedFailure = wbErr.message;
+        result.whole_batch_round_trip.failed = wbErr.identifier;
+        fprintf('[%s] WHOLE-BATCH ROUND TRIP FAILED: %s\n', corpusName, wbErr.message);
+    else
+        fprintf('[%s] WHOLE-BATCH ROUND TRIP NOT MEASURED: %s\n', corpusName, wbErr.message);
+    end
 end
 
 % THE EPOCH-STRING RETENTION MEASUREMENT. did2.validate.epochStringRetention was
@@ -717,6 +729,12 @@ for passField = {'deferred_bath_resolution', 'dataset_entity_resolution', ...
          'this under %s.pass_failed)'], ...
         corpusName, passField{1}, failMsg, reportPath, passField{1}));
 end
+% [unaccounted source fails the run] (Jess Haley, 2026-11-30; DID-matlab
+% #536): a v1 source the whole-batch round trip counted under no reason
+verifyEmpty(testCase, sourcesUnaccountedFailure, sprintf( ...
+    ['%s: %s (the corpus report at %s was still written, and records this ' ...
+     'under whole_batch_round_trip.audit_failed)'], ...
+    corpusName, sourcesUnaccountedFailure, reportPath));
 
 % Per-term routing inventory (best-effort): makes the heuristic
 % treatment / ontology_table_row routing auditable against real corpus
