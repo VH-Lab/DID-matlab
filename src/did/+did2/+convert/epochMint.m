@@ -711,6 +711,12 @@ result.epoch_mint = report;
 
 if ~isfield(result, 'migrated') || isempty(result.migrated)
     report.ran = true;
+    % a settings document pass 1 deferred for its epoch, alone in its batch:
+    % no epoch can be resolved, so it is carried ([parked epochid is a link,
+    % not a term], resolveDeferredMethods)
+    if ~isfield(result, 'migrated'); result.migrated = {}; end
+    [result, report] = resolveDeferredMethods(result, report, ...
+        containers.Map('KeyType', 'char', 'ValueType', 'char'), options);
     result.epoch_mint = report;
     return;
 end

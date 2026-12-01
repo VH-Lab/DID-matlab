@@ -285,7 +285,9 @@ other = groupFields(other, 'filter', {'filter_algorithm', ...
 % settings are one method, as before.
 [filterSteps, other, filterUnplaced] = jVmspikeFilterSteps(other);
 
-if ~isempty(filterUnplaced)
+[~, nameUnplaced] = jMethodSteps(preBody, {}, {}, filterSteps);
+filterUnplaced = [filterUnplaced, nameUnplaced];
+if ~isempty(filterUnplaced) && ~jNamesRunEnvironment(preBody)
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
         ['[carry-186] not_modelled: ' strjoin(filterUnplaced, '; ')]);

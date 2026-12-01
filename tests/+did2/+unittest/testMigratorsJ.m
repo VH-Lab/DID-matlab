@@ -1282,8 +1282,13 @@ if ~isempty(form)
     verifyEqual(testCase, conc.source_unit.node, 'om:molar');
     verifyEqual(testCase, conc.source_unit.name, 'molar');
 end
-% the header row is not a chemical
-verifyEqual(testCase, m.get('statement.variable').name, 'clozapine N-oxide');
+% the header row is not a chemical. UPDATED 2026-12-01: [clozapine N-oxide
+% is CHEBI 169893] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md): Birren's NCIm:C0212364 is the registered
+% CHEBI:169893 row's `equivalent`, so the writer corrects the node and
+% writes the row's name
+verifyEqual(testCase, m.get('statement.variable').name, 'Clozapine N-oxide');
+verifyEqual(testCase, m.get('statement.variable').node, 'CHEBI:169893');
 verifyEqual(testCase, routeUnknownCount(out, 'treatment_drug'), 0);
 end
 

@@ -15,7 +15,9 @@ function [bodies, unplaced] = jMethodSteps(preBody, bodies, before, after)
 %
 %   UNPLACED is non-empty when the pipeline cannot be built without
 %   inventing a value: PREBODY states no base.name, which the group needs
-%   (carry-186). The caller then carries the document whole as v1.
+%   (carry-186). The caller then carries the document whole as v1. Called
+%   with BODIES {} it only makes that check, so a caller can carry the
+%   untouched source before building (or deferring) anything.
 %
 %   [multi-step methods are pipelines] (Decided by Jess Haley, 2026-12-01,
 %   did-schema did_v2_go_forward_class_audit.md). The settings method keeps
@@ -30,10 +32,6 @@ unplaced = {};
 if isempty(before) && isempty(after)
     return;
 end
-if isempty(bodies) || ~isstruct(bodies{1}) || ~isfield(bodies{1}, 'method')
-    return;   % a carry: nothing to add
-end
-main = bodies{1};
 name = '';
 if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'name')
     name = strtrim(jGetChar(preBody.base, 'name'));
@@ -43,6 +41,10 @@ if isempty(name)
         'multi-step method needs a name, which is not invented)'];
     return;
 end
+if isempty(bodies) || ~isstruct(bodies{1}) || ~isfield(bodies{1}, 'method')
+    return;   % a carry (or the check before the build, BODIES {}): nothing to add
+end
+main = bodies{1};
 edges = struct('software_id', '', 'entity_id', '', 'epoch_id', '');
 for f = fieldnames(edges)'
     edges.(f{1}) = depValue(main, f{1});
