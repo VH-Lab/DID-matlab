@@ -328,8 +328,11 @@ restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
 % stimulator manipulation on a carried row], VH-Lab/DID-matlab#557); and no
 % bare "element type" statement is built, the element being carried whole
 % instead ([element type not rebuilt carries the element],
-% VH-Lab/DID-matlab#561; quarantineNotCarried builds its quarantined body in
-% a try, so a refused term there still quarantines the record).
+% VH-Lab/DID-matlab#561). The one exception is the quarantine body of a kept
+% `element type` record (quarantineNotCarried, uncheckedTypeStatementBody),
+% built with the check off for that call only (Jess Haley, 2026-12-01
+% [quarantine body built without the term check], did-schema
+% did_v2_go_forward_class_audit.md).
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration
@@ -2529,7 +2532,7 @@ q = struct('original_body', {}, 'class_name', {}, 'identifier', {}, ...
 for i = 1:numel(recs)
     rec = recs{i};
     try
-        body = jsonencode(deferredTypeStatement(rec));
+        body = uncheckedTypeStatementBody(rec);
     catch
         body = jsonencode(struct('element_id', char(rec.element_id), 'type', char(rec.type)));
     end
@@ -2549,6 +2552,20 @@ if isfield(result, 'quarantine') && ~isempty(result.quarantine)
 else
     result.quarantine = q;
 end
+end
+
+function body = uncheckedTypeStatementBody(rec)
+%UNCHECKEDTYPESTATEMENTBODY The JSON of the `element type` statement of the
+%   record REC, built for its quarantine entry with the TermRegistry check off
+%   for this call only: Jess Haley, 2026-12-01 [quarantine body built without
+%   the term check], did-schema did_v2_go_forward_class_audit.md. A quarantine
+%   body describes what could not be built normally, so it need not pass the
+%   term registry; its bare "element type" label and v1 word are not
+%   registered. The caller's setting is restored on return and on error, and
+%   every other document this pass builds stays checked.
+prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
+restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
+body = jsonencode(deferredTypeStatement(rec));
 end
 
 function b = deferredTypeStatement(rec)
