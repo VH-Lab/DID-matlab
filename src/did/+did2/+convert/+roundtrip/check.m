@@ -122,6 +122,14 @@ arguments
 end
 
 bodies = asBodies(v2Docs);
+% both time shapes: a time-model `time_reference` is read as the
+% relative_time_reference today's migration writes for the same v1 clock
+% (timeReferenceView; did-schema #306, step 1 of the time-model pass)
+others = {};
+if isstruct(ctx) && isfield(ctx, 'docs')
+    others = ctx.docs;
+end
+bodies = did2.convert.roundtrip.timeReferenceView(bodies, others);
 stamp = did2.convert.v1read.readStamp(v1Body);
 base = did2.convert.v1read.readBase(v1Body);
 report = struct('fields_inspected', 0, 'class_name', stamp.class_name, ...

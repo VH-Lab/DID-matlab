@@ -8,7 +8,7 @@ function tests = testBuildTimeRules
 %                                   with no `clock_owner_id` (needs the origin:
 %                                   did2.build.checkTimeOrigins)
 %     reading_one_epoch_frame       a reading on a frame of several epochs
-%     reading_end_not_before_start  `reading.end` before `reading.start`
+%     reading_end_not_before_start  `value.end` before `value.start`
 %                                   (end == start is allowed: ends are
 %                                   inclusive, [interval ends are inclusive])
 %     origin_acyclic                an `origin_id` chain that loops
@@ -20,7 +20,9 @@ function tests = testBuildTimeRules
 %   first), so no loaded schema declares them yet. setupOnce therefore copies
 %   the loaded schema set and, in the COPY only, (1) adds a test class
 %   `time_rule_probe` (a stand-in for the coming `time_reference` class:
-%   `reading`, `frame_id` (multiple), `origin_id`, `clock_owner_id`) that
+%   `value` ({start, end}, [time fields are value start and end], Jess
+%   Haley, 2026-12-01), `frame_id` (multiple), `origin_id`,
+%   `clock_owner_id`) that
 %   declares five of the rules, (2) gives `interaction` an inline
 %   `time_reference`, makes its `time_reference_id` optional (a time is
 %   shared or inline) and declares time_shared_or_inline and
@@ -28,6 +30,12 @@ function tests = testBuildTimeRules
 %   inline field and declares assertion_no_time, so that a time can reach an
 %   assertion for the rule to refuse. The edits are text insertions, and a
 %   missing anchor is an error, never a skip.
+%
+%   A date cell carries `datetime` (ISO 8601, optional named `zone`: [a date
+%   reading is an ISO date-time, zone only when known], 2026-12-01); a
+%   relative cell carries `seconds`. testBuildTimeModelReadBoth checks the same
+%   rules on the real class names, in a schema copy where `time_reference`
+%   gains the new fields.
 %
 %   Documents are built with 'Validate', false: the subject is checkRules,
 %   which runs before validation, and the probe class is in no registry.
@@ -63,7 +71,7 @@ end
 function testADateReadingWithNoOriginBuilds(testCase)
 doc = probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11-16T11:00:00Z')), ...
     {'frame_id', newId()});
-verifyEqual(testCase, doc.time_rule_probe.reading.start.instant, '2021-11-16T10:00:00Z');
+verifyEqual(testCase, doc.time_rule_probe.value.start.datetime, '2021-11-16T10:00:00Z');
 end
 
 function testADateReadingWithAnOriginIsRefused(testCase)
@@ -156,10 +164,10 @@ end
 function testAnEndEqualToItsStartBuilds(testCase)
 % [interval ends are inclusive]: an end is the last instant covered
 doc = probe(testCase, reading(secs(3.25), secs(3.25)), {'frame_id', newId()});
-verifyEqual(testCase, doc.time_rule_probe.reading.end.seconds, 3.25);
+verifyEqual(testCase, doc.time_rule_probe.value.end.seconds, 3.25);
 doc = probe(testCase, reading(dateCell('2021-11-16T10:00:00.500Z'), dateCell('2021-11-16T10:00:00.500Z')), ...
     {'frame_id', newId()});
-verifyEqual(testCase, doc.time_rule_probe.reading.end.instant, '2021-11-16T10:00:00.500Z');
+verifyEqual(testCase, doc.time_rule_probe.value.end.datetime, '2021-11-16T10:00:00.500Z');
 end
 
 function testAnEndAfterItsStartBuilds(testCase)
@@ -185,7 +193,65 @@ probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11-16')
 probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11')), {'frame_id', newId()});
 % and a stated precision widens the end the same way
 probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), ...
-    struct('instant', '2021-11-16T00:00:00Z', 'precision', 'day')), {'frame_id', newId()});
+    struct('datetime', '2021-11-16T00:00:00Z', 'precision', 'day')), {'frame_id', newId()});
+end
+
+function testALocalDateReadingWithAnOriginIsRefused(testCase)
+% a date with no zone is local wall-clock time on its frame's clock; it still
+% counts from no other document
+verifyRule(testCase, @() probe(testCase, reading(dateCell('2021-11-16T10:00:00.000000'), []), ...
+    {'frame_id', newId(); 'origin_id', newId()}), 'absolute_reading_no_origin');
+end
+
+function testLocalDatesAreComparedOnTheirOwnClock(testCase)
+% two readings without a zone are on one wall clock: compared as written
+probe(testCase, reading(dateCell('2021-07-23T16:28:23.000000'), ...
+    dateCell('2021-07-23T16:29:49.000000')), {'frame_id', newId()});
+verifyRule(testCase, @() probe(testCase, reading(dateCell('2021-07-23T16:28:23.000000'), ...
+    dateCell('2021-07-23T16:28:22.999999')), {'frame_id', newId()}), ...
+    'reading_end_not_before_start');
+end
+
+function testAnInstantAndALocalTimeAreNotCompared(testCase)
+% "comparable only with readings on that clock": a local end is not refused
+% against a UTC start, whatever its digits
+doc = probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), ...
+    dateCell('2021-11-16T09:00:00')), {'frame_id', newId()});
+verifyEqual(testCase, doc.time_rule_probe.value.end.datetime, '2021-11-16T09:00:00');
+end
+
+function testANamedZoneIsAnInstant(testCase)
+% 10:00 in New York on 2021-11-16 is 15:00Z, so an end at 14:00Z is before it
+% and one at 15:00Z is not (MATLAB's time-zone database; EST is UTC-5 then)
+probe(testCase, reading(dateCell('2021-11-16T10:00:00', 'America/New_York'), ...
+    dateCell('2021-11-16T15:00:00Z')), {'frame_id', newId()});
+verifyRule(testCase, @() probe(testCase, ...
+    reading(dateCell('2021-11-16T10:00:00', 'America/New_York'), ...
+    dateCell('2021-11-16T14:00:00Z')), {'frame_id', newId()}), ...
+    'reading_end_not_before_start');
+end
+
+function testADateReadingReadsBack(testCase)
+% the reader the rules use: precision, instant or local, datenum
+r = did2.build.datetimeReading(struct('datetime', '2021-11-16T10:00:00.500000Z'));
+verifyTrue(testCase, r.ok);
+verifyTrue(testCase, r.instant);
+verifyEqual(testCase, r.unit, 'fraction');
+verifyEqual(testCase, r.after - r.first, 1e-6, 'AbsTol', 1e-9);
+r = did2.build.datetimeReading(struct('datetime', '2021-11-16'));
+verifyFalse(testCase, r.instant);
+verifyEqual(testCase, r.after - r.first, 86400);
+% a bare offset is not a zone, and Z with another zone disagrees: not read
+verifyFalse(testCase, did2.build.datetimeReading('2021-11-16T10:00:00+05:00').ok);
+verifyFalse(testCase, did2.build.datetimeReading(struct('datetime', ...
+    '2021-11-16T10:00:00Z', 'zone', 'America/New_York')).ok);
+% a v1 datenum written to microseconds reads back as the same double
+x = 739289.668060123;
+day = floor(x);
+us = round((x - day) * 86400 * 1e6);
+txt = sprintf('%sT%02d:%02d:%09.6f', datestr(day, 'yyyy-mm-dd'), floor(us / 3.6e9), ...
+    floor(mod(us, 3.6e9) / 6e7), mod(us, 6e7) / 1e6); %#ok<DATST>
+verifyEqual(testCase, did2.build.datetimeReading(txt).datenum, x);
 end
 
 % ===================== origin_acyclic =======================================
@@ -222,20 +288,20 @@ end
 
 function testAnInlineTimeBuilds(testCase)
 doc = observation(testCase, 'Fields', struct('time_reference', ...
-    struct('reading', reading(secs(2), secs(2)))));
-verifyEqual(testCase, doc.interaction.time_reference.reading.start.seconds, 2);
+    struct('value', reading(secs(2), secs(2)))));
+verifyEqual(testCase, doc.interaction.time_reference.value.start.seconds, 2);
 end
 
 function testASharedAndAnInlineTimeAreRefused(testCase)
 verifyRule(testCase, @() observation(testCase, 'TimeReferenceIds', {newId()}, ...
-    'Fields', struct('time_reference', struct('reading', reading(secs(2), [])))), ...
+    'Fields', struct('time_reference', struct('value', reading(secs(2), [])))), ...
     'time_shared_or_inline');
 end
 
 function testAnInlineTimeIsCheckedForItsEnd(testCase)
 % reading_end_not_before_start reads an inline time as it reads a shared one
 verifyRule(testCase, @() observation(testCase, 'Fields', struct('time_reference', ...
-    struct('reading', reading(secs(2), secs(1))))), 'reading_end_not_before_start');
+    struct('value', reading(secs(2), secs(1))))), 'reading_end_not_before_start');
 end
 
 % ===================== assertion_no_time ====================================
@@ -251,7 +317,7 @@ end
 
 function testAnAssertionWithAnInlineTimeIsRefused(testCase)
 verifyRule(testCase, @() assertion(testCase, 'Fields', struct('time_reference', ...
-    struct('reading', reading(secs(0), secs(1))))), 'assertion_no_time');
+    struct('value', reading(secs(0), secs(1))))), 'assertion_no_time');
 end
 
 % ===================== helpers ==============================================
@@ -270,13 +336,14 @@ function c = secs(s)
 c = struct('seconds', s);
 end
 
-function c = dateCell(u)
-c = struct('instant', u);
+function c = dateCell(u, zone)
+c = struct('datetime', u);
+if nargin > 1; c.zone = zone; end
 end
 
 function doc = probe(testCase, r, edges, varargin)
 fields = struct();
-if ~isempty(r); fields.reading = r; end
+if ~isempty(r); fields.value = r; end
 doc = did2.build.document('time_rule_probe', fields, 'Edges', edges, ...
     'SessionId', testCase.TestData.sid, 'Validate', false, varargin{:});
 end
@@ -327,7 +394,7 @@ edgeDef = @(name, multiple, doc) sprintf([ ...
     '"must_refer_to_document_class": "base", "documentation": "%s"}'], ...
     name, multiple, doc);
 rule = @(name) sprintf( ...
-    '{"name": "%s", "fields": ["reading"], "statement": "declared for testBuildTimeRules"}', name);
+    '{"name": "%s", "fields": ["value"], "statement": "declared for testBuildTimeRules"}', name);
 s = ['{' newline ...
     '"document_class": {"class_name": "time_rule_probe", "class_version": "1.0.0", ' ...
     '"superclasses": [{"class_name": "base"}]},' newline ...
@@ -336,7 +403,7 @@ s = ['{' newline ...
     edgeDef('origin_id', 'false', 'what the reading counts from') ', ' ...
     edgeDef('clock_owner_id', 'false', 'whose clock counted it') '],' newline ...
     '"file": [],' newline ...
-    '"fields": [' structureField('reading', 'start and end, each a date or seconds cell') '],' newline ...
+    '"fields": [' structureField('value', 'start and end, each a datetime or seconds cell') '],' newline ...
     '"rules": [' strjoin(cellfun(rule, {'absolute_reading_no_origin', ...
         'relative_reading_owner', 'reading_one_epoch_frame', ...
         'reading_end_not_before_start', 'origin_acyclic'}, 'UniformOutput', false), ', ') ']' newline ...

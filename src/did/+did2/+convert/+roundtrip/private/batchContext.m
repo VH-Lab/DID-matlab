@@ -21,10 +21,15 @@ function ctx = batchContext(docs)
 %   hands such an inverse this index, so it reads them where they are rather
 %   than from its own documents only. Read with ctxDoc and ctxReferrers.
 %
+%   BOTH TIME SHAPES: CTX.docs holds a time-model `time_reference` as the
+%   relative_time_reference today's migration writes for the same v1 clock
+%   (did2.convert.roundtrip.timeReferenceView; did-schema #306). REFERRERS
+%   are indexed from the documents as given.
+%
 %   See also did2.convert.roundtrip.wholeBatch, did2.convert.roundtrip.check.
 
 n = numel(docs);
-ctx = struct('docs', {docs}, ...
+ctx = struct('docs', {did2.convert.roundtrip.timeReferenceView(docs)}, ...
     'byId', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
     'referrers', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 perDoc = cell(1, n);

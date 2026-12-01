@@ -25,10 +25,10 @@ function checkTimeOrigins(time, docs)
 %                              `frame_id` edges are the per-document half.
 %
 %   TIME is a document carrying a time: a shared `time_reference` (a block
-%   holding `reading`) or an interaction with an inline `time_reference`;
-%   both name `frame_id`, `origin_id` and `clock_owner_id` as their own
-%   edges (private/timeReading has the field names, which follow #306 until
-%   did-schema adds the class). DOCS holds the documents those edges name:
+%   holding `value.start` / `value.end`, [time fields are value start and
+%   end]) or an interaction with an inline `time_reference`; both name
+%   `frame_id`, `origin_id` and `clock_owner_id` as their own edges
+%   (private/timeReading has the field names). DOCS holds the documents those edges name:
 %   every document on TIME's origin chain and, when TIME has a reading, its
 %   origin and its frame. A document the check needs and DOCS does not hold
 %   is an error naming it (did2:build:ruleViolated), never a pass: a check
