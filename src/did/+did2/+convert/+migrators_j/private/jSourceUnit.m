@@ -24,9 +24,13 @@ function [term, factor, kind, slot] = jSourceUnit(spelling)
 %   Every row of the table names a unit the term registry holds (volt,
 %   millivolt, microvolt, kilogram, kilohertz, ampere and its multiples were
 %   registered after hertz, degree and radian) and is written with the
-%   registry's node and name. A spelling in the second table (dB -> om:decibel)
-%   is registered but has no canonical factor here: it gets its term, FACTOR []
-%   and KIND '' (so no canonical value is computed from it, as before).
+%   registry's node and name. A spelling in the second table (dB -> om:decibel,
+%   day -> om:day) is registered but has no canonical factor here: it gets its
+%   term, FACTOR [] and KIND '' (so no canonical value is computed from it, as
+%   before). om:day is registered by [om day registered] (Jess Haley,
+%   2026-10-31, did-schema did_v2_go_forward_class_audit.md: "a source unit (a
+%   datenum's days, a duration in days, a postnatal day), not a canonical
+%   unit"); jTreatmentAnchor's administration_duration is written with it.
 %
 %   CONCENTRATION. A `concentration` cell has several canonical slots (molar,
 %   grams_per_liter, liters_per_liter, ...), so its rows are a table of their
@@ -143,7 +147,8 @@ CONC = { ...
 % registered spellings with no canonical factor in this table
 % spelling            registered node, label
 TERMONLY = { ...
-    'dB',             'om:decibel', 'decibel'};
+    'dB',             'om:decibel', 'decibel'; ...
+    'day',            'om:day', 'day'};
 hitC = find(strcmp(CONC(:, 1), s), 1);
 if ~isempty(hitC)
     kind = 'concentration';
