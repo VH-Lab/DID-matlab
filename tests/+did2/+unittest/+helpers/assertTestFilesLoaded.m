@@ -40,7 +40,8 @@ function report = assertTestFilesLoaded(suite, roots, label)
 %   it yields tests the suite does not hold, it is a load failure. If it
 %   loads and yields NO tests (an abstract base, a class with no Test
 %   methods, an empty parameterization), that is listed as "loaded, 0 tests"
-%   and is not a failure: nothing was excluded.
+%   and is not a failure: nothing was excluded. A class abstract through its
+%   members, which fromFile refuses as abstract, is listed the same way.
 
 arguments
     suite
@@ -230,6 +231,16 @@ lastwarn('');
 try
     t = matlab.unittest.TestSuite.fromFile(char(file));
 catch err
+    % A base class abstract through its members (no (Abstract) on the
+    % classdef line) loads nothing from a package, and fromFile refuses it
+    % ("... must not be abstract"). That is not an exclusion, when the TEXT
+    % declares abstract members: a concrete class that does not parse is not
+    % excused (did.unittest.abstract.TestModification, CI run 46662496789).
+    if contains(err.message, 'abstract') && ~isempty(regexp(codeOf(file), ...
+            '(?m)^\s*(methods|properties|events)\s*\([^)]*\<Abstract\>(?!\s*=\s*false)', 'once'))
+        failed = false;
+        return
+    end
     reason = string(err.message);
     reason = appendParseDiagnosis(reason, file, fq);
     return

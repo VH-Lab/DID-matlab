@@ -40,12 +40,12 @@ for f = ["brokenClass.m", "testBrokenFcn.m", "brokenChild.m", "testBrokenSub.m"]
         "the gate must name " + f + "; message was:" + newline + msg);
 end
 for f = ["goodClass.m", "testGoodFcn.m", "childGood.m", "testGoodSub.m", "helperFcn.m", ...
-        "zeroTests.m", "baseCase.m", "notATest.m"]
+        "zeroTests.m", "baseCase.m", "notATest.m", "memberAbstract.m"]
     testCase.verifyFalse(contains(msg, f), ...
         "the gate must not name " + f + "; message was:" + newline + msg);
 end
-testCase.verifyTrue(contains(msg, "4 of 9 test file(s)"), ...
-    "denominator: 9 test files (5 good, 4 broken); message was:" + newline + msg);
+testCase.verifyTrue(contains(msg, "4 of 10 test file(s)"), ...
+    "denominator: 10 test files (6 good, 4 broken); message was:" + newline + msg);
 end
 
 function testCleanPackagePasses(testCase)
@@ -53,12 +53,15 @@ function testCleanPackagePasses(testCase)
 suite = matlab.unittest.TestSuite.fromPackage(pkg, 'IncludingSubpackages', true);
 report = did2.unittest.helpers.assertTestFilesLoaded(suite, folder, "self-test clean");
 testCase.verifyEmpty(report.missing);
-% goodClass, testGoodFcn, childGood, testGoodSub, zeroTests; baseCase is abstract,
-% helperFcn and notATest are not tests.
-testCase.verifyEqual(report.n_test_files, 5);
+% goodClass, testGoodFcn, childGood, testGoodSub, zeroTests, memberAbstract;
+% baseCase is declared (Abstract), helperFcn and notATest are not tests.
+% memberAbstract is abstract only through its members, as
+% did.unittest.abstract.TestModification is: fromFile refuses it, and that is
+% not an exclusion.
+testCase.verifyEqual(report.n_test_files, 6);
 testCase.verifyEqual(report.n_loaded, 4);
-testCase.verifyEqual(numel(report.zero_tests), 1);
-testCase.verifyTrue(endsWith(report.zero_tests(1), "zeroTests.m"));
+testCase.verifyEqual(sort(regexprep(report.zero_tests, '^.*[\\/]', '')), ...
+    sort(["memberAbstract.m"; "zeroTests.m"]));
 end
 
 function testResultsFromRuntestsAreAccepted(testCase)
@@ -173,6 +176,11 @@ put(folder, "baseCase", ["classdef (Abstract) baseCase < matlab.unittest.TestCas
     "    methods (Abstract)", "        v = value(testCase)", "    end", ...
     "    methods (Test)", "        function checks(testCase)", ...
     "            testCase.verifyEqual(testCase.value(), 1);", "        end", "    end", "end"]);
+put(folder, "memberAbstract", ["classdef memberAbstract < matlab.unittest.TestCase", ...
+    "    properties (Abstract, TestParameter)", "        p", "    end", ...
+    "    methods (Abstract)", "        v = value(testCase)", "    end", ...
+    "    methods (Test)", "        function checks(testCase, p)", ...
+    "            testCase.verifyEqual(testCase.value(), p);", "        end", "    end", "end"]);
 put(folder, "childGood", ["classdef childGood < " + pkg + ".baseCase", ...
     "    methods", "        function v = value(~)", "            v = 1;", "        end", ...
     "    end", "end"]);
