@@ -79,9 +79,18 @@ block = preBody.virus_injection;
 
 % universalRenames snake_cases block fields (virus_OntologyName ->
 % virus_ontology_name); read the snake form first, camelCase as a fallback.
-virusTerm = jOntologyTerm( ...
-    jGetCharAny(block, {'virus_ontology_name', 'virus_OntologyName'}), ...
-    jGetCharAny(block, {'virus_name'}));
+% [fixture terms F21-F26] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md), F26: an Addgene plasmid is written
+% `RRID:Addgene_<n>` (TEAM-SIGN-OFF [prefix spelling]; the CURIE table's
+% `addgene` row is written as rrid/Addgene_), so a typed `addgene:<n>` or
+% `AddGene:<n>` is respelled through did2.schema.curieSpelling and then names
+% the registered row. A construct name in the id slot (Birren's
+% `AddGene:AAV9-...`) is not an Addgene id: it maps through the dataset's map.
+virusNode = jGetCharAny(block, {'virus_ontology_name', 'virus_OntologyName'});
+if ~isempty(regexpi(strtrim(virusNode), '^addgene:\d', 'once'))
+    virusNode = did2.schema.curieSpelling(virusNode);
+end
+virusTerm = jOntologyTerm(virusNode, jGetCharAny(block, {'virus_name'}));
 dilution = [];
 dilutionUnit = '';
 if isfield(block, 'dilution') && isnumeric(block.dilution) && ~isempty(block.dilution) ...

@@ -48,10 +48,14 @@ for k = 1:numel(entries)
     e = entries{k};
     [~, name] = termParts(getIn(e, 'variable'));
     switch lower(name)
-        case 'refractory period'
+        % the decided terms (Jess Haley, 2026-12-01; the migrator's THE
+        % TERMS), and the names written before them
+        case {'detection refractory period', 'refractory period'}
             field = 'refract';
-        case 'absolute voltage threshold'
+        case {'threshold', 'absolute voltage threshold'}
             field = 'threshold';
+        case 'resampling target sample interval'
+            field = 'new_sampling_rate';
         otherwise
             rest{end+1} = e; %#ok<AGROW>
             continue;
@@ -90,6 +94,14 @@ for k = 1:numel(fns)
     else
         blk.(fns{k}) = bag.(fns{k});
     end
+end
+if ~isfield(blk, 'sampling_rate')
+    % [vmspike resampling target is one interval] (Jess Haley, 2026-12-01):
+    % the unset sampling_rate (0, the template's) is not written
+    spec.equivalents(end+1) = struct('path', [CLASS '.sampling_rate'], ...
+        'values', {{0}}, 'why', ['the unset sampling rate (0) is not written: ' ...
+        'the input''s spacing is the recording''s own ([vmspike resampling ' ...
+        'target is one interval])']);
 end
 v1.(CLASS) = blk;
 end

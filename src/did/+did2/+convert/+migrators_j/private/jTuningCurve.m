@@ -798,7 +798,17 @@ if nargin >= 5 && isstruct(spec) && isscalar(spec)
         e.constraints = did2.build.list(c{:});
     end
 else
-    e = struct('model', jLabel(label));
+    % [fixture terms F2 and F13-F16] (Decided by Jess Haley, 2026-12-01,
+    % did-schema did_v2_go_forward_class_audit.md), F14: the speed fits'
+    % model is the EMPTY term "Priebe speed tuning function" ([Priebe fits
+    % are one function]; registered `staged` until minted). Its coefficients
+    % keep their positional names ('Priebe fit parameter <n>'), which no
+    % binding checks.
+    modelLabel = label;
+    if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit')
+        modelLabel = 'Priebe speed tuning function';
+    end
+    e = struct('model', jLabel(modelLabel));
     if isnumeric(p) && ~isempty(p)
         c = cell(1, numel(p));
         for k = 1:numel(p)

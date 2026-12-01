@@ -361,6 +361,15 @@ if useTable
             reasons{end+1} = why;
         end
     end
+    % [fixture terms F2 and F13-F16] (Decided by Jess Haley, 2026-12-01,
+    % did-schema did_v2_go_forward_class_audit.md), F13: a scalar `selection`
+    % is written the way the array form already is, one text entry under the
+    % registered OBI:0001755 "selection criterion", not as three name-only
+    % `selection.*` entries; the round trip decodes it back to the struct
+    if isstruct(ip) && isscalar(ip) && isfield(ip, 'selection') ...
+            && isstruct(ip.selection) && isscalar(ip.selection)
+        ip.selection = char(jsonencode(ip.selection));
+    end
     [params, unknownSettings] = jParameterList(ip, '', ...
         @(n) did2.convert.tuningNames('v2', n));
     for k = 1:numel(unknownSettings)

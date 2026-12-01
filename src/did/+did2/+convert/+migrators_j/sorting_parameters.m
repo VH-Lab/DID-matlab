@@ -92,8 +92,35 @@ if jRawCarry('sorting_parameters', src, collision, unplaced, 'carry-100')
     return;
 end
 
+% [sorting_parameters carried as v1] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): "`sorting_parameters` is
+% carried as v1 until a dataset needs it: no corpus holds one, and its
+% settings' meanings come from NDI's doc lines, not its code". So no `method`
+% is written and its six settings take no terms (carry-183). A document whose
+% app block names the run environment is carried by jMethodParameters with
+% that reason (carry-002), as before.
+if ~namesRunEnvironment(preBody)
+    did2.convert.reportNote('carried_as_v1', 'sorting_parameters', jCarryId(src), ...
+        ['[carry-183] awaiting_home: sorting_parameters is carried as v1 until a ' ...
+         'dataset needs it ([sorting_parameters carried as v1])']);
+    bodies = {src};
+    return;
+end
 bodies = jMethodParameters(preBody, entries, blk);
 if isscalar(bodies) && isequaln(bodies{1}, preBody)
     bodies = {src};   % a carry is the untouched v1 source
+end
+end
+
+function tf = namesRunEnvironment(preBody)
+% the app block names an OS or interpreter (jMethodParameters' carry-002 test)
+tf = false;
+if isfield(preBody, 'app') && isstruct(preBody.app) && isscalar(preBody.app)
+    for f = {'os', 'os_version', 'interpreter', 'interpreter_version'}
+        if ~isempty(jGetChar(preBody.app, f{1}))
+            tf = true;
+            return;
+        end
+    end
 end
 end

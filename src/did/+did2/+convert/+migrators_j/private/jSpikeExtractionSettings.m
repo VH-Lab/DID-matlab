@@ -25,6 +25,10 @@ function [entries, other] = jSpikeExtractionSettings(blk)
 %   ------------------------------------------------------------------
 %   THE FOUR BOUND VARIABLES, and why exactly these four
 %   ------------------------------------------------------------------
+%   SUPERSEDED IN PART 2026-12-01: the names below and the computed duration
+%   are replaced by the decided terms (THE TERMS, in the body). The threshold
+%   split by method stands.
+%
 %   The plan's FINAL MODEL names them: "Bound entries where a variable exists
 %   (threshold, refractory period, waveform window start and duration); `other`
 %   for the tail". Nothing beyond that list is promoted here -- inventing a
@@ -112,27 +116,38 @@ end
 entries = {};
 other = blk;
 
-% --- refractory period -------------------------------------------------------
-v = numField(blk, 'refractory_time');
-if ~isempty(v)
-    entries{end+1} = jParameterEntry('refractory period', v, '', ...
-        rawText(blk, 'refractory_time'));
-    other = dropField(other, 'refractory_time');
-end
-
-% --- waveform window: anchor + extent ---------------------------------------
-startT = numField(blk, 'spike_start_time');
-endT   = numField(blk, 'spike_end_time');
-if ~isempty(startT)
-    entries{end+1} = jParameterEntry('waveform window start', startT, '', ...
-        rawText(blk, 'spike_start_time'));
-    other = dropField(other, 'spike_start_time');
-    if ~isempty(endT)
-        % source_value is EMPTY on purpose: v1 recorded an end, not a duration,
-        % so there is no source spelling of this number to keep verbatim.
-        entries{end+1} = jParameterEntry('waveform window duration', ...
-            endT - startT, '', '');
-        other = dropField(other, 'spike_end_time');
+% THE TERMS (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md): [spike extractor settings terms] (F1, F3,
+% F4, F6), [fixture terms F2 and F13-F16] (F2) and [spike waveform window is
+% start and end]. The new EMPTY terms are registered `staged` until minted;
+% the others are registered rows, looked up by name (jLabel):
+%     refractory_time      'detection refractory period'      (EMPTY, staged)
+%     spike_start_time     'analysis window start'            EMPTY:0000281
+%     spike_end_time       'analysis window end'              EMPTY:0000282
+%                          (v1's end, as v1 has it: no duration is computed)
+%     threshold_parameter  'standard-deviation threshold'     (EMPTY, staged)
+%                          when threshold_method is standard_deviation,
+%                          'Threshold' NCIT:C48228 when it is absolute
+%     threshold_sign       'threshold crossing direction'     (EMPTY, staged)
+%     center_range_time    'peak search window duration'      (EMPTY, staged)
+%     read_time            'processing segment duration'      (EMPTY, staged)
+% (before: 'refractory period', 'waveform window start' and a computed
+% 'waveform window duration', 'absolute voltage threshold', and the three
+% others as name-only bag entries). `overlap` stays a bag entry, written
+% under the registered 'Overlap'.
+named = { ...
+    'refractory_time',   'detection refractory period'; ...
+    'spike_start_time',  'analysis window start'; ...
+    'spike_end_time',    'analysis window end'; ...
+    'threshold_sign',    'threshold crossing direction'; ...
+    'center_range_time', 'peak search window duration'; ...
+    'read_time',         'processing segment duration'};
+for k = 1:size(named, 1)
+    v = numField(blk, named{k, 1});
+    if ~isempty(v)
+        entries{end+1} = jParameterEntry(named{k, 2}, v, '', ...
+            rawText(blk, named{k, 1})); %#ok<AGROW>
+        other = dropField(other, named{k, 1});
     end
 end
 
@@ -145,7 +160,7 @@ if ~isempty(param)
         case 'standard_deviation'
             variableName = 'standard-deviation threshold';
         case 'absolute'
-            variableName = 'absolute voltage threshold';
+            variableName = 'Threshold';   % NCIT:C48228
     end
     if ~isempty(variableName)
         entries{end+1} = jParameterEntry(variableName, param, '', ...

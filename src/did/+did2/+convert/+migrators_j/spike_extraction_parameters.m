@@ -103,7 +103,9 @@ end
 % block, so the block's own fields are all read; the other blocks, base and
 % edges are checked.
 src = preBody;
-blockFields = fieldnames(blk);
+% [unknown v1 field carries the document] (Jess Haley, 2026-12-01): the
+% template's fields, not the block's own (jSpikeExtractionFields)
+blockFields = jSpikeExtractionFields();
 [preBody, collision, unplaced] = jRawAccount(src, struct( ...
     'spike_extraction_parameters', {blockFields(:)'}, ...
     'app', {{'name', 'version', 'url', 'os', 'os_version', 'interpreter', 'interpreter_version'}}), ...

@@ -25,9 +25,24 @@ end
 tf = numel(ra) == numel(rb);
 for k = 1:numel(ra)
     if ~tf; return; end
-    tf = sameNode(ra(k).node, rb(k).node) && strcmp(ra(k).name, rb(k).name) ...
+    tf = sameNode(ra(k).node, rb(k).node) && sameName(ra(k), rb(k), 'node', 'name') ...
         && sameNumber(ra(k).value, rb(k).value) ...
-        && sameNode(ra(k).unode, rb(k).unode) && strcmp(ra(k).uname, rb(k).uname);
+        && sameNode(ra(k).unode, rb(k).unode) && sameName(ra(k), rb(k), 'unode', 'uname');
+end
+end
+
+function tf = sameName(a, b, nodeField, nameField)
+% the same name, or, for two rows naming one registered term by node, any
+% names: [term names compare by node] (Decided by Jess Haley, 2026-10-29,
+% did-schema did_v2_go_forward_class_audit.md). The migrator writes a
+% registered term under the registry's name (SNOMEDCT:396163008 "Milligram/
+% kilogram (qualifier value)" for v1's "mg/kg"), and under its node where v1
+% gave an `equivalent` of it (alprazolam: v1's NCIT:C227 is written as
+% CHEBI:2611, [fixture terms F21-F26] F25, Jess Haley, 2026-12-01)
+tf = strcmp(a.(nameField), b.(nameField));
+if ~tf && ~isempty(a.(nodeField)) && ~isempty(b.(nodeField))
+    ra = registeredKey(a.(nodeField));
+    tf = ~isempty(ra) && strcmp(ra, registeredKey(b.(nodeField)));
 end
 end
 
@@ -43,6 +58,34 @@ end
 
 function tf = sameNode(a, b)
 tf = (isempty(a) && isempty(b)) || sameCurie(a, b);
+if ~tf && ~isempty(a) && ~isempty(b)
+    % two nodes of one registry row (a node and its `equivalent`)
+    ka = registeredKey(a);
+    tf = ~isempty(ka) && strcmp(ka, registeredKey(b));
+end
+end
+
+function k = registeredKey(node)
+% the key of the registry row NODE names (by its node or an `equivalent`),
+% '' when the registry holds no row for it
+k = '';
+try
+    ix = did2.schema.termIndex();
+    key = char(did2.schema.curieKey(char(node)));
+catch
+    return;
+end
+if ~isstruct(ix) || ~isfield(ix, 'present') || ~ix.present
+    return;
+end
+if isKey(ix.byNode, key)
+    e = ix.byNode(key);
+elseif isfield(ix, 'byEquivalent') && isKey(ix.byEquivalent, key)
+    e = ix.byEquivalent(key);
+else
+    return;
+end
+k = char(did2.schema.curieKey(e.node));
 end
 
 function tf = sameNumber(a, b)

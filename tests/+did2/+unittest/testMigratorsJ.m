@@ -6214,10 +6214,12 @@ verifyEqual(testCase, lr.length.value.source_unit.name, 'micrometre');   % regis
 verifyEqual(testCase, lr.length.value.meters(2), 2e-5, 'AbsTol', 1e-12);
 
 % probe_model, not the invented probe_type
-assertion = out{find(strcmp(names, 'assertion+term'), 1)};
+% [fixture terms F21-F26] (Jess Haley, 2026-12-01), F21: the model name is
+% the assertion's text, not a term (it was assertion+term)
+assertion = out{find(strcmp(names, 'assertion+text'), 1)};
 % [variable terms batch 1] (Jess Haley, 2026-11-19): NCIT:C99285 by node
 verifyEqual(testCase, assertion.statement.variable.node, 'NCIT:C99285');
-verifyEqual(testCase, assertion.term.value.name, 'linear');
+verifyEqual(testCase, char(assertion.text.value(1).text), 'linear');
 end
 
 function testProbeGeometryWritesOneCoordinateSystem(testCase)

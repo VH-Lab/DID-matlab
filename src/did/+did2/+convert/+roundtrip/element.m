@@ -207,6 +207,13 @@ for k = 1:numel(bodies)
             end
             [vnode, variable] = termParts(getIn(b, 'statement', 'variable'));
             [~, value] = termParts(getIn(b, 'term', 'value'));
+            if isempty(value)
+                % [fixture terms F17-F20] F19 (Jess Haley, 2026-12-01): the
+                % class name is a text assertion (a term before)
+                t = getIn(b, 'text', 'value', 'text');
+                if iscell(t) && ~isempty(t); t = t{1}; end
+                if ischar(t) || (isstring(t) && isscalar(t)); value = char(t); end
+            end
             % [variable terms batch 1] (Jess Haley, 2026-11-19): the class
             % variable is EMPTY:0000401 "software class", by node; an
             % element migrated before that decision has no node and the
@@ -428,7 +435,10 @@ if did2.build.isVocabulary(entity.type, 'entity_type', 'device')
 elseif did2.build.isVocabulary(entity.type, 'entity_type', 'cell')
     ndiClass = did2.convert.elementClassOfKind('unit', type);
 elseif did2.build.isVocabulary(entity.type, 'entity_type', 'group')
-    statedEnsemble = strcmp(strtrim(type), 'ensemble');
+    % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01, did-schema
+    % did_v2_go_forward_class_audit.md), F20: no `element type` assertion is
+    % written for an ensemble, so a Group with no stated type may be one too
+    statedEnsemble = any(strcmp(strtrim(type), {'ensemble', ''}));
     if hasMembers(ctx, id)
         type = 'ensemble';
         ndiClass = did2.convert.elementClassOfKind('ensemble', type);

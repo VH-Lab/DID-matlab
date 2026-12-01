@@ -272,9 +272,15 @@ if ~isempty(probeModel)
     % [variable terms batch 1] (Decided by Jess Haley, 2026-11-19, did-schema
     % did_v2_go_forward_class_audit.md). Written 'probe model', no node,
     % before that decision; the round trip reads both.
+    % [fixture terms F21-F26] (Decided by Jess Haley, 2026-12-01, did-schema
+    % did_v2_go_forward_class_audit.md), F21: the model name (a Kilosort
+    % map's name, ProbeInterface's `model_name`) is written as TEXT under the
+    % model term, and model names are not registered (NCIT has no general
+    % model-name term, so the term stays NCIT:C99285 "Model Number")
     assertion = jStatement(preBody, 'assertion', jSubjectOf(preBody, subjectSrc), ...
-        did2.convert.registeredTerm('NCIT:C99285', 'Model Number'), jLabel(probeModel), ...
-        'ValueKind', 'term');
+        did2.convert.registeredTerm('NCIT:C99285', 'Model Number'), ...
+        did2.build.valueCell('text', {probeModel}, 'Canonical', 'text'), ...
+        'ValueKind', 'text');
     bodies{end+1} = assertion;
 end
 bodies{end+1} = anchor;

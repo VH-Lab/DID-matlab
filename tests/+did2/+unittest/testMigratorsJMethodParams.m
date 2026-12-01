@@ -311,9 +311,14 @@ function testExtractionEmitsTheFourBoundVariables(testCase)
 d = onlyClass(testCase, runJ(extractionBody('sep_2', 'default', 'sess_A')), ...
     'method');
 v = paramVariables(d);
-for name = {'refractory period', 'waveform window start', ...
-        'waveform window duration', 'standard-deviation threshold'}
+% UPDATED 2026-12-01 for the decided terms ([spike extractor settings terms],
+% [fixture terms F2 and F13-F16], [spike waveform window is start and end],
+% Jess Haley, did-schema did_v2_go_forward_class_audit.md)
+for name = decidedExtractionNames()
     verifyTrue(testCase, any(strcmp(v, name{1})), sprintf('%s missing', name{1}));
+end
+for name = {'refractory period', 'waveform window start', 'waveform window duration'}
+    verifyFalse(testCase, any(strcmp(v, name{1})), sprintf('%s is still written', name{1}));
 end
 verifyFalse(testCase, any(strcmp(v, 'threshold method')), ...
     'a recognised threshold method is absorbed into the named threshold');
@@ -328,35 +333,38 @@ dExtract = onlyClass(testCase, runJ(extractionBody('sep_3', 'default', 'sess_A')
     'method');
 dVm = onlyClass(testCase, runJ(vmspikeBody('vm_3', 'sess_A', 'elem_1', 't00001', '')), ...
     'method');
-a = paramEntry(testCase, dExtract, 'refractory period');
-b = paramEntry(testCase, dVm, 'refractory period');
+a = paramEntry(testCase, dExtract, 'detection refractory period');
+b = paramEntry(testCase, dVm, 'detection refractory period');
 verifyEqual(testCase, a.numeric, 0.001, 'AbsTol', 1e-12);
 verifyEqual(testCase, b.numeric, 0.0025, 'AbsTol', 1e-12);
 verifyEqual(testCase, a.variable.name, b.variable.name);
 end
 
-function testExtractionWaveformWindowIsAnchorPlusExtent(testCase)
+function testExtractionWaveformWindowIsStartAndEnd(testCase)
+% INVERTED 2026-12-01 (was testExtractionWaveformWindowIsAnchorPlusExtent).
+% [spike waveform window is start and end] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): the window is written as v1
+% has it, spike_start_time under the registered EMPTY:0000281 "analysis window
+% start" and spike_end_time under EMPTY:0000282 "analysis window end"; no
+% duration is computed.
 d = onlyClass(testCase, runJ(extractionBody('sep_4', 'default', 'sess_A')), ...
     'method');
-st = paramEntry(testCase, d, 'waveform window start');
-du = paramEntry(testCase, d, 'waveform window duration');
+st = paramEntry(testCase, d, 'analysis window start');
+en = paramEntry(testCase, d, 'analysis window end');
 verifyEqual(testCase, st.numeric, -0.00045, 'AbsTol', 1e-12);
-verifyEqual(testCase, du.numeric, 0.00145, 'AbsTol', 1e-12);
-verifyEqual(testCase, st.numeric + du.numeric, 0.001, 'AbsTol', 1e-12);
-verifyFalse(testCase, any(strcmp(paramVariables(d), 'waveform window end')));
-% v1 stored a number: the source's number, as a number ([numeric shape
-% details] (1), Jess Haley, 2026-11-17)
+verifyEqual(testCase, en.numeric, 0.001, 'AbsTol', 1e-12);
+% v1 stored numbers: the source's numbers ([numeric shape details] (1))
 verifyEqual(testCase, st.source_numeric, -0.00045);
-% the duration is COMPUTED (end - start), so it has no source number
-verifyTrue(testCase, ~isfield(du, 'source_numeric') || isempty(du.source_numeric));
+verifyEqual(testCase, en.source_numeric, 0.001);
+verifyFalse(testCase, any(strcmp(paramVariables(d), 'waveform window duration')));
 end
 
 
 function testExtractionSourceUnitIsEmptyBecauseV1RecordsNone(testCase)
 d = onlyClass(testCase, runJ(extractionBody('sep_5', 'default', 'sess_A')), ...
     'method');
-r = paramEntry(testCase, d, 'refractory period');
-w = paramEntry(testCase, d, 'waveform window start');
+r = paramEntry(testCase, d, 'detection refractory period');
+w = paramEntry(testCase, d, 'analysis window start');
 verifyTrue(testCase, ~isfield(r, 'source_unit') || isempty(r.source_unit));
 verifyTrue(testCase, ~isfield(w, 'source_unit') || isempty(w.source_unit));
 end
@@ -386,7 +394,8 @@ v1 = extractionBody('sep_7', 'default', 'sess_A');
 v1.spike_extraction_parameters.threshold_method = 'absolute';
 v1.spike_extraction_parameters.threshold_parameter = -0.05;
 d = onlyClass(testCase, runJ(v1), 'method');
-e = paramEntry(testCase, d, 'absolute voltage threshold');
+% [spike extractor settings terms] F6 (Jess Haley, 2026-12-01): NCIT:C48228
+e = paramEntry(testCase, d, 'Threshold');
 verifyEqual(testCase, e.numeric, -0.05, 'AbsTol', 1e-12);
 verifyFalse(testCase, any(strcmp(paramVariables(d), 'standard-deviation threshold')));
 end
@@ -399,7 +408,7 @@ v1.spike_extraction_parameters.threshold_method = 'median_absolute_deviation';
 d = onlyClass(testCase, runJ(v1), 'method');
 v = paramVariables(d);
 verifyFalse(testCase, any(strcmp(v, 'standard-deviation threshold')));
-verifyFalse(testCase, any(strcmp(v, 'absolute voltage threshold')));
+verifyFalse(testCase, any(strcmp(v, 'Threshold')));
 b = bag(d);
 verifyEqual(testCase, b.threshold_method, 'median_absolute_deviation');
 verifyEqual(testCase, b.threshold_parameter, -4);
@@ -412,10 +421,15 @@ function testExtractionTailIsKeptWholeNotDropped(testCase)
 d = onlyClass(testCase, runJ(extractionBody('sep_9', 'default', 'sess_A')), ...
     'method');
 b = bag(d);
-verifyEqual(testCase, b.center_range_time, 0.0005, 'AbsTol', 1e-12);
+% UPDATED 2026-12-01: center_range_time, read_time and threshold_sign take the
+% decided terms ([fixture terms F2 and F13-F16] F2, [spike extractor settings
+% terms] F3, F6)
+verifyEqual(testCase, paramEntry(testCase, d, 'peak search window duration').numeric, ...
+    0.0005, 'AbsTol', 1e-12);
 verifyEqual(testCase, b.Overlap, 0.5, 'AbsTol', 1e-12);
-verifyEqual(testCase, b.read_time, 30, 'AbsTol', 1e-12);
-verifyEqual(testCase, b.threshold_sign, -1);
+verifyEqual(testCase, paramEntry(testCase, d, 'processing segment duration').numeric, ...
+    30, 'AbsTol', 1e-12);
+verifyEqual(testCase, paramEntry(testCase, d, 'threshold crossing direction').numeric, -1);
 verifyEqual(testCase, b.filter.filter_type, 'cheby1high');
 verifyEqual(testCase, b.filter.filter_low, 0);
 verifyEqual(testCase, b.filter.filter_high, 300);
@@ -425,16 +439,30 @@ verifyEqual(testCase, b.filter.do_filter, 1);
 end
 
 
-function testExtractionCarriesAnUnknownFieldRatherThanDroppingIt(testCase)
-% The subtraction rule, stated as a test: a field this migrator has never heard
-% of must arrive in the bag intact. An allow-list would have dropped it
-% silently, which is the failure the vocabulary audit exists to catch, pointed
-% the other way.
-v1 = extractionBody('sep_10', 'default', 'sess_A');
-v1.spike_extraction_parameters.some_future_knob = 17;
-d = onlyClass(testCase, runJ(v1), 'method');
-b = bag(d);
-verifyEqual(testCase, b.some_future_knob, 17);
+function testAnUnknownFieldCarriesTheDocument(testCase)
+% INVERTED 2026-12-01 (was testExtractionCarriesAnUnknownFieldRatherThanDroppingIt,
+% which asserted the field arrived in the bag as a name-only setting).
+% [unknown v1 field carries the document] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): a v1 field a migrator does not
+% know makes the document carry whole as v1, so the term check never refuses
+% it and nothing is lost -- for each of the three settings classes that fold.
+bodies = {extractionBody('sep_10', 'default', 'sess_A'), ...
+    modificationBody('sepm_10', 'default', 'sess_A', 'sep_1', 'elem_9', 't00042'), ...
+    vmspikeBody('vm_10', 'sess_A', 'elem_9', 't00042', '')};
+for k = 1:numel(bodies)
+    v1 = bodies{k};
+    cn = v1.document_class.class_name;
+    v1.(cn).some_future_knob = 17;
+    out = runJ(v1);
+    verifyEmpty(testCase, out.quarantine, cn);
+    verifyEqual(testCase, numel(out.migrated), 1, [cn ': one document, the v1 source']);
+    verifyEqual(testCase, out.migrated{1}.get('document_class.class_name'), cn);
+    verifyEqual(testCase, out.migrated{1}.get([cn '.some_future_knob']), 17, cn);
+    notes = out.summary.migration_notes;
+    verifyTrue(testCase, isfield(notes, 'carried_as_v1') ...
+        && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), ...
+        'some_future_knob'), cn);
+end
 end
 
 function testExtractionHasNoScopeEdgesAtAll(testCase)
@@ -522,8 +550,7 @@ verifyEqual(testCase, d.get('method.name'), 'default');
 verifyEqual(testCase, depValue(d, 'parent_id'), 'sep_1');
 verifyEqual(testCase, depValue(d, 'entity_id'), 'elem_9');
 v = paramVariables(d);
-for name = {'refractory period', 'waveform window start', ...
-        'waveform window duration', 'standard-deviation threshold'}
+for name = decidedExtractionNames()
     verifyTrue(testCase, any(strcmp(v, name{1})), sprintf('%s missing', name{1}));
 end
 end
@@ -559,35 +586,26 @@ end
 
 % ===================== sorting_parameters ==================================
 
-function testSortingFoldsWithAnEmptyParameterListAndAFullBag(testCase)
-% NOT AN OVERSIGHT -- THE DECIDED OUTCOME. The plan puts all six of this class's
-% fields in the bag BY NAME ("graphical_mode -- a GUI flag; num_pca_features,
-% interpolation, num_start -- algorithm-specific; min_clusters, max_clusters --
-% JUDGMENT CALL"). So the document carries an empty parameter list, and every
-% field survives in `other`. Promoting min/max_clusters is a team call.
+function testSortingIsCarriedAsV1(testCase)
+% INVERTED 2026-12-01 (were testSortingFoldsWithAnEmptyParameterListAndAFullBag
+% and testSortingPreservesTheIdAndTheNameSpikesorterQueriesBy).
+% [sorting_parameters carried as v1] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): "`sorting_parameters` is
+% carried as v1 until a dataset needs it: no corpus holds one, and its
+% settings' meanings come from NDI's doc lines, not its code" (carry-183).
+% The carried source keeps the id spike_clusters points at and the name
+% spikesorter.m:373 queries by.
 out = runJ(sortingBody('sp_1', 'default', 'sess_A'));
 verifyEmpty(testCase, out.quarantine);
-d = onlyClass(testCase, out, 'method');
-% did-schema #88 has no separate bag: the six fields are the method's parameter
-% entries, so the list is NOT empty; they are read back through bag() below.
-b = bag(d);
-verifyEqual(testCase, b.graphical_mode, 1);
-verifyEqual(testCase, b.num_pca_features, 10);
-verifyEqual(testCase, b.interpolation, 3);
-verifyEqual(testCase, b.min_clusters, 3);
-verifyEqual(testCase, b.max_clusters, 10);
-verifyEqual(testCase, b.num_start, 5);
-end
-
-function testSortingPreservesTheIdAndTheNameSpikesorterQueriesBy(testCase)
-% spike_clusters.sorting_parameters_id points at the id; spikesorter.m:373 looks
-% the protocol up by base.name with exact_string. Both have to survive.
-d = onlyClass(testCase, runJ(sortingBody('sp_2', 'default', 'sess_A')), ...
-    'method');
-verifyEqual(testCase, d.get('base.id'), 'sp_2');
-verifyEqual(testCase, d.get('method.name'), 'default');
-verifyEqual(testCase, d.get('method.name'), 'default');
-verifyFalse(testCase, any(strcmp(edgeNames(d), 'subject_id')));
+verifyEqual(testCase, numel(out.migrated), 1, 'one document, the v1 source');
+d = out.migrated{1};
+verifyEqual(testCase, d.get('document_class.class_name'), 'sorting_parameters');
+verifyEqual(testCase, d.get('base.id'), 'sp_1');
+verifyEqual(testCase, d.get('base.name'), 'default');
+verifyEqual(testCase, d.get('sorting_parameters.num_pca_features'), 10);
+notes = out.summary.migration_notes;
+verifyTrue(testCase, isfield(notes, 'carried_as_v1') ...
+    && contains(notes.carried_as_v1.distinct_details{1}, '[carry-183]'));
 end
 
 % ===================== vmspikefilteringparameters ==========================
@@ -599,8 +617,8 @@ d = onlyClass(testCase, out, 'method');
 verifyEqual(testCase, d.get('base.id'), 'vm_1');
 verifyEqual(testCase, depValue(d, 'entity_id'), 'elem_1');
 v = paramVariables(d);
-verifyTrue(testCase, any(strcmp(v, 'refractory period')));
-verifyTrue(testCase, any(strcmp(v, 'absolute voltage threshold')));
+verifyTrue(testCase, any(strcmp(v, 'detection refractory period')));
+verifyTrue(testCase, any(strcmp(v, 'Threshold')));
 verifyFalse(testCase, any(strcmp(v, 'threshold')), 'the raw threshold is not carried twice');
 end
 
@@ -608,7 +626,7 @@ end
 function testVmspikeThresholdKeepsItsVerbatimStringAndBecomesANumber(testCase)
 d = onlyClass(testCase, runJ(vmspikeBody('vm_2', 'sess_A', 'elem_1', 't00001', '')), ...
     'method');
-e = paramEntry(testCase, d, 'absolute voltage threshold');
+e = paramEntry(testCase, d, 'Threshold');
 verifyEqual(testCase, e.numeric, 0.030, 'AbsTol', 1e-12);
 verifyEqual(testCase, e.source_numeric, '0.030', 'v1 stored text: kept as text');
 verifyTrue(testCase, ~isfield(e, 'source_unit') || isempty(e.source_unit));
@@ -637,17 +655,21 @@ verifyEqual(testCase, d.get('vmspikefilteringparameters.spiketimes'), [0.11 0.22
 verifyEqual(testCase, out.summary.unconverted_count, 1);
 end
 
-function testVmspikeKeepsSamplingRateRatherThanDroppingIt(testCase)
-% The plan says DROP sampling_rate as a duplicate of the data body's own time
-% axis (#45). But this class emits a `method` document with no data body, so
-% there is no time axis for it to duplicate, and this document is the only place
-% the number exists -- dropping it would lose it. Kept in the bag; raised as an
-% open question rather than decided by a migrator.
-d = onlyClass(testCase, runJ(vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '')), ...
-    'method');
+function testVmspikeResamplingTargetIsOneInterval(testCase)
+% INVERTED 2026-12-01 (was testVmspikeKeepsSamplingRateRatherThanDroppingIt).
+% [vmspike resampling target is one interval] (Decided by Jess Haley,
+% 2026-12-01, did-schema did_v2_go_forward_class_audit.md): the only writer
+% puts the target sample interval in `new_sampling_rate`, so it is one
+% parameter, "resampling target sample interval" (seconds); the unset
+% `sampling_rate` (always 0) is not written.
+v1 = vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '');
+v1.vmspikefilteringparameters.new_sampling_rate = 1e-4;
+d = onlyClass(testCase, runJ(v1), 'method');
+e = paramEntry(testCase, d, 'resampling target sample interval');
+verifyEqual(testCase, e.numeric, 1e-4, 'AbsTol', 1e-15);
 b = bag(d);
-verifyEqual(testCase, b.sampling_rate, 0);
-verifyEqual(testCase, b.new_sampling_rate, 0);
+verifyFalse(testCase, isfield(b, 'sampling_rate'), 'the unset sampling rate is written');
+verifyFalse(testCase, isfield(b, 'new_sampling_rate'), 'the target is written twice');
 end
 
 function testVmspikeGroupsItsFilterSettingsIncludingTheRenamedRm60Hz(testCase)
@@ -698,16 +720,18 @@ if ~isempty(out.quarantine)
     verifyFail(testCase, sprintf('%s quarantined under validation: %s', ...
         out.quarantine(1).class_name, out.quarantine(1).reason));
 end
-% 4 methods + 4 software entities, each with its version assertion (on
-% did-schema #88 a software's version is a text_assertion about the entity)
-verifyEqual(testCase, numel(out.migrated), 12);
+% 3 methods + 3 software entities, each with its version assertion (on
+% did-schema #88 a software's version is a text_assertion about the entity),
+% and the sorting_parameters source carried as v1 ([sorting_parameters
+% carried as v1], Jess Haley, 2026-12-01)
+verifyEqual(testCase, numel(out.migrated), 10);
 n = 0;
 for k = 1:numel(out.migrated)
     if strcmp(out.migrated{k}.get('document_class.class_name'), 'method')
         n = n + 1;
     end
 end
-verifyEqual(testCase, n, 4);
+verifyEqual(testCase, n, 3);
 % and no empty required edge was manufactured on the way. An empty edge
 % VALIDATES CLEAN (+did2/+validate/references.m:90 skips it), so the validating
 % run above cannot see one -- this census is the only thing that can.
@@ -715,6 +739,14 @@ verifyTrue(testCase, isfield(out.silent_loss, 'empty_dependency_count'), ...
     sprintf('silent-loss audit did not run: %s', ...
         getfieldOrDefault(out.silent_loss, 'audit_failed', '<no reason given>')));
 verifyEqual(testCase, out.silent_loss.empty_dependency_count, 0);
+end
+
+function names = decidedExtractionNames()
+% the spike extraction settings' decided terms (jSpikeExtractionSettings)
+names = {'detection refractory period', 'analysis window start', ...
+    'analysis window end', 'standard-deviation threshold', ...
+    'threshold crossing direction', 'peak search window duration', ...
+    'processing segment duration'};
 end
 
 function v = getfieldOrDefault(s, name, default)

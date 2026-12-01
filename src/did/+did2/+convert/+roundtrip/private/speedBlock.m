@@ -144,7 +144,9 @@ bad = {};
 b = struct();
 block = '';
 [~, model] = termParts(getIn(e, 'model'));
-if ~strcmp(model, 'Priebe fit')
+% [fixture terms F2 and F13-F16] F14 (Jess Haley, 2026-12-01): the model is
+% "Priebe speed tuning function"; 'Priebe fit' is the name written before
+if ~any(strcmp(model, {'Priebe speed tuning function', 'Priebe fit'}))
     bad{end+1} = sprintf('model_fit "%s" is not the Priebe fit', model);
     return;
 end
