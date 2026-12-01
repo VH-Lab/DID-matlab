@@ -1,4 +1,4 @@
-function [entries, other] = jSpikeExtractionSettings(blk)
+function [entries, other, unplaced] = jSpikeExtractionSettings(blk)
 %JSPIKEEXTRACTIONSETTINGS Split a did_v1 spike-extraction settings block into
 %   the bound `parameter[]` entries and the undeclared long tail.
 %
@@ -115,6 +115,10 @@ end
 
 entries = {};
 other = blk;
+% UNPLACED (2026-12-01): a threshold_method the writer does not know is not
+% kept as name-only parameters (which the armed term check refuses): the
+% caller carries the document whole as v1 (carry-186)
+unplaced = {};
 
 % THE TERMS (Decided by Jess Haley, 2026-12-01, did-schema
 % did_v2_go_forward_class_audit.md): [spike extractor settings terms] (F1, F3,
@@ -167,6 +171,9 @@ if ~isempty(param)
             rawText(blk, 'threshold_parameter'));
         other = dropField(other, 'threshold_parameter');
         other = dropField(other, 'threshold_method');
+    else
+        unplaced{end+1} = sprintf(['[carry-186] threshold_method "%s" (the writer ' ...
+            'knows only standard_deviation and absolute)'], method);
     end
 end
 

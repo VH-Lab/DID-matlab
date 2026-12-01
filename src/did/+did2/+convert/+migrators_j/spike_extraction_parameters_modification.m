@@ -92,7 +92,14 @@ if isfield(preBody, 'spike_extraction_parameters_modification') ...
     blk = preBody.spike_extraction_parameters_modification;
 end
 
-[entries, other] = jSpikeExtractionSettings(blk);
+[entries, other, settingsUnplaced] = jSpikeExtractionSettings(blk);
+% [spike extractor filter is a method] and [multi-step methods are pipelines]
+% (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md): the six filter settings are one filter
+% `method`, the first step of a pipeline whose second step is this
+% document's detection settings (jSpikeFilterStep, jMethodSteps); with no
+% filter (do_filter 0) the detection settings are one method, as before.
+[filterStep, other, filterUnplaced] = jSpikeFilterStep(other);
 
 % THE RAW READ (see READS RAW v1 above). The bag reads every field of the
 % block, so the block's own fields are all read; the other blocks, base and
@@ -111,8 +118,26 @@ if jRawCarry('spike_extraction_parameters_modification', src, collision, unplace
     return;
 end
 
+if ~isempty([settingsUnplaced, filterUnplaced])
+    % carry-register: carry-186
+    did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters_modification', char(src.base.id), ...
+        ['[carry-186] not_modelled: ' strjoin([settingsUnplaced, filterUnplaced], '; ')]);
+    bodies = {src};
+    return;
+end
 bodies = jMethodParameters(preBody, entries, other, ...
     'DerivedFromSrc', 'extraction_parameters_id');
+before = {};
+if ~isempty(filterStep); before = {filterStep}; end
+[bodies, stepsUnplaced] = jMethodSteps(preBody, bodies, before, {});
+unplacedSteps = stepsUnplaced;
+if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')
+    % carry-register: carry-186
+    did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters_modification', char(src.base.id), ...
+        ['[carry-186] not_modelled: ' strjoin(unplacedSteps, '; ')]);
+    bodies = {src};
+    return;
+end
 if isscalar(bodies) && isequaln(bodies{1}, preBody)
     bodies = {src};   % a carry is the untouched v1 source
 end

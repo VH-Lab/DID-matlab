@@ -23,7 +23,8 @@ function [result, report] = epochMint(result, options)
 %
 %   BATCH-PASS-CONSUMES: epochid, daqmetadatareader_epochdata_ingested,
 %       element_epoch, acquisition_epoch, stimulus_response_scalar,
-%       syncrule_mapping, pyraview, spikewaves
+%       syncrule_mapping, pyraview, spikewaves,
+%       spike_extraction_parameters_modification, vmspikefilteringparameters
 %   BATCH-PASS-EMITS: epochid -> document: epoch
 %   BATCH-PASS-EMITS: element_epoch -> document: relative_reference
 %   BATCH-PASS-EMITS: acquisition_epoch -> document: relative_reference
@@ -51,6 +52,12 @@ function [result, report] = epochMint(result, options)
 %       stamps `epoch_id` onto the deferred spikewaves and re-runs
 %       +migrators_j/spikewaves, which mints the two calculations, their
 %       bodies and the epoch anchor, credited to that migrator.
+%   BATCH-PASS-EMITS: spike_extraction_parameters_modification -> nothing:
+%       SAME REASON ([parked epochid is a link, not a term], Jess Haley,
+%       2026-12-01). resolveDeferredMethods stamps `epoch_id` onto the
+%       deferred settings document and re-runs its migrator, which mints the
+%       method documents; one it cannot resolve is carried whole as v1.
+%   BATCH-PASS-EMITS: vmspikefilteringparameters -> nothing: SAME REASON.
 %   BATCH-PASS-EMITS: syncrule_mapping -> nothing: SAME REASON, the third time.
 %       The third armed loop stamps `epoch_id_1` / `epoch_id_2` onto the
 %       passed-through mapping and re-runs +migrators_j/syncrule_mapping; the
@@ -64,6 +71,7 @@ function [result, report] = epochMint(result, options)
 %   BATCH-PASS-READS: epochid, entity(session), entity(epoch),
 %       element_epoch, acquisition_epoch, daqmetadatareader_epochdata_ingested,
 %       stimulus_response_scalar, syncrule_mapping, pyraview, spikewaves,
+%       spike_extraction_parameters_modification, vmspikefilteringparameters,
 %       epochfiles_ingested, method(method_parameters), acquisition_system,
 %       acquisition_configuration,
 %       entity(element), directed_relation(element lineage),
@@ -79,7 +87,8 @@ function [result, report] = epochMint(result, options)
 %   BATCH-PASS-CHANGES: relative_time_reference(bath anchor),
 %       daqmetadatareader_epochdata_ingested(epoch_id edge stamped)
 %   BATCH-PASS-REMOVES: stimulus_response_scalar, syncrule_mapping, pyraview,
-%       spikewaves
+%       spikewaves, spike_extraction_parameters_modification,
+%       vmspikefilteringparameters
 %
 %   `acquisition_epoch` ADDED 2026-08-17, and it was a REAL OMISSION, not a
 %   tidy-up. The #60 OPTION A loop below reads `acquisition_epoch` bodies (see
@@ -601,6 +610,17 @@ report = struct( ...
     'spikewaves_deferred_quarantined',     0, ...
     'spikewaves_deferred_carried_dependent', 0, ...
     'spikewaves_deferred_epochs_minted',   0, ...
+    ... % [parked epochid is a link, not a term] (Jess Haley, 2026-12-01):
+    ... % the settings documents pass 1 deferred for their epoch
+    ... % (spike_extraction_parameters_modification, vmspikefilteringparameters;
+    ... % did2:convert:needsEpochContext), re-run with their epoch link
+    ... % (resolveDeferredMethods), or carried whole as v1 (carry-185). seen is
+    ... % the denominator: seen = resolved + carried_unresolved + quarantined.
+    'methods_deferred_seen',               0, ...
+    'methods_deferred_resolved',           0, ...
+    'methods_deferred_carried_unresolved', 0, ...
+    'methods_deferred_quarantined',        0, ...
+    'methods_deferred_epochs_minted',      0, ...
     ... % [one bath shape] (Jess Haley, 2026-10-27): the bath anchors
     ... % resolveDeferredBaths handed on, re-pointed at their epoch (see
     ... % resolveBathAnchors). handed_over is the denominator.
@@ -1929,6 +1949,7 @@ if isempty(minted) && isempty(changedIdx)
     report.epoch_index_report = edgeIndex.report;
     [result, report] = resolveDeferredPyraviews(result, report, epochIdByKey, options);
     [result, report] = resolveDeferredSpikewaves(result, report, epochIdByKey, options);
+    [result, report] = resolveDeferredMethods(result, report, epochIdByKey, options);
     [result, report] = resolveBathAnchors(result, report, options);
     result.epoch_mint = report;
     return;
@@ -2159,6 +2180,7 @@ result.summary = recountSummary(result);
 report.epoch_index_report = edgeIndex.report;
 [result, report] = resolveDeferredPyraviews(result, report, epochIdByKey, options);
 [result, report] = resolveDeferredSpikewaves(result, report, epochIdByKey, options);
+[result, report] = resolveDeferredMethods(result, report, epochIdByKey, options);
 [result, report] = resolveBathAnchors(result, report, options);
 result.epoch_mint = report;
 end
@@ -2445,6 +2467,196 @@ else
     result.quarantine = [q(keep), out.quarantine];
 end
 result.summary = recountSummary(result);
+end
+
+function [result, report] = resolveDeferredMethods(result, report, epochIdByKey, options)
+%RESOLVEDEFERREDMETHODS The settings documents pass 1 DEFERRED for their epoch.
+%   [parked epochid is a link, not a term] (Decided by Jess Haley,
+%   2026-12-01, did-schema did_v2_go_forward_class_audit.md): "the epoch
+%   string that pass 1 parks for `spike_extraction_parameters_modification`
+%   and `vmspikefilteringparameters` (`epochid.epochid`, kept because the
+%   epoch document does not exist yet) is not a vocabulary term: the epoch
+%   pass turns it into the epoch link, and one it cannot resolve is carried."
+%   Their migrators (private/jMethodParameters) defer a document whose epoch
+%   has no entity yet (did2:convert:needsEpochContext, the spikewaves pattern
+%   above) instead of writing the string as a parameter; here the `epoch_id`
+%   edge is stamped onto the quarantined v1 body and it runs through v1_to_v2
+%   again. An epoch no document of the batch names is minted, as for a
+%   spikewaves, for a session the batch holds. One whose epoch cannot be
+%   resolved (no epoch string, or no session the batch holds to mint it for)
+%   is carried whole as v1, citing carry-185, and counted
+%   methods_deferred_carried_unresolved.
+CLASSES = {'spike_extraction_parameters_modification', 'vmspikefilteringparameters'};
+if ~isfield(result, 'quarantine') || isempty(result.quarantine)
+    return;
+end
+q = result.quarantine;
+keep = true(1, numel(q));
+stamped = {};
+carried = {};
+carriedNotes = {};
+deferredIds = {};
+deferredEpochIds = {};
+sessionIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for k = 1:numel(result.migrated)
+    try
+        b = result.migrated{k}.toStruct();
+        if strcmp(classNameOf(b), 'session')
+            sessionIds(char(b.base.id)) = true;
+        end
+    catch
+    end
+end
+for k = 1:numel(q)
+    if ~isfield(q(k), 'class_name') || ~any(strcmp(q(k).class_name, CLASSES)) ...
+            || ~isfield(q(k), 'identifier') ...
+            || ~strcmp(q(k).identifier, 'did2:convert:needsEpochContext')
+        continue;
+    end
+    report.methods_deferred_seen = report.methods_deferred_seen + 1;
+    try
+        v1 = jsondecode(q(k).original_body);
+    catch
+        report.methods_deferred_quarantined = report.methods_deferred_quarantined + 1;
+        continue;
+    end
+    es = '';
+    if isfield(v1, 'epochid') && isstruct(v1.epochid) && isfield(v1.epochid, 'epochid')
+        es = char(v1.epochid.epochid);
+    end
+    sid = '';
+    if isfield(v1, 'base') && isstruct(v1.base) && isfield(v1.base, 'session_id')
+        sid = char(v1.base.session_id);
+    end
+    key = pairKey(sid, es);
+    if ~isempty(es) && ~isKey(epochIdByKey, key) && ~isempty(sid) ...
+            && isKey(sessionIds, sid)
+        ds = '';
+        if isfield(v1.base, 'datestamp'); ds = char(v1.base.datestamp); end
+        e = mintEpoch(es, sid, sid, ds);
+        epochIdByKey(key) = e.base.id;
+        stamped{end+1} = e; %#ok<AGROW>
+        report.methods_deferred_epochs_minted = report.methods_deferred_epochs_minted + 1;
+    end
+    if isempty(es) || ~isKey(epochIdByKey, key)
+        c = v1;
+        c.document_class.schema_version = 'did_v1';
+        carried{end+1} = c; %#ok<AGROW>
+        % carry-register: carry-185
+        carriedNotes{end+1} = sprintf(['[carry-185] needs_mapping: %s.epochid "%s" names ' ...
+            'no epoch the epoch pass can resolve in session "%s" ([parked epochid is ' ...
+            'a link, not a term])'], q(k).class_name, es, sid); %#ok<AGROW>
+        report.methods_deferred_carried_unresolved = ...
+            report.methods_deferred_carried_unresolved + 1;
+        keep(k) = false;
+        continue;
+    end
+    stamped{end+1} = setDep(v1, 'epoch_id', epochIdByKey(key)); %#ok<AGROW>
+    vid = '';
+    if isfield(v1.base, 'id'); vid = char(v1.base.id); end
+    deferredIds{end+1} = vid; %#ok<AGROW>
+    deferredEpochIds{end+1} = epochIdByKey(key); %#ok<AGROW>
+    keep(k) = false;
+end
+if isempty(stamped) && isempty(carried)
+    return;
+end
+out = struct('migrated', {{}}, 'quarantine', struct([]));
+nStamped = 0;
+for j = 1:numel(stamped)
+    if any(strcmp(classNameOf(stamped{j}), CLASSES)); nStamped = nStamped + 1; end
+end
+if ~isempty(stamped)
+    out = did2.convert.v1_to_v2(stamped, 'Validate', options.Validate, ...
+        'SchemaCache', options.SchemaCache, 'TargetVersion', options.TargetVersion, ...
+        'V1FileReader', options.V1FileReader);
+end
+report.methods_deferred_quarantined = report.methods_deferred_quarantined + numel(out.quarantine);
+report.methods_deferred_resolved = nStamped - numel(out.quarantine);
+for j = 1:numel(out.migrated)
+    try
+        if strcmp(classNameOf(out.migrated{j}.toStruct()), 'epoch')
+            report.epochs_minted = report.epochs_minted + 1;
+        end
+    catch
+    end
+end
+result.migrated = [result.migrated, out.migrated];
+if isempty(out.quarantine)
+    result.quarantine = q(keep);
+else
+    result.quarantine = [q(keep), out.quarantine];
+end
+if ~isempty(deferredIds)
+    result = recordBatchPassOutputs(result, out, deferredIds, deferredEpochIds, ...
+        'did2.convert.epochMint (resolveDeferredMethods)');
+end
+% what the re-run carried (a filter the decided shape cannot hold, carry-186)
+% is recorded as pass 1 records a carry: its passthrough row and its note
+if isfield(out, 'passthrough') && ~isempty(out.passthrough)
+    if isfield(result, 'passthrough') && isstruct(result.passthrough) && ~isempty(result.passthrough)
+        try
+            result.passthrough = [result.passthrough, reshape(out.passthrough, 1, [])];
+        catch
+            for j = 1:numel(out.passthrough)
+                result.passthrough(end+1) = struct('input_index', 0, ...
+                    'id', out.passthrough(j).id, 'class_name', out.passthrough(j).class_name, ...
+                    'body', out.passthrough(j).body);
+            end
+        end
+    else
+        result.passthrough = out.passthrough;
+    end
+end
+if isfield(out, 'summary') && isstruct(out.summary) && isfield(out.summary, 'migration_notes')
+    if ~isfield(result, 'summary') || ~isstruct(result.summary)
+        result.summary = struct();
+    end
+    old = struct();
+    if isfield(result.summary, 'migration_notes')
+        old = result.summary.migration_notes;
+    end
+    result.summary.migration_notes = did2.convert.reportNote('merge', old, ...
+        out.summary.migration_notes);
+end
+result = carryDeferredMethods(result, carried, carriedNotes);
+result.summary = recountSummary(result);
+end
+
+function result = carryDeferredMethods(result, bodies, notes)
+%CARRYDEFERREDMETHODS Each v1 source in BODIES (stamped 'did_v1') joins
+%   RESULT.migrated carried whole as v1, with a passthrough record and its
+%   `carried_as_v1` note merged into RESULT.summary.migration_notes (the
+%   resolveDeferredBaths carryBaths pattern).
+if isempty(bodies)
+    return;
+end
+did2.convert.reportNote('reset');
+for k = 1:numel(bodies)
+    b = bodies{k};
+    id = char(baseIdOf(b));
+    cn = classNameOf(b);
+    result.migrated{end+1} = did2.document(b);
+    rec = struct('input_index', 0, 'id', id, 'class_name', cn, 'body', b);
+    if isfield(result, 'passthrough') && isstruct(result.passthrough) && ~isempty(result.passthrough)
+        result.passthrough(end+1) = rec;
+    else
+        result.passthrough = rec;
+    end
+    % carry-register: carry-185
+    did2.convert.reportNote('carried_as_v1', cn, id, notes{k});
+end
+fresh = did2.convert.reportNote('collect');
+did2.convert.reportNote('reset');
+if ~isfield(result, 'summary') || ~isstruct(result.summary)
+    result.summary = struct();
+end
+old = struct();
+if isfield(result.summary, 'migration_notes')
+    old = result.summary.migration_notes;
+end
+result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
+result.summary.passthrough_count = numel(result.passthrough);
 end
 
 function [result, report] = resolveBathAnchors(result, report, options)
