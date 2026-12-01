@@ -236,8 +236,15 @@ catch err
 end
 [warnMsg, warnId] = lastwarn;
 if ~isempty(t)
-    reason = sprintf(['loads alone with %d test(s), but the suite does not hold it ' ...
-        '(a name clash on the path, or the loader dropped it)'], numel(t));
+    isFunctionFile = isempty(regexp(codeOf(file), '(?m)^\s*classdef\>', 'once'));
+    if isFunctionFile && ~startsWith(lower(shortName), 'test') && ~endsWith(lower(shortName), 'test')
+        reason = sprintf(['loads alone with %d test(s), but it is a function-based test ' ...
+            'whose name does not start or end with "test", so fromPackage and runtests ' ...
+            'on a folder do not load it; rename it'], numel(t));
+    else
+        reason = sprintf(['loads alone with %d test(s), but the suite does not hold it ' ...
+            '(a name clash on the path, or the loader dropped it)'], numel(t));
+    end
     return
 end
 % Loaded with no tests. A file that does not parse also comes back empty,

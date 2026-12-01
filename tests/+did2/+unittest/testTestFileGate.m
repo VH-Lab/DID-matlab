@@ -27,19 +27,19 @@ testCase.assertTrue(any(startsWith(names, pkg + ".goodClass/")), ...
     "premise: goodClass should load");
 testCase.assertFalse(any(startsWith(names, pkg + ".brokenClass")), ...
     "premise: brokenClass should NOT load (it does not parse)");
-testCase.assertTrue(any(startsWith(names, pkg + ".goodFcn/")), ...
-    "premise: goodFcn should load; loaded: " + strjoin(names, ", "));
-testCase.assertFalse(any(startsWith(names, pkg + ".brokenFcn")), ...
-    "premise: brokenFcn should NOT load (it does not parse)");
+testCase.assertTrue(any(startsWith(names, pkg + ".testGoodFcn/")), ...
+    "premise: testGoodFcn should load; loaded: " + strjoin(names, ", "));
+testCase.assertFalse(any(startsWith(names, pkg + ".testBrokenFcn")), ...
+    "premise: testBrokenFcn should NOT load (it does not parse)");
 
 testCase.verifyError(@() did2.unittest.helpers.assertTestFilesLoaded(suite, folder, "self-test"), ...
     'did2:unittest:testFilesNotLoaded');
 msg = gateMessage(suite, folder);
-for f = ["brokenClass.m", "brokenFcn.m", "brokenChild.m", "brokenSub.m"]
+for f = ["brokenClass.m", "testBrokenFcn.m", "brokenChild.m", "testBrokenSub.m"]
     testCase.verifyTrue(contains(msg, "NOT LOADED: ") && contains(msg, f), ...
         "the gate must name " + f + "; message was:" + newline + msg);
 end
-for f = ["goodClass.m", "goodFcn.m", "childGood.m", "goodSub.m", "helperFcn.m", ...
+for f = ["goodClass.m", "testGoodFcn.m", "childGood.m", "testGoodSub.m", "helperFcn.m", ...
         "zeroTests.m", "baseCase.m", "notATest.m"]
     testCase.verifyFalse(contains(msg, f), ...
         "the gate must not name " + f + "; message was:" + newline + msg);
@@ -53,7 +53,7 @@ function testCleanPackagePasses(testCase)
 suite = matlab.unittest.TestSuite.fromPackage(pkg, 'IncludingSubpackages', true);
 report = did2.unittest.helpers.assertTestFilesLoaded(suite, folder, "self-test clean");
 testCase.verifyEmpty(report.missing);
-% goodClass, goodFcn, childGood, goodSub, zeroTests; baseCase is abstract,
+% goodClass, testGoodFcn, childGood, testGoodSub, zeroTests; baseCase is abstract,
 % helperFcn and notATest are not tests.
 testCase.verifyEqual(report.n_test_files, 5);
 testCase.verifyEqual(report.n_loaded, 4);
@@ -64,9 +64,9 @@ end
 function testResultsFromRuntestsAreAccepted(testCase)
 % test-fixtures.yml and test-soph-corpus.yml gate a TestResult array.
 [folder, pkg] = makePackage(testCase, false);
-results = run(matlab.unittest.TestSuite.fromFile(char(fullfile(folder, "goodFcn.m"))));
+results = run(matlab.unittest.TestSuite.fromFile(char(fullfile(folder, "testGoodFcn.m"))));
 report = did2.unittest.helpers.assertTestFilesLoaded(results, ...
-    fullfile(folder, "goodFcn.m"), "self-test results");
+    fullfile(folder, "testGoodFcn.m"), "self-test results");
 testCase.verifyEqual(report.n_test_files, 1);
 testCase.verifyEqual(report.n_loaded, 1);
 testCase.verifyTrue(contains(pkg, "gate"));
@@ -79,9 +79,26 @@ function testSuiteFilteredBeforeTheGateFails(testCase)
 [folder, pkg] = makePackage(testCase, false);
 suite = matlab.unittest.TestSuite.fromPackage(pkg, 'IncludingSubpackages', true);
 names = string({suite.Name});
-suite = suite(~startsWith(names, pkg + ".goodFcn"));
+suite = suite(~startsWith(names, pkg + ".testGoodFcn"));
 testCase.verifyError(@() did2.unittest.helpers.assertTestFilesLoaded(suite, folder, "filtered"), ...
     'did2:unittest:testFilesNotLoaded');
+end
+
+function testMisnamedFunctionTestIsNamed(testCase)
+% A function-based test whose name neither starts nor ends with "test" loads
+% from its file but not from its package: the loader drops it without a
+% word. The gate fails on it and says why.
+[folder, pkg] = makePackage(testCase, false);
+put(folder, "checksSomething", ["function tests = checksSomething", ...
+    "tests = functiontests(localfunctions);", "end", ...
+    "function testRuns(testCase)", "testCase.verifyTrue(true);", "end"]);
+rehash path;
+suite = matlab.unittest.TestSuite.fromPackage(pkg, 'IncludingSubpackages', true);
+testCase.assertFalse(any(startsWith(string({suite.Name}), pkg + ".checksSomething")), ...
+    "premise: fromPackage should not load a function test named checksSomething");
+msg = gateMessage(suite, folder);
+testCase.verifyTrue(contains(msg, "checksSomething.m") && contains(msg, 'start or end with "test"'), ...
+    "the gate must name checksSomething.m and the naming rule; message was:" + newline + msg);
 end
 
 function testMissingRootIsAnError(testCase)
@@ -150,8 +167,8 @@ badFcn = @(name) ["function tests = " + name, "tests = functiontests(localfuncti
     "function testRuns(testCase)", "x = (1 + );", "testCase.verifyTrue(true);", "end"];
 
 put(folder, "goodClass", ["classdef goodClass < matlab.unittest.TestCase", okMethod, "end"]);
-put(folder, "goodFcn", okFcn("goodFcn"));
-put(fullfile(folder, "+sub"), "goodSub", okFcn("goodSub"));
+put(folder, "testGoodFcn", okFcn("testGoodFcn"));
+put(fullfile(folder, "+sub"), "testGoodSub", okFcn("testGoodSub"));
 put(folder, "baseCase", ["classdef (Abstract) baseCase < matlab.unittest.TestCase", ...
     "    methods (Abstract)", "        v = value(testCase)", "    end", ...
     "    methods (Test)", "        function checks(testCase)", ...
@@ -166,15 +183,16 @@ put(folder, "notATest", ["classdef notATest < handle", "    properties", "      
     "    end", "end"]);
 if withBroken
     put(folder, "brokenClass", ["classdef brokenClass < matlab.unittest.TestCase", badMethod, "end"]);
-    put(folder, "brokenFcn", badFcn("brokenFcn"));
-    put(fullfile(folder, "+sub"), "brokenSub", badFcn("brokenSub"));
+    put(folder, "testBrokenFcn", badFcn("testBrokenFcn"));
+    put(fullfile(folder, "+sub"), "testBrokenSub", badFcn("testBrokenSub"));
     put(folder, "brokenChild", ["classdef brokenChild < " + pkg + ".baseCase", ...
         "    methods", "        function v = value(~)", "            v = (1 + );", "        end", ...
         "    end", "end"]);
 end
-% The folder goes on the path AFTER its files exist: on the gate's first head
-% the path was added first, and fromPackage then saw the classes but none of
-% the package FUNCTIONS (CI run 46655439438).
+% Function-based test files are named test*: fromPackage (like runtests on a
+% folder) loads a function-based test only when its name starts or ends with
+% "test" (CI runs 46655439438 and 46658199655 loaded none of the first heads'
+% goodFcn/goodSub). testMisnamedFunctionTestIsNamed pins that case.
 testCase.applyFixture(matlab.unittest.fixtures.PathFixture(tmp.Folder));
 rehash path;
 end
