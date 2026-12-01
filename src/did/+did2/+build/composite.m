@@ -24,7 +24,7 @@ function out = composite(className, fieldPath, values, options)
 %     'SchemaCache'   a did2.schema.cache; default the shared one.
 %
 %   Example:
-%     start = did2.build.composite('relative_time_reference', 'value.start', ...
+%     start = did2.build.composite('relative_time_reference', 'relative_time_reference.value.start', ...
 %         struct('seconds', 1.5, 'source_value', 1500, 'source_unit', 'ms'));
 %
 %   See also did2.build.document.
