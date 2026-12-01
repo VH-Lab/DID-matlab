@@ -434,9 +434,11 @@ restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth)); %#ok<NASG
 % Test code (unit tests and corpora), Quick migrator and did2.build runs or
 % in NDI-matlab's No Cloud, end-to-end, assemblers and Dab runs (checked on
 % VH-Lab/DID-matlab#526), so it does not turn the check off;
-% did2.convert.v1_to_v2 and the batch passes that still build unregistered
-% terms (migrationRecord, resolveDeferredBaths, resolveEpochProbemap,
-% resolveResponseParameters) do.
+% did2.convert.v1_to_v2 and resolveResponseParameters, the batch pass that
+% still builds unregistered terms, do; migrationRecord, resolveDeferredBaths
+% and resolveEpochProbemap leave it as set since the 2026-11-30 decisions
+% ([migration record writes no format parameters], [bath terms checked,
+% unregistered baths carried], [no stimulator manipulation on a carried row]).
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration
