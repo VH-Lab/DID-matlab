@@ -602,6 +602,12 @@ POST_PASSES = [
         ("spikewaves_deferred_quarantined", "  deferred spikewaves QUARANTINED by the re-run"),
         ("spikewaves_deferred_carried_dependent", "  deferred spikewaves CARRIED: an edge to a carried document"),
         ("spikewaves_deferred_epochs_minted", "  epochs minted for a deferred spikewaves (it alone named them)"),
+        # [parked epochid is a link, not a term] (Jess Haley, 2026-12-01)
+        ("methods_deferred_seen", "settings documents DEFERRED from pass 1 for their epoch"),
+        ("methods_deferred_resolved", "  deferred settings MIGRATED with their epoch link"),
+        ("methods_deferred_carried_unresolved", "  deferred settings CARRIED: the epoch is not resolved (carry-185)"),
+        ("methods_deferred_quarantined", "  deferred settings QUARANTINED by the re-run"),
+        ("methods_deferred_epochs_minted", "  epochs minted for a deferred settings document (it alone named them)"),
     ]),
     # #66 INCREMENT 1 (jess/2026-08-21): decompose an ingested epoch's serialized
     # `epochprobemap` into one epoch-scoped `<modality>_observation` per probe
