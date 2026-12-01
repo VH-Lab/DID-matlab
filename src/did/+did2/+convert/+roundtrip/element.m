@@ -438,7 +438,7 @@ elseif did2.build.isVocabulary(entity.type, 'entity_type', 'group')
     % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01, did-schema
     % did_v2_go_forward_class_audit.md), F20: no `element type` assertion is
     % written for an ensemble, so a Group with no stated type may be one too
-    statedEnsemble = any(strcmp(strtrim(type), {'ensemble', ''}));
+    statedEnsemble = isempty(type) || strcmp(strtrim(char(type)), 'ensemble');
     if hasMembers(ctx, id)
         type = 'ensemble';
         ndiClass = did2.convert.elementClassOfKind('ensemble', type);

@@ -189,8 +189,7 @@ end
 if all(letters ~= ' ')
     p.dimension_order = letters;
 end
-if all(letters ~= ' ') && all(cellfun(@(nm, L) isLetterName(nm, L), names, num2cell(letters)))
-    p.dimension_labels = '';
+if all(letters ~= ' ')
     % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01, did-schema
     % did_v2_go_forward_class_audit.md), F17: the migrator names each axis by
     % its letter, so v1's labels ('height,width') are a spelling of the
@@ -201,6 +200,9 @@ if all(letters ~= ' ') && all(cellfun(@(nm, L) isLetterName(nm, L), names, num2c
         'fn', @(a, b) sameLabelSpelling(a, b, letters), 'why', ['each label ' ...
         'derives its axis''s letter: the axes are named by letter ([fixture ' ...
         'terms F17-F20] F17)']);
+end
+if all(letters ~= ' ') && all(cellfun(@(nm, L) isLetterName(nm, L), names, num2cell(letters)))
+    p.dimension_labels = '';
 else
     p.dimension_labels = strjoin(names, ',');
 end

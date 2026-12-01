@@ -1223,7 +1223,8 @@ verifyTrue(testCase, any(strcmp(gapFieldsJ(fs), ...
     'the dilution''s canonical is listed as a gap');
 verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
     && isfield(out.summary.migration_notes, 'carried_as_v1'), 'not carried');
-verifyEqual(testCase, d.get('statement.variable').node, 'addgene:26973');
+% [fixture terms F21-F26] F26 (Jess Haley, 2026-12-01): written RRID:Addgene_<n>
+verifyEqual(testCase, d.get('statement.variable').node, 'RRID:Addgene_26973');
 % a body site makes a virus_injection a dose, with no value and a gap when its
 % amount is unrecorded (its volume NaN until [canonical absent only as needs
 % info]), its dilution staying on the formulation (Jess Haley, 2026-10-21
@@ -1684,7 +1685,8 @@ verifyEqual(testCase, nLeafJ(out.migrated, 'manipulation+dose'), 0);
 verifyEqual(testCase, nLeafJ(out.migrated, 'observation+term'), 0);
 m = out.migrated{1};
 verifyEqual(testCase, m.get('base.id'), 'vi_bath');
-verifyEqual(testCase, m.get('statement.variable').node, 'addgene:50474');
+% [fixture terms F21-F26] F26 (Jess Haley, 2026-12-01): written RRID:Addgene_<n>
+verifyEqual(testCase, m.get('statement.variable').node, 'RRID:Addgene_50474');
 formId = depVal(m, 'value_id');
 verifyNotEmpty(testCase, formId, 'an immersion takes its value through value_id');
 verifyEmpty(testCase, depVal(m, 'formulation_id'));

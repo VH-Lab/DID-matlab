@@ -25,20 +25,25 @@ end
 tf = numel(ra) == numel(rb);
 for k = 1:numel(ra)
     if ~tf; return; end
-    tf = sameNode(ra(k).node, rb(k).node) && sameName(ra(k), rb(k), 'node', 'name') ...
+    % a treatment's rows (UNITSVIATABLE) compare a node with its registry
+    % row's `equivalent`, and a unit's name by its node; a bath's exactly
+    tf = sameNode(ra(k).node, rb(k).node, unitsViaTable) && strcmp(ra(k).name, rb(k).name) ...
         && sameNumber(ra(k).value, rb(k).value) ...
-        && sameNode(ra(k).unode, rb(k).unode) && sameName(ra(k), rb(k), 'unode', 'uname');
+        && sameNode(ra(k).unode, rb(k).unode, unitsViaTable) ...
+        && (strcmp(ra(k).uname, rb(k).uname) ...
+            || (unitsViaTable && sameName(ra(k), rb(k), 'unode', 'uname')));
 end
 end
 
 function tf = sameName(a, b, nodeField, nameField)
-% the same name, or, for two rows naming one registered term by node, any
+% the same name, or, for two units naming one registered term by node, any
 % names: [term names compare by node] (Decided by Jess Haley, 2026-10-29,
 % did-schema did_v2_go_forward_class_audit.md). The migrator writes a
-% registered term under the registry's name (SNOMEDCT:396163008 "Milligram/
-% kilogram (qualifier value)" for v1's "mg/kg"), and under its node where v1
-% gave an `equivalent` of it (alprazolam: v1's NCIT:C227 is written as
-% CHEBI:2611, [fixture terms F21-F26] F25, Jess Haley, 2026-12-01)
+% registered unit under the registry's name (SNOMEDCT:396163008 "Milligram/
+% kilogram (qualifier value)" for v1's "mg/kg", [fixture terms F21-F26] F25,
+% Jess Haley, 2026-12-01). A treatment chemical is written under its row's
+% node where v1 gave an `equivalent` of it (alprazolam: v1's NCIT:C227 is
+% CHEBI:2611), which sameNode compares as one row.
 tf = strcmp(a.(nameField), b.(nameField));
 if ~tf && ~isempty(a.(nodeField)) && ~isempty(b.(nodeField))
     ra = registeredKey(a.(nodeField));
@@ -56,9 +61,9 @@ for k = 1:numel(rows)
 end
 end
 
-function tf = sameNode(a, b)
+function tf = sameNode(a, b, byRow)
 tf = (isempty(a) && isempty(b)) || sameCurie(a, b);
-if ~tf && ~isempty(a) && ~isempty(b)
+if ~tf && byRow && ~isempty(a) && ~isempty(b)
     % two nodes of one registry row (a node and its `equivalent`)
     ka = registeredKey(a);
     tf = ~isempty(ka) && strcmp(ka, registeredKey(b));

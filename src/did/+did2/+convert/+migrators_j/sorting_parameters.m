@@ -100,6 +100,7 @@ end
 % app block names the run environment is carried by jMethodParameters with
 % that reason (carry-002), as before.
 if ~namesRunEnvironment(preBody)
+    % carry-register: carry-183
     did2.convert.reportNote('carried_as_v1', 'sorting_parameters', jCarryId(src), ...
         ['[carry-183] awaiting_home: sorting_parameters is carried as v1 until a ' ...
          'dataset needs it ([sorting_parameters carried as v1])']);
