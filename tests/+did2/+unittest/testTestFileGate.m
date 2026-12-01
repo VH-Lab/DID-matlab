@@ -27,6 +27,8 @@ testCase.assertTrue(any(startsWith(names, pkg + ".goodClass/")), ...
     "premise: goodClass should load");
 testCase.assertFalse(any(startsWith(names, pkg + ".brokenClass")), ...
     "premise: brokenClass should NOT load (it does not parse)");
+testCase.assertTrue(any(startsWith(names, pkg + ".goodFcn/")), ...
+    "premise: goodFcn should load; loaded: " + strjoin(names, ", "));
 testCase.assertFalse(any(startsWith(names, pkg + ".brokenFcn")), ...
     "premise: brokenFcn should NOT load (it does not parse)");
 
@@ -137,7 +139,6 @@ pkg = "gate" + randomTag();
 folder = fullfile(tmp.Folder, "+" + pkg);
 mkdir(folder);
 mkdir(fullfile(folder, "+sub"));
-testCase.applyFixture(matlab.unittest.fixtures.PathFixture(tmp.Folder));
 
 okMethod = ["    methods (Test)", "        function itRuns(testCase)", ...
     "            testCase.verifyTrue(true);", "        end", "    end"];
@@ -171,7 +172,11 @@ if withBroken
         "    methods", "        function v = value(~)", "            v = (1 + );", "        end", ...
         "    end", "end"]);
 end
-rehash;
+% The folder goes on the path AFTER its files exist: on the gate's first head
+% the path was added first, and fromPackage then saw the classes but none of
+% the package FUNCTIONS (CI run 46655439438).
+testCase.applyFixture(matlab.unittest.fixtures.PathFixture(tmp.Folder));
+rehash path;
 end
 
 function put(folder, name, lines)

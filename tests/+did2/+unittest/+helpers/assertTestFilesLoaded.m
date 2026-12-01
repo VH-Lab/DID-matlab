@@ -27,14 +27,13 @@ function report = assertTestFilesLoaded(suite, roots, label)
 %   WHAT COUNTS AS A TEST FILE
 %   ---------------------------------------------------------------------
 %   * a function-based test: a function file whose code calls `functiontests(`;
-%   * a class-based test: a `classdef` file whose class is a concrete
-%     subclass of `matlab.unittest.TestCase`. When the class resolves, that is
-%     read from its metaclass. When it does NOT resolve (the file does not
-%     parse), it is read from the text: a superclass named
-%     `matlab.unittest.TestCase` (or `matlab.perftest.TestCase` /
-%     `matlab.mock.TestCase`), a superclass that resolves to a TestCase
-%     subclass, or a superclass that does not resolve at all (the class
-%     cannot load either way).
+%   * a class-based test: a `classdef` file, not declared `(Abstract)`, whose
+%     header names a superclass `matlab.unittest.TestCase` (or
+%     `matlab.perftest.TestCase` / `matlab.mock.TestCase`), a superclass that
+%     resolves to a TestCase subclass, or a superclass that does not resolve
+%     at all (the class cannot load either way). This is read from the TEXT:
+%     MATLAB can build a metaclass for a class whose method bodies do not
+%     parse, so the file's own metaclass is not evidence it loads.
 %   A helper function or a non-test class is not a test file.
 %
 %   A test file missing from SUITE is then loaded alone. If that errors, or
@@ -178,30 +177,25 @@ function [isTest, fq] = classify(file)
 fq = qualifiedName(file);
 isTest = false;
 code = codeOf(file);
-tok = regexp(code, '(?m)^\s*classdef\s*(?:\([^)]*\))?\s*([\w.]+)\s*(?:<\s*([^\n;]*))?', ...
-    'tokens', 'once');
-if isempty(tok)
+hdr = regexp(code, ['(?m)^\s*classdef\s*(?<attrs>\([^)]*\))?\s*(?<name>[\w.]+)' ...
+    '\s*(?<supers><[^\n;]*)?'], 'names', 'once');
+if isempty(hdr)
     % function file: a function-based test calls functiontests(...)
     isTest = ~isempty(regexp(code, '(?m)^\s*function\>', 'once')) && ...
         ~isempty(regexp(code, '\<functiontests\s*\(', 'once'));
     return
 end
-% classdef file. Resolve the class itself first.
-mc = [];
-try
-    mc = meta.class.fromName(char(fq));
-catch
-    mc = [];
-end
-if ~isempty(mc)
-    isTest = (mc <= ?matlab.unittest.TestCase) && ~mc.Abstract;
+% classdef file. Decided from the TEXT of its header, never from the class's
+% own metaclass: MATLAB can build a metaclass for a class whose method bodies
+% do not parse (CI run 46655439438 on this gate's first head), so "it
+% resolves" is not "it loads". A class declared (Abstract) is not a test; a
+% class that is abstract only through abstract members is, and lands in
+% "loaded, 0 tests" (fromPackage loads nothing from it, and that is not an
+% exclusion).
+if ~isempty(regexpi(hdr.attrs, '\<Abstract\>(?!\s*=\s*false)', 'once'))
     return
 end
-% Does not resolve: decide from the declared superclasses.
-superText = '';
-if numel(tok) >= 2
-    superText = tok{2};
-end
+superText = regexprep(hdr.supers, '^<', '');
 supers = strtrim(strsplit(superText, '&'));
 supers = supers(~cellfun(@isempty, supers));
 for s = supers
@@ -211,6 +205,8 @@ for s = supers
         isTest = true;
         return
     end
+    % A superclass that resolves to a TestCase subclass makes this a test; one
+    % that does not resolve at all means this class cannot load either.
     smc = [];
     try
         smc = meta.class.fromName(name);
@@ -229,6 +225,8 @@ function [failed, reason] = probe(file, fq)
 % tests (which the suite then dropped). REASON is MATLAB's own message.
 failed = true;
 reason = "";
+[~, shortName] = fileparts(char(file));
+lastwarn('');
 try
     t = matlab.unittest.TestSuite.fromFile(char(file));
 catch err
@@ -236,13 +234,19 @@ catch err
     reason = appendParseDiagnosis(reason, file, fq);
     return
 end
+[warnMsg, warnId] = lastwarn;
 if ~isempty(t)
     reason = sprintf(['loads alone with %d test(s), but the suite does not hold it ' ...
         '(a name clash on the path, or the loader dropped it)'], numel(t));
     return
 end
-% Loaded with no tests. Confirm the file itself resolves: a file that does
-% not parse can also come back empty, with only a warning.
+% Loaded with no tests. A file that does not parse also comes back empty,
+% with only a warning: the loader's own "excluded" warning is the parse error.
+if ~isempty(warnMsg) && (contains(warnMsg, 'excluded') || ...
+        contains(lower(warnId), 'exclu') || contains(warnMsg, [shortName '.m']))
+    reason = string(warnMsg);
+    return
+end
 reason = appendParseDiagnosis("", file, fq);
 failed = strlength(reason) > 0;
 end
