@@ -127,7 +127,7 @@ classdef query
                     query_struct = field;
                 elseif iscell(field)
                     query_struct = did.query.searchcellarray2searchstructure(field);
-                elseif isa(field,'did_query') % just copy search structure
+                elseif isa(field,'did.query') % just copy search structure
                     query_struct = field.searchstructure;
                 elseif isempty(field)
                     query_struct = did.datastructures.emptystruct('field','operation','param1','param2');
@@ -182,6 +182,19 @@ classdef query
             % Converts an DID.QUERY object to a set of search structures without any
             % DID.QUERY dependencies (see FIELDSEARCH).
             %
+            % 'isa', '~isa', 'depends_on' and '~depends_on' are replaced by the
+            % search structures FIELDSEARCH evaluates, at every depth: in the
+            % structure array (AND) and inside the operands of every 'or' and
+            % '~or', however deeply nested (issue #571). A chain of ORs built
+            % in a loop (q = q | ...) is walked with a stack, not by recursion,
+            % so a long chain does not reach the recursion limit. An operand
+            % that is itself a DID.QUERY is converted too. The result holds
+            % none of those four operations, so converting it again changes
+            % nothing.
+            %
+            % did.database's SQL search reads DID.QUERY/SEARCHSTRUCTURE, not
+            % this: it matches 'isa' and 'depends_on' itself.
+            %
             % See also: FIELDSEARCH
             arguments
                 did_query_obj (:,:) did.query % Allow scalar or array of query objects
@@ -189,57 +202,8 @@ classdef query
 
             searchstructure = did.datastructures.emptystruct('field','operation','param1','param2');
             for i=1:numel(did_query_obj)
-                for j=1:numel(did_query_obj(i).searchstructure)
-                    ss_here = did.datastructures.emptystruct('field','operation','param1','param2');
-                    ss_here(1).field = did_query_obj(i).searchstructure(j).field;
-                    % check to see if we have a special case that needs to be reduced
-                    if strcmpi('isa',did_query_obj(i).searchstructure(j).operation) % replace with search structures
-                        findinsubfield = struct('field','document_class.superclasses',...
-                            'operation','hasanysubfield_contains_string',...
-                            'param1','definition');
-                        findinsubfield.param2 = did_query_obj(i).searchstructure(j).param1;
-                        findinmainfield = struct('field','document_class.definition', ...
-                            'operation','contains_string');
-                        findinmainfield.param1 = did_query_obj(i).searchstructure(j).param1;
-                        findinmainfield.param2 = '';
-                        ss_here(1).field = '';
-                        ss_here(1).operation = 'or';
-                        ss_here(1).param1 = findinsubfield;
-                        ss_here(1).param2 = findinmainfield;
-                    elseif strcmpi('~isa',did_query_obj(i).searchstructure(j).operation) % replace with search structures
-                        % use one of DeMorgan's law: not(A or B) = not(A) AND not(B)
-                        findinsubfield = struct('field','document_class.superclasses',...
-                            'operation','~hasanysubfield_contains_string',...
-                            'param1','definition');
-                        findinsubfield.param2 = did_query_obj(i).searchstructure(j).param1;
-                        findinmainfield = struct('field','document_class.definition', ...
-                            'operation','~contains_string');
-                        findinmainfield.param1 = did_query_obj(i).searchstructure(j).param1;
-                        findinmainfield.param2 = '';
-                        ss_here = cat(1, findinsubfield, findinmainfield);
-                    elseif strcmpi('depends_on',did_query_obj(i).searchstructure(j).operation)
-                        ss_here = dependsOnSearchstructure( ...
-                            did_query_obj(i).searchstructure(j).param1, ...
-                            did_query_obj(i).searchstructure(j).param2, false);
-                    elseif strcmpi('~depends_on',did_query_obj(i).searchstructure(j).operation)
-                        ss_here = dependsOnSearchstructure( ...
-                            did_query_obj(i).searchstructure(j).param1, ...
-                            did_query_obj(i).searchstructure(j).param2, true);
-                    else % regular case
-                        ss_here(1).operation = did_query_obj(i).searchstructure(j).operation;
-                        if isa(did_query_obj(i).searchstructure(j).param1,'did_query')
-                            ss_here(1).param1 = did_query_obj(i).searchstructure(j).param1.to_searchstructure();
-                        else
-                            ss_here(1).param1 = did_query_obj(i).searchstructure(j).param1;
-                        end
-                        if isa(did_query_obj(i).searchstructure(j).param2,'did_query')
-                            ss_here(1).param2 = did_query_obj(i).searchstructure(j).param2.to_searchstructure();
-                        else
-                            ss_here(1).param2 = did_query_obj(i).searchstructure(j).param2;
-                        end
-                    end
-                    searchstructure = cat(1,searchstructure,ss_here);
-                end
+                searchstructure = cat(1, searchstructure, ...
+                    expandSearchstructure(did_query_obj(i).searchstructure));
             end
         end % to_searchstructure();
     end % methods
@@ -362,5 +326,160 @@ function ss = dependsOnSearchstructure(name, value, negate)
         ss(1).param2(1).operation = 'or';
         ss(1).param2(1).param1 = alts(2);
         ss(1).param2(1).param2 = alts(3);
+    end
+end
+
+function out = expandSearchstructure(ss)
+    % EXPANDSEARCHSTRUCTURE - expand isa and depends_on at every depth of a search structure
+    %
+    % OUT = EXPANDSEARCHSTRUCTURE(SS)
+    %
+    % SS is a search structure array (its elements are ANDed). Each element
+    % that is not an 'or' or '~or' is expanded by expandTerm. An 'or' or
+    % '~or' keeps its field and operation, and its param1 and param2 are
+    % expanded in the same way, so the shape of the query is kept. Nesting
+    % is walked with an explicit stack of frames rather than by recursion:
+    % q = q | ... in a loop nests one 'or' per term (see
+    % did.datastructures.orOperands).
+    %
+    % A frame is one structure array being expanded: IN, the array; NEXT,
+    % the index of its next element; OUT, the expanded elements so far;
+    % and, while an 'or' element waits for an operand, NODE (the 'or' being
+    % rebuilt) and SLOT (the parameter being expanded, 'param1' or 'param2').
+    frames = {expansionFrame(ss)};
+    while true
+        frame = frames{end};
+        if frame.next > numel(frame.in)
+            % this array is done: hand it to the 'or' that is waiting for it
+            frames(end) = [];
+            if isempty(frames)
+                out = frame.out;
+                return
+            end
+            parent = frames{end};
+            parent.node(1).(parent.slot) = frame.out;
+            [parent, child] = advanceCombinator(parent);
+            frames{end} = parent;
+        else
+            element = frame.in(frame.next);
+            if isCombinator(element)
+                node = did.datastructures.emptystruct('field','operation','param1','param2');
+                node(1).field = element.field;
+                node(1).operation = element.operation;
+                node(1).param1 = element.param1;
+                node(1).param2 = element.param2;
+                frame.node = node;
+                frame.slot = '';
+                [frame, child] = advanceCombinator(frame);
+            else
+                frame.out = cat(1, frame.out, expandTerm(element));
+                frame.next = frame.next + 1;
+                child = [];
+            end
+            frames{end} = frame;
+        end
+        if isstruct(child)
+            frames{end+1} = child; %#ok<AGROW>
+        end
+    end
+end
+
+function frame = expansionFrame(ss)
+    % EXPANSIONFRAME - a new frame of expandSearchstructure for the structure array SS
+    frame = struct('in', {ss}, 'next', 1, ...
+        'out', {did.datastructures.emptystruct('field','operation','param1','param2')}, ...
+        'node', {[]}, 'slot', '');
+end
+
+function tf = isCombinator(element)
+    % ISCOMBINATOR - is ELEMENT an 'or' or a '~or', whose operands are search structures?
+    %
+    % The operation is compared as did.datastructures.fieldsearch reads it.
+    op = element.operation;
+    tf = (ischar(op) || isstring(op)) && (strcmpi(op, 'or') || strcmpi(op, '~or'));
+end
+
+function [frame, child] = advanceCombinator(frame)
+    % ADVANCECOMBINATOR - move to the next operand of the 'or' that FRAME is rebuilding
+    %
+    % [FRAME, CHILD] = ADVANCECOMBINATOR(FRAME)
+    %
+    % Looks at the parameters of FRAME.node after FRAME.slot. A DID.QUERY
+    % is converted with to_searchstructure; a search structure is returned
+    % as CHILD, a new frame to expand, with FRAME.slot set to its
+    % parameter; anything else is kept as it is. Once both parameters are
+    % done, the rebuilt 'or' is appended to FRAME.out and CHILD is empty.
+    child = [];
+    slots = {'param1', 'param2'};
+    first = find(strcmp(frame.slot, slots)) + 1;
+    if isempty(first)
+        first = 1;
+    end
+    for s = first:numel(slots)
+        value = frame.node.(slots{s});
+        if isa(value, 'did.query')
+            frame.node(1).(slots{s}) = value.to_searchstructure();
+        elseif isstruct(value) && all(isfield(value, {'field','operation','param1','param2'}))
+            frame.slot = slots{s};
+            child = expansionFrame(value);
+            return
+        end
+    end
+    frame.out = cat(1, frame.out, frame.node);
+    frame.next = frame.next + 1;
+    frame.node = [];
+    frame.slot = '';
+end
+
+function ss_here = expandTerm(term)
+    % EXPANDTERM - the search structure(s) of one search term that is not an 'or'
+    %
+    % SS_HERE = EXPANDTERM(TERM)
+    %
+    % 'isa', '~isa', 'depends_on' and '~depends_on' become the structures
+    % fieldsearch evaluates; any other term is copied, with a DID.QUERY in
+    % param1 or param2 converted by to_searchstructure.
+    ss_here = did.datastructures.emptystruct('field','operation','param1','param2');
+    ss_here(1).field = term.field;
+    if strcmpi('isa',term.operation) % replace with search structures
+        findinsubfield = struct('field','document_class.superclasses',...
+            'operation','hasanysubfield_contains_string',...
+            'param1','definition');
+        findinsubfield.param2 = term.param1;
+        findinmainfield = struct('field','document_class.definition', ...
+            'operation','contains_string');
+        findinmainfield.param1 = term.param1;
+        findinmainfield.param2 = '';
+        ss_here(1).field = '';
+        ss_here(1).operation = 'or';
+        ss_here(1).param1 = findinsubfield;
+        ss_here(1).param2 = findinmainfield;
+    elseif strcmpi('~isa',term.operation) % replace with search structures
+        % use one of DeMorgan's law: not(A or B) = not(A) AND not(B)
+        findinsubfield = struct('field','document_class.superclasses',...
+            'operation','~hasanysubfield_contains_string',...
+            'param1','definition');
+        findinsubfield.param2 = term.param1;
+        findinmainfield = struct('field','document_class.definition', ...
+            'operation','~contains_string');
+        findinmainfield.param1 = term.param1;
+        findinmainfield.param2 = '';
+        ss_here = cat(1, findinsubfield, findinmainfield);
+    elseif strcmpi('depends_on',term.operation)
+        ss_here = dependsOnSearchstructure(term.param1, term.param2, false);
+    elseif strcmpi('~depends_on',term.operation)
+        ss_here = dependsOnSearchstructure(term.param1, term.param2, true);
+    else % regular case
+        ss_here(1).operation = term.operation;
+        if isa(term.param1,'did.query')
+            ss_here(1).param1 = term.param1.to_searchstructure();
+        else
+            ss_here(1).param1 = term.param1;
+        end
+        if isa(term.param2,'did.query')
+            ss_here(1).param2 = term.param2.to_searchstructure();
+        else
+            ss_here(1).param2 = term.param2;
+        end
     end
 end
