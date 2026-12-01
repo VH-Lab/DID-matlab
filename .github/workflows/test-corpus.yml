@@ -355,6 +355,9 @@ jobs:
             runner = TestRunner.withTextOutput;
             suite = TestSuite.fromFile( ...
                 fullfile("tests","+did2","+unittest","testCorpus${{ matrix.corpus }}.m"));
+            % A corpus test file that does not parse must fail the job, not load
+            % nothing quietly (#573).
+            did2.unittest.helpers.assertTestFilesLoaded(suite, fullfile("tests","+did2","+unittest","testCorpus${{ matrix.corpus }}.m"), "corpus ${{ matrix.corpus }}");
             results = runner.run(suite);
             disp(table(results));
             % The verdict block prints LAST so a red run is readable from a log
