@@ -230,6 +230,18 @@ if isstruct(unit) && ~isempty(unit) && isfield(unit, 'name')
 elseif ischar(unit) || isstring(unit)
     spelling = strtrim(char(unit));
 end
+% a unit given by a registered node reads as its spelling: the migrator writes
+% SNOMEDCT:396163008 under the registry's name "Milligram/kilogram (qualifier
+% value)" once it is registered ([fixture terms F21-F26] F25, Jess Haley,
+% 2026-12-01), which is v1's mg/kg
+if isstruct(unit) && ~isempty(unit) && isfield(unit, 'node') && ~isempty(unit.node)
+    try
+        if strcmp(did2.schema.curieKey(char(unit.node)), did2.schema.curieKey('SNOMEDCT:396163008'))
+            spelling = 'mg/kg';
+        end
+    catch
+    end
+end
 if isempty(spelling); return; end
 mu = char(181);
 % per body mass: spelling, canonical field, factor
