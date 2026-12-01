@@ -309,36 +309,27 @@ mintDepth = did2.convert.mintId('-depth');
 did2.convert.mintId('-push', '');
 restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
 
-% The T19 TermRegistry check is OFF while this pass runs and restored after
-% (unregistered terms are still collected when
+% The T19 TermRegistry check is left as the caller set it (armed by default),
+% so a term this pass builds that the registry does not hold is an error,
+% did2:build:unregisteredTerm (it is still collected when
 % did2.build.unregisteredTerms('-collect') is on). [early migration pieces
 % fixed] item 3 (Jess Haley, 2026-10-26, did-schema
-% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486) keeps the check on
-% during migration, but this pass still builds terms the registry does not
-% hold, so it cannot be armed until the team registers them or decides
-% otherwise (VH-Lab/DID-matlab#526 measured it). The two it listed are
-% resolved (Jess Haley, 2026-11-30, did-schema
-% docs/plans/did_v2_go_forward_class_audit.md): the imaging observation's
-% variable is NCIT:C221750 "Imaging Signal Intensity" ([imaging intensity is
-% the registered term]), and a text epoch file's format is CSV, TSV or Textual
-% format, all registered ([text epoch files take their own format]). A
-% probe-map `spikes` row's variable, the bare name "spike" before, is
-% GO:0001508 "action potential" (registered; [spike times share one variable,
-% the subject decides], Jess Haley, 2026-11-30, same document). The terms
-% that still block it, read from this file's code against did-schema main's
-% registry (6257fff8; rechecked at 84f9950, 2026-11-30):
-%   - a kept `element type` mode statement (deferredTypeStatement): its
-%     variable is the bare name "element type" and its value the v1 word by
-%     name, and the registry holds no "element type" (with no node, a term
-%     passes only as a registered staged name, did2.schema.termRegistered).
-% The stimulator types no longer block it ([no stimulator manipulation on a
-% carried row], Jess Haley, 2026-11-30): a manipulation is written only for a
-% row on a converted epoch, and its term is the type's registered device kind
-% (did2.convert.elementDeviceKind: "stimulator", "intraoral-cannula",
-% "optogenetic-fiber") or SNOMEDCT:36645008 "Stimulator" ("display",
-% "stim-n-trode", "n-LED"), all registered.
-prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
-restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): the check stays on
+% during migration. The terms that kept this pass disarmed (VH-Lab/DID-matlab#526
+% measured them) are resolved by decisions of Jess Haley, 2026-11-30, in the
+% same document: an imaging row's variable is NCIT:C221750 "Imaging Signal
+% Intensity" ([imaging intensity is the registered term]); a text epoch file's
+% format is CSV, TSV or Textual format ([text epoch files take their own
+% format]); a probe-map `spikes` row's variable is GO:0001508 "action
+% potential" ([spike times share one variable, the subject decides],
+% VH-Lab/DID-matlab#553); a stimulator manipulation is written only for a row
+% on a converted epoch, its term the type's registered device kind
+% (did2.convert.elementDeviceKind) or SNOMEDCT:36645008 "Stimulator" ([no
+% stimulator manipulation on a carried row], VH-Lab/DID-matlab#557); and no
+% bare "element type" statement is built, the element being carried whole
+% instead ([element type not rebuilt carries the element],
+% VH-Lab/DID-matlab#561; quarantineNotCarried builds its quarantined body in
+% a try, so a refused term there still quarantines the record).
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration
