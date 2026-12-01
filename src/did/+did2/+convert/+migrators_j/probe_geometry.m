@@ -64,8 +64,8 @@ function bodies = probe_geometry(preBody)
 %   needs info], Jess Haley, 2026-10-29), one `gap` report note each.
 %   The coordinate system is written for every converted document, with all
 %   three axes, whichever axes the document populates. z-axis, right and back
-%   are not yet in did-schema's term registry; did2.convert runs with the
-%   TermRegistry strict mode off, so the migration writes them meanwhile.
+%   (STATO:0000012, PATO:0000367, PATO:0001901) are rows of did-schema's term
+%   registry, so the migration writes them with the TermRegistry check on.
 %
 %   `unit` (e.g. 'um') applies to all three axes. `ndim` says how many axes are
 %   meaningful, but it is not trusted over the data: an axis is emitted iff it is
