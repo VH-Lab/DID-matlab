@@ -182,15 +182,16 @@ verifyRule(testCase, @() probe(testCase, ...
     reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11-16T09:59:59Z')), ...
     {'frame_id', newId()}), 'reading_end_not_before_start');
 verifyRule(testCase, @() probe(testCase, ...
-    reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11-15')), ...
+    reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11-15', 'UTC')), ...
     {'frame_id', newId()}), 'reading_end_not_before_start');
 end
 
 function testADateEndCoversItsLastUnit(testCase)
 % "a date's last day at its precision": an end of 2021-11-16 covers the whole
-% day, so it is not before a start at 10:00 that day
-probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11-16')), {'frame_id', newId()});
-probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11')), {'frame_id', newId()});
+% day, so it is not before a start at 10:00 that day (both in UTC: a date with
+% no zone is local time and is not compared with an instant)
+probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11-16', 'UTC')), {'frame_id', newId()});
+probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11', 'UTC')), {'frame_id', newId()});
 % and a stated precision widens the end the same way
 probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), ...
     struct('datetime', '2021-11-16T00:00:00Z', 'precision', 'day')), {'frame_id', newId()});
@@ -237,10 +238,11 @@ r = did2.build.datetimeReading(struct('datetime', '2021-11-16T10:00:00.500000Z')
 verifyTrue(testCase, r.ok);
 verifyTrue(testCase, r.instant);
 verifyEqual(testCase, r.unit, 'fraction');
-verifyEqual(testCase, r.after - r.first, 1e-6, 'AbsTol', 1e-9);
+verifyEqual(testCase, r.afterSecond - r.firstSecond, 1e-6, 'AbsTol', 1e-9);
 r = did2.build.datetimeReading(struct('datetime', '2021-11-16'));
 verifyFalse(testCase, r.instant);
-verifyEqual(testCase, r.after - r.first, 86400);
+verifyEqual(testCase, r.afterDay - r.firstDay, 1);
+verifyEqual(testCase, r.afterSecond, r.firstSecond);
 % a bare offset is not a zone, and Z with another zone disagrees: not read
 verifyFalse(testCase, did2.build.datetimeReading('2021-11-16T10:00:00+05:00').ok);
 verifyFalse(testCase, did2.build.datetimeReading(struct('datetime', ...

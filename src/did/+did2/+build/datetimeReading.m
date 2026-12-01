@@ -30,6 +30,11 @@ function r = datetimeReading(c)
 %     after     the first second after the unit it is written to (ends are
 %               inclusive, [interval ends are inclusive]: an end covers its
 %               whole last unit)
+%     firstDay, firstSecond, afterDay, afterSecond
+%               FIRST and AFTER as a whole day (counted from 1970-01-01) and
+%               a second of that day: compare these, not FIRST and AFTER,
+%               when a microsecond matters (a second counted from 1970 keeps
+%               only about 0.2 us at today's dates)
 %     datenum   the MATLAB datenum (days) of FIRST, day plus fraction, so a
 %               v1 datenum written to microseconds reads back as the same
 %               double (a datenum resolves about 10 us); NaN when not read
@@ -38,7 +43,8 @@ function r = datetimeReading(c)
 %   read either: the two disagree.
 
 r = struct('ok', false, 'text', '', 'zone', '', 'instant', false, ...
-    'unit', '', 'first', NaN, 'after', NaN, 'datenum', NaN);
+    'unit', '', 'first', NaN, 'after', NaN, 'firstDay', NaN, 'firstSecond', NaN, ...
+    'afterDay', NaN, 'afterSecond', NaN, 'datenum', NaN);
 zoneField = '';
 precision = '';
 if isstruct(c) && isscalar(c)
@@ -133,24 +139,27 @@ if r.instant && ~any(strcmpi(r.zone, {'Z', 'UTC', 'Etc/UTC'}))
     offset = zoneOffset(r.zone, Y, M, D, h, m, sec);
 end
 % whole days by datenum (exact integers; it normalises a month of 13 or a day
-% past the month's end), the time of day added to them
+% past the month's end), and the second of that day kept apart from them
 base = datenum(1970, 1, 1); %#ok<DATNM>
-dayOf = @(y, mo, d) datenum(y, mo, d); %#ok<DATNM>
-at = @(y, mo, d, hh, mi, ss) (dayOf(y, mo, d) - base) * 86400 + hh * 3600 + mi * 60 + ss;
-r.first = at(Y, M, D, h, m, sec + frac) - offset;
+dayOf = @(y, mo, d) datenum(y, mo, d) - base; %#ok<DATNM>
+r.firstDay = dayOf(Y, M, D);
+r.firstSecond = h * 3600 + m * 60 + sec + frac - offset;
 switch unit
-    case 'year';     r.after = at(Y + 1, 1, 1, 0, 0, 0) - offset;
-    case 'month';    r.after = at(Y, M + 1, 1, 0, 0, 0) - offset;
-    case 'day';      r.after = at(Y, M, D + 1, 0, 0, 0) - offset;
-    case 'hour';     r.after = at(Y, M, D, h + 1, 0, 0) - offset;
-    case 'minute';   r.after = at(Y, M, D, h, m + 1, 0) - offset;
-    case 'second';   r.after = at(Y, M, D, h, m, sec + 1) - offset;
-    case 'fraction'; r.after = r.first + 10 ^ (-(numel(fracText) - 1));
+    case 'year';     r.afterDay = dayOf(Y + 1, 1, 1); r.afterSecond = -offset;
+    case 'month';    r.afterDay = dayOf(Y, M + 1, 1); r.afterSecond = -offset;
+    case 'day';      r.afterDay = dayOf(Y, M, D + 1); r.afterSecond = -offset;
+    case 'hour';     r.afterDay = r.firstDay; r.afterSecond = (h + 1) * 3600 - offset;
+    case 'minute';   r.afterDay = r.firstDay; r.afterSecond = h * 3600 + (m + 1) * 60 - offset;
+    case 'second';   r.afterDay = r.firstDay; r.afterSecond = h * 3600 + m * 60 + sec + 1 - offset;
+    case 'fraction'
+        r.afterDay = r.firstDay;
+        r.afterSecond = r.firstSecond + 10 ^ (-(numel(fracText) - 1));
 end
+r.first = r.firstDay * 86400 + r.firstSecond;
+r.after = r.afterDay * 86400 + r.afterSecond;
 % the datenum of the first second: the day plus the fraction of it, so the
 % sum is rounded once
-secOfDay = h * 3600 + m * 60 + sec + frac - offset;
-r.datenum = dayOf(Y, M, D) + secOfDay / 86400;
+r.datenum = (r.firstDay + base) + r.firstSecond / 86400;
 end
 
 function off = zoneOffset(zone, Y, M, D, h, m, sec)

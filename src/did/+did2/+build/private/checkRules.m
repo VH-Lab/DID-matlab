@@ -1272,10 +1272,13 @@ re = did2.build.datetimeReading(e);
 if ~rs.ok || ~re.ok || rs.instant ~= re.instant || isnan(rs.first) || isnan(re.after)
     return;
 end
-% re.after is the first instant AFTER the end's last unit, so the end covers
-% nothing at or after the start exactly when re.after <= rs.first (to a
-% microsecond, so rounding cannot refuse an end equal to its start)
-if re.after <= rs.first + 1e-6
+% the end's AFTER is the first instant after its last unit, so the end covers
+% nothing at or after the start exactly when it is not later than the
+% start's FIRST. Compared as days and seconds of the day (a second counted
+% from 1970 keeps only about 0.2 us), to well under a microsecond, so an end
+% equal to its start is never refused by rounding
+gap = (re.afterDay - rs.firstDay) * 86400 + (re.afterSecond - rs.firstSecond);
+if gap <= 1e-9
     violated(ruleName, className, sprintf( ...
         '`value.end` (%s) is before `value.start` (%s).', re.text, rs.text));
 end
