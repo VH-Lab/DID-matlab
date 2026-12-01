@@ -371,6 +371,7 @@ verifyEqual(testCase, c.source_numeric, 739038.5);
 verifyFalse(testCase, isfield(c, 'numeric') && ~isempty(c.numeric), ...
     'a datenum on a clock that is not UTC has no canonical');
 verifyEqual(testCase, char(c.source_unit.name), 'day');
+verifyEqual(testCase, char(c.source_unit.node), 'om:day', 'the day by its registered node');
 s = obs.toStruct();
 verifyFalse(testCase, isfield(s.base, 'needs_info'));
 g = did2.convert.migrationReport('gaps', char(s.base.id));
