@@ -87,6 +87,20 @@ block = preBody.virus_injection;
 % the registered row. A construct name in the id slot (Birren's
 % `AddGene:AAV9-...`) is not an Addgene id: it maps through the dataset's map.
 virusNode = jGetCharAny(block, {'virus_ontology_name', 'virus_OntologyName'});
+% [Birren construct name carried for mapping] (Decided by Jess Haley,
+% 2026-12-01, did-schema did_v2_go_forward_class_audit.md): an Addgene slot
+% that holds a construct name, not a number (Birren's
+% "AddGene:AAV9-hSyn-hM3D(Gq)-mCherry"), is carried whole as v1
+% (needs_mapping); Birren's dataset map maps it to RRID:Addgene_50474.
+if ~isempty(regexpi(strtrim(virusNode), '^addgene:', 'once')) ...
+        && isempty(regexpi(strtrim(virusNode), '^addgene:\d+$', 'once'))
+    % carry-register: carry-184
+    did2.convert.reportNote('carried_as_v1', 'virus_injection', char(preBody.base.id), ...
+        sprintf(['[carry-184] needs_mapping: virus_injection.virus_OntologyName "%s" ' ...
+        '(an Addgene slot holding a construct name, not a number)'], strtrim(virusNode)));
+    v2Body = {preBody};
+    return;
+end
 if ~isempty(regexpi(strtrim(virusNode), '^addgene:\d', 'once'))
     virusNode = did2.schema.curieSpelling(virusNode);
 end

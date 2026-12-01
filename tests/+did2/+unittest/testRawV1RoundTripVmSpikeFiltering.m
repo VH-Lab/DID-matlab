@@ -113,8 +113,11 @@ end
 % ===================== helpers =========================================
 
 function out = runRaw(v1)
+% pass 1, then the epoch pass for a settings document naming an epoch
+% ([parked epochid is a link, not a term], Jess Haley, 2026-12-01)
 if ~iscell(v1); v1 = {v1}; end
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.unittest.helpers.withEpochPass(out, false);
 end
 
 function verifyCarried(testCase, v1, part)

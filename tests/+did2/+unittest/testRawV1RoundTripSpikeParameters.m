@@ -157,6 +157,7 @@ function testTheConvertedDocumentsValidate(testCase)
 f = writerFixtures();
 for k = 1:size(f, 1)
     out = did2.convert.v1_to_v2(f(k, 2), 'Validate', true, 'TargetVersion', 'did_v2');
+    out = did2.unittest.helpers.withEpochPass(out, true);
     verifyEmpty(testCase, out.quarantine, sprintf('%s: %s', f{k, 1}, quarantineText(out)));
 end
 end
@@ -336,8 +337,11 @@ end
 % ===================== helpers =========================================
 
 function out = runRaw(v1)
+% pass 1, then the epoch pass for a settings document naming an epoch
+% ([parked epochid is a link, not a term], Jess Haley, 2026-12-01)
 if ~iscell(v1); v1 = {v1}; end
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.unittest.helpers.withEpochPass(out, false);
 end
 
 function verifyCarried(testCase, v1, part)

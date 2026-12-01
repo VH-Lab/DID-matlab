@@ -276,8 +276,32 @@ if isfield(other, 'rm60Hz')
 end
 other = groupFields(other, 'filter', {'filter_algorithm', ...
     'filter_algorithm_parameters', 'rm60_hz'});
+% [vmspike rm60Hz is a band-stop method], [vmspike resampling target is one
+% interval] and [multi-step methods are pipelines] (Decided by Jess Haley,
+% 2026-12-01, did-schema did_v2_go_forward_class_audit.md): the median filter
+% and the 60 Hz band-stop are filter methods, the steps after this
+% document's own settings (threshold, refractory period, resampling target)
+% in one pipeline (jVmspikeFilterSteps, jMethodSteps); with neither, the
+% settings are one method, as before.
+[filterSteps, other, filterUnplaced] = jVmspikeFilterSteps(other);
 
+if ~isempty(filterUnplaced)
+    % carry-register: carry-186
+    did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
+        ['[carry-186] not_modelled: ' strjoin(filterUnplaced, '; ')]);
+    bodies = {src};
+    return;
+end
 bodies = jMethodParameters(preBody, entries, other);
+[bodies, stepsUnplaced] = jMethodSteps(preBody, bodies, {}, filterSteps);
+unplacedSteps = stepsUnplaced;
+if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')
+    % carry-register: carry-186
+    did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
+        ['[carry-186] not_modelled: ' strjoin(unplacedSteps, '; ')]);
+    bodies = {src};
+    return;
+end
 if isscalar(bodies) && isequaln(bodies{1}, preBody)
     bodies = {src};   % a carry is the untouched v1 source
 end

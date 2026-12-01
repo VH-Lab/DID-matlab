@@ -44,7 +44,80 @@ end
 % ===================== harness =============================================
 
 function out = runJ(v1)
+%RUNJ Pass 1, then the epoch pass for what pass 1 deferred for its epoch.
+%   [parked epochid is a link, not a term] (Jess Haley, 2026-12-01): a
+%   settings document naming an epoch is deferred by pass 1 and migrated by
+%   did2.convert.epochMint with its epoch link, so the fold tests run both,
+%   with the epoch entity each deferred document names in the batch.
+%   runPass1 is pass 1 alone.
+out = withEpochPass(runPass1(v1), false);
+end
+
+function out = runPass1(v1)
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+end
+
+function out = withEpochPass(out, validate)
+out = did2.unittest.helpers.withEpochPass(out, validate);
+end
+
+function d = settingsMethod(testCase, out)
+%SETTINGSMETHOD The settings document's own `method`: the one with no term.
+%   [multi-step methods are pipelines] (Jess Haley, 2026-12-01): a settings
+%   document with a filter is a pipeline whose filter steps are methods too;
+%   the settings method keeps the v1 id and has no term.
+d = [];
+n = 0;
+for k = 1:numel(out.migrated)
+    m = out.migrated{k};
+    if ~strcmp(did2.unittest.helpers.classKey(m), 'method'); continue; end
+    try
+        t = m.get('method.term');
+    catch
+        t = [];
+    end
+    if isempty(t) || ~isstruct(t) || (isempty(t.node) && isempty(t.name))
+        d = m;
+        n = n + 1;
+    end
+end
+assertEqual(testCase, n, 1, 'expected exactly one method with no term (the settings)');
+end
+
+function steps = pipelineSteps(testCase, out, settingsId)
+%PIPELINESTEPS The methods of the pipeline SETTINGSID is a member of, in order.
+docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
+ids = cellfun(@(b) char(b.base.id), docs, 'UniformOutput', false);
+member = did2.build.vocabulary('relation', 'member_of');
+rels = {};
+for k = 1:numel(docs)
+    b = docs{k};
+    if isfield(b, 'directed_relation') ...
+            && strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), 'member_of')
+        rels{end+1} = b; %#ok<AGROW>
+    end
+end
+pipe = '';
+for k = 1:numel(rels)
+    if strcmp(depValue(rels{k}, 'child_id'), settingsId)
+        pipe = depValue(rels{k}, 'parent_id');
+    end
+end
+assertNotEmpty(testCase, pipe, sprintf('%s is a member of no pipeline', settingsId));
+assertNotEmpty(testCase, member);
+g = docs{strcmp(ids, pipe)};
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', g.entity.type), 'group');
+orders = [];
+steps = {};
+for k = 1:numel(rels)
+    if strcmp(depValue(rels{k}, 'parent_id'), pipe)
+        orders(end+1) = rels{k}.directed_relation.order; %#ok<AGROW>
+        steps{end+1} = docs{strcmp(ids, depValue(rels{k}, 'child_id'))}; %#ok<AGROW>
+    end
+end
+[orders, ix] = sort(orders);
+verifyEqual(testCase, orders, 0:numel(orders) - 1, 'the steps are ordered from 0');
+steps = steps(ix);
 end
 
 function d = onlyClass(testCase, out, className)
@@ -295,7 +368,7 @@ function testExtractionFoldsToMethodParametersPreservingIdAndName(testCase)
 % moved either would break consumers that pass through untouched in pass 1.
 out = runJ(extractionBody('sep_1', 'default', 'sess_A'));
 verifyEmpty(testCase, out.quarantine);
-d = onlyClass(testCase, out, 'method');
+d = settingsMethod(testCase, out);
 verifyEqual(testCase, d.get('document_class.schema_version'), 'did_v2');
 verifyEqual(testCase, d.get('base.id'), 'sep_1');
 verifyEqual(testCase, d.get('method.name'), 'default');
@@ -303,13 +376,89 @@ verifyEqual(testCase, d.get('method.name'), 'default');
 verifyEqual(testCase, d.get('method.name'), 'default');
 end
 
+function testExtractionIsAPipelineOfTheFilterThenTheDetection(testCase)
+% [spike extractor filter is a method] and [multi-step methods are
+% pipelines] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md): the six filter settings are one filter
+% `method` (EMPTY:0000387 Chebyshev type I, wikidata:Q262754 high-pass,
+% EMPTY:0000390, 0000394, 0000395), and the run is a pipeline group whose
+% members carry their order on `member of`: the filter (0), then the
+% detection settings (1), which keep the v1 id and name.
+out = runJ(extractionBody('sep_p', 'default', 'sess_A'));
+verifyEmpty(testCase, out.quarantine);
+d = settingsMethod(testCase, out);
+steps = pipelineSteps(testCase, out, 'sep_p');
+assertNumElements(testCase, steps, 2);
+verifyEqual(testCase, char(steps{2}.base.id), 'sep_p', 'the detection settings run second');
+f = steps{1};
+verifyEqual(testCase, char(f.method.term.node), 'EMPTY:0000387');
+ps = f.method.parameters;
+if isstruct(ps); ps = num2cell(ps); end
+byNode = containers.Map();
+for k = 1:numel(ps)
+    byNode(upper(char(ps{k}.variable.node))) = ps{k};
+end
+verifyEqual(testCase, upper(char(byNode('EMPTY:0000389').term.node)), 'WIKIDATA:Q262754');
+verifyEqual(testCase, byNode('EMPTY:0000390').numeric, 300, 'the passband low edge is filter_high');
+verifyEqual(testCase, byNode('EMPTY:0000394').count, 4);
+verifyEqual(testCase, byNode('EMPTY:0000395').numeric, 0.8, 'AbsTol', 1e-12);
+verifyEqual(testCase, numel(ps), 4, 'filter_low 0 (not read by the writer) is not written');
+% the filter step has the settings' software and scope
+verifyEqual(testCase, depValue(f, 'software_id'), depValue(d, 'software_id'));
+% no filter setting is left as a parameter of the detection settings
+v = paramVariables(d);
+verifyFalse(testCase, any(startsWith(v, 'filter')), strjoin(v, ', '));
+% the pipeline passes the batch check
+rep = did2.validate.pipelineMembers(out.migrated);
+verifyEqual(testCase, rep.pipelines_checked, 1);
+verifyEqual(testCase, rep.violations, 0);
+end
+
+function testExtractionWithNoFilterIsOneMethod(testCase)
+% do_filter 0 "read as whether that document exists" ([spike extractor
+% filter is a method]): no filter step, so no pipeline; the template's
+% filter values are not written (the round trip restates them)
+v1 = extractionBody('sep_nf', 'default', 'sess_A');
+v1.spike_extraction_parameters.do_filter = 0;
+out = runJ(v1);
+verifyEmpty(testCase, out.quarantine);
+d = settingsMethod(testCase, out);
+verifyEqual(testCase, d.get('base.id'), 'sep_nf');
+n = 0;
+for k = 1:numel(out.migrated)
+    n = n + any(strcmp(did2.unittest.helpers.classKey(out.migrated{k}), {'method', 'directed_relation'}));
+end
+verifyEqual(testCase, n, 1, 'one method, no pipeline relation');
+verifyFalse(testCase, any(startsWith(paramVariables(d), 'filter')));
+end
+
+function testAFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
+% a filter setting the filter method cannot hold is carried whole as v1
+% (carry-186): another filter type, a filter_low the writer does not read,
+% do_filter 0 beside a non-template setting
+cases = {'filter_type', 'butter'; 'filter_low', 50; 'do_filter', 2};
+for k = 1:size(cases, 1)
+    v1 = extractionBody('sep_c', 'default', 'sess_A');
+    v1.spike_extraction_parameters.(cases{k, 1}) = cases{k, 2};
+    [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+    verifyEmpty(testCase, out.quarantine, cases{k, 1});
+    verifyTrue(testCase, carried, cases{k, 1});
+    verifyTrue(testCase, contains(notes, '[carry-186]') && contains(notes, cases{k, 1}), notes);
+end
+v1 = extractionBody('sep_c', 'default', 'sess_A');
+v1.spike_extraction_parameters.do_filter = 0;
+v1.spike_extraction_parameters.filter_high = 500;
+[carried, notes] = did2.unittest.helpers.carryNote({v1});
+verifyTrue(testCase, carried);
+verifyTrue(testCase, contains(notes, 'filter_high'), notes);
+end
+
 function testExtractionEmitsTheFourBoundVariables(testCase)
 % The four settings with a decided meaning are named parameters. UPDATED for
 % did-schema #88 (V_eta_method_plan.md, ONE method shape): every setting is an
 % entry of the same `method.parameters` list -- the bound four and the rest of
 % the former bag alike -- so the four are asserted PRESENT, not exclusive.
-d = onlyClass(testCase, runJ(extractionBody('sep_2', 'default', 'sess_A')), ...
-    'method');
+d = settingsMethod(testCase, runJ(extractionBody('sep_2', 'default', 'sess_A')));
 v = paramVariables(d);
 % UPDATED 2026-12-01 for the decided terms ([spike extractor settings terms],
 % [fixture terms F2 and F13-F16], [spike waveform window is start and end],
@@ -329,10 +478,8 @@ function testExtractionRefractoryPeriodUnifiesWithVmspikeRefract(testCase)
 % The losslessness win the extraction exists for: refractory_time (0.001) and
 % vmspikefilteringparameters.refract (0.0025) are two v1 names for ONE concept,
 % and after the fold a query can see that. Asserted here on both sides at once.
-dExtract = onlyClass(testCase, runJ(extractionBody('sep_3', 'default', 'sess_A')), ...
-    'method');
-dVm = onlyClass(testCase, runJ(vmspikeBody('vm_3', 'sess_A', 'elem_1', 't00001', '')), ...
-    'method');
+dExtract = settingsMethod(testCase, runJ(extractionBody('sep_3', 'default', 'sess_A')));
+dVm = settingsMethod(testCase, runJ(vmspikeBody('vm_3', 'sess_A', 'elem_1', 't00001', '')));
 a = paramEntry(testCase, dExtract, 'detection refractory period');
 b = paramEntry(testCase, dVm, 'detection refractory period');
 verifyEqual(testCase, a.numeric, 0.001, 'AbsTol', 1e-12);
@@ -347,8 +494,7 @@ function testExtractionWaveformWindowIsStartAndEnd(testCase)
 % has it, spike_start_time under the registered EMPTY:0000281 "analysis window
 % start" and spike_end_time under EMPTY:0000282 "analysis window end"; no
 % duration is computed.
-d = onlyClass(testCase, runJ(extractionBody('sep_4', 'default', 'sess_A')), ...
-    'method');
+d = settingsMethod(testCase, runJ(extractionBody('sep_4', 'default', 'sess_A')));
 st = paramEntry(testCase, d, 'analysis window start');
 en = paramEntry(testCase, d, 'analysis window end');
 verifyEqual(testCase, st.numeric, -0.00045, 'AbsTol', 1e-12);
@@ -361,8 +507,7 @@ end
 
 
 function testExtractionSourceUnitIsEmptyBecauseV1RecordsNone(testCase)
-d = onlyClass(testCase, runJ(extractionBody('sep_5', 'default', 'sess_A')), ...
-    'method');
+d = settingsMethod(testCase, runJ(extractionBody('sep_5', 'default', 'sess_A')));
 r = paramEntry(testCase, d, 'detection refractory period');
 w = paramEntry(testCase, d, 'analysis window start');
 verifyTrue(testCase, ~isfield(r, 'source_unit') || isempty(r.source_unit));
@@ -375,8 +520,7 @@ function testExtractionThresholdSplitsByMethodStandardDeviation(testCase)
 % that choice. A standard-deviation multiple and an absolute level are not the
 % same quantity; making the dimension depend on a sibling `threshold_method`
 % field is the same mistake as a `unit` field.
-d = onlyClass(testCase, runJ(extractionBody('sep_6', 'default', 'sess_A')), ...
-    'method');
+d = settingsMethod(testCase, runJ(extractionBody('sep_6', 'default', 'sess_A')));
 e = paramEntry(testCase, d, 'standard-deviation threshold');
 verifyEqual(testCase, e.numeric, -4, 'AbsTol', 1e-12);
 verifyEqual(testCase, e.source_numeric, -4, 'v1 stored a number ([numeric shape details] (1))');
@@ -393,7 +537,7 @@ function testExtractionThresholdSplitsByMethodAbsolute(testCase)
 v1 = extractionBody('sep_7', 'default', 'sess_A');
 v1.spike_extraction_parameters.threshold_method = 'absolute';
 v1.spike_extraction_parameters.threshold_parameter = -0.05;
-d = onlyClass(testCase, runJ(v1), 'method');
+d = settingsMethod(testCase, runJ(v1));
 % [spike extractor settings terms] F6 (Jess Haley, 2026-12-01): NCIT:C48228
 e = paramEntry(testCase, d, 'Threshold');
 verifyEqual(testCase, e.numeric, -0.05, 'AbsTol', 1e-12);
@@ -401,25 +545,26 @@ verifyFalse(testCase, any(strcmp(paramVariables(d), 'standard-deviation threshol
 end
 
 function testUnknownThresholdMethodIsNotGivenADimension(testCase)
-% An unrecognised threshold method gets no named threshold; its method and
-% parameter are carried as plain entries. UPDATED for #88 (one list).
+% An unrecognised threshold method gets no named threshold. INVERTED
+% 2026-12-01 (its method and parameter were kept as name-only entries, which
+% the armed term check refuses): the writer knows only standard_deviation and
+% absolute, so the document is carried whole as v1 (carry-186) and its
+% values are kept as v1 wrote them.
 v1 = extractionBody('sep_8', 'default', 'sess_A');
 v1.spike_extraction_parameters.threshold_method = 'median_absolute_deviation';
-d = onlyClass(testCase, runJ(v1), 'method');
-v = paramVariables(d);
-verifyFalse(testCase, any(strcmp(v, 'standard-deviation threshold')));
-verifyFalse(testCase, any(strcmp(v, 'Threshold')));
-b = bag(d);
-verifyEqual(testCase, b.threshold_method, 'median_absolute_deviation');
-verifyEqual(testCase, b.threshold_parameter, -4);
+[carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+verifyEmpty(testCase, out.quarantine);
+verifyTrue(testCase, carried, 'carried as the untouched v1 source');
+verifyTrue(testCase, contains(notes, '[carry-186]') && contains(notes, 'threshold_method'), notes);
+verifyEqual(testCase, out.migrated{1}.get('spike_extraction_parameters.threshold_method'), ...
+    'median_absolute_deviation');
 end
 
 
 function testExtractionTailIsKeptWholeNotDropped(testCase)
 % UPDATED for #88: 'overlap' is written with its registry label, 'Overlap'
 % (NCIT:C54669).
-d = onlyClass(testCase, runJ(extractionBody('sep_9', 'default', 'sess_A')), ...
-    'method');
+d = settingsMethod(testCase, runJ(extractionBody('sep_9', 'default', 'sess_A')));
 b = bag(d);
 % UPDATED 2026-12-01: center_range_time, read_time and threshold_sign take the
 % decided terms ([fixture terms F2 and F13-F16] F2, [spike extractor settings
@@ -430,12 +575,9 @@ verifyEqual(testCase, b.Overlap, 0.5, 'AbsTol', 1e-12);
 verifyEqual(testCase, paramEntry(testCase, d, 'processing segment duration').numeric, ...
     30, 'AbsTol', 1e-12);
 verifyEqual(testCase, paramEntry(testCase, d, 'threshold crossing direction').numeric, -1);
-verifyEqual(testCase, b.filter.filter_type, 'cheby1high');
-verifyEqual(testCase, b.filter.filter_low, 0);
-verifyEqual(testCase, b.filter.filter_high, 300);
-verifyEqual(testCase, b.filter.filter_order, 4);
-verifyEqual(testCase, b.filter.filter_ripple, 0.8, 'AbsTol', 1e-12);
-verifyEqual(testCase, b.filter.do_filter, 1);
+% UPDATED 2026-12-01: the filter settings are the filter step's
+% ([spike extractor filter is a method]; testExtractionIsAPipelineOfTheFilterThenTheDetection)
+verifyFalse(testCase, isfield(b, 'filter'), 'no filter setting is left in the settings');
 end
 
 
@@ -471,8 +613,7 @@ function testExtractionHasNoScopeEdgesAtAll(testCase)
 % validates clean because references.m:90 skips it). This class has no v1
 % dependencies at all, so subject_id / epoch_id / derived_from_id must be
 % ABSENT, not present-and-blank.
-d = onlyClass(testCase, runJ(extractionBody('sep_11', 'default', 'sess_A')), ...
-    'method');
+d = settingsMethod(testCase, runJ(extractionBody('sep_11', 'default', 'sess_A')));
 names = edgeNames(d);
 verifyFalse(testCase, any(strcmp(names, 'subject_id')));
 verifyFalse(testCase, any(strcmp(names, 'epoch_id')));
@@ -481,9 +622,11 @@ end
 
 function testExtractionAppBecomesASoftwareEntityWithAResolvingEdge(testCase)
 % UPDATED for #88: method + software + the software's version assertion.
+% UPDATED 2026-12-01 ([multi-step methods are pipelines]): + the filter step,
+% the pipeline group and its two `member of` relations.
 out = runJ(extractionBody('sep_12', 'default', 'sess_A'));
-verifyEqual(testCase, numel(out.migrated), 3);
-mp = onlyClass(testCase, out, 'method');
+verifyEqual(testCase, numel(out.migrated), 7);
+mp = settingsMethod(testCase, out);
 sw = onlyClass(testCase, out, 'software');
 verifyEqual(testCase, sw.get('entity.name'), 'ndi_app_spikeextractor');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi_app_spikeextractor@1.2.3');
@@ -544,11 +687,19 @@ end
 function testModificationCarriesLineageScopeAndTheSamePayload(testCase)
 out = runJ(modificationBody('sepm_1', 'default', 'sess_A', 'sep_1', 'elem_9', 't00042'));
 verifyEmpty(testCase, out.quarantine);
-d = onlyClass(testCase, out, 'method');
+d = settingsMethod(testCase, out);
 verifyEqual(testCase, d.get('base.id'), 'sepm_1');
 verifyEqual(testCase, d.get('method.name'), 'default');
 verifyEqual(testCase, depValue(d, 'parent_id'), 'sep_1');
 verifyEqual(testCase, depValue(d, 'entity_id'), 'elem_9');
+verifyEqual(testCase, depValue(d, 'epoch_id'), 'epoch_sess_A_t00042', ...
+    'the epoch pass gave it its epoch link');
+% the filter step has the same scope; the lineage is the settings' own
+steps = pipelineSteps(testCase, out, 'sepm_1');
+assertNumElements(testCase, steps, 2);
+verifyEqual(testCase, depValue(steps{1}, 'entity_id'), 'elem_9');
+verifyEqual(testCase, depValue(steps{1}, 'epoch_id'), 'epoch_sess_A_t00042');
+verifyEqual(testCase, depValue(steps{1}, 'parent_id'), '');
 v = paramVariables(d);
 for name = decidedExtractionNames()
     verifyTrue(testCase, any(strcmp(v, name{1})), sprintf('%s missing', name{1}));
@@ -556,30 +707,52 @@ end
 end
 
 
-function testModificationParksTheEpochStringInsteadOfInventingAnEdge(testCase)
-% The epoch scope here is the WRITER's, not the template's: spikeextractor.m:310
-% sets 'epochid.epochid' on a class whose template declares only base + app.
-% Where template and writer disagree the writer wins, so the scope is real -- and
-% a LIVE three-way lookup depends on it (spikeextractor.m:388-391 matches epoch
-% AND element AND base parameter set at once).
-%
-% `epoch_id -> epoch` cannot be filled in pass 1: jEpochDocId answers '' for
-% every did_v1 document by construction, because no source carries the edge and
-% no migrator mints an `epoch` (#60). So the edge is OMITTED -- not written blank
-% and not pointed at a document that does not exist -- and the string is parked.
-d = onlyClass(testCase, ...
-    runJ(modificationBody('sepm_2', 'default', 'sess_A', 'sep_1', 'elem_9', 't00042')), ...
-    'method');
-verifyFalse(testCase, any(strcmp(edgeNames(d), 'epoch_id')));
-b = bag(d);
-verifyEqual(testCase, b.epochid, 't00042');
+function testModificationDefersItsEpochToTheEpochPass(testCase)
+% INVERTED 2026-12-01 (was testModificationParksTheEpochStringInsteadOfInventingAnEdge,
+% which asserted the string was parked as a parameter 'epochid').
+% [parked epochid is a link, not a term] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): "the epoch pass turns it into
+% the epoch link, and one it cannot resolve is carried". The epoch scope here
+% is the WRITER's, not the template's (spikeextractor.m:310 sets
+% 'epochid.epochid' on a class whose template declares only base + app).
+% Pass 1 cannot link it (no epoch entity exists yet), so it defers the
+% document; did2.convert.epochMint stamps the link and migrates it, with no
+% 'epochid' parameter.
+v1 = modificationBody('sepm_2', 'default', 'sess_A', 'sep_1', 'elem_9', 't00042');
+out = runPass1(v1);
+assertNumElements(testCase, out.quarantine, 1);
+verifyEqual(testCase, out.quarantine(1).identifier, 'did2:convert:needsEpochContext');
+out = withEpochPass(out, false);
+verifyEmpty(testCase, out.quarantine);
+verifyEqual(testCase, out.epoch_mint.methods_deferred_seen, 1);
+verifyEqual(testCase, out.epoch_mint.methods_deferred_resolved, 1);
+d = settingsMethod(testCase, out);
+verifyEqual(testCase, depValue(d, 'epoch_id'), 'epoch_sess_A_t00042');
+verifyFalse(testCase, any(strcmp(paramVariables(d), 'epochid')), 'the string is not a parameter');
+end
+
+function testAModificationWhoseEpochCannotBeResolvedIsCarried(testCase)
+% [parked epochid is a link, not a term]: no session document and no epoch
+% entity in the batch, so the epoch pass cannot resolve the epoch: the
+% document is carried whole as v1 (carry-185), never quarantined
+out = runPass1(modificationBody('sepm_u', 'default', 'sess_A', 'sep_1', 'elem_9', 't00042'));
+out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyEmpty(testCase, out.quarantine);
+verifyEqual(testCase, out.epoch_mint.methods_deferred_carried_unresolved, 1);
+assertNumElements(testCase, out.migrated, 1);
+verifyEqual(testCase, out.migrated{1}.get('document_class.class_name'), ...
+    'spike_extraction_parameters_modification');
+verifyEqual(testCase, out.migrated{1}.get('document_class.schema_version'), 'did_v1');
+notes = out.summary.migration_notes;
+verifyTrue(testCase, isfield(notes, 'carried_as_v1') ...
+    && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), '[carry-185]'));
 end
 
 function testModificationOmitsLineageWhenTheSourceEdgeIsEmpty(testCase)
 % derived_from_id is optional and must never be written blank. An empty v1
 % extraction_parameters_id means NO edge, not an edge to nowhere.
 v1 = modificationBody('sepm_3', 'default', 'sess_A', '', 'elem_9', 't00042');
-d = onlyClass(testCase, runJ(v1), 'method');
+d = settingsMethod(testCase, runJ(v1));
 verifyFalse(testCase, any(strcmp(edgeNames(d), 'parent_id')));
 verifyEqual(testCase, depValue(d, 'entity_id'), 'elem_9');
 end
@@ -613,7 +786,7 @@ end
 function testVmspikeFoldsWhenSpiketimesIsEmpty(testCase)
 out = runJ(vmspikeBody('vm_1', 'sess_A', 'elem_1', 't00001', ''));
 verifyEmpty(testCase, out.quarantine);
-d = onlyClass(testCase, out, 'method');
+d = settingsMethod(testCase, out);
 verifyEqual(testCase, d.get('base.id'), 'vm_1');
 verifyEqual(testCase, depValue(d, 'entity_id'), 'elem_1');
 v = paramVariables(d);
@@ -624,8 +797,7 @@ end
 
 
 function testVmspikeThresholdKeepsItsVerbatimStringAndBecomesANumber(testCase)
-d = onlyClass(testCase, runJ(vmspikeBody('vm_2', 'sess_A', 'elem_1', 't00001', '')), ...
-    'method');
+d = settingsMethod(testCase, runJ(vmspikeBody('vm_2', 'sess_A', 'elem_1', 't00001', '')));
 e = paramEntry(testCase, d, 'Threshold');
 verifyEqual(testCase, e.numeric, 0.030, 'AbsTol', 1e-12);
 verifyEqual(testCase, e.source_numeric, '0.030', 'v1 stored text: kept as text');
@@ -664,7 +836,7 @@ function testVmspikeResamplingTargetIsOneInterval(testCase)
 % `sampling_rate` (always 0) is not written.
 v1 = vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '');
 v1.vmspikefilteringparameters.new_sampling_rate = 1e-4;
-d = onlyClass(testCase, runJ(v1), 'method');
+d = settingsMethod(testCase, runJ(v1));
 e = paramEntry(testCase, d, 'resampling target sample interval');
 verifyEqual(testCase, e.numeric, 1e-4, 'AbsTol', 1e-15);
 b = bag(d);
@@ -672,28 +844,94 @@ verifyFalse(testCase, isfield(b, 'sampling_rate'), 'the unset sampling rate is w
 verifyFalse(testCase, isfield(b, 'new_sampling_rate'), 'the target is written twice');
 end
 
-function testVmspikeGroupsItsFilterSettingsIncludingTheRenamedRm60Hz(testCase)
-% UPDATED for #88: the filter group's entries are `filter.`-prefixed parameters.
-% `filter_algorithm_parameters` holds two EMPTY strings in the writer, so it has
-% nothing to carry and no entry is invented for it.
-d = onlyClass(testCase, runJ(vmspikeBody('vm_6', 'sess_A', 'elem_1', 't00001', '')), ...
-    'method');
-b = bag(d);
-f = b.filter;
-verifyEqual(testCase, f.rm60_hz, 1);
-verifyEqual(testCase, f.filter_algorithm, '0');
-verifyFalse(testCase, isfield(f, 'filter_algorithm_parameters'));
+function testVmspikeIsAPipelineOfItsSettingsThenItsFilters(testCase)
+% INVERTED 2026-12-01 (was testVmspikeGroupsItsFilterSettingsIncludingTheRenamedRm60Hz,
+% which asserted name-only `filter.*` parameters). [vmspike rm60Hz is a
+% band-stop method], [vmspike resampling target is one interval] and
+% [multi-step methods are pipelines] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): rm60Hz 1 is a band-stop
+% filter method (wikidata:Q386022), the median filter a filter method with
+% its MedFilterWidth, after the document's own settings in one pipeline.
+% The template's filter_algorithm "0" names no algorithm: no median step.
+out = runJ(vmspikeBody('vm_6', 'sess_A', 'elem_1', 't00001', ''));
+verifyEmpty(testCase, out.quarantine);
+d = settingsMethod(testCase, out);
+verifyFalse(testCase, isfield(bag(d), 'filter'), 'no filter setting is left in the settings');
+steps = pipelineSteps(testCase, out, 'vm_6');
+assertNumElements(testCase, steps, 2);
+verifyEqual(testCase, char(steps{1}.base.id), 'vm_6');
+verifyEqual(testCase, upper(char(steps{2}.method.term.node)), 'WIKIDATA:Q386022');
+verifyEqual(testCase, depValue(steps{2}, 'entity_id'), 'elem_1');
+% the writer's median filter (intracell_strf_binnedspikeratevm.m: 'medfilt1',
+% MedFilterWidth in samples), then the band-stop
+v1 = vmspikeBody('vm_6m', 'sess_A', 'elem_1', 't00001', '');
+v1.vmspikefilteringparameters.filter_algorithm = 'medfilt1';
+v1.vmspikefilteringparameters.filter_algorithm_parameters = struct( ...
+    'filter_algorithm_parameter_name', 'MedFilterWidth', ...
+    'filter_algorithm_parameter_value', 80);
+out = runJ(v1);
+verifyEmpty(testCase, out.quarantine);
+steps = pipelineSteps(testCase, out, 'vm_6m');
+assertNumElements(testCase, steps, 3);
+verifyEqual(testCase, char(steps{2}.method.term.name), 'median filter');
+p = steps{2}.method.parameters;
+if iscell(p); p = p{1}; end
+verifyEqual(testCase, char(p(1).variable.name), 'median filter window width');
+verifyEqual(testCase, p(1).count, 80);
+verifyEqual(testCase, upper(char(steps{3}.method.term.node)), 'WIKIDATA:Q386022');
+rep = did2.validate.pipelineMembers(out.migrated);
+verifyEqual(testCase, rep.pipelines_checked, 1);
+verifyEqual(testCase, rep.violations, 0);
+% neither filter: one method, no pipeline
+v1 = vmspikeBody('vm_6n', 'sess_A', 'elem_1', 't00001', '');
+v1.vmspikefilteringparameters.rm60Hz = 0;
+out = runJ(v1);
+verifyEmpty(testCase, out.quarantine);
+n = 0;
+for k = 1:numel(out.migrated)
+    n = n + any(strcmp(did2.unittest.helpers.classKey(out.migrated{k}), {'method', 'directed_relation'}));
+end
+verifyEqual(testCase, n, 1, 'one method, no pipeline relation');
 end
 
-function testVmspikeParksItsEpochStringToo(testCase)
-% Unlike _modification, this class DOES declare the epochid superclass in its
-% template. Same treatment either way: no `epoch` document exists to point at in
-% pass 1, so the string is parked instead of the edge being invented.
-d = onlyClass(testCase, runJ(vmspikeBody('vm_7', 'sess_A', 'elem_1', 't00099', '')), ...
-    'method');
-verifyFalse(testCase, any(strcmp(edgeNames(d), 'epoch_id')));
-b = bag(d);
-verifyEqual(testCase, b.epochid, 't00099');
+function testAVmspikeFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
+% another filter algorithm (vmnospikes' removespikes has no decided term), a
+% parameter other than MedFilterWidth, or no name for the pipeline group:
+% carried whole as v1 (carry-186)
+v1 = vmspikeBody('vm_c1', 'sess_A', 'elem_1', 't00001', '');
+v1.vmspikefilteringparameters.filter_algorithm = 'removespikes';
+v2 = vmspikeBody('vm_c2', 'sess_A', 'elem_1', 't00001', '');
+v2.vmspikefilteringparameters.filter_algorithm = 'medfilt1';
+v2.vmspikefilteringparameters.filter_algorithm_parameters = struct( ...
+    'filter_algorithm_parameter_name', 'order', 'filter_algorithm_parameter_value', 4);
+v3 = vmspikeBody('vm_c3', 'sess_A', 'elem_1', 't00001', '');
+v3.base.name = '';
+cases = {v1, 'removespikes'; v2, 'order'; v3, 'base.name'};
+for k = 1:size(cases, 1)
+    out = runJ(cases{k, 1});
+    verifyEmpty(testCase, out.quarantine, cases{k, 2});
+    assertNumElements(testCase, out.migrated(cellfun(@(d) ...
+        strcmp(d.get('document_class.class_name'), 'vmspikefilteringparameters'), out.migrated)), 1);
+    notes = out.summary.migration_notes;
+    verifyTrue(testCase, isfield(notes, 'carried_as_v1') ...
+        && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), '[carry-186]') ...
+        && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), cases{k, 2}), cases{k, 2});
+end
+end
+
+function testVmspikeDefersItsEpochToTheEpochPass(testCase)
+% INVERTED 2026-12-01 (was testVmspikeParksItsEpochStringToo). This class
+% declares the epochid superclass in its template; the same rule as
+% _modification ([parked epochid is a link, not a term]): pass 1 defers, the
+% epoch pass links.
+out = runPass1(vmspikeBody('vm_7', 'sess_A', 'elem_1', 't00099', ''));
+assertNumElements(testCase, out.quarantine, 1);
+verifyEqual(testCase, out.quarantine(1).identifier, 'did2:convert:needsEpochContext');
+out = withEpochPass(out, false);
+verifyEmpty(testCase, out.quarantine);
+d = settingsMethod(testCase, out);
+verifyEqual(testCase, depValue(d, 'epoch_id'), 'epoch_sess_A_t00099');
+verifyFalse(testCase, any(strcmp(paramVariables(d), 'epochid')));
 end
 
 % ===================== validation ==========================================
@@ -716,22 +954,31 @@ v1 = { ...
     sortingBody('sp_v', 'default', 'sess_V'), ...
     vmspikeBody('vm_v', 'sess_V', 'elem_v', 't00001', '')};
 out = did2.convert.v1_to_v2(v1, 'Validate', true, 'TargetVersion', 'did_v2');
+% the two that name an epoch are deferred to the epoch pass ([parked epochid
+% is a link, not a term], Jess Haley, 2026-12-01), which validates them too
+out = withEpochPass(out, true);
 if ~isempty(out.quarantine)
     verifyFail(testCase, sprintf('%s quarantined under validation: %s', ...
         out.quarantine(1).class_name, out.quarantine(1).reason));
 end
-% 3 methods + 3 software entities, each with its version assertion (on
-% did-schema #88 a software's version is a text_assertion about the entity),
-% and the sorting_parameters source carried as v1 ([sorting_parameters
-% carried as v1], Jess Haley, 2026-12-01)
-verifyEqual(testCase, numel(out.migrated), 10);
+% 3 pipelines ([multi-step methods are pipelines], Jess Haley, 2026-12-01):
+% each a settings method, one filter step, the group and two `member of`
+% relations; 3 software entities, each with its version assertion (on
+% did-schema #88 a software's version is a text_assertion about the entity);
+% the sorting_parameters source carried as v1 ([sorting_parameters carried
+% as v1], Jess Haley, 2026-12-01); and the two epoch entities the harness
+% put in the batch
+verifyEqual(testCase, numel(out.migrated), 24);
 n = 0;
 for k = 1:numel(out.migrated)
     if strcmp(out.migrated{k}.get('document_class.class_name'), 'method')
         n = n + 1;
     end
 end
-verifyEqual(testCase, n, 3);
+verifyEqual(testCase, n, 6);
+rep = did2.validate.pipelineMembers(out.migrated);
+verifyEqual(testCase, rep.pipelines_checked, 3);
+verifyEqual(testCase, rep.violations, 0, jsonencode(rep.violation_examples));
 % and no empty required edge was manufactured on the way. An empty edge
 % VALIDATES CLEAN (+did2/+validate/references.m:90 skips it), so the validating
 % run above cannot see one -- this census is the only thing that can.

@@ -1,4 +1,4 @@
-function [v1, spec] = vmspikefilteringparameters(bodies)
+function [v1, spec] = vmspikefilteringparameters(bodies, ctx)
 %VMSPIKEFILTERINGPARAMETERS Rebuild a v1 `vmspikefilteringparameters` from the
 %   `method` did2.convert.migrators_j.vmspikefilteringparameters folded it to.
 %
@@ -33,12 +33,13 @@ function [v1, spec] = vmspikefilteringparameters(bodies)
 
 arguments
     bodies cell
+    ctx = []
 end
 
 CLASS = 'vmspikefilteringparameters';
 TEMPLATE = {'sampling_rate', 'new_sampling_rate', 'threshold', 'spiketimes', ...
     'filter_algorithm', 'filter_algorithm_parameters', 'rm60Hz', 'refract'};
-[v1, entries, spec] = methodDocParts(bodies, CLASS, struct('entity_id', 'element_id'));
+[v1, entries, spec, steps] = methodDocParts(bodies, CLASS, struct('entity_id', 'element_id'), ctx);
 if isempty(fieldnames(v1))
     return;
 end
@@ -95,6 +96,21 @@ for k = 1:numel(fns)
         blk.(fns{k}) = bag.(fns{k});
     end
 end
+% the filter steps after the settings ([vmspike rm60Hz is a band-stop
+% method], [vmspike resampling target is one interval], [multi-step methods
+% are pipelines], Jess Haley, 2026-12-01; +migrators_j/private/
+% jVmspikeFilterSteps): a median filter step is filter_algorithm 'medfilt1'
+% with its MedFilterWidth, a band-stop step rm60Hz 1
+[f, eq, bad] = filterStepFields(steps, CLASS);
+spec.unplaced = [spec.unplaced, bad];
+spec.equivalents = [spec.equivalents, eq];
+for fn = fieldnames(f)'
+    if isfield(blk, fn{1})
+        spec.unplaced{end+1} = sprintf('the parameters restate %s', fn{1});
+    else
+        blk.(fn{1}) = f.(fn{1});
+    end
+end
 if ~isfield(blk, 'sampling_rate')
     % [vmspike resampling target is one interval] (Jess Haley, 2026-12-01):
     % the unset sampling_rate (0, the template's) is not written
@@ -119,5 +135,56 @@ src = itemSource(e);
 if (ischar(src) || (isstring(src) && isscalar(src))) && ~isempty(strtrim(char(src))) ...
         && ~strcmp(char(src), sprintf('%.15g', x))
     x = char(src);
+end
+end
+
+function [f, equivalents, bad] = filterStepFields(steps, P)
+f = struct();
+bad = {};
+why = ['[vmspike rm60Hz is a band-stop method] (Jess Haley, 2026-12-01): ' ...
+    'jVmspikeFilterSteps writes no step for the template''s value'];
+equivalents = struct('path', {}, 'values', {}, 'why', {});
+if ~isempty(steps.before)
+    bad{end+1} = sprintf('%d pipeline step(s) before the settings', numel(steps.before));
+end
+medianSteps = {};
+bandStop = {};
+for k = 1:numel(steps.after)
+    [node, name] = termParts(getIn(steps.after{k}, 'method', 'term'));
+    if strcmpi(node, 'wikidata:Q386022')
+        bandStop{end+1} = steps.after{k}; %#ok<AGROW>
+    elseif strcmpi(name, 'median filter')
+        medianSteps{end+1} = steps.after{k}; %#ok<AGROW>
+    else
+        bad{end+1} = sprintf('a pipeline step "%s" (%s) with no v1 place', name, node); %#ok<AGROW>
+    end
+end
+if numel(medianSteps) > 1 || numel(bandStop) > 1 ...
+        || (~isempty(medianSteps) && ~isempty(bandStop) && ~isequal(steps.after, [medianSteps, bandStop]))
+    bad{end+1} = 'the steps are not one median filter then one band-stop';
+end
+if isempty(medianSteps)
+    equivalents(end+1) = struct('path', [P '.filter_algorithm'], 'values', {{'0'}}, 'why', why);
+else
+    f.filter_algorithm = 'medfilt1';
+    for e = asCell(getIn(medianSteps{1}, 'method', 'parameters'))
+        [~, vname] = termParts(getIn(e{1}, 'variable'));
+        c = getIn(e{1}, 'count');
+        if strcmpi(vname, 'median filter window width') && isnumeric(c) && isscalar(c)
+            f.filter_algorithm_parameters = struct( ...
+                'filter_algorithm_parameter_name', 'MedFilterWidth', ...
+                'filter_algorithm_parameter_value', double(c));
+        else
+            bad{end+1} = sprintf('the median filter has a parameter "%s" with no v1 place', vname); %#ok<AGROW>
+        end
+    end
+end
+if isempty(bandStop)
+    equivalents(end+1) = struct('path', [P '.rm60Hz'], 'values', {{0}}, 'why', why);
+else
+    if ~isempty(asCell(getIn(bandStop{1}, 'method', 'parameters')))
+        bad{end+1} = 'the band-stop step has parameters';
+    end
+    f.rm60Hz = 1;
 end
 end
