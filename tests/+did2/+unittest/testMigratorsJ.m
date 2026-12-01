@@ -1438,8 +1438,10 @@ a = dv.ingredients(1).amount_per_body_mass;
 verifyEqual(testCase, a.source_numeric, 0.25);
 verifyEqual(testCase, a.grams_per_gram, 0.25e-6, 'AbsTol', 1e-15);
 % registered as SNOMEDCT:396163008 ([fixture terms F21-F26] F25, Jess Haley,
-% 2026-12-01), so written by the registry's node
-verifyEqual(testCase, a.source_unit.node, 'SNOMEDCT:396163008');
+% 2026-12-01), so written by the registry's node where the loaded registry
+% holds it (as written, SNOMED:396163008, where it does not)
+verifyEqual(testCase, a.source_unit.node, ...
+    did2.convert.registeredTerm('SNOMED:396163008', '').node);
 [f, c] = doseChainJ(out.migrated, d);
 verifyEqual(testCase, c.get('chemical.value').substance.name, 'alprazolam');
 verifyEqual(testCase, depVal(d, 'ingredient_id'), c.get('base.id'), ...
