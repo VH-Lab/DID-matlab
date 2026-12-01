@@ -277,10 +277,12 @@ classdef TestNestedQueryExpansion < matlab.unittest.TestCase
             leafA = S('base.name', 'exact_string', 'a1', '');
             leafB = S('demoA.value', 'lessthan', 3, '');
             testCase.verifyEqual(did.query('base.name', 'exact_string', 'a1').to_searchstructure(), leafA);
-            testCase.verifyEqual((did.query('base.name', 'exact_string', 'a1') ...
-                & did.query('demoA.value', 'lessthan', 3)).to_searchstructure(), [leafA; leafB]);
-            testCase.verifyEqual((did.query('base.name', 'exact_string', 'a1') ...
-                | did.query('demoA.value', 'lessthan', 3)).to_searchstructure(), S('', 'or', leafA, leafB));
+            qA = did.query('base.name', 'exact_string', 'a1');
+            qB = did.query('demoA.value', 'lessthan', 3);
+            qAnd = qA & qB;
+            testCase.verifyEqual(qAnd.to_searchstructure(), [leafA; leafB]);
+            qOr = qA | qB;
+            testCase.verifyEqual(qOr.to_searchstructure(), S('', 'or', leafA, leafB));
 
             % an AND of a plain term and an isa
             q = did.query('base.name', 'exact_string', 'a1') & did.query('', 'isa', 'demoA');
