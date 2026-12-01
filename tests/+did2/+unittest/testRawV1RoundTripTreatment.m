@@ -173,6 +173,7 @@ for k = 1:size(cases, 1)
     verifyEqual(testCase, age.time.value(1).source_numeric, days, label);   % the new numeric shape
     verifyEqual(testCase, age.time.value(1).seconds, days * 86400, label);
     verifyEqual(testCase, char(age.time.value(1).source_unit.name), 'day', label);
+    verifyEqual(testCase, char(age.time.value(1).source_unit.node), 'om:day', label);
     % the age is the injected SUBJECT's; a dose at a body site is about the
     % site's region part, `part_of` that subject ([region part ids computed],
     % VH-Lab/DID-matlab #488), so the age is compared with the v1 subject
@@ -271,11 +272,14 @@ verifyFalse(testCase, isfield(v.end, 'utc'), 'a local time is not normalised');
 verifyEqual(testCase, double(v.duration.source_numeric), 2);
 verifyEqual(testCase, double(v.duration.seconds), 2 * 86400);
 verifyEqual(testCase, char(v.duration.source_unit.name), 'day');
-% no registered term holds the day (V_eta_source_unit_plan.md item 4): the
-% node is empty, and a stored term drops an empty node
+% INVERTED 2026-12-01: the term registry holds om:day ([om day registered],
+% Jess Haley, 2026-10-31, did-schema did_v2_go_forward_class_audit.md), so the
+% day is written by its registered node, as om:second-Time is elsewhere
+% (V_eta_source_unit_plan.md item 4: "a v1 unit spelling is mapped to a
+% registered term")
 su = v.duration.source_unit;
-verifyTrue(testCase, ~isfield(su, 'node') || isempty(su.node), ...
-    'no registered term holds the day (V_eta_source_unit_plan.md item 4)');
+verifyTrue(testCase, isfield(su, 'node'), 'the day is written with its node');
+verifyEqual(testCase, char(su.node), 'om:day');
 r = did2.convert.roundtrip.check(birrenCno(), out.migrated);
 verifyTrue(testCase, any(strcmp('treatment_drug.administration_offset_time', r.matched)));
 verifyTrue(testCase, any(strcmp('treatment_drug.administration_duration', r.matched)));
