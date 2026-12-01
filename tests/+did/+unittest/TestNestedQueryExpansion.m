@@ -282,7 +282,9 @@ classdef TestNestedQueryExpansion < matlab.unittest.TestCase
             qAnd = qA & qB;
             testCase.verifyEqual(qAnd.to_searchstructure(), [leafA; leafB]);
             qOr = qA | qB;
-            testCase.verifyEqual(qOr.to_searchstructure(), S('', 'or', leafA, leafB));
+            % did.query/or makes its field a 1x0 char (searchstruct's
+            % (1,:) char), and the field is copied as it is
+            testCase.verifyEqual(qOr.to_searchstructure(), S(char(zeros(1, 0)), 'or', leafA, leafB));
 
             % an AND of a plain term and an isa
             q = did.query('base.name', 'exact_string', 'a1') & did.query('', 'isa', 'demoA');
