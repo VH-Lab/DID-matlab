@@ -118,17 +118,18 @@ if jRawCarry('spike_extraction_parameters_modification', src, collision, unplace
     return;
 end
 
-if ~isempty([settingsUnplaced, filterUnplaced])
+before = {};
+if ~isempty(filterStep); before = {filterStep}; end
+[~, nameUnplaced] = jMethodSteps(preBody, {}, before, {});
+if ~isempty([settingsUnplaced, filterUnplaced, nameUnplaced]) && ~jNamesRunEnvironment(preBody)
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters_modification', char(src.base.id), ...
-        ['[carry-186] not_modelled: ' strjoin([settingsUnplaced, filterUnplaced], '; ')]);
+        ['[carry-186] not_modelled: ' strjoin([settingsUnplaced, filterUnplaced, nameUnplaced], '; ')]);
     bodies = {src};
     return;
 end
 bodies = jMethodParameters(preBody, entries, other, ...
     'DerivedFromSrc', 'extraction_parameters_id');
-before = {};
-if ~isempty(filterStep); before = {filterStep}; end
 [bodies, stepsUnplaced] = jMethodSteps(preBody, bodies, before, {});
 unplacedSteps = stepsUnplaced;
 if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')

@@ -549,12 +549,15 @@ function testATreatmentNonMolarUnitIsUnchanged(testCase)
 % CONTROL: a unit the table does not name is written as before, and round
 % trips exactly: Babu's percent volume per volume (NCIT:C48571) as an
 % ingredient's concentration, and the treatmentMaker drug's mg/kg as the
-% dose's amount per body mass
+% dose's amount per body mass. UPDATED 2026-12-01: the chemical is the
+% registered haloperidol (CHEBI:5613); Babu's isoamylol (CHEBI:15837) has no
+% registry row, so the armed term check refuses it (the unit, which this
+% control is about, is unchanged)
 v1 = birrenCno();
 v1.treatment_drug.location_ontologyName = 'UBERON:0001179';
 v1.treatment_drug.location_name = 'peritoneal cavity';
 v1.treatment_drug.mixture_table = sprintf(['ontologyName,name,value,ontologyUnit,unitName\n' ...
-    'CHEBI:15837,isoamylol,10,NCIT:C48571,Percent Volume per Volume\n']);
+    'CHEBI:5613,haloperidol,10,NCIT:C48571,Percent Volume per Volume\n']);
 out = runRaw(v1);
 assertEmpty(testCase, out.quarantine);
 conc = concentrationOf(testCase, out);
@@ -950,9 +953,12 @@ end
 function v1 = birrenVirusById()
 % birrenVirus with the Addgene number Birren's dataset map gives its construct
 % name ([Birren construct name carried for mapping]), so generic migration
-% converts it
+% converts it, and its diluent under the registered water, CHEBI:15377
+% (Birren writes NCIm:C0043047, which no registry row holds, so the armed
+% term check would refuse it)
 v1 = birrenVirus();
 v1.virus_injection.virus_OntologyName = 'addgene:50474';
+v1.virus_injection.diluent_OntologyName = 'CHEBI:15377';
 end
 
 function v1 = virusAtV1()

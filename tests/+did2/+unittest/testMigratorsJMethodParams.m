@@ -675,6 +675,11 @@ function testNoSoftwareIsMintedWithoutASessionToHangItOn(testCase)
 % required), so a parameters document with NO session id cannot be built at
 % all. It is QUARANTINED with the builder's reason, not emitted with an invented
 % session -- and no software is minted.
+% [unknown v1 field carries the document] (Jess Haley, 2026-12-01): "only the
+% tests about a missing session (`app.app name`, `app.app version`,
+% `app.url`) turn the check off"
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+restore = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));  %#ok<NASGU>
 out = runJ(extractionBody('sep_14', 'default', ''));
 verifyEmpty(testCase, out.migrated);
 verifyEqual(testCase, numel(out.quarantine), 1);
