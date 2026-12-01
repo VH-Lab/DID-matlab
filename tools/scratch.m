@@ -6,11 +6,11 @@
 %   the first lines of each failure.
 import matlab.unittest.TestRunner;
 import matlab.unittest.TestSuite;
-fprintf('TermRegistry armed: %d\n', did2.schema.cache.strictMode('TermRegistry'));
+fprintf('DID_ENFORCE_TERM_REGISTRY=[%s]\n', getenv('DID_ENFORCE_TERM_REGISTRY'));
 suite = TestSuite.fromPackage("did2.unittest", "IncludingSubpackages", true);
 names = string({suite.Name});
 suite = suite(~startsWith(names, "did2.unittest.testCorpus"));
-runner = TestRunner.withNoPlugins;
+runner = TestRunner.withTextOutput;
 results = runner.run(suite);
 fprintf('\n==== SCRATCH VERDICT: %d run, %d failed, %d incomplete ====\n', ...
     numel(results), nnz([results.Failed]), nnz([results.Incomplete]));
