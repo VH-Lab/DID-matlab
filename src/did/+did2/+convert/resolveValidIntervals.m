@@ -990,38 +990,41 @@ end
 % ===================== body builders =======================================
 
 function ref = makeReference(src, anchor, startSeconds, durationSeconds)
-%MAKEREFERENCE One `relative_reference` anchored to an epoch document.
+%MAKEREFERENCE One `relative_time_reference` anchored to an epoch document.
 %   DURATIONSECONDS empty => an INSTANT (the split-anchor case). `relation` is
 %   deliberately OMITTED: it is optional and carries the qualitative Allen
 %   relation used when there is NO metric offset, and here the offsets are the
 %   whole content.
+%
+%   [durationCell kept and fixed] (Decided by Jess Haley, 2026-12-01, did-schema
+%   did_v2_go_forward_class_audit.md; supersedes [dead durationCell removed]):
+%   the reference is the current class `relative_time_reference` (its
+%   referent edge `referent_id`, its clock tolerance a field of its own block,
+%   as did2.build.relativeTimeReference writes them), not the old class name
+%   `relative_reference`, and durationCell names the source unit by node.
 ref = struct();
-ref.document_class = struct('class_name', 'relative_reference', ...
-    'class_version', '2.0.0', ...
+ref.document_class = struct('class_name', 'relative_time_reference', ...
+    'class_version', '1.0.0', ...
     'superclasses', struct('class_name', 'time_reference', ...
-        'class_version', '4.0.0'), ...
+        'class_version', '1.0.0'), ...
     'schema_version', did2.schema.v2Stamp());
-ref.depends_on = struct('name', {'relative_to'}, ...
+ref.depends_on = struct('name', {'referent_id'}, ...
     'value', {anchor.epoch_document_id});
 ref.base = freshBase(src, 'migrated_valid_interval_anchor');
-if ~isempty(anchor.tolerance_seconds)
-    % Written ONLY when the source clock stated a tolerance. An empty tolerance
-    % cell would assert "the timeline is good to 0 s", which the source never
-    % said; with none, the block is written empty here, so the document is
-    % complete as built ([early migration pieces fixed] (2), Jess Haley,
-    % 2026-10-26: "the builder produces a complete document"; before,
-    % ensureClassBlocks added it).
-    ref.time_reference = struct('clock_tolerance', ...
-        durationCell(anchor.tolerance_seconds));
-else
-    ref.time_reference = struct();
-end
 value = struct('clock', struct('node', '', 'name', anchor.clock), ...
     'start', durationCell(startSeconds));
 if ~isempty(durationSeconds)
     value.duration = durationCell(durationSeconds);
 end
-ref.relative_reference = struct('value', value);
+fields = struct('value', value);
+if ~isempty(anchor.tolerance_seconds)
+    % Written ONLY when the source clock stated a tolerance. An empty tolerance
+    % cell would assert "the timeline is good to 0 s", which the source never
+    % said ([early migration pieces fixed] (2), Jess Haley, 2026-10-26: "the
+    % builder produces a complete document").
+    fields.clock_tolerance = durationCell(anchor.tolerance_seconds);
+end
+ref.relative_time_reference = fields;
 end
 
 function body = makeLogicalObservation(src, elementId, isValid, refIds, methodTerm)
@@ -1184,13 +1187,15 @@ end
 function c = durationCell(seconds)
 %DURATIONCELL The T14 one-`value` duration cell: canonical + source provenance.
 %   NDI times are already in SECONDS, so `seconds` and `source_value` coincide
-%   and `source_unit` is 's'. `approximate` is FALSE, and that is a claim about
+%   and `source_unit` is the registered om:second-Time "second", by node
+%   ([durationCell kept and fixed], Jess Haley, 2026-12-01; the text 's'
+%   before). `approximate` is FALSE, and that is a claim about
 %   the NUMBER: the t0/t1 the writer stored are exact as recorded. Whatever slop
 %   the clock has is on the TIMELINE and is carried by `clock_tolerance`.
 % source_numeric in the new numeric shape ([numeric shape details] (2),
 % did2.build.sourceNumericField)
 c = struct('seconds', double(seconds), ...
-    'source_unit', 's', ...
+    'source_unit', did2.convert.registeredTerm('om:second-Time', 'second'), ...
     did2.build.sourceNumericField(), double(seconds), ...
     'approximate', false);
 end

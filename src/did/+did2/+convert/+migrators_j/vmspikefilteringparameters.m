@@ -185,10 +185,12 @@ end
 % THE RAW READ (see READS RAW v1 above). The bag reads every field of the
 % block; the other blocks, base and edges are checked.
 src = preBody;
-blockFields = {};
-if isstruct(blk) && isscalar(blk)
-    blockFields = fieldnames(blk);
-end
+% [unknown v1 field carries the document] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): the template's fields (and the
+% renamed path's `rm60_hz`), not the block's own, so a field this migrator does
+% not know is unplaced and the document is carried (carry-100)
+blockFields = {'sampling_rate', 'new_sampling_rate', 'threshold', 'spiketimes', ...
+    'filter_algorithm', 'filter_algorithm_parameters', 'rm60Hz', 'rm60_hz', 'refract'};
 [preBody, collision, unplaced] = jRawAccount(src, struct( ...
     'vmspikefilteringparameters', {blockFields(:)'}, ...
     'epochid', {{'epochid'}}, ...
@@ -225,10 +227,20 @@ other = blk;
 % as a stored result.
 other = dropField(other, 'spiketimes');
 
+% THE TERMS (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md): `refract` is the EMPTY term "detection
+% refractory period" and `threshold` the registered NCIT:C48228 "Threshold"
+% ([spike extractor settings terms] F1, F6; 'refractory period' and 'absolute
+% voltage threshold' before); `new_sampling_rate`, which its only writer fills
+% with the target sample INTERVAL, is the EMPTY term "resampling target sample
+% interval" (a time, seconds), and the unset `sampling_rate` (always 0) is not
+% written: the input's spacing is the recording's own axis spacing ([vmspike
+% resampling target is one interval]). A non-zero `sampling_rate` stays a
+% settings entry, as before.
 % --- refractory period -------------------------------------------------------
 v = numField(blk, 'refract');
 if ~isempty(v)
-    entries{end+1} = jParameterEntry('refractory period', v, '', ...
+    entries{end+1} = jParameterEntry('detection refractory period', v, '', ...
         rawText(blk, 'refract'));
     other = dropField(other, 'refract');
 end
@@ -236,9 +248,21 @@ end
 % --- absolute threshold ------------------------------------------------------
 t = numField(blk, 'threshold');
 if ~isempty(t)
-    entries{end+1} = jParameterEntry('absolute voltage threshold', t, '', ...
+    entries{end+1} = jParameterEntry('Threshold', t, '', ...
         rawText(blk, 'threshold'));
     other = dropField(other, 'threshold');
+end
+
+% --- the resampling target --------------------------------------------------
+r = numField(blk, 'new_sampling_rate');
+if ~isempty(r)
+    entries{end+1} = jParameterEntry('resampling target sample interval', r, '', ...
+        rawText(blk, 'new_sampling_rate'));
+    other = dropField(other, 'new_sampling_rate');
+end
+sr = numField(blk, 'sampling_rate');
+if ~isempty(sr) && sr == 0
+    other = dropField(other, 'sampling_rate');
 end
 
 % --- group the filter settings so the frequency_filter build can find them ---
@@ -252,8 +276,35 @@ if isfield(other, 'rm60Hz')
 end
 other = groupFields(other, 'filter', {'filter_algorithm', ...
     'filter_algorithm_parameters', 'rm60_hz'});
+% [vmspike resampling target is one interval] and [multi-step methods are
+% pipelines] (Decided by Jess Haley, 2026-12-01), [vmspike 60 Hz removal is a
+% Savitzky-Golay step] and [vmspike never resamples] (Decided by Jess Haley,
+% 2026-12-02; did-schema did_v2_go_forward_class_audit.md): the median filter
+% and the 60 Hz Savitzky-Golay step are filter methods, the steps after this
+% document's own settings (threshold, refractory period, resampling target)
+% in one pipeline (jVmspikeFilterSteps, jMethodSteps); with neither, the
+% settings are one method, as before.
+[filterSteps, other, filterUnplaced] = jVmspikeFilterSteps(other);
 
+[~, nameUnplaced] = jMethodSteps(preBody, {}, {}, filterSteps);
+filterUnplaced = [filterUnplaced, nameUnplaced];
+if ~isempty(filterUnplaced) && ~jNamesRunEnvironment(preBody)
+    % carry-register: carry-186
+    did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
+        ['[carry-186] not_modelled: ' strjoin(filterUnplaced, '; ')]);
+    bodies = {src};
+    return;
+end
 bodies = jMethodParameters(preBody, entries, other);
+[bodies, stepsUnplaced] = jMethodSteps(preBody, bodies, {}, filterSteps);
+unplacedSteps = stepsUnplaced;
+if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')
+    % carry-register: carry-186
+    did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
+        ['[carry-186] not_modelled: ' strjoin(unplacedSteps, '; ')]);
+    bodies = {src};
+    return;
+end
 if isscalar(bodies) && isequaln(bodies{1}, preBody)
     bodies = {src};   % a carry is the untouched v1 source
 end

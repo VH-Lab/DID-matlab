@@ -955,18 +955,30 @@ function testMethodParametersGetsItsEpochEdge(testCase)
 % mustBeNonEmpty:false and documented as empty for timeless relations. The defect
 % is the closed enumeration, which is what a reader would trust when deciding
 % whether a new emitter needs epoch handling.
+%
+% UPDATED 2026-12-01 ([parked epochid is a link, not a term], Decided by Jess
+% Haley, 2026-12-01, did-schema did_v2_go_forward_class_audit.md): pass 1 no
+% longer parks the string; it DEFERS the document (needsEpochContext), and
+% this pass mints the epoch for the session the batch holds, stamps the
+% link and re-runs the migrator (resolveDeferredMethods, counted
+% methods_deferred_*). The settings are a pipeline ([multi-step methods are
+% pipelines]): the filter step and the detection settings, both linked.
 [out, rep] = mintFrom({ ...
     sessionBody('sd_A', 'sess_A', 'ts_2008'), ...
     extractionModificationBody('sepm_1', 'sess_A', 't00069', 'el_1')});
 verifyEqual(testCase, rep.epochs_minted, 1);
-verifyEqual(testCase, rep.method_parameters_seen, 1);
-verifyEqual(testCase, rep.method_parameters_edges_filled, 1);
+verifyEqual(testCase, rep.methods_deferred_seen, 1);
+verifyEqual(testCase, rep.methods_deferred_resolved, 1);
+verifyEqual(testCase, rep.methods_deferred_epochs_minted, 1);
+verifyEmpty(testCase, out.quarantine);
 mp = ofClass(out, 'method');
-verifyEqual(testCase, numel(mp), 1);
+verifyEqual(testCase, numel(mp), 2, 'the filter step and the detection settings');
 epochs = ofClass(out, 'epoch');
 epochDocId = char(epochs{1}.get('base.id'));
-verifyEqual(testCase, depValue(mp{1}.toStruct(), 'epoch_id'), epochDocId, ...
-    'the edge must point at the minted epoch, not at the v1 string');
+for k = 1:numel(mp)
+    verifyEqual(testCase, depValue(mp{k}.toStruct(), 'epoch_id'), epochDocId, ...
+        'the edge must point at the minted epoch, not at the v1 string');
+end
 end
 
 function testTheParkedStringLeavesWhenTheEdgeArrives(testCase)
@@ -982,21 +994,25 @@ verifyEqual(testCase, parkedEpochJ(mp{1}), '', ...
     'the parked string must not survive alongside its edge');
 end
 
-function testAnUnresolvableEpochLeavesTheStringParked(testCase)
-% No session document -> no epoch -> no edge. The string must STAY parked: it is
-% the only record that these settings were scoped to one epoch, and
-% spikeextractor.m:388-391 does a live three-way lookup that includes it.
+function testAnUnresolvableEpochCarriesTheDocument(testCase)
+% INVERTED 2026-12-01 (was testAnUnresolvableEpochLeavesTheStringParked).
+% [parked epochid is a link, not a term] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): "one it cannot resolve is
+% carried". No session document -> no epoch -> the settings document is
+% carried whole as v1 (carry-185), so the epoch string, the only record that
+% these settings were scoped to one epoch (spikeextractor.m:388-391 does a
+% live three-way lookup that includes it), is kept as v1 wrote it.
 [out, rep] = mintFrom({ ...
     extractionModificationBody('sepm_1', 'sess_A', 't00069', 'el_1')});
 verifyEqual(testCase, rep.epochs_minted, 0);
-verifyEqual(testCase, rep.method_parameters_edges_filled, 0);
-verifyEqual(testCase, rep.method_parameters_unresolved, 1);
-mp = ofClass(out, 'method');
-s = mp{1}.toStruct();
-verifyFalse(testCase, hasDep(s, 'epoch_id'), ...
-    'an edge that cannot be filled must not be declared empty');
-verifyEqual(testCase, parkedEpochJ(mp{1}), 't00069', ...   % #88: a method parameter entry
-    'and the string must not be dropped in exchange for nothing');
+verifyEqual(testCase, rep.methods_deferred_seen, 1);
+verifyEqual(testCase, rep.methods_deferred_carried_unresolved, 1);
+verifyEmpty(testCase, out.quarantine);
+verifyEmpty(testCase, ofClass(out, 'method'));
+c = ofClass(out, 'spike_extraction_parameters_modification');
+assertNumElements(testCase, c, 1);
+verifyEqual(testCase, char(c{1}.get('document_class.schema_version')), 'did_v1');
+verifyEqual(testCase, char(c{1}.get('epochid.epochid')), 't00069');
 end
 
 % ===================== validation ======================================

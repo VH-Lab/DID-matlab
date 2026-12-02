@@ -131,6 +131,11 @@ end
 
 function testGroupParentIsNotThisRule(testCase)
 % a Group's members (T20) may be unordered: the rule is for software parents
+% and for method pipelines. UPDATED 2026-12-01 ([multi-step methods are
+% pipelines], Jess Haley, did-schema did_v2_go_forward_class_audit.md): a
+% Group may now be a method pipeline, so checkPipelineMembers takes a Group;
+% one with no method member is an ordinary group and passes (it errored
+% badOption before).
 grp = entity(testCase, 'Group', '', 'cohort A');
 a = entity(testCase, 'organism', '', 'worm a');
 b = entity(testCase, 'organism', '', 'worm b');
@@ -140,10 +145,65 @@ r2 = did2.build.directedRelation(b.base.id, grp.base.id, member, 'SessionId', te
 rep = did2.validate.pipelineMembers({grp, a, b, r1, r2});
 verifyEqual(testCase, rep.member_of_relations, 2);
 verifyEqual(testCase, rep.other_parent_relations, 2);
+verifyEqual(testCase, rep.method_parent_relations, 0);
 verifyEqual(testCase, rep.pipelines_inspected, 0);
 verifyEqual(testCase, rep.violations, 0);
-verifyError(testCase, @() did2.build.checkPipelineMembers(grp, {a, b, r1, r2}), ...
+did2.build.checkPipelineMembers(grp, {a, b, r1, r2});   % no error: not a method pipeline
+verifyError(testCase, @() did2.build.checkPipelineMembers(a, {a, b, r1, r2}), ...
     'did2:build:badOption');
+end
+
+function testAMethodPipelineIsOrderedMethods(testCase)
+% [multi-step methods are pipelines] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md): "a method with more than one
+% step is a pipeline group entity whose member methods carry their order on
+% `member_of`, as a software pipeline does"
+[grp, steps, rels] = methodPipeline(testCase, [0 1]);
+did2.build.checkPipelineMembers(grp, [steps, rels]);   % no error
+rep = did2.validate.pipelineMembers([{grp}, steps, rels]);
+verifyEqual(testCase, rep.method_parent_relations, 2);
+verifyEqual(testCase, rep.pipelines_checked, 1);
+verifyEqual(testCase, rep.violations, 0);
+% a gap, a missing order, one step, a member that is not a method
+[grp, steps, rels] = methodPipeline(testCase, [0 2]);
+verifyError(testCase, @() did2.build.checkPipelineMembers(grp, [steps, rels]), ...
+    'did2:build:ruleViolated');
+rep = did2.validate.pipelineMembers([{grp}, steps, rels]);
+verifyEqual(testCase, rep.violations, 1);
+[grp, steps, rels] = methodPipeline(testCase, [0 -1]);
+verifyError(testCase, @() did2.build.checkPipelineMembers(grp, [steps, rels]), ...
+    'did2:build:ruleViolated');
+[grp, steps, rels] = methodPipeline(testCase, 0);
+verifyError(testCase, @() did2.build.checkPipelineMembers(grp, [steps, rels]), ...
+    'did2:build:ruleViolated');
+[grp, steps, rels] = methodPipeline(testCase, [0 1]);
+worm = entity(testCase, 'organism', '', 'worm');
+member = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member of');
+rels{end+1} = did2.build.directedRelation(worm.base.id, grp.base.id, member, ...
+    'Order', 2, 'SessionId', testCase.TestData.sid);
+verifyError(testCase, @() did2.build.checkPipelineMembers(grp, [steps, {worm}, rels]), ...
+    'did2:build:ruleViolated');
+end
+
+function testAMethodIdMayNameAMethodPipeline(testCase)
+% [multi-step methods are pipelines]: "an interaction's `method_id` may name
+% the pipeline"; the shared settings checked against an inline block are
+% every step's (did2.build.checkMethodSharedAndOwn)
+[grp, steps, rels] = methodPipeline(testCase, [0 1]);
+sid = testCase.TestData.sid;
+mine = did2.build.list(did2.build.parameter( ...
+    did2.convert.registeredTerm('EMPTY:0000395', 'passband ripple'), 'Count', 1));
+st = struct('base', struct('id', 'obs_1'), ...
+    'depends_on', struct('name', 'method_id', 'value', grp.base.id), ...
+    'observation', struct('method', struct('parameters', mine)));
+did2.build.checkMethodSharedAndOwn(st, grp, [steps, rels]);   % no error
+again = did2.build.list(did2.build.parameter(stepTerm(1), 'Count', 2));
+st.observation.method.parameters = again;
+verifyError(testCase, @() did2.build.checkMethodSharedAndOwn(st, grp, [steps, rels]), ...
+    'did2:build:ruleViolated');
+verifyError(testCase, @() did2.build.checkMethodSharedAndOwn(st, grp, {}), ...
+    'did2:build:badOption');
+verifyNotEmpty(testCase, sid);
 end
 
 function testPipelineMembershipRefusesBadPrograms(testCase)
@@ -158,6 +218,31 @@ verifyError(testCase, @() did2.build.pipelineMembership(p, {x, p}, 'SessionId', 
 end
 
 % ---------------------------------------------------------------- helpers
+
+function t = stepTerm(k)
+% registered terms, so the armed term check accepts the steps
+terms = {{'EMPTY:0000394', 'filter order'}, {'NCIT:C54669', 'Overlap'}};
+t = did2.convert.registeredTerm(terms{k}{1}, terms{k}{2});
+end
+
+function [grp, steps, rels] = methodPipeline(testCase, orders)
+sid = testCase.TestData.sid;
+grp = entity(testCase, 'Group', 'a two-step method', 'a two-step method');
+member = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member of');
+steps = cell(1, numel(orders));
+rels = cell(1, numel(orders));
+for k = 1:numel(orders)
+    p = did2.build.list(did2.build.parameter(stepTerm(k), 'Count', k));
+    steps{k} = did2.build.method([], p, 'SessionId', sid, 'Validate', false);
+    if orders(k) >= 0
+        rels{k} = did2.build.directedRelation(steps{k}.base.id, grp.base.id, member, ...
+            'Order', orders(k), 'SessionId', sid);
+    else
+        rels{k} = did2.build.directedRelation(steps{k}.base.id, grp.base.id, member, ...
+            'SessionId', sid);
+    end
+end
+end
 
 function [pipe, progs, rels] = kilosortPipeline(testCase)
 pipe = entity(testCase, 'software', 'Kilosort to Phy to NDI', '');
