@@ -251,16 +251,17 @@ end
 function testTheOldOctaveFwhhIsCarried(testCase)
 % NDIcalc-vis-matlab d015cbc wrote vector.fwhh = compute_bandwidth(angles,
 % mean) (log2(high/low), octaves) and no half points. Its value on this
-% mock curve is 5.3219280948873626 (d015cbc +vis/+oridir/+index/
+% mock curve is 5.3219280948873617 (d015cbc +vis/+oridir/+index/
 % compute_bandwidth.m and compute_halfwidth.m on the stored direction and
-% mean; tools/scratch.m probe 13). It cannot become degrees, so the
+% mean, in MATLAB: tools/scratch.m probe 13, DID-matlab run job
+% 143276169181). It cannot become degrees, so the
 % document is carried whole as v1 (carry-187), not labelled degrees.
 v1 = oridir();
 vec = v1.orientation_direction_tuning.vector;
 for f = {'half_low', 'half_high', 'fwhh', 'bandwidth'}
     if isfield(vec, f{1}); vec = rmfield(vec, f{1}); end
 end
-vec.fwhh = 5.3219280948873626;
+vec.fwhh = 5.3219280948873617;
 v1.orientation_direction_tuning.vector = vec;
 if ~schemaDeclaresHalfHeight()
     verifyCarried(testCase, v1, 'orientation_direction_tuning.vector.fwhh');

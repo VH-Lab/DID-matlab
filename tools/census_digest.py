@@ -943,6 +943,11 @@ POST_PASSES = [
         ("orphans_seen", "parameters documents nothing refers to (orphans)"),
         ("orphans_dropped_identical_twin", "  NOT MIGRATED: identical used twin (accepted loss, listed)"),
         ("orphans_kept_no_identical_twin", "  no identical used twin: converted as before"),
+        # [mean+F1 is derived from mean and F1] (Jess Haley, 2026-12-01,
+        # did-schema#437): a 'mean+F1' response, derived from its mean and F1
+        # inputs, is not a leaf of this pass (no spike input, not a user in
+        # its parameters document's checks)
+        ("derived_responses_seen", "derived responses ('mean+F1'): not leaves, no spike input"),
     ]),
     # TEAM DECISION 2026-08-11: generic_file -> opaque_body + a statement whose
     # `variable` comes from the sibling ontologyLabel.
