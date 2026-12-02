@@ -14,7 +14,13 @@ function tests = testSqliteDbSessionMembershipStated
 %   (`epoch_id`), to that epoch's session. When the times are not on a shared
 %   clock, it falls back to every session of its ends, and the index's `via`
 %   records the fallback. An entity's sessions come from the interactions that
-%   name it, not from its relations"); [session membership is its own table].
+%   name it, not from its relations"); [session membership is its own table];
+%   2026-12-02 [the session index is updated incrementally] (an add or remove
+%   recomputes only the memberships it changes; the full rebuild stays as a
+%   check and repair tool; incremental equals a full rebuild after a random
+%   sequence of adds and removes on the 25-document graph), [a timed relation
+%   falls back to all its ends' sessions], [a supporting document belongs to
+%   the sessions that use it].
 %
 %   setupOnce copies the minimal fixture schema and, in the COPY only, makes
 %   it flat (`"layout": "flat"`, base's `datestamp` renamed
@@ -126,6 +132,7 @@ verifyEqual(testCase, report.documents, numel(g));
 verifyEqual(testCase, d.documents, numel(g));
 verifyEqual(testCase, d.rows, numel(expectedRows()));
 verifyEqual(testCase, report.rows, d.rows);
+verifyGreaterThan(testCase, report.deps, 0, 'what each derivation read is recorded');
 verifyEqual(testCase, d.relation_fallbacks, 1);
 verifyEqual(testCase, d.dataset_frames, 1);
 verifyEqual(testCase, d.unresolved_frames, 0);
@@ -139,6 +146,50 @@ verifyEqual(testCase, total, d.documents, 'every document has one kind');
 end
 
 % ---- upkeep on add and remove ----
+
+function testAnAddRecomputesOnlyWhatItChanges(testCase)
+% [the session index is updated incrementally]: an interaction O5 naming C
+% in S1 recomputes O5, C (named by it), A1 (it reaches C through part_of),
+% and the relations with C as an end that are not scoped to an epoch; nothing
+% else, and the index is what a full rebuild gives
+db = testCase.TestData.db;
+db.add(graph(), 'Validate', false);
+before = db.testHookMembershipUpkeep();
+db.add(flat('O5', 'observation', {'interaction', 'statement', 'base'}, ...
+    {'entity_id', 'C', 'frame_id', 'S1'}), 'Validate', false);
+after = db.testHookMembershipUpkeep();
+fprintf('testAnAddRecomputesOnlyWhatItChanges: derived again %d of %d documents: %s\n', ...
+    numel(after.last), db.count(), strjoin(after.last, ' '));
+verifyEqual(testCase, after.full, before.full, 'no full rebuild');
+verifyEqual(testCase, after.incremental, before.incremental + 1);
+verifyEqual(testCase, sort(after.last), sort({'O5', 'C', 'A1', 'R_part', 'R_timed', 'R_fb'}));
+verifyTrue(testCase, db.verifySessionMembership().same);
+end
+
+function testARemoveRecomputesOnlyWhatItChanges(testCase)
+db = testCase.TestData.db;
+db.add(graph(), 'Validate', false);
+db.remove('O3');   % the only interaction naming C
+after = db.testHookMembershipUpkeep();
+verifyEqual(testCase, sort(after.last), sort({'C', 'A1', 'R_part', 'R_timed', 'R_fb'}));
+verifyTrue(testCase, db.verifySessionMembership().same);
+end
+
+function testIncrementalEqualsAFullRebuildAfterRandomAddsAndRemoves(testCase)
+% [the session index is updated incrementally]: after every step of a random
+% sequence of adds (one document, or several in one add) and removes on the
+% 25-document graph, the index add and remove kept equals a full rebuild,
+% rows and recorded reads both (verifySessionMembership, which writes
+% nothing, so a difference would carry on to the next step). Each document
+% may be added before the documents it points at.
+runRandomSequence(testCase, graph(), 1:4, 60);
+end
+
+function testIncrementalEqualsAFullRebuildWithSupportingDocuments(testCase)
+% the same, on the graph with the supporting documents of
+% testASupportingDocumentBelongsToTheSessionsThatUseIt
+runRandomSequence(testCase, [graph(), supportingDocs()], 5:6, 80);
+end
 
 function testAnAddReachesOtherDocuments(testCase)
 % an interaction naming C in S1 gives C (and the assertion-free relation
@@ -172,15 +223,78 @@ testCase.TestData.db = db;
 verifyEqual(testCase, db.sessionMembership(), before);
 end
 
-function testAStaleIndexIsRebuiltAfterReopen(testCase)
-% an add marks the index stale in meta, in its own transaction; a database
-% closed before anything read the index rebuilds it at the first read
+function testAStaleIndexIsRebuiltOnOpen(testCase)
+% an index written before the incremental upkeep (marked stale in meta by
+% an add, with no record of what each derivation read) is rebuilt on open,
+% and the upkeep then carries on from it
 db = testCase.TestData.db;
 db.add(graph(), 'Validate', false);
 db.close();
+id = mksqlite(0, 'open', testCase.TestData.tmpFile);
+mksqlite(id, 'DELETE FROM session_membership');
+mksqlite(id, 'DELETE FROM session_membership_deps');
+mksqlite(id, 'DELETE FROM meta WHERE key IN (''session_membership_upkeep'', ''session_membership_at'')');
+mksqlite(id, 'INSERT OR REPLACE INTO meta(key, value) VALUES(''session_membership_stale'', ''1'')');
+mksqlite(id, 'close');
 db = did2.database.sqlitedb(testCase.TestData.tmpFile);
 testCase.TestData.db = db;
+verifyEqual(testCase, db.testHookMembershipUpkeep().full, 1, 'rebuilt once, on open');
 verifyEqual(testCase, rowKeys(db.sessionMembership()), rowKeys(expectedRows()));
+db.add(flat('O5', 'observation', {'interaction', 'statement', 'base'}, ...
+    {'entity_id', 'C', 'frame_id', 'S1'}), 'Validate', false);
+verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'});
+verifyTrue(testCase, db.verifySessionMembership().same);
+end
+
+function testReopeningAfterAnAddDoesNotRebuild(testCase)
+db = testCase.TestData.db;
+db.add(graph(), 'Validate', false);
+db.remove('O3');
+db.close();
+db = did2.database.sqlitedb(testCase.TestData.tmpFile);
+testCase.TestData.db = db;
+verifyEqual(testCase, db.testHookMembershipUpkeep().full, 0, 'the index kept by add and remove is current');
+verifyTrue(testCase, db.verifySessionMembership().same);
+end
+
+% ---- supporting documents ----
+
+function testASupportingDocumentBelongsToTheSessionsThatUseIt(testCase)
+% [a supporting document belongs to the sessions that use it]: a method (MT)
+% or pipeline entity (PL) the sessions of the interactions naming it by
+% method_id; a coordinate_system (CS) those of the statements naming it by
+% coordinate_system_id; a standalone value document (VAL) those of the
+% statements and relations naming it by value_id (and its data body B2
+% follows it); a purpose (PU) those of its interaction; a migration (MG) no
+% session; a method no interaction names (MT2, named only by a data body)
+% none
+db = testCase.TestData.db;
+db.add([graph(), supportingDocs()], 'Validate', false);
+rows = db.sessionMembership();
+got = rowKeys(rows(ismember({rows.document_id}, {'MT', 'PL', 'CS', 'VAL', 'B2', 'PU', 'MG', 'MT2'})));
+expect = sort({'MT|S1|method', 'PL|S2|method', 'CS|S1|coordinate_system', ...
+    'CS|S2|coordinate_system', 'VAL|S1|value', 'B2|S1|owner', 'PU|S1|purpose'});
+fprintf('testASupportingDocumentBelongsToTheSessionsThatUseIt: %s\n', strjoin(got, ', '));
+verifyEqual(testCase, got, expect);
+verifyEqual(testCase, db.sessionsOf('MG'), {});
+verifyEqual(testCase, db.sessionsOf('MT2'), {});
+verifyTrue(testCase, db.verifySessionMembership().same);
+end
+
+function testASupportingDocumentFollowsItsUsers(testCase)
+% removing the only interaction naming MT takes MT out of S1; adding it back
+% puts it in again
+db = testCase.TestData.db;
+db.add([graph(), supportingDocs()], 'Validate', false);
+verifyEqual(testCase, db.sessionsOf('MT'), {'S1'});
+docs = supportingDocs();
+o6 = docs{strcmp(cellfun(@(d) did2.document.idOf(d), docs, 'UniformOutput', false), 'O6')};
+db.remove('O6');
+verifyEqual(testCase, db.sessionsOf('MT'), {});
+verifyEqual(testCase, db.sessionsOf('VAL'), {'S1'}, 'still named by R_v, scoped to EP1 (S1)');
+db.add(o6, 'Validate', false);
+verifyEqual(testCase, db.sessionsOf('MT'), {'S1'});
+verifyTrue(testCase, db.verifySessionMembership().same);
 end
 
 function testOpeningUnderASessionIdSchemaRebuildsFromSessionId(testCase)
@@ -215,6 +329,81 @@ verifyEqual(testCase, report.agree, 1);
 verifyEqual(testCase, report.derived_only, numel(unique(rowKeysDocs(expectedRows()))) - 1);
 verifyEqual(testCase, report.agree + report.agree_and_more + report.differ + ...
     report.derived_none + report.derived_only + report.neither, report.documents);
+end
+
+% ---- the random sequence ----
+
+function runRandomSequence(testCase, docs, seeds, nSteps)
+ids = cellfun(@(d) did2.document.idOf(d), docs, 'UniformOutput', false);
+for seed = seeds
+    rng(seed, 'twister');
+    file = [tempname() '.sqlite'];
+    db = did2.database.sqlitedb(file);
+    cleanup = onCleanup(@() closeAndDelete(db, file));
+    stored = false(1, numel(docs));
+    nAdds = 0;
+    nRemoves = 0;
+    for step = 1:nSteps
+        r = rand();
+        if r < 0.25 && any(~stored)
+            free = find(~stored);
+            free = free(randperm(numel(free), min(numel(free), randi(4))));
+            db.add(docs(free), 'Validate', false);
+            stored(free) = true;
+            nAdds = nAdds + numel(free);
+            what = sprintf('add %s', strjoin(ids(free), ','));
+        elseif r < 0.55 && any(stored)
+            on = find(stored);
+            k = on(randi(numel(on)));
+            db.remove(ids{k});
+            stored(k) = false;
+            nRemoves = nRemoves + 1;
+            what = sprintf('remove %s', ids{k});
+        else
+            k = randi(numel(docs));
+            if stored(k)
+                db.remove(ids{k});
+                nRemoves = nRemoves + 1;
+                what = sprintf('remove %s', ids{k});
+            else
+                db.add(docs(k), 'Validate', false);
+                nAdds = nAdds + 1;
+                what = sprintf('add %s', ids{k});
+            end
+            stored(k) = ~stored(k);
+        end
+        v = db.verifySessionMembership('Quiet', true);
+        verifyEqual(testCase, v.documents, sum(stored), sprintf('seed %d step %d (%s)', seed, step, what));
+        verifyTrue(testCase, v.same, sprintf(['seed %d step %d (%s): rows missing {%s} extra {%s}; ' ...
+            'deps missing {%s} extra {%s}'], seed, step, what, strjoin(v.rows_missing, ' '), ...
+            strjoin(v.rows_extra, ' '), strjoin(v.deps_missing, ' '), strjoin(v.deps_extra, ' ')));
+        if ~v.same
+            return;
+        end
+    end
+    db.add(docs(~stored), 'Validate', false);
+    v = db.verifySessionMembership('Quiet', true);
+    verifyTrue(testCase, v.same, sprintf('seed %d: after adding the rest', seed));
+    u = db.testHookMembershipUpkeep();
+    fprintf(['runRandomSequence seed %d: %d steps (%d documents added, %d removed) on %d documents; ' ...
+        'every step equal to a full rebuild (%d rows, %d deps at the end); %d incremental updates ' ...
+        'derived %d documents again, region widened %d times, %d full rebuild(s)\n'], seed, nSteps, ...
+        nAdds, nRemoves, numel(docs), v.rows_stored, v.deps_stored, u.incremental, u.derived, ...
+        u.widened, u.full);
+    verifyEqual(testCase, u.full, 1, 'the only full rebuild is the one that created the index');
+    verifyGreaterThan(testCase, u.incremental, 0);
+    clear cleanup
+end
+end
+
+function closeAndDelete(db, file)
+try
+    db.close();
+catch
+end
+if isfile(file)
+    delete(file);
+end
 end
 
 % ---- the graph ----
@@ -270,6 +459,35 @@ docs = {
     flat('B', 'sampled_body', {'data_body', 'data', 'base'}, {'owner_id', 'O2'})
     flat('O4', 'observation', obs, {'entity_id', 'M', 'time_reference_id', 'T_d'})
     did2.document(makeV1Body('aaaa1111bbbb2222_sessionstated_v1', 'S1'))
+    };
+docs = reshape(docs, 1, []);
+end
+
+function docs = supportingDocs()
+% MT: a method named by O6 (S1) by method_id; PL: a pipeline (a software
+%   entity) named by O7 (S2) by method_id
+% CS: a coordinate_system named by O7 (S2) and A2 (an assertion about C, so
+%   S1 and S2 once O6 names C in S1)
+% VAL: a standalone value (mass) named by O6 (S1) and R_v (scoped to EP1,
+%   so S1); B2 a sampled_body owned by VAL, naming MT2 by method_id
+% PU: a purpose of O1 (S1); MG: a migration
+obs = {'interaction', 'statement', 'base'};
+docs = {
+    flat('MT', 'method', {'base'}, {})
+    flat('O6', 'observation', obs, {'entity_id', 'C', 'frame_id', 'S1', 'method_id', 'MT', ...
+        'value_id', 'VAL'})
+    flat('PL', 'entity', {'base'}, {}, 'type', term('IAO:0000010', 'software'))
+    flat('O7', 'observation', obs, {'entity_id', 'M', 'frame_id', 'S2', 'method_id', 'PL', ...
+        'coordinate_system_id', 'CS'})
+    flat('CS', 'coordinate_system', {'base'}, {})
+    flat('A2', 'assertion', {'statement', 'base'}, {'entity_id', 'C', 'coordinate_system_id', 'CS'})
+    flat('VAL', 'mass', {'value', 'data', 'base'}, {})
+    flat('R_v', 'directed_relation', {'relation', 'base'}, {'child_id', 'C', 'parent_id', 'M', ...
+        'epoch_id', 'EP1', 'value_id', 'VAL'}, 'relation', term('RO:0001025', 'located in'))
+    flat('B2', 'sampled_body', {'data_body', 'data', 'base'}, {'owner_id', 'VAL', 'method_id', 'MT2'})
+    flat('PU', 'purpose', {'base'}, {'interaction_id', 'O1'})
+    flat('MG', 'migration', {'base'}, {})
+    flat('MT2', 'method', {'base'}, {})
     };
 docs = reshape(docs, 1, []);
 end

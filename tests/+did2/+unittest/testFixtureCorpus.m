@@ -1777,6 +1777,9 @@ if strcmp(db.sessionMembershipMode(), 'session_id')
     verifyEqual(testCase, numel(rows), report.with_session_id, ...
         'on today''s schema the index is one row per documents.session_id');
 end
+v = db.verifySessionMembership();
+verifyEqual(testCase, v.documents, numel(docs), 'DENOMINATOR: the index check reads every document');
+verifyTrue(testCase, v.same, 'the index add keeps is the one a full rebuild writes');
 end
 
 function closeAndDelete(db, file)

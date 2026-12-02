@@ -4,7 +4,11 @@ function tests = testDeriveSessionMembership
 %   (testSqliteDbSessionMembershipStated) do not reach. Readings that are
 %   instants (dates with `Z`), a distributive assertion through `member_of`,
 %   a non-distributive one that is not passed, and an empty input, which must
-%   still report its denominator.
+%   still report its denominator. Also (2026-12-02 [the session index is
+%   updated incrementally], [a supporting document belongs to the sessions
+%   that use it]): a preset document is read and not derived, what each
+%   derivation read (DEPS), the order of the steps, and the supporting
+%   documents.
 %
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
 %   Haley, 2026-11-30 [session membership is stated, not stored]; 2026-12-01
@@ -59,7 +63,77 @@ verifyEqual(testCase, report.with_membership + without, numel(docs));
 verifyEqual(testCase, report.passes_rows, 1);
 end
 
+function testAPresetDocumentIsReadNotDerived(testCase)
+% [the session index is updated incrementally]: given every other
+% document's sessions as stored (PRESET), deriving one document gives the
+% rows a run over every document gives it, and only those
+docs = instantGraph();
+[full, ~] = did2.database.deriveSessionMembership(docs, passes());
+preset = presetFrom(full, docs, {'A'});
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), preset);
+verifyEqual(testCase, report.documents, 1);
+verifyEqual(testCase, report.preset, numel(docs) - 1);
+got = keysOf(rows);
+allKeys = keysOf(full);
+verifyEqual(testCase, sort(got), sort(allKeys(strcmp(full.document_id, 'A'))));
+end
+
+function testDepsNameWhatWasRead(testCase)
+% DEPS: an entity reads the interactions naming it and its incoming edges;
+% a distributive assertion reads its entity, the relations from each entity
+% it reaches, and what they reach
+[~, ~, deps] = did2.database.deriveSessionMembership(instantGraph(), passes());
+m = deps.dep(strcmp(deps.document_id, 'M'));
+verifyEqual(testCase, sort(m), sort({'O1'; 'O2'; 'in:M'}));
+a = deps.dep(strcmp(deps.document_id, 'A'));
+verifyEqual(testCase, sort(a), sort({'G'; 'in:G'; 'Rm'; 'M'; 'in:M'}));
+end
+
+function testADocumentReadsOnlyWhatComesEarlier(testCase)
+% THE ORDER OF THE STEPS: a relation is derived before assertions, so a
+% relation whose only end is an assertion takes nothing from it, whether the
+% assertion is derived in the same run or given as stored
+docs = [instantGraph(), fact('R2', {'directed_relation', 'relation', 'base'}, ...
+    {'child_id', 'A', 'parent_id', 'A'}, 'relation', term('RO:0001025'))];
+[full, ~] = did2.database.deriveSessionMembership(docs, passes());
+verifyFalse(testCase, any(strcmp(full.document_id, 'R2')));
+verifyTrue(testCase, any(strcmp(full.document_id, 'A')), 'A has sessions');
+rows = did2.database.deriveSessionMembership(docs, passes(), presetFrom(full, docs, {'R2'}));
+verifyEmpty(testCase, rows.document_id);
+end
+
+function testASupportingDocumentBelongsToTheSessionsThatUseIt(testCase)
+% [a supporting document belongs to the sessions that use it]
+docs = [instantGraph(), ...
+    fact('O3', {'observation', 'interaction', 'statement', 'base'}, {'entity_id', 'M', ...
+        'time_reference_id', 'T1', 'method_id', 'MT', 'value_id', 'V', 'coordinate_system_id', 'CS'}), ...
+    fact('MT', {'method', 'base'}, {}), ...
+    fact('V', {'length', 'value', 'data', 'base'}, {}), ...
+    fact('CS', {'coordinate_system', 'base'}, {}), ...
+    fact('PU', {'purpose', 'base'}, {'interaction_id', 'O2'}), ...
+    fact('MG', {'migration', 'base'}, {}), ...
+    fact('AV', {'assertion', 'statement', 'base'}, {'entity_id', 'M', 'value_id', 'V2'}), ...
+    fact('V2', {'text', 'value', 'data', 'base'}, {})];
+[rows, report] = did2.database.deriveSessionMembership(docs, passes());
+got = keysOf(rows);
+got = sort(got(ismember(rows.document_id, {'MT', 'V', 'CS', 'PU', 'MG', 'V2'})));
+verifyEqual(testCase, got, sort({'MT|S1|method'; 'V|S1|value'; 'CS|S1|coordinate_system'; ...
+    'PU|S2|purpose'; 'V2|S1|value'; 'V2|S2|value'}));
+verifyEqual(testCase, report.without_membership.migration, 1, 'a migration has no session');
+end
+
 % ---- helpers ----
+
+function preset = presetFrom(rows, docs, derive)
+% every document's sessions in ROWS, as a PRESET, except the ids in DERIVE
+preset = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(docs)
+    id = docs(k).id;
+    if ~any(strcmp(derive, id))
+        preset(id) = unique(rows.session_id(strcmp(rows.document_id, id)))';
+    end
+end
+end
 
 function docs = instantGraph()
 % S1 (day 1, 10-11 UTC) and S2 (day 2, 10-11 UTC); M named in both; R a
