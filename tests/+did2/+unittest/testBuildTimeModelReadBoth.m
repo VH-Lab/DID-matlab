@@ -140,7 +140,15 @@ verifyEqual(testCase, r.base.id, t.base.id, 'the id is kept');
 did2.unittest.helpers.verifyClock(testCase, r.relative_time_reference.value.clock, 'dev_local_time');
 verifyEqual(testCase, r.relative_time_reference.value.start.seconds, 0);
 verifyEqual(testCase, r.relative_time_reference.value.duration.seconds, 930.34795);
-verifyEqual(testCase, edge(r, 'referent_id'), {ep.base.id});
+% step 3 (did-schema #306; relayed decision of Jess Haley, 2026-12-02, [each
+% time writer writes the new shape]): the epoch's time on a device's clock is
+% ONE document (did2.convert.epochTime), today's two shapes of it (epochMint's
+% extent, referent the device; the series' reading, referent the epoch) fold
+% into it, and the view reads it as the extent: referent the clock's owner.
+% Its epoch is the time's frame (kept on the view), which the inverse reads
+% (did2.convert.roundtrip.element_epoch).
+verifyEqual(testCase, edge(r, 'referent_id'), {dev.base.id});
+verifyEqual(testCase, edge(r, 'frame_id'), {ep.base.id});
 end
 
 function testALocalDateReadsAsExpGlobalTimeInDays(testCase)

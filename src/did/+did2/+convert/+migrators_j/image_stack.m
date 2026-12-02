@@ -461,6 +461,24 @@ end
 
 % the acquisition time ([acquisition time on its clock], below)
 [anchor, conds, gaps] = acquisitionTime(src, params, noteClass);
+timeOpt = {};
+anchorBodies = {};
+if isfield(anchor, 'carry')
+    % the time model (did-schema #306): an acquisition time on a clock that is
+    % not UTC was kept on a "during the session, on that clock" anchor, which
+    % has no decided shape in the time model: carried whole as v1, listed
+    % carry-register: none (a reason the team has not registered yet: a relation on a clock has no decided time-model shape, on the time model's schema only)
+    did2.convert.reportNote('carried_as_v1', noteClass, baseField(preBody, 'id', ''), anchor.carry);
+    bodies = {preBody};
+    return;
+elseif isfield(anchor, 'inline')
+    % the time model: the acquisition time is the observation's own moment,
+    % inline ([shared time for a moment in its own right])
+    timeOpt = {'Fields', struct('time_reference', anchor.inline)};
+else
+    timeOpt = {'TimeReferenceIds', {anchor.base.id}};
+    anchorBodies = {anchor};
+end
 [datumType, sourceDatumType] = jDatumType(dataType);
 extra = {};
 software = {};
@@ -482,7 +500,7 @@ obs = jStatement(src, 'observation', subjectId, ...
     did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity'), [], ...
     'DataBody', true, 'DatumType', datumType, 'SourceDatumType', sourceDatumType, ...
     'Conditions', conds, 'Notes', notes, 'Gaps', gaps, ...
-    'TimeReferenceIds', {anchor.base.id}, 'Id', stackId, extra{:}, 'ValueKind', 'intensity');
+    timeOpt{:}, 'Id', stackId, extra{:}, 'ValueKind', 'intensity');
 % DATUM ORDER 'F': the stack is a MATLAB array in the source's dimension order,
 % column-major (a judgment call, recorded in the port report).
 o = jOpts(src, 'DatumOrder', 'F');
@@ -518,7 +536,7 @@ end
 body = did2.build.sampledBody(stackId, dims, 'Covariates', covs, o{:});
 if isfield(preBody, 'files'); body.files = preBody.files; end
 if isfield(preBody, 'file');  body.file  = preBody.file;  end
-bodies = [{obs, body, anchor}, software];
+bodies = [{obs, body}, anchorBodies, software];
 end
 
 function [anchor, conds, gaps] = acquisitionTime(src, params, noteClass)
@@ -577,6 +595,30 @@ if ~isempty(clk)
     end
 end
 why = 'which is not a UTC clock: it cannot be converted without assuming UTC';
+if did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #306, step 3): on a UTC clock the acquisition
+    % time is the observation's own moment, an inline time whose `datetime`
+    % is the datenum to the microsecond with `Z` (did2.convert.isoOfDatenum,
+    % exact: it reads back as the same datenum). The inline time declares no
+    % clock_tolerance (did-schema #449), so approx_utc is carried; so is any
+    % other named clock, whose "during the session, on that clock" has no
+    % decided shape: ANCHOR.carry says so, and the caller carries the stack
+    % whole as v1. With no clock the session time.
+    if strcmp(clk, 'utc')
+        [iso, ok] = did2.convert.isoOfDatenum(ts, 'Z');
+        if ok && tol == 0
+            anchor = struct('inline', struct('value', struct('start', struct('datetime', iso))));
+            return;
+        end
+    end
+    if ~isempty(clk)
+        anchor = struct('carry', sprintf(['[time model] awaiting_home: the acquisition ' ...
+            'time %.17g on clock ''%s'' (no decided time-model shape for "during ' ...
+            'the session, on a clock")'], ts, raw));
+        return;
+    end
+    anchor = jSessionAnchor(src, 'during');
+else
 if strcmp(clk, 'utc')
     utc = utcInstant(ts);
     if ~isempty(utc)
@@ -591,6 +633,7 @@ if strcmp(clk, 'utc')
     why = 'which no ISO-8601 UTC instant can hold (a year outside 0000-9999)';
 end
 anchor = jSessionAnchor(src, 'during', clockOpts{:});
+end
 % the datenum as v1 stored it: a number in the new numeric shape's
 % source_numeric ([numeric shape details] (1), Jess Haley, 2026-11-17), its
 % canonical a gap; the old shape kept it as text in quantity.source_value

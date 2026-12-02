@@ -1731,11 +1731,6 @@ result = did2.convert.resolveValidIntervals(result, ...
 % above, for the identical reason.
 result = did2.convert.resolveClockAlignment(result, ...
     'Validate', validate, 'TargetVersion', 'did_v2');
-
-% The time model (did-schema #306, step 3), LAST, in the same order as
-% runCorpusDiscovery and testCorpusPRED. CALLED BARE like the passes above.
-result = did2.convert.resolveTimeModel(result, ...
-    'Validate', validate, 'TargetVersion', 'did_v2');
 end
 
 function testSessionMembershipCheckOnTheFixtureCorpus(testCase)

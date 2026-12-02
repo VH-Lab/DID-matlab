@@ -96,13 +96,21 @@
 %     bathTermCorrections (a v1 bath mixture table's chemical and unit
 %     terms through the decided correction tables, and back)
 %
+%   The time model (did-schema #306), on a schema that declares it
+%   (did2.schema.cache/hasTimeModel; today's shape otherwise)
+%     timeModel        does the schema declare it?
+%     epochTime        an epoch's time on one v1 clock (shared by id)
+%     sessionTime      a session's one time ("during the session")
+%     epochDuringTime  an epoch's time with no reading ("during the epoch")
+%     isoOfDatenum     a v1 datenum as an ISO 8601 date-time, exactly
+%     keepTimesOnce    one copy of each shared time in a batch
+%
 %   Batch post-passes (run over a migrated batch, after v1_to_v2; each
 %   carries a BATCH-PASS declaration read by tools/batch_pass_declarations.py)
 %     epochMint, foldGenericFiles, resolveClockAlignment, resolveDatasetEntities,
 %     resolveDeferredBaths, resolveEpochProbemap, resolveOpenmindsCitations,
-%     resolveRegionParts, resolveResponseParameters, resolveTimeModel (the
-%     time model's writer, only on a schema that declares it; did-schema
-%     #306), resolveValidIntervals (census only)
+%     resolveRegionParts, resolveResponseParameters, resolveValidIntervals
+%     (census only)
 %     citationGraphDifferences - where an openMINDS dataset graph's v2
 %                        documents differ from its metadata_editor form's
 %                        (resolveOpenmindsCitations drops a graph that

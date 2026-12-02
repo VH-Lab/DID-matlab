@@ -165,23 +165,6 @@ NO_REPORT_YET = {}
 # Seven real counters that reached the artifact and stopped there. The debt
 # list shrank; it did not get a longer set of excuses.
 NOT_RENDERED_YET = {
-    "time_model_fold": {
-        # dev_global_time_start_min / _start_max / _end_min / _end_max -- NOT
-        #     COUNTERS: the value RANGE of v1's dev_global_time readings
-        #     ([dev_global_time unit is measured]), NaN when none. A range
-        #     does not sum across corpora; runCorpusDiscovery prints it per
-        #     corpus. The two counts beside it are rows.
-        "dev_global_time_start_min", "dev_global_time_start_max",
-        "dev_global_time_end_min", "dev_global_time_end_max",
-        # left_by_reason -- NOT A COUNTER: a struct of counts keyed by reason
-        #     (the reasons are open-ended); `left_in_todays_shape` is the
-        #     number, and runCorpusDiscovery prints every reason.
-        "left_by_reason",
-        # folded_ids -- NOT A COUNTER: the folded ids with their replacement
-        #     ([migration reports folded ids]); `session_anchors_folded` is
-        #     the number.
-        "folded_ids",
-    },
     "region_part_resolution": {
         # duplicate_ids_differing (VH-Lab/DID-matlab #488) -- NOT A COUNTER:
         #     the ids (at most 50) whose copies still differ. Its count is

@@ -471,6 +471,7 @@ else
 end
 
 result.migrated = [result.migrated, sub.migrated];
+result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
 result.quarantine = [q(keep), sub.quarantine];
 result = carryBaths(result, carriedBodies, carriedNotes);
 % [one bath shape]: count what landed, and hand on the anchors of the baths
@@ -683,8 +684,15 @@ mixture   = parseMixture(v1Body);
 variable  = bathSolutionVariable();
 o = {'SessionId', char(sessionId), 'CreationTimestamp', char(datestamp), 'Validate', false};
 
+if did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #306): the session's one time
+    % (did2.convert.sessionTime), the folded anchor id listed
+    anchorBody = did2.convert.sessionTime(char(sessionId), 'FoldedId', ...
+        did2.convert.mintId('build:relative_time_reference'));
+else
 anchorBody = did2.build.relativeTimeReference(char(sessionId), ...
     'Relation', 'intervalDuring', o{:});
+end
 anchorId = anchorBody.base.id;
 
 bodies = {anchorBody};

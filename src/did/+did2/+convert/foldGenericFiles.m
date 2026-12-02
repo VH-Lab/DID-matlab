@@ -766,6 +766,7 @@ if ~isempty(out.quarantine)
 end
 
 result.migrated = [docs, appended];
+result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
 result.summary = recountSummary(result);
 % recorded after this pass's v1_to_v2 call, which resets the note buffer
 result = noteNoFormatCarries(result, noFormatIds);
@@ -1069,6 +1070,7 @@ for r = 1:numel(refIds)
     end
 end
 result.migrated = [docs, appendRefs];
+result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
 result.summary = recountSummary(result);
 end
 
@@ -1668,9 +1670,16 @@ term = did2.convert.registeredTerm(char(node), '');
 [sid, ds] = sessionAndTime(src);
 % its id derived from the source's (did2.convert.mintId; practice (b) of
 % [migration reliability practices], Jess Haley, 2026-10-26)
+if did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #306): the session's one time
+    % (did2.convert.sessionTime), the folded anchor id listed
+    anchor = did2.convert.sessionTime(sid, 'FoldedId', ...
+        did2.convert.mintId('generic_file anchor', baseField(src, 'id')));
+else
 anchor = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
     'Id', did2.convert.mintId('generic_file anchor', baseField(src, 'id')), ...
     'SessionId', sid, 'CreationTimestamp', ds, 'Validate', false);
+end
 body = did2.build.statement('observation', char(subjectId), term, term, ...
     'TimeReferenceIds', {anchor.base.id}, ...
     'Id', baseField(src, 'id'), 'SessionId', sid, 'CreationTimestamp', ds, ...

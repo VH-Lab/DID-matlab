@@ -314,7 +314,13 @@ end
 
 % The time anchor: the epoch (revision 2) when its document exists, else the
 % session ('during').
-if ~isempty(epochDocId)
+if ~isempty(epochDocId) && did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #306): the epoch's one time with no reading
+    % (did2.convert.epochDuringTime); today's anchor names dev_local_time, the
+    % writer's constant, with no reading on it (Proposed, not decided)
+    anchor = did2.convert.epochDuringTime(epochDocId, jSid(body), ...
+        'FoldedId', did2.convert.mintId('build:relative_time_reference'));
+elseif ~isempty(epochDocId)
     anchor = did2.build.relativeTimeReference(epochDocId, ...
         'Clock', 'dev_local_time', 'Relation', 'intervalDuring', ...
         'SessionId', jSid(body), 'CreationTimestamp', jStamp(body), ...

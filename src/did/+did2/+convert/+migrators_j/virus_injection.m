@@ -106,7 +106,18 @@ end
 siteTerm = jOntologyTerm( ...
     jGetCharAny(block, {'virus_location_ontology_name', 'virusLocation_OntologyName'}), ...
     jGetCharAny(block, {'virus_location_name', 'virusLocation_name'}));
-anchor = jTreatmentAnchor(preBody, block);  % the recorded onset, else the session
+[anchor, anchorWhy] = jTreatmentAnchor(preBody, block);  % the recorded onset, else the session
+if ~isempty(anchorWhy)
+    % the time model (did-schema #306): a time it does not yet decide
+    % ([Babu treatment times wait for the Babu import], Jess Haley,
+    % 2026-12-02): carried whole as v1 (jTreatmentAnchor); today's schema
+    % sets no reason here
+    % carry-register: none (a reason the team has not registered yet: [Babu treatment times wait for the Babu import], on the time model's schema only)
+    did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
+        char(preBody.base.id), anchorWhy);
+    v2Body = {preBody};
+    return;
+end
 % a body site: the dose is about the site's region part, computed from
 % (subject, region) ([region parts], [region part ids computed]; jRegionSite)
 [partBodies, partId] = jRegionSite(preBody, siteTerm);

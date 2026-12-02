@@ -559,12 +559,6 @@ if isfield(result, 'clock_alignment_fold')
     report.clock_alignment_fold = result.clock_alignment_fold;
 end
 
-% `time_model_fold` (did2.convert.resolveTimeModel, did-schema #306 step 3).
-% PERSISTED for the same reason: it carries the dev_global_time measurement.
-if isfield(result, 'time_model_fold')
-    report.time_model_fold = result.time_model_fold;
-end
-
 % FAILURE DOCUMENTS: the ids behind the failure counters, so
 % tools/extract_failure_fixtures.py can turn a red corpus run into a quick-suite
 % fixture without re-running the corpus. Best-effort: a throw here must not

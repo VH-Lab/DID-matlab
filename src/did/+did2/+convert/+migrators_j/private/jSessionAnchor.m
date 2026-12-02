@@ -39,5 +39,30 @@ if isempty(sid)
          'time reference can name the session it belongs to.']);
 end
 opts = jOpts(preBody, varargin{:});
+if did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #306, step 3): the session's ONE time, which
+    % every statement names, instead of an anchor per statement. The id
+    % today's writer would have given this statement's anchor is listed in
+    % the migration report with the session time's ([migration reports folded
+    % ids]). A clock on a "during" anchor (image_stack's) has no decided
+    % shape: the caller decides (it is refused here).
+    if ~strcmp(relation, 'intervalDuring') || any(strcmpi(varargin(1:2:end), 'Clock'))
+        error('did2:convert:noTimeModelShape', ...
+            ['jSessionAnchor: "%s"%s has no decided shape in the time model ' ...
+             '(did-schema #306); only "during the session" does.'], relation, ...
+            clockSuffix(varargin));
+    end
+    folded = did2.convert.mintId('build:relative_time_reference');
+    anchor = did2.convert.sessionTime(sid, 'FoldedId', folded);
+    return;
+end
 anchor = did2.build.relativeTimeReference(sid, 'Relation', relation, opts{:});
+end
+
+function s = clockSuffix(args)
+s = '';
+k = find(strcmpi(args(1:2:end), 'Clock'), 1);
+if ~isempty(k)
+    s = sprintf(' on clock %s', char(string(args{2*k})));
+end
 end

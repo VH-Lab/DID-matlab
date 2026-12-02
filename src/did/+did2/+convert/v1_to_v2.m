@@ -304,15 +304,15 @@ did2.convert.deferredElementTypes('load', bodies);
 % V_eta_relation_inheritance_plan.md, 2026-10-20) or as the field it always
 % was? See renameOutboundBaseFields.
 sessionEdge = outboundSchemaCache(options.SchemaCache).sessionIdIsEdge();
-% Asked once too: does the schema declare the time model's one time class
-% (did2.schema.cache/hasTimeModel; did-schema #306, step 3), and which of
-% today's two time classes does it no longer declare? Today's writers still
-% build those two; on such a schema a document of a class it no longer
-% declares is HELD, unvalidated, for did2.convert.resolveTimeModel, the batch
-% pass that writes it as a `time_reference` (and counts any it cannot), rather
-% than quarantining its whole source. False on did-schema `main` today:
-% nothing changes there.
-heldTimeClasses = timeClassesHeldForTheTimeModel(outboundSchemaCache(options.SchemaCache));
+% THE TIME MODEL'S SHARED TIMES (did-schema #306, step 3): on a schema that
+% declares the time model (did2.convert.timeModel), a time several sources
+% write under one id (a session's one time, an epoch's time on one clock:
+% did2.convert.sessionTime, did2.convert.epochTime, whose ids are pure
+% functions of what they are the time of) is kept ONCE, the first copy, and
+% named among the outputs of every source that wrote it. Asked once; never
+% on did-schema `main` today, where no writer shares a time.
+shareTimes = did2.convert.timeModel(outboundSchemaCache(options.SchemaCache));
+sharedTimeIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 
 migrated = {};
 quarantine = struct( ...
@@ -808,6 +808,7 @@ for k = 1:numel(bodies)
                 fragIds{end+1} = sourceIdOf(preBody); %#ok<AGROW>
             end
         end
+        sharedHere = {};
         % Collect every produced body. Each is optionally validated and
         % counted independently so a 1 -> N split lands N documents in
         % `migrated` (or quarantines the whole source body on the first
@@ -877,9 +878,7 @@ for k = 1:numel(bodies)
                         v1NoSchemaNames, v1NoSchemaValues, className);
                 end
             end
-            heldForTimeModel = ~isempty(heldTimeClasses) && ~carried && ~laterStep ...
-                && ~sourceKept && any(strcmp(classNameOfBody(outBody), heldTimeClasses));
-            if options.Validate && ~carried && ~laterStep && ~sourceKept && ~heldForTimeModel
+            if options.Validate && ~carried && ~laterStep && ~sourceKept
                 try
                     doc.validate('SchemaCache', options.SchemaCache);
                 catch vErr
@@ -904,6 +903,14 @@ for k = 1:numel(bodies)
                         rethrow(vErr);
                     end
                 end
+            end
+            if shareTimes && strcmp(classNameOfBody(outBody), 'time_reference')
+                tid = sourceIdOf(outBody);
+                if isKey(sharedTimeIds, tid)
+                    sharedHere{end+1} = tid; %#ok<AGROW>
+                    continue;
+                end
+                sharedTimeIds(tid) = true;
             end
             migrated{end+1} = doc; %#ok<AGROW>
             if passedThrough
@@ -948,6 +955,9 @@ for k = 1:numel(bodies)
         srcOut{k} = nBefore + 1:numel(migrated);
         srcOutIds{k} = cellfun(@(d) char(d.get('base.id')), migrated(srcOut{k}), ...
             'UniformOutput', false);
+        if ~isempty(sharedHere)
+            srcOutIds{k} = [reshape(srcOutIds{k}, 1, []), unique(sharedHere, 'stable')];
+        end
         % [patch element type no longer built] (Jess Haley, 2026-11-30): the
         % id migrators_j.element reserved for an `element type` statement it
         % did not build is one of the element's outputs, as when it was built:
@@ -2561,20 +2571,6 @@ for k = 1:numel(names); counts(k) = tbl.(names{k}); end
 [counts, order] = sort(counts, 'descend');
 for k = 1:min(numel(names), 20)
     fprintf('    %6d  %s\n', counts(k), names{order(k)});
-end
-end
-
-function names = timeClassesHeldForTheTimeModel(cache)
-%TIMECLASSESHELDFORTHETIMEMODEL Today's time classes a time-model schema no
-%   longer declares ({} on any other schema, and on did-schema `main` today).
-names = {};
-if ~cache.hasTimeModel()
-    return;
-end
-for c = {'relative_time_reference', 'absolute_time_reference'}
-    if ~cache.hasClass(c{1})
-        names{end+1} = c{1}; %#ok<AGROW>
-    end
 end
 end
 

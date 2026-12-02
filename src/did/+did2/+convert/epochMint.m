@@ -520,6 +520,9 @@ report = struct( ...
     'epoch_extent_skipped_no_time',        0, ...
     'epoch_extent_duplicate_clock',        0, ...
     'epoch_extent_conflicting_clock',      0, ...
+    ... % [dev_global_time unit is measured]: on the time model's schema, a
+    ... % dev_global_time clock carries its source as v1 (0 on today's schema)
+    'epoch_extent_dev_global_time_carried', 0, ...
     'epoch_extent_refused_no_system',      0, ...
     'epoch_extent_referent_device',        0, ...
     'epoch_extent_refused_no_device',      0, ...
@@ -613,6 +616,9 @@ report = struct( ...
     'bath_anchors_refused_clock_no_time',  0, ...
     'bath_anchors_refused_clock_inherited', 0, ...
     'bath_anchors_refused_clock_unknown',  0, ...
+    ... % the time model's schema only: no decided shape, the bath keeps the
+    ... % session time (0 on today's schema)
+    'bath_anchors_left_time_model',        0, ...
     'bath_anchors_refused_invalid',        0, ...
     'syncrule_already_folded',             0, ...
     'syncrule_edges_stamped',              0, ...
@@ -1093,6 +1099,9 @@ extraBodies = {};    % bodies 2..N of every armed call, awaiting the re-fold
 % the result was a dangling reference. CI caught all three tests; this list and
 % the append loop after the mint are the repair.
 extentRefIds = {};
+% the time model's schema (did2.convert.timeModel; did-schema #306): the
+% extents are the epoch's times, and the epoch names none of them
+timeModel = did2.convert.timeModel(options.SchemaCache);
 % (epoch document id | system id | clock) -> {reference id, t0, t1}: the
 % per-system references a syncrule_mapping's two ends become ([device clocks on
 % one epoch] (3)), and minted index by epoch id so an endpoint may add one
@@ -1121,7 +1130,10 @@ for m = 1:numel(minted)
         end
     end
     [refs, stats] = epochExtentReferences(entriesHere, ...
-        sessionDocumentId, did2.schema.cache.sessionIdOf(epochBody), creationTime(epochBody));
+        sessionDocumentId, did2.schema.cache.sessionIdOf(epochBody), creationTime(epochBody), ...
+        epochBody.base.id);
+    report.epoch_extent_dev_global_time_carried = ...
+        report.epoch_extent_dev_global_time_carried + stats.dev_global_time;
     report.epoch_extent_skipped_no_time = ...
         report.epoch_extent_skipped_no_time + stats.no_time;
     report.epoch_extent_duplicate_clock = ...
@@ -1133,14 +1145,19 @@ for m = 1:numel(minted)
     for r = 1:numel(refs)
         % did-schema #88: one `time_reference_id` edge declared `multiple`,
         % repeated, not a numbered `time_reference_#` family
-        epochBody = addDep(epochBody, 'time_reference_id', refs{r}.base.id);
+        % [times are linked from the time, not the epoch] (Jess Haley,
+        % 2026-12-02): on the time model's schema the epoch names no time;
+        % its times name it by frame_id (did2.convert.epochTime)
+        if ~timeModel
+            epochBody = addDep(epochBody, 'time_reference_id', refs{r}.base.id);
+        end
         % TWO LISTS, TWO JOBS. `extraBodies` gets the body VALIDATED (it joins
         % rebuildIn); `extentRefIds` gets it EMITTED (the append loop after the
         % mint). Using only the first is what dropped them in 68a1900.
         extraBodies{end+1} = refs{r}; %#ok<AGROW>
         extentRefIds{end+1} = refs{r}.base.id; %#ok<AGROW>
         [rc, rs, rd] = extentValue(refs{r});
-        extentByKey(extentKey(epochBody.base.id, depValueOf(refs{r}, 'referent_id'), rc)) = ...
+        extentByKey(extentKey(epochBody.base.id, referentOf(refs{r}), rc)) = ...
             {refs{r}.base.id, rs, rd};
     end
     % Code scanning flags this line as "variable appears to change size on
@@ -1689,7 +1706,7 @@ for k = 1:n
     for r = 1:numel(newRefs)
         nr = newRefs{r};
         [rc, rs, rd] = extentValue(nr);
-        ek = extentKey(depValueOf(nr, 'epoch_holder'), depValueOf(nr, 'referent_id'), rc);
+        ek = extentKey(depValueOf(nr, 'epoch_holder'), referentOf(nr), rc);
         if isKey(extentByKey, ek)
             % the other endpoint just minted the same one: share it
             prior = extentByKey(ek);
@@ -1700,7 +1717,9 @@ for k = 1:n
         holder = depValueOf(nr, 'epoch_holder');
         nr = rmEpochHolder(nr);
         m = mintedIdxById(holder);
-        minted{m} = addDep(minted{m}, 'time_reference_id', nr.base.id);
+        if ~timeModel
+            minted{m} = addDep(minted{m}, 'time_reference_id', nr.base.id);
+        end
         extraBodies{end+1} = nr; %#ok<AGROW>
         extentRefIds{end+1} = nr.base.id; %#ok<AGROW>
         extentByKey(ek) = {nr.base.id, rs, rd};
@@ -2161,6 +2180,7 @@ if emitted < numel(mintedIds)
 end
 
 result.migrated = docs;
+result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
 result.summary = recountSummary(result);
 % The schema authority's own counters, carried out with the report so
 % `arming_edge_declaration_unchecked` can be read against WHY it could not look:
@@ -2277,6 +2297,7 @@ for j = 1:numel(out.migrated)
     end
 end
 result.migrated = [result.migrated, out.migrated];
+result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
 result.quarantine = [q(keep), out.quarantine];
 result.summary = recountSummary(result);
 end
@@ -2449,6 +2470,7 @@ for j = 1:numel(out.migrated)
     end
 end
 result.migrated = [result.migrated, out.migrated, carriedV1];
+result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
 if isempty(out.quarantine)
     result.quarantine = q(keep);
 else
@@ -2479,6 +2501,14 @@ if ~isfield(result, 'deferred_bath_anchors') || isempty(result.deferred_bath_anc
 end
 anchors = result.deferred_bath_anchors;
 report.bath_anchors_handed_over = numel(anchors);
+if did2.convert.timeModel(options.SchemaCache)
+    % THE TIME MODEL (did-schema #306): "during the epoch, on its clock" has no
+    % decided shape (a time with no reading has no clock), and the anchor
+    % handed over is the session's one shared time (did2.convert.sessionTime),
+    % which must not be re-pointed. The baths keep the session time; counted.
+    report.bath_anchors_left_time_model = numel(anchors);
+    return;
+end
 present = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(result.migrated)
     try
@@ -2952,6 +2982,12 @@ function [clk, startSec, durSec] = extentValue(ref)
 %   2026-10-26 [clock terms get nodes]: code compares clock nodes first).
 clk = ''; startSec = NaN; durSec = NaN;
 if isa(ref, 'did2.document'); ref = ref.toStruct(); end
+if isfield(ref, 'document_class') && strcmp(char(ref.document_class.class_name), 'time_reference')
+    % the time model's epoch time (did2.convert.epochTime): its v1 clock and
+    % reading, in v1's units (a date clock's datenum), as today's extents
+    [clk, startSec, durSec] = timeModelExtent(ref);
+    return;
+end
 if ~isfield(ref, 'relative_time_reference'); return; end
 v = ref.relative_time_reference.value;
 if isfield(v, 'clock')
@@ -3067,6 +3103,14 @@ sec = struct('node', 'om:second-Time', 'name', 'second');
 try
     % its id derived from the (epoch, system, clock) it is the extent of
     % (did2.convert.mintId; practice (b) of [migration reliability practices])
+    if did2.convert.timeModel()
+        % the time model: the epoch's time on this clock of the device
+        % (did2.convert.epochTime), the same document its extent is
+        [ref, tmWhy] = did2.convert.epochTime(epochId, clk, t(1), t(2), 'Owner', owner, ...
+            'SessionId', sessionId, 'FoldedId', did2.convert.mintId('epoch extent time reference', ...
+                strrep(ek, char(0), '|')));
+        if isempty(ref); why = ['clock not placed in the time model: ' tmWhy]; return; end
+    else
     ref = did2.build.relativeTimeReference(owner, 'Clock', clk, ...
         'Start', t(1), 'StartSourceValue', t(1), 'StartSourceUnit', sec, ...
         'StartApproximate', false, ...
@@ -3076,6 +3120,7 @@ try
             strrep(ek, char(0), '|')), ...
         'SessionId', sessionId, 'CreationTimestamp', did2.convert.migrationTime(), ...
         'Validate', false);
+    end
 catch
     why = 'clock not in the bound set'; return;
 end
@@ -3738,7 +3783,10 @@ end
 end
 
 function [refs, stats] = epochExtentReferences(entries, sessionDocumentId, ...
-    sessionId, datestamp) %#ok<INUSL> sessionDocumentId: the caller's guard
+    sessionId, datestamp, epochId)
+% sessionDocumentId: the caller's guard, and the referent of an untied
+% extent (no owner in the time model). epochId: the epoch the extents are of
+% (the time model's frame and origin).
 %EPOCHEXTENTREFERENCES One `relative_time_reference` per DISTINCT (clock,
 %   acquisition system) of an epoch.
 %
@@ -3760,7 +3808,9 @@ function [refs, stats] = epochExtentReferences(entries, sessionDocumentId, ...
 %   reading stands and the second source is CARRIED (stats.carried lists its
 %   document id; [device clocks on one epoch] (4)).
 refs = {};
-stats = struct('no_time', 0, 'duplicate', 0, 'conflicting', 0, 'carried', {{}});
+stats = struct('no_time', 0, 'duplicate', 0, 'conflicting', 0, 'carried', {{}}, ...
+    'dev_global_time', 0);
+timeModel = did2.convert.timeModel();
 seen = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(entries)
     e = entries{k};
@@ -3785,6 +3835,29 @@ for k = 1:numel(entries)
     % built through did2.build. A clock name outside the bound set is refused
     % by the builder and counted, never guessed.
     sec = struct('node', 'om:second-Time', 'name', 'second');
+    if timeModel
+        % THE TIME MODEL (did-schema #306): the epoch's time on this clock,
+        % origin and frame the epoch, owner the device (none for an untied
+        % extent, whose referent today is the session document)
+        owner = e.system;
+        if strcmp(owner, sessionDocumentId); owner = ''; end
+        folded = did2.convert.mintId(['epoch clock ' e.name ' on ' char(e.system)], char(e.source));
+        [ref, why] = did2.convert.epochTime(epochId, e.name, e.t0, e.t1, 'Owner', owner, ...
+            'SessionId', sessionId, 'CreationTimestamp', datestamp, 'FoldedId', folded);
+        if strcmp(why, 'dev_global_time')
+            % [dev_global_time unit is measured]: the epoch's source is
+            % carried as v1 until the clock's unit is measured
+            stats.dev_global_time = stats.dev_global_time + 1;
+            stats.carried{end+1} = e.source;
+            continue;
+        end
+        if isempty(ref)
+            stats.no_time = stats.no_time + 1;
+            continue;
+        end
+        refs{end+1} = ref; %#ok<AGROW>
+        continue;
+    end
     try
         % its id derived from the source that states the clock, and the
         % clock and system (did2.convert.mintId; practice (b) of [migration
@@ -4097,4 +4170,39 @@ function tf = isElementEpochSlice(className, docId, passOneCarried)
 % handed on, not one it carried
 tf = strcmp(className, 'acquisition_epoch') || (strcmp(className, 'element_epoch') ...
     && ~(~isempty(docId) && isKey(passOneCarried, char(docId))));
+end
+
+function r = referentOf(ref)
+%REFERENTOF What a per-system reference is on: today's `referent_id`, or, in
+%   the time model, its `clock_owner_id` ('' for an untied extent).
+r = depValueOf(ref, 'referent_id');
+if isempty(r)
+    r = depValueOf(ref, 'clock_owner_id');
+end
+end
+
+function [clk, startV, durV] = timeModelExtent(ref)
+%TIMEMODELEXTENT A time-model epoch time's v1 clock and reading in v1's units.
+clk = ''; startV = NaN; durV = NaN;
+if ~isfield(ref, 'time_reference') || ~isfield(ref.time_reference, 'value')
+    return;
+end
+v = ref.time_reference.value;
+if ~isfield(v, 'start') || ~isstruct(v.start); return; end
+if isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
+    r0 = did2.build.datetimeReading(v.start);
+    clk = 'exp_global_time';
+    if r0.instant; clk = 'utc'; end
+    startV = r0.datenum;
+    if isfield(v, 'end') && isstruct(v.('end')) && isfield(v.('end'), 'datetime')
+        r1 = did2.build.datetimeReading(v.('end'));
+        durV = r1.datenum - r0.datenum;
+    end
+elseif isfield(v.start, 'seconds') && ~isempty(v.start.seconds)
+    clk = 'dev_local_time';
+    startV = double(v.start.seconds);
+    if isfield(v, 'end') && isstruct(v.('end')) && isfield(v.('end'), 'seconds')
+        durV = double(v.('end').seconds) - startV;
+    end
+end
 end
