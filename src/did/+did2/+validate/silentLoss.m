@@ -784,6 +784,11 @@ for k = 1:numel(bodies)
             report.cardinality_denominator.family_checks = ...
                 report.cardinality_denominator.family_checks + 1;
             found = countFamily(body, fam.name);
+            if fam.rule_min > fam.min_count && ~hasInlineTime(body)
+                % [an interaction has a time]: the rule, not min_count, asks
+                % for one (an inline time satisfies it instead)
+                fam.min_count = fam.rule_min;
+            end
             bad = found < fam.min_count || ...
                   (~isnan(fam.max_count) && found > fam.max_count);
             if bad
@@ -1121,8 +1126,16 @@ function fams = declaredFamilies(cache, className)
 %   class it refers to has `time_reference` in its chain. `epoch`'s family
 %   refers to `relative_reference`, a subclass, and qualifies for that reason
 %   rather than by being listed anywhere.
+%
+%   `rule_min` is 1 for `time_reference_id` when a class of the chain declares
+%   the rule `interaction_has_time` (Decided by Jess Haley, 2026-12-02 [an
+%   interaction has a time], did-schema #306): the time model drops that
+%   edge's `min_count` 1 because a time may be inline, and the rule asks for
+%   a shared or an inline time. The count check reads it as a minimum of 1
+%   for a document with no inline `time_reference`, so an interaction with no
+%   time is still reported. 0 otherwise.
 fams = struct('name', {}, 'min_count', {}, 'max_count', {}, 'unique_by', {}, ...
-    'refers_to', {});
+    'refers_to', {}, 'rule_min', {});
 try
     chain = cache.classChain(className);
 catch
@@ -1171,7 +1184,47 @@ for k = 1:numel(chain)
         end
         if any(strcmp({fams.name}, n)); continue; end
         fams(end+1) = struct('name', n, 'min_count', lo, 'max_count', hi, ...
-            'unique_by', uq, 'refers_to', rt); %#ok<AGROW>
+            'unique_by', uq, 'refers_to', rt, 'rule_min', 0); %#ok<AGROW>
+    end
+end
+k = find(strcmp({fams.name}, 'time_reference_id'), 1);
+if ~isempty(k) && chainDeclaresRuleName(cache, chain, 'interaction_has_time')
+    fams(k).rule_min = 1;
+end
+end
+
+function tf = chainDeclaresRuleName(cache, chain, ruleName)
+tf = false;
+for k = 1:numel(chain)
+    try
+        c = cache.getClass(chain{k});
+    catch
+        continue;
+    end
+    if ~isfield(c, 'rules') || isempty(c.rules); continue; end
+    rules = c.rules;
+    if isstruct(rules); rules = num2cell(rules(:)'); end
+    for r = 1:numel(rules)
+        if isstruct(rules{r}) && isfield(rules{r}, 'name') && strcmp(char(rules{r}.name), ruleName)
+            tf = true;
+            return;
+        end
+    end
+end
+end
+
+function tf = hasInlineTime(body)
+% a block holding a filled inline `time_reference` (an interaction's own
+% moment, [shared time for a moment in its own right])
+tf = false;
+if ~isstruct(body); return; end
+names = setdiff(fieldnames(body), {'document_class', 'depends_on', 'files', 'file', 'base'});
+for k = 1:numel(names)
+    b = body.(names{k});
+    if isstruct(b) && isscalar(b) && isfield(b, 'time_reference') ...
+            && isstruct(b.time_reference) && ~isempty(fieldnames(b.time_reference))
+        tf = true;
+        return;
     end
 end
 end
