@@ -781,6 +781,21 @@ classdef query
                 end
                 return;
             end
+            if strcmp(fieldPath, 'base.id') && isstruct(s) && isscalar(s) ...
+                    && ~isfield(s, 'base') && isfield(s, 'id') ...
+                    && isfield(s, 'document_class')
+                % THE SECOND ALIAS: a FLAT document (did-schema [flat document
+                % layout is the target], Jess Haley, 2026-11-30) keeps its id
+                % at `id` and has no `base` block, so `base.id` (NDI's
+                % `ndi.query('base.id', ...)`) reads `id` there, as
+                % did2.document/get and did2.document.idOf do. A nested
+                % document has a `base` block and reads as before. A
+                % hasanyelement element (no document_class) is not aliased.
+                % did2.database.compileQuery answers it from documents.id on
+                % a flat schema.
+                values = {s.id};
+                return;
+            end
             parts = did2.query.splitPath(fieldPath);
             current = {s};
             for k = 1:numel(parts)

@@ -144,13 +144,8 @@ error('did2:validate:invalidInput', ...
 end
 
 function id = docId(doc)
-if isa(doc, 'did2.document')
-    id = char(doc.get('base.id'));
-elseif isstruct(doc) && isfield(doc, 'base') && isfield(doc.base, 'id')
-    id = char(doc.base.id);
-else
-    id = '';
-end
+% the id in either layout (did2.document.idOf): base.id, or a flat id
+id = did2.document.idOf(doc);
 end
 
 function cls = docClass(doc)
