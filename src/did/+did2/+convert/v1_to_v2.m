@@ -215,11 +215,16 @@ HAND_ON_CLASSES = {'syncrule', 'epochfiles_ingested', 'stimulus_response_scalar'
     'daqreader_epochdata_ingested', 'daqreader_image_epochdata_ingested', ...
     'daqreader_mfdaq_epochdata_ingested', 'element_epoch'};
 
-% a migrator transcribes the v1 source's own terms, which the term
-% registry (strictMode 'TermRegistry', tenet T19) need not hold yet: the check
-% is for imports, so it is off while this runs and restored after
-prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
-restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
+% The T19 TermRegistry check is left as the caller set it (armed by default),
+% so a term a migrator builds that the registry does not hold is an error,
+% did2:build:unregisteredTerm, and the per-body catch below quarantines that
+% document (the term is still collected when
+% did2.build.unregisteredTerms('-collect') is on). [early migration pieces
+% fixed] item 3 (Jess Haley, 2026-10-26, did-schema
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): the check stays
+% on during migration, an unregistered term becoming a carry with a register
+% row or a registry row. Until then this call turned the check off while it
+% ran.
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration

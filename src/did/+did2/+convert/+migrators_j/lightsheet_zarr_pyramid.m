@@ -275,7 +275,12 @@ if ~isempty(pipelineVersion)
     % No time reference: an assertion declares no time_reference_id
     % (statement.json's depends_on is entity_id and value_id only), and
     % ndi.setup.V2.entityDocuments passes none.
-    versionAssertion = did2.build.statement('assertion', softwareId, 'version', ...
+    % [lightsheet pipeline version is version number] (Decided by Jess Haley,
+    % 2026-12-02, did-schema did_v2_go_forward_class_audit.md): the registered
+    % IAO:0000129 "version number", as every other software version
+    % (private/jSoftware); "version" is not a registered term
+    versionAssertion = did2.build.statement('assertion', softwareId, ...
+        did2.build.term('IAO:0000129', 'version number'), ...
         did2.build.valueCell('text', {pipelineVersion}), ...
         'SessionId', sessionId, 'CreationTimestamp', created, 'Validate', false, 'ValueKind', 'text');
 end

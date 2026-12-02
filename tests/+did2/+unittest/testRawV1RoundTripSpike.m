@@ -445,7 +445,7 @@ c = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 end
 
 function s = quarantineText(out)
-s = strjoin(arrayfun(@(q) sprintf('%s|%s|%s', q.class_name, q.identifier, q.message), ...
+s = strjoin(arrayfun(@(q) sprintf('%s|%s|%s', q.class_name, q.identifier, q.reason), ...
     out.quarantine, 'UniformOutput', false), '; ');
 end
 

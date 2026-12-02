@@ -1136,7 +1136,12 @@ d.base = struct('id','csx_1','session_id','sess_09','name','cs','datestamp','202
 d.app = struct('name','ndi.calc.vis.contrast_sensitivity','version','1.0','url','https://github.com/VH-Lab/NDI-matlab','os','Linux','os_version','22.04','interpreter','MATLAB','interpreter_version','24.2');
 d.contrastsensitivity_calc = struct('spatial_frequencies',[0.5 1 2 4], ...
     'sensitivity_RB',[10 20 15 5], 'response_type','mean', ...
-    'input_parameters', struct('threshold',1));
+    'input_parameters', struct());
+% [fixture terms F2 and F13-F16] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md), F16: the calculator takes no input
+% parameters (its writer says so, and a Soph document holds
+% `input_parameters: []`), so the `threshold` setting this fixture held, a
+% fixture artifact, is gone.
 batch = { sub, resp, d };
 end
 

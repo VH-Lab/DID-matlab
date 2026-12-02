@@ -92,13 +92,26 @@ if isfield(preBody, 'spike_extraction_parameters_modification') ...
     blk = preBody.spike_extraction_parameters_modification;
 end
 
-[entries, other] = jSpikeExtractionSettings(blk);
+[entries, other, settingsUnplaced] = jSpikeExtractionSettings(blk);
+% [spike extractor filter is a method] and [multi-step methods are pipelines]
+% (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md): the six filter settings are one filter
+% `method`, the first step of a pipeline whose second step is this
+% document's detection settings (jSpikeFilterStep, jMethodSteps); with no
+% filter (filter_type 'none') the detection settings are one method, as
+% before. [the pipeline records what v1 NDI ran] and [a filter step's
+% presence is the do_filter record] (Decided by Jess Haley, 2026-12-02): the
+% step is there whenever filter_type names a filter; a do_filter that agrees
+% is not stored, one that contradicts filter_type carries (carry-189).
+[filterStep, other, filterUnplaced, filterMalformed] = jSpikeFilterStep(other);
 
 % THE RAW READ (see READS RAW v1 above). The bag reads every field of the
 % block, so the block's own fields are all read; the other blocks, base and
 % edges are checked.
 src = preBody;
-blockFields = fieldnames(blk);
+% [unknown v1 field carries the document] (Jess Haley, 2026-12-01): the
+% template's fields, not the block's own (jSpikeExtractionFields)
+blockFields = jSpikeExtractionFields();
 [preBody, collision, unplaced] = jRawAccount(src, struct( ...
     'spike_extraction_parameters_modification', {blockFields(:)'}, ...
     'app', {{'name', 'version', 'url', 'os', 'os_version', 'interpreter', 'interpreter_version'}}, ...
@@ -109,8 +122,34 @@ if jRawCarry('spike_extraction_parameters_modification', src, collision, unplace
     return;
 end
 
+before = {};
+if ~isempty(filterStep); before = {filterStep}; end
+[~, nameUnplaced] = jMethodSteps(preBody, {}, before, {});
+if ~isempty(filterMalformed) && ~jNamesRunEnvironment(preBody)
+    % carry-register: carry-189
+    did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters_modification', char(src.base.id), ...
+        ['[carry-189] malformed: ' strjoin(filterMalformed, '; ')]);
+    bodies = {src};
+    return;
+end
+if ~isempty([settingsUnplaced, filterUnplaced, nameUnplaced]) && ~jNamesRunEnvironment(preBody)
+    % carry-register: carry-186
+    did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters_modification', char(src.base.id), ...
+        ['[carry-186] not_modelled: ' strjoin([settingsUnplaced, filterUnplaced, nameUnplaced], '; ')]);
+    bodies = {src};
+    return;
+end
 bodies = jMethodParameters(preBody, entries, other, ...
     'DerivedFromSrc', 'extraction_parameters_id');
+[bodies, stepsUnplaced] = jMethodSteps(preBody, bodies, before, {});
+unplacedSteps = stepsUnplaced;
+if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')
+    % carry-register: carry-186
+    did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters_modification', char(src.base.id), ...
+        ['[carry-186] not_modelled: ' strjoin(unplacedSteps, '; ')]);
+    bodies = {src};
+    return;
+end
 if isscalar(bodies) && isequaln(bodies{1}, preBody)
     bodies = {src};   % a carry is the untouched v1 source
 end

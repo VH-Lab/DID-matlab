@@ -12,16 +12,31 @@ function [blk, v1, bad] = spikeExtractionBlock(entries, v1)
 %
 %   See also did2.convert.roundtrip.spike_extraction_parameters.
 
-BOUND = {'refractory period', 'waveform window start', 'waveform window duration', ...
-    'standard-deviation threshold', 'absolute voltage threshold'};
+% Each decided parameter and the v1 field it is ([spike extractor settings
+% terms], [fixture terms F2 and F13-F16], [spike waveform window is start and
+% end], Jess Haley, 2026-12-01; jSpikeExtractionSettings). The names written
+% before those decisions are read too.
+BOUND = { ...
+    'detection refractory period',   'refractory_time'; ...
+    'refractory period',             'refractory_time'; ...
+    'analysis window start',         'spike_start_time'; ...
+    'waveform window start',         'spike_start_time'; ...
+    'analysis window end',           'spike_end_time'; ...
+    'threshold crossing direction',  'threshold_sign'; ...
+    'peak search window duration',   'center_range_time'; ...
+    'processing segment duration',   'read_time'; ...
+    'waveform window duration',      '*duration'; ...
+    'standard-deviation threshold',  '*sd'; ...
+    'Threshold',                     '*absolute'; ...
+    'absolute voltage threshold',    '*absolute'};
 blk = struct();
 bad = {};
 rest = {};
-vals = cell(1, numel(BOUND));   % the number of each bound variable, {} when absent
+vals = struct();   % the number of each v1 field (or *duration, *sd, *absolute)
 for k = 1:numel(entries)
     e = entries{k};
     [~, name] = termParts(getIn(e, 'variable'));
-    hit = find(strcmpi(BOUND, name), 1);
+    hit = find(strcmpi(BOUND(:, 1), name), 1);
     if isempty(hit)
         rest{end+1} = e; %#ok<AGROW>
         continue;
@@ -31,10 +46,11 @@ for k = 1:numel(entries)
         bad{end+1} = sprintf('parameter "%s" states no number', name); %#ok<AGROW>
         continue;
     end
-    if ~isempty(vals{hit})
+    f = matlab.lang.makeValidName(BOUND{hit, 2});
+    if isfield(vals, f)
         bad{end+1} = sprintf('parameter "%s" is stated twice', name); %#ok<AGROW>
     end
-    vals{hit} = x;
+    vals.(f) = x;
 end
 [bag, more] = methodParameters(rest);
 bad = [bad, more];
@@ -47,27 +63,35 @@ if isfield(bag, 'filter') && isstruct(bag.filter)
         bag.(fns{k}) = f.(fns{k});
     end
 end
-if ~isempty(vals{1})
-    blk.refractory_time = vals{1};
-end
-if ~isempty(vals{2})
-    blk.spike_start_time = vals{2};
-    if ~isempty(vals{3})
-        blk.spike_end_time = vals{2} + vals{3};
+for f = {'refractory_time', 'spike_start_time', 'spike_end_time', ...
+        'threshold_sign', 'center_range_time', 'read_time'}
+    if isfield(vals, f{1})
+        blk.(f{1}) = vals.(f{1});
     end
-elseif ~isempty(vals{3})
-    bad{end+1} = 'a waveform window duration with no start';
 end
-if ~isempty(vals{4})
+dur = matlab.lang.makeValidName('*duration');
+if isfield(vals, dur)
+    % a document written before [spike waveform window is start and end]
+    if ~isfield(blk, 'spike_start_time')
+        bad{end+1} = 'a waveform window duration with no start';
+    elseif isfield(blk, 'spike_end_time')
+        bad{end+1} = 'a waveform window end and a duration';
+    else
+        blk.spike_end_time = blk.spike_start_time + vals.(dur);
+    end
+end
+sd = matlab.lang.makeValidName('*sd');
+ab = matlab.lang.makeValidName('*absolute');
+if isfield(vals, sd)
     blk.threshold_method = 'standard_deviation';
-    blk.threshold_parameter = vals{4};
+    blk.threshold_parameter = vals.(sd);
 end
-if ~isempty(vals{5})
-    if ~isempty(vals{4})
+if isfield(vals, ab)
+    if isfield(vals, sd)
         bad{end+1} = 'two threshold parameters';
     end
     blk.threshold_method = 'absolute';
-    blk.threshold_parameter = vals{5};
+    blk.threshold_parameter = vals.(ab);
 end
 bag = templateSpelling(bag, {'center_range_time', 'overlap', 'read_time', 'refractory_time', ...
     'spike_start_time', 'spike_end_time', 'do_filter', 'filter_type', 'filter_low', ...

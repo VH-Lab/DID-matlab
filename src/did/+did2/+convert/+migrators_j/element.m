@@ -480,7 +480,12 @@ end
 % a sorted unit (entity type cell or Group) keeps no `element type` assertion:
 % [cell spellings are one meaning], [cell spellings amended] (header)
 isUnit = isSortedUnit(type) && any(strcmp(entityType, {'cell', 'Group'}));
-if ~isempty(type) && ~isUnit ...
+% [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md), F20: no `element type` assertion is
+% written for an ensemble ([element type is a device kind term], [ensemble has
+% members]: the Group its members' `member_of` relations point into says it)
+isEnsemble = strcmp(entityType, 'Group') && strcmp(strtrim(type), 'ensemble');
+if ~isempty(type) && ~isUnit && ~isEnsemble ...
         && ~(isDevice && strcmp(did2.convert.elementTypeOfKind(kindTerm.node), type))
     % the v1 word exactly as v1 wrote it: a registered term is taken only when
     % its name IS the word. jLabel matches the registry ignoring case, and since
@@ -527,9 +532,13 @@ end
 % before that decision; NDI-matlab's readers and the round trip read both.
 rebuiltClass = did2.convert.elementClassOfKind(elementClassKind(entityType, type), type);
 if ~isempty(ndiClass) && ~strcmp(rebuiltClass, strtrim(ndiClass))
+    % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01, did-schema
+    % did_v2_go_forward_class_audit.md), F19: the class name is written as
+    % TEXT, not a term, as `session_creator` is under [census terms]
     bodies{end+1} = jStatement(preBody, 'assertion', elementId, ...
         did2.convert.registeredTerm('EMPTY:0000401', 'software class'), ...
-        jLabel(ndiClass), 'ValueKind', 'term');
+        did2.build.valueCell('text', {strtrim(char(ndiClass))}, 'Canonical', 'text'), ...
+        'ValueKind', 'text');
     did2.convert.reportNote('element_class_not_rebuilt', 'element', elementId, ...
         sprintf(['ndi_element_class "%s" (type "%s", entity type %s) rebuilds as "%s": ' ...
         'the "ndi element class" assertion is kept ([ndi element class not kept]: ' ...

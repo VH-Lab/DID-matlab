@@ -151,13 +151,47 @@ if ~isempty(strtrim(omId)) && ~isLabStrain && ~isMinted ...
     return;
 end
 
+% A STRAIN WITH NO ONTOLOGY NODE WHOSE NAME IS NOT REGISTERED. Decided by Jess
+% Haley, 2026-12-01 [Dab Cre subjects carried until the import] (did-schema
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486, #568): with the
+% term check on in v1_to_v2, "the 115 Dab `openminds_subject` documents whose
+% strain is a name-only Cre line ("OTR-IRES-Cre" 56, "AVP-Cre" 49, "CRF-Cre"
+% 10) are carried whole as v1 under a document-scoped carry row until the Dab
+% import maps them; nothing unregistered is written". A name-only Strain term
+% (after jOntologyTerm, which gives a name registered with a node its node)
+% that the term registry does not hold is carried: the untouched v1 source,
+% with a `carried_as_v1` note citing carry-182. The carry is made exactly
+% where did2.build would refuse the term: with strictMode('TermRegistry') on
+% (armed by default; v1_to_v2 leaves it as the caller set it, #568), on a
+% schema whose term registry does not hold it (did2.schema.termRegistered, the
+% test the builder's checkTerm makes). With the check off the term is written
+% by name, as the caller asked, and the document converts as below (as
+% carry-180 does for a bath: did2.convert.resolveDeferredBaths carries a bath
+% only on the builder's refusal).
+if isLabStrain
+    [refused, why] = strainTermRefused(valueTerm);
+    if refused
+        % carry-register: carry-182
+        did2.convert.reportNote('carried_as_v1', 'openminds_subject', char(preBody.base.id), ...
+            ['[carry-182] needs_mapping: the Strain "' jGetChar(flds, 'name') '" names ' ...
+            'no ontology node and its name is not a registered term (' why '); the ' ...
+            'document is carried whole as v1 until the dataset''s import maps it ' ...
+            '([Dab Cre subjects carried until the import])']);
+        v2Body = {src};   % a carry is the untouched v1 source
+        return;
+    end
+end
+
 % A STRAIN WITH NO ONTOLOGY NODE. Decided by Jess Haley, 2026-11-30 [Dab Cre
 % lines carry row] (did-schema did_v2_go_forward_class_audit.md;
 % VH-Lab/DID-matlab#486): carry-178, a field-scoped `needs_mapping` row "for
 % an openMINDS Strain with no ontology node (Dab's OTR-IRES-Cre, AVP-Cre,
 % CRF-Cre): the subject converts, its strain term is written by name only, and
 % the Dab import supplies the node" (after [Dab Cre lines wait for the
-% import]). The document converts as before; the field the row names,
+% import]). Since [Dab Cre subjects carried until the import] (above) a
+% name-only Strain converts only when did2.build would not refuse its term
+% (a staged term, named with no node; the check off; or a schema with no term
+% registry). The document then converts; the field the row names,
 % `openminds.fields.ontologyIdentifier`, is held in the run's migration report
 % as a carried field ([one-field carry in the migration report]), its value
 % as v1 wrote it. A Strain whose node is read (an ontology identifier of any
@@ -227,6 +261,27 @@ v = '';
 if isfield(flds, 'ontologyIdentifier')
     v = flds.ontologyIdentifier;
 end
+end
+
+function [tf, why] = strainTermRefused(t)
+%STRAINTERMREFUSED Would did2.build refuse the name-only Strain term T? True
+%   when strictMode('TermRegistry') is on, the schema has a term registry, and
+%   did2.schema.termRegistered says the registry does not hold T (a name-only
+%   term passes only as a STAGED term; a name the registry holds with a node
+%   has been given that node by jOntologyTerm already). The same three tests
+%   did2.build's checkTerm makes. WHY is termRegistered's reason ('' when TF
+%   is false).
+tf = false;
+why = '';
+if ~did2.schema.cache.strictMode('TermRegistry')
+    return;
+end
+ix = did2.schema.termIndex();
+if ~ix.present
+    return;
+end
+[registered, why] = did2.schema.termRegistered(t, ix);
+tf = ~registered;
 end
 
 function s = firstNonEmpty(varargin)
