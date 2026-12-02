@@ -194,6 +194,21 @@ if strcmp(family, 'oridir')
     spec.spellings = struct('paths', {{[resultBlock '.vector.Hotelling2Test'], ...
         [resultBlock '.vector.hotelling2test']}}, ...
         'why', '[hotelling spellings are one field] (Jess Haley, 2026-10-27)');
+    % [bandwidth accepted, not stored] (Decided by Jess Haley, 2026-12-01,
+    % did-schema did_v2_go_forward_class_audit.md; did-schema#435): v1
+    % `vector.bandwidth` is not written; it is computed from the stored half
+    % points (did2.convert.oridirBandwidth), so a v1 bandwidth equal to that
+    % is restated, and one v1 did not write is not invented
+    if isfield(blk, 'vector') && isstruct(blk.vector) && ~isfield(blk.vector, 'bandwidth') ...
+            && isfield(blk.vector, 'half_low') && isfield(blk.vector, 'half_high')
+        bw = did2.convert.oridirBandwidth(blk.vector.half_low, blk.vector.half_high);
+        if ~isempty(bw)
+            spec.equivalents(end+1) = struct('path', [resultBlock '.vector.bandwidth'], ...
+                'values', {{bw}}, 'why', ['computed from the stored half points: ' ...
+                'Inf when either is NaN, else log2(half_high/half_low) ' ...
+                '([bandwidth accepted, not stored], Jess Haley, 2026-12-01)']);
+        end
+    end
 end
 if strcmp(family, 'stimulus')
     % [tuning log in notes], [varied properties are conditions by V2 name]

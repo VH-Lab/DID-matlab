@@ -384,6 +384,8 @@ report = struct( ...
     'orphans_seen',                            0, ...
     'orphans_dropped_identical_twin',          0, ...
     'orphans_kept_no_identical_twin',          0, ...
+    ... % [mean+F1 is derived from mean and F1] (Jess Haley, 2026-12-01)
+    'derived_responses_seen',                  0, ...
     'ran',                                     false);
 result.response_parameters_fold = report;
 
@@ -426,6 +428,18 @@ for k = 1:n
         % a pre-port document's joined class name that way)
         [leafDir, leafKind] = did2.convert.statementKind(b);
         isLeaf(k)  = strcmp(leafDir, DIRECTION) && strcmp(leafKind, VALUE_KIND);
+        % [mean+F1 is derived from mean and F1] (Decided by Jess Haley,
+        % 2026-12-01, did-schema did_v2_go_forward_class_audit.md;
+        % did-schema#437): a 'mean+F1' response is derived from the mean and
+        % F1 responses its inputs name, not measured. It is not a leaf here:
+        % it gets no spike-times input, and it is not a user of its
+        % parameters document in the freq_response and isspike checks, which
+        % are about the F1 response that document was made for
+        % (did2.convert.isDerivedResponse)
+        if isLeaf(k) && did2.convert.isDerivedResponse(b)
+            isLeaf(k) = false;
+            report.derived_responses_seen = report.derived_responses_seen + 1;
+        end
         docIds{k}  = baseField(b, 'id');
     catch
         report.documents_unreadable = report.documents_unreadable + 1;

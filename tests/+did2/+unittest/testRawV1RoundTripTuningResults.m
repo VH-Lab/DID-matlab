@@ -134,13 +134,19 @@ vec = v1.orientation_direction_tuning.vector;
 verifyEqual(testCase, iv.half_maximum_below, vec.half_low);
 verifyEqual(testCase, iv.half_maximum_above, vec.half_high);
 verifyEqual(testCase, iv.full_width_half_height, vec.fwhh);
-verifyEqual(testCase, iv.bandwidth, vec.bandwidth);
+% UPDATED 2026-12-01: [bandwidth accepted, not stored] (Decided by Jess
+% Haley, did-schema did_v2_go_forward_class_audit.md; did-schema#435): the
+% writer's bandwidth is accepted and not written; the round trip restates it
+% from the half points
+verifyFalse(testCase, isfield(iv, 'bandwidth'), 'bandwidth is not stored');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'oridir with half-height values', {});
-for f = {'half_low', 'half_high', 'fwhh', 'bandwidth'}
+for f = {'half_low', 'half_high', 'fwhh'}
     verifyTrue(testCase, any(strcmp(r.matched, ['orientation_direction_tuning.vector.' f{1}])), f{1});
 end
+verifyTrue(testCase, any(strcmp(r.restated, 'orientation_direction_tuning.vector.bandwidth')), ...
+    'bandwidth is restated from the half points');
 out = did2.convert.v1_to_v2({v1}, 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEmpty(testCase, out.quarantine, 'the converted document validates');
 end
@@ -178,11 +184,15 @@ end
 out = runRaw(v1);
 verifyEmpty(testCase, out.quarantine);
 [iv, leaf] = halfHeightOf(out, v1.base.id);
-for f = {'half_maximum_below', 'half_maximum_above', 'full_width_half_height', 'bandwidth'}
+for f = {'half_maximum_below', 'half_maximum_above', 'full_width_half_height'}
     verifyTrue(testCase, isnan(iv.(f{1})), [f{1} ' is NaN']);
     verifyTrue(testCase, contains(leaf.statement.notes, [f{1} ' is NaN']), ...
         sprintf('T14: the reason is in notes: %s', leaf.statement.notes));
 end
+% [bandwidth accepted, not stored]: the writer's Inf is what the NaN half
+% points give, so it is accepted, not written, and restated
+verifyFalse(testCase, isfield(iv, 'bandwidth'), 'bandwidth is not stored');
+verifyFalse(testCase, contains(leaf.statement.notes, 'bandwidth'), leaf.statement.notes);
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'oridir half-height points not found', {});
@@ -201,6 +211,70 @@ verifyCarried(testCase, v1, 'orientation_direction_tuning.vector.bandwidth');
 v1 = oridirHalfHeight();
 v1.orientation_direction_tuning.vector.fwhh = NaN;
 verifyCarried(testCase, v1, 'orientation_direction_tuning.vector.fwhh');
+end
+
+% ============ [bandwidth accepted, not stored], [old octave fwhh carried] ====
+% Decided by Jess Haley, 2026-12-01 (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md; Waltham-Data-Science/
+% did-schema#435 and #436).
+
+function testABandwidthTheHalfPointsDoNotGiveIsCarried(testCase)
+% accepted only when it IS log2(half_high/half_low) of the stored points:
+% one that is not is not recoverable, so the document carries (carry-056)
+if ~schemaDeclaresHalfHeight()
+    return;
+end
+v1 = oridirHalfHeight();
+v1.orientation_direction_tuning.vector.bandwidth = ...
+    v1.orientation_direction_tuning.vector.bandwidth + 0.5;
+verifyCarried(testCase, v1, '[carry-056] orientation_direction_tuning.vector.bandwidth');
+end
+
+function testTheWriterWithoutBandwidthConvertsAndInventsNone(testCase)
+% NDI-matlab 13c349ab6 (in the locked NDI-matlab main template) and
+% NDIcalc-vis-matlab after 3c9b1fd write half_low, half_high and fwhh, no
+% bandwidth: the round trip writes none back
+if ~schemaDeclaresHalfHeight()
+    return;
+end
+v1 = oridirHalfHeight();
+v1.orientation_direction_tuning.vector = rmfield(v1.orientation_direction_tuning.vector, 'bandwidth');
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine);
+iv = halfHeightOf(out, v1.base.id);
+verifyFalse(testCase, isfield(iv, 'bandwidth'));
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyFalse(testCase, r.carried);
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'oridir without bandwidth', {});
+end
+
+function testTheOldOctaveFwhhIsCarried(testCase)
+% NDIcalc-vis-matlab d015cbc wrote vector.fwhh = compute_bandwidth(angles,
+% mean) (log2(high/low), octaves) and no half points. Its value on this
+% mock curve is 5.3219280948873617 (d015cbc +vis/+oridir/+index/
+% compute_bandwidth.m and compute_halfwidth.m on the stored direction and
+% mean, in MATLAB: tools/scratch.m probe 13, DID-matlab run job
+% 143276169181). It cannot become degrees, so the
+% document is carried whole as v1 (carry-187), not labelled degrees.
+v1 = oridir();
+vec = v1.orientation_direction_tuning.vector;
+for f = {'half_low', 'half_high', 'fwhh', 'bandwidth'}
+    if isfield(vec, f{1}); vec = rmfield(vec, f{1}); end
+end
+vec.fwhh = 5.3219280948873617;
+v1.orientation_direction_tuning.vector = vec;
+if ~schemaDeclaresHalfHeight()
+    verifyCarried(testCase, v1, 'orientation_direction_tuning.vector.fwhh');
+    return;
+end
+verifyCarried(testCase, v1, '[carry-187] orientation_direction_tuning.vector.fwhh');
+out = runRaw(v1);
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyTrue(testCase, r.carried);
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'old octave fwhh, carried', {});
+% the writer's not-found output is Inf: still the octave value, still carried
+v1.orientation_direction_tuning.vector.fwhh = Inf;
+verifyCarried(testCase, v1, '[carry-187] orientation_direction_tuning.vector.fwhh');
 end
 
 % ===================== fixtures =========================================

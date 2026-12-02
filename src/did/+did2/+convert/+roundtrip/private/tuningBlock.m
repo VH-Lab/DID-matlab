@@ -33,7 +33,12 @@ function [blk, bad, absFitless, absFits] = tuningBlock(leaf, family)
 %                                 its interpolated_values ([oridir half-height
 %                                 values], Jess Haley, 2026-11-09): half_low,
 %                                 half_high, fwhh, bandwidth; a NaN fwhh or
-%                                 bandwidth is the Inf the writer wrote
+%                                 bandwidth is the Inf the writer wrote.
+%                                 Since [bandwidth accepted, not stored]
+%                                 (Jess Haley, 2026-12-01) bandwidth is
+%                                 not written; one an earlier migration
+%                                 wrote is still read; tuningInverse
+%                                 restates it from the half points
 %     fitless.* (contrast, sf, tf) the calculation's interpolated_values: the
 %                                 structure, or in a list the entry with no
 %                                 response_transform ([interpolated values
