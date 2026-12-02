@@ -196,6 +196,11 @@ function out = migrationReport(action, varargin)
 %                           (practice (d) of [migration reliability
 %                           practices], Jess Haley, 2026-10-26: carry counts by
 %                           register row, with the denominator),
+%                           carried_citing_no_row_by_class {class, count}
+%                           (every class, uncapped; its counts sum to
+%                           carried_citing_no_row: [kept epoch-file documents
+%                           cite carry rows], Jess Haley, 2026-12-02,
+%                           VH-Lab/NDI-matlab#1352),
 %                           known_v1_defects (entries listed),
 %                           inputs_not_found (entries listed),
 %                           carried_fields (entries listed),
@@ -668,17 +673,21 @@ c.gaps_by_class = tally({gaps.class}, 'class');
 c.carried_as_v1 = numel(carried);
 rows = {};
 citing = 0;
+uncitedClasses = {};
 for k = 1:numel(carried)
     r = regexp(carried(k).carry, 'carry-\d{3}', 'match');
     r = unique(r, 'stable');
     if ~isempty(r)
         citing = citing + 1;
+    else
+        uncitedClasses{end+1} = char(carried(k).class); %#ok<AGROW>
     end
     rows = [rows, r]; %#ok<AGROW>
 end
 c.carried_by_register_row = tally(rows, 'row');
 c.carried_citing_a_row = citing;
 c.carried_citing_no_row = numel(carried) - citing;
+c.carried_citing_no_row_by_class = tally(uncitedClasses, 'class');
 c.known_v1_defects = numel(defects);
 c.inputs_not_found = numel(inputs);
 end

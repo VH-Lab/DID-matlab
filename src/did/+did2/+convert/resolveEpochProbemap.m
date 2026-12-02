@@ -151,7 +151,10 @@ function [result, report] = resolveEpochProbemap(result, options)
 %     v1 ARCHIVES    a daqreader_*_epochdata_ingested is RETIRED once every file
 %                    it holds is carried by a surviving per-epoch body, verified
 %                    per document, and only if nothing that survives names it;
-%                    otherwise kept and counted (archive_* counters).
+%                    otherwise kept and counted (archive_* counters), with a
+%                    `carried_as_v1` note citing carry-191 ([kept epoch-file
+%                    documents cite carry rows], Jess Haley, 2026-12-02;
+%                    keptCarryNotes).
 %     PYRAVIEW       each pyraview level body (epochMint's fold) is re-pointed
 %                    to the recording observation emitted here for the same
 %                    element (instrument) and epoch, and the separate pyraview
@@ -173,7 +176,12 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   observations, the document itself is rewritten to `ingestion_manifest`
 %   (increment 3), GUARDED -- a document that cannot supply the manifest's two
 %   required edges (filenavigator_id, a resolvable epoch) is left as the
-%   `epochfiles_ingested` tombstone rather than quarantined. The other emissions
+%   `epochfiles_ingested` tombstone rather than quarantined, with a
+%   `carried_as_v1` note citing carry-190 that says which keep path held
+%   ([kept epoch-file documents cite carry rows], Jess Haley, 2026-12-02,
+%   did-schema docs/plans/did_v2_go_forward_class_audit.md;
+%   VH-Lab/NDI-matlab#1352; counted epochfiles_kept_carry_noted, and
+%   archives_kept_carry_noted for the archives). The other emissions
 %   are the per-probe observations and, one per epoch, the shared 'during' anchor
 %   they point at.
 %
@@ -379,6 +387,8 @@ report = struct( ...
     'rename_skipped_no_epoch',        0, ...
     'rename_quarantined',             0, ...
     'rename_skipped_rows_without_home',0, ...
+    'epochfiles_kept_carry_noted',    0, ...
+    'archives_kept_carry_noted',      0, ...
     'wiring_relations_minted',        0, ...
     'wiring_parent_device',           0, ...
     'rig_devices_indexed',            0, ...
@@ -866,6 +876,13 @@ clockBodyById = containers.Map('KeyType', 'char', 'ValueType', 'any');
 % observations that survived.
 epochSpecs = struct('src', {}, 'obsIds', {}, 'sid', {}, 'datestamp', {}, ...
     'epochString', {}, 'navId', {}, 'anchorId', {}, 'clockIds', {});
+% [kept epoch-file documents cite carry rows] (Jess Haley, 2026-12-02,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md;
+% VH-Lab/NDI-matlab#1352): why each epochfiles_ingested (carry-190) and
+% each ingested archive (carry-191) this pass keeps whole is kept, by id,
+% for its `carried_as_v1` note (noteKeptCarries)
+epochFileKeptWhy = containers.Map('KeyType', 'char', 'ValueType', 'char');
+archiveKeptWhy = containers.Map('KeyType', 'char', 'ValueType', 'char');
 % #73 review item 61: per epochfiles_ingested document, the stimulator
 % manipulations it minted -- the owners of that epoch's metadata archive.
 stimSpecs = struct('manipIds', {}, 'sid', {}, 'epochString', {}, 'navId', {});
@@ -910,6 +927,8 @@ for k = 1:n
     if isempty(es) || ~isKey(epochIdByKey, epochKey(sid, es))
         report.refused_no_epoch = report.refused_no_epoch + 1;
         report.rename_skipped_no_epoch = report.rename_skipped_no_epoch + 1;
+        epochFileKeptWhy = keepWhy(epochFileKeptWhy, docIds{k}, sprintf( ...
+            'its epoch string "%s" names no epoch of its session (refused_no_epoch)', es));
         continue;     % no epoch -> cannot fill ingestion_manifest.epoch_id; stays
     end
     epochDocId = epochIdByKey(epochKey(sid, es));
@@ -1306,9 +1325,14 @@ for k = 1:n
     if isempty(fnId)
         report.rename_skipped_no_filenavigator = ...
             report.rename_skipped_no_filenavigator + 1;
+        epochFileKeptWhy = keepWhy(epochFileKeptWhy, docIds{k}, sprintf( ...
+            'epoch "%s" has no filenavigator_id (rename_skipped_no_filenavigator)', es));
     elseif rowsWithoutHome > 0
         report.rename_skipped_rows_without_home = ...
             report.rename_skipped_rows_without_home + 1;
+        epochFileKeptWhy = keepWhy(epochFileKeptWhy, docIds{k}, sprintf( ...
+            ['%d of the %d probe-map row(s) of epoch "%s" have no home ' ...
+            '(rename_skipped_rows_without_home)'], rowsWithoutHome, numel(rowsPM), es));
     else
         renameBodyBySrcId(docIds{k}) = ...
             mkIngestionManifest(b, fnId, epochDocId, sid, datestamp);
@@ -1530,6 +1554,11 @@ if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies) ...
     % recording observation to move to -- both kept, and counted as such
     report.archive_docs_kept_unowned_files = report.archive_docs_inspected;
     report.archive_files_unowned = countArchiveFiles(bodies, archiveIdxAll);
+    for i = 1:numel(archiveIdxAll)
+        archiveKeptWhy = keepWhy(archiveKeptWhy, docIds{archiveIdxAll(i)}, ...
+            ['this pass converted nothing, so no file it holds has a new owner ' ...
+            '(archive_docs_kept_unowned_files)']);
+    end
     report.metadata_archives_carried_for_ndi = report.metadata_archives_inspected;
     report.pyraview_kept_no_recording_observation = report.pyraview_observations_seen;
     report.sorter_input_fallback_entity = report.sorter_calculations_seen;
@@ -1552,6 +1581,11 @@ if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies) ...
         end
     end
     [report, result] = quarantineNotCarried(keptEarly, report, result);
+    % [kept epoch-file documents cite carry rows]: nothing was renamed or
+    % retired, so every epochfiles_ingested and archive is kept as it came
+    [keptNotes, report] = keptCarryNotes(true(1, n), docIds, classOf, epochFileKeptWhy, ...
+        archiveKeptWhy, passOneCarried, {}, report);
+    result = noteKeptCarries(result, keptNotes);
     if ~isempty(keptEarly)
         result.summary = recountSummary(result);
     end
@@ -1977,6 +2011,17 @@ for i = 1:numel(archiveIdxAll)
     if isempty(held) || ~isempty(unowned)
         report.archive_docs_kept_unowned_files = report.archive_docs_kept_unowned_files + 1;
         report.archive_files_unowned = report.archive_files_unowned + numel(unowned);
+        if isempty(held)
+            why = 'it holds no file (archive_docs_kept_unowned_files)';
+        else
+            shown = unowned(1:min(5, numel(unowned)));
+            more = '';
+            if numel(unowned) > numel(shown); more = ', ...'; end
+            why = sprintf(['%d of the %d file(s) it holds are carried by no surviving ' ...
+                'data body (%s%s) (archive_docs_kept_unowned_files)'], numel(unowned), ...
+                numel(held), strjoin(shown, ', '), more);
+        end
+        archiveKeptWhy = keepWhy(archiveKeptWhy, docIds{k}, why);
         continue;
     end
     % [clock only on the time reference]: the archive is also the only record
@@ -1984,6 +2029,8 @@ for i = 1:numel(archiveIdxAll)
     % states with times is on an emitted time reference.
     if ~archiveClocksCarried(k, clockStatsByArchiveIdx, clockIdsByArchiveIdx, clockHasSurvivor)
         report.archive_kept_clock_not_carried = report.archive_kept_clock_not_carried + 1;
+        archiveKeptWhy = keepWhy(archiveKeptWhy, docIds{k}, ['a clock its epoch table ' ...
+            'states with times is on no emitted time reference (archive_kept_clock_not_carried)']);
         continue;
     end
     candidates{end+1} = docIds{k}; %#ok<AGROW>
@@ -2001,6 +2048,8 @@ for c = 1:numel(candidates)
     if isKey(refs, candidates{c})
         report.archive_kept_referenced = report.archive_kept_referenced + 1;
         report.archive_dangling_references = report.archive_dangling_references + 1;
+        archiveKeptWhy = keepWhy(archiveKeptWhy, candidates{c}, ...
+            'a document that survives names it (archive_kept_referenced)');
         continue;
     end
     archiveRetire(candidates{c}) = true;
@@ -2336,6 +2385,7 @@ end
 % (increment 3), id-preserved. A manifest that quarantined leaves the source
 % doc unchanged (guarded, counted rename_quarantined above).
 kept = {};
+keptUnchanged = false(1, n);   % source k is kept as it came (keptCarryNotes)
 for k = 1:n
     id = docIds{k};
     if ~isempty(id) && (isKey(retireSet, id) || isKey(removeAnchorSet, id) ...
@@ -2365,30 +2415,95 @@ for k = 1:n
             continue;
         else
             report.rename_quarantined = report.rename_quarantined + 1;
+            epochFileKeptWhy = keepWhy(epochFileKeptWhy, id, ...
+                'its ingestion_manifest fails validation (rename_quarantined)');
             % fall through: keep the source epochfiles_ingested unchanged
         end
     end
     kept{end+1} = docs{k}; %#ok<AGROW>
+    keptUnchanged(k) = true;
 end
 result.migrated = [kept, appended];
-result = noteStimulusLogCarries(result, logCarryNotes);
+% [kept epoch-file documents cite carry rows]: an archive the stimulus-log
+% step already noted (carry-170) is not noted again
+[keptNotes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochFileKeptWhy, ...
+    archiveKeptWhy, passOneCarried, {logCarryNotes.id}, report);
+result = noteKeptCarries(result, [logCarryNotes, keptNotes]);
 result.summary = recountSummary(result);
 result.epoch_probemap_fold = report;
 end
 
-function result = noteStimulusLogCarries(result, notes)
-%NOTESTIMULUSLOGCARRIES The `carried_as_v1` notes of the stimulus-log
+function result = noteKeptCarries(result, notes)
+%NOTEKEPTCARRIES The `carried_as_v1` notes of the documents this pass keeps
+%   whole, merged into RESULT.summary.migration_notes: the stimulus-log
 %   archives kept as malformed v1 ([stimulus log fallback names the
-%   stimulator's subject], Jess Haley, 2026-11-26), merged into
-%   RESULT.summary.migration_notes. They are recorded here, after this pass's
-%   last v1_to_v2 call, because each v1_to_v2 call resets the note buffer
-%   (resolveDeferredBaths's carryBaths does the same).
+%   stimulator's subject], Jess Haley, 2026-11-26), and the epochfiles_ingested
+%   and ingested archives kept on the keep paths ([kept epoch-file documents
+%   cite carry rows], Jess Haley, 2026-12-02; keptCarryNotes). They are
+%   recorded here, after this pass's last v1_to_v2 call, because each
+%   v1_to_v2 call resets the note buffer (resolveDeferredBaths's carryBaths
+%   does the same).
 if isempty(notes); return; end
 did2.convert.reportNote('reset');
 for k = 1:numel(notes)
-    % carry-register: carry-170 (its `[carry-170]` detail is written in
-    %   stimulusLogOwners, above)
+    % carry-register: carry-170 carry-190 carry-191 (the `[carry-170]`
+    %   detail is written in stimulusLogOwners, the `[carry-190]` and
+    %   `[carry-191]` details in keptCarryNotes, below)
     did2.convert.reportNote('carried_as_v1', notes(k).class, notes(k).id, notes(k).detail);
+end
+
+function m = keepWhy(m, id, why)
+%KEEPWHY Record WHY the document ID is kept whole ([kept epoch-file documents
+%   cite carry rows]); a second reason for one document is added to the first.
+if isempty(id); return; end
+id = char(id);
+if isKey(m, id)
+    m(id) = [m(id) '; ' why];
+else
+    m(id) = why;
+end
+end
+
+function [notes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochFileWhy, ...
+        archiveWhy, passOneCarried, skipIds, report)
+%KEPTCARRYNOTES The `carried_as_v1` notes of the epochfiles_ingested and
+%   ingested archives this pass keeps whole, one per document, citing the
+%   carry register row of its keep ([kept epoch-file documents cite carry
+%   rows], Jess Haley, 2026-12-02, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1352):
+%     carry-190  an epochfiles_ingested not renamed to ingestion_manifest
+%                (refused_no_epoch, rename_skipped_no_filenavigator,
+%                rename_skipped_rows_without_home, rename_quarantined)
+%     carry-191  an ingested archive (daqreader_*_epochdata_ingested) kept
+%                (archive_docs_kept_unowned_files,
+%                archive_kept_clock_not_carried, archive_kept_referenced)
+%   Only a source KEPTUNCHANGED(k) (kept as it came, in the final set) is
+%   noted. A source pass 1 carried as v1 already has its note, and an id in SKIPIDS
+%   (an archive the stimulus-log step noted, carry-170) is not noted again.
+%   Counted epochfiles_kept_carry_noted and archives_kept_carry_noted.
+notes = struct('class', {}, 'id', {}, 'detail', {});
+skip = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for i = 1:numel(skipIds)
+    if ~isempty(skipIds{i}); skip(char(skipIds{i})) = true; end
+end
+tag = '([kept epoch-file documents cite carry rows], Jess Haley, 2026-12-02)';
+for k = 1:numel(docIds)
+    id = docIds{k};
+    if ~keptUnchanged(k) || isempty(id) || isKey(passOneCarried, id) || isKey(skip, id)
+        continue;
+    end
+    if strcmp(classOf{k}, 'epochfiles_ingested') && isKey(epochFileWhy, id)
+        notes(end+1) = struct('class', classOf{k}, 'id', id, 'detail', sprintf( ...
+            ['[carry-190] needs_mapping: not renamed to ingestion_manifest, so ' ...
+            'kept whole: %s %s'], epochFileWhy(id), tag)); %#ok<AGROW>
+        report.epochfiles_kept_carry_noted = report.epochfiles_kept_carry_noted + 1;
+    elseif isArchiveClass(classOf{k}) && isKey(archiveWhy, id)
+        notes(end+1) = struct('class', classOf{k}, 'id', id, 'detail', sprintf( ...
+            ['[carry-191] needs_mapping: ingested archive not retired, so kept ' ...
+            'whole: %s %s'], archiveWhy(id), tag)); %#ok<AGROW>
+        report.archives_kept_carry_noted = report.archives_kept_carry_noted + 1;
+    end
+end
 end
 fresh = did2.convert.reportNote('collect');
 did2.convert.reportNote('reset');
