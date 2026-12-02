@@ -112,9 +112,9 @@ if ~isempty(anchorWhy)
     % ([Babu treatment times wait for the Babu import], Jess Haley,
     % 2026-12-02): carried whole as v1 (jTreatmentAnchor); today's schema
     % sets no reason here
-    % carry-register: none (rows requested from did-schema for T3, Jess Haley 2026-12-02: a duration or a non-ISO text time is carried until the dataset's import states its origin; on the time model's schema only)
+    % carry-register: carry-194 ([durations and text offsets carried as v1 until their import], Jess Haley 2026-12-02; on the time model's schema only)
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), anchorWhy);
+        char(preBody.base.id), regexprep(anchorWhy, '^\[time model\]', '[carry-194]'));
     v2Body = {preBody};
     return;
 end
