@@ -156,9 +156,9 @@ classdef cache < handle
         % class_disposition_meta.json, parsed (did2.schema.retiredIndex);
         % empty struct when the schema has no such file
         classDisposition struct = struct()
-        % 'nested' or 'flat': the `layout` key of did_schema_meta.json, read
-        % once when the cache is made; 'nested' when the key or the file is
-        % absent (see isFlat)
+        % 'flat' when did_schema_meta.json says "layout": "flat", read once
+        % when the cache is made; 'nested' when the key or the file is
+        % absent (see isFlat, layoutIn)
         layout (1,:) char = 'nested'
     end
 
@@ -2194,24 +2194,24 @@ classdef cache < handle
 
         function layout = layoutIn(meta, file)
             % layoutIn - the `layout` key of a parsed did_schema_meta.json
-            %   (META, read from FILE): 'nested' when it has none, 'flat' or
-            %   'nested' when it says so. Any other value is refused
-            %   (did2:schema:unknownLayout), never read as nested: a schema
-            %   that names a layout this code does not know is not one it can
-            %   read.
+            %   (META, read from FILE): 'nested' when it has none, 'flat' when
+            %   it says "flat". Any other value, "nested" included, is refused
+            %   (did2:schema:unknownLayout): [layout key is flat or absent]
+            %   (Jess Haley, 2026-12-02), so the key can only switch the
+            %   layout on, and removing it is the only way back.
             layout = 'nested';
             if ~isstruct(meta) || ~isfield(meta, 'layout')
                 return;
             end
             v = meta.layout;
-            if (ischar(v) || (isstring(v) && isscalar(v))) ...
-                    && any(strcmp(char(v), {'flat', 'nested'}))
-                layout = char(v);
+            if (ischar(v) || (isstring(v) && isscalar(v))) && strcmp(char(v), 'flat')
+                layout = 'flat';
                 return;
             end
             error('did2:schema:unknownLayout', ...
-                ['%s declares "layout": %s. The layouts this code reads are ' ...
-                 '"flat" and "nested" (no key).'], file, jsonencode(v));
+                ['%s declares "layout": %s. The only value read is "flat"; ' ...
+                 'with no "layout" key documents are nested ([layout key is ' ...
+                 'flat or absent]).'], file, jsonencode(v));
         end
 
         function names = registryFileNames()
@@ -3231,7 +3231,7 @@ classdef cache < handle
                 obj.classDisposition = jsondecode(fileread(dispositionFile));
             end
             % the document layout (isFlat): did_schema_meta.json's top-level
-            % `layout`, 'flat' or 'nested'; absent means nested
+            % `layout`: "flat", or absent for nested (layoutIn)
             metaFile = did2.schema.cache.registryFileIn(obj.schemaPath, 'did_schema_meta.json');
             if isfile(metaFile)
                 obj.layout = did2.schema.cache.layoutIn(jsondecode(fileread(metaFile)), metaFile);
