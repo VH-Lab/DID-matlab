@@ -34,28 +34,22 @@ verifyEqual(testCase, out.summary.legacy_ndi_document.bodies_read_raw_v1, 1);
 end
 
 function testTheTemplateShapeFoldsAndRoundTrips(testCase)
-% UPDATED 2026-12-01 ([multi-step methods are pipelines], [vmspike rm60Hz
-% is a band-stop method], Jess Haley, did-schema
-% did_v2_go_forward_class_audit.md): rm60Hz 1 makes the settings a pipeline
-% (the settings, then the band-stop), whose group needs a name. The writer
-% (E.newdocument) leaves base.name empty, and no name is invented, so the
-% template shape is carried whole as v1 (carry-186); named, it folds into the
-% pipeline and round trips.
-v1 = writerFilter('vfp_1', '');
-[carried, notes, out] = did2.unittest.helpers.carryNote({v1});
-verifyEmpty(testCase, out.quarantine);
-verifyTrue(testCase, carried, 'a nameless pipeline is carried');
-verifyTrue(testCase, contains(notes, '[carry-186]') && contains(notes, 'base.name'), notes);
-r = did2.convert.roundtrip.check(v1, out.migrated);
-verifyTrue(testCase, r.carried);
-did2.unittest.helpers.verifyRoundTrip(testCase, r, 'vmspikefilteringparameters (no name)', {});
-v1 = namedFilter('vfp_n', '');
-out = runRaw(v1);
-verifyEmpty(testCase, out.quarantine);
-verifyEmpty(testCase, out.passthrough, 'folded, not carried');
-r = did2.convert.roundtrip.check(v1, out.migrated);
-verifyFalse(testCase, r.carried);
-did2.unittest.helpers.verifyRoundTrip(testCase, r, 'vmspikefilteringparameters', {});
+% UPDATED 2026-12-02 ([multi-step methods are pipelines], [vmspike rm60Hz
+% is a band-stop method], [an unnamed pipeline is named from its v1 class],
+% Jess Haley, did-schema did_v2_go_forward_class_audit.md): rm60Hz 1 makes
+% the settings a pipeline (the settings, then the band-stop). The writer
+% (E.newdocument) leaves base.name empty, so the group is named from the v1
+% class ("vmspike filtering"); the document folds and round trips, named or
+% not.
+for v1 = {writerFilter('vfp_1', ''), namedFilter('vfp_n', '')}
+    out = runRaw(v1{1});
+    verifyEmpty(testCase, out.quarantine);
+    verifyEmpty(testCase, out.passthrough, 'folded, not carried');
+    r = did2.convert.roundtrip.check(v1{1}, out.migrated);
+    verifyFalse(testCase, r.carried);
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, ...
+        sprintf('vmspikefilteringparameters (name "%s")', v1{1}.base.name), {});
+end
 end
 
 function testTheWritersMedianFilterRoundTrips(testCase)

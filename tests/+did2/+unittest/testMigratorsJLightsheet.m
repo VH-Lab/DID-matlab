@@ -1167,7 +1167,9 @@ end
 end
 
 function c = versionAssertions(out)
-%VERSIONASSERTIONS The statements whose variable is 'version'.
+%VERSIONASSERTIONS The statements whose variable is the software version:
+%   IAO:0000129 "version number" ([lightsheet pipeline version is version
+%   number], Jess Haley, 2026-12-02; 'version' before).
 arguments
     out (1,1) struct
 end
@@ -1177,7 +1179,7 @@ for k = 1:numel(out.migrated)
     d = out.migrated{k}.toStruct();
     v = blockField(d, 'variable');
     if iscell(v) && ~isempty(v); v = v{1}; end
-    if isstruct(v) && isfield(v, 'name') && strcmp(v.name, 'version')
+    if isstruct(v) && isfield(v, 'node') && strcmpi(char(v.node), 'IAO:0000129')
         c{end+1} = d; %#ok<AGROW>
     end
 end

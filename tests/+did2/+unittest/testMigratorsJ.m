@@ -1286,9 +1286,19 @@ end
 % is CHEBI 169893] (Decided by Jess Haley, 2026-12-01, did-schema
 % did_v2_go_forward_class_audit.md): Birren's NCIm:C0212364 is the registered
 % CHEBI:169893 row's `equivalent`, so the writer corrects the node and
-% writes the row's name
-verifyEqual(testCase, m.get('statement.variable').name, 'Clozapine N-oxide');
-verifyEqual(testCase, m.get('statement.variable').node, 'CHEBI:169893');
+% writes the row's name, where the loaded registry holds that row (did-schema
+% #430); with a registry that does not, v1's node and name as written
+cno = 'clozapine N-oxide';
+cnoNode = 'NCIm:C0212364';
+ix = did2.schema.termIndex();
+key = char(did2.schema.curieKey('CHEBI:169893'));
+if isstruct(ix) && isfield(ix, 'present') && ix.present && isKey(ix.byNode, key)
+    e = ix.byNode(key);
+    cno = char(e.name);
+    cnoNode = char(e.node);
+end
+verifyEqual(testCase, m.get('statement.variable').name, cno);
+verifyEqual(testCase, m.get('statement.variable').node, cnoNode);
 verifyEqual(testCase, routeUnknownCount(out, 'treatment_drug'), 0);
 end
 

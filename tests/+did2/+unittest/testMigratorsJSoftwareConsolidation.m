@@ -100,7 +100,13 @@ verifyEqual(testCase, depValue(ver.toStruct(), 'entity_id'), sw.get('base.id'));
 verifyEqual(testCase, ver.get('text.value').text, '2.1');
 mp = firstOfClass(testCase, out, 'method');
 verifyEqual(testCase, depValue(mp.toStruct(), 'software_id'), sw.get('base.id'));
-verifyEqual(testCase, mp.get('base.id'), 'sep_1');
+% [the pipeline carries the v1 id] (Jess Haley, 2026-12-02): the filter makes
+% the settings a pipeline, whose group keeps the v1 id
+kept = out.migrated(cellfun(@(d) strcmp(d.get('base.id'), 'sep_1'), out.migrated));
+assertNumElements(testCase, kept, 1, 'one document keeps the v1 id');
+verifyEqual(testCase, char(kept{1}.get('document_class.class_name')), 'entity', ...
+    'the v1 id is the pipeline group''s');
+verifyNotEqual(testCase, mp.get('base.id'), 'sep_1');
 end
 
 

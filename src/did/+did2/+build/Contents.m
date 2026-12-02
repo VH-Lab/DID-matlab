@@ -78,6 +78,11 @@
 %     checkPipelineMembers   a software parent's `member of` members are
 %                            software, ordered 0..N-1 ([pipeline order
 %                            counts from 0])
+%     datetimeReading        a time model date reading (`datetime`, ISO
+%                            8601, optional named `zone`): its precision, its
+%                            first and last second, whether it is an instant,
+%                            and its datenum ([a date reading is an ISO
+%                            date-time, zone only when known])
 %     checkTimeOrigins       a time's origin chain does not loop, a relative
 %                            reading from an epoch or device names its clock's
 %                            owner, and a reading's frame is not a group
