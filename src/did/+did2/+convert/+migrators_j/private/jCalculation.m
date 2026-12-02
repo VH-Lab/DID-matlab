@@ -346,6 +346,23 @@ reasons = [reasons, curve.reasons];
 if isfield(tuningExtra, 'carryReasons') && ~isempty(tuningExtra.carryReasons)
     reasons = [reasons, reshape(tuningExtra.carryReasons, 1, [])];
 end
+% [a tuning curve from mean+F1 names its calculation] (Decided by Jess Haley,
+% 2026-12-02, did-schema did_v2_go_forward_class_audit.md): a curve of
+% response_type 'mean+F1' (jTuningCurve EXTRA.meanPlusF1) writes no response
+% type; it names the mean+F1 calculation as its source, an input after the
+% standard ones. That calculation is the response its tuning curve
+% (stimulus_tuningcurve_id) is built from, found through the batch index;
+% one the batch does not show is not guessed: the document is carried whole
+% as v1, for a reason with no register row yet (an untagged reason).
+sourceInputs = {};
+if isfield(tuningExtra, 'meanPlusF1') && tuningExtra.meanPlusF1
+    [mf1, why] = meanPlusF1Source(preBody, sourceBlock);
+    if isempty(mf1)
+        reasons{end+1} = why;
+    else
+        sourceInputs = {mf1};
+    end
+end
 % [parameter names map by table] (Jess Haley, 2026-10-27): the tuning
 % families' settings are named through did2.convert.tuningNames
 if useTable
@@ -446,7 +463,7 @@ if isempty(swId)
     [software, swId] = jSoftware(methodName, '', '', jSid(preBody), jStamp(preBody));
 end
 
-inputs = [inputIds(preBody), csfInputs, reshape(opts.ExtraInputs, 1, [])];
+inputs = [inputIds(preBody), csfInputs, reshape(opts.ExtraInputs, 1, []), sourceInputs];
 f = leafFields;
 if ~isempty(opts.ExtraParameters)
     if isempty(params)
@@ -1129,6 +1146,31 @@ if isempty(v)
     return;
 end
 v = jsondecode(jsonencode(v));
+end
+
+function [id, why] = meanPlusF1Source(preBody, sourceBlock)
+%MEANPLUSF1SOURCE The mean+F1 calculation a 'mean+F1' tuning curve is built
+%   from ([a tuning curve from mean+F1 names its calculation], Decided by Jess
+%   Haley, 2026-12-02): the response the curve's stimulus_tuningcurve_id names
+%   (did2.convert.tuningBatchIndex 'curveResponse'), when the batch holds it as
+%   a response of response_type 'mean+F1'. ID is '' and WHY the untagged carry
+%   reason otherwise.
+id = '';
+why = '';
+curveId = jDependency(preBody, 'stimulus_tuningcurve_id');
+[rid, found] = did2.convert.tuningBatchIndex('curveResponse', curveId);
+r = [];
+if found
+    [r, found] = did2.convert.tuningBatchIndex('response', rid);
+end
+if found && strcmp(r.response_type, 'mean+F1')
+    id = rid;
+    return;
+end
+why = sprintf(['%s.properties.response_type ''mean+F1'' (the batch does not show ' ...
+    'the mean+F1 response its tuning curve "%s" is built from, so the calculation ' ...
+    'it would name is not known: [a tuning curve from mean+F1 names its ' ...
+    'calculation])'], sourceBlock, char(curveId));
 end
 
 function ids = inputIds(preBody)

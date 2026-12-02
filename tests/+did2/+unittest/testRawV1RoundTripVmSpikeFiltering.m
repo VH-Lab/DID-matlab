@@ -19,6 +19,13 @@ function tests = testRawV1RoundTripVmSpikeFiltering
 %   The fold to a `method` is unchanged: the raw block's `rm60Hz` lands in the
 %   bag as `filter.rm60_hz`, the spelling the renamed path gave it. A non-empty
 %   `spiketimes` is carried (carry-143), as before. No known findings.
+%
+%   [vmspike never resamples] (Decided by Jess Haley, 2026-12-02, did-schema
+%   did_v2_go_forward_class_audit.md): no resampling parameter is written.
+%   `new_sampling_rate` would be restated from the recording's own sample
+%   interval, which no document states, so a document stating it (every
+%   template-shaped one) is carried whole as v1; the fold and its round trip
+%   are tested on the same documents without it (withoutNewSamplingRate).
 tests = functiontests(localfunctions);
 end
 
@@ -33,7 +40,28 @@ out = runRaw(writerFilter('vfp_1', ''));
 verifyEqual(testCase, out.summary.legacy_ndi_document.bodies_read_raw_v1, 1);
 end
 
+function testTheTemplateShapeIsCarriedForItsNewSamplingRate(testCase)
+% [vmspike never resamples] (Decided by Jess Haley, 2026-12-02): the
+% template's `new_sampling_rate`, as the writer sets it (the recording's own
+% interval, newsi = t_raw(2)-t_raw(1)) or as the fixture states it, cannot be
+% restated from a recording interval no document states: carried whole as
+% v1, and the carry round trips
+for v1 = {writerFilter('vfp_1', ''), namedFilter('vfp_n', ''), writerInterval('vfp_i')}
+    [carried, notes, out] = did2.unittest.helpers.carryNote(v1);
+    verifyEmpty(testCase, out.quarantine);
+    verifyTrue(testCase, carried, 'carried as the untouched v1 source');
+    verifyTrue(testCase, contains(notes, 'vmspikefilteringparameters.new_sampling_rate') ...
+        && contains(notes, '[vmspike never resamples]'), notes);
+    r = did2.convert.roundtrip.check(v1{1}, out.migrated);
+    verifyTrue(testCase, r.carried);
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, ...
+        sprintf('vmspikefilteringparameters %s (new_sampling_rate)', v1{1}.base.id), {});
+end
+end
+
 function testTheTemplateShapeFoldsAndRoundTrips(testCase)
+% UPDATED 2026-12-02 ([vmspike never resamples]): without new_sampling_rate,
+% which a document stating it carries (above).
 % UPDATED 2026-12-02 ([multi-step methods are pipelines], [vmspike 60 Hz
 % removal is a Savitzky-Golay step], [an unnamed pipeline is named from its
 % v1 class], Jess Haley, did-schema did_v2_go_forward_class_audit.md): rm60Hz
@@ -42,7 +70,8 @@ function testTheTemplateShapeFoldsAndRoundTrips(testCase)
 % (E.newdocument) leaves base.name empty, so the group is named from the v1
 % class ("vmspike filtering"); the document folds and round trips, named or
 % not.
-for v1 = {writerFilter('vfp_1', ''), namedFilter('vfp_n', '')}
+for v1 = {withoutNewSamplingRate(writerFilter('vfp_1', '')), ...
+        withoutNewSamplingRate(namedFilter('vfp_n', ''))}
     out = runRaw(v1{1});
     verifyEmpty(testCase, out.quarantine);
     verifyEmpty(testCase, out.passthrough, 'folded, not carried');
@@ -56,8 +85,9 @@ end
 function testTheWritersMedianFilterRoundTrips(testCase)
 % the only writer's settings (VH-Lab/vhlab-publishedstudies
 % roy_et_al_2020/intracell_strf_binnedspikeratevm.m): the median filter with
-% its MedFilterWidth in samples, then the Savitzky-Golay step
-v1 = namedFilter('vfp_m', '');
+% its MedFilterWidth in samples, then the Savitzky-Golay step (without
+% new_sampling_rate: [vmspike never resamples])
+v1 = withoutNewSamplingRate(namedFilter('vfp_m', ''));
 v1.vmspikefilteringparameters.filter_algorithm = 'medfilt1';
 v1.vmspikefilteringparameters.filter_algorithm_parameters = struct( ...
     'filter_algorithm_parameter_name', 'MedFilterWidth', ...
@@ -105,7 +135,7 @@ verifyCarried(testCase, v1, '[carry-100] malformed: outside the NDI template, un
 end
 
 function testAChangedValueIsReportedLost(testCase)
-v1 = namedFilter('vfp_1', '');
+v1 = withoutNewSamplingRate(namedFilter('vfp_1', ''));
 out = runRaw(v1);
 v1.vmspikefilteringparameters.refract = 0.003;
 v1.vmspikefilteringparameters.threshold = '0.031';
@@ -115,9 +145,9 @@ verifyEqual(testCase, sort({r.lost.path}), {'vmspikefilteringparameters.refract'
 end
 
 function testAnUnplacedDocumentFailsTheRoundTrip(testCase)
-v1 = namedFilter('vfp_1', '');
+v1 = withoutNewSamplingRate(namedFilter('vfp_1', ''));
 out = runRaw(v1);
-extra = runRaw(namedFilter('vfp_2', '')).migrated;
+extra = runRaw(withoutNewSamplingRate(namedFilter('vfp_2', ''))).migrated;
 r = did2.convert.roundtrip.check(v1, [out.migrated, extra(1)]);
 verifyFalse(testCase, r.ok);
 verifyNotEmpty(testCase, r.unplaced);
@@ -143,6 +173,19 @@ function v1 = namedFilter(id, spiketimes)
 % writerFilter with a name, which a pipeline group needs
 v1 = writerFilter(id, spiketimes);
 v1.base.name = 'vmfilter';
+end
+
+function v1 = writerInterval(id)
+% the writer's value: newsi = t_raw(2)-t_raw(1), a 10 kHz recording's interval
+v1 = namedFilter(id, '');
+v1.vmspikefilteringparameters.new_sampling_rate = 1e-4;
+v1 = jsondecode(jsonencode(v1));
+end
+
+function v1 = withoutNewSamplingRate(v1)
+% the document with no new_sampling_rate, which the fold reaches ([vmspike
+% never resamples]: a document stating it is carried)
+v1.vmspikefilteringparameters = rmfield(v1.vmspikefilteringparameters, 'new_sampling_rate');
 end
 
 function out = runRaw(v1)

@@ -325,6 +325,12 @@ function v1 = vmspikeBody(id, sessionId, elementId, epochString, spiketimes)
 % look like mistakes and are not: `threshold` is the STRING "0.030" (its own
 % schema_documents pair calls it a number), and `rm60Hz` is camelCase, which
 % universalRenames turns into `rm60_hz`.
+% UPDATED 2026-12-02 ([vmspike never resamples], Decided by Jess Haley,
+% did-schema did_v2_go_forward_class_audit.md): `new_sampling_rate` is left
+% out. A document that states it is carried whole as v1, because no document
+% states the recording's own sample interval it would be restated from
+% (testVmspikeNeverResamples, vmspikeWithNewSamplingRate); every other test
+% here is about the fold, which only a document without it reaches.
 v1 = struct();
 v1.document_class = struct('class_name', 'vmspikefilteringparameters', ...
     'class_version', '1.0.0', ...
@@ -339,7 +345,6 @@ v1.app = struct('name', 'vhlab_voltage2firingrate', 'version', '0.9', ...
 v1.epochid = struct('epochid', epochString);
 v1.vmspikefilteringparameters = struct( ...
     'sampling_rate',     0, ...
-    'new_sampling_rate', 0, ...
     'threshold',         '0.030', ...
     'spiketimes',        spiketimes, ...
     'filter_algorithm',  '0', ...
@@ -473,6 +478,9 @@ function testAFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
 % do_filter 0) a non-template setting. UPDATED 2026-12-02 ([a filter step's
 % presence is the do_filter record]): do_filter 0 beside cheby1high is
 % carry-189 now (testADoFilterContradictingTheFilterTypeIsCarriedMalformed).
+% UPDATED 2026-12-02 ([carry-185 and carry-186 need mapping], Decided by Jess
+% Haley, did-schema did_v2_go_forward_class_audit.md): the note names the
+% register's kind, needs_mapping (it said not_modelled).
 cases = {'filter_type', 'butter'; 'filter_low', 50; 'do_filter', 2; 'do_filter', 'yes'};
 for k = 1:size(cases, 1)
     v1 = extractionBody('sep_c', 'default', 'sess_A');
@@ -480,7 +488,7 @@ for k = 1:size(cases, 1)
     [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
     verifyEmpty(testCase, out.quarantine, cases{k, 1});
     verifyTrue(testCase, carried, cases{k, 1});
-    verifyTrue(testCase, contains(notes, '[carry-186]') && contains(notes, cases{k, 1}), notes);
+    verifyTrue(testCase, contains(notes, '[carry-186] needs_mapping: ') && contains(notes, cases{k, 1}), notes);
 end
 v1 = extractionBody('sep_c', 'default', 'sess_A');
 v1.spike_extraction_parameters.filter_type = 'none';
@@ -588,12 +596,15 @@ function testUnknownThresholdMethodIsNotGivenADimension(testCase)
 % the armed term check refuses): the writer knows only standard_deviation and
 % absolute, so the document is carried whole as v1 (carry-186) and its
 % values are kept as v1 wrote them.
+% UPDATED 2026-12-02 ([carry-185 and carry-186 need mapping], Decided by Jess
+% Haley, did-schema did_v2_go_forward_class_audit.md): the note names the
+% register's kind, needs_mapping (it said not_modelled).
 v1 = extractionBody('sep_8', 'default', 'sess_A');
 v1.spike_extraction_parameters.threshold_method = 'median_absolute_deviation';
 [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
 verifyEmpty(testCase, out.quarantine);
 verifyTrue(testCase, carried, 'carried as the untouched v1 source');
-verifyTrue(testCase, contains(notes, '[carry-186]') && contains(notes, 'threshold_method'), notes);
+verifyTrue(testCase, contains(notes, '[carry-186] needs_mapping: ') && contains(notes, 'threshold_method'), notes);
 verifyEqual(testCase, out.migrated{1}.get('spike_extraction_parameters.threshold_method'), ...
     'median_absolute_deviation');
 end
@@ -870,21 +881,44 @@ verifyEqual(testCase, d.get('vmspikefilteringparameters.spiketimes'), [0.11 0.22
 verifyEqual(testCase, out.summary.unconverted_count, 1);
 end
 
-function testVmspikeResamplingTargetIsOneInterval(testCase)
-% INVERTED 2026-12-01 (was testVmspikeKeepsSamplingRateRatherThanDroppingIt).
-% [vmspike resampling target is one interval] (Decided by Jess Haley,
-% 2026-12-01, did-schema did_v2_go_forward_class_audit.md): the only writer
-% puts the target sample interval in `new_sampling_rate`, so it is one
-% parameter, "resampling target sample interval" (seconds); the unset
-% `sampling_rate` (always 0) is not written.
-v1 = vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '');
-v1.vmspikefilteringparameters.new_sampling_rate = 1e-4;
-d = settingsMethod(testCase, runJ(v1));
-e = paramEntry(testCase, d, 'resampling target sample interval');
-verifyEqual(testCase, e.numeric, 1e-4, 'AbsTol', 1e-15);
+function testVmspikeNeverResamples(testCase)
+% INVERTED 2026-12-02 (was testVmspikeResamplingTargetIsOneInterval, which
+% asserted the staged resampling-target parameter). [vmspike never
+% resamples] (Decided by Jess Haley, 2026-12-02, did-schema
+% did_v2_go_forward_class_audit.md; supersedes, for this writer, the
+% resampling target of [vmspike resampling target is one interval]): "the
+% pipeline has no resampling step and no resampling parameter for this
+% writer". So the fold writes no resampling parameter, and the unset
+% `sampling_rate` (always 0) is still not written. `new_sampling_rate` is
+% lossless only when restated exactly from the recording's own sample
+% interval, which no document states, so a document stating it, the
+% writer's interval or the template's 0, is carried whole as v1, untouched.
+d = settingsMethod(testCase, runJ(vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '')));
+verifyFalse(testCase, contains(lower(jsonencode(d.get('method.parameters'))), 'resampl'), ...
+    'a resampling parameter is written');
 b = bag(d);
 verifyFalse(testCase, isfield(b, 'sampling_rate'), 'the unset sampling rate is written');
-verifyFalse(testCase, isfield(b, 'new_sampling_rate'), 'the target is written twice');
+verifyFalse(testCase, isfield(b, 'new_sampling_rate'), 'new_sampling_rate is written');
+for value = {1e-4, 0}
+    v1 = vmspikeWithNewSamplingRate('vm_5r', value{1});
+    [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+    verifyEmpty(testCase, out.quarantine);
+    verifyTrue(testCase, carried, 'carried as the untouched v1 source');
+    verifyTrue(testCase, contains(notes, 'vmspikefilteringparameters.new_sampling_rate') ...
+        && contains(notes, '[vmspike never resamples]'), notes);
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyTrue(testCase, r.carried);
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, ...
+        sprintf('vmspikefilteringparameters (new_sampling_rate %g)', value{1}), {});
+end
+end
+
+function v1 = vmspikeWithNewSamplingRate(id, newSamplingRate)
+% vmspikeBody with the template's `new_sampling_rate`, set as the writer
+% sets it (newsi = t_raw(2)-t_raw(1), an interval), or left at 0
+v1 = vmspikeBody(id, 'sess_A', 'elem_1', 't00001', '');
+v1.vmspikefilteringparameters.new_sampling_rate = newSamplingRate;
+v1 = jsondecode(jsonencode(v1));
 end
 
 function testVmspikeIsAPipelineOfItsSettingsThenItsFilters(testCase)
@@ -961,6 +995,9 @@ end
 function testAVmspikeFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
 % another filter algorithm (vmnospikes' removespikes has no decided term) or
 % a parameter other than MedFilterWidth: carried whole as v1 (carry-186)
+% UPDATED 2026-12-02 ([carry-185 and carry-186 need mapping], Decided by Jess
+% Haley, did-schema did_v2_go_forward_class_audit.md): the note names the
+% register's kind, needs_mapping (it said not_modelled).
 v1 = vmspikeBody('vm_c1', 'sess_A', 'elem_1', 't00001', '');
 v1.vmspikefilteringparameters.filter_algorithm = 'removespikes';
 v2 = vmspikeBody('vm_c2', 'sess_A', 'elem_1', 't00001', '');
@@ -975,7 +1012,7 @@ for k = 1:size(cases, 1)
         strcmp(d.get('document_class.class_name'), 'vmspikefilteringparameters'), out.migrated)), 1);
     notes = out.summary.migration_notes;
     verifyTrue(testCase, isfield(notes, 'carried_as_v1') ...
-        && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), '[carry-186]') ...
+        && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), '[carry-186] needs_mapping: ') ...
         && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), cases{k, 2}), cases{k, 2});
 end
 end

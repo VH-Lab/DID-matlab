@@ -137,7 +137,10 @@ function bodies = vmspikefilteringparameters(preBody)
 %                       with no data body, so there is no time axis here for it
 %                       to duplicate, and this document is the only place the
 %                       number exists: it is kept.
-%     new_sampling_rate, filter_algorithm, filter_algorithm_parameters, rm60Hz
+%     new_sampling_rate -> not written, and a document stating it is carried
+%                       whole as v1 ([vmspike never resamples], Jess Haley,
+%                       2026-12-02; see THE TERMS below)
+%     filter_algorithm, filter_algorithm_parameters, rm60Hz
 %                    -> other.* (filter settings grouped under other.filter, as
 %                       in jSpikeExtractionSettings, because the built
 %                       method_parameters class carries no filter_id edge)
@@ -231,12 +234,25 @@ other = dropField(other, 'spiketimes');
 % did_v2_go_forward_class_audit.md): `refract` is the EMPTY term "detection
 % refractory period" and `threshold` the registered NCIT:C48228 "Threshold"
 % ([spike extractor settings terms] F1, F6; 'refractory period' and 'absolute
-% voltage threshold' before); `new_sampling_rate`, which its only writer fills
-% with the target sample INTERVAL, is the EMPTY term "resampling target sample
-% interval" (a time, seconds), and the unset `sampling_rate` (always 0) is not
+% voltage threshold' before); the unset `sampling_rate` (always 0) is not
 % written: the input's spacing is the recording's own axis spacing ([vmspike
 % resampling target is one interval]). A non-zero `sampling_rate` stays a
 % settings entry, as before.
+% [vmspike never resamples] (Decided by Jess Haley, 2026-12-02, the same
+% document; supersedes, for this writer, the resampling target of [vmspike
+% resampling target is one interval]): "the vmspike writer sets newsi =
+% t_raw(2)-t_raw(1), the recording's own interval, so vmnospikes' resampling
+% branch never runs; the pipeline has no resampling step and no resampling
+% parameter for this writer". So `new_sampling_rate` is not written (it was
+% a staged EMPTY term for the resampling target). Not writing it is
+% lossless only where the round trip can restate it exactly from the
+% recording's own sample interval, and no v1 document states that interval:
+% the recording's sample times are in its data files, and NDI-matlab's
+% locked `main` templates hold a sampling rate in no class but this one and
+% SpikeInterfaceSortingOutputs. So the spacing is unknown here, and a
+% document that states `new_sampling_rate` (any value, the template's 0
+% included, which is no recording's spacing) is carried whole as v1 below;
+% no carry register row covers it yet.
 % --- refractory period -------------------------------------------------------
 v = numField(blk, 'refract');
 if ~isempty(v)
@@ -253,13 +269,9 @@ if ~isempty(t)
     other = dropField(other, 'threshold');
 end
 
-% --- the resampling target --------------------------------------------------
-r = numField(blk, 'new_sampling_rate');
-if ~isempty(r)
-    entries{end+1} = jParameterEntry('resampling target sample interval', r, '', ...
-        rawText(blk, 'new_sampling_rate'));
-    other = dropField(other, 'new_sampling_rate');
-end
+% --- no resampling ([vmspike never resamples]) --------------------------------
+statesNewSamplingRate = isfield(blk, 'new_sampling_rate');
+other = dropField(other, 'new_sampling_rate');   % carried below when stated
 sr = numField(blk, 'sampling_rate');
 if ~isempty(sr) && sr == 0
     other = dropField(other, 'sampling_rate');
@@ -281,9 +293,9 @@ other = groupFields(other, 'filter', {'filter_algorithm', ...
 % Savitzky-Golay step] and [vmspike never resamples] (Decided by Jess Haley,
 % 2026-12-02; did-schema did_v2_go_forward_class_audit.md): the median filter
 % and the 60 Hz Savitzky-Golay step are filter methods, the steps after this
-% document's own settings (threshold, refractory period, resampling target)
-% in one pipeline (jVmspikeFilterSteps, jMethodSteps); with neither, the
-% settings are one method, as before.
+% document's own settings (threshold, refractory period) in one pipeline
+% (jVmspikeFilterSteps, jMethodSteps); there is no resampling step; with
+% neither filter, the settings are one method, as before.
 [filterSteps, other, filterUnplaced] = jVmspikeFilterSteps(other);
 
 [~, nameUnplaced] = jMethodSteps(preBody, {}, {}, filterSteps);
@@ -291,7 +303,22 @@ filterUnplaced = [filterUnplaced, nameUnplaced];
 if ~isempty(filterUnplaced) && ~jNamesRunEnvironment(preBody)
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
-        ['[carry-186] not_modelled: ' strjoin(filterUnplaced, '; ')]);
+        ['[carry-186] needs_mapping: ' strjoin(filterUnplaced, '; ')]);
+    bodies = {src};
+    return;
+end
+if statesNewSamplingRate && ~jNamesRunEnvironment(preBody)
+    % [vmspike never resamples] (THE TERMS above): new_sampling_rate cannot
+    % be restated from the recording's own sample interval, which no
+    % document states. No register row covers this reason yet; the team
+    % names one (carry-186, filter settings the decided pipeline cannot hold,
+    % lists no new_sampling_rate).
+    % carry-register: none (new_sampling_rate whose recording interval is not known)
+    did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
+        sprintf(['vmspikefilteringparameters.new_sampling_rate %s is not written and cannot ' ...
+        'be restated: no document states the recording''s own sample interval, so ' ...
+        'whether it is that interval is not known ([vmspike never resamples])'], ...
+        valueText(blk.new_sampling_rate)));
     bodies = {src};
     return;
 end
@@ -301,7 +328,7 @@ unplacedSteps = stepsUnplaced;
 if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
-        ['[carry-186] not_modelled: ' strjoin(unplacedSteps, '; ')]);
+        ['[carry-186] needs_mapping: ' strjoin(unplacedSteps, '; ')]);
     bodies = {src};
     return;
 end
@@ -369,6 +396,17 @@ elseif isnumeric(x) && isscalar(x) && strcmp(did2.build.numericShape(), 'new')
     s = double(x);
 elseif isnumeric(x) && isscalar(x)
     s = sprintf('%.15g', double(x));
+end
+end
+
+function s = valueText(x)
+%VALUETEXT A v1 value as the note shows it.
+if isnumeric(x) && isscalar(x)
+    s = sprintf('%.17g', double(x));
+elseif ischar(x) || (isstring(x) && isscalar(x))
+    s = ['"' char(x) '"'];
+else
+    s = char(jsonencode(x));
 end
 end
 

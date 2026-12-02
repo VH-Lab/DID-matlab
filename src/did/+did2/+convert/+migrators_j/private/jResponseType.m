@@ -1,8 +1,8 @@
-function [t, harmonic] = jResponseType(rt, withHarmonic)
+function [t, harmonic, fromSource] = jResponseType(rt, withHarmonic, sourceNamed)
 %JRESPONSETYPE A tuning or contrast-sensitivity v1 `response_type` as the
 %   value's `response_type` term, and its integer `harmonic`.
 %
-%   [T, HARMONIC] = jResponseType(RT, WITHHARMONIC)
+%   [T, HARMONIC, FROMSOURCE] = jResponseType(RT, WITHHARMONIC, SOURCENAMED)
 %
 %   [response type harmonics are integers] (Decided by Jess Haley,
 %   2026-11-12, did-schema docs/plans/did_v2_go_forward_class_audit.md): a
@@ -22,11 +22,26 @@ function [t, harmonic] = jResponseType(rt, withHarmonic)
 %   before (a schema older than did-schema ce262d0, #336, which declares
 %   `harmonic` on both values and registers NCIT:C94900). Any other text is
 %   the label it was.
+%
+%   [a tuning curve from mean+F1 names its calculation] (Decided by Jess
+%   Haley, 2026-12-02, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+%   "a tuning curve built from a mean+F1 response names the mean+F1
+%   calculation as its source (the [mean+F1 is derived from mean and F1]
+%   rule), with no bare 'mean+F1' label and no new term". With SOURCENAMED
+%   true (a tuning curve: jTuningCurve), `mean+F1`, the writer's exact
+%   spelling (NDI-matlab tuning_response.m), gives no term (T is []) and
+%   FROMSOURCE true: the caller writes no response type and names the
+%   mean+F1 calculation as an input instead (jCalculation). FROMSOURCE is
+%   false for every other text. With SOURCENAMED false (the contrast
+%   sensitivity value, which the decision does not cover) `mean+F1` stays
+%   the label it was.
 arguments
     rt
     withHarmonic (1,1) logical = false
+    sourceNamed (1,1) logical = false
 end
 harmonic = [];
+fromSource = false;
 switch rt
     case 'mean'
         t = did2.convert.registeredTerm('NCIT:C53319', 'Arithmetic Mean');
@@ -36,6 +51,13 @@ switch rt
         if withHarmonic
             t = did2.convert.registeredTerm('NCIT:C94900', 'Fourier Analysis');
             harmonic = str2double(rt(2));
+        else
+            t = jLabel(rt);
+        end
+    case 'mean+F1'
+        if sourceNamed
+            t = [];
+            fromSource = true;
         else
             t = jLabel(rt);
         end

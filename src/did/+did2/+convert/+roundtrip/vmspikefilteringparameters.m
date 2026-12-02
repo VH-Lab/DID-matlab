@@ -12,11 +12,17 @@ function [v1, spec] = vmspikefilteringparameters(bodies, ctx)
 %     threshold   the `absolute voltage threshold` parameter: its
 %                 `source_value` text when v1 stated text (the template's
 %                 "0.030"), else the number
-%     sampling_rate, new_sampling_rate, filter_algorithm,
-%     filter_algorithm_parameters, rm60Hz
+%     sampling_rate, filter_algorithm, filter_algorithm_parameters, rm60Hz
 %                 the parameter bag (private/methodParameters; the `filter`
 %                 group flattened; the bag's `rm60_hz`, the spelling the
 %                 renamed path gave it, back to the template's `rm60Hz`)
+%     new_sampling_rate  not rebuilt: [vmspike never resamples] (Decided by
+%                 Jess Haley, 2026-12-02, did-schema
+%                 did_v2_go_forward_class_audit.md) leaves it unwritten, and
+%                 the migrator folds only a document that states none (one
+%                 that states it is carried whole as v1, the recording's own
+%                 sample interval it would be restated from being stated by
+%                 no document)
 %     spiketimes  not rebuilt: the migrator folds only a document whose
 %                 `spiketimes` is empty (a non-empty one is carried whole as
 %                 v1, carry-143, and never reaches this inverse)
@@ -55,8 +61,6 @@ for k = 1:numel(entries)
             field = 'refract';
         case {'threshold', 'absolute voltage threshold'}
             field = 'threshold';
-        case 'resampling target sample interval'
-            field = 'new_sampling_rate';
         otherwise
             rest{end+1} = e; %#ok<AGROW>
             continue;

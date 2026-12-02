@@ -71,6 +71,15 @@ function [v1, spec] = tuningInverse(bodies, leafClass, v1Class, methodName, fami
 if isempty(leaf)
     return;
 end
+% [a tuning curve from mean+F1 names its calculation] (Decided by Jess Haley,
+% 2026-12-02, did-schema did_v2_go_forward_class_audit.md): a fit family's
+% last input, when it is the mean+F1 response, is the source the curve names,
+% not a v1 edge; it restates properties.response_type 'mean+F1'
+meanPlusF1 = '';
+if ~any(strcmp(family, {'stimulus', 'csf'}))
+    [ins, meanPlusF1, bad] = meanPlusF1Input(ins, leaf);
+    spec.unplaced = [spec.unplaced, bad];
+end
 absFitless = struct();
 absFits = struct();
 switch family
@@ -134,6 +143,9 @@ switch family
         [blk, bad, absFitless, absFits] = tuningBlock(leaf, family);
 end
 spec.unplaced = [spec.unplaced, bad];
+if ~isempty(meanPlusF1)
+    blk.properties.response_type = meanPlusF1;
+end
 if ~isempty(absLeaf)
     if any(strcmp(family, {'sf', 'tf'}))
         [ab, bad] = tuningBlock(absLeaf, family);
