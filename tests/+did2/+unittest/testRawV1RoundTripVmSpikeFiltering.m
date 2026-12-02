@@ -34,10 +34,11 @@ verifyEqual(testCase, out.summary.legacy_ndi_document.bodies_read_raw_v1, 1);
 end
 
 function testTheTemplateShapeFoldsAndRoundTrips(testCase)
-% UPDATED 2026-12-02 ([multi-step methods are pipelines], [vmspike rm60Hz
-% is a band-stop method], [an unnamed pipeline is named from its v1 class],
-% Jess Haley, did-schema did_v2_go_forward_class_audit.md): rm60Hz 1 makes
-% the settings a pipeline (the settings, then the band-stop). The writer
+% UPDATED 2026-12-02 ([multi-step methods are pipelines], [vmspike 60 Hz
+% removal is a Savitzky-Golay step], [an unnamed pipeline is named from its
+% v1 class], Jess Haley, did-schema did_v2_go_forward_class_audit.md): rm60Hz
+% 1 makes the settings a pipeline (the settings, then the Savitzky-Golay
+% step). The writer
 % (E.newdocument) leaves base.name empty, so the group is named from the v1
 % class ("vmspike filtering"); the document folds and round trips, named or
 % not.
@@ -55,7 +56,7 @@ end
 function testTheWritersMedianFilterRoundTrips(testCase)
 % the only writer's settings (VH-Lab/vhlab-publishedstudies
 % roy_et_al_2020/intracell_strf_binnedspikeratevm.m): the median filter with
-% its MedFilterWidth in samples, then the band-stop
+% its MedFilterWidth in samples, then the Savitzky-Golay step
 v1 = namedFilter('vfp_m', '');
 v1.vmspikefilteringparameters.filter_algorithm = 'medfilt1';
 v1.vmspikefilteringparameters.filter_algorithm_parameters = struct( ...
