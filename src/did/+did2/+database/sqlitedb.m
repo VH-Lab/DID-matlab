@@ -414,7 +414,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             sql = ['SELECT id, body FROM documents WHERE ' whereSQL ...
                 ' ORDER BY rowid ASC'];
             rows = obj.verifiedRead(sql, params);
@@ -461,7 +462,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             sql = ['SELECT documents.id AS doc_id, edge_out.name AS name, ' ...
                 'edge_out.document_id AS document_id, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp ' ...
@@ -537,7 +539,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             m = obj.compileScalarPaths();
             am = obj.compileArrayPaths();
             % each path: its sidecar ('s' scalar, 'a' array, '' none) and kind
@@ -685,7 +688,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             rows = struct('doc_id', {}, 'values', {});
             if ~exact || obj.alwaysRecheck
                 docs = obj.search(q);
@@ -696,12 +700,13 @@ classdef sqlitedb < handle
                 return;
             end
             % json_extract with several paths returns one JSON array of
-            % their values; base.id (always text) leads it, so jsondecode
-            % always gives a cell, whatever the values
+            % their values; document_class.class_name (always text, in
+            % either layout: a flat document has no base.id) leads it, so
+            % jsondecode always gives a cell, whatever the values
             sel = strjoin(cellfun(@(p) ['''$.' p ''''], paths, 'UniformOutput', false), ', ');
             hits = obj.verifiedRead(['SELECT documents.id AS doc_id, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp, ' ...
-                'json_extract(documents.body, ''$.base.id'', ' sel ') AS vals ' ...
+                'json_extract(documents.body, ''$.document_class.class_name'', ' sel ') AS vals ' ...
                 'FROM documents WHERE ' whereSQL ' ORDER BY documents.rowid ASC'], params);
             for k = 1:numel(hits)
                 id = char(hits(k).doc_id);
@@ -776,7 +781,7 @@ classdef sqlitedb < handle
             if ~isempty(sel); sel = [', ' sel]; end
             hits = obj.verifiedRead(['SELECT documents.id AS doc_id, documents.session_id AS sid, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp, ' ...
-                'json_extract(documents.body, ''$.base.id''' sel ') AS vals ' ...
+                'json_extract(documents.body, ''$.document_class.class_name''' sel ') AS vals ' ...
                 'FROM json_each(?) w JOIN documents ON documents.id = w.value ORDER BY w.key'], ...
                 {jsonencode(ids)});
             for k = 1:numel(hits)
@@ -1058,7 +1063,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             sql = ['SELECT id, body FROM documents WHERE ' whereSQL ' ORDER BY rowid ASC'];
             plan = mksqlite(obj.dbid, ['EXPLAIN QUERY PLAN ' sql], params{:});
             r = struct('sql', sql, 'params', {params}, 'plan', plan);
@@ -1076,7 +1082,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
         end
 
         function testHookAlwaysRecheck(obj, tf)
@@ -2099,7 +2106,7 @@ classdef sqlitedb < handle
             else
                 how = 'not_validated_by_request';
             end
-            id = obj.requireField(s, 'base', 'id');
+            id = obj.requireId(s);
             classname = obj.requireDocumentClassField(s, 'class_name');
             classVersion = obj.requireDocumentClassField(s, 'class_version');
             % The `session_id` COLUMN stays, as an index for scoping a search
@@ -2212,7 +2219,7 @@ classdef sqlitedb < handle
                 if ~isfield(s, 'files') || ~isstruct(s.files) || ~isfield(s.files, 'file_info')
                     continue;
                 end
-                id = obj.requireField(s, 'base', 'id');
+                id = obj.requireId(s);
                 infos = did2.database.sqlitedb.asList(s.files.file_info);
                 for i = 1:numel(infos)
                     fi = infos{i};
@@ -2471,10 +2478,48 @@ classdef sqlitedb < handle
                     return;
                 end
             end
+            % a FLAT document (no `base` block; did2.document.idOf) keeps it
+            % at the top level, under the name did-schema decided for it
+            % ([document_creation_timestamp], Jess Haley, 2026-12-01) or
+            % today's
+            if ~isfield(s, 'base')
+                for name = {'document_creation_timestamp', 'creation_timestamp'}
+                    f = name{1};
+                    if isfield(s, f) && ~isempty(s.(f))
+                        value = char(s.(f));
+                        return;
+                    end
+                end
+            end
             error('did2:database:missingField', ...
                 ['Document is missing its creation time: neither ' ...
-                 '"base.creation_timestamp" (V_eta) nor "base.datestamp" ' ...
+                 '"base.creation_timestamp" (V_eta; top-level ' ...
+                 '"document_creation_timestamp" or "creation_timestamp" ' ...
+                 'on a flat document) nor "base.datestamp" ' ...
                  '(did_v1) is present and non-empty.']);
+        end
+
+        function value = requireId(~, s)
+            % requireId - the document's id in either layout
+            %   (did2.document.idOf): `id` on a flat document, else
+            %   `base.id`. Missing or empty: did2:database:missingField.
+            value = did2.document.idOf(s);
+            if isempty(value)
+                error('did2:database:missingField', ...
+                    ['Document is missing required field "base.id" (nested) ' ...
+                     'or "id" (flat).']);
+            end
+        end
+
+        function tf = flatLayout(obj)
+            % flatLayout - are this database's v2 documents flat? Its schema
+            %   cache's isFlat (compileQuery's 'Flat'); false when no cache
+            %   can say, which compiles as before.
+            try
+                tf = obj.resolveSchemaCache().isFlat();
+            catch
+                tf = false;
+            end
         end
 
         function value = requireField(~, s, blockName, fieldName)
