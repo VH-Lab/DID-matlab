@@ -84,35 +84,26 @@ end
 assertEqual(testCase, n, 1, 'expected exactly one method with no term (the settings)');
 end
 
-function steps = pipelineSteps(testCase, out, settingsId)
-%PIPELINESTEPS The methods of the pipeline SETTINGSID is a member of, in order.
+function steps = pipelineSteps(testCase, out, v1Id)
+%PIPELINESTEPS The methods of the pipeline with id V1ID, in order.
+%   [the pipeline carries the v1 id] (Jess Haley, 2026-12-02): the pipeline
+%   group keeps the v1 document's id; its steps' ids are minted.
 docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 ids = cellfun(@(b) char(b.base.id), docs, 'UniformOutput', false);
-member = did2.build.vocabulary('relation', 'member_of');
-rels = {};
-for k = 1:numel(docs)
-    b = docs{k};
-    if isfield(b, 'directed_relation') ...
-            && strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), 'member_of')
-        rels{end+1} = b; %#ok<AGROW>
-    end
-end
-pipe = '';
-for k = 1:numel(rels)
-    if strcmp(depValue(rels{k}, 'child_id'), settingsId)
-        pipe = depValue(rels{k}, 'parent_id');
-    end
-end
-assertNotEmpty(testCase, pipe, sprintf('%s is a member of no pipeline', settingsId));
-assertNotEmpty(testCase, member);
-g = docs{strcmp(ids, pipe)};
+hit = strcmp(ids, v1Id);
+assertEqual(testCase, nnz(hit), 1, sprintf('one document has the v1 id %s', v1Id));
+g = docs{hit};
+assertTrue(testCase, isfield(g, 'entity'), sprintf('%s is not the pipeline entity', v1Id));
 verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', g.entity.type), 'group');
 orders = [];
 steps = {};
-for k = 1:numel(rels)
-    if strcmp(depValue(rels{k}, 'parent_id'), pipe)
-        orders(end+1) = rels{k}.directed_relation.order; %#ok<AGROW>
-        steps{end+1} = docs{strcmp(ids, depValue(rels{k}, 'child_id'))}; %#ok<AGROW>
+for k = 1:numel(docs)
+    b = docs{k};
+    if isfield(b, 'directed_relation') ...
+            && strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), 'member_of') ...
+            && strcmp(depValue(b, 'parent_id'), v1Id)
+        orders(end+1) = b.directed_relation.order; %#ok<AGROW>
+        steps{end+1} = docs{strcmp(ids, depValue(b, 'child_id'))}; %#ok<AGROW>
     end
 end
 [orders, ix] = sort(orders);
@@ -370,7 +361,13 @@ out = runJ(extractionBody('sep_1', 'default', 'sess_A'));
 verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
 verifyEqual(testCase, d.get('document_class.schema_version'), 'did_v2');
-verifyEqual(testCase, d.get('base.id'), 'sep_1');
+% UPDATED 2026-12-02 ([the pipeline carries the v1 id], Jess Haley): with a
+% filter the settings are a pipeline, and the pipeline group keeps the id,
+% so spikewaves, spike_clusters and the modification still resolve; the
+% settings method keeps the name
+steps = pipelineSteps(testCase, out, 'sep_1');
+verifyNotEqual(testCase, d.get('base.id'), 'sep_1');
+verifyEqual(testCase, char(steps{2}.base.id), char(d.get('base.id')));
 verifyEqual(testCase, d.get('method.name'), 'default');
 % and again on the declared field that exists for that query
 verifyEqual(testCase, d.get('method.name'), 'default');
@@ -389,7 +386,7 @@ verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
 steps = pipelineSteps(testCase, out, 'sep_p');
 assertNumElements(testCase, steps, 2);
-verifyEqual(testCase, char(steps{2}.base.id), 'sep_p', 'the detection settings run second');
+verifyEqual(testCase, char(steps{2}.base.id), char(d.get('base.id')), 'the detection settings run second');
 f = steps{1};
 verifyEqual(testCase, char(f.method.term.node), 'EMPTY:0000387');
 ps = f.method.parameters;
@@ -693,7 +690,7 @@ function testModificationCarriesLineageScopeAndTheSamePayload(testCase)
 out = runJ(modificationBody('sepm_1', 'default', 'sess_A', 'sep_1', 'elem_9', 't00042'));
 verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
-verifyEqual(testCase, d.get('base.id'), 'sepm_1');
+verifyEqual(testCase, numel(pipelineSteps(testCase, out, 'sepm_1')), 2, 'the pipeline keeps the v1 id');
 verifyEqual(testCase, d.get('method.name'), 'default');
 verifyEqual(testCase, depValue(d, 'parent_id'), 'sep_1');
 verifyEqual(testCase, depValue(d, 'entity_id'), 'elem_9');
@@ -792,7 +789,7 @@ function testVmspikeFoldsWhenSpiketimesIsEmpty(testCase)
 out = runJ(vmspikeBody('vm_1', 'sess_A', 'elem_1', 't00001', ''));
 verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
-verifyEqual(testCase, d.get('base.id'), 'vm_1');
+verifyEqual(testCase, numel(pipelineSteps(testCase, out, 'vm_1')), 2, 'the pipeline keeps the v1 id');
 verifyEqual(testCase, depValue(d, 'entity_id'), 'elem_1');
 v = paramVariables(d);
 verifyTrue(testCase, any(strcmp(v, 'detection refractory period')));
@@ -864,7 +861,7 @@ d = settingsMethod(testCase, out);
 verifyFalse(testCase, isfield(bag(d), 'filter'), 'no filter setting is left in the settings');
 steps = pipelineSteps(testCase, out, 'vm_6');
 assertNumElements(testCase, steps, 2);
-verifyEqual(testCase, char(steps{1}.base.id), 'vm_6');
+verifyEqual(testCase, char(steps{1}.base.id), char(d.get('base.id')), 'the settings run first');
 verifyEqual(testCase, upper(char(steps{2}.method.term.node)), 'WIKIDATA:Q386022');
 verifyEqual(testCase, depValue(steps{2}, 'entity_id'), 'elem_1');
 % the writer's median filter (intracell_strf_binnedspikeratevm.m: 'medfilt1',

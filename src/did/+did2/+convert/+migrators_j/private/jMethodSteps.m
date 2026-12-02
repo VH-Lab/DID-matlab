@@ -20,11 +20,14 @@ function [bodies, unplaced] = jMethodSteps(preBody, bodies, before, after)
 %   untouched source before building (or deferring) anything.
 %
 %   [multi-step methods are pipelines] (Decided by Jess Haley, 2026-12-01,
-%   did-schema did_v2_go_forward_class_audit.md). The settings method keeps
-%   the v1 id, which v1 documents point at (spikewaves, spike_clusters and
-%   spike_extraction_parameters_modification name the extraction settings
-%   by it; NDI's spikeextractor looks the settings up by name), so those
-%   edges still resolve; the other steps and the group are minted.
+%   did-schema did_v2_go_forward_class_audit.md). [the pipeline carries the
+%   v1 id] (Decided by Jess Haley, 2026-12-02): the pipeline group keeps the
+%   v1 id, so the v1 documents that name the settings (spikewaves and
+%   spike_clusters by extraction_parameters_id, which become `method_id`;
+%   spike_extraction_parameters_modification's lineage) name the pipeline;
+%   the settings method and the other steps are minted. A one-step method
+%   keeps the v1 id itself. The settings method keeps v1's name in
+%   `method.name` (NDI's spikeextractor looks the settings up by name).
 %
 %   See also jMethodPipeline, jSpikeFilterStep.
 
@@ -55,8 +58,11 @@ make = @(st) did2.build.method(st.term, paramList(st.parameters), ...
     'CreationTimestamp', jStamp(preBody), 'Validate', false);
 pre = cellfun(make, reshape(before, 1, []), 'UniformOutput', false);
 post = cellfun(make, reshape(after, 1, []), 'UniformOutput', false);
+v1Id = char(main.base.id);
+main.base.id = did2.convert.mintId('pipeline settings method');
+bodies{1} = main;
 steps = [pre, {main}, post];
-bodies = [bodies, pre, post, jMethodPipeline(preBody, steps, name)];
+bodies = [bodies, pre, post, jMethodPipeline(preBody, steps, name, v1Id)];
 end
 
 function v = depValue(b, name)

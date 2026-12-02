@@ -28,8 +28,9 @@ function [v1, entries, spec, steps] = methodDocParts(bodies, v1Class, edgeNames,
 %   Haley, 2026-12-01, did-schema did_v2_go_forward_class_audit.md): when
 %   BODIES hold a pipeline (an `entity` of type Group that the methods are
 %   `member of`, ordered from 0; +migrators_j/private/jMethodSteps), the
-%   settings method is the member with no `term` (the one that keeps the v1
-%   id) and STEPS returns the others, STEPS.before and STEPS.after (cells of
+%   settings method is the member with no `term`, the group keeps the v1 id
+%   ([the pipeline carries the v1 id], Jess Haley, 2026-12-02; V1.base.id is
+%   the group's, STEPS.group_id) and STEPS returns the others, STEPS.before and STEPS.after (cells of
 %   method bodies, in order); the group, the relations and the step methods
 %   are placed. Without a pipeline STEPS holds two empty cells. A pipeline
 %   that is not that shape (no blank-term member, two, an order gap, a member
@@ -50,7 +51,7 @@ end
 spec = emptySpec();
 v1 = struct();
 entries = {};
-steps = struct('before', {{}}, 'after', {{}});
+steps = struct('before', {{}}, 'after', {{}}, 'group_id', '');
 n = numel(bodies);
 used = false(1, n);
 [mk, steps, used, spec] = pipelineRoles(bodies, used, spec);
@@ -141,6 +142,10 @@ end
 if ~isempty(deps)
     v1.depends_on = deps;
 end
+if ~isempty(steps.group_id)
+    % [the pipeline carries the v1 id] (Jess Haley, 2026-12-02)
+    base.id = steps.group_id;
+end
 v1.base = struct('id', base.id, 'session_id', base.session_id, ...
     'name', fieldText(getIn(m, 'method'), 'name'), 'datestamp', base.datestamp);
 if ~isempty(app)
@@ -155,7 +160,7 @@ end
 function [mk, steps, used, spec] = pipelineRoles(bodies, used, spec)
 %PIPELINEROLES The settings method and the other steps of a pipeline in BODIES.
 mk = [];
-steps = struct('before', {{}}, 'after', {{}});
+steps = struct('before', {{}}, 'after', {{}}, 'group_id', '');
 n = numel(bodies);
 groupK = [];
 for k = 1:n
@@ -217,5 +222,6 @@ at = find(blank);
 mk = memberK(at);
 steps.before = bodies(memberK(1:at - 1));
 steps.after = bodies(memberK(at + 1:end));
+steps.group_id = gid;
 used([groupK, relK, memberK]) = true;
 end
