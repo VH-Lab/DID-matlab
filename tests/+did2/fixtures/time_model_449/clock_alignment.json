@@ -15,13 +15,13 @@
         {
             "name": "input_id",
             "mustBeNonEmpty": true,
-            "documentation": "The timeline this alignment maps FROM. The rule is symmetric but its OUTPUT is directed, which is why these are named endpoints and not one repeated edge. WIDENED 2026-12-02 (Jess Haley, [clock alignment maps two times]): the timeline is a `time_reference`, whose origin and owner say which clock it is; no new edges. Today's `relative_time_reference` is one (its subclass) until #306 step 4.",
+            "documentation": "The timeline this alignment maps FROM. The rule is symmetric but its OUTPUT is directed, which is why these are named endpoints and not one repeated edge. WIDENED 2026-12-02 (Jess Haley, [clock alignment maps two times]): the timeline is a `time_reference`, whose origin and owner say which clock it is; no new edges.",
             "must_refer_to_document_class": "time_reference"
         },
         {
             "name": "output_id",
             "mustBeNonEmpty": true,
-            "documentation": "The timeline this alignment maps TO. WIDENED 2026-12-02 (Jess Haley, [clock alignment maps two times]): the timeline is a `time_reference`, whose origin and owner say which clock it is; no new edges. Today's `relative_time_reference` is one (its subclass) until #306 step 4.",
+            "documentation": "The timeline this alignment maps TO. WIDENED 2026-12-02 (Jess Haley, [clock alignment maps two times]): the timeline is a `time_reference`, whose origin and owner say which clock it is; no new edges.",
             "must_refer_to_document_class": "time_reference"
         },
         {
@@ -55,7 +55,7 @@
             "mustNotHaveNaN": false,
             "queryable": true,
             "ontology": null,
-            "documentation": "The alignment relation, as a term. Bound (preferred) to the `clock_alignment` rows of binding_registry_meta.relation_bindings, from which the allowed values are generated (Jess Haley 2026-10-22 [clock alignment relation bound]): today the one kind did2.convert.resolveClockAlignment's bodies write, \"temporally aligned with\", which passes nothing (T17). Its node is still empty: this is a MAPPING predicate, not an OWL-Time interval relation, so it cannot reuse relative_time_reference's binding, and no term is decided for it.",
+            "documentation": "The alignment relation, as a term. Bound (preferred) to the `clock_alignment` rows of binding_registry_meta.relation_bindings, from which the allowed values are generated (Jess Haley 2026-10-22 [clock alignment relation bound]): today the one kind did2.convert.resolveClockAlignment's bodies write, \"temporally aligned with\", which passes nothing (T17). Its node is still empty: this is a MAPPING predicate, not an OWL-Time interval relation, so it cannot reuse the OWL-Time interval binding of the retired relative_time_reference, and no term is decided for it.",
             "constraints": {
                 "binding": {
                     "root": "did_relation_clock_alignment",

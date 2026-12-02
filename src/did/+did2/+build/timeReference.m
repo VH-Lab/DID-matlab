@@ -37,6 +37,8 @@ function doc = timeReference(options)
 %     'Origin'          an id (origin_id)
 %     'ClockOwner'      an id (clock_owner_id)
 %     'ClockTolerance'  seconds (the timeline's stated precision)
+%     'OriginRelation'  a term: how the time stands to its origin or frame
+%                       (did2.convert.originRelation: within, after, before)
 %     'Fields', 'Edges', 'SessionId' (required), 'Id', 'CreationTimestamp',
 %     'Validate', 'SchemaCache' -- as did2.build.document.
 %   The five per-time rules of the class are checked by did2.build.document
@@ -62,6 +64,7 @@ arguments
     options.Origin = ''
     options.ClockOwner = ''
     options.ClockTolerance = []
+    options.OriginRelation = []
     options.Fields (1,1) struct = struct()
     options.Edges = struct()
     options.SessionId (1,:) char = ''
@@ -113,6 +116,11 @@ if ~isempty(fieldnames(value))
 end
 if ~isempty(options.ClockTolerance)
     fields.clock_tolerance = struct('seconds', double(options.ClockTolerance));
+end
+if ~isempty(options.OriginRelation)
+    % how the time stands to its origin or frame (within, after, before);
+    % did2.convert.originRelation
+    fields.origin_relation = options.OriginRelation;
 end
 frame = options.Frame;
 if ischar(frame) || isstring(frame)

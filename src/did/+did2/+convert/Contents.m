@@ -104,6 +104,7 @@
 %     epochDuringTime  an epoch's time with no reading ("during the epoch")
 %     isoOfDatenum     a v1 datenum as an ISO 8601 date-time, exactly
 %     keepTimesOnce    one copy of each shared time in a batch
+%     originRelation   the origin_relation term ("within" from migration)
 %
 %   Batch post-passes (run over a migrated batch, after v1_to_v2; each
 %   carries a BATCH-PASS declaration read by tools/batch_pass_declarations.py)

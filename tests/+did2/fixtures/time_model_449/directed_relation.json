@@ -1,0 +1,702 @@
+{
+    "document_class": {
+        "class_name": "directed_relation",
+        "class_version": "1.0.0",
+        "superclasses": [
+            {
+                "class_name": "relation"
+            }
+        ]
+    },
+    "depends_on": [
+        {
+            "name": "child_id",
+            "mustBeNonEmpty": true,
+            "documentation": "The finer/subordinate/derived side: an entity, a statement (a label calculation derived_from an external atlas, item 27) or a standalone data document (a gene list derived_from its annotation, item 22). Batch check `standalone_value` (report-only first; #73 audit 2 D13): when this names a value document, that document is a STANDALONE value -- not a statement, relation or clock_alignment leaf, all of which are also values.",
+            "must_refer_to_document_class": "entity,statement,value"
+        },
+        {
+            "name": "parent_id",
+            "mustBeNonEmpty": true,
+            "documentation": "The whole/group/source/target side: an entity, a statement or a standalone data document (the target gene list of a mapping, item 24). Batch check `standalone_value` (report-only first; #73 audit 2 D13): when this names a value document, that document is a STANDALONE value -- not a statement, relation or clock_alignment leaf, all of which are also values. An `acquisition_system` is a parent only of a probe's wiring (`connected to`, RO:0002170; Jess Haley 2026-11-01 [probe wiring is a relation]): the probe (child) is wired to that system's channels, its `conditions` naming them.",
+            "must_refer_to_document_class": "entity,statement,value,acquisition_configuration"
+        },
+        {
+            "name": "time_reference_id",
+            "mustBeNonEmpty": false,
+            "documentation": "Optional: when an EVENT relation happened (e.g. `encountered`, or a `derived_from` creation event), as one or more time_reference anchors \u2014 so an event-relation can be the timestamped record you anchor other times against (a later time names it by `origin_id`). Empty for timeless relations (part_of). (D10 multi-party binding.) #52 (did_v2_time_reference_model_plan.md CHANGE 5): within this family every member describes THE SAME instant or extent, and `value.clock` on the REFERENCED document must be unique across the family -- that clock is what makes two members different; entries repeating one name (T15) are otherwise indistinguishable. Split-anchored intervals are NOT what a second member is for: they have no instance (every markvalidinterval call site passes one reference for both ends), so there are no `start_anchor`/`end_anchor` edges. Measured report-only, in batch, by did2.validate.silentLoss (`family_uniqueness_violation`); a per-document validator cannot see the referenced document and must not pretend to check it. AMENDED 2026-10-26 (Jess Haley, did_v2_go_forward_class_audit.md [device clocks on one epoch]): one document's time references are unique by clock AND referent -- by (`value.clock`, `referent_id`) on the referenced documents -- so an epoch holding files from several acquisition systems carries one reference per system on one clock (e.g. `dev_local_time`), each with that system's entity as its `referent_id`. `referent_unique_by` declares it as [\"value.clock\", \"referent_id\"], which DID-matlab's readers (did2.validate.timeReferenceFamilies, silentLoss) take since d2c9c1e4.",
+            "must_refer_to_document_class": "time_reference",
+            "multiple": true,
+            "min_count": 0,
+            "referent_unique_by": [
+                "value.clock",
+                "referent_id"
+            ],
+            "ordered": false
+        },
+        {
+            "name": "epoch_id",
+            "mustBeNonEmpty": false,
+            "documentation": "OPTIONAL scope: the recording this relation was observed in, for relations whose truth is per-epoch. The ensemble's `member_of` edges are the signed case -- the recorded neuron set changes epoch to epoch, so the roster is preserved as one edge per (member, epoch) rather than lost to the cache. NOT a restatement of `time_reference_id`: that says WHEN the relation happened, this says WHICH RECORDING it holds in. Empty for every timeless or session-wide relation (part_of, has_author, derived_from), which is why it is optional.",
+            "must_refer_to_document_class": "entity"
+        }
+    ],
+    "file": [],
+    "fields": [
+        {
+            "name": "relation",
+            "type": "ontology_term",
+            "blank_value": {
+                "node": "",
+                "name": ""
+            },
+            "default_value": {
+                "node": "",
+                "name": ""
+            },
+            "mustBeNonEmpty": true,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "The relation, as a term. Bound (preferred) to the directed rows of binding_registry_meta.relation_bindings, from which the allowed values are generated at build time (#73 audit 2 D5).",
+            "constraints": {
+                "binding": {
+                    "root": "did_relation_directed",
+                    "expansion": "value_set",
+                    "values": [
+                        {
+                            "node": "BFO:0000050",
+                            "name": "part of"
+                        },
+                        {
+                            "node": "schema:isPartOf",
+                            "name": "isPartOf"
+                        },
+                        {
+                            "node": "RO:0001025",
+                            "name": "located in"
+                        },
+                        {
+                            "node": "RO:0002350",
+                            "name": "member of"
+                        },
+                        {
+                            "node": "prov:wasDerivedFrom",
+                            "name": "wasDerivedFrom"
+                        },
+                        {
+                            "node": "ENVO:01003004",
+                            "name": "derives from part of"
+                        },
+                        {
+                            "node": "RO:0002437",
+                            "name": "biotically interacts with"
+                        },
+                        {
+                            "node": "schema:author",
+                            "name": "author"
+                        },
+                        {
+                            "node": "schema:citation",
+                            "name": "citation"
+                        },
+                        {
+                            "node": "schema:funding",
+                            "name": "funding"
+                        },
+                        {
+                            "node": "schema:funder",
+                            "name": "funder"
+                        },
+                        {
+                            "node": "schema:affiliation",
+                            "name": "affiliation"
+                        },
+                        {
+                            "node": "schema:subjectOf",
+                            "name": "subjectOf"
+                        },
+                        {
+                            "node": "schema:maintainer",
+                            "name": "maintainer"
+                        },
+                        {
+                            "node": "schema:contributor",
+                            "name": "contributor"
+                        },
+                        {
+                            "node": "schema:copyrightHolder",
+                            "name": "copyrightHolder"
+                        },
+                        {
+                            "node": "SIO:000497",
+                            "name": "is version of"
+                        },
+                        {
+                            "node": "schema:isBasedOn",
+                            "name": "isBasedOn"
+                        },
+                        {
+                            "node": "EMPTY:0000378",
+                            "name": "follows protocol"
+                        },
+                        {
+                            "node": "schema:parentOrganization",
+                            "name": "parentOrganization"
+                        },
+                        {
+                            "node": "EMPTY:0000382",
+                            "name": "instance of"
+                        },
+                        {
+                            "node": "schema:fundedItem",
+                            "name": "fundedItem"
+                        },
+                        {
+                            "node": "EMPTY:0000386",
+                            "name": "orthologous gene mapping"
+                        },
+                        {
+                            "node": "EMPTY:0000381",
+                            "name": "gene alias mapping"
+                        },
+                        {
+                            "node": "OBI:0000647",
+                            "name": "has_supplier"
+                        },
+                        {
+                            "node": "schema:producer",
+                            "name": "producer"
+                        },
+                        {
+                            "node": "schema:provider",
+                            "name": "provider"
+                        },
+                        {
+                            "node": "EMPTY:0000379",
+                            "name": "distributed as"
+                        },
+                        {
+                            "node": "RO:0002170",
+                            "name": "connected to"
+                        }
+                    ],
+                    "strength": "preferred",
+                    "source": "binding_registry_meta.relation_bindings"
+                }
+            },
+            "fields": [
+                {
+                    "name": "node",
+                    "type": "char",
+                    "blank_value": "",
+                    "default_value": "",
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                    "constraints": {}
+                },
+                {
+                    "name": "name",
+                    "type": "char",
+                    "blank_value": "",
+                    "default_value": "",
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The human-readable label.",
+                    "constraints": {}
+                }
+            ]
+        },
+        {
+            "name": "order",
+            "type": "integer",
+            "blank_value": -1,
+            "default_value": -1,
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "Optional ordinal for ordered relations (e.g. author position on a dataset `has_author` edge, a member's position on an ordered group's `member_of` edge, T20). Counts from 0 (T14): the first author is 0 (Decided by Jess Haley, 2026-10-21 [author order from 0], did_v2_study_plan.md). -1 (the blank) = unordered, as for `data.covariates.document`: 0 is a real position. Named `sequence` until the T20 rename (TEAM-SIGN-OFF [tenet T20, group entities], 2026-10-21).",
+            "constraints": {}
+        },
+        {
+            "name": "roles",
+            "type": "ontology_term",
+            "blank_value": {
+                "node": "",
+                "name": ""
+            },
+            "default_value": {
+                "node": "",
+                "name": ""
+            },
+            "mustBeNonEmpty": false,
+            "mustBeScalar": false,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "Optional: the child's roles in this relation, for a contribution edge (`has_author`, `contributed_by`): the 14 CRediT contributor roles plus `corresponding author`. Bound, preferred.",
+            "constraints": {
+                "binding": {
+                    "root": "did_contributor_role",
+                    "expansion": "value_set",
+                    "values": [
+                        {
+                            "node": "credit:conceptualization",
+                            "name": "conceptualization"
+                        },
+                        {
+                            "node": "credit:data-curation",
+                            "name": "data curation"
+                        },
+                        {
+                            "node": "credit:formal-analysis",
+                            "name": "formal analysis"
+                        },
+                        {
+                            "node": "credit:funding-acquisition",
+                            "name": "funding acquisition"
+                        },
+                        {
+                            "node": "credit:investigation",
+                            "name": "investigation"
+                        },
+                        {
+                            "node": "credit:methodology",
+                            "name": "methodology"
+                        },
+                        {
+                            "node": "credit:project-administration",
+                            "name": "project administration"
+                        },
+                        {
+                            "node": "credit:resources",
+                            "name": "resources"
+                        },
+                        {
+                            "node": "credit:software",
+                            "name": "software"
+                        },
+                        {
+                            "node": "credit:supervision",
+                            "name": "supervision"
+                        },
+                        {
+                            "node": "credit:validation",
+                            "name": "validation"
+                        },
+                        {
+                            "node": "credit:visualization",
+                            "name": "visualization"
+                        },
+                        {
+                            "node": "credit:writing-original-draft",
+                            "name": "writing - original draft"
+                        },
+                        {
+                            "node": "credit:writing-review-editing",
+                            "name": "writing - review & editing"
+                        },
+                        {
+                            "node": "NCIT:C164481",
+                            "name": "corresponding author"
+                        }
+                    ],
+                    "strength": "preferred",
+                    "source": "value_set"
+                }
+            },
+            "fields": [
+                {
+                    "name": "node",
+                    "type": "char",
+                    "blank_value": "",
+                    "default_value": "",
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                    "constraints": {}
+                },
+                {
+                    "name": "name",
+                    "type": "char",
+                    "blank_value": "",
+                    "default_value": "",
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The human-readable label.",
+                    "constraints": {}
+                }
+            ]
+        },
+        {
+            "name": "distributive",
+            "type": "boolean",
+            "blank_value": false,
+            "default_value": false,
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "Optional; meaningful only when the subject is a group (`entity.type` group). True: this relation holds of EACH member, as well as of the group (a cohort moved to a plate: each worm was moved). Absent or false: it holds of the group as a whole and of no member by implication (a cohort's size).",
+            "constraints": {}
+        },
+        {
+            "name": "conditions",
+            "type": "structure",
+            "blank_value": [],
+            "default_value": [],
+            "mustBeNonEmpty": false,
+            "mustBeScalar": false,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "Optional: one-value facts that qualify the relation, each entry the same as a statement's `conditions` entry ({variable, unit, source_unit, approximate} plus exactly ONE value form; T14, data_body plan AMENDMENT 3). A variable appears at most once. The decided use (Jess Haley 2026-11-01 [probe wiring is a relation], did_v2_go_forward_class_audit.md): a probe `connected to` (RO:0002170, [wiring relation term]) its acquisition system carries one condition per channel type -- `variable` the registered channel-type term ([channel types]: analog input channel EMPTY:0000370, ..., marker channel EMPTY:0000377, Metadata NCIT:C52095, text channel EMPTY:0000410), `numeric` that type's channel numbers (`matrix` before the numeric shape) -- v1's devicestring channel groups ('intan1:ai1-4,9;di1'). NEW NUMERIC SHAPE (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17, sections 4 and 6): the entry is flat -- a number is `numeric` (canonical, in `unit`; an array at each position adds dimensions; a single number is written as a plain number, [numeric shape details] (3)) with `unit`, `source_numeric`, `source_unit` and `tolerance` only beside it; `count`, `term`, `text`, `logical` are unchanged and carry no unit. `quantity` and `matrix` (the old shape) are removed (did_v2_numeric_shape_plan.md section 9, step 4: removed by did-schema once the readers refused the old shape, DID-matlab #511, NDI-matlab #1283). `source_numeric` holds what the source held, in the source's own type: a number where v1 stored a number, text where v1 stored text ([numeric shape details] (1)). It is declared here with type `number_or_text` ([source numeric is number or text]).",
+            "constraints": {},
+            "fields": [
+                {
+                    "name": "variable",
+                    "type": "ontology_term",
+                    "blank_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "default_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "mustBeNonEmpty": true,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The condition's name (arm direction, OD600, trial type); registry-keyed for its value_set (D9).",
+                    "constraints": {
+                        "binding": {
+                            "strength": "preferred",
+                            "node_form": "curie"
+                        }
+                    },
+                    "fields": [
+                        {
+                            "name": "node",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "name",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The human-readable label.",
+                            "constraints": {}
+                        }
+                    ]
+                },
+                {
+                    "name": "unit",
+                    "type": "ontology_term",
+                    "blank_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "default_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "Canonical unit of `numeric`, for the whole condition. Absent for a non-numeric value or a unitless number. A registered unit term (schemas/registry/did_v2_term_registry.json), the canonical unit of the variable's quantity: the list is tools/canonical_units.py, read by tools/check_term_registry.py (Jess Haley 2026-10-22 [units bound]). In the new numeric shape: the canonical unit of `numeric` only; absent beside `count`, `term`, `text`, `logical` (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17, section 6).",
+                    "constraints": {
+                        "binding": {
+                            "strength": "preferred",
+                            "node_form": "curie"
+                        }
+                    },
+                    "fields": [
+                        {
+                            "name": "node",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "name",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The human-readable label.",
+                            "constraints": {}
+                        }
+                    ]
+                },
+                {
+                    "name": "source_unit",
+                    "type": "ontology_term",
+                    "blank_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "default_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The unit the source gave the value in, as a term: the unit's registered term (schemas/registry/did_v2_term_registry.json), its label as the name (did_v2_source_unit_plan.md). Blank when the source gives no unit. In the new numeric shape: only with `numeric` (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17, section 6).",
+                    "constraints": {
+                        "binding": {
+                            "strength": "preferred",
+                            "node_form": "curie"
+                        }
+                    },
+                    "fields": [
+                        {
+                            "name": "node",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "name",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The human-readable label.",
+                            "constraints": {}
+                        }
+                    ]
+                },
+                {
+                    "name": "approximate",
+                    "type": "boolean",
+                    "blank_value": false,
+                    "default_value": false,
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "Applies to the whole condition.",
+                    "constraints": {}
+                },
+                {
+                    "name": "term",
+                    "type": "ontology_term",
+                    "blank_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "default_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "A categorical value: one term ({node, name}), or a LABEL ({name}, no node) when no term exists. Open by design: no binding on this slot, because what it may hold depends on the entry's `variable`; a `subject_statement_bindings` row with `values` closes it per variable (Jess Haley 2026-11-10 [unbound term fields sorted], did_v2_go_forward_class_audit.md).",
+                    "constraints": {},
+                    "fields": [
+                        {
+                            "name": "node",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "name",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The human-readable label.",
+                            "constraints": {}
+                        }
+                    ]
+                },
+                {
+                    "name": "numeric",
+                    "type": "matrix",
+                    "blank_value": [],
+                    "default_value": [],
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": false,
+                    "mustNotHaveNaN": false,
+                    "queryable": false,
+                    "ontology": null,
+                    "documentation": "The canonical number(s), in `unit`: one per position along the `along` dimensions on a covariate, one value on a condition or parameter; an array at each position adds dimensions (replaces `quantity.value` and `matrix`). A single number is written as a plain number, an array keeps its dimensions (did_v2_numeric_shape_plan.md [numeric shape details] (3)). Has a `unit` unless the variable is unitless or the run's report lists a gap. One value form. (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17, section 4.)",
+                    "constraints": {}
+                },
+                {
+                    "name": "source_numeric",
+                    "type": "number_or_text",
+                    "blank_value": "",
+                    "default_value": "",
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "What the source wrote for the number, in the source's own type: a number where v1 stored a number, text where v1 stored text, kept verbatim (v1 writes a threshold as the string \"0.030\", and the trailing zero is the stated precision). Filled only for a number written by v1. In `source_unit`.",
+                    "constraints": {}
+                },
+                {
+                    "name": "tolerance",
+                    "type": "structure",
+                    "blank_value": {},
+                    "default_value": {},
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": false,
+                    "ontology": null,
+                    "documentation": "The bound on the number(s): the true value lies between `numeric - minus` and `numeric + plus`, in `unit`. One for the whole entry (did_v2_numeric_shape_plan.md [series readings share a source record]). ABSENT means no tolerance is stated. A bound, not a standard deviation. Only with `numeric` (did_v2_numeric_shape_plan.md section 6). (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17.)",
+                    "constraints": {},
+                    "fields": [
+                        {
+                            "name": "minus",
+                            "type": "double",
+                            "blank_value": 0.0,
+                            "default_value": 0.0,
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": false,
+                            "ontology": null,
+                            "documentation": "How far BELOW the stated number the true value may lie, in `unit`. Non-negative.",
+                            "constraints": {
+                                "minimum": 0
+                            }
+                        },
+                        {
+                            "name": "plus",
+                            "type": "double",
+                            "blank_value": 0.0,
+                            "default_value": 0.0,
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": false,
+                            "ontology": null,
+                            "documentation": "How far ABOVE the stated number the true value may lie, in `unit`. Non-negative.",
+                            "constraints": {
+                                "minimum": 0
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "count",
+                    "type": "integer",
+                    "blank_value": 0,
+                    "default_value": 0,
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "An integer value.",
+                    "constraints": {}
+                },
+                {
+                    "name": "text",
+                    "type": "char",
+                    "blank_value": "",
+                    "default_value": "",
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "A free-text value.",
+                    "constraints": {}
+                },
+                {
+                    "name": "logical",
+                    "type": "boolean",
+                    "blank_value": false,
+                    "default_value": false,
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "A true/false value (Jess Haley 2026-10-22 [logical entries]): whether a setting was on, whether a condition held. One value form.",
+                    "constraints": {}
+                }
+            ]
+        }
+    ]
+}

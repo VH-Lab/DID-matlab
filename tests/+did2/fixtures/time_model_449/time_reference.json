@@ -46,7 +46,7 @@
             "mustNotHaveNaN": false,
             "queryable": true,
             "ontology": null,
-            "documentation": "The time ([time fields are value start and end], Jess Haley 2026-12-01): `start` and `end`, each one reading. Both absent: a time with no numbers, during its frame ([no epoch is during the session]). Optional while `relative_time_reference` and `absolute_time_reference` remain (#306 step 4 retires them; their own `value` is in their own block).",
+            "documentation": "The time ([time fields are value start and end], Jess Haley 2026-12-01): `start` and `end`, each one reading. Both absent: a time with no numbers, during its frame ([no epoch is during the session]). It replaces `relative_time_reference` and `absolute_time_reference`, retired in the same change (Jess Haley 2026-12-02 [old time classes retire as the new value lands]).",
             "constraints": {},
             "fields": [
                 {
@@ -178,7 +178,7 @@
             "mustNotHaveNaN": false,
             "queryable": true,
             "ontology": null,
-            "documentation": "The stated precision of the TIMELINE these times are expressed on -- NOT of any one value. ABSENT = no stated tolerance. De-encoded from NDI's `approx_` clocktype prefix, which documents +/-5 s in a docstring (+ndi/+time/clocktype.m:21,23,26): approx_utc -> clock: utc + clock_tolerance {seconds: 5}. The migrator supplies the 5 from writer semantics -- transcription, not invention. On the ROOT because a tolerance-bearing UTC time can be an absolute_time_reference (a wall-clock instant) or a relative_time_reference (offsets on the UTC clock); for absolute_time_reference the timeline is UTC by construction.",
+            "documentation": "The stated precision of the TIMELINE these times are expressed on -- NOT of any one value. ABSENT = no stated tolerance. De-encoded from NDI's `approx_` clocktype prefix, which documents +/-5 s in a docstring (+ndi/+time/clocktype.m:21,23,26): approx_utc -> clock: utc + clock_tolerance {seconds: 5}. The migrator supplies the 5 from writer semantics -- transcription, not invention. It stays on the one time class ([time readings have no clock term]: `clock_tolerance` stays and carries v1's `approx_`), for a date reading and a seconds reading alike.",
             "constraints": {}
         }
     ],

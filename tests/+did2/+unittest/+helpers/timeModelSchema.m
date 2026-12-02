@@ -11,14 +11,18 @@ function tmp = timeModelSchema(testCase)
 %   `main`, which does not. So that both are exercised in every CI run, this
 %   copies the loaded schema flat to a temporary folder (TMP) and, in the copy
 %   only:
-%     - replaces time_reference.json, interaction.json, assertion.json and
-%       clock_alignment.json with did-schema #449's (branch
-%       claude/time-model-step2-schema, head 788ba216, held verbatim under
+%     - replaces time_reference.json, interaction.json, assertion.json,
+%       clock_alignment.json, entity.json, directed_relation.json and
+%       clock_alignment_configuration.json with did-schema #449's (branch
+%       claude/time-model-step2-schema, head 3bbda144, held verbatim under
 %       tests/+did2/fixtures/time_model_449/): the concrete `time_reference`
 %       with `value.start`/`value.end`, `frame_id`, `origin_id`,
 %       `clock_owner_id` and the five per-time rules; the inline time and
 %       the time rules on `interaction`; `assertion_no_time`; the
-%       clock_alignment ends naming a `time_reference`;
+%       clock_alignment ends naming a `time_reference`; a single
+%       `interaction.time_reference_id`; no epoch `time_reference_id`;
+%     - gives time_reference an `origin_relation` term field while #449 does
+%       not declare it (relayed decision, 2026-12-02);
 %     - removes relative_time_reference.json and absolute_time_reference.json,
 %       which is the shape recommended to the team: `value` declared and the
 %       old classes retired in one did-schema change;
@@ -36,7 +40,8 @@ testCase.addTeardown(@() rmdir(tmp, 's'));
 did2.schema.cache.copySchemaSet(src, tmp);
 here = fileparts(mfilename('fullpath'));                 % tests/+did2/+unittest/+helpers
 fixtures = fullfile(here, '..', '..', 'fixtures', 'time_model_449');
-for f = {'time_reference', 'interaction', 'assertion', 'clock_alignment'}
+for f = {'time_reference', 'interaction', 'assertion', 'clock_alignment', 'entity', ...
+        'directed_relation', 'clock_alignment_configuration'}
     from = fullfile(fixtures, [f{1} '.json']);
     assertTrue(testCase, isfile(from), sprintf('missing fixture %s', from));
     copyfile(from, fullfile(tmp, [f{1} '.json']));
@@ -46,6 +51,31 @@ for f = {'relative_time_reference', 'absolute_time_reference'}
     if isfile(p)
         delete(p);
     end
+end
+% [origin relation on a time] (relayed decision of Jess Haley, 2026-12-02): a
+% time measured from an origin or frame carries `origin_relation`, a term
+% ("within" from migration). #449 does not declare it yet: until it does, the
+% copy gains the field here, shaped as the other ontology terms are
+p = fullfile(tmp, 'time_reference.json');
+txt = fileread(p);
+if ~contains(txt, '"origin_relation"')
+    k = strfind(txt, '"name": "clock_tolerance"');
+    assertTrue(testCase, isscalar(k), 'time_reference.json: no single clock_tolerance field to insert before');
+    brace = find(txt(1:k) == '{', 1, 'last');
+    leaf = @(n) sprintf(['{"name": "%s", "type": "char", "blank_value": "", "default_value": "", ' ...
+        '"mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, ' ...
+        '"queryable": true, "ontology": null, "documentation": "", "constraints": {}}'], n);
+    def = ['{"name": "origin_relation", "type": "ontology_term", ' ...
+        '"blank_value": {"node": "", "name": ""}, "default_value": {"node": "", "name": ""}, ' ...
+        '"mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, ' ...
+        '"queryable": true, "ontology": null, "documentation": "How the time stands to ' ...
+        'its origin or frame: within, after, before (added by timeModelSchema until ' ...
+        'did-schema #449 declares it)", "constraints": {}, "fields": [' leaf('node') ', ' ...
+        leaf('name') ']}, '];
+    txt = [txt(1:brace-1) def txt(brace:end)];
+    fid = fopen(p, 'w', 'n', 'UTF-8');
+    fwrite(fid, txt, 'char');
+    fclose(fid);
 end
 rules = fullfile(fileparts(which('did2.build.document')), 'private', 'checkRules.m');
 if ~contains(fileread(rules), '''interaction_has_time''')

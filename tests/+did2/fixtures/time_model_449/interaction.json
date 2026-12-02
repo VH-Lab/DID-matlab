@@ -13,15 +13,9 @@
         {
             "name": "time_reference_id",
             "mustBeNonEmpty": false,
-            "documentation": "When the interaction happened, as a shared `time_reference` (a moment in its own right: an epoch, a session, a stimulus presentation, a recording); the interaction's own moment is the inline `time_reference` instead, never both (rule time_shared_or_inline; Jess Haley 2026-11-30 [shared time for a moment in its own right]). Optional since the time model (#306 step 2) because a time may be inline; an interaction with neither is refused by rule interaction_has_time (Jess Haley 2026-12-02 [an interaction has a time]), which replaces this edge's `min_count` 1. STILL `multiple` with `referent_unique_by` [`value.clock`, `referent_id`] (AMENDED 2026-10-26, Jess Haley, did_v2_go_forward_class_audit.md [device clocks on one epoch]: unique by clock and referent on the referenced documents; read by DID-matlab's did2.validate.timeReferenceFamilies and silentLoss): today's migration writes an epoch's anchor and its per-clock references on one interaction. Split-anchored intervals are NOT what a second member is for: they have no instance (every markvalidinterval call site passes one reference for both ends), so there are no `start_anchor`/`end_anchor` edges. [an interaction has one time] (Jess Haley 2026-12-02: exactly one time, `referent_unique_by` dropped) is built when DID-matlab's and NDI-matlab's writers point at one time (#306 step 3); the edge then becomes single.",
+            "documentation": "When the interaction happened: ONE shared `time_reference` (a moment in its own right: an epoch, a session, a stimulus presentation, a recording); the interaction's own moment is the inline `time_reference` instead, never both (rule time_shared_or_inline; Jess Haley 2026-11-30 [shared time for a moment in its own right]). An interaction has exactly one time and the edge's `referent_unique_by` is dropped (Jess Haley 2026-12-02 [an interaction has one time]): a reading on several clocks is one time per clock, related by `clock_alignment`. Optional because a time may be inline; an interaction with neither is refused by rule interaction_has_time ([an interaction has a time]), which replaces the edge's former `min_count` 1. Split-anchored intervals have no instance (every markvalidinterval call site passes one reference for both ends), so there are no `start_anchor`/`end_anchor` edges.",
             "must_refer_to_document_class": "time_reference",
-            "multiple": true,
-            "min_count": 0,
-            "referent_unique_by": [
-                "value.clock",
-                "referent_id"
-            ],
-            "ordered": false
+            "multiple": false
         },
         {
             "name": "instrument_id",

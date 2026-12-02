@@ -74,6 +74,8 @@ id = did2.convert.contentId(sprintf('epoch time %s on %s', clockName, owner), ..
     struct('base', struct('id', epochId)));
 args = {'Frame', epochId, 'Id', id, 'SessionId', options.SessionId, ...
     'CreationTimestamp', created, 'Validate', false, 'SchemaCache', options.SchemaCache};
+rel = did2.convert.originRelation('within', options.SchemaCache);   % [origin relation on a time]
+if ~isempty(rel); args = [args, {'OriginRelation', rel}]; end
 if ~isempty(owner); args = [args, {'ClockOwner', owner}]; end
 if ~isempty(tol); args = [args, {'ClockTolerance', tol}]; end
 switch clockName

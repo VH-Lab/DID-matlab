@@ -204,6 +204,20 @@ if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time
 end
 s = cellOf(value, 'start');
 e = cellOf(value, 'end');
+% [origin relation on a time] (relayed decision of Jess Haley, 2026-12-02):
+% "within" (migration's, for every v1 reading and for v1's intervalDuring)
+% reads as today's shape; "after" / "before" (counting from an origin's end,
+% or back from its start) have no v1 shape and are not placed. A time with no
+% origin_relation (a schema that does not declare it) reads as "within".
+rel = '';
+if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time_reference) ...
+        && isfield(b.time_reference, 'origin_relation') && isstruct(b.time_reference.origin_relation)
+    r = b.time_reference.origin_relation;
+    if isfield(r, 'name'); rel = char(r.name); end
+end
+if ~isempty(rel) && ~strcmp(rel, 'within')
+    return;
+end
 origins = edges(b, 'origin_id');
 frames = edges(b, 'frame_id');
 old = struct();
@@ -212,6 +226,7 @@ if isempty(s) && isempty(e)
     if ~isscalar(frames)
         return;
     end
+    % "within" its frame with no reading: v1's intervalDuring
     old.relation = struct('node', 'time:intervalDuring', 'name', 'intervalDuring');
     referent = frames{1};
 elseif kindOf(s) == "seconds" && (isempty(e) || kindOf(e) == "seconds")
