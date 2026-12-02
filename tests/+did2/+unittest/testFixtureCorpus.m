@@ -1732,3 +1732,59 @@ result = did2.convert.resolveValidIntervals(result, ...
 result = did2.convert.resolveClockAlignment(result, ...
     'Validate', validate, 'TargetVersion', 'did_v2');
 end
+
+function testSessionMembershipCheckOnTheFixtureCorpus(testCase)
+% REPORT ONLY (step 6 of the flat-layout plan, did-schema #414; Decided by
+% Jess Haley, 2026-11-30 [session membership is stated, not stored],
+% 2026-12-01 [a relation's sessions], [session membership is its own
+% table]). The migrated fixture corpus is stored in a did2.database.sqlitedb
+% and its stated membership (did2.database.deriveSessionMembership, which the
+% session index uses once the schema has no `session_id`) is compared with
+% today's documents.session_id. The comparison is PRINTED, denominator first;
+% the only assertions are on the denominator and on the counts summing to
+% it, since the frames that state an interaction's session come with the time
+% model (did-schema #306), so on today's schema most documents state no
+% session yet. The index on today's schema is checked to be today's
+% session_id exactly.
+if isempty(getenv('DID_SCHEMA_PATH'))
+    assumeFail(testCase, ...
+        'DID_SCHEMA_PATH not set; run under test-fixtures.yml (assembled V_eta schema).');
+end
+if isempty(which('mksqlite'))
+    assumeFail(testCase, 'mksqlite is not on the MATLAB path.');
+end
+result = fixturePipeline(v1Fixtures(), true);
+docs = cell(1, numel(result.migrated));
+for k = 1:numel(result.migrated)
+    % membership reads no file; the fixtures' file locations are not on disk
+    s = result.migrated{k}.toStruct();
+    if isfield(s, 'files'); s = rmfield(s, 'files'); end
+    docs{k} = did2.document(s);
+end
+tmpFile = [tempname() '.sqlite'];
+db = did2.database.sqlitedb(tmpFile);
+cleanup = onCleanup(@() closeAndDelete(db, tmpFile)); %#ok<NASGU>
+db.add(docs, 'Validate', false);
+fprintf('\n--- session membership on the fixture corpus: %d migrated documents, index mode %s ---\n', ...
+    numel(docs), db.sessionMembershipMode());
+report = db.checkSessionMembership();
+verifyEqual(testCase, report.documents, numel(docs), 'DENOMINATOR: every migrated document is compared');
+verifyGreaterThan(testCase, report.documents, 0);
+verifyEqual(testCase, report.agree + report.agree_and_more + report.differ + ...
+    report.derived_none + report.derived_only + report.neither, report.documents);
+if strcmp(db.sessionMembershipMode(), 'session_id')
+    rows = db.sessionMembership();
+    verifyEqual(testCase, numel(rows), report.with_session_id, ...
+        'on today''s schema the index is one row per documents.session_id');
+end
+end
+
+function closeAndDelete(db, file)
+try
+    db.close();
+catch
+end
+if isfile(file)
+    delete(file);
+end
+end
