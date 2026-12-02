@@ -98,6 +98,15 @@ function checkRules(cache, className, doc, chain)
 %                                     interaction has a time]; once the
 %                                     shared edge is optional, nothing
 %                                     else refuses neither)
+%        origin_relation_with_frame_or_origin
+%                                     a time with a `frame_id` or an
+%                                     `origin_id` states its
+%                                     `origin_relation`; a time with
+%                                     neither states none (Decided by Jess
+%                                     Haley, 2026-12-02 [a bare date-time
+%                                     has no frame and no origin relation],
+%                                     amending [a time states its relation
+%                                     to its origin])
 %
 %      BOTH NUMERIC SHAPES are read ([one shape for measured numbers], Jess
 %      Haley, 2026-11-17, did-schema did_v2_numeric_shape_plan.md, step 1 of
@@ -381,7 +390,7 @@ for c = 1:numel(chain)
             case {'absolute_reading_no_origin', 'reading_one_epoch_frame', ...
                     'reading_end_not_before_start', 'origin_acyclic', ...
                     'time_shared_or_inline', 'assertion_no_time', ...
-                    'interaction_has_time'}
+                    'interaction_has_time', 'origin_relation_with_frame_or_origin'}
                 % Jess Haley 2026-11-30 [time combinations refused by rule]:
                 % the per-document halves (see the header and timeRule)
                 timeRule(doc, ruleName, className);
@@ -1255,6 +1264,48 @@ switch ruleName
                 ['the interaction has no time: give a shared time (`time_reference_id`) ' ...
                  'or an inline `time_reference`.']);
         end
+    case 'origin_relation_with_frame_or_origin'
+        % Decided by Jess Haley, 2026-12-02 [a bare date-time has no frame and
+        % no origin relation], amending [a time states its relation to its
+        % origin]: "origin_relation is required only when a time has a frame
+        % or an origin"; a date-time reading with no stated origin is written
+        % with neither. The relation is the time's own (`time_reference`
+        % block) or its inline time's; the edges are the document's.
+        anchored = hasEdge(doc, 'frame_id') || hasEdge(doc, 'origin_id');
+        stated = hasOriginRelation(doc);
+        if anchored && ~stated
+            violated(ruleName, className, ...
+                ['the time names a `frame_id` or an `origin_id`, so it states its ' ...
+                 '`origin_relation` (what any number counts from).']);
+        elseif ~anchored && stated
+            violated(ruleName, className, ...
+                ['the time names neither a `frame_id` nor an `origin_id`, so it has ' ...
+                 'no origin to relate to: leave `origin_relation` out (a bare date-time).']);
+        end
+end
+end
+
+function tf = hasOriginRelation(doc)
+% an `origin_relation` term on the time: a block of the document that
+% declares it (the `time_reference` block of a shared time; only a time
+% declares the field), or a block's inline `time_reference` struct
+tf = false;
+blocks = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
+for b = 1:numel(blocks)
+    block = doc.(blocks{b});
+    if ~isstruct(block) || ~isscalar(block)
+        continue;
+    end
+    if isfield(block, 'origin_relation') && ~isBlankValue(block.origin_relation)
+        tf = true;
+        return;
+    end
+    if isfield(block, 'time_reference') && isstruct(block.time_reference) ...
+            && isscalar(block.time_reference) && isfield(block.time_reference, 'origin_relation') ...
+            && ~isBlankValue(block.time_reference.origin_relation)
+        tf = true;
+        return;
+    end
 end
 end
 
