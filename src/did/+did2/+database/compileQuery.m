@@ -82,6 +82,21 @@ function [whereSQL, params, exact] = compileQuery(q, opts)
 %   every document instead. Jess Haley, 2026-11-06 ([read speed
 %   margin]): "Speed can't be slower than v1. We need to match or beat."
 %
+%   'Flat', true (did2.database.sqlitedb passes did2.schema.cache/isFlat)
+%   compiles for a database whose v2 documents are FLAT (did-schema [flat
+%   document layout is the target], Jess Haley, 2026-11-30): every field at
+%   the top level, the id at `id`, beside carried did_v1 documents that keep
+%   `base.id` ([no nested v2; layout switch is temporary], 2026-12-01). A
+%   query path is the document's own path, so a path names a top-level field
+%   ('name', 'value.count') and matches every class that has it ([shared-name
+%   query allowed], 2026-12-01). Two things change: `base.id` is answered
+%   from the documents.id column, which add fills from either shape
+%   (did2.document.idOf), as did2.query reads `base.id` from a flat
+%   document's `id`; and a text match read with json_extract is never
+%   counted exact (the PresentClasses rule below reads a path's first
+%   segment as a block, and a flat document has none). Default false: the
+%   nested compile, unchanged.
+%
 %   QueryablePaths and QueryableArrayPaths may also be given already
 %   normalised, as the containers.Map (path -> affinity) this function
 %   builds from them: did2.database.sqlitedb builds the two maps once per
@@ -98,6 +113,7 @@ arguments
     opts.PresentClasses = []
     opts.ClassCount = []
     opts.SessionCount = []
+    opts.Flat (1,1) logical = false
 end
 
 [scalarMap, arrayMap] = did2.database.queryablePathMaps( ...
@@ -115,7 +131,8 @@ ctx = struct( ...
     'presentClasses', {opts.PresentClasses}, ...   % for exactness (arrayIsExact)
     'isaLead', isaLead, ...      % may an isa lead? 'auto' | 'force' | 'off' (isaLeadPlan)
     'classCount', {opts.ClassCount}, ...
-    'sessionCount', {opts.SessionCount});
+    'sessionCount', {opts.SessionCount}, ...
+    'flat', opts.Flat);           % flat v2 documents (see 'Flat' above)
 [whereSQL, params] = compileSearchstructArray(q.searchstructure, ctx);
 if nargout > 2
     exact = arrayIsExact(q.searchstructure, ctx);
@@ -209,10 +226,15 @@ switch op
                 || isempty(f) || contains(f, '[*]')
             return;
         end
-        if strcmp(f, sessionIdPath())
+        if strcmp(f, sessionIdPath()) || (ctx.flat && strcmp(f, flatIdPath()))
             tf = true;
         elseif scalarPathIsIndexed(f, ctx)
             tf = strcmpi(char(ctx.queryablePaths(f)), 'TEXT');
+        elseif ctx.flat
+            % flat: a path's first segment is a field, not a block, and
+            % rehydrate reshapes a flat document's own fields, so the block
+            % rule below does not apply; the recheck decides
+            tf = false;
         else
             % read with json_extract: exact when the path's block is in NO
             % stored document's class chain (PresentClasses, from the
@@ -328,7 +350,8 @@ switch op
         stars = splitPathOnStar(ss.field);
         field = char(ss.field);
         tf = isempty(stars) && ~strcmp(field, sessionIdPath()) ...
-            && scalarPathIsIndexed(field, ctx);
+            && (scalarPathIsIndexed(field, ctx) ...
+                || (ctx.flat && strcmp(field, flatIdPath())));   % documents.id
 end
 end
 
@@ -510,6 +533,10 @@ switch op
     case 'hasfield'
         if strcmp(char(ss.field), sessionIdPath())
             [sql, params] = compileSessionIdHasField(isNeg);
+            return;
+        end
+        if ctx.flat && ~ctx.inElement && strcmp(char(ss.field), flatIdPath())
+            [sql, params] = compileFlatIdHasField(isNeg);
             return;
         end
         [sql, params] = compileHasField(ss.field, isNeg, ctx);
@@ -824,6 +851,10 @@ function [sql, params] = compileScalar(op, fieldPath, target, isNeg, ctx)
 if isempty(stars)
     if strcmp(prefix, sessionIdPath()) && ~ctx.inElement
         [sql, params] = compileSessionIdScalar(op, target, isNeg);
+        return;
+    end
+    if ctx.flat && strcmp(prefix, flatIdPath()) && ~ctx.inElement
+        [sql, params] = compileColumnScalar('documents.id', op, target, isNeg);
         return;
     end
     if ~ctx.inElement && scalarPathIsIndexed(prefix, ctx) && scalarSidecarCanDecide(op, target)
@@ -1226,15 +1257,52 @@ arguments
     isNeg (1,1) logical
 end
 
-valueExpr = 'documents.session_id';
+[sql, params] = compileColumnScalar('documents.session_id', op, target, isNeg);
+end
+
+function [sql, params] = compileColumnScalar(valueExpr, op, target, isNeg)
+% A scalar predicate on a text column of `documents` (VALUEEXPR):
+% documents.session_id (compileSessionIdScalar) or, on a flat database,
+% documents.id for `base.id` (see 'Flat').
+arguments
+    valueExpr {mustBeText}
+    op {mustBeText}
+    target
+    isNeg (1,1) logical
+end
+
 if ~isNeg
     [sql, params] = scalarPredicate(op, valueExpr, target);
     return;
 end
-% the column holds the session id as text; an inexact negation is 1=1
+% the column holds text; an inexact negation is 1=1
 [~, ~, exactPred, exactParams] = scalarPredicate(op, valueExpr, target, 'TEXTCOL');
 [sql, params] = negateExact(['(' valueExpr ' IS NULL OR NOT (@PRED@))'], ...
     exactPred, exactParams);
+end
+
+function p = flatIdPath()
+% On a flat database ('Flat'), the one path answered from documents.id: a
+% flat document keeps its id at `id`, a carried did_v1 one at `base.id`, and
+% did2.query reads `base.id` from either (its walkPath alias).
+p = 'base.id';
+end
+
+function [sql, params] = compileFlatIdHasField(isNeg)
+% `hasfield base.id` on a flat database: what did2.query's walkPath reads,
+% the `base.id` field, or the top-level `id` of a document with no `base`.
+arguments
+    isNeg (1,1) logical
+end
+
+has = ['(json_type(body, ''$.base.id'') IS NOT NULL OR ' ...
+    '(json_type(body, ''$.base'') IS NULL AND json_type(body, ''$.id'') IS NOT NULL))'];
+if isNeg
+    sql = ['(NOT ' has ')'];
+else
+    sql = has;
+end
+params = {};
 end
 
 function [sql, params] = compileSessionIdHasField(isNeg)

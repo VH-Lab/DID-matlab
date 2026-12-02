@@ -1501,12 +1501,17 @@ end
 
 function id = bodyId(body)
 %BODYID The document's own id, or '' -- the key the batch index is built on.
+% in either layout, as did2.document.idOf reads it: base.id, or the top-level
+% id of a flat document (no base block); an id that is not text is ''
 id = '';
-if isstruct(body) && isscalar(body) && isfield(body, 'base') ...
+v = [];
+if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
+    v = body.id;
+elseif isstruct(body) && isscalar(body) && isfield(body, 'base') ...
         && isstruct(body.base) && isscalar(body.base) && isfield(body.base, 'id')
     v = body.base.id;
-    if ischar(v); id = v; elseif isstring(v) && isscalar(v); id = char(v); end
 end
+if ischar(v); id = v; elseif isstring(v) && isscalar(v); id = char(v); end
 end
 
 function s = sanitise(s)
