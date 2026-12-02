@@ -37,6 +37,35 @@ classdef sqlitedb < handle
     %       hasFile      - is a document's named file on this computer? (and where)
     %       filePath     - the path to a document's named file, or an error
     %       fileNames    - the file names a document records
+    %       sessionsOf   - the sessions a document is a member of
+    %       sessionMembers - the documents that are members of a session
+    %       sessionMembership - every (session, document, via) row
+    %       rebuildSessionMembership - rebuild the session index from the documents
+    %       checkSessionMembership - report only: stated membership vs documents.session_id
+    %       sessionMembershipMode - 'session_id' or 'stated' (what the index is built from)
+    %
+    %   THE SESSION INDEX (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+    %   Decided by Jess Haley, 2026-11-30 [session membership is stated, not
+    %   stored]; 2026-12-01 [a relation's sessions], [session membership is its
+    %   own table]; did-schema #414). The `session_membership (session_id,
+    %   document_id, via)` table holds each document's sessions, many to many:
+    %   primary key over all three, a foreign key to `documents` with cascade,
+    %   an index on `document_id`. It is written only here, kept on add and
+    %   remove, and rebuilt from the documents by rebuildSessionMembership.
+    %   What it is built from depends on the schema:
+    %     'session_id' (base declares a `session_id` field or edge, did-schema
+    %       `main` today): a document's one row is its documents.session_id,
+    %       via 'session_id', written as the document is added. Nothing else
+    %       changes: `base.session_id` queries, sessionOfId and jsonById still
+    %       read documents.session_id.
+    %     'stated' (base declares neither, the switch of step 8): each
+    %       document's sessions are derived from its stated links by
+    %       did2.database.deriveSessionMembership (VIA names the link). An add
+    %       or remove can change other documents' sessions (an interaction
+    %       gives its entity a session), so it marks the index stale in its own
+    %       transaction, and the next read of the index rebuilds it.
+    %   The mode the index was built in is kept in meta; opening the database
+    %   under a schema of the other mode rebuilds it.
     %
     %   FILES. A document records its files in `files.file_info`: each entry
     %   has a `name` and one or more `locations` (`location`, `uid`,
@@ -104,6 +133,8 @@ classdef sqlitedb < handle
         queryableScalarMap = []      % path -> affinity, built once for compileQuery
         queryableArrayMap = []       % path -> affinity, built once for compileQuery
         queryableBootstrapOk (1,1) logical = false
+        membershipMode = ''          % 'session_id', 'stated', or '' (no schema to ask)
+        membershipStale (1,1) logical = false   % stated mode: an add or remove since the last rebuild
     end
 
     properties (Constant, Access = private)
@@ -143,6 +174,8 @@ classdef sqlitedb < handle
             end
             obj.ensureFilesTable();
             obj.ensureDerivedTables();
+            obj.membershipMode = obj.detectMembershipMode();
+            obj.ensureSessionMembership();
         end
 
         function delete(obj)
@@ -218,11 +251,13 @@ classdef sqlitedb < handle
                 % per-document drop (a migration writes ~39,000 documents)
                 any_ = mksqlite(obj.dbid, 'SELECT EXISTS(SELECT 1 FROM derived_rows) AS e');
                 obj.derivedAny = logical(any_.e);
+                addedIds = cell(1, numel(list));
                 for k = 1:numel(list)
-                    how = obj.insertRows(list{k}, opts.Validate);
+                    [how, addedIds{k}] = obj.insertRows(list{k}, opts.Validate);
                     report.(how) = report.(how) + 1;
                 end
                 obj.insertFileRows(plan);
+                obj.membershipOnAdd(addedIds);
                 obj.presentClassMap = [];   % the stored chains changed
                 obj.writesSinceCounts = obj.writesSinceCounts + numel(list);
                 mksqlite(obj.dbid, 'COMMIT');
@@ -256,7 +291,12 @@ classdef sqlitedb < handle
                 targets = {};
                 if ~isempty(e); targets = cellfun(@char, {e.document_id}, 'UniformOutput', false); end
                 obj.derivedInvalidate([{char(id)}, targets]);
+                % its own session_membership rows go by the cascade; in
+                % 'stated' mode others' may change too (see the class help)
                 mksqlite(obj.dbid, 'DELETE FROM documents WHERE id = ?', id);
+                if strcmp(obj.effectiveMembershipMode(), 'stated')
+                    obj.markMembershipStale();
+                end
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -414,7 +454,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             sql = ['SELECT id, body FROM documents WHERE ' whereSQL ...
                 ' ORDER BY rowid ASC'];
             rows = obj.verifiedRead(sql, params);
@@ -461,7 +502,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             sql = ['SELECT documents.id AS doc_id, edge_out.name AS name, ' ...
                 'edge_out.document_id AS document_id, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp ' ...
@@ -537,7 +579,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             m = obj.compileScalarPaths();
             am = obj.compileArrayPaths();
             % each path: its sidecar ('s' scalar, 'a' array, '' none) and kind
@@ -685,7 +728,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             rows = struct('doc_id', {}, 'values', {});
             if ~exact || obj.alwaysRecheck
                 docs = obj.search(q);
@@ -696,12 +740,13 @@ classdef sqlitedb < handle
                 return;
             end
             % json_extract with several paths returns one JSON array of
-            % their values; base.id (always text) leads it, so jsondecode
-            % always gives a cell, whatever the values
+            % their values; document_class.class_name (always text, in
+            % either layout: a flat document has no base.id) leads it, so
+            % jsondecode always gives a cell, whatever the values
             sel = strjoin(cellfun(@(p) ['''$.' p ''''], paths, 'UniformOutput', false), ', ');
             hits = obj.verifiedRead(['SELECT documents.id AS doc_id, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp, ' ...
-                'json_extract(documents.body, ''$.base.id'', ' sel ') AS vals ' ...
+                'json_extract(documents.body, ''$.document_class.class_name'', ' sel ') AS vals ' ...
                 'FROM documents WHERE ' whereSQL ' ORDER BY documents.rowid ASC'], params);
             for k = 1:numel(hits)
                 id = char(hits(k).doc_id);
@@ -776,7 +821,7 @@ classdef sqlitedb < handle
             if ~isempty(sel); sel = [', ' sel]; end
             hits = obj.verifiedRead(['SELECT documents.id AS doc_id, documents.session_id AS sid, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp, ' ...
-                'json_extract(documents.body, ''$.base.id''' sel ') AS vals ' ...
+                'json_extract(documents.body, ''$.document_class.class_name''' sel ') AS vals ' ...
                 'FROM json_each(?) w JOIN documents ON documents.id = w.value ORDER BY w.key'], ...
                 {jsonencode(ids)});
             for k = 1:numel(hits)
@@ -793,6 +838,198 @@ classdef sqlitedb < handle
                     v = reshape(v(2:end), 1, []);
                 end
                 rows(end+1) = struct('doc_id', id, 'session_id', sid, 'values', {v}); %#ok<AGROW>
+            end
+        end
+
+        % ---- the session index (see "THE SESSION INDEX" in the class help) ----
+
+        function mode = sessionMembershipMode(obj)
+            % sessionMembershipMode - what the session index is built from:
+            %   'session_id' (each document's documents.session_id) or
+            %   'stated' (its stated links, did2.database.deriveSessionMembership).
+            %   Asked of the schema when the database was opened: 'stated'
+            %   when `base` declares no `session_id` field or edge. With no
+            %   schema to ask, the mode the index was last built in.
+            mode = obj.effectiveMembershipMode();
+        end
+
+        function report = rebuildSessionMembership(obj)
+            % rebuildSessionMembership - rebuild the session index from the documents.
+            %
+            %   REPORT = db.rebuildSessionMembership() empties
+            %   session_membership and fills it again from the stored
+            %   documents, in one transaction: in 'session_id' mode from
+            %   documents.session_id, in 'stated' mode from the documents'
+            %   stated links (did2.database.deriveSessionMembership). Running
+            %   it twice gives the same rows. REPORT, denominator first:
+            %   `documents` (stored), `mode`, `rows` (written) and `derivation`
+            %   (deriveSessionMembership's report; [] in 'session_id' mode).
+            obj.ensureConnection();
+            mode = obj.effectiveMembershipMode();
+            derivation = [];
+            mksqlite(obj.dbid, 'BEGIN');
+            try
+                mksqlite(obj.dbid, 'DELETE FROM session_membership');
+                if strcmp(mode, 'stated')
+                    [rows, derivation] = did2.database.deriveSessionMembership( ...
+                        obj.membershipFacts(), obj.passesMap());
+                    obj.insertMany(['INSERT OR IGNORE INTO session_membership' ...
+                        '(session_id, document_id, via) VALUES'], ...
+                        [rows.session_id, rows.document_id, rows.via]);
+                else
+                    mksqlite(obj.dbid, ['INSERT OR IGNORE INTO session_membership' ...
+                        '(session_id, document_id, via) SELECT session_id, id, ''session_id'' ' ...
+                        'FROM documents WHERE session_id IS NOT NULL AND session_id <> '''' ' ...
+                        'ORDER BY rowid']);
+                end
+                mksqlite(obj.dbid, 'INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)', ...
+                    'session_membership_mode', mode);
+                mksqlite(obj.dbid, 'INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)', ...
+                    'session_membership_stale', '0');
+                mksqlite(obj.dbid, 'COMMIT');
+            catch err
+                try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                rethrow(err);
+            end
+            obj.membershipStale = false;
+            nDocs = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
+            nRows = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM session_membership');
+            report = struct('documents', double(nDocs.n), 'mode', mode, ...
+                'rows', double(nRows.n), 'derivation', derivation);
+        end
+
+        function sids = sessionsOf(obj, idOrDoc)
+            % sessionsOf - the sessions a document is a member of (sorted cellstr; {} when none)
+            obj.ensureConnection();
+            obj.ensureMembershipCurrent();
+            r = mksqlite(obj.dbid, ['SELECT DISTINCT session_id AS s FROM session_membership ' ...
+                'WHERE document_id = ? ORDER BY session_id'], obj.coerceId(idOrDoc));
+            sids = did2.database.sqlitedb.textColumn(r, 's');
+        end
+
+        function ids = sessionMembers(obj, sid)
+            % sessionMembers - the ids of the documents that are members of session SID (sorted cellstr)
+            arguments
+                obj
+                sid (1,:) char
+            end
+            obj.ensureConnection();
+            obj.ensureMembershipCurrent();
+            r = mksqlite(obj.dbid, ['SELECT DISTINCT document_id AS d FROM session_membership ' ...
+                'WHERE session_id = ? ORDER BY document_id'], sid);
+            ids = did2.database.sqlitedb.textColumn(r, 'd');
+        end
+
+        function rows = sessionMembership(obj)
+            % sessionMembership - every row of the session index
+            %
+            %   ROWS is a struct array (session_id, document_id, via), sorted
+            %   by document_id, session_id and via.
+            obj.ensureConnection();
+            obj.ensureMembershipCurrent();
+            r = mksqlite(obj.dbid, ['SELECT session_id, document_id, via FROM session_membership ' ...
+                'ORDER BY document_id, session_id, via']);
+            rows = struct('session_id', {}, 'document_id', {}, 'via', {});
+            for k = 1:numel(r)
+                rows(end+1) = struct('session_id', char(r(k).session_id), ... %#ok<AGROW>
+                    'document_id', char(r(k).document_id), 'via', char(r(k).via));
+            end
+        end
+
+        function report = checkSessionMembership(obj, opts)
+            % checkSessionMembership - REPORT ONLY: stated membership against documents.session_id.
+            %
+            %   REPORT = db.checkSessionMembership() derives every stored
+            %   document's sessions from its stated links, as the 'stated'
+            %   mode will (did2.database.deriveSessionMembership), WHATEVER
+            %   the mode, and compares them with documents.session_id, the
+            %   session the database reads today. It writes nothing and
+            %   changes nothing. REPORT, denominator first:
+            %     documents        the stored documents (each is in exactly one of
+            %                      the six counts below)
+            %     with_session_id  of them, those with a documents.session_id
+            %     agree            derived sessions are exactly {session_id}
+            %     agree_and_more   session_id is one of several derived sessions
+            %     differ           derived sessions, none of them session_id
+            %     derived_none     a session_id, and no derived session
+            %     derived_only     derived sessions, and no session_id
+            %     neither          no session_id and no derived session
+            %     derived_none_by_class, differ_by_class
+            %                      N x 2 cells {class name, count}
+            %     derivation       deriveSessionMembership's report
+            %   Printed (denominator first) unless Quiet is true.
+            arguments
+                obj
+                opts.Quiet (1,1) logical = false
+            end
+            obj.ensureConnection();
+            [rows, derivation] = did2.database.deriveSessionMembership( ...
+                obj.membershipFacts(), obj.passesMap());
+            derived = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            for k = 1:numel(rows.document_id)
+                id = rows.document_id{k};
+                if isKey(derived, id)
+                    derived(id) = unique([derived(id), rows.session_id(k)]);
+                else
+                    derived(id) = rows.session_id(k);
+                end
+            end
+            d = mksqlite(obj.dbid, 'SELECT id, classname, session_id FROM documents ORDER BY rowid');
+            names = {'agree', 'agree_and_more', 'differ', 'derived_none', 'derived_only', 'neither'};
+            report = struct('documents', numel(d), 'with_session_id', 0);
+            for k = 1:numel(names)
+                report.(names{k}) = 0;
+            end
+            noneBy = containers.Map('KeyType', 'char', 'ValueType', 'double');
+            differBy = containers.Map('KeyType', 'char', 'ValueType', 'double');
+            for k = 1:numel(d)
+                sid = '';
+                if ischar(d(k).session_id); sid = d(k).session_id; end
+                got = {};
+                if isKey(derived, char(d(k).id)); got = derived(char(d(k).id)); end
+                cls = char(d(k).classname);
+                if ~isempty(sid)
+                    report.with_session_id = report.with_session_id + 1;
+                end
+                if isempty(sid) && isempty(got)
+                    c = 'neither';
+                elseif isempty(sid)
+                    c = 'derived_only';
+                elseif isempty(got)
+                    c = 'derived_none';
+                    noneBy(cls) = did2.database.sqlitedb.mapGet(noneBy, cls) + 1;
+                elseif isequal(got, {sid})
+                    c = 'agree';
+                elseif any(strcmp(got, sid))
+                    c = 'agree_and_more';
+                else
+                    c = 'differ';
+                    differBy(cls) = did2.database.sqlitedb.mapGet(differBy, cls) + 1;
+                end
+                report.(c) = report.(c) + 1;
+            end
+            report.derived_none_by_class = [noneBy.keys()', noneBy.values()'];
+            report.differ_by_class = [differBy.keys()', differBy.values()'];
+            report.derivation = derivation;
+            if ~opts.Quiet
+                fprintf(['session membership check (report only): %d documents, %d with ' ...
+                    'documents.session_id; stated membership derived for %d (%d rows)\n'], ...
+                    report.documents, report.with_session_id, derivation.with_membership, ...
+                    derivation.rows);
+                fprintf(['  agree %d   agree_and_more %d   differ %d   derived_none %d   ' ...
+                    'derived_only %d   neither %d\n'], report.agree, report.agree_and_more, ...
+                    report.differ, report.derived_none, report.derived_only, report.neither);
+                fprintf(['  relation fallbacks %d   dataset frames %d   unresolved frames %d   ' ...
+                    'passes rows read %d\n'], derivation.relation_fallbacks, ...
+                    derivation.dataset_frames, derivation.unresolved_frames, derivation.passes_rows);
+                for k = 1:size(report.derived_none_by_class, 1)
+                    fprintf('  derived_none %-40s %d\n', report.derived_none_by_class{k, 1}, ...
+                        report.derived_none_by_class{k, 2});
+                end
+                for k = 1:size(report.differ_by_class, 1)
+                    fprintf('  differ       %-40s %d\n', report.differ_by_class{k, 1}, ...
+                        report.differ_by_class{k, 2});
+                end
             end
         end
 
@@ -1058,7 +1295,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
             sql = ['SELECT id, body FROM documents WHERE ' whereSQL ' ORDER BY rowid ASC'];
             plan = mksqlite(obj.dbid, ['EXPLAIN QUERY PLAN ' sql], params{:});
             r = struct('sql', sql, 'params', {params}, 'plan', plan);
@@ -1076,7 +1314,8 @@ classdef sqlitedb < handle
                 'QueryableArrayPaths', obj.compileArrayPaths(), ...
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
-                'SessionCount', @(sid) obj.leadSessionCount(sid));
+                'SessionCount', @(sid) obj.leadSessionCount(sid), ...
+                'Flat', obj.flatLayout());
         end
 
         function testHookAlwaysRecheck(obj, tf)
@@ -1392,12 +1631,7 @@ classdef sqlitedb < handle
                     'CREATE INDEX depends_on_name_document_id ON depends_on(name, document_id)');
 
                 mksqlite(obj.dbid, [ ...
-                    'CREATE TABLE queryable_array_elem (' ...
-                    'doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,' ...
-                    'path TEXT NOT NULL,' ...
-                    'elem_index INTEGER NOT NULL,' ...
-                    'value_text TEXT,' ...
-                    'value_num REAL)']);
+                    'CREATE TABLE queryable_array_elem (' obj.arrayElemColumnsSQL() ')']);
                 mksqlite(obj.dbid, ...
                     'CREATE INDEX qae_path_text ON queryable_array_elem(path, value_text)');
                 mksqlite(obj.dbid, ...
@@ -1658,12 +1892,7 @@ classdef sqlitedb < handle
             catch
             end
             mksqlite(obj.dbid, [ ...
-                'CREATE TABLE queryable_array_elem (' ...
-                'doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,' ...
-                'path TEXT NOT NULL,' ...
-                'elem_index INTEGER NOT NULL,' ...
-                'value_text TEXT,' ...
-                'value_num REAL)']);
+                'CREATE TABLE queryable_array_elem (' obj.arrayElemColumnsSQL() ')']);
             mksqlite(obj.dbid, ...
                 'CREATE INDEX qae_path_text ON queryable_array_elem(path, value_text)');
             mksqlite(obj.dbid, ...
@@ -1981,6 +2210,55 @@ classdef sqlitedb < handle
             end
             obj.migrateDependsOnValueToDocumentId();
             obj.migrateDependsOnKeyForRepeatedEdges();
+            obj.migrateQueryableArrayElemKey();
+        end
+
+        function sql = arrayElemColumnsSQL(~)
+            % queryable_array_elem's columns. The primary key ([session
+            % membership is its own table], Jess Haley, 2026-12-01:
+            % "`queryable_array_elem` gets a primary key") is one row per
+            % (document, path, element): a path is listed once
+            % (cache.queryablePaths) and an element once per path. It stays a
+            % rowid table, so rows keep their insertion order.
+            sql = ['doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,' ...
+                'path TEXT NOT NULL,' ...
+                'elem_index INTEGER NOT NULL,' ...
+                'value_text TEXT,' ...
+                'value_num REAL,' ...
+                'PRIMARY KEY (doc_id, path, elem_index)'];
+        end
+
+        function migrateQueryableArrayElemKey(obj)
+            % A queryable_array_elem table written before its primary key is
+            % rebuilt with it, once, as depends_on was
+            % (migrateDependsOnKeyForRepeatedEdges). The rows are copied in
+            % their order; a repeated (document, path, element), which no
+            % writer makes, is kept once.
+            row = mksqlite(obj.dbid, ['SELECT sql FROM sqlite_master WHERE type = ''table'' ' ...
+                'AND name = ''queryable_array_elem''']);
+            if isempty(row) || contains(row(1).sql, 'PRIMARY KEY')
+                return;
+            end
+            mksqlite(obj.dbid, 'BEGIN');
+            try
+                mksqlite(obj.dbid, 'ALTER TABLE queryable_array_elem RENAME TO queryable_array_elem_old');
+                mksqlite(obj.dbid, 'DROP INDEX IF EXISTS qae_path_text');
+                mksqlite(obj.dbid, 'DROP INDEX IF EXISTS qae_path_num');
+                mksqlite(obj.dbid, 'DROP INDEX IF EXISTS qae_doc_id');
+                mksqlite(obj.dbid, ['CREATE TABLE queryable_array_elem (' obj.arrayElemColumnsSQL() ')']);
+                mksqlite(obj.dbid, ['INSERT OR IGNORE INTO queryable_array_elem' ...
+                    '(doc_id, path, elem_index, value_text, value_num) ' ...
+                    'SELECT doc_id, path, elem_index, value_text, value_num ' ...
+                    'FROM queryable_array_elem_old ORDER BY rowid']);
+                mksqlite(obj.dbid, 'DROP TABLE queryable_array_elem_old');
+                mksqlite(obj.dbid, 'CREATE INDEX qae_path_text ON queryable_array_elem(path, value_text)');
+                mksqlite(obj.dbid, 'CREATE INDEX qae_path_num ON queryable_array_elem(path, value_num)');
+                mksqlite(obj.dbid, 'CREATE INDEX qae_doc_id ON queryable_array_elem(doc_id)');
+                mksqlite(obj.dbid, 'COMMIT');
+            catch err
+                try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                rethrow(err);
+            end
         end
 
         function migrateDependsOnKeyForRepeatedEdges(obj)
@@ -2081,7 +2359,7 @@ classdef sqlitedb < handle
             obj.add(doc, 'Validate', doValidate);
         end
 
-        function how = insertRows(obj, doc, doValidate)
+        function [how, id] = insertRows(obj, doc, doValidate)
             % The row-level inserts for one document, WITHOUT any transaction
             % control -- the caller owns BEGIN/COMMIT (addOne for a single doc,
             % add for a batch). All statements for one document still go in
@@ -2099,7 +2377,7 @@ classdef sqlitedb < handle
             else
                 how = 'not_validated_by_request';
             end
-            id = obj.requireField(s, 'base', 'id');
+            id = obj.requireId(s);
             classname = obj.requireDocumentClassField(s, 'class_name');
             classVersion = obj.requireDocumentClassField(s, 'class_version');
             % The `session_id` COLUMN stays, as an index for scoping a search
@@ -2157,10 +2435,245 @@ classdef sqlitedb < handle
                 'rid INTEGER PRIMARY KEY, namespace TEXT NOT NULL, scope TEXT NOT NULL, ' ...
                 'key TEXT NOT NULL, value TEXT, schema_version TEXT, ' ...
                 'UNIQUE(namespace, scope, key))']);
+            % each recorded id points at its row ([session membership is its
+            % own table], Jess Haley, 2026-12-01: "`derived_deps` a foreign
+            % key to its row"), so a dropped row takes its ids with it
+            obj.migrateDerivedDepsForeignKey();
             mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS derived_deps (' ...
-                'rid INTEGER NOT NULL, doc_id TEXT NOT NULL)']);
+                obj.derivedDepsColumnsSQL() ')']);
             mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS derived_deps_doc ON derived_deps(doc_id)');
             mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS derived_deps_rid ON derived_deps(rid)');
+        end
+
+        function sql = derivedDepsColumnsSQL(~)
+            sql = ['rid INTEGER NOT NULL REFERENCES derived_rows(rid) ON DELETE CASCADE, ' ...
+                'doc_id TEXT NOT NULL'];
+        end
+
+        function migrateDerivedDepsForeignKey(obj)
+            % A derived_deps table written before the foreign key (no
+            % REFERENCES) is rebuilt with it, once, as depends_on was
+            % (migrateDependsOnKeyForRepeatedEdges). Its rows whose row is
+            % gone are recorded ids of nothing and are not copied.
+            row = mksqlite(obj.dbid, ...
+                'SELECT sql FROM sqlite_master WHERE type = ''table'' AND name = ''derived_deps''');
+            if isempty(row) || contains(row(1).sql, 'REFERENCES derived_rows')
+                return;
+            end
+            mksqlite(obj.dbid, 'BEGIN');
+            try
+                mksqlite(obj.dbid, 'ALTER TABLE derived_deps RENAME TO derived_deps_old');
+                mksqlite(obj.dbid, 'DROP INDEX IF EXISTS derived_deps_doc');
+                mksqlite(obj.dbid, 'DROP INDEX IF EXISTS derived_deps_rid');
+                mksqlite(obj.dbid, ['CREATE TABLE derived_deps (' obj.derivedDepsColumnsSQL() ')']);
+                mksqlite(obj.dbid, ['INSERT INTO derived_deps(rid, doc_id) SELECT o.rid, o.doc_id ' ...
+                    'FROM derived_deps_old o WHERE o.rid IN (SELECT rid FROM derived_rows) ' ...
+                    'ORDER BY o.rowid']);
+                mksqlite(obj.dbid, 'DROP TABLE derived_deps_old');
+                mksqlite(obj.dbid, 'COMMIT');
+            catch err
+                try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                rethrow(err);
+            end
+        end
+
+        % ---- the session index (see "THE SESSION INDEX" in the class help) ----
+
+        function mode = detectMembershipMode(obj)
+            % 'stated' when the schema's `base` declares no `session_id`
+            % field and no `session_id` edge; 'session_id' when it declares
+            % either; '' when no schema can say.
+            mode = '';
+            try
+                cache = obj.resolveSchemaCache();
+                if ~cache.hasClass('base')
+                    return;
+                end
+                b = cache.getClass('base');
+            catch
+                return;
+            end
+            if did2.database.sqlitedb.declaresName(b, 'fields', 'session_id') ...
+                    || did2.database.sqlitedb.declaresName(b, 'depends_on', 'session_id')
+                mode = 'session_id';
+            else
+                mode = 'stated';
+            end
+        end
+
+        function mode = effectiveMembershipMode(obj)
+            % the schema's mode; with no schema to ask, the stored one, else 'session_id'
+            mode = obj.membershipMode;
+            if isempty(mode)
+                mode = obj.readMeta('session_membership_mode');
+            end
+            if isempty(mode)
+                mode = 'session_id';
+            end
+        end
+
+        function ensureSessionMembership(obj)
+            % Create the session index (on create, and on opening a
+            % database written before it), and rebuild it when it is new or
+            % was built in the other mode. In 'stated' mode the rebuild waits
+            % for the first read (ensureMembershipCurrent).
+            existed = ~isempty(mksqlite(obj.dbid, ['SELECT name FROM sqlite_master ' ...
+                'WHERE type = ''table'' AND name = ''session_membership''']));
+            if ~existed
+                mksqlite(obj.dbid, ['CREATE TABLE session_membership (' ...
+                    'session_id TEXT NOT NULL, ' ...
+                    'document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, ' ...
+                    'via TEXT NOT NULL, ' ...
+                    'PRIMARY KEY (session_id, document_id, via))']);
+                mksqlite(obj.dbid, ['CREATE INDEX session_membership_document_id ' ...
+                    'ON session_membership(document_id)']);
+            end
+            mode = obj.effectiveMembershipMode();
+            stored = obj.readMeta('session_membership_mode');
+            stale = strcmp(obj.readMeta('session_membership_stale'), '1');
+            if existed && strcmp(stored, mode) && ~stale
+                return;
+            end
+            if strcmp(mode, 'stated')
+                obj.markMembershipStale();
+            else
+                obj.rebuildSessionMembership();
+            end
+        end
+
+        function membershipOnAdd(obj, ids)
+            % add's upkeep of the index, in add's transaction: in
+            % 'session_id' mode each added document's documents.session_id
+            % row, in one statement; in 'stated' mode the index is marked
+            % stale (an add can change other documents' sessions).
+            if strcmp(obj.effectiveMembershipMode(), 'stated')
+                obj.markMembershipStale();
+                return;
+            end
+            ids = ids(~cellfun(@isempty, ids));
+            if isempty(ids)
+                return;
+            end
+            mksqlite(obj.dbid, ['INSERT OR IGNORE INTO session_membership' ...
+                '(session_id, document_id, via) SELECT d.session_id, d.id, ''session_id'' ' ...
+                'FROM json_each(?) w JOIN documents d ON d.id = w.value ' ...
+                'WHERE d.session_id IS NOT NULL AND d.session_id <> '''' ORDER BY w.key'], ...
+                jsonencode(ids));
+        end
+
+        function markMembershipStale(obj)
+            mksqlite(obj.dbid, 'INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)', ...
+                'session_membership_stale', '1');
+            obj.membershipStale = true;
+        end
+
+        function ensureMembershipCurrent(obj)
+            % rebuild a stale index before it is read
+            if obj.membershipStale || strcmp(obj.readMeta('session_membership_stale'), '1')
+                obj.rebuildSessionMembership();
+            end
+        end
+
+        function docs = membershipFacts(obj)
+            % What deriveSessionMembership reads, one element per stored
+            % document: its id, chain (superclasses), edges (depends_on), and
+            % the few fields that state membership, read with json_extract
+            % (one query, no body decoded whole). The paths follow the layout:
+            % flat on a flat schema, else in the class's block. A document
+            % carried whole as v1 is nested in both.
+            if obj.flatLayout()
+                P = struct('type', {{'$.type'}}, 'relation', {{'$.relation'}}, ...
+                    'distributive', '$.distributive', 'time', '$.value', ...
+                    'inline', '$.time_reference.value');
+            else
+                P = struct('type', {{'$.entity.type'}}, 'relation', {{ ...
+                    '$.directed_relation.relation', '$.undirected_relation.relation', ...
+                    '$.clock_alignment.relation'}}, 'distributive', '$.statement.distributive', ...
+                    'time', '$.time_reference.value', 'inline', '$.interaction.time_reference.value');
+            end
+            inClass = @(classes) ['EXISTS (SELECT 1 FROM superclasses s WHERE s.doc_id = d.id ' ...
+                'AND s.classname IN (' classes '))'];
+            arr = @(paths) ['json_array(' strjoin(cellfun(@(p) ['json_extract(d.body, ''' p ''')'], ...
+                paths, 'UniformOutput', false), ', ') ')'];
+            sql = ['SELECT d.id AS id, ' ...
+                'json_extract(d.body, ''$.document_class.schema_version'') AS stamp, ' ...
+                'json_extract(d.body, ''$.base.session_id'') AS v1sid, ' ...
+                'CASE WHEN ' inClass('''entity''') ' THEN ' arr(P.type) ' END AS type_j, ' ...
+                'CASE WHEN ' inClass('''relation'', ''directed_relation'', ''undirected_relation''') ...
+                ' THEN ' arr(P.relation) ' END AS rel_j, ' ...
+                'CASE WHEN ' inClass('''statement''') ' THEN json_extract(d.body, ''' P.distributive ...
+                ''') END AS distrib, ' ...
+                'CASE WHEN ' inClass('''time_reference''') ' THEN ' arr({P.time}) ...
+                ' WHEN ' inClass('''interaction''') ' THEN ' arr({P.inline}) ' END AS time_j ' ...
+                'FROM documents d ORDER BY d.rowid'];
+            r = mksqlite(obj.dbid, sql);
+            n = numel(r);
+            docs = repmat(struct('id', '', 'chain', {{}}, ...
+                'edges', struct('name', {}, 'target', {}), 'v1', false, 'v1Session', '', ...
+                'type', [], 'relation', [], 'distributive', false, 'timeValue', []), 1, n);
+            if n == 0
+                return;
+            end
+            ids = cell(1, n);
+            for k = 1:n
+                ids{k} = char(r(k).id);
+            end
+            sc = mksqlite(obj.dbid, 'SELECT doc_id, classname FROM superclasses ORDER BY rowid');
+            chains = did2.database.sqlitedb.groupRows(sc, 'doc_id', ids);
+            dep = mksqlite(obj.dbid, 'SELECT doc_id, name, document_id FROM depends_on ORDER BY rowid');
+            edges = did2.database.sqlitedb.groupRows(dep, 'doc_id', ids);
+            for k = 1:n
+                docs(k).id = ids{k};
+                docs(k).chain = cellfun(@char, {sc(chains{k}).classname}, 'UniformOutput', false);
+                docs(k).edges = struct('name', cellfun(@char, {dep(edges{k}).name}, 'UniformOutput', false), ...
+                    'target', cellfun(@char, {dep(edges{k}).document_id}, 'UniformOutput', false));
+                docs(k).v1 = ischar(r(k).stamp) && strcmp(r(k).stamp, 'did_v1');
+                if docs(k).v1 && ischar(r(k).v1sid)
+                    docs(k).v1Session = r(k).v1sid;
+                end
+                docs(k).type = did2.database.sqlitedb.firstDecoded(r(k).type_j);
+                docs(k).relation = did2.database.sqlitedb.firstDecoded(r(k).rel_j);
+                docs(k).timeValue = did2.database.sqlitedb.firstDecoded(r(k).time_j);
+                dv = r(k).distrib;
+                docs(k).distributive = (isnumeric(dv) || islogical(dv)) && isscalar(dv) && dv ~= 0;
+            end
+        end
+
+        function m = passesMap(obj)
+            % relation node (and name) -> the `passes` its binding-registry
+            % row declares (did-schema binding_registry_meta.json
+            % relation_bindings, [relation inheritance]); empty when the
+            % registry is not found
+            m = containers.Map('KeyType', 'char', 'ValueType', 'char');
+            try
+                cache = obj.resolveSchemaCache();
+                f = did2.schema.cache.registryFileIn(cache.schemaPath, 'binding_registry_meta.json');
+                if isempty(f) || ~isfile(f)
+                    return;
+                end
+                reg = jsondecode(fileread(f));
+            catch
+                return;
+            end
+            if ~isstruct(reg) || ~isfield(reg, 'relation_bindings')
+                return;
+            end
+            rb = reg.relation_bindings;
+            if isstruct(rb); rb = num2cell(rb); end
+            for k = 1:numel(rb)
+                b = rb{k};
+                if ~isstruct(b) || ~isfield(b, 'passes') || ~isfield(b, 'relation') ...
+                        || ~(ischar(b.passes) || isstring(b.passes))
+                    continue;
+                end
+                t = b.relation;
+                if isstruct(t) && isfield(t, 'node') && ~isempty(t.node) && ~isKey(m, char(t.node))
+                    m(char(t.node)) = char(b.passes);
+                end
+                if isstruct(t) && isfield(t, 'name') && ~isempty(t.name) && ~isKey(m, char(t.name))
+                    m(char(t.name)) = char(b.passes);
+                end
+            end
         end
 
         function derivedDeleteRow(obj, namespace, scope, key)
@@ -2212,7 +2725,7 @@ classdef sqlitedb < handle
                 if ~isfield(s, 'files') || ~isstruct(s.files) || ~isfield(s.files, 'file_info')
                     continue;
                 end
-                id = obj.requireField(s, 'base', 'id');
+                id = obj.requireId(s);
                 infos = did2.database.sqlitedb.asList(s.files.file_info);
                 for i = 1:numel(infos)
                     fi = infos{i};
@@ -2471,10 +2984,48 @@ classdef sqlitedb < handle
                     return;
                 end
             end
+            % a FLAT document (no `base` block; did2.document.idOf) keeps it
+            % at the top level, under the name did-schema decided for it
+            % ([document_creation_timestamp], Jess Haley, 2026-12-01) or
+            % today's
+            if ~isfield(s, 'base')
+                for name = {'document_creation_timestamp', 'creation_timestamp'}
+                    f = name{1};
+                    if isfield(s, f) && ~isempty(s.(f))
+                        value = char(s.(f));
+                        return;
+                    end
+                end
+            end
             error('did2:database:missingField', ...
                 ['Document is missing its creation time: neither ' ...
-                 '"base.creation_timestamp" (V_eta) nor "base.datestamp" ' ...
+                 '"base.creation_timestamp" (V_eta; top-level ' ...
+                 '"document_creation_timestamp" or "creation_timestamp" ' ...
+                 'on a flat document) nor "base.datestamp" ' ...
                  '(did_v1) is present and non-empty.']);
+        end
+
+        function value = requireId(~, s)
+            % requireId - the document's id in either layout
+            %   (did2.document.idOf): `id` on a flat document, else
+            %   `base.id`. Missing or empty: did2:database:missingField.
+            value = did2.document.idOf(s);
+            if isempty(value)
+                error('did2:database:missingField', ...
+                    ['Document is missing required field "base.id" (nested) ' ...
+                     'or "id" (flat).']);
+            end
+        end
+
+        function tf = flatLayout(obj)
+            % flatLayout - are this database's v2 documents flat? Its schema
+            %   cache's isFlat (compileQuery's 'Flat'); false when no cache
+            %   can say, which compiles as before.
+            try
+                tf = obj.resolveSchemaCache().isFlat();
+            catch
+                tf = false;
+            end
         end
 
         function value = requireField(~, s, blockName, fieldName)
@@ -2578,6 +3129,85 @@ classdef sqlitedb < handle
     end
 
     methods (Static, Access = private)
+        function c = textColumn(r, field)
+            % the text column FIELD of mksqlite rows R, as a 1 x N cellstr
+            c = {};
+            if isempty(r)
+                return;
+            end
+            c = reshape(cellfun(@char, {r.(field)}, 'UniformOutput', false), 1, []);
+        end
+
+        function v = mapGet(m, key)
+            % a count map's value at KEY, 0 when absent
+            v = 0;
+            if isKey(m, key); v = m(key); end
+        end
+
+        function tf = declaresName(classDef, listName, name)
+            % does the class definition's FIELDS or DEPENDS_ON list declare NAME?
+            tf = false;
+            if ~isfield(classDef, listName) || isempty(classDef.(listName))
+                return;
+            end
+            l = classDef.(listName);
+            if isstruct(l); l = num2cell(l); end
+            for k = 1:numel(l)
+                if isstruct(l{k}) && isfield(l{k}, 'name') && strcmp(char(l{k}.name), name)
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
+        function groups = groupRows(r, field, ids)
+            % for each id of IDS (1 x N), the indices into R of the rows
+            % whose FIELD is that id, in R's order
+            groups = repmat({zeros(1, 0)}, 1, numel(ids));
+            if isempty(r)
+                return;
+            end
+            keys = cellfun(@char, {r.(field)}, 'UniformOutput', false);
+            [tf, loc] = ismember(keys, ids);
+            rowIdx = find(tf);
+            if isempty(rowIdx)
+                return;
+            end
+            g = accumarray(reshape(loc(tf), [], 1), reshape(rowIdx, [], 1), [numel(ids), 1], ...
+                @(x) {reshape(sort(x), 1, [])});
+            for k = 1:numel(ids)
+                if ~isempty(g{k})
+                    groups{k} = g{k};
+                end
+            end
+        end
+
+        function v = firstDecoded(j)
+            % the first non-null element of the JSON array text J (a
+            % json_array of json_extract results), decoded; [] when none
+            v = [];
+            if ~ischar(j) || isempty(j)
+                return;
+            end
+            try
+                a = jsondecode(j);
+            catch
+                return;
+            end
+            if isstruct(a)
+                v = a(1);
+            elseif iscell(a)
+                for k = 1:numel(a)
+                    if ~isempty(a{k})
+                        v = a{k};
+                        return;
+                    end
+                end
+            elseif ~isempty(a) && ~isnumeric(a)
+                v = a;
+            end
+        end
+
         function V = placeRows(V, r, cols, kinds, allElements, base)
             % searchValues: place sidecar rows R (fields di and pj, 0-based
             % positions of the document and the path; elem_index;

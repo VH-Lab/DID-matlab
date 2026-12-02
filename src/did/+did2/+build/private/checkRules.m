@@ -1217,12 +1217,10 @@ switch ruleName
         readingEndNotBeforeStart(t, ruleName, className);
     case 'origin_acyclic'
         % the one loop one document shows: an origin that is itself
-        if isfield(doc, 'base') && isstruct(doc.base) && isfield(doc.base, 'id')
-            me = char(doc.base.id);
-            if ~isempty(me) && any(strcmp(edgeIdsOf(doc, 'origin_id'), me))
-                violated(ruleName, className, sprintf( ...
-                    'the time''s `origin_id` names the document itself (%s); a time does not count from itself.', me));
-            end
+        me = did2.document.idOf(doc);
+        if ~isempty(me) && any(strcmp(edgeIdsOf(doc, 'origin_id'), me))
+            violated(ruleName, className, sprintf( ...
+                'the time''s `origin_id` names the document itself (%s); a time does not count from itself.', me));
         end
     case 'time_shared_or_inline'
         % [shared time for a moment in its own right]: "inline in the

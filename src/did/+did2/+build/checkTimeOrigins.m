@@ -54,14 +54,11 @@ bodies = cellfun(@asStruct, docs, 'UniformOutput', false);
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
     b = bodies{k};
-    if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id') && ~isempty(b.base.id)
-        byId(char(b.base.id)) = k;
+    if isstruct(b) && ~isempty(did2.document.idOf(b))
+        byId(did2.document.idOf(b)) = k;
     end
 end
-me = '';
-if isfield(time, 'base') && isfield(time.base, 'id')
-    me = char(time.base.id);
-end
+me = did2.document.idOf(time);
 if ~isempty(me) && ~isKey(byId, me)
     bodies{end+1} = time;
     byId(me) = numel(bodies);

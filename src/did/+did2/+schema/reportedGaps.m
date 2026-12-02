@@ -2,8 +2,9 @@ function [fields, problems] = reportedGaps(s)
 %REPORTEDGAPS The field paths the migration report lists as gaps of a document.
 %
 %   [FIELDS, PROBLEMS] = did2.schema.reportedGaps(S) reads the gaps the
-%   migration run held by did2.convert.migrationReport lists for S.base.id
-%   (S a document struct) and returns the `field` of each as a cellstr, and
+%   migration run held by did2.convert.migrationReport lists for S's id
+%   (did2.document.idOf: S.base.id, or S.id on a flat document; S a
+%   document struct) and returns the `field` of each as a cellstr, and
 %   PROBLEMS, a cellstr naming each gap for a field S gives (a gap for a fact
 %   that is present says something false). A document no held run lists, or
 %   any document while no run is held, gives {} and {}.
@@ -24,11 +25,12 @@ function [fields, problems] = reportedGaps(s)
 
 fields = {};
 problems = {};
-if ~isstruct(s) || ~isfield(s, 'base') || ~isstruct(s.base) || ~isfield(s.base, 'id')
+if ~isstruct(s) || ~did2.convert.migrationReport('active')
     return;
 end
-id = s.base.id;
-if ~(ischar(id) || (isstring(id) && isscalar(id))) || ~did2.convert.migrationReport('active')
+% the id in either layout: `base.id`, or `id` on a flat document
+id = did2.document.idOf(s);
+if isempty(id)
     return;
 end
 entries = did2.convert.migrationReport('gaps', char(id));
