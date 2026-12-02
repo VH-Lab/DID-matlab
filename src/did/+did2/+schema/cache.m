@@ -117,6 +117,9 @@ classdef cache < handle
     %       getClass            - resolved class definition for a name.
     %       sessionIdIsEdge     - does `base` declare session_id as an edge
     %                             (did-schema, 2026-10-20) or as the field?
+    %       isFlat              - does the loaded schema say its v2 documents
+    %                             are flat (`"layout": "flat"` in
+    %                             did_schema_meta.json), or nested (no key)?
     %       sourceUnitIsTerm    - is a value's `source_unit` an ontology_term
     %                             (did-schema, 2026-10-21) or char?
     %       datumOrderBlock     - which block declares `datum_order`:
@@ -153,6 +156,10 @@ classdef cache < handle
         % class_disposition_meta.json, parsed (did2.schema.retiredIndex);
         % empty struct when the schema has no such file
         classDisposition struct = struct()
+        % 'flat' when did_schema_meta.json says "layout": "flat", read once
+        % when the cache is made; 'nested' when the key or the file is
+        % absent (see isFlat, layoutIn)
+        layout (1,:) char = 'nested'
     end
 
     properties (Access = private)
@@ -610,6 +617,11 @@ classdef cache < handle
             end
             for k = 1:numel(plan.blocks)
                 blockName = plan.blocks{k};
+                if isempty(blockName)
+                    % a flat document (isFlat): its fields are its top level
+                    s = did2.schema.cache.coerceBlock(s, plan.defs{k});
+                    continue;
+                end
                 if ~isfield(s, blockName) || ~isstruct(s.(blockName))
                     continue;
                 end
@@ -633,6 +645,14 @@ classdef cache < handle
             end
             info = obj.resolvePlacementFor(className, kind);
             plan = struct('blocks', {{}}, 'defs', {{}});
+            if obj.isFlat()
+                % one namespace: every declared field, read at the top level
+                % (the block name '' stands for the document itself)
+                entries = obj.flatEntries(info);
+                plan.blocks = {''};
+                plan.defs = {{entries.fieldDef}};
+                return;
+            end
             for k = 1:numel(info.blocksContributed)
                 blockName = info.blocksContributed{k};
                 % `blocksContributed` and `fieldsByBlock` DO NOT HAVE THE
@@ -661,7 +681,8 @@ classdef cache < handle
             % matrixFieldPaths - where S's class declares a `matrix` field.
             %
             %   PATHS = obj.matrixFieldPaths(S) returns a cell of paths, each a
-            %   cellstr of field names from the document root (block first),
+            %   cellstr of field names from the document root (block first;
+            %   on a flat schema, isFlat, the field first, with no block),
             %   to every field of type `matrix` in S's class and value kind --
             %   e.g. {'method','parameters','matrix'}. A step through an
             %   array of structures is a step through each of its elements.
@@ -712,6 +733,13 @@ classdef cache < handle
                 return;
             end
             info = obj.resolvePlacementFor(className, kind);
+            if obj.isFlat()
+                % a flat document: paths start at the field, with no block
+                entries = obj.flatEntries(info);
+                paths = did2.schema.cache.matrixPathsIn({entries.fieldDef}, {});
+                obj.matrixPathMemo(memoKey) = paths;
+                return;
+            end
             for k = 1:numel(info.blocksContributed)
                 blockName = info.blocksContributed{k};
                 if ~isKey(info.fieldsByBlock, blockName)
@@ -779,6 +807,29 @@ classdef cache < handle
                     return;
                 end
             end
+        end
+
+        function tf = isFlat(obj)
+            % isFlat - true when the loaded schema says its v2 documents are
+            %   FLAT: every field at the top level in one namespace, no class
+            %   blocks, the document's id at `id` (did-schema
+            %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+            %   Haley, 2026-11-30 [flat document layout is the target]).
+            %
+            %   ASKED OF THE SCHEMA, as sessionIdIsEdge is: did_schema_meta.json
+            %   carries `"layout": "flat"`; no key (did-schema `main` today), or
+            %   no such file, means nested, and everything reads as before.
+            %   [no nested v2; layout switch is temporary] (Jess Haley,
+            %   2026-12-01): "documents will either be v1 nested or v2 flat";
+            %   the key exists only for the window between the siblings
+            %   learning flat and did-schema switching, and no nested-v2
+            %   reader is kept afterwards. So on a flat schema a v2 document
+            %   is read flat, and a document stamped 'did_v1'
+            %   (did2.schema.isV1Stamp) is read as stored, as on a nested one.
+            arguments
+                obj
+            end
+            tf = strcmp(obj.layout, 'flat');
         end
 
         function tf = sourceUnitIsTerm(obj)
@@ -1189,6 +1240,18 @@ classdef cache < handle
             %
             %   Run loadAllSchemas() first if you need a deterministic
             %   set independent of which classes have been touched.
+            %
+            %   ON A FLAT SCHEMA (isFlat) a path is the document's own path,
+            %   with no block: 'name', not 'entity.name'; `declaringClass`
+            %   still names the class. Two classes that declare one name give
+            %   one path ([one meaning per name, per-class constraints], Jess
+            %   Haley, 2026-12-01: one meaning and one type; a query on it
+            %   returns every class's match, [shared-name query allowed]). A
+            %   path that two declarations give DIFFERENT affinities (a value
+            %   slot typed differently by two value kinds) is left out of both
+            %   lists, so it is read from the body (json_extract) and the
+            %   in-memory recheck, never compared under one kind's affinity.
+            flat = obj.isFlat();
             scalar = struct('path', {}, 'declaringClass', {}, ...
                 'fieldName', {}, 'type', {}, ...
                 'column', {}, 'affinity', {});
@@ -1197,6 +1260,11 @@ classdef cache < handle
                 'subField', {}, 'type', {}, 'affinity', {});
             seenScalar = containers.Map('KeyType', 'char', 'ValueType', 'logical');
             seenArray  = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+            % flat only: the affinity each path was first seen with, and the
+            % paths seen with more than one (left out, see above)
+            seenAffinity = containers.Map('KeyType', 'char', 'ValueType', 'char');
+            seenArrayAffinity = containers.Map('KeyType', 'char', 'ValueType', 'char');
+            mixed = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 
             keys = obj.loadedClasses.keys();
             for k = 1:numel(keys)
@@ -1209,25 +1277,43 @@ classdef cache < handle
                 own = obj.toCellArray(schema.fields);
                 for f = 1:numel(own)
                     fieldDef = own{f};
-                    path = sprintf('%s.%s', className, char(fieldDef.name));
+                    if flat
+                        path = char(fieldDef.name);
+                    else
+                        path = sprintf('%s.%s', className, char(fieldDef.name));
+                    end
                     [sc, ar] = obj.collectFieldPaths(fieldDef, className, path);
                     for i = 1:numel(sc)
                         if seenScalar.isKey(sc(i).path)
+                            if flat && ~strcmp(seenAffinity(sc(i).path), sc(i).affinity)
+                                mixed(sc(i).path) = true;
+                            end
                             continue;
                         end
                         seenScalar(sc(i).path) = true;
+                        seenAffinity(sc(i).path) = sc(i).affinity;
                         scalar(end+1) = sc(i); %#ok<AGROW>
                     end
                     for i = 1:numel(ar)
                         if seenArray.isKey(ar(i).path)
+                            if flat && ~strcmp(seenArrayAffinity(ar(i).path), ar(i).affinity)
+                                mixed(ar(i).path) = true;
+                            end
                             continue;
                         end
                         seenArray(ar(i).path) = true;
+                        seenArrayAffinity(ar(i).path) = ar(i).affinity;
                         arrayPaths(end+1) = ar(i); %#ok<AGROW>
                     end
                 end
             end
 
+            if mixed.Count > 0 && ~isempty(scalar)
+                scalar = scalar(~isKey(mixed, {scalar.path}));
+            end
+            if mixed.Count > 0 && ~isempty(arrayPaths)
+                arrayPaths = arrayPaths(~isKey(mixed, {arrayPaths.path}));
+            end
             paths = struct('scalar', {scalar}, 'array', {arrayPaths});
         end
 
@@ -1368,67 +1454,72 @@ classdef cache < handle
                 error('did2:validation:badGap', '%s.', ...
                     strjoin(gapProblems, '; '));
             end
-            for k = 1:numel(info.blocksContributed)
-                blockClass = info.blocksContributed{k};
-                if ~isfield(s, blockClass)
-                    error('did2:validation:missingClassBlock', ...
-                        'Document is missing the "%s" property block.', blockClass);
-                end
-                block = s.(blockClass);
-                if ~isstruct(block)
-                    error('did2:validation:badClassBlock', ...
-                        'Property block "%s" must be a struct, got %s.', ...
-                        blockClass, class(block));
-                end
-                if isKey(info.fieldsByBlock, blockClass)
-                    entries = info.fieldsByBlock(blockClass);
-                else
-                    entries = struct('fieldDef', {}, 'declaringClass', {}, 'placement', {});
-                end
-                declaredNames = cell(1, numel(entries));
-                for f = 1:numel(entries)
-                    fieldDef = entries(f).fieldDef;
-                    fieldName = char(fieldDef.name);
-                    declaredNames{f} = fieldName;
-                    obj.validateField(block, fieldDef, blockClass, fieldName, excused);
-                end
-                % Strict-fields check: every property-block field must be
-                % declared by the (placement-resolved) schema layout for
-                % this block. Anything else is mis-keyed data (e.g., a
-                % v1 field name the migrator forgot to map) or a v1-only
-                % field that needs an explicit drop. Loud failure beats
-                % silent passthrough.
-                blockFns = fieldnames(block);
-                for fk = 1:numel(blockFns)
-                    fn = blockFns{fk};
-                    if ~any(strcmp(fn, declaredNames))
-                        error('did2:validation:undeclaredField', ...
-                            ['Property block "%s" carries undeclared ' ...
-                             'field "%s". v2 requires every block ' ...
-                             'field to be declared by the schema; v1 ' ...
-                             'fields without a v2 counterpart must ' ...
-                             'be migrated or explicitly dropped.'], ...
-                            blockClass, fn);
+            if obj.isFlat()
+                % a flat document (isFlat): one namespace, no class blocks
+                obj.validateFlatFields(s, info, excused);
+            else
+                for k = 1:numel(info.blocksContributed)
+                    blockClass = info.blocksContributed{k};
+                    if ~isfield(s, blockClass)
+                        error('did2:validation:missingClassBlock', ...
+                            'Document is missing the "%s" property block.', blockClass);
+                    end
+                    block = s.(blockClass);
+                    if ~isstruct(block)
+                        error('did2:validation:badClassBlock', ...
+                            'Property block "%s" must be a struct, got %s.', ...
+                            blockClass, class(block));
+                    end
+                    if isKey(info.fieldsByBlock, blockClass)
+                        entries = info.fieldsByBlock(blockClass);
+                    else
+                        entries = struct('fieldDef', {}, 'declaringClass', {}, 'placement', {});
+                    end
+                    declaredNames = cell(1, numel(entries));
+                    for f = 1:numel(entries)
+                        fieldDef = entries(f).fieldDef;
+                        fieldName = char(fieldDef.name);
+                        declaredNames{f} = fieldName;
+                        obj.validateField(block, fieldDef, blockClass, fieldName, excused);
+                    end
+                    % Strict-fields check: every property-block field must be
+                    % declared by the (placement-resolved) schema layout for
+                    % this block. Anything else is mis-keyed data (e.g., a
+                    % v1 field name the migrator forgot to map) or a v1-only
+                    % field that needs an explicit drop. Loud failure beats
+                    % silent passthrough.
+                    blockFns = fieldnames(block);
+                    for fk = 1:numel(blockFns)
+                        fn = blockFns{fk};
+                        if ~any(strcmp(fn, declaredNames))
+                            error('did2:validation:undeclaredField', ...
+                                ['Property block "%s" carries undeclared ' ...
+                                 'field "%s". v2 requires every block ' ...
+                                 'field to be declared by the schema; v1 ' ...
+                                 'fields without a v2 counterpart must ' ...
+                                 'be migrated or explicitly dropped.'], ...
+                                blockClass, fn);
+                        end
                     end
                 end
-            end
-            % Strict top-level check: every top-level key must be either
-            % a structural key, a contributing chain block, or the
-            % optional file/files wrapper. A chain class that does not
-            % contribute a body block (all of its declared fields placed
-            % at concrete_class) appearing as a top-level key on the
-            % body is treated as an undeclared block — the abstract
-            % class has no fields of its own to host on the instance.
-            allowedTop = [info.blocksContributed, {'document_class', 'depends_on', 'file', 'files'}];
-            topFns = fieldnames(s);
-            for tk = 1:numel(topFns)
-                tn = topFns{tk};
-                if ~any(strcmp(tn, allowedTop))
-                    error('did2:validation:undeclaredBlock', ...
-                        ['Document carries undeclared top-level block ' ...
-                         '"%s". Either snake_case the key to match a ' ...
-                         'v2 chain class or remove it in a per-class ' ...
-                         'migrator.'], tn);
+                % Strict top-level check: every top-level key must be either
+                % a structural key, a contributing chain block, or the
+                % optional file/files wrapper. A chain class that does not
+                % contribute a body block (all of its declared fields placed
+                % at concrete_class) appearing as a top-level key on the
+                % body is treated as an undeclared block — the abstract
+                % class has no fields of its own to host on the instance.
+                allowedTop = [info.blocksContributed, {'document_class', 'depends_on', 'file', 'files'}];
+                topFns = fieldnames(s);
+                for tk = 1:numel(topFns)
+                    tn = topFns{tk};
+                    if ~any(strcmp(tn, allowedTop))
+                        error('did2:validation:undeclaredBlock', ...
+                            ['Document carries undeclared top-level block ' ...
+                             '"%s". Either snake_case the key to match a ' ...
+                             'v2 chain class or remove it in a per-class ' ...
+                             'migrator.'], tn);
+                    end
                 end
             end
             % ---- #37: required depends_on edges --------------------------
@@ -2095,6 +2186,28 @@ classdef cache < handle
             end
             parts = strsplit(folder, {'/', '\'});
             parts = parts(~cellfun(@isempty, parts));
+        end
+
+        function layout = layoutIn(meta, file)
+            % layoutIn - the `layout` key of a parsed did_schema_meta.json
+            %   (META, read from FILE): 'nested' when it has none, 'flat' when
+            %   it says "flat". Any other value, "nested" included, is refused
+            %   (did2:schema:unknownLayout): [layout key is flat or absent]
+            %   (Jess Haley, 2026-12-02), so the key can only switch the
+            %   layout on, and removing it is the only way back.
+            layout = 'nested';
+            if ~isstruct(meta) || ~isfield(meta, 'layout')
+                return;
+            end
+            v = meta.layout;
+            if (ischar(v) || (isstring(v) && isscalar(v))) && strcmp(char(v), 'flat')
+                layout = 'flat';
+                return;
+            end
+            error('did2:schema:unknownLayout', ...
+                ['%s declares "layout": %s. The only value read is "flat"; ' ...
+                 'with no "layout" key documents are nested ([layout key is ' ...
+                 'flat or absent]).'], file, jsonencode(v));
         end
 
         function names = registryFileNames()
@@ -3113,6 +3226,12 @@ classdef cache < handle
             if isfile(dispositionFile)
                 obj.classDisposition = jsondecode(fileread(dispositionFile));
             end
+            % the document layout (isFlat): did_schema_meta.json's top-level
+            % `layout`: "flat", or absent for nested (layoutIn)
+            metaFile = did2.schema.cache.registryFileIn(obj.schemaPath, 'did_schema_meta.json');
+            if isfile(metaFile)
+                obj.layout = did2.schema.cache.layoutIn(jsondecode(fileread(metaFile)), metaFile);
+            end
         end
 
         function out = toCellArray(~, raw)
@@ -3313,20 +3432,25 @@ classdef cache < handle
                 excused = {};
             end
             mustBeNonEmpty = logical(fieldDef.mustBeNonEmpty);
-            if mustBeNonEmpty && any(strcmp(sprintf('%s.%s', blockClass, fieldName), excused))
+            % the field's path in the document: '<block>.<field>', or on a
+            % flat document (BLOCKCLASS '', validateFlatFields) '<field>'
+            if isempty(blockClass)
+                qualifiedName = fieldName;
+            else
+                qualifiedName = sprintf('%s.%s', blockClass, fieldName);
+            end
+            if mustBeNonEmpty && any(strcmp(qualifiedName, excused))
                 mustBeNonEmpty = false;
             end
             if ~isfield(block, fieldName)
                 if mustBeNonEmpty
                     error('did2:validation:missingField', ...
-                        'Required field "%s.%s" is missing.', ...
-                        blockClass, fieldName);
+                        'Required field "%s" is missing.', qualifiedName);
                 end
                 return;
             end
             value = block.(fieldName);
             fieldType = char(fieldDef.type);
-            qualifiedName = sprintf('%s.%s', blockClass, fieldName);
             logicalBlock = strcmp(fieldName, 'value') ...
                 && did2.schema.cache.declaresLogicalBlock(fieldDef);
             if strcmp(fieldName, 'value') && isstruct(value) ...
@@ -3405,6 +3529,63 @@ classdef cache < handle
             end
         end
 
+        function entries = flatEntries(obj, info)
+            % flatEntries - every field entry of INFO (resolvePlacementFor),
+            %   in chain order, as one list: the fields of a FLAT document
+            %   (isFlat), where no class has a block of its own. Struct array
+            %   with fieldDef, declaringClass and placement, as fieldsByBlock
+            %   holds them. A name two classes of one document declare is
+            %   listed once per declaration, so validateFlatFields checks the
+            %   value against each (the strictest constraint holds; types
+            %   that differ cannot both pass).
+            entries = struct('fieldDef', {}, 'declaringClass', {}, 'placement', {});
+            for k = 1:numel(info.blocksContributed)
+                b = info.blocksContributed{k};
+                if ~isKey(info.fieldsByBlock, b)
+                    continue;
+                end
+                e = info.fieldsByBlock(b);
+                for j = 1:numel(e)
+                    entries(end+1) = struct('fieldDef', e(j).fieldDef, ...
+                        'declaringClass', e(j).declaringClass, ...
+                        'placement', e(j).placement); %#ok<AGROW>
+                end
+            end
+        end
+
+        function validateFlatFields(obj, s, info, excused)
+            % validateFlatFields - validateDocument's field checks for a FLAT
+            %   document (isFlat): each declared field is read at the top
+            %   level of S and checked as validateField checks a block's;
+            %   then every top-level key must be a declared field or an
+            %   envelope key (document_class, depends_on, file, files). A
+            %   nested v2 document fails here on its first block name
+            %   ([no nested v2; layout switch is temporary], Jess Haley,
+            %   2026-12-01: a v2 document on a flat schema is flat).
+            entries = obj.flatEntries(info);
+            declared = cell(1, numel(entries));
+            for f = 1:numel(entries)
+                declared{f} = char(entries(f).fieldDef.name);
+            end
+            % the keys first, so a nested document is refused for what it is
+            % (a block where a field belongs), not for the field it lacks
+            allowed = [declared, {'document_class', 'depends_on', 'file', 'files'}];
+            topFns = fieldnames(s);
+            for k = 1:numel(topFns)
+                fn = topFns{k};
+                if ~any(strcmp(fn, allowed))
+                    error('did2:validation:undeclaredField', ...
+                        ['Flat document carries undeclared field "%s". On a ' ...
+                         'flat schema every top-level key is a field the ' ...
+                         'class chain declares or an envelope key ' ...
+                         '(document_class, depends_on, file, files).'], fn);
+                end
+            end
+            for f = 1:numel(entries)
+                obj.validateField(s, entries(f).fieldDef, '', declared{f}, excused);
+            end
+        end
+
         function tf = isEmptyValue(~, value)
             % NOTE (#38): a struct is "empty" here only when it has NO
             % FIELDNAMES. That is the hole -- {node:'', name:''} has two
@@ -3446,17 +3627,27 @@ classdef cache < handle
             end
             value = [];
             dataBody = [];
-            for k = 1:numel(info.blocksContributed)
-                b = info.blocksContributed{k};
-                if ~isfield(s, b) || ~isstruct(s.(b)) || ~isscalar(s.(b))
-                    continue;
+            if obj.isFlat()
+                % a flat document: `value` and `data_body` are top-level
+                if isfield(s, 'value')
+                    value = s.value;
                 end
-                if isempty(value) && isfield(s.(b), 'value') ...
-                        && (strcmp(b, 'value') || any(strcmp(obj.superclasses(b), 'value')))
-                    value = s.(b).value;
+                if isfield(s, 'data_body')
+                    dataBody = s.data_body;
                 end
-                if isfield(s.(b), 'data_body')
-                    dataBody = s.(b).data_body;
+            else
+                for k = 1:numel(info.blocksContributed)
+                    b = info.blocksContributed{k};
+                    if ~isfield(s, b) || ~isstruct(s.(b)) || ~isscalar(s.(b))
+                        continue;
+                    end
+                    if isempty(value) && isfield(s.(b), 'value') ...
+                            && (strcmp(b, 'value') || any(strcmp(obj.superclasses(b), 'value')))
+                        value = s.(b).value;
+                    end
+                    if isfield(s.(b), 'data_body')
+                        dataBody = s.(b).data_body;
+                    end
                 end
             end
             if ~isempty(dataBody) && (islogical(dataBody) || isnumeric(dataBody)) ...
