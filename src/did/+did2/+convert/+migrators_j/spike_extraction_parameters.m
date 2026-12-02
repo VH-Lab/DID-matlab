@@ -104,11 +104,11 @@ end
 % `method`, the first step of a pipeline whose second step is this
 % document's detection settings (jSpikeFilterStep, jMethodSteps); with no
 % filter (filter_type 'none') the detection settings are one method, as
-% before. [the pipeline records what v1 NDI ran] (Decided by Jess Haley,
-% 2026-12-02): the step is there whenever filter_type names a filter, and
-% do_filter is kept as written, a "do filter" setting of this method.
-[filterStep, other, filterUnplaced, filterSettings] = jSpikeFilterStep(other);
-entries = [entries(:)', filterSettings];
+% before. [the pipeline records what v1 NDI ran] and [a filter step's
+% presence is the do_filter record] (Decided by Jess Haley, 2026-12-02): the
+% step is there whenever filter_type names a filter; a do_filter that agrees
+% is not stored, one that contradicts filter_type carries (carry-189).
+[filterStep, other, filterUnplaced, filterMalformed] = jSpikeFilterStep(other);
 
 % THE RAW READ (see READS RAW v1 above). The bag reads every field of the
 % block, so the block's own fields are all read; the other blocks, base and
@@ -129,6 +129,13 @@ end
 before = {};
 if ~isempty(filterStep); before = {filterStep}; end
 [~, nameUnplaced] = jMethodSteps(preBody, {}, before, {});
+if ~isempty(filterMalformed) && ~jNamesRunEnvironment(preBody)
+    % carry-register: carry-189
+    did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters', char(src.base.id), ...
+        ['[carry-189] malformed: ' strjoin(filterMalformed, '; ')]);
+    bodies = {src};
+    return;
+end
 if ~isempty([settingsUnplaced, filterUnplaced, nameUnplaced]) && ~jNamesRunEnvironment(preBody)
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters', char(src.base.id), ...
