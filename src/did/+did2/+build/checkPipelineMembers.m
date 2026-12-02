@@ -1,5 +1,5 @@
 function checkPipelineMembers(pipeline, docs)
-%CHECKPIPELINEMEMBERS A pipeline's programs are software, ordered from 0 with no gap.
+%CHECKPIPELINEMEMBERS A pipeline's steps are one kind, ordered from 0 with no gap.
 %
 %   did2.build.checkPipelineMembers(PIPELINE, DOCS) raises
 %   did2:build:ruleViolated unless every `member of` (RO:0002350)
@@ -9,10 +9,24 @@ function checkPipelineMembers(pipeline, docs)
 %   the orders of those relations, taken together, are 0, 1, ..., N-1, each
 %   exactly once.
 %
-%   PIPELINE is a `software` entity (did2:build:badOption otherwise). DOCS
-%   holds the pipeline's `member of` relations and the program entities they
-%   name; other documents in it are ignored. A software entity no `member of`
-%   relation in DOCS points at is an ordinary program: nothing to check.
+%   PIPELINE is a `software` entity, or an `entity` of type Group whose
+%   members are `method` documents (did2:build:badOption otherwise). DOCS
+%   holds the pipeline's `member of` relations and the program entities (or
+%   methods) they name; other documents in it are ignored. A software entity
+%   no `member of` relation in DOCS points at is an ordinary program: nothing
+%   to check.
+%
+%   A METHOD PIPELINE ([multi-step methods are pipelines], Decided by Jess
+%   Haley, 2026-12-01, did-schema did_v2_go_forward_class_audit.md: "a method
+%   with more than one step is a pipeline group entity whose member methods
+%   carry their order on `member_of`, as a software pipeline does; an
+%   interaction's `method_id` may name the pipeline"). For a Group PIPELINE,
+%   the same rule holds with `method` in place of `software`: when any
+%   `member of` relation in DOCS names it as parent and a `method` of DOCS as
+%   child, every such relation must name a `method` and be ordered, the
+%   orders 0..N-1 each once, and N at least 2 (a one-step method is a method).
+%   A Group no relation in DOCS gives a method member is an ordinary group
+%   (T20): nothing to check here.
 %
 %   The decisions (did-schema did_v2_go_forward_class_audit.md):
 %     [pipeline is a software entity] (Jess Haley, 2026-11-06): "a pipeline of
@@ -45,15 +59,20 @@ arguments
 end
 
 pipeline = asStruct(pipeline);
-if ~isSoftwareEntity(pipeline)
+isMethodPipeline = isGroupEntity(pipeline);
+if ~isSoftwareEntity(pipeline) && ~isMethodPipeline
     error('did2:build:badOption', ...
-        'checkPipelineMembers: PIPELINE must be a `software` entity.');
+        'checkPipelineMembers: PIPELINE must be a `software` entity or a Group entity.');
 end
 pid = char(pipeline.base.id);
 if ~iscell(docs)
     if isstruct(docs); docs = num2cell(docs(:)'); else; docs = {docs}; end
 end
 bodies = cellfun(@asStruct, docs, 'UniformOutput', false);
+if isMethodPipeline
+    checkMethodPipeline(pid, bodies);
+    return;
+end
 
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
@@ -108,6 +127,76 @@ if ~isequal(sort(orders), 0:numel(orders)-1)
         pid, numel(orders), num2str(sort(orders)), numel(orders) - 1, ...
         strjoin(relIds, ', '));
 end
+end
+
+function checkMethodPipeline(pid, bodies)
+%CHECKMETHODPIPELINE [multi-step methods are pipelines]: a Group's method members.
+byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
+        byId(char(b.base.id)) = k;
+    end
+end
+rels = {};
+anyMethod = false;
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isMemberOf(b) || ~isequal(edgeValues(b, 'parent_id'), {pid})
+        continue;
+    end
+    rels{end+1} = b; %#ok<AGROW>
+    child = edgeValues(b, 'child_id');
+    if isscalar(child) && isKey(byId, child{1}) && isMethodDoc(bodies{byId(child{1})})
+        anyMethod = true;
+    end
+end
+if ~anyMethod
+    return;   % an ordinary group (T20)
+end
+orders = [];
+relIds = {};
+for k = 1:numel(rels)
+    b = rels{k};
+    rid = char(b.base.id);
+    child = edgeValues(b, 'child_id');
+    if ~isscalar(child) || ~isKey(byId, child{1}) || ~isMethodDoc(bodies{byId(child{1})})
+        error('did2:build:ruleViolated', ...
+            ['method pipeline %s: `member of` relation %s does not name one `method` ' ...
+             'among the documents given; a method pipeline''s members are its steps ' ...
+             '([multi-step methods are pipelines]).'], pid, rid);
+    end
+    o = orderOf(b);
+    if isempty(o) || o < 0 || o ~= round(o)
+        error('did2:build:ruleViolated', ...
+            ['method pipeline %s: `member of` relation %s has no order; a pipeline''s ' ...
+             'steps are ordered from 0 ([multi-step methods are pipelines]).'], pid, rid);
+    end
+    orders(end+1) = o; %#ok<AGROW>
+    relIds{end+1} = rid; %#ok<AGROW>
+end
+if numel(orders) < 2 || ~isequal(sort(orders), 0:numel(orders)-1)
+    error('did2:build:ruleViolated', ...
+        ['method pipeline %s: its %d step(s) have orders [%s]; they must be ' ...
+         '0..N-1, each once, with N at least 2 ([multi-step methods are ' ...
+         'pipelines]). Relations: %s.'], pid, numel(orders), num2str(sort(orders)), ...
+        strjoin(relIds, ', '));
+end
+end
+
+function tf = isGroupEntity(b)
+tf = false;
+if ~isstruct(b) || ~isfield(b, 'entity') || ~isstruct(b.entity) ...
+        || ~isfield(b.entity, 'type') || ~isfield(b, 'base') || ~isfield(b.base, 'id')
+    return;
+end
+tf = strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), 'group');
+end
+
+function tf = isMethodDoc(b)
+tf = isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
+    && isfield(b.document_class, 'class_name') ...
+    && strcmp(char(b.document_class.class_name), 'method');
 end
 
 function s = asStruct(d)

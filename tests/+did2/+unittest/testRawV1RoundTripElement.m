@@ -486,6 +486,10 @@ if ~isempty(cls)
     verifyEqual(testCase, char(cls{1}.statement.variable.node), 'EMPTY:0000401');
     verifyEqual(testCase, char(cls{1}.statement.variable.name), 'software class', ...
         'the registry label (did2.convert.registeredTerm)');
+    % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01), F19: the
+    % class name is the assertion's TEXT, not a term
+    verifyTrue(testCase, isfield(cls{1}, 'text'), 'the class name is not text');
+    verifyFalse(testCase, isfield(cls{1}, 'term'), 'the class name is still a term');
 end
 verifyEmpty(testCase, assertionsAbout(out, 'el_c_odd', 'ndi element class'), ...
     'the old label is still written');

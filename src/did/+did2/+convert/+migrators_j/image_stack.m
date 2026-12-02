@@ -852,12 +852,19 @@ function [dims, covs] = imageAxes(dimOrder, dimSize, params)
 % Each axis term is the registry's where it holds the axis's node (x, y, z,
 % t: did2.convert.axisTerm, [migrator writes the registry spelling], Jess
 % Haley, 2026-10-26); any other axis is written by name, as before.
+%
+% [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md), F17 and F18: each axis is named by its
+% `dimension_order` LETTER (Y the registered NCIT:C44478 Y-Coordinate, X
+% NCIT:C44477 X-Coordinate, the channel axis C NCIT:C44170 Channel), not by
+% its `dimension_labels` word ('height', 'width', 'c'), which is a spelling
+% of the letter: a stack whose labels do not derive its letters is carried
+% before here (axisLettersMismatch), and the round trip rebuilds the labels
+% as a spelling (+roundtrip/imageStack.m).
 unitList = splitScaleUnits(getCharField(params, 'dimension_scale_units'));
-names = splitScaleUnits(getCharField(params, 'dimension_labels'));
 entries = {};
 for k = 1:numel(dimOrder)
     nm = lower(dimOrder(k));
-    if k <= numel(names) && ~isempty(names{k}); nm = names{k}; end
     sp = axisResolution(params, dimOrder(k));
     if sp ~= 0
         u = '';

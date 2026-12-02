@@ -13,6 +13,8 @@ function t = axisTerm(name)
 %     y          NCIT:C44478  Y-Coordinate
 %     z          NCIT:C44479  Z-Coordinate
 %     t, time    om:Time      time
+%     c, channel NCIT:C44170  Channel ([fixture terms F17-F20] F18, Jess
+%                             Haley, 2026-12-01)
 %
 %   ONLY WHERE THE LOADED REGISTRY HOLDS THE NODE: the node is looked up in
 %   the loaded schema's term registry (did2.convert.registeredTerm), and an
@@ -45,6 +47,7 @@ switch lower(name)
     case 'y',         node = 'NCIT:C44478';
     case 'z',         node = 'NCIT:C44479';
     case {'t', 'time'}, node = 'om:Time';
+    case {'c', 'channel'}, node = 'NCIT:C44170';   % [fixture terms F17-F20] F18
     otherwise,        node = '';
 end
 end

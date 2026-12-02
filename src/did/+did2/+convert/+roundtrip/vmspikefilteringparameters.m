@@ -1,4 +1,4 @@
-function [v1, spec] = vmspikefilteringparameters(bodies)
+function [v1, spec] = vmspikefilteringparameters(bodies, ctx)
 %VMSPIKEFILTERINGPARAMETERS Rebuild a v1 `vmspikefilteringparameters` from the
 %   `method` did2.convert.migrators_j.vmspikefilteringparameters folded it to.
 %
@@ -33,12 +33,13 @@ function [v1, spec] = vmspikefilteringparameters(bodies)
 
 arguments
     bodies cell
+    ctx = []
 end
 
 CLASS = 'vmspikefilteringparameters';
 TEMPLATE = {'sampling_rate', 'new_sampling_rate', 'threshold', 'spiketimes', ...
     'filter_algorithm', 'filter_algorithm_parameters', 'rm60Hz', 'refract'};
-[v1, entries, spec] = methodDocParts(bodies, CLASS, struct('entity_id', 'element_id'));
+[v1, entries, spec, steps] = methodDocParts(bodies, CLASS, struct('entity_id', 'element_id'), ctx);
 if isempty(fieldnames(v1))
     return;
 end
@@ -48,10 +49,14 @@ for k = 1:numel(entries)
     e = entries{k};
     [~, name] = termParts(getIn(e, 'variable'));
     switch lower(name)
-        case 'refractory period'
+        % the decided terms (Jess Haley, 2026-12-01; the migrator's THE
+        % TERMS), and the names written before them
+        case {'detection refractory period', 'refractory period'}
             field = 'refract';
-        case 'absolute voltage threshold'
+        case {'threshold', 'absolute voltage threshold'}
             field = 'threshold';
+        case 'resampling target sample interval'
+            field = 'new_sampling_rate';
         otherwise
             rest{end+1} = e; %#ok<AGROW>
             continue;
@@ -91,6 +96,30 @@ for k = 1:numel(fns)
         blk.(fns{k}) = bag.(fns{k});
     end
 end
+% the filter steps after the settings ([vmspike resampling target is one
+% interval], [multi-step methods are pipelines], Jess Haley, 2026-12-01;
+% [vmspike 60 Hz removal is a Savitzky-Golay step], Jess Haley, 2026-12-02;
+% +migrators_j/private/jVmspikeFilterSteps): a median filter step is
+% filter_algorithm 'medfilt1' with its MedFilterWidth, a Savitzky-Golay step
+% (line frequency 60 Hz, polynomial order 1) rm60Hz 1
+[f, eq, bad] = filterStepFields(steps, CLASS);
+spec.unplaced = [spec.unplaced, bad];
+spec.equivalents = [spec.equivalents, eq];
+for fn = fieldnames(f)'
+    if isfield(blk, fn{1})
+        spec.unplaced{end+1} = sprintf('the parameters restate %s', fn{1});
+    else
+        blk.(fn{1}) = f.(fn{1});
+    end
+end
+if ~isfield(blk, 'sampling_rate')
+    % [vmspike resampling target is one interval] (Jess Haley, 2026-12-01):
+    % the unset sampling_rate (0, the template's) is not written
+    spec.equivalents(end+1) = struct('path', [CLASS '.sampling_rate'], ...
+        'values', {{0}}, 'why', ['the unset sampling rate (0) is not written: ' ...
+        'the input''s spacing is the recording''s own ([vmspike resampling ' ...
+        'target is one interval])']);
+end
 v1.(CLASS) = blk;
 end
 
@@ -107,5 +136,71 @@ src = itemSource(e);
 if (ischar(src) || (isstring(src) && isscalar(src))) && ~isempty(strtrim(char(src))) ...
         && ~strcmp(char(src), sprintf('%.15g', x))
     x = char(src);
+end
+end
+
+function [f, equivalents, bad] = filterStepFields(steps, P)
+f = struct();
+bad = {};
+why = ['[multi-step methods are pipelines] (Jess Haley, 2026-12-01): ' ...
+    'jVmspikeFilterSteps writes no step for the template''s value'];
+equivalents = struct('path', {}, 'values', {}, 'why', {});
+if ~isempty(steps.before)
+    bad{end+1} = sprintf('%d pipeline step(s) before the settings', numel(steps.before));
+end
+medianSteps = {};
+sgolay = {};
+for k = 1:numel(steps.after)
+    [node, name] = termParts(getIn(steps.after{k}, 'method', 'term'));
+    if strcmpi(node, 'wikidata:Q1228952')
+        sgolay{end+1} = steps.after{k}; %#ok<AGROW>
+    elseif strcmpi(name, 'median filter')
+        medianSteps{end+1} = steps.after{k}; %#ok<AGROW>
+    else
+        bad{end+1} = sprintf('a pipeline step "%s" (%s) with no v1 place', name, node); %#ok<AGROW>
+    end
+end
+if numel(medianSteps) > 1 || numel(sgolay) > 1 ...
+        || (~isempty(medianSteps) && ~isempty(sgolay) && ~isequal(steps.after, [medianSteps, sgolay]))
+    bad{end+1} = 'the steps are not one median filter then one Savitzky-Golay step';
+end
+if isempty(medianSteps)
+    equivalents(end+1) = struct('path', [P '.filter_algorithm'], 'values', {{'0'}}, 'why', why);
+else
+    f.filter_algorithm = 'medfilt1';
+    for e = asCell(getIn(medianSteps{1}, 'method', 'parameters'))
+        [~, vname] = termParts(getIn(e{1}, 'variable'));
+        c = getIn(e{1}, 'count');
+        if strcmpi(vname, 'median filter window width') && isnumeric(c) && isscalar(c)
+            f.filter_algorithm_parameters = struct( ...
+                'filter_algorithm_parameter_name', 'MedFilterWidth', ...
+                'filter_algorithm_parameter_value', double(c));
+        else
+            bad{end+1} = sprintf('the median filter has a parameter "%s" with no v1 place', vname); %#ok<AGROW>
+        end
+    end
+end
+if isempty(sgolay)
+    equivalents(end+1) = struct('path', [P '.rm60Hz'], 'values', {{0}}, 'why', why);
+else
+    % vlt.signal.remove60hz's sgolay method: 60 Hz, polynomial order 1, its
+    % own values, so only those are rm60Hz 1
+    seen = struct('line', false, 'order', false);
+    for e = asCell(getIn(sgolay{1}, 'method', 'parameters'))
+        [vnode, vname] = termParts(getIn(e{1}, 'variable'));
+        if strcmpi(vnode, 'wikidata:Q1361387') && ~seen.line ...
+                && isequal(numberOf(itemNumbers(e{1})), 60)
+            seen.line = true;
+        elseif strcmpi(vnode, 'OBI:0200152') && ~seen.order ...
+                && isequal(double(getIn(e{1}, 'count')), 1)
+            seen.order = true;
+        else
+            bad{end+1} = sprintf('the Savitzky-Golay step has a parameter "%s" (%s) v1 cannot hold', vname, vnode); %#ok<AGROW>
+        end
+    end
+    if ~(seen.line && seen.order)
+        bad{end+1} = 'the Savitzky-Golay step is not line frequency 60 Hz with polynomial order 1';
+    end
+    f.rm60Hz = 1;
 end
 end

@@ -101,8 +101,13 @@ roundTripCases(testCase, { ...
 end
 
 function testVirusInjectionWriterShapesRoundTrip(testCase)
+% [Birren construct name carried for mapping] (Decided by Jess Haley,
+% 2026-12-01, did-schema did_v2_go_forward_class_audit.md): Birren's writer
+% shape holds a construct name in the Addgene slot, so it is carried whole as
+% v1; the same document with the number its dataset map gives is converted.
 roundTripCases(testCase, { ...
-    'Birren DREADD virus in the bath', birrenVirus(), false; ...
+    'Birren DREADD virus in the bath', birrenVirus(), true; ...
+    'Birren DREADD virus by its Addgene number', birrenVirusById(), false; ...
     'virus at V1', virusAtV1(), false});
 end
 
@@ -118,8 +123,24 @@ timeModelCases(testCase, { ...
     'Birren CNO in the bath', birrenCno(); ...
     'treatmentMaker drug at an UBERON site', drugAtSite(); ...
     'Birren DREADD virus in the bath', birrenVirus(); ...
+    'Birren DREADD virus by its Addgene number', birrenVirusById(); ...
     'virus at V1', virusAtV1(); ...
     'Babu pick transfer', babuTransfer(-72000)});
+end
+
+function testABirrenConstructNameIsCarriedForMapping(testCase)
+% [Birren construct name carried for mapping] (Decided by Jess Haley,
+% 2026-12-01): "a virus_injection whose Addgene slot holds a construct name,
+% not a number ... is carried whole as v1 (needs_mapping) by generic
+% migration"; a number in the same slot is converted (testMigratorsJ).
+[carried, notes, out] = did2.unittest.helpers.carryNote({birrenVirus()});
+verifyEmpty(testCase, out.quarantine);
+verifyTrue(testCase, carried, 'carried as the untouched v1 source');
+verifyTrue(testCase, contains(notes, '[carry-184] needs_mapping'), notes);
+verifyTrue(testCase, contains(notes, 'AddGene:AAV9-hSyn-hM3D(Gq)-mCherry'), notes);
+[carried2, ~, out2] = did2.unittest.helpers.carryNote({birrenVirusById()});
+verifyEmpty(testCase, out2.quarantine);
+verifyFalse(testCase, carried2, 'an Addgene number is converted');
 end
 
 function testTreatmentTransferWriterShapesRoundTrip(testCase)
@@ -166,7 +187,7 @@ function testTheVirusPostnatalDayIsAnAgeObservation(testCase)
 % 2026-10-27 / 2026-10-30): the PND is an observation of the injected subject,
 % value kind time (the age in days), variable NCIT:C25150, on the same time
 % reference as the injection; the round trip reads it back
-cases = {'Birren DREADD virus in the bath', birrenVirus(), 3; ...
+cases = {'Birren DREADD virus by its Addgene number', birrenVirusById(), 3; ...
     'virus at V1', virusAtV1(), 21};
 for k = 1:size(cases, 1)
     [label, v1, days] = cases{k, :};
@@ -420,7 +441,7 @@ end
 
 function testADilutionOfZeroIsRestatedAndAnyOtherIsNot(testCase)
 % [virus-location]: "A dilution of 0 is treated as not recorded (NaN)"
-v1 = birrenVirus();
+v1 = birrenVirusById();
 r = did2.convert.roundtrip.check(v1, runRaw(v1).migrated);
 verifyTrue(testCase, any(strcmp('virus_injection.dilution', r.restated)));
 end
@@ -456,7 +477,7 @@ end
 function testABathNodeThatIsNotTheBathIsReportedLost(testCase)
 % the restatement is the bath only: a virus "in the bath" by its name whose
 % node names something else loses that node
-v1 = birrenVirus();
+v1 = birrenVirusById();
 v1.virus_injection.virusLocation_OntologyName = 'NCIm:C9999999';
 out = runRaw(v1);
 r = did2.convert.roundtrip.check(v1, out.migrated);
@@ -545,7 +566,8 @@ function testATreatmentNonMolarUnitIsUnchanged(testCase)
 % CONTROL: a unit the table does not name is written as before, and round
 % trips exactly: Babu's percent volume per volume (NCIT:C48571) as an
 % ingredient's concentration, and the treatmentMaker drug's mg/kg as the
-% dose's amount per body mass
+% dose's amount per body mass. Babu's isoamylol (CHEBI:15837) is registered
+% ([fixture diluent and odorant terms registered], Jess Haley, 2026-12-02)
 v1 = birrenCno();
 v1.treatment_drug.location_ontologyName = 'UBERON:0001179';
 v1.treatment_drug.location_name = 'peritoneal cavity';
@@ -841,7 +863,7 @@ end
 
 function fx = writerFixtures()
 fx = {vhlabHours(), muscimolAtV1(), groupLinked(), haleyOnset(), dabTarget(), ...
-    birrenCno(), drugAtSite(), birrenVirus(), virusAtV1(), ...
+    birrenCno(), drugAtSite(), birrenVirus(), birrenVirusById(), virusAtV1(), ...
     babuTransfer(-72000), babuTransfer(NaN)};
 end
 
@@ -985,6 +1007,17 @@ v1 = ndiDoc('virus_injection', '41268b6f5c6a3d4e_7c00000000000001', ...
     'virus_AdministrationDate', '', 'virus_AdministrationPND', 3, 'dilution', 0, ...
     'diluent_OntologyName', 'NCIm:C0043047', 'diluent_name', 'Water'), ...
     {'subject_id', 'culture_1'});
+end
+
+function v1 = birrenVirusById()
+% birrenVirus with the Addgene number Birren's dataset map gives its construct
+% name ([Birren construct name carried for mapping]), so generic migration
+% converts it, and its diluent under the registered water, CHEBI:15377
+% (Birren writes NCIm:C0043047, which no registry row holds, so the armed
+% term check would refuse it)
+v1 = birrenVirus();
+v1.virus_injection.virus_OntologyName = 'addgene:50474';
+v1.virus_injection.diluent_OntologyName = 'CHEBI:15377';
 end
 
 function v1 = virusAtV1()

@@ -1223,7 +1223,8 @@ verifyTrue(testCase, any(strcmp(gapFieldsJ(fs), ...
     'the dilution''s canonical is listed as a gap');
 verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
     && isfield(out.summary.migration_notes, 'carried_as_v1'), 'not carried');
-verifyEqual(testCase, d.get('statement.variable').node, 'addgene:26973');
+% [fixture terms F21-F26] F26 (Jess Haley, 2026-12-01): written RRID:Addgene_<n>
+verifyEqual(testCase, d.get('statement.variable').node, 'RRID:Addgene_26973');
 % a body site makes a virus_injection a dose, with no value and a gap when its
 % amount is unrecorded (its volume NaN until [canonical absent only as needs
 % info]), its dilution staying on the formulation (Jess Haley, 2026-10-21
@@ -1281,8 +1282,23 @@ if ~isempty(form)
     verifyEqual(testCase, conc.source_unit.node, 'om:molar');
     verifyEqual(testCase, conc.source_unit.name, 'molar');
 end
-% the header row is not a chemical
-verifyEqual(testCase, m.get('statement.variable').name, 'clozapine N-oxide');
+% the header row is not a chemical. UPDATED 2026-12-01: [clozapine N-oxide
+% is CHEBI 169893] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md): Birren's NCIm:C0212364 is the registered
+% CHEBI:169893 row's `equivalent`, so the writer corrects the node and
+% writes the row's name, where the loaded registry holds that row (did-schema
+% #430); with a registry that does not, v1's node and name as written
+cno = 'clozapine N-oxide';
+cnoNode = 'NCIm:C0212364';
+ix = did2.schema.termIndex();
+key = char(did2.schema.curieKey('CHEBI:169893'));
+if isstruct(ix) && isfield(ix, 'present') && ix.present && isKey(ix.byNode, key)
+    e = ix.byNode(key);
+    cno = char(e.name);
+    cnoNode = char(e.node);
+end
+verifyEqual(testCase, m.get('statement.variable').name, cno);
+verifyEqual(testCase, m.get('statement.variable').node, cnoNode);
 verifyEqual(testCase, routeUnknownCount(out, 'treatment_drug'), 0);
 end
 
@@ -1436,7 +1452,11 @@ assertEqual(testCase, numel(dv.ingredients), 1, 'one per-ingredient amount');
 a = dv.ingredients(1).amount_per_body_mass;
 verifyEqual(testCase, a.source_numeric, 0.25);
 verifyEqual(testCase, a.grams_per_gram, 0.25e-6, 'AbsTol', 1e-15);
-verifyEqual(testCase, a.source_unit.node, 'SNOMED:396163008');
+% registered as SNOMEDCT:396163008 ([fixture terms F21-F26] F25, Jess Haley,
+% 2026-12-01), so written by the registry's node where the loaded registry
+% holds it (as written, SNOMED:396163008, where it does not)
+verifyEqual(testCase, a.source_unit.node, ...
+    did2.convert.registeredTerm('SNOMED:396163008', '').node);
 [f, c] = doseChainJ(out.migrated, d);
 verifyEqual(testCase, c.get('chemical.value').substance.name, 'alprazolam');
 verifyEqual(testCase, depVal(d, 'ingredient_id'), c.get('base.id'), ...
@@ -1684,7 +1704,8 @@ verifyEqual(testCase, nLeafJ(out.migrated, 'manipulation+dose'), 0);
 verifyEqual(testCase, nLeafJ(out.migrated, 'observation+term'), 0);
 m = out.migrated{1};
 verifyEqual(testCase, m.get('base.id'), 'vi_bath');
-verifyEqual(testCase, m.get('statement.variable').node, 'addgene:50474');
+% [fixture terms F21-F26] F26 (Jess Haley, 2026-12-01): written RRID:Addgene_<n>
+verifyEqual(testCase, m.get('statement.variable').node, 'RRID:Addgene_50474');
 formId = depVal(m, 'value_id');
 verifyNotEmpty(testCase, formId, 'an immersion takes its value through value_id');
 verifyEmpty(testCase, depVal(m, 'formulation_id'));
@@ -6214,10 +6235,12 @@ verifyEqual(testCase, lr.length.value.source_unit.name, 'micrometre');   % regis
 verifyEqual(testCase, lr.length.value.meters(2), 2e-5, 'AbsTol', 1e-12);
 
 % probe_model, not the invented probe_type
-assertion = out{find(strcmp(names, 'assertion+term'), 1)};
+% [fixture terms F21-F26] (Jess Haley, 2026-12-01), F21: the model name is
+% the assertion's text, not a term (it was assertion+term)
+assertion = out{find(strcmp(names, 'assertion+text'), 1)};
 % [variable terms batch 1] (Jess Haley, 2026-11-19): NCIT:C99285 by node
 verifyEqual(testCase, assertion.statement.variable.node, 'NCIT:C99285');
-verifyEqual(testCase, assertion.term.value.name, 'linear');
+verifyEqual(testCase, char(assertion.text.value(1).text), 'linear');
 end
 
 function testProbeGeometryWritesOneCoordinateSystem(testCase)

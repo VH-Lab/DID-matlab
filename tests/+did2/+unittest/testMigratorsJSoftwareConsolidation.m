@@ -100,7 +100,13 @@ verifyEqual(testCase, depValue(ver.toStruct(), 'entity_id'), sw.get('base.id'));
 verifyEqual(testCase, ver.get('text.value').text, '2.1');
 mp = firstOfClass(testCase, out, 'method');
 verifyEqual(testCase, depValue(mp.toStruct(), 'software_id'), sw.get('base.id'));
-verifyEqual(testCase, mp.get('base.id'), 'sep_1');
+% [the pipeline carries the v1 id] (Jess Haley, 2026-12-02): the filter makes
+% the settings a pipeline, whose group keeps the v1 id
+kept = out.migrated(cellfun(@(d) strcmp(d.get('base.id'), 'sep_1'), out.migrated));
+assertNumElements(testCase, kept, 1, 'one document keeps the v1 id');
+verifyEqual(testCase, char(kept{1}.get('document_class.class_name')), 'entity', ...
+    'the v1 id is the pipeline group''s');
+verifyNotEqual(testCase, mp.get('base.id'), 'sep_1');
 end
 
 
@@ -144,6 +150,13 @@ function testSettingsWithNoSessionParksTheWholeAppBlock(testCase)
 % rather than emitted with an invented session; no software is minted for it.
 v1 = extractionParamsBody('ndi.app.spikeextractor', '2.1');
 v1.base.session_id = '';
+% [unknown v1 field carries the document] (Jess Haley, 2026-12-01): "only the
+% tests about a missing session (`app.app name`, `app.app version`,
+% `app.url`) turn the check off" -- with no session the app block is kept
+% as name-only settings, which the check would refuse before the builder
+% reaches the missing session
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+restore = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));  %#ok<NASGU>
 out = runJ(v1);
 verifyEmpty(testCase, out.migrated);
 verifyEqual(testCase, numel(out.quarantine), 1);
@@ -217,8 +230,14 @@ v1.document_class = struct('class_name', 'spike_extraction_parameters', ...
     'class_version', '1.0.0', ...
     'superclasses', [ struct('class_name', 'base', 'class_version', '1.0.0'), ...
                       struct('class_name', 'app',  'class_version', '1.0.0')]);
+% 2026-12-01: named, as ndi.app.spikeextractor names every extraction (its
+% extraction name), and filter_low 0 as the template has it: the filter is a
+% method step of a pipeline whose group needs the name, and the writer does
+% not read filter_low ([spike extractor filter is a method], [multi-step
+% methods are pipelines], Jess Haley, 2026-12-01); a nameless document or
+% another filter_low is carried (carry-186, testMigratorsJMethodParams)
 v1.base = struct('id', 'sep_1', 'session_id', 'sess_1', ...
-    'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
+    'name', 'default', 'datestamp', '2024-06-01T12:00:00.000Z');
 % 2026-10-26: the run-environment four (os, os_version, interpreter,
 % interpreter_version) are left empty: a settings document whose app block
 % names them is carried whole as v1 ([small unread settings] (1), Jess Haley,
@@ -230,7 +249,7 @@ v1.spike_extraction_parameters = struct( ...
     'refractory_time', 0.002, 'spike_start_time', -0.001, ...
     'spike_end_time', 0.002, 'threshold_method', 'standard_deviation', ...
     'threshold_parameter', 4, 'threshold_sign', -1, ...
-    'do_filter', 1, 'filter_type', 'cheby1high', 'filter_low', 300, ...
+    'do_filter', 1, 'filter_type', 'cheby1high', 'filter_low', 0, ...
     'filter_high', 10000, 'filter_order', 4, 'filter_ripple', 0.8, ...
     'center_range_time', 0.0004, 'overlap', 0.5, 'read_time', 30);
 end
