@@ -848,12 +848,15 @@ end
 
 function testVmspikeIsAPipelineOfItsSettingsThenItsFilters(testCase)
 % INVERTED 2026-12-01 (was testVmspikeGroupsItsFilterSettingsIncludingTheRenamedRm60Hz,
-% which asserted name-only `filter.*` parameters). [vmspike rm60Hz is a
-% band-stop method], [vmspike resampling target is one interval] and
-% [multi-step methods are pipelines] (Decided by Jess Haley, 2026-12-01,
-% did-schema did_v2_go_forward_class_audit.md): rm60Hz 1 is a band-stop
-% filter method (wikidata:Q386022), the median filter a filter method with
-% its MedFilterWidth, after the document's own settings in one pipeline.
+% which asserted name-only `filter.*` parameters). [vmspike resampling
+% target is one interval] and [multi-step methods are pipelines] (Decided by
+% Jess Haley, 2026-12-01), [vmspike 60 Hz removal is a Savitzky-Golay step]
+% (Decided by Jess Haley, 2026-12-02, replacing [vmspike rm60Hz is a
+% band-stop method]; did-schema did_v2_go_forward_class_audit.md): rm60Hz 1
+% is a Savitzky-Golay smoothing filter step (wikidata:Q1228952) with line
+% frequency 60 Hz and polynomial order 1 and no stop band, the median filter
+% a filter method with its MedFilterWidth, after the document's own settings
+% in one pipeline.
 % The template's filter_algorithm "0" names no algorithm: no median step.
 out = runJ(vmspikeBody('vm_6', 'sess_A', 'elem_1', 't00001', ''));
 verifyEmpty(testCase, out.quarantine);
@@ -862,10 +865,10 @@ verifyFalse(testCase, isfield(bag(d), 'filter'), 'no filter setting is left in t
 steps = pipelineSteps(testCase, out, 'vm_6');
 assertNumElements(testCase, steps, 2);
 verifyEqual(testCase, char(steps{1}.base.id), char(d.get('base.id')), 'the settings run first');
-verifyEqual(testCase, upper(char(steps{2}.method.term.node)), 'WIKIDATA:Q386022');
+verifySavitzkyGolay(testCase, steps{2});
 verifyEqual(testCase, depValue(steps{2}, 'entity_id'), 'elem_1');
 % the writer's median filter (intracell_strf_binnedspikeratevm.m: 'medfilt1',
-% MedFilterWidth in samples), then the band-stop
+% MedFilterWidth in samples), then the Savitzky-Golay step
 v1 = vmspikeBody('vm_6m', 'sess_A', 'elem_1', 't00001', '');
 v1.vmspikefilteringparameters.filter_algorithm = 'medfilt1';
 v1.vmspikefilteringparameters.filter_algorithm_parameters = struct( ...
@@ -880,7 +883,7 @@ p = steps{2}.method.parameters;
 if iscell(p); p = p{1}; end
 verifyEqual(testCase, char(p(1).variable.name), 'median filter window width');
 verifyEqual(testCase, p(1).count, 80);
-verifyEqual(testCase, upper(char(steps{3}.method.term.node)), 'WIKIDATA:Q386022');
+verifySavitzkyGolay(testCase, steps{3});
 rep = did2.validate.pipelineMembers(out.migrated);
 verifyEqual(testCase, rep.pipelines_checked, 1);
 verifyEqual(testCase, rep.violations, 0);
@@ -894,6 +897,24 @@ for k = 1:numel(out.migrated)
     n = n + any(strcmp(did2.unittest.helpers.classKey(out.migrated{k}), {'method', 'directed_relation'}));
 end
 verifyEqual(testCase, n, 1, 'one method, no pipeline relation');
+end
+
+function verifySavitzkyGolay(testCase, step)
+% [vmspike 60 Hz removal is a Savitzky-Golay step] (Jess Haley, 2026-12-02):
+% wikidata:Q1228952, line frequency (wikidata:Q1361387) 60 Hz, polynomial
+% order (OBI:0200152) 1, nothing else (no stop band)
+verifyEqual(testCase, upper(char(step.method.term.node)), 'WIKIDATA:Q1228952');
+p = step.method.parameters;
+if isstruct(p); p = num2cell(p); end
+assertNumElements(testCase, p, 2, 'line frequency and polynomial order, no stop band');
+nodes = cellfun(@(e) upper(char(e.variable.node)), p, 'UniformOutput', false);
+line = p(strcmp(nodes, 'WIKIDATA:Q1361387'));
+order = p(strcmp(nodes, 'OBI:0200152'));
+assertNumElements(testCase, line, 1);
+assertNumElements(testCase, order, 1);
+verifyEqual(testCase, double(line{1}.quantity.value), 60);
+verifyEqual(testCase, char(line{1}.unit.node), 'om:hertz');
+verifyEqual(testCase, double(order{1}.count), 1);
 end
 
 function testAVmspikeFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)

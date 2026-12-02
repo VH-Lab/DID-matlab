@@ -96,11 +96,12 @@ for k = 1:numel(fns)
         blk.(fns{k}) = bag.(fns{k});
     end
 end
-% the filter steps after the settings ([vmspike rm60Hz is a band-stop
-% method], [vmspike resampling target is one interval], [multi-step methods
-% are pipelines], Jess Haley, 2026-12-01; +migrators_j/private/
-% jVmspikeFilterSteps): a median filter step is filter_algorithm 'medfilt1'
-% with its MedFilterWidth, a band-stop step rm60Hz 1
+% the filter steps after the settings ([vmspike resampling target is one
+% interval], [multi-step methods are pipelines], Jess Haley, 2026-12-01;
+% [vmspike 60 Hz removal is a Savitzky-Golay step], Jess Haley, 2026-12-02;
+% +migrators_j/private/jVmspikeFilterSteps): a median filter step is
+% filter_algorithm 'medfilt1' with its MedFilterWidth, a Savitzky-Golay step
+% (line frequency 60 Hz, polynomial order 1) rm60Hz 1
 [f, eq, bad] = filterStepFields(steps, CLASS);
 spec.unplaced = [spec.unplaced, bad];
 spec.equivalents = [spec.equivalents, eq];
@@ -141,27 +142,27 @@ end
 function [f, equivalents, bad] = filterStepFields(steps, P)
 f = struct();
 bad = {};
-why = ['[vmspike rm60Hz is a band-stop method] (Jess Haley, 2026-12-01): ' ...
+why = ['[multi-step methods are pipelines] (Jess Haley, 2026-12-01): ' ...
     'jVmspikeFilterSteps writes no step for the template''s value'];
 equivalents = struct('path', {}, 'values', {}, 'why', {});
 if ~isempty(steps.before)
     bad{end+1} = sprintf('%d pipeline step(s) before the settings', numel(steps.before));
 end
 medianSteps = {};
-bandStop = {};
+sgolay = {};
 for k = 1:numel(steps.after)
     [node, name] = termParts(getIn(steps.after{k}, 'method', 'term'));
-    if strcmpi(node, 'wikidata:Q386022')
-        bandStop{end+1} = steps.after{k}; %#ok<AGROW>
+    if strcmpi(node, 'wikidata:Q1228952')
+        sgolay{end+1} = steps.after{k}; %#ok<AGROW>
     elseif strcmpi(name, 'median filter')
         medianSteps{end+1} = steps.after{k}; %#ok<AGROW>
     else
         bad{end+1} = sprintf('a pipeline step "%s" (%s) with no v1 place', name, node); %#ok<AGROW>
     end
 end
-if numel(medianSteps) > 1 || numel(bandStop) > 1 ...
-        || (~isempty(medianSteps) && ~isempty(bandStop) && ~isequal(steps.after, [medianSteps, bandStop]))
-    bad{end+1} = 'the steps are not one median filter then one band-stop';
+if numel(medianSteps) > 1 || numel(sgolay) > 1 ...
+        || (~isempty(medianSteps) && ~isempty(sgolay) && ~isequal(steps.after, [medianSteps, sgolay]))
+    bad{end+1} = 'the steps are not one median filter then one Savitzky-Golay step';
 end
 if isempty(medianSteps)
     equivalents(end+1) = struct('path', [P '.filter_algorithm'], 'values', {{'0'}}, 'why', why);
@@ -179,11 +180,26 @@ else
         end
     end
 end
-if isempty(bandStop)
+if isempty(sgolay)
     equivalents(end+1) = struct('path', [P '.rm60Hz'], 'values', {{0}}, 'why', why);
 else
-    if ~isempty(asCell(getIn(bandStop{1}, 'method', 'parameters')))
-        bad{end+1} = 'the band-stop step has parameters';
+    % vlt.signal.remove60hz's sgolay method: 60 Hz, polynomial order 1, its
+    % own values, so only those are rm60Hz 1
+    seen = struct('line', false, 'order', false);
+    for e = asCell(getIn(sgolay{1}, 'method', 'parameters'))
+        [vnode, vname] = termParts(getIn(e{1}, 'variable'));
+        if strcmpi(vnode, 'wikidata:Q1361387') && ~seen.line ...
+                && isequal(numberOf(itemNumbers(e{1})), 60)
+            seen.line = true;
+        elseif strcmpi(vnode, 'OBI:0200152') && ~seen.order ...
+                && isequal(double(getIn(e{1}, 'count')), 1)
+            seen.order = true;
+        else
+            bad{end+1} = sprintf('the Savitzky-Golay step has a parameter "%s" (%s) v1 cannot hold', vname, vnode); %#ok<AGROW>
+        end
+    end
+    if ~(seen.line && seen.order)
+        bad{end+1} = 'the Savitzky-Golay step is not line frequency 60 Hz with polynomial order 1';
     end
     f.rm60Hz = 1;
 end

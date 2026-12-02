@@ -82,7 +82,7 @@ end
 end
 
 function l = paramList(p)
-% a step with no settings (the 60 Hz band-stop) has no parameter list
+% a step with no settings has no parameter list
 l = [];
 if ~isempty(p)
     l = did2.build.list(p{:});

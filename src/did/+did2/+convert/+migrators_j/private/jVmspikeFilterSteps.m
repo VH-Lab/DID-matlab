@@ -6,19 +6,25 @@ function [steps, other, unplaced] = jVmspikeFilterSteps(other)
 %   (filter_algorithm, filter_algorithm_parameters, rm60_hz), removes them
 %   from OTHER, and returns the filter steps the settings run, in order, as
 %   a cell of structs {term, parameters} for did2.build.method: the median
-%   filter, then the 60 Hz band-stop. UNPLACED (a cellstr, {} when none)
+%   filter, then the 60 Hz Savitzky-Golay step. UNPLACED (a cellstr, {} when none)
 %   names a setting the decided shape cannot hold; the caller then carries
 %   the document whole as v1 (carry-186).
 %
 %   THE DECISIONS (did-schema did_v2_go_forward_class_audit.md):
-%     [vmspike rm60Hz is a band-stop method] (Jess Haley, 2026-12-01):
-%       "`vmspikefilteringparameters` `rm60Hz` becomes a band-stop filter
-%       method (wikidata:Q386022, registered) under [filters are methods]".
+%     [vmspike 60 Hz removal is a Savitzky-Golay step] (Jess Haley,
+%       2026-12-02), replacing [vmspike rm60Hz is a band-stop method]
+%       (2026-12-01): rm60Hz 1 is a Savitzky-Golay smoothing filter step
+%       (wikidata:Q1228952) with parameters line frequency 60 Hz (utility
+%       frequency, wikidata:Q1361387) and polynomial order 1 (polynomial
+%       degree, OBI:0200152); no stop band. vlt.signal.remove60hz's default
+%       method is 'sgolay', and vmnospikes calls it with no options, so both
+%       values are that function's and are not in the document.
+%     [vmspike never resamples] (Jess Haley, 2026-12-02): no resampling step.
 %     [vmspike resampling target is one interval] (Jess Haley, 2026-12-01):
 %       "the median filter is a filter method under [filters are methods],
 %       its `MedFilterWidth` the parameter".
 %     [multi-step methods are pipelines] (Jess Haley, 2026-12-01): vmspike
-%       (median filter, then 60 Hz band-stop) is a pipeline group entity
+%       (median filter, then 60 Hz removal) is a pipeline group entity
 %       whose member methods carry their order on `member_of`.
 %   The median filter and its width are EMPTY terms registered `staged`
 %   (did-schema #430): "median filter" and "median filter window width".
@@ -104,8 +110,14 @@ if isfield(f, 'rm60_hz')
     r = numOf(f.rm60_hz);
     if isequal(r, 1)
         steps{end+1} = struct('term', ...
-            did2.convert.registeredTerm('wikidata:Q386022', 'band-stop filter'), ...
-            'parameters', {{}});
+            did2.convert.registeredTerm('wikidata:Q1228952', ['Savitzky' char(8211) 'Golay smoothing filter']), ...
+            'parameters', {{ ...
+                did2.build.parameter( ...
+                    did2.convert.registeredTerm('wikidata:Q1361387', 'utility frequency'), ...
+                    'Value', 60, 'Unit', did2.convert.registeredTerm('om:hertz', 'hertz')), ...
+                did2.build.parameter( ...
+                    did2.convert.registeredTerm('OBI:0200152', 'polynomial degree'), ...
+                    'Count', 1)}});
     elseif ~isequal(r, 0)
         unplaced{end+1} = sprintf('[carry-186] rm60Hz %s (not 0 or 1)', showValue(f.rm60_hz));
     end

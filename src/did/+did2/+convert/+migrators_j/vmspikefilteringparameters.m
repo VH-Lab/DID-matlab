@@ -276,10 +276,11 @@ if isfield(other, 'rm60Hz')
 end
 other = groupFields(other, 'filter', {'filter_algorithm', ...
     'filter_algorithm_parameters', 'rm60_hz'});
-% [vmspike rm60Hz is a band-stop method], [vmspike resampling target is one
-% interval] and [multi-step methods are pipelines] (Decided by Jess Haley,
-% 2026-12-01, did-schema did_v2_go_forward_class_audit.md): the median filter
-% and the 60 Hz band-stop are filter methods, the steps after this
+% [vmspike resampling target is one interval] and [multi-step methods are
+% pipelines] (Decided by Jess Haley, 2026-12-01), [vmspike 60 Hz removal is a
+% Savitzky-Golay step] and [vmspike never resamples] (Decided by Jess Haley,
+% 2026-12-02; did-schema did_v2_go_forward_class_audit.md): the median filter
+% and the 60 Hz Savitzky-Golay step are filter methods, the steps after this
 % document's own settings (threshold, refractory period, resampling target)
 % in one pipeline (jVmspikeFilterSteps, jMethodSteps); with neither, the
 % settings are one method, as before.
