@@ -315,24 +315,18 @@ arguments
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
 end
 
-% The T19 TermRegistry check is OFF while this pass runs and restored after
-% (unregistered terms are still collected when
+% The T19 TermRegistry check is left as the caller set it (armed by default),
+% so a term this pass builds that the registry does not hold is an error,
+% did2:build:unregisteredTerm (it is still collected when
 % did2.build.unregisteredTerms('-collect') is on). [early migration pieces
 % fixed] item 3 (Jess Haley, 2026-10-26, did-schema
-% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486) keeps the check on
-% during migration, but this pass still builds terms the registry does not
-% hold, so it cannot be armed until the team registers them or decides
-% otherwise (VH-Lab/DID-matlab#526 measured it). The terms that block it:
-%   - the run knobs written as method parameters (method.parameters(k).variable,
-%     by name with no node, through did2.convert.tuningNames): "isspike" was
-%     refused at its first build in NDI-matlab's 20211116 end-to-end
-%     migration (ndi.migrate.local then leaves the knobs in their v1
-%     stimulus_response_scalar_parameters_basic documents). Since [isspike no
-%     longer built] (Jess Haley, 2026-11-30) no "isspike" parameter is built;
-%     whether this pass now builds only registered terms is not measured
-%     here (the corpus census, did2.build.unregisteredTerms, measures it).
-prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
-restoreTermRegistry = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry)); %#ok<NASGU>
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): the check stays on
+% during migration. Until then this pass turned the check off
+% (VH-Lab/DID-matlab#526 measured it): the run knobs it writes as method
+% parameters (method.parameters(k).variable, by name with no node, through
+% did2.convert.tuningNames) included "isspike", which no registry row holds;
+% since [isspike no longer built] (Jess Haley, 2026-11-30) no "isspike"
+% parameter is built.
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration

@@ -1,4 +1,4 @@
-function checkMethodSharedAndOwn(statement, method)
+function checkMethodSharedAndOwn(statement, method, docs)
 %CHECKMETHODSHAREDANDOWN An inline method beside `method_id` only adds settings.
 %
 %   did2.build.checkMethodSharedAndOwn(STATEMENT, METHOD) raises
@@ -18,11 +18,23 @@ function checkMethodSharedAndOwn(statement, method)
 %   migrator, an import) calls this. STATEMENT and METHOD are built document
 %   structs (did2.build.*) or did2.document objects.
 %
-%   See also did2.build.method, did2.build.statement, did2.build.checkDoseIngredients.
+%   did2.build.checkMethodSharedAndOwn(STATEMENT, PIPELINE, DOCS) is the same
+%   check when `method_id` names a method PIPELINE, an `entity` of type Group
+%   whose steps are `method` documents `member of` it ([multi-step methods
+%   are pipelines], Decided by Jess Haley, 2026-12-01, did-schema
+%   did_v2_go_forward_class_audit.md: "an interaction's `method_id` may name
+%   the pipeline"): the shared settings are every step's, read from DOCS (the
+%   steps and their `member of` relations; other documents are ignored), and
+%   the steps themselves are checked with did2.build.checkPipelineMembers.
+%   A Group with no method step in DOCS is not a method: did2:build:badOption.
+%
+%   See also did2.build.method, did2.build.statement, did2.build.checkDoseIngredients,
+%            did2.build.checkPipelineMembers.
 
 arguments
     statement
     method
+    docs = {}
 end
 
 statement = asStruct(statement);
@@ -56,6 +68,9 @@ shared = {};
 if isfield(method, 'method') && isstruct(method.method)
     shared = variableKeys(method.method);
 end
+if isGroupEntity(method)
+    shared = pipelineVariables(method, docs);
+end
 both = intersect(own, shared, 'stable');
 if ~isempty(both)
     error('did2:build:ruleViolated', ...
@@ -64,6 +79,50 @@ if ~isempty(both)
          'variant method document with parent_id.'], char(statement.base.id), ...
         strjoin(both, ', '), mid);
 end
+end
+
+function shared = pipelineVariables(pipeline, docs)
+%PIPELINEVARIABLES Every step's parameter variables, the steps checked first.
+if ~iscell(docs)
+    if isstruct(docs); docs = num2cell(docs(:)'); else; docs = {docs}; end
+end
+bodies = cellfun(@asStruct, docs, 'UniformOutput', false);
+did2.build.checkPipelineMembers(pipeline, bodies);
+pid = char(pipeline.base.id);
+byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
+        byId(char(b.base.id)) = k;
+    end
+end
+shared = {};
+nSteps = 0;
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~isfield(b, 'directed_relation') || ~isequal(edgeIds(b, 'parent_id'), {pid})
+        continue;
+    end
+    if ~strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), 'member_of')
+        continue;
+    end
+    child = edgeIds(b, 'child_id');
+    if ~isscalar(child) || ~isKey(byId, child{1}); continue; end
+    m = bodies{byId(child{1})};
+    if ~isfield(m, 'method') || ~isstruct(m.method); continue; end
+    nSteps = nSteps + 1;
+    shared = [shared, variableKeys(m.method)]; %#ok<AGROW>
+end
+if nSteps == 0
+    error('did2:build:badOption', ...
+        ['checkMethodSharedAndOwn: %s is a Group with no `method` step among the ' ...
+         'documents given, so it is not a method pipeline.'], pid);
+end
+end
+
+function tf = isGroupEntity(b)
+tf = isstruct(b) && isfield(b, 'entity') && isstruct(b.entity) && isfield(b.entity, 'type') ...
+    && strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), 'group');
 end
 
 function keys = variableKeys(block)

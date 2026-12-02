@@ -31,9 +31,10 @@ function [dims, covs] = jLightsheetAxes(axesOrder, shape, scale, translation, un
 %   are did2.convert.axisTerm's om:Time 'time', NCIT:C44479 'Z-Coordinate',
 %   NCIT:C44478 'Y-Coordinate' and NCIT:C44477 'X-Coordinate' ([migrator
 %   writes the registry spelling], Jess Haley, 2026-10-26), each only when the
-%   loaded term registry holds that node; an axis whose node it does not hold,
-%   and the channel axis, are written by NAME ('time', 'z', ..., 'channel'),
-%   with no node, as before. A reader finds an axis by did2.convert.axisKey.
+%   loaded term registry holds that node, and so is c, NCIT:C44170 'Channel'
+%   (2026-12-01; it was written by name only); an axis whose node it does not
+%   hold is written by NAME ('time', 'z', ..., 'channel'), with no node, as
+%   before. A reader finds an axis by did2.convert.axisKey.
 %
 %   UNITS ARE CONVERTED TO V_eta's CANONICAL ONES (`meter`, `second`) when the
 %   source unit is one of the UDUNITS-2 names OME-NGFF allows for a space or
@@ -115,7 +116,11 @@ for k = 1:nAx
             variable = did2.convert.axisTerm('time');
             kind = 'time';
         case 'c'
-            variable = 'channel';
+            % the registered NCIT:C44170 "Channel", by node ([fixture terms
+            % F17-F20] F18, Jess Haley, 2026-12-01): a name-only 'channel' is
+            % refused by the armed term check ("registered with node ... give
+            % the node"), found by NDI-matlab #1348's No Cloud run
+            variable = did2.convert.axisTerm('channel');
             kind = 'channel';
         case {'z', 'y', 'x'}
             variable = did2.convert.axisTerm(axesOrder(k));

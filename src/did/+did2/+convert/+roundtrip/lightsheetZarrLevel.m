@@ -215,8 +215,10 @@ r = 'none';
 list = asCell(conditions);
 for i = 1:numel(list)
     c = list{i};
-    [~, vname] = termParts(getIn(c, 'variable'));
-    if ~strcmpi(vname, 'summary statistic'); continue; end
+    [vnode, vname] = termParts(getIn(c, 'variable'));
+    % STATO:0000039 'statistic' ([lightsheet level statistic is STATO
+    % statistic], 2026-12-02), or the name-only 'summary statistic' before
+    if ~strcmpi(vnode, 'STATO:0000039') && ~strcmpi(vname, 'summary statistic'); continue; end
     [node, name] = termParts(getIn(c, 'term'));
     switch node
         case 'NCIT:C25564'; r = 'max';

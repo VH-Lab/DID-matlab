@@ -1,4 +1,4 @@
-function [v1, spec] = spike_extraction_parameters(bodies)
+function [v1, spec] = spike_extraction_parameters(bodies, ctx)
 %SPIKE_EXTRACTION_PARAMETERS Rebuild a v1 `spike_extraction_parameters` from
 %   what the migration made of it.
 %
@@ -29,14 +29,27 @@ function [v1, spec] = spike_extraction_parameters(bodies)
 
 arguments
     bodies cell
+    ctx = []
 end
 
 CLASS = 'spike_extraction_parameters';
-[v1, entries, spec] = methodDocParts(bodies, CLASS, struct('entity_id', 'element_id'));
+[v1, entries, spec, steps] = methodDocParts(bodies, CLASS, struct('entity_id', 'element_id'), ctx);
 if isempty(fieldnames(v1))
     return;
 end
 [blk, v1, bad] = spikeExtractionBlock(entries, v1);
 spec.unplaced = [spec.unplaced, bad];
+% the filter step of the pipeline ([spike extractor filter is a method],
+% [multi-step methods are pipelines], Jess Haley, 2026-12-01)
+[f, eq, bad] = spikeFilterFields(steps, CLASS);
+spec.unplaced = [spec.unplaced, bad];
+spec.equivalents = [spec.equivalents, eq];
+for fn = fieldnames(f)'
+    if isfield(blk, fn{1})
+        spec.unplaced{end+1} = sprintf('the parameters restate %s', fn{1});
+    else
+        blk.(fn{1}) = f.(fn{1});
+    end
+end
 v1.(CLASS) = blk;
 end

@@ -87,6 +87,41 @@ verifyFalse(testCase, did2.schema.termRegistered(term('NCIm:CL1445492', 'carboge
 verifyTrue(testCase, did2.schema.termRegistered(term('CHEBI:757169', 'carbogen'), ix));
 end
 
+function testATypedAddgeneIdFindsItsRRIDRow(testCase)
+% [fixture terms F21-F26] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md), F26: an Addgene plasmid is registered as
+% `RRID:Addgene_<n>`, and "a typed `addgene:<n>` resolves to the same row
+% (checked and tested when built)". The CURIE table's `addgene` row is
+% written as rrid/Addgene_, so did2.schema.curieKey gives both spellings one
+% key, and did2.schema.termIndex finds the row by either.
+pix = did2.schema.curiePrefixIndex();
+assumeTrue(testCase, isKey(pix.writtenAs, 'addgene'), ...
+    'the loaded CURIE registry has no `addgene` row written as rrid/Addgene_');
+verifyEqual(testCase, did2.schema.curieKey('addgene:26973'), 'rrid:Addgene_26973');
+verifyEqual(testCase, did2.schema.curieKey('AddGene:26973'), 'rrid:Addgene_26973');
+verifyEqual(testCase, did2.schema.curieKey('RRID:Addgene_26973'), 'rrid:Addgene_26973');
+verifyEqual(testCase, did2.schema.curieSpelling('addgene:26973'), 'RRID:Addgene_26973');
+r = jsondecode(['{"terms": [' ...
+    '{"node": "RRID:Addgene_26973", "name": "pAAV-hSyn-hChR2(H134R)-EYFP", ' ...
+    '"status": "decided"}]}']);
+ix = did2.schema.termIndex(r);
+for typed = {'addgene:26973', 'AddGene:26973', 'RRID:Addgene_26973'}
+    key = did2.schema.curieKey(typed{1});
+    verifyTrue(testCase, isKey(ix.byNode, key), typed{1});
+    verifyEqual(testCase, ix.byNode(key).node, 'RRID:Addgene_26973', typed{1});
+    verifyTrue(testCase, did2.schema.termRegistered(term(typed{1}, ''), ix), typed{1});
+end
+% control: another plasmid number is another row
+verifyFalse(testCase, did2.schema.termRegistered(term('addgene:50474', ''), ix));
+% and on the loaded registry, where it holds the row (did-schema #430)
+live = did2.schema.termIndex();
+if live.present && isKey(live.byNode, did2.schema.curieKey('RRID:Addgene_26973'))
+    t = did2.convert.registeredTerm('addgene:26973', '');
+    verifyEqual(testCase, t.node, 'RRID:Addgene_26973');
+    verifyEqual(testCase, t.name, 'pAAV-hSyn-hChR2(H134R)-EYFP');
+end
+end
+
 function testNoRegistryRegistersNothing(testCase)
 ix = did2.schema.termIndex(struct('title', 'not a term registry'));
 verifyFalse(testCase, ix.present);
