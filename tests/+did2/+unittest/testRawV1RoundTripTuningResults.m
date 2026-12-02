@@ -230,6 +230,79 @@ v1.orientation_direction_tuning.vector.bandwidth = ...
 verifyCarried(testCase, v1, '[carry-056] orientation_direction_tuning.vector.bandwidth');
 end
 
+function testABandwidthOneUlpOffIsAccepted(testCase)
+% [bandwidth accepted within 1e-12] (Decided by Jess Haley, 2026-12-02,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md): a v1 bandwidth
+% one ulp from log2(half_high/half_low) is within a relative 1e-12, so it
+% is accepted and not written, as an exact one is, and the round trip
+% restates it
+if ~schemaDeclaresHalfHeight()
+    return;
+end
+v1 = oridirHalfHeight();
+bw = v1.orientation_direction_tuning.vector.bandwidth;
+v1.orientation_direction_tuning.vector.bandwidth = bw + eps(bw);
+verifyNotEqual(testCase, v1.orientation_direction_tuning.vector.bandwidth, bw, ...
+    'the test value is one ulp off, not equal');
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine);
+iv = halfHeightOf(out, v1.base.id);
+verifyFalse(testCase, isfield(iv, 'bandwidth'), 'bandwidth is not stored');
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyFalse(testCase, r.carried, 'one ulp off is accepted, not carried');
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'oridir bandwidth one ulp off', {});
+verifyTrue(testCase, any(strcmp(r.restated, 'orientation_direction_tuning.vector.bandwidth')), ...
+    'bandwidth is restated from the half points');
+end
+
+function testABandwidth1e9OffIsCarried(testCase)
+% [bandwidth accepted within 1e-12]: 1e-9 from the computation is outside a
+% relative 1e-12, so the document is still carried (carry-056)
+if ~schemaDeclaresHalfHeight()
+    return;
+end
+v1 = oridirHalfHeight();
+v1.orientation_direction_tuning.vector.bandwidth = ...
+    v1.orientation_direction_tuning.vector.bandwidth + 1e-9;
+verifyCarried(testCase, v1, '[carry-056] orientation_direction_tuning.vector.bandwidth');
+end
+
+function testOridirBandwidthTolerance(testCase)
+% [bandwidth accepted within 1e-12]: did2.convert.oridirBandwidth's ACCEPTED,
+% on its own: relative 1e-12 for finite values, exact for Inf and NaN
+lo = 6.263486348745959;
+hi = 83.7192539642957;
+[bw, ok] = did2.convert.oridirBandwidth(lo, hi, log2(hi / lo));
+verifyEqual(testCase, bw, log2(hi / lo));
+verifyTrue(testCase, ok, 'the exact value');
+[~, ok] = did2.convert.oridirBandwidth(lo, hi, bw + eps(bw));
+verifyTrue(testCase, ok, 'one ulp off');
+[~, ok] = did2.convert.oridirBandwidth(lo, hi, bw - eps(bw));
+verifyTrue(testCase, ok, 'one ulp below');
+[~, ok] = did2.convert.oridirBandwidth(lo, hi, bw + 1e-9);
+verifyFalse(testCase, ok, '1e-9 off');
+[~, ok] = did2.convert.oridirBandwidth(lo, hi, Inf);
+verifyFalse(testCase, ok, 'Inf for finite points');
+[~, ok] = did2.convert.oridirBandwidth(lo, hi, NaN);
+verifyFalse(testCase, ok, 'NaN for finite points');
+[bw, ok] = did2.convert.oridirBandwidth(NaN, hi, Inf);
+verifyEqual(testCase, bw, Inf);
+verifyTrue(testCase, ok, 'Inf when a point is not found');
+[~, ok] = did2.convert.oridirBandwidth(NaN, hi, 1e300);
+verifyFalse(testCase, ok, 'a finite value is not Inf, however large');
+[~, ok] = did2.convert.oridirBandwidth(NaN, hi, NaN);
+verifyFalse(testCase, ok, 'NaN is not Inf');
+[~, ok] = did2.convert.oridirBandwidth(lo, lo, eps);
+verifyFalse(testCase, ok, 'relative to 0 only 0 is accepted');
+[~, ok] = did2.convert.oridirBandwidth(lo, lo, 0);
+verifyTrue(testCase, ok, '0 for equal points');
+[~, ok] = did2.convert.oridirBandwidth(lo, hi, 'x');
+verifyFalse(testCase, ok, 'text is not a bandwidth');
+[bw, ok] = did2.convert.oridirBandwidth(lo, hi);
+verifyEqual(testCase, bw, log2(hi / lo));
+verifyFalse(testCase, ok, 'no v1 value, nothing accepted');
+end
+
 function testTheWriterWithoutBandwidthConvertsAndInventsNone(testCase)
 % NDI-matlab 13c349ab6 (in the locked NDI-matlab main template) and
 % NDIcalc-vis-matlab after 3c9b1fd write half_low, half_high and fwhh, no

@@ -187,9 +187,14 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %       +vis/+oridir/+index/compute_bandwidth.m, Inf when a point is not
 %       found) is accepted from v1 and NOT written: it is computed from the
 %       stored half points. It is accepted only when it IS that computation
-%       of the stored half_low and half_high (isequaln); one that is not
-%       stays unplaced and carries the document (carry-056), so nothing is
-%       lost. The round trip lists it as restated from the half points.
+%       of the stored half_low and half_high; one that is not stays
+%       unplaced and carries the document (carry-056), so nothing is lost.
+%       The round trip lists it as restated from the half points.
+%       AMENDED 2026-12-02 by [bandwidth accepted within 1e-12] (Decided by
+%       Jess Haley, 2026-12-02, the same document): "is that computation"
+%       was an exact match (isequaln); it is now within a relative 1e-12
+%       when both values are finite, and still exact for Inf and NaN
+%       (did2.convert.oridirBandwidth).
 %     [old octave fwhh carried] (Jess Haley): a `vector.fwhh` with neither
 %       `half_low` nor `half_high` is the octave value the NDIcalc-vis-matlab
 %       d015cbc writer wrote (compute_bandwidth, log2(high/low)), which cannot
@@ -937,9 +942,12 @@ function [out, used, notes, carryReasons] = halfHeightValues(vec)
 %
 %   [bandwidth accepted, not stored] (Decided by Jess Haley, 2026-12-01,
 %   did-schema did_v2_go_forward_class_audit.md; did-schema#435): `bandwidth`
-%   is not written; it is accepted (in USED) when it is exactly what
+%   is not written; it is accepted (in USED) when it is what
 %   NDIcalc-vis-matlab compute_bandwidth gives for the stored half points:
 %   Inf when either is NaN, else log2(half_high/half_low).
+%   [bandwidth accepted within 1e-12] (Decided by Jess Haley, 2026-12-02,
+%   the same document): a finite one is accepted within a relative 1e-12 of
+%   that; Inf and NaN only exactly (did2.convert.oridirBandwidth).
 %   [old octave fwhh carried] (Decided by Jess Haley, 2026-12-01; did-schema
 %   #436): a `fwhh` with neither half point is the d015cbc writer's octave
 %   value; the document is carried (carry-187).
@@ -993,9 +1001,14 @@ end
 % [bandwidth accepted, not stored]
 [bw, bwName] = getfn(vec, {'bandwidth'});
 if ~isempty(bwName) && isnumeric(bw) && isscalar(bw) ...
-        && isnumeric(lo) && isscalar(lo) && isnumeric(hi) && isscalar(hi) ...
-        && isequaln(double(bw), did2.convert.oridirBandwidth(lo, hi))
-    used{end+1} = bwName;
+        && isnumeric(lo) && isscalar(lo) && isnumeric(hi) && isscalar(hi)
+    % [bandwidth accepted within 1e-12] (Jess Haley, 2026-12-02): within a
+    % relative 1e-12 of the computation when both are finite; Inf and NaN
+    % exactly (did2.convert.oridirBandwidth)
+    [~, accepted] = did2.convert.oridirBandwidth(lo, hi, bw);
+    if accepted
+        used{end+1} = bwName;
+    end
 end
 notes = strjoin(sentences, ' ');
 end
