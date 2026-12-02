@@ -110,7 +110,11 @@ end
 [stop, options.EndApproximate] = toleranceCell(stop, options.EndTolerance, options.EndApproximate, 'EndTolerance');
 if ~isempty(options.EndApproximate);     stop.approximate = options.EndApproximate;         end
 if ~isempty(fieldnames(stop)); value.end = stop; end
-fields = struct('value', value);
+% `value` is routed to this class's own block: the time model's
+% `time_reference` (this class's superclass) declares a `value` of its own
+% (did-schema #306, [time fields are value start and end]), and a name two
+% blocks declare is did2:build:ambiguousField unless its block is named
+fields = struct('absolute_time_reference', struct('value', value));
 if ~isempty(options.ClockTolerance)
     fields.clock_tolerance = struct('seconds', options.ClockTolerance);
 end

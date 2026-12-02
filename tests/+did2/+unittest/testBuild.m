@@ -697,7 +697,9 @@ end
 
 function testCompositeReportsTheNestedPath(testCase)
 try
-    did2.build.composite('relative_time_reference', 'value', ...
+    % `value` qualified by its class: the time model's `time_reference` (the
+    % superclass) declares a `value` too (did-schema #306)
+    did2.build.composite('relative_time_reference', 'relative_time_reference.value', ...
         struct('start', struct('seconds', 1, 'minutes', 2)));
     verifyFail(testCase, 'an undeclared nested field must raise');
 catch err

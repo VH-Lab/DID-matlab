@@ -88,8 +88,10 @@ else
         stop.approximate = false;
         value.end = stop;
     end
+    % `value` named by its block: `time_reference` declares one too in the
+    % time model (did-schema #306), see did2.build.absoluteTimeReference
     ref = did2.build.document('absolute_time_reference', ...
-        struct('value', value), opts{:});
+        struct('absolute_time_reference', struct('value', value)), opts{:});
 end
 end
 
