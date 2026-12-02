@@ -86,6 +86,8 @@ function report = check(v1Body, v2Docs, ctx)
 %     not_set     the v1 value is EMPTY and the rebuilt has nothing there (an
 %                 empty template default; [writer default is not set])
 %     restated    the v1 value is one of spec.equivalents' values for the path
+%                 (a value that is a function handle is a predicate: the v1
+%                 value is restated when it returns true, e.g. a tolerance)
 %     equivalent  spec.same's FN for the path says the rebuilt value states the
 %                 same thing in another notation
 %     deferred    the path is in spec.deferred and the rebuilt document does
@@ -378,7 +380,13 @@ for k = 1:numel(equivalents)
     end
     vals = equivalents(k).values;
     for j = 1:numel(vals)
-        if sameValue(value, vals{j})
+        if isa(vals{j}, 'function_handle')
+            % a predicate: the v1 value is restated when it says true
+            if vals{j}(value)
+                tf = true;
+                return;
+            end
+        elseif sameValue(value, vals{j})
             tf = true;
             return;
         end
