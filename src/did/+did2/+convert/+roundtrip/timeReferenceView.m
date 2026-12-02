@@ -209,13 +209,19 @@ e = cellOf(value, 'end');
 % reads as today's shape; "after" / "before" (counting from an origin's end,
 % or back from its start) have no v1 shape and are not placed. A time with no
 % origin_relation (a schema that does not declare it) reads as "within".
-rel = '';
+% "within" is RO:0002092 "happens during" (compared by node, then name);
+% "after" BFO:0000062, "before" BFO:0000063
+relNode = '';
+relName = '';
 if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time_reference) ...
         && isfield(b.time_reference, 'origin_relation') && isstruct(b.time_reference.origin_relation)
     r = b.time_reference.origin_relation;
-    if isfield(r, 'name'); rel = char(r.name); end
+    if isfield(r, 'node'); relNode = char(r.node); end
+    if isfield(r, 'name'); relName = char(r.name); end
 end
-if ~isempty(rel) && ~strcmp(rel, 'within')
+if ~isempty(relNode)
+    if ~strcmp(relNode, 'RO:0002092'); return; end
+elseif ~isempty(relName) && ~strcmp(relName, 'happens during')
     return;
 end
 origins = edges(b, 'origin_id');

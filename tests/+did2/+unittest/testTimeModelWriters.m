@@ -89,10 +89,10 @@ verifyEqual(testCase, edge(t, 'frame_id'), {ep.base.id});
 verifyEqual(testCase, edge(t, 'origin_id'), {ep.base.id});
 verifyEqual(testCase, edge(t, 'clock_owner_id'), {dev.base.id});
 verifyEqual(testCase, t.time_reference.value.('end').seconds, 930.34795);
-% [origin relation on a time] (relayed, 2026-12-02): migration writes "within"
-% (by name: its EMPTY node is not minted yet)
-verifyEqual(testCase, t.time_reference.origin_relation.name, 'within');
-verifyEqual(testCase, t.time_reference.origin_relation.node, '');
+% [origin relation on a time] (relayed, 2026-12-02): migration writes "within",
+% RO:0002092 "happens during"
+verifyEqual(testCase, t.time_reference.origin_relation.node, 'RO:0002092');
+verifyEqual(testCase, t.time_reference.origin_relation.name, 'happens during');
 did2.build.checkTimeOrigins(t, {ep, dev});   % relative_reading_owner, origin_acyclic
 out = did2.convert.v1_to_v2({t}, 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEmpty(testCase, out.quarantine, 'the epoch time does not validate');
@@ -145,7 +145,9 @@ verifyEqual(testCase, a.base.id, b.base.id, 'two writers wrote two session times
 verifyEqual(testCase, edge(a, 'frame_id'), {sid});
 verifyFalse(testCase, hasReading(a));
 % "a frame alone is not a time": the session time is "within" the session
-verifyEqual(testCase, a.time_reference.origin_relation.name, 'within');
+verifyEqual(testCase, a.time_reference.origin_relation.node, 'RO:0002092');
+verifyEqual(testCase, did2.convert.originRelation('after').node, 'BFO:0000062');
+verifyEqual(testCase, did2.convert.originRelation('before').node, 'BFO:0000063');
 r = did2.convert.migrationReport('collect', {});
 verifyTrue(testCase, isfield(r, 'folded_ids'), 'the folded ids are not in the migration report');
 verifyEqual(testCase, sort({r.folded_ids.document_id}), {'old_anchor_1', 'old_anchor_2'});
