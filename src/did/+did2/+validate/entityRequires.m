@@ -134,8 +134,7 @@ for k = 1:numel(bodies)
             report.by_type_field(i).missing = report.by_type_field(i).missing + 1;
             report.missing_total = report.missing_total + 1;
             if numel(report.by_type_field(i).missing_ids) < 20
-                id = '';
-                if isfield(b, 'base') && isfield(b.base, 'id'); id = char(b.base.id); end
+                id = did2.document.idOf(b);
                 report.by_type_field(i).missing_ids{end+1} = id;
             end
         end

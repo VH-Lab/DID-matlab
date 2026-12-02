@@ -27,8 +27,8 @@ report.docs_unreadable = unreadable;
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
     b = bodies{k};
-    if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
-        byId(char(b.base.id)) = k;
+    if isstruct(b) && ~isempty(did2.document.idOf(b))
+        byId(did2.document.idOf(b)) = k;
     end
 end
 for k = 1:numel(bodies)
@@ -49,7 +49,7 @@ for k = 1:numel(bodies)
     catch err
         report.violations = report.violations + 1;
         if numel(report.violation_examples) < 20
-            report.violation_examples(end+1) = struct('id', char(b.base.id), ...
+            report.violation_examples(end+1) = struct('id', did2.document.idOf(b), ...
                 'message', err.message);
         end
     end

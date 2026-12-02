@@ -1509,6 +1509,16 @@ end
 % 20211116: `stimulus_response.element_epochid` is populated on 273 of 273
 % documents over 11 distinct values, and the mint already SEES that source
 % (did2.validate.epochStrings reads it), so the epochs those anchors need exist.
+%
+% [mean+F1 is derived from mean and F1] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md; did-schema#437): the migrator
+% finds a 'mean+F1' response's mean and F1 sources in
+% did2.convert.tuningBatchIndex, which the batch passes before this one
+% reset to their own sub-batches (did2.convert.v1_to_v2 resets it per call).
+% The batch's v1 responses are indexed again here, before the migrator is
+% re-run on them ('load' adds to what the index holds).
+did2.convert.tuningBatchIndex('load', bodies(strcmp({rows.class_name}, ...
+    'stimulus_response_scalar')));
 for k = 1:n
     if isStatementRow(rows(k), 'calculation', 'harmonic_component')
         % A re-run -- find-or-create, as the metadata block above.

@@ -49,7 +49,13 @@ function [v1, spec] = stimulus_response_scalar(bodies, ctx)
 %                                        control as input]: one that differs
 %                                        is carried, carry-050)
 %     stimulus_response_scalar.response_type   'mean' for harmonic 0, else
-%                                        'F<harmonic>' (the writer's rule)
+%                                        'F<harmonic>' (the writer's rule);
+%                                        'mean+F1' for a value with no
+%                                        harmonic whose response inputs are
+%                                        one mean and one F1 response ([mean+F1
+%                                        is derived from mean and F1], Jess
+%                                        Haley, 2026-12-01; those inputs are
+%                                        no v1 edge)
 %     stimulus_response_scalar.responses       value.real / imaginary /
 %                                        control.real / control.imaginary, and
 %                                        stimid from the `stimulus` covariate
@@ -174,6 +180,29 @@ for k = 1:numel(inputs)
     end
 end
 inputs = inputs(~isSpikeIn);
+% [mean+F1 is derived from mean and F1] (Decided by Jess Haley, 2026-12-01,
+% did-schema did_v2_go_forward_class_audit.md; did-schema#437): a response
+% input (another stimulus response) is no v1 edge; a response with no
+% harmonic whose response inputs are one 'mean' and one 'F1' response, in
+% that order, is the v1 'mean+F1' response
+isResponseIn = false(1, numel(inputs));
+inputTypes = repmat({''}, 1, numel(inputs));
+for k = 1:numel(inputs)
+    [r, found] = did2.convert.tuningBatchIndex('response', inputs{k});
+    hit = find(strcmp(cellfun(@idOf, bodies, 'UniformOutput', false), inputs{k}), 1);
+    if found
+        isResponseIn(k) = true;
+        inputTypes{k} = r.response_type;
+    elseif ~isempty(hit) && strcmp(classNameOf(bodies{hit}), 'calculation') ...
+            && isfield(bodies{hit}, 'harmonic_component')
+        isResponseIn(k) = true;
+    end
+    if isResponseIn(k) && ~isempty(hit)
+        used(hit) = true;   % read for the response, placed by its own source
+    end
+end
+responseInputTypes = inputTypes(isResponseIn);
+inputs = inputs(~isResponseIn);
 for k = find(~used)
     spec.unplaced{end+1} = sprintf('emitted document %d (%s) has no role in a stimulus response', ...
         k, classNameOf(bodies{k}));
@@ -214,6 +243,13 @@ if isequal(h, 0)
     responseType = 'mean';
 elseif ~isempty(h)
     responseType = sprintf('F%d', h);
+end
+if isempty(h) && isequal(responseInputTypes, {'mean', 'F1'})
+    responseType = 'mean+F1';   % [mean+F1 is derived from mean and F1]
+elseif ~isempty(responseInputTypes)
+    spec.unplaced{end+1} = sprintf(['response inputs (%s) have no place in a v1 ' ...
+        'response unless it states no harmonic and they are one mean and one F1 ' ...
+        'response ([mean+F1 is derived from mean and F1])'], strjoin(responseInputTypes, ', '));
 end
 responses = struct();
 responses.stimid = column(stimidOf(calc));

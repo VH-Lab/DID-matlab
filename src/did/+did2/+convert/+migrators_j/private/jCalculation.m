@@ -340,6 +340,12 @@ end
 [outside, inside] = splitByTemplate(preBody, unplaced);
 reasons = cellfun(@(x) ['[carry-056] ' x], inside, 'UniformOutput', false);
 reasons = [reasons, curve.reasons];
+% [old octave fwhh carried] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md; did-schema#436): the tagged reasons
+% jTuningCurve gives for carrying the document whole (carry-187)
+if isfield(tuningExtra, 'carryReasons') && ~isempty(tuningExtra.carryReasons)
+    reasons = [reasons, reshape(tuningExtra.carryReasons, 1, [])];
+end
 % [parameter names map by table] (Jess Haley, 2026-10-27): the tuning
 % families' settings are named through did2.convert.tuningNames
 if useTable

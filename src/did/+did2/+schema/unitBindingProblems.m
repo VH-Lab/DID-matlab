@@ -18,7 +18,10 @@ function problems = unitBindingProblems(s, registry)
 %     - a VALUE CELL (a struct with `source_unit` and no `variable`) under a
 %       block's `value` (the value kind's block, e.g. time.value): the
 %       statement's variable (statement.variable).
-%   document_class, depends_on, base, file and files are not read.
+%   document_class, depends_on, base, file and files are not read. A FLAT
+%   document (top-level `id`, no `base` block) is read the same way, its
+%   top-level fields standing for the blocks and its own `variable` for
+%   statement.variable.
 %
 %   See also did2.schema.unitInSet, did2.schema.cache/validateDocument.
 
@@ -44,6 +47,12 @@ if isfield(s, 'statement') && isstruct(s.statement) && isscalar(s.statement) ...
         && isfield(s.statement, 'variable')
     stmtVar = s.statement.variable;
 end
+if ~isfield(s, 'base') && isfield(s, 'id')
+    % a FLAT document (did2.document.idOf): its fields are its top level,
+    % so the statement's `variable` and the value kind's `value` are too
+    problems = flatProblems(s, registry);
+    return;
+end
 skip = {'document_class', 'depends_on', 'base', 'file', 'files'};
 blocks = fieldnames(s);
 for k = 1:numel(blocks)
@@ -60,6 +69,24 @@ end
 end
 
 % ===================== walkers =============================================
+
+function problems = flatProblems(s, registry)
+% unitBindingProblems for a flat document: each top-level field is read as
+% a block's field is, and the statement's `value` against its `variable`.
+problems = {};
+skip = {'document_class', 'depends_on', 'file', 'files', 'variable'};
+names = fieldnames(s);
+for k = 1:numel(names)
+    f = names{k};
+    if any(strcmp(f, skip)) || ~(isstruct(s.(f)) || iscell(s.(f)))
+        continue;
+    end
+    problems = [problems, entries(s.(f), f, registry)]; %#ok<AGROW>
+end
+if isfield(s, 'variable') && ~isempty(s.variable) && isfield(s, 'value')
+    problems = [problems, valueCells(s.value, 'value', s.variable, registry)];
+end
+end
 
 function p = entries(v, path, registry)
 % {variable, source_unit} entries at any depth under V
