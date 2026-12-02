@@ -2713,7 +2713,11 @@ verifyEqual(testCase, rep.rename_skipped_rows_without_home, 1, 'premise');
 verifyGreaterThan(testCase, rep.observations_emitted, 0, 'premise: not the early return');
 d = carryNoteOf(out, 'ing_cr');
 verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: '), d);
-verifyTrue(testCase, contains(d, ['1 of the 3 probe-map row(s) of epoch "t0cr" have ' ...
+% the two decomposed rows are unwirable too (their devicestring names no
+% acquisition system of the batch: rows_unwirable 2, as in the headline
+% test), and the third names no subject, so all 3 have no home
+verifyEqual(testCase, rep.refused_no_subject + rep.rows_unwirable, 3, 'premise');
+verifyTrue(testCase, contains(d, ['3 of the 3 probe-map row(s) of epoch "t0cr" have ' ...
     'no home (rename_skipped_rows_without_home)']), d);
 verifyEqual(testCase, rep.epochfiles_kept_carry_noted, ...
     rep.epochfiles_ingested_seen - rep.manifests_renamed);
