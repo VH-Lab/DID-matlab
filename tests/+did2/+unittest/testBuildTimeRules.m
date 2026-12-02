@@ -18,6 +18,14 @@ function tests = testBuildTimeRules
 %     assertion_no_time             a time on an assertion
 %     interaction_has_time          an interaction with neither a shared nor
 %                                   an inline time
+%     origin_relation_with_frame_or_origin
+%                                   a time with a frame or an origin and no
+%                                   `origin_relation`, or one with neither and
+%                                   an `origin_relation` (2026-12-02 [a bare
+%                                   date-time has no frame and no origin
+%                                   relation]); on a second probe class,
+%                                   `origin_relation_probe`, so the first
+%                                   probe's tests are unchanged
 %
 %   The rules land in DID-matlab before did-schema declares them (siblings
 %   first), so no loaded schema declares them yet. setupOnce therefore copies
@@ -65,6 +73,7 @@ mkdir(tmp);
 did2.schema.cache.copySchemaSet(src, tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 writeText(fullfile(tmp, 'time_rule_probe.json'), probeClassJson());
+writeText(fullfile(tmp, 'origin_relation_probe.json'), originRelationProbeJson());
 editInteraction(fullfile(tmp, 'interaction.json'));
 editAssertion(fullfile(tmp, 'assertion.json'));
 did2.schema.cache.setSchemaPath(tmp);
@@ -337,6 +346,46 @@ inline = observation(testCase, 'Fields', struct('time_reference', ...
 verifyEmpty(testCase, edge(inline, 'time_reference_id'));
 end
 
+% ===================== origin_relation_with_frame_or_origin =================
+
+function testAFramedTimeStatesItsOriginRelation(testCase)
+% [a time states its relation to its origin], as amended 2026-12-02
+doc = orProbe(testCase, struct('origin_relation', within(), ...
+    'value', reading(secs(0), secs(1))), {'frame_id', newId()});
+verifyEqual(testCase, doc.origin_relation_probe.origin_relation.node, 'RO:0002092');
+orProbe(testCase, struct('origin_relation', within(), 'value', reading(secs(2), [])), ...
+    {'origin_id', newId()});   % an origin alone also takes one
+end
+
+function testAFrameOrAnOriginWithNoRelationIsRefused(testCase)
+verifyRule(testCase, @() orProbe(testCase, struct('value', reading(secs(0), secs(1))), ...
+    {'frame_id', newId()}), 'origin_relation_with_frame_or_origin');
+verifyRule(testCase, @() orProbe(testCase, struct('value', reading(secs(0), [])), ...
+    {'origin_id', newId()}), 'origin_relation_with_frame_or_origin');
+end
+
+function testABareDateTimeHasNoFrameAndNoRelation(testCase)
+% [a bare date-time has no frame and no origin relation] (Jess Haley, 2026-12-02)
+doc = orProbe(testCase, struct('value', reading(dateCell('2021-11-16T10:00:00Z'), [])), {});
+verifyEmpty(testCase, edge(doc, 'frame_id'));
+verifyRule(testCase, @() orProbe(testCase, struct('origin_relation', within(), ...
+    'value', reading(dateCell('2021-11-16T10:00:00Z'), [])), {}), ...
+    'origin_relation_with_frame_or_origin');
+end
+
+function testAnInlineTimeIsCheckedTheSameWay(testCase)
+% the inline time's relation is read from the block's `time_reference`; its
+% edges are the document's
+orProbe(testCase, struct('time_reference', struct('origin_relation', within(), ...
+    'value', reading(secs(0), []))), {'frame_id', newId()});
+verifyRule(testCase, @() orProbe(testCase, struct('time_reference', ...
+    struct('value', reading(secs(0), []))), {'frame_id', newId()}), ...
+    'origin_relation_with_frame_or_origin');
+verifyRule(testCase, @() orProbe(testCase, struct('time_reference', ...
+    struct('origin_relation', within(), 'value', reading(dateCell('2021-11-16'), []))), {}), ...
+    'origin_relation_with_frame_or_origin');
+end
+
 % ===================== assertion_no_time ====================================
 
 function testAnAssertionWithNoTimeBuilds(testCase)
@@ -379,6 +428,15 @@ fields = struct();
 if ~isempty(r); fields.value = r; end
 doc = did2.build.document('time_rule_probe', fields, 'Edges', edges, ...
     'SessionId', testCase.TestData.sid, 'Validate', false, varargin{:});
+end
+
+function doc = orProbe(testCase, fields, edges)
+doc = did2.build.document('origin_relation_probe', fields, 'Edges', edges, ...
+    'SessionId', testCase.TestData.sid, 'Validate', false);
+end
+
+function t = within()
+t = struct('node', 'RO:0002092', 'name', 'happens during');
 end
 
 function doc = observation(testCase, varargin)
@@ -440,6 +498,24 @@ s = ['{' newline ...
     '"rules": [' strjoin(cellfun(rule, {'absolute_reading_no_origin', ...
         'relative_reading_owner', 'reading_one_epoch_frame', ...
         'reading_end_not_before_start', 'origin_acyclic'}, 'UniformOutput', false), ', ') ']' newline ...
+    '}' newline];
+end
+
+function s = originRelationProbeJson()
+edgeDef = @(name, multiple) sprintf([ ...
+    '{"name": "%s", "mustBeNonEmpty": false, "multiple": %s, ' ...
+    '"must_refer_to_document_class": "base", "documentation": "for the test"}'], name, multiple);
+s = ['{' newline ...
+    '"document_class": {"class_name": "origin_relation_probe", "class_version": "1.0.0", ' ...
+    '"superclasses": [{"class_name": "base"}]},' newline ...
+    '"depends_on": [' edgeDef('frame_id', 'true') ', ' edgeDef('origin_id', 'false') '],' newline ...
+    '"file": [],' newline ...
+    '"fields": [' structureField('origin_relation', 'the time''s relation to its origin') ', ' ...
+        structureField('value', 'start and end') ', ' ...
+        structureField('time_reference', 'an inline time') '],' newline ...
+    '"rules": [{"name": "origin_relation_with_frame_or_origin", ' ...
+        '"fields": ["origin_relation", "time_reference.origin_relation"], ' ...
+        '"statement": "declared for testBuildTimeRules"}]' newline ...
     '}' newline];
 end
 

@@ -240,8 +240,20 @@ end
 function doc = newTime(testCase, value, edges)
 fields = struct();
 if ~isempty(value); fields.value = value; end
+% did-schema's time class (#306, did-schema #449) declares `origin_relation`,
+% which a time with a frame or an origin states ([a time states its relation
+% to its origin]; [a bare date-time has no frame and no origin relation],
+% Jess Haley, 2026-12-02). The schema copy of today's shape has no such field.
+if declaresOriginRelation() && any(ismember(edges(:, 1), {'frame_id', 'origin_id'}))
+    fields.origin_relation = struct('node', 'RO:0002092', 'name', 'happens during');
+end
 doc = did2.build.document('time_reference', fields, 'Edges', edges, ...
     'SessionId', testCase.TestData.sid, 'Validate', false);
+end
+
+function tf = declaresOriginRelation()
+s = did2.schema.cache.shared().getClass('time_reference');
+tf = any(strcmp(declaredNames(s, 'fields'), 'origin_relation'));
 end
 
 function doc = observation(testCase, varargin)
