@@ -2,7 +2,7 @@
 %
 %   PROBE: the did2.unittest suite (testCorpus* excluded) with the TermRegistry
 %   check ARMED (its default), against the did-schema branch of the same name
-%   (DID-matlab #568 with did-schema #430's rows). Run 3. Prints the failing tests and
+%   (DID-matlab #568 with did-schema #430's rows). Run 4. Prints the failing tests and
 %   the first lines of each failure.
 import matlab.unittest.TestRunner;
 import matlab.unittest.TestSuite;
