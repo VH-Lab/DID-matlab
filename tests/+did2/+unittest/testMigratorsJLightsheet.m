@@ -876,11 +876,11 @@ verifyEqual(testCase, did2.build.compressionCodec(b.data_body.compression), 'blo
 cond = b.data_body.conditions;
 if iscell(cond); cond = cond{1}; end
 verifyEqual(testCase, numel(cond), 1);
-verifyEqual(testCase, cond(1).variable.name, 'summary statistic');
+% [lightsheet level statistic is STATO statistic] (Jess Haley, 2026-12-02)
+verifyEqual(testCase, cond(1).variable.name, 'statistic');
+verifyEqual(testCase, cond(1).variable.node, 'STATO:0000039');
 verifyEqual(testCase, termName(cond(1).term), 'Maximum');
 verifyEqual(testCase, termNode(cond(1).term), 'NCIT:C25564', 'point 10');
-verifyTrue(testCase, ~isfield(cond(1).variable, 'node') || isempty(cond(1).variable.node), ...
-    'the variable ''summary statistic'' stays name-only (term worksheet)');
 
 out = runJ(levelV1(1, 'mean', 'blosc-zstd', 4, 'manifest'));
 b = onlyBody(testCase, out);

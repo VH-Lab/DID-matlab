@@ -1,0 +1,324 @@
+function tests = testSqliteDbSessionMembership
+% testSqliteDbSessionMembership - the session index of did2.database.sqlitedb
+%   on TODAY's schema (base declares `session_id`), and the two table fixes.
+%
+%   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-12-01 [session membership is its own table]: "SQLite keeps
+%   membership in its own link table `session_membership (session_id,
+%   document_id, via)`, primary key over all three, a foreign key to
+%   `documents` with cascade, an index on `document_id`, maintained on add and
+%   remove and rebuildable by one function from the stated links;
+%   `documents.session_id` is dropped with the switch; `queryable_array_elem`
+%   gets a primary key and `derived_deps` a foreign key to its row" (step 6 of
+%   the flat-layout plan, did-schema #414).
+%
+%   On this schema (the minimal fixture, whose base declares the
+%   `session_id` field) the index is 'session_id' mode: each document's one
+%   row is its documents.session_id, via 'session_id', and every existing read
+%   (`base.session_id` queries, sessionOfId) is unchanged. The 'stated' mode
+%   is testSqliteDbSessionMembershipStated. Databases written before the index
+%   and before the two fixes are opened and converted.
+%
+%   The whole file is filtered out if mksqlite is not on the MATLAB path.
+
+tests = functiontests(localfunctions);
+end
+
+function setupOnce(testCase)
+if isempty(which('mksqlite'))
+    assumeFail(testCase, ...
+        'mksqlite is not on the MATLAB path; skipping the v2 SQLite session-index tests.');
+end
+thisDir = fileparts(mfilename('fullpath'));
+did2.schema.cache.setSchemaPath(fullfile(fileparts(thisDir), 'fixtures', 'schema_minimal'));
+end
+
+function teardownOnce(~)
+did2.schema.cache.resetSingleton();
+end
+
+function setup(testCase)
+testCase.TestData.tmpFile = [tempname() '.sqlite'];
+testCase.TestData.db = did2.database.sqlitedb(testCase.TestData.tmpFile);
+end
+
+function teardown(testCase)
+try
+    testCase.TestData.db.close();
+catch
+end
+if isfile(testCase.TestData.tmpFile)
+    delete(testCase.TestData.tmpFile);
+end
+end
+
+% ---- the index on today's schema ----
+
+function testTheModeIsSessionId(testCase)
+verifyEqual(testCase, testCase.TestData.db.sessionMembershipMode(), 'session_id');
+end
+
+function testTheTableHasItsKeysAndIndex(testCase)
+id = testCase.TestData.db.testHookDbId();
+t = mksqlite(id, 'SELECT sql FROM sqlite_master WHERE type = ''table'' AND name = ''session_membership''');
+verifyNumElements(testCase, t, 1);
+verifySubstring(testCase, t(1).sql, 'PRIMARY KEY (session_id, document_id, via)');
+verifySubstring(testCase, t(1).sql, 'REFERENCES documents(id) ON DELETE CASCADE');
+i = mksqlite(id, ['SELECT sql FROM sqlite_master WHERE type = ''index'' ' ...
+    'AND name = ''session_membership_document_id''']);
+verifyNumElements(testCase, i, 1);
+verifySubstring(testCase, i(1).sql, 'session_membership(document_id)');
+end
+
+function testEachDocumentIsInItsSessionId(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'sess-1');
+b = demoA('bob', 'sess-2');
+c = demoA('carol', 'sess-1');
+db.add({a, b});
+db.add(c);
+rows = db.sessionMembership();
+fprintf('testEachDocumentIsInItsSessionId: %d rows for %d documents\n', numel(rows), db.count());
+verifyNumElements(testCase, rows, 3);
+verifyEqual(testCase, unique({rows.via}), {'session_id'});
+verifyEqual(testCase, db.sessionsOf(a.get('base.id')), {'sess-1'});
+verifyEqual(testCase, db.sessionsOf(b), {'sess-2'});
+verifyEqual(testCase, db.sessionMembers('sess-1'), sort({a.get('base.id'), c.get('base.id')}));
+verifyEqual(testCase, db.sessionMembers('no-such-session'), {});
+end
+
+function testTodaysSessionReadsAreUnchanged(testCase)
+% documents.session_id and the `base.session_id` query still answer as before
+db = testCase.TestData.db;
+a = demoA('alice', 'sess-1');
+b = demoA('bob', 'sess-2');
+db.add({a, b});
+hits = db.searchIds(did2.query('base.session_id', 'exact_string', 'sess-1'));
+verifyEqual(testCase, hits, {a.get('base.id')});
+[found, sid] = db.sessionOfId(b.get('base.id'));
+verifyTrue(testCase, found);
+verifyEqual(testCase, sid, 'sess-2');
+rows = db.jsonById({a.get('base.id')}, {'base.name'});
+verifyEqual(testCase, rows(1).session_id, 'sess-1');
+end
+
+function testAV1DocumentIsInItsBaseSessionId(testCase)
+db = testCase.TestData.db;
+v1 = makeV1Body('aaaa1111bbbb2222_sessionindex_v1');
+db.add(did2.document(v1));
+verifyEqual(testCase, db.sessionsOf(v1.base.id), {v1.base.session_id});
+end
+
+function testADocumentWithNoSessionHasNoRow(testCase)
+db = testCase.TestData.db;
+a = demoA('nobody', '');
+db.add(a, 'Validate', false);
+verifyEqual(testCase, db.sessionsOf(a.get('base.id')), {});
+verifyEmpty(testCase, db.sessionMembership());
+end
+
+function testRemoveTakesTheRowsWithIt(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'sess-1');
+b = demoA('bob', 'sess-1');
+db.add({a, b});
+db.remove(a.get('base.id'));
+rows = db.sessionMembership();
+verifyNumElements(testCase, rows, 1);
+verifyEqual(testCase, rows(1).document_id, b.get('base.id'));
+end
+
+function testRebuildGivesTheSameRows(testCase)
+db = testCase.TestData.db;
+db.add({demoA('alice', 'sess-1'), demoA('bob', 'sess-2'), demoA('carol', 'sess-2')});
+before = db.sessionMembership();
+report = db.rebuildSessionMembership();
+fprintf('testRebuildGivesTheSameRows: %d documents, %d rows, mode %s\n', ...
+    report.documents, report.rows, report.mode);
+verifyEqual(testCase, report.documents, 3);
+verifyEqual(testCase, report.rows, 3);
+verifyEqual(testCase, report.mode, 'session_id');
+verifyEmpty(testCase, report.derivation);
+verifyEqual(testCase, db.sessionMembership(), before);
+end
+
+function testAFailedAddWritesNoRow(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'sess-1');
+db.add(a);
+verifyError(testCase, @() db.add({demoA('bob', 'sess-2'), a}), ?MException);
+verifyEqual(testCase, db.sessionMembers('sess-2'), {});
+verifyNumElements(testCase, db.sessionMembership(), 1);
+end
+
+function testADatabaseWithoutTheIndexGainsItOnOpen(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'sess-1');
+b = demoA('bob', 'sess-2');
+db.add({a, b});
+db.close();
+id = mksqlite(0, 'open', testCase.TestData.tmpFile);
+mksqlite(id, 'DROP TABLE session_membership');
+mksqlite(id, 'DELETE FROM meta WHERE key IN (''session_membership_mode'', ''session_membership_stale'')');
+mksqlite(id, 'close');
+
+db = did2.database.sqlitedb(testCase.TestData.tmpFile);
+testCase.TestData.db = db;
+verifyEqual(testCase, db.sessionsOf(a.get('base.id')), {'sess-1'});
+verifyEqual(testCase, db.sessionsOf(b.get('base.id')), {'sess-2'});
+verifyNumElements(testCase, db.sessionMembership(), 2);
+end
+
+% ---- report only ----
+
+function testTheCheckReportsItsDenominator(testCase)
+% today's fixture classes state no session (no interaction, no frame), so
+% every document with a session_id is `derived_none`; the check says so
+% and changes nothing
+db = testCase.TestData.db;
+db.add({demoA('alice', 'sess-1'), demoA('bob', 'sess-2')});
+v1 = makeV1Body('aaaa1111bbbb2222_sessionindex_v2');
+db.add(did2.document(v1));
+before = db.sessionMembership();
+report = db.checkSessionMembership();
+verifyEqual(testCase, report.documents, 3);
+verifyEqual(testCase, report.with_session_id, 3);
+verifyEqual(testCase, report.agree + report.agree_and_more + report.differ + ...
+    report.derived_none + report.derived_only + report.neither, report.documents);
+verifyEqual(testCase, report.agree, 1, 'the carried v1 document: its base.session_id');
+verifyEqual(testCase, report.derived_none, 2);
+verifyEqual(testCase, report.derived_none_by_class, {'demoA', 2});
+verifyEqual(testCase, report.derivation.documents, 3);
+verifyEqual(testCase, db.sessionMembership(), before, 'the check writes nothing');
+end
+
+% ---- queryable_array_elem gets a primary key ----
+
+function testQueryableArrayElemHasAPrimaryKey(testCase)
+db = testCase.TestData.db;
+d = demoArray('axes', struct('name', {'x', 'y'}, 'unit', {'um', 'ms'}, 'size', {1, 2}));
+db.add(d);
+id = db.testHookDbId();
+t = mksqlite(id, 'SELECT sql FROM sqlite_master WHERE type = ''table'' AND name = ''queryable_array_elem''');
+verifySubstring(testCase, t(1).sql, 'PRIMARY KEY (doc_id, path, elem_index)');
+r = mksqlite(id, 'SELECT doc_id, path, elem_index FROM queryable_array_elem ORDER BY rowid LIMIT 1');
+verifyError(testCase, @() mksqlite(id, ['INSERT INTO queryable_array_elem' ...
+    '(doc_id, path, elem_index) VALUES(?, ?, ?)'], r.doc_id, r.path, r.elem_index), ?MException);
+end
+
+function testAnOldQueryableArrayElemIsRekeyedOnOpen(testCase)
+db = testCase.TestData.db;
+d = demoArray('axes', struct('name', {'x', 'y'}, 'unit', {'um', 'ms'}, 'size', {1, 2}));
+db.add(d);
+n0 = mksqlite(db.testHookDbId(), 'SELECT COUNT(*) AS n FROM queryable_array_elem');
+db.close();
+id = mksqlite(0, 'open', testCase.TestData.tmpFile);
+mksqlite(id, 'ALTER TABLE queryable_array_elem RENAME TO t');
+mksqlite(id, 'DROP INDEX IF EXISTS qae_path_text');
+mksqlite(id, 'DROP INDEX IF EXISTS qae_path_num');
+mksqlite(id, 'DROP INDEX IF EXISTS qae_doc_id');
+mksqlite(id, ['CREATE TABLE queryable_array_elem (' ...
+    'doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,' ...
+    'path TEXT NOT NULL, elem_index INTEGER NOT NULL, value_text TEXT, value_num REAL)']);
+mksqlite(id, 'INSERT INTO queryable_array_elem SELECT doc_id, path, elem_index, value_text, value_num FROM t');
+mksqlite(id, 'DROP TABLE t');
+mksqlite(id, 'CREATE INDEX qae_doc_id ON queryable_array_elem(doc_id)');
+mksqlite(id, 'close');
+
+db = did2.database.sqlitedb(testCase.TestData.tmpFile);
+testCase.TestData.db = db;
+id = db.testHookDbId();
+t = mksqlite(id, 'SELECT sql FROM sqlite_master WHERE type = ''table'' AND name = ''queryable_array_elem''');
+verifySubstring(testCase, t(1).sql, 'PRIMARY KEY (doc_id, path, elem_index)');
+n1 = mksqlite(id, 'SELECT COUNT(*) AS n FROM queryable_array_elem');
+verifyEqual(testCase, double(n1.n), double(n0.n), 'every row is kept');
+for name = {'qae_path_text', 'qae_path_num', 'qae_doc_id'}
+    ix = mksqlite(id, 'SELECT 1 AS hit FROM sqlite_master WHERE type = ''index'' AND name = ?', name{1});
+    verifyNumElements(testCase, ix, 1, name{1});
+end
+hits = db.searchIds(did2.query('demoArray.axes[*].unit', 'exact_string', 'ms'));
+verifyEqual(testCase, hits, {d.get('base.id')});
+end
+
+% ---- derived_deps gets a foreign key to its row ----
+
+function testADroppedDerivedRowTakesItsIds(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'sess-1');
+db.add(a);
+db.derivedPut('ns', 'sc', 'k', '{}', 'v1', {a.get('base.id')});
+id = db.testHookDbId();
+t = mksqlite(id, 'SELECT sql FROM sqlite_master WHERE type = ''table'' AND name = ''derived_deps''');
+verifySubstring(testCase, t(1).sql, 'REFERENCES derived_rows(rid) ON DELETE CASCADE');
+mksqlite(id, 'DELETE FROM derived_rows');
+n = mksqlite(id, 'SELECT COUNT(*) AS n FROM derived_deps');
+verifyEqual(testCase, double(n.n), 0);
+verifyError(testCase, @() mksqlite(id, 'INSERT INTO derived_deps(rid, doc_id) VALUES(999, ''x'')'), ...
+    ?MException, 'an id of no row is refused');
+end
+
+function testAnOldDerivedDepsGainsItsForeignKeyOnOpen(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'sess-1');
+b = demoA('bob', 'sess-1');
+db.add({a, b});
+db.derivedPut('ns', 'sc', 'k', '{}', 'v1', {a.get('base.id'), b.get('base.id')});
+db.close();
+id = mksqlite(0, 'open', testCase.TestData.tmpFile);
+mksqlite(id, 'ALTER TABLE derived_deps RENAME TO t');
+mksqlite(id, 'DROP INDEX IF EXISTS derived_deps_doc');
+mksqlite(id, 'DROP INDEX IF EXISTS derived_deps_rid');
+mksqlite(id, 'CREATE TABLE derived_deps (rid INTEGER NOT NULL, doc_id TEXT NOT NULL)');
+mksqlite(id, 'INSERT INTO derived_deps SELECT rid, doc_id FROM t');
+mksqlite(id, 'INSERT INTO derived_deps(rid, doc_id) VALUES(999, ''id-of-no-row'')');
+mksqlite(id, 'DROP TABLE t');
+mksqlite(id, 'close');
+
+db = did2.database.sqlitedb(testCase.TestData.tmpFile);
+testCase.TestData.db = db;
+id = db.testHookDbId();
+t = mksqlite(id, 'SELECT sql FROM sqlite_master WHERE type = ''table'' AND name = ''derived_deps''');
+verifySubstring(testCase, t(1).sql, 'REFERENCES derived_rows(rid) ON DELETE CASCADE');
+verifyEqual(testCase, db.derivedDeps('ns', 'sc', 'k'), sort({a.get('base.id'), b.get('base.id')}));
+n = mksqlite(id, 'SELECT COUNT(*) AS n FROM derived_deps');
+verifyEqual(testCase, double(n.n), 2, 'the id of no row is not copied');
+verifyEqual(testCase, db.derivedGet('ns', 'sc', 'k', 'v1'), '{}');
+% invalidation still works through the rebuilt table
+db.remove(a.get('base.id'));
+verifyEmpty(testCase, db.derivedGet('ns', 'sc', 'k', 'v1'));
+n = mksqlite(id, 'SELECT COUNT(*) AS n FROM derived_deps');
+verifyEqual(testCase, double(n.n), 0);
+end
+
+% ---- helpers ----
+
+function doc = demoA(name, sid)
+doc = did2.document.blank('demoA');
+doc = doc.set('base.session_id', sid);
+doc = doc.set('base.name', name);
+doc = doc.set('demoA.value', [name '-value']);
+end
+
+function doc = demoArray(name, axes)
+doc = did2.document.blank('demoArray');
+doc = doc.set('base.session_id', sprintf('session-%s', name));
+doc = doc.set('base.name', name);
+doc = doc.set('demoArray.axes', axes);
+end
+
+function b = makeV1Body(id)
+% a did_v1 body as testSqliteDb's makeV1Body writes it (nested, base.id)
+b = struct();
+b.document_class = struct( ...
+    'definition', '$NDIDOCUMENTPATH/demoArray.json', ...
+    'validation', '$NDISCHEMAPATH/demoArray_schema.json', ...
+    'class_name', 'demoArray', ...
+    'property_list_name', 'demoArray', ...
+    'class_version', 1, ...
+    'superclasses', struct('definition', '$NDIDOCUMENTPATH/base.json'), ...
+    'schema_version', 'did_v1');
+b.depends_on = struct('name', 'underlying', 'value', 'aaaa1111bbbb2222_0000000000000001');
+b.base = struct('id', id, 'session_id', 'aaaa1111bbbb2222_session00000001', ...
+    'name', 'v1 passthrough', 'datestamp', '2024-06-01T12:00:00.000Z');
+b.demoArray = struct('axes', [], 'legacy_v1_field', 'only v1 has this');
+end
