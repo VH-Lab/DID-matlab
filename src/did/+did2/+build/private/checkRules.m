@@ -50,18 +50,20 @@ function checkRules(cache, className, doc, chain)
 %      did_v2_go_forward_class_audit.md; design in did-schema #306). They land
 %      here before did-schema declares them on the new `time_reference` class
 %      and on `interaction` / `assertion` (siblings first). A TIME is either
-%      the document's own (a block holding `reading`: a shared
-%      `time_reference` document) or inline, the struct `time_reference` in a
-%      block (an interaction's own moment; [shared time for a moment in its
-%      own right]). Its edges are the document's: `frame_id` (one or more),
-%      `origin_id`, `clock_owner_id`. A reading is `reading.start` and
-%      `reading.end`, each a cell: an ABSOLUTE cell (a date) carries
-%      `instant` (ISO 8601 UTC, its written precision; `precision` when
-%      given), a RELATIVE cell carries `seconds` ([time readings have no
-%      clock term]). Field names follow #306; did-schema fixes them when it
-%      adds the class.
+%      the document's own (a block holding `value` with `start` / `end`: a
+%      shared `time_reference` document) or inline, the struct
+%      `time_reference` in a block (an interaction's own moment; [shared time
+%      for a moment in its own right]). Its edges are the document's:
+%      `frame_id` (one or more), `origin_id`, `clock_owner_id`. A reading is
+%      `value.start` and `value.end` ([time fields are value start and end],
+%      2026-12-01), each a cell: a DATE cell carries `datetime` (ISO 8601 to
+%      microseconds; an instant with `Z` or a named `zone`, local wall-clock
+%      time without one: [a date reading is an ISO date-time, zone only when
+%      known]), a RELATIVE cell carries `seconds` ([time readings have no
+%      clock term]). Field names are read in private/timeReading and
+%      did2.build.datetimeReading.
 %        absolute_reading_no_origin   a date reading counts from nothing: no
-%                                     `origin_id` beside an `instant`
+%                                     `origin_id` beside a `datetime`
 %        relative_reading_owner       a relative reading whose origin (the
 %                                     `origin_id`, else the one `frame_id`) is
 %                                     an epoch or a device names the clock's
@@ -72,11 +74,13 @@ function checkRules(cache, className, doc, chain)
 %                                     several epochs: more than one `frame_id`
 %                                     here; a frame that is a group entity in
 %                                     did2.build.checkTimeOrigins
-%        reading_end_not_before_start `reading.end` is not before
-%                                     `reading.start`; ends are inclusive, so
+%        reading_end_not_before_start `value.end` is not before
+%                                     `value.start`; ends are inclusive, so
 %                                     end == start is allowed ([interval ends
 %                                     are inclusive]); a date's end covers its
-%                                     last unit at its precision
+%                                     last unit at its precision. Two dates
+%                                     are compared only when both are
+%                                     instants or both are local time
 %        origin_acyclic               `origin_id` chains do not loop: an
 %                                     `origin_id` naming the document itself
 %                                     here; a longer loop in
@@ -1182,12 +1186,13 @@ function timeRule(doc, ruleName, className)
 t = timeReading(doc);
 switch ruleName
     case 'absolute_reading_no_origin'
-        % an absolute reading is UTC by definition ([time readings have no
-        % clock term]): it counts from no other document
+        % a date reading (an instant, or local wall-clock time on its frame's
+        % clock: [a date reading is an ISO date-time, zone only when known])
+        % counts from no other document
         origins = edgeIdsOf(doc, 'origin_id');
         if any(strcmp(t.kinds, 'absolute')) && ~isempty(origins)
             violated(ruleName, className, sprintf( ...
-                ['the reading is a date (`instant`), which counts from nothing, ' ...
+                ['the reading is a date (`datetime`), which counts from nothing, ' ...
                  'so the time names no `origin_id` (got %s).'], strjoin(origins, ', ')));
         end
     case 'reading_one_epoch_frame'
@@ -1204,12 +1209,10 @@ switch ruleName
         readingEndNotBeforeStart(t, ruleName, className);
     case 'origin_acyclic'
         % the one loop one document shows: an origin that is itself
-        if isfield(doc, 'base') && isstruct(doc.base) && isfield(doc.base, 'id')
-            me = char(doc.base.id);
-            if ~isempty(me) && any(strcmp(edgeIdsOf(doc, 'origin_id'), me))
-                violated(ruleName, className, sprintf( ...
-                    'the time''s `origin_id` names the document itself (%s); a time does not count from itself.', me));
-            end
+        me = did2.document.idOf(doc);
+        if ~isempty(me) && any(strcmp(edgeIdsOf(doc, 'origin_id'), me))
+            violated(ruleName, className, sprintf( ...
+                'the time''s `origin_id` names the document itself (%s); a time does not count from itself.', me));
         end
     case 'time_shared_or_inline'
         % [shared time for a moment in its own right]: "inline in the
@@ -1225,7 +1228,7 @@ switch ruleName
         given = {};
         if hasEdge(doc, 'time_reference_id'); given{end+1} = '`time_reference_id`'; end
         if t.inline; given{end+1} = 'an inline `time_reference`'; end
-        if t.shared && t.hasReading; given{end+1} = 'a `reading`'; end
+        if t.shared && t.hasReading; given{end+1} = 'a reading (`value.start` / `value.end`)'; end
         if ~isempty(given)
             violated(ruleName, className, sprintf( ...
                 ['an assertion is a timeless fact and carries no time (got %s); ' ...
@@ -1240,8 +1243,9 @@ function readingEndNotBeforeStart(t, ruleName, className)
 % end strictly before the start is refused. A date's end covers its last
 % unit at its precision ("a date's last day at its precision"), so it is
 % compared by the last instant it covers against the first its start
-% covers. A start and an end of different kinds, or a cell that cannot be
-% read, are not compared here.
+% covers. A start and an end of different kinds, a cell that cannot be read,
+% and a date pair of which one is an instant and the other local wall-clock
+% time ("comparable only with readings on that clock") are not compared.
 if size(t.cells, 1) < 2
     return;
 end
@@ -1257,108 +1261,24 @@ if strcmp(ks, 'relative')
     t1 = double(e.seconds);
     if isscalar(t0) && isscalar(t1) && t1 < t0
         violated(ruleName, className, sprintf( ...
-            '`reading.end` (%g s) is before `reading.start` (%g s).', t1, t0));
+            '`value.end` (%g s) is before `value.start` (%g s).', t1, t0));
     end
     return;
 end
-[startFirst, ~] = instantBounds(s);
-[~, endLast] = instantBounds(e);
-if isnan(startFirst) || isnan(endLast)
+rs = did2.build.datetimeReading(s);
+re = did2.build.datetimeReading(e);
+if ~rs.ok || ~re.ok || rs.instant ~= re.instant || isnan(rs.first) || isnan(re.after)
     return;
 end
-% endLast is the first instant AFTER the end's last unit, so the end covers
-% nothing at or after the start exactly when endLast <= startFirst (to a
-% microsecond, so rounding cannot refuse an end equal to its start)
-if endLast <= startFirst + 1e-6
+% the end's AFTER is the first instant after its last unit, so the end covers
+% nothing at or after the start exactly when it is not later than the
+% start's FIRST. Compared as days and seconds of the day (a second counted
+% from 1970 keeps only about 0.2 us), to well under a microsecond, so an end
+% equal to its start is never refused by rounding
+gap = (re.afterDay - rs.firstDay) * 86400 + (re.afterSecond - rs.firstSecond);
+if gap <= 1e-9
     violated(ruleName, className, sprintf( ...
-        '`reading.end` (%s) is before `reading.start` (%s).', ...
-        char(e.instant), char(s.instant)));
-end
-end
-
-function [first, after] = instantBounds(c)
-% FIRST: the instant (posix seconds, UTC) an ISO 8601 `instant` starts at;
-% AFTER: the first instant after the unit it is written to (a year, month,
-% day, minute, second or fraction of one), or after `precision` when the cell
-% names one of those units. NaN when the text or the precision cannot be read.
-first = NaN;
-after = NaN;
-u = strtrim(char(c.instant));
-% Read piece by piece with flat patterns (no optional groups nested in
-% optional groups: MATLAB and Octave report those differently, run
-% 46525290090): [zone] off the end, then the date, then the clock time.
-zone = regexp(u, '(Z|[+-]\d{2}:?\d{2})$', 'match', 'once');
-core = u(1:end - numel(zone));
-parts = regexp(core, '[T ]', 'split');
-if numel(parts) > 2 || isempty(parts{1})
-    return;
-end
-dateText = parts{1};
-clockText = '';
-if numel(parts) == 2; clockText = parts{2}; end
-if isempty(regexp(dateText, '^\d{4}(-\d{2}){0,2}$', 'once')) ...
-        || (~isempty(clockText) && isempty(regexp(clockText, '^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$', 'once'))) ...
-        || (isempty(clockText) && ~isempty(zone))
-    return;
-end
-num = @(x) str2double(x);
-dp = regexp(dateText, '-', 'split');
-Y = num(dp{1}); M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0; offset = 0;
-fracText = '';
-unit = 'year';
-if numel(dp) >= 2; M = num(dp{2}); unit = 'month'; end
-if numel(dp) >= 3; D = num(dp{3}); unit = 'day'; end
-if ~isempty(clockText)
-    if numel(dp) < 3
-        return;   % a clock time needs a whole date
-    end
-    dot = find(clockText == '.', 1);
-    if ~isempty(dot)
-        fracText = clockText(dot:end);
-        clockText = clockText(1:dot - 1);
-    end
-    cp = regexp(clockText, ':', 'split');
-    h = num(cp{1}); m = num(cp{2}); unit = 'minute';
-    if numel(cp) >= 3; sec = num(cp{3}); unit = 'second'; end
-    if ~isempty(fracText); frac = num(fracText); unit = 'fraction'; end
-end
-if ~isempty(zone) && ~strcmp(zone, 'Z')
-    z = strrep(zone, ':', '');
-    offset = (2 * strcmp(z(1), '+') - 1) * (num(z(2:3)) * 3600 + num(z(4:5)) * 60);
-end
-if isfield(c, 'precision') && ~isempty(c.precision)
-    p = lower(strtrim(char(c.precision)));
-    known = {'year', 'month', 'day', 'hour', 'minute', 'second'};
-    if ~any(strcmp(p, known))
-        return;   % a precision this check cannot read: not compared
-    end
-    unit = p;
-end
-% A precision coarser than the written form widens the cell to that whole
-% unit: its first instant is the unit's start, as its last is the unit's end.
-switch unit
-    case 'year';   M = 1; D = 1; h = 0; m = 0; sec = 0; frac = 0;
-    case 'month';  D = 1; h = 0; m = 0; sec = 0; frac = 0;
-    case 'day';    h = 0; m = 0; sec = 0; frac = 0;
-    case 'hour';   m = 0; sec = 0; frac = 0;
-    case 'minute'; sec = 0; frac = 0;
-    case 'second'; frac = 0;
-end
-% datenum arithmetic is exact to well under a millisecond here and
-% normalises a month of 13 or a day past the month's end
-base = datenum(1970, 1, 1); %#ok<DATNM>
-toPosix = @(y, mo, d, hh, mi, ss) (datenum(y, mo, d, hh, mi, ss) - base) * 86400; %#ok<DATNM>
-first = toPosix(Y, M, D, h, m, sec + frac) - offset;
-switch unit
-    case 'year';     after = toPosix(Y + 1, 1, 1, 0, 0, 0) - offset;
-    case 'month';    after = toPosix(Y, M + 1, 1, 0, 0, 0) - offset;
-    case 'day';      after = toPosix(Y, M, D + 1, 0, 0, 0) - offset;
-    case 'hour';     after = toPosix(Y, M, D, h + 1, 0, 0) - offset;
-    case 'minute';   after = toPosix(Y, M, D, h, m + 1, 0) - offset;
-    case 'second';   after = toPosix(Y, M, D, h, m, sec + 1) - offset;
-    case 'fraction'
-        digits = numel(fracText) - 1;
-        after = first + 10 ^ (-digits);
+        '`value.end` (%s) is before `value.start` (%s).', re.text, rs.text));
 end
 end
 

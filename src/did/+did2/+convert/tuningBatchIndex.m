@@ -27,6 +27,19 @@ function [out, found] = tuningBatchIndex(action, arg)
 %   [S, FOUND] = did2.convert.tuningBatchIndex('presentation', ID)
 %       a v1 stimulus_presentation: S, a cell of its stimuli's `parameters`
 %       structs, in order (struct() for a stimulus with none)
+%   [SRC, FOUND] = did2.convert.tuningBatchIndex('meanPlusF1Sources', ID)
+%       for the v1 'mean+F1' response ID, the responses it is computed from
+%       ([mean+F1 is derived from mean and F1], Decided by Jess Haley,
+%       2026-12-01, did-schema did_v2_go_forward_class_audit.md;
+%       did-schema#437): SRC.mean and SRC.f1, cellstrs of the ids of the
+%       batch's 'mean' and 'F1' responses the writer computed it with. NDI
+%       tuning_response.m compute_stimulus_response_scalar writes all three
+%       in one call with the same element_id, stimulator_id,
+%       stimulus_presentation_id, stimulus_control_id and element_epochid,
+%       and the 'mean+F1' one with the F1 one's parameters document; so a
+%       source is a response of that type with those four edges and epoch
+%       (and, for F1, that parameters edge). FOUND is false when ID is not a
+%       held response. The caller decides what other than one of each means.
 %
 %   FOUND is false when ID is not in the index. Not found is never a pass: the
 %   caller carries what it could not check.
@@ -35,7 +48,8 @@ function [out, found] = tuningBatchIndex(action, arg)
 %            did2.convert.stimulusPresentationSpecs.
 
 arguments
-    action (1,:) char {mustBeMember(action, {'reset', 'load', 'class', 'response', 'presentation'})}
+    action (1,:) char {mustBeMember(action, {'reset', 'load', 'class', 'response', ...
+        'presentation', 'meanPlusF1Sources'})}
     arg = []
 end
 
@@ -102,7 +116,36 @@ switch action
             out = presentations(id);
             found = true;
         end
+    case 'meanPlusF1Sources'
+        id = char(arg);
+        out = struct('mean', {{}}, 'f1', {{}});
+        if isempty(id) || ~isKey(responses, id)
+            return;
+        end
+        found = true;
+        r = responses(id);
+        ids = keys(responses);
+        for k = 1:numel(ids)
+            if strcmp(ids{k}, id); continue; end
+            c = responses(ids{k});
+            if ~sameRun(r, c); continue; end
+            if strcmp(c.response_type, 'mean')
+                out.mean{end+1} = ids{k};
+            elseif strcmp(c.response_type, 'F1') && strcmp(c.parameters_id, r.parameters_id)
+                out.f1{end+1} = ids{k};
+            end
+        end
 end
+end
+
+function tf = sameRun(a, b)
+%SAMERUN Two responses of one compute_stimulus_response_scalar call: the
+%   same element, stimulator, presentation, control and element epoch.
+tf = strcmp(a.element_id, b.element_id) && strcmp(a.stimulator_id, b.stimulator_id) ...
+    && strcmp(a.presentation_id, b.presentation_id) ...
+    && strcmp(a.control_id, b.control_id) ...
+    && strcmp(a.element_epochid, b.element_epochid) ...
+    && ~isempty(a.element_id) && ~isempty(a.presentation_id);
 end
 
 function c = INPUT_CLASSES()
@@ -143,15 +186,36 @@ end
 end
 
 function r = responseOf(b)
-r = struct('stimid', [], 'presentation_id', '');
+r = struct('stimid', [], 'presentation_id', '', 'element_id', '', ...
+    'stimulator_id', '', 'control_id', '', 'parameters_id', '', ...
+    'response_type', '', 'element_epochid', '');
+edgeField = {'stimulus_presentation_id', 'presentation_id'; ...
+    'element_id', 'element_id'; 'stimulator_id', 'stimulator_id'; ...
+    'stimulus_control_id', 'control_id'; ...
+    'stimulus_response_scalar_parameters_id', 'parameters_id'};
 try
     deps = did2.convert.v1read.readDependsOn(b);
     for k = 1:numel(deps)
-        if strcmp(deps(k).name, 'stimulus_presentation_id')
-            r.presentation_id = char(deps(k).document_id);
+        hit = find(strcmp(edgeField(:, 1), deps(k).name), 1);
+        if ~isempty(hit)
+            r.(edgeField{hit, 2}) = char(deps(k).document_id);
         end
     end
 catch
+end
+if isfield(b, 'stimulus_response_scalar') && isstruct(b.stimulus_response_scalar) ...
+        && isscalar(b.stimulus_response_scalar) ...
+        && isfield(b.stimulus_response_scalar, 'response_type') ...
+        && (ischar(b.stimulus_response_scalar.response_type) ...
+        || (isstring(b.stimulus_response_scalar.response_type) ...
+        && isscalar(b.stimulus_response_scalar.response_type)))
+    r.response_type = char(b.stimulus_response_scalar.response_type);
+end
+if isfield(b, 'stimulus_response') && isstruct(b.stimulus_response) ...
+        && isscalar(b.stimulus_response) ...
+        && isfield(b.stimulus_response, 'element_epochid') ...
+        && ischar(b.stimulus_response.element_epochid)
+    r.element_epochid = b.stimulus_response.element_epochid;
 end
 if isfield(b, 'stimulus_response_scalar') && isstruct(b.stimulus_response_scalar) ...
         && isscalar(b.stimulus_response_scalar) ...

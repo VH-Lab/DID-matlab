@@ -31,6 +31,9 @@ classdef document < handle
     %       validate     - validate this document against its schema.
     %
     %   did2.document Static Methods:
+    %       idOf         - a document's id in either layout: `id` (flat v2),
+    %                      else `base.id` (nested: did_v1, and v2 until
+    %                      did-schema switches to the flat layout).
     %       fromJSON     - construct from a JSON string.
     %       fromStruct   - construct from a struct.
     %       blank        - construct a blank instance of the named class.
@@ -86,9 +89,24 @@ classdef document < handle
             %   `iterate(arrayPath)`, not by this method.
             %   'base.session_id' is read from the `session_id` edge when
             %   the document has no such field (see did2.schema.cache.sessionIdOf).
+            %   'base.id' is read from the top-level `id` of a FLAT document
+            %   (one with `id` and no `base` block; see idOf).
             arguments
                 obj
                 fieldPath (1,:) char
+            end
+            if strcmp(fieldPath, 'base.id')
+                % THE SECOND ALIAS, which did2.query answers too: a flat
+                % document (did-schema [flat document layout is the target],
+                % Jess Haley, 2026-11-30) keeps its id at `id`, and the many
+                % callers that read 'base.id' read it there. Only READ, and
+                % only for a document with no `base` block, so a nested
+                % document reads exactly as before.
+                p = obj.documentProperties;
+                if ~isfield(p, 'base') && isfield(p, 'id')
+                    value = p.id;
+                    return;
+                end
             end
             if strcmp(fieldPath, 'base.session_id')
                 % THE ONE ALIAS, the same one did2.query answers: on a V_eta
@@ -270,6 +288,38 @@ classdef document < handle
                 s (1,1) struct
             end
             obj = did2.document(s);
+        end
+
+        function id = idOf(doc)
+            % idOf - the id of a document, in either layout.
+            %
+            %   ID = did2.document.idOf(DOC) returns, as char, DOC's top-level
+            %   `id` when DOC has one and no `base` block (a FLAT v2 document,
+            %   did-schema [flat document layout is the target], Jess Haley,
+            %   2026-11-30), else DOC's `base.id` (a NESTED document: every
+            %   did_v1 document, and every v2 document until did-schema
+            %   switches layout), else '' (neither). DOC is a did2.document
+            %   or a document struct.
+            %
+            %   WHY BY THE DOCUMENT'S SHAPE AND NOT THE SCHEMA'S LAYOUT. On a
+            %   flat schema both shapes are stored side by side, a carried
+            %   did_v1 document keeping `base.id` ([no nested v2; layout
+            %   switch is temporary], Jess Haley, 2026-12-01: "documents will
+            %   either be v1 nested or v2 flat"), so the id is wherever the
+            %   document keeps it, and no schema is needed to read it.
+            if isa(doc, 'did2.document')
+                doc = doc.documentProperties;
+            end
+            id = '';
+            if ~isstruct(doc) || ~isscalar(doc)
+                return;
+            end
+            if ~isfield(doc, 'base') && isfield(doc, 'id')
+                id = char(doc.id);
+            elseif isfield(doc, 'base') && isstruct(doc.base) && isscalar(doc.base) ...
+                    && isfield(doc.base, 'id')
+                id = char(doc.base.id);
+            end
         end
 
         function obj = blank(className, opts)

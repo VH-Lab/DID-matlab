@@ -121,11 +121,17 @@ for k = 1:numel(bodies)
     b = bodies{k};
     if strcmp(classNameOf(b), 'calculation') && isfield(b, 'harmonic_component') ...
             && isequal(edgeIds(b, 'method_id'), {base.id})
+        used(k) = true;
+        % [mean+F1 is derived from mean and F1] (Jess Haley, 2026-12-01): a
+        % derived response uses the F1 response's parameters document; it
+        % says nothing of its freq_response or isspike
+        if did2.convert.isDerivedResponse(b)
+            continue;
+        end
         h = numberOf(getIn(b, 'harmonic_component', 'value', 'harmonic'));
         if ~isempty(h)
             harmonics(end+1) = h; %#ok<AGROW>
         end
-        used(k) = true;
         userIdx(end+1) = k; %#ok<AGROW>
     end
 end
@@ -137,7 +143,8 @@ end
 for k = ctxReferrers(ctx, base.id)
     b = ctx.docs{k};
     if strcmp(classNameOf(b), 'calculation') && isfield(b, 'harmonic_component') ...
-            && isequal(edgeIds(b, 'method_id'), {base.id})
+            && isequal(edgeIds(b, 'method_id'), {base.id}) ...
+            && ~did2.convert.isDerivedResponse(b)
         h = numberOf(getIn(b, 'harmonic_component', 'value', 'harmonic'));
         if ~isempty(h)
             harmonics(end+1) = h; %#ok<AGROW>

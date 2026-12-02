@@ -549,6 +549,12 @@ labels = cell(1, numel(refs));
 for k = 1:numel(refs)
     hasStart = ~isempty(trfPathValue(refs{k}, 'value.start'));
     hasDur   = ~isempty(trfPathValue(refs{k}, 'value.duration'));
+    % the time model's `time_reference` stores no duration: its extent is
+    % `value.end` ([interval ends are inclusive], did-schema #306). Today's
+    % classes are read as before.
+    if ~hasDur && strcmp(trfClassName(refs{k}), 'time_reference')
+        hasDur = ~isempty(trfPathValue(refs{k}, 'value.end'));
+    end
     if hasStart && hasDur
         labels{k} = 'span';
     elseif hasStart
@@ -612,9 +618,14 @@ function keys = trfAnchorKeys(refs)
 %   rather than being folded into `same`.
 keys = cell(1, numel(refs));
 for k = 1:numel(refs)
-    % #88: `relative_time_reference.referent_id` (was `relative_to`).
+    % #88: `relative_time_reference.referent_id` (was `relative_to`). The
+    % time model's one `time_reference` (did-schema #306) counts from
+    % `origin_id`, else from its frame: read last, so today's keys are
+    % unchanged.
     keys{k} = trfEdgeValue(refs{k}, 'referent_id');
     if isempty(keys{k}); keys{k} = trfEdgeValue(refs{k}, 'relative_to'); end
+    if isempty(keys{k}); keys{k} = trfEdgeValue(refs{k}, 'origin_id'); end
+    if isempty(keys{k}); keys{k} = trfEdgeValue(refs{k}, 'frame_id'); end
 end
 end
 

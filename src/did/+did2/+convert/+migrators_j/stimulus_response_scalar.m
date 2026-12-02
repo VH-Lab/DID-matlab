@@ -151,6 +151,26 @@ function bodies = stimulus_response_scalar(preBody)
 %       (carry-100). Guard 4 (an epoch with no epoch document yet) is not
 %       unreadable: it is the pass-1 hand-on epochMint re-calls, unchanged.
 
+%   'mean+F1' ([mean+F1 is derived from mean and F1], Decided by Jess Haley,
+%   2026-12-01, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+%   Waltham-Data-Science/did-schema#437). NDI-matlab e3fe3025c's
+%   compute_stimulus_response_scalar also writes, whenever it computes both
+%   the mean and F1, a response of response_type 'mean+F1' (each trial
+%   mean_i*exp(i*theta) + F1_i, theta the phase of the vector-averaged F1;
+%   tuning_response.meanPlusF1), on the F1 response's parameters document.
+%   It is recorded as DERIVED from the mean and F1 responses it is computed
+%   from, not as an independent measured response, and no new term is
+%   minted: the same `calculation` with the harmonic_component value kind,
+%   its value WITHOUT a `harmonic` (it is not one harmonic), and, after the
+%   presentation and control inputs, the 'mean' and then the 'F1' response
+%   as `input_id` edges (did2.convert.tuningBatchIndex 'meanPlusF1Sources':
+%   the responses of the same call). The batch pass gives it no spike-times
+%   input (did2.convert.isDerivedResponse). A 'mean+F1' response whose mean
+%   or F1 source is not exactly one response of the batch is carried whole
+%   as v1 (carry-188). The round trip rebuilds response_type 'mean+F1' from
+%   those two inputs. (The value shape and the carry are Proposed (not
+%   decided): the decision states the derivation, not the fields.)
+
 arguments
     preBody (1,1) struct
 end
@@ -181,13 +201,16 @@ resp = subBlock(blk, 'responses');
 
 subjectId = jSubjectOf(body, {'element_id'});
 harmonic  = harmonicFromResponseType(charAny(blk, {'response_type', 'responseType'}));
+% [mean+F1 is derived from mean and F1] (Jess Haley, 2026-12-01): the
+% writer's exact spelling
+derived = strcmp(charAny(blk, {'response_type', 'responseType'}), 'mean+F1');
 realPart  = numAny(resp, {'response_real', 'responseReal'});
 % [unreadable responses are malformed] (Jess Haley, 2026-10-27): guards 1-3
 unreadable = {};
 if isempty(subjectId)
     unreadable{end+1} = 'no element_id edge';
 end
-if isempty(harmonic)
+if isempty(harmonic) && ~derived
     unreadable{end+1} = sprintf('response_type "%s" is not mean or F<n>', ...
         charAny(blk, {'response_type', 'responseType'}));
 end
@@ -223,6 +246,29 @@ if ~isequal(inputNames, did2.convert.inputEdgeNames(inputs, ...
     return;
 end
 
+% [mean+F1 is derived from mean and F1]: the mean and F1 responses it is
+% computed from, by the edges and epoch the writer gives all three
+derivedFrom = {};
+if derived
+    [src, found] = did2.convert.tuningBatchIndex('meanPlusF1Sources', char(body.base.id));
+    if ~found || numel(src.mean) ~= 1 || numel(src.f1) ~= 1
+        nMean = 0; nF1 = 0;
+        if found; nMean = numel(src.mean); nF1 = numel(src.f1); end
+        % carry-register: carry-188 (kind malformed since Jess Haley's
+        %   decision of 2026-12-02 in did-schema
+        %   docs/plans/did_v2_go_forward_class_audit.md)
+        did2.convert.reportNote('carried_as_v1', 'stimulus_response_scalar', ...
+            char(body.base.id), sprintf(['[carry-188] malformed: a ''mean+F1'' ' ...
+            'response whose sources are not one mean and one F1 response of the ' ...
+            'batch (%d mean, %d F1 with its element, stimulator, presentation, ' ...
+            'control and epoch, the F1 on its parameters document): [mean+F1 is ' ...
+            'derived from mean and F1]'], nMean, nF1));
+        bodies = {preBody};
+        return;
+    end
+    derivedFrom = [src.mean, src.f1];
+end
+
 % GUARD 4 -- the epoch gate, read through the same reader epochMint mints from.
 epochString = epochStringOf(body, 'stimulus_response.element_epochid');
 epochDocId  = jEpochDocId(body);
@@ -243,7 +289,9 @@ end
 % The value. Built by assignment so a cell-valued field cannot turn it into a
 % struct array.
 value = struct();
-value.harmonic  = harmonic;
+if ~derived
+    value.harmonic = harmonic;   % a 'mean+F1' response is not one harmonic
+end
 value.real      = realPart;
 value.imaginary = numAny(resp, {'response_imaginary', 'responseImaginary'});
 control = struct();
@@ -306,7 +354,7 @@ calc = jStatement(body, 'calculation', subjectId, ...
     'Dimensions', dims, 'Covariates', covs, ...
     'TimeReferenceIds', {anchor.base.id}, ...
     'InstrumentId', jDependency(body, 'stimulator_id'), ...
-    'InputIds', inputs, ...
+    'InputIds', [inputs, derivedFrom], ...
     'SoftwareId', swId, ...
     'OperatingSystemId', osId, ...
     'InterpreterId', interpreterId, ...
