@@ -265,19 +265,48 @@ function testASupportingDocumentBelongsToTheSessionsThatUseIt(testCase)
 % method_id; a coordinate_system (CS) those of the statements naming it by
 % coordinate_system_id; a standalone value document (VAL) those of the
 % statements and relations naming it by value_id (and its data body B2
-% follows it); a purpose (PU) those of its interaction; a migration (MG) no
-% session; a method no interaction names (MT2, named only by a data body)
-% none
+% follows it, [a body owned by a value follows the value]); a purpose (PU)
+% those of its interaction; a migration (MG) no session. [a body or value
+% passes its sessions to what it names]: a data body naming a method is a
+% user of it (MT2, named by B2, owned by VAL: S1; MT3, named by B3, owned by
+% O8: S2), and so is a position value naming a coordinate_system (CS2, named
+% by POS, which O8 names: S2)
 db = testCase.TestData.db;
 db.add([graph(), supportingDocs()], 'Validate', false);
 rows = db.sessionMembership();
-got = rowKeys(rows(ismember({rows.document_id}, {'MT', 'PL', 'CS', 'VAL', 'B2', 'PU', 'MG', 'MT2'})));
+got = rowKeys(rows(ismember({rows.document_id}, {'MT', 'PL', 'CS', 'VAL', 'B2', 'PU', 'MG', ...
+    'MT2', 'POS', 'CS2', 'B3', 'MT3'})));
 expect = sort({'MT|S1|method', 'PL|S2|method', 'CS|S1|coordinate_system', ...
-    'CS|S2|coordinate_system', 'VAL|S1|value', 'B2|S1|owner', 'PU|S1|purpose'});
+    'CS|S2|coordinate_system', 'VAL|S1|value', 'B2|S1|owner', 'PU|S1|purpose', ...
+    'MT2|S1|method', 'POS|S2|value', 'CS2|S2|coordinate_system', 'B3|S2|owner', 'MT3|S2|method'});
 fprintf('testASupportingDocumentBelongsToTheSessionsThatUseIt: %s\n', strjoin(got, ', '));
 verifyEqual(testCase, got, expect);
 verifyEqual(testCase, db.sessionsOf('MG'), {});
-verifyEqual(testCase, db.sessionsOf('MT2'), {});
+verifyTrue(testCase, db.verifySessionMembership().same);
+end
+
+function testABodyOrValuePassesItsSessionsToWhatItNames(testCase)
+% [a body or value passes its sessions to what it names]: as the users come
+% and go, so do the sessions. Removing O8 takes POS, B3 and so CS2 and MT3
+% out of S2; removing VAL's users (O6, R_v) takes VAL, B2 and MT2 out of S1
+db = testCase.TestData.db;
+docs = supportingDocs();
+db.add([graph(), docs], 'Validate', false);
+ids = cellfun(@(d) did2.document.idOf(d), docs, 'UniformOutput', false);
+db.remove('O8');
+for id = {'POS', 'B3', 'CS2', 'MT3'}
+    verifyEqual(testCase, db.sessionsOf(id{1}), {}, id{1});
+end
+db.add(docs{strcmp(ids, 'O8')}, 'Validate', false);
+verifyEqual(testCase, db.sessionsOf('CS2'), {'S2'});
+verifyEqual(testCase, db.sessionsOf('MT3'), {'S2'});
+db.remove('O6');
+db.remove('R_v');
+for id = {'VAL', 'B2', 'MT2'}
+    verifyEqual(testCase, db.sessionsOf(id{1}), {}, id{1});
+end
+db.add(docs{strcmp(ids, 'R_v')}, 'Validate', false);
+verifyEqual(testCase, db.sessionsOf('MT2'), {'S1'});
 verifyTrue(testCase, db.verifySessionMembership().same);
 end
 
@@ -470,6 +499,9 @@ function docs = supportingDocs()
 %   S1 and S2 once O6 names C in S1)
 % VAL: a standalone value (mass) named by O6 (S1) and R_v (scoped to EP1,
 %   so S1); B2 a sampled_body owned by VAL, naming MT2 by method_id
+% O8: an interaction naming C in S2 and the position value POS by value_id;
+%   POS names the coordinate_system CS2; B3, a sampled_body owned by O8,
+%   names the method MT3
 % PU: a purpose of O1 (S1); MG: a migration
 obs = {'interaction', 'statement', 'base'};
 docs = {
@@ -488,6 +520,11 @@ docs = {
     flat('PU', 'purpose', {'base'}, {'interaction_id', 'O1'})
     flat('MG', 'migration', {'base'}, {})
     flat('MT2', 'method', {'base'}, {})
+    flat('O8', 'observation', obs, {'entity_id', 'C', 'frame_id', 'S2', 'value_id', 'POS'})
+    flat('POS', 'position', {'value', 'data', 'base'}, {'coordinate_system_id', 'CS2'})
+    flat('CS2', 'coordinate_system', {'base'}, {})
+    flat('B3', 'sampled_body', {'data_body', 'data', 'base'}, {'owner_id', 'O8', 'method_id', 'MT3'})
+    flat('MT3', 'method', {'base'}, {})
     };
 docs = reshape(docs, 1, []);
 end

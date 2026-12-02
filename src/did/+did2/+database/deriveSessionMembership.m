@@ -9,8 +9,10 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   relation's sessions], [session membership is its own table]; 2026-12-02
 %   [the session index is updated incrementally], [a timed relation falls
 %   back to all its ends' sessions], [a supporting document belongs to the
-%   sessions that use it]; did-schema #414, the flat-layout plan's section 7
-%   table). It is the one function the SQLite index is built by
+%   sessions that use it], [a body or value passes its sessions to what it
+%   names], [a pipeline named by method_id is a supporting document], [a body
+%   owned by a value follows the value]; did-schema #414, the flat-layout
+%   plan's section 7 table). It is the one function the SQLite index is built by
 %   (did2.database.sqlitedb: rebuildSessionMembership, and the incremental
 %   upkeep of add and remove) once the schema has no `session_id` edge. It
 %   reads nothing from disk.
@@ -55,7 +57,9 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
 %     method                  a method, or a pipeline entity, through an
-%                             interaction that names it by `method_id`
+%                             interaction that names it by `method_id`; a
+%                             method also through a data body or a
+%                             standalone value naming it
 %     relation_epoch          a relation with an `epoch_id`: that epoch's session
 %     relation_time           a timed relation: the sessions of its ends whose
 %                             time overlaps the relation's
@@ -65,7 +69,8 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %     entity                  an assertion: its entity's sessions
 %     passes                  an assertion: the sessions of an entity it reaches
 %                             through relations whose `passes` carries it
-%     coordinate_system       a coordinate_system: the statements using it by
+%     coordinate_system       a coordinate_system: the statements, data bodies
+%                             and standalone values naming it by
 %                             `coordinate_system_id`
 %     value                   a standalone value document: the statements and
 %                             relations naming it by `value_id`
@@ -84,13 +89,20 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %
 %   A SUPPORTING DOCUMENT ([a supporting document belongs to the sessions
 %   that use it]) has no membership of its own; it belongs to the sessions of
-%   the documents that use it: a method (or a pipeline, an entity) those of
-%   the interactions naming it by `method_id`; a coordinate_system those of
-%   the statements (interactions and assertions) naming it by
+%   the documents that use it: a method (or a pipeline, an entity: [a
+%   pipeline named by method_id is a supporting document]) those of the
+%   interactions naming it by `method_id`; a coordinate_system those of the
+%   statements (interactions and assertions) naming it by
 %   `coordinate_system_id`; a standalone value document (a `value` that is
 %   not a statement) those of the statements and relations naming it by
 %   `value_id`; a purpose those of the interactions its `interaction_id`
-%   names. A data body owned by a value document takes the value's sessions.
+%   names. A data body owned by a value document takes the value's sessions
+%   ([a body owned by a value follows the value]). A data body or a
+%   standalone value naming a method by `method_id`, or a coordinate_system
+%   by `coordinate_system_id`, is a user of it too, so the method or
+%   coordinate_system also takes the body's or value's sessions ([a body or
+%   value passes its sessions to what it names]; a body's sessions come from
+%   its owner).
 %
 %   A SHARED CLOCK. Two readings are on one clock when both are instants (a
 %   date with `Z` or a named zone), both are local wall-clock dates on the same
@@ -102,8 +114,9 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   back to all its ends' sessions]: the fallback is per relation).
 %
 %   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
-%   epochs, times, interactions, entities, relations, assertions, supporting
-%   documents, data bodies, v1 documents. A document reads another's
+%   epochs, times, interactions, entities, relations, assertions, standalone
+%   values, data bodies, then methods, coordinate_systems and purposes, then
+%   v1 documents. A document reads another's
 %   sessions only when the other comes earlier: an earlier kind, or the same
 %   kind earlier in ORDER; otherwise it reads none (a relation whose end is
 %   an assertion takes nothing from that end). The rule is applied
@@ -252,36 +265,29 @@ for kX = find(strcmp(kinds, 'assertion') & compute)
     end
 end
 
-% 8. a supporting document: the sessions of the documents that use it
-for kX = find(ismember(kinds, {'method', 'coordinate_system', 'value'}) & compute)
+% 8. a standalone value: the statements and relations naming it by value_id
+for kX = find(strcmp(kinds, 'value') & compute)
     read(kX, ['in:' ids{kX}]);
 end
-for uX = 1:n
-    kindX = kinds{uX};
-    edX = docs(uX).edges;
-    for jX = 1:numel(edX)
-        switch char(edX(jX).name)
-            case 'method_id'
-                usesX = strcmp(kindX, 'interaction');
-                wantX = 'method';
-            case 'coordinate_system_id'
-                usesX = any(strcmp(kindX, {'interaction', 'assertion'}));
-                wantX = 'coordinate_system';
-            case 'value_id'
-                usesX = any(strcmp(kindX, {'interaction', 'assertion', 'relation'}));
-                wantX = 'value';
-            otherwise
-                continue;
-        end
-        if ~usesX
-            continue;
-        end
-        tX = lookup(char(edX(jX).target));
-        if tX > 0 && strcmp(kinds{tX}, wantX)
-            addFrom(tX, uX, wantX);
-        end
+usedBy('value_id', {'interaction', 'assertion', 'relation'}, 'value');
+
+% 9. a data body: its owner's (a statement, a relation, or a value)
+for kX = find(strcmp(kinds, 'data_body') & compute)
+    ownX = edgeTargets(docs(kX), 'owner_id');
+    for jX = 1:numel(ownX)
+        addFrom(kX, lookupFor(kX, ownX{jX}), 'owner');
     end
 end
+
+% 10. a method or coordinate_system: the sessions of what names it (a
+% statement, a data body or a standalone value: [a body or value passes its
+% sessions to what it names]); a purpose: its interactions'
+for kX = find(ismember(kinds, {'method', 'coordinate_system'}) & compute)
+    read(kX, ['in:' ids{kX}]);
+end
+usedBy('method_id', {'interaction', 'data_body', 'value'}, 'method');
+usedBy('coordinate_system_id', {'interaction', 'assertion', 'data_body', 'value'}, ...
+    'coordinate_system');
 for kX = find(strcmp(kinds, 'purpose') & compute)
     intX = edgeTargets(docs(kX), 'interaction_id');
     for jX = 1:numel(intX)
@@ -292,15 +298,7 @@ for kX = find(strcmp(kinds, 'purpose') & compute)
     end
 end
 
-% 9. a data body: its owner's
-for kX = find(strcmp(kinds, 'data_body') & compute)
-    ownX = edgeTargets(docs(kX), 'owner_id');
-    for jX = 1:numel(ownX)
-        addFrom(kX, lookupFor(kX, ownX{jX}), 'owner');
-    end
-end
-
-% 10. a document carried whole as v1: its base.session_id
+% 11. a document carried whole as v1: its base.session_id
 for kX = find(strcmp(kinds, 'v1') & compute)
     sidX = char(docs(kX).v1Session);
     if ~isempty(sidX)
@@ -341,6 +339,23 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
 
 % ---- nested helpers (they share mem, docs, kinds, steps, order, compute,
 % reads, ids, byId, report, readings, children and passes with the parent) ----
+
+    function usedBy(edgeName, userKinds, want)
+        % every document of a USERKINDS kind naming a WANT document by
+        % EDGENAME gives it its sessions (via WANT)
+        for u = find(ismember(kinds, userKinds))
+            ed = docs(u).edges;
+            for j = 1:numel(ed)
+                if ~strcmp(char(ed(j).name), edgeName)
+                    continue;
+                end
+                t = lookup(char(ed(j).target));
+                if t > 0 && strcmp(kinds{t}, want)
+                    addFrom(t, u, want);
+                end
+            end
+        end
+    end
 
     function read(r, key)
         % document R's derivation read KEY (an id, or 'in:<id>')
@@ -723,12 +738,14 @@ switch kind
         s = 6;
     case 'assertion'
         s = 7;
-    case {'method', 'coordinate_system', 'value', 'purpose'}
+    case 'value'
         s = 8;
     case 'data_body'
         s = 9;
-    case 'v1'
+    case {'method', 'coordinate_system', 'purpose'}
         s = 10;
+    case 'v1'
+        s = 11;
     otherwise
         s = 0;
 end
