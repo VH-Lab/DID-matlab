@@ -112,13 +112,29 @@ names = c.loadedClasses.keys();
 concrete = names(cellfun(@(n) ~isAbstract(c, n), names));
 kinds = {};
 directions = {};
+root = '';
 for k = 1:numel(concrete)
     rule = c.valueKindRule(concrete{k});
     if ~isempty(rule) && ~any(strcmp(c.superclasses(concrete{k}), char(rule.root)))
         directions{end+1} = concrete{k}; %#ok<AGROW>
+        root = char(rule.root);
     end
-    if any(strcmp(c.superclasses(concrete{k}), 'value'))
-        kinds{end+1} = concrete{k}; %#ok<AGROW>
+end
+% a value kind: a concrete descendant of the rule's root whose whole chain is
+% the root, its ancestors and its descendants. A class that also descends
+% from something else (clock_alignment, a relation; a named calculator, a
+% statement) is a document class of its own, not a kind a direction lists.
+if ~isempty(root)
+    upper = [{root}, c.superclasses(root)];
+    for k = 1:numel(concrete)
+        chain = c.classChain(concrete{k});
+        if ~any(strcmp(chain, root))
+            continue;
+        end
+        inTree = cellfun(@(x) any(strcmp(upper, x)) || any(strcmp(c.superclasses(x), root)), chain);
+        if all(inTree)
+            kinds{end+1} = concrete{k}; %#ok<AGROW>
+        end
     end
 end
 verifyNotEmpty(testCase, directions, 'no class takes a value kind: nothing was measured');
