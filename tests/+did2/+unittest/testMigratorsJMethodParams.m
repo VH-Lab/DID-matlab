@@ -897,18 +897,15 @@ verifyEqual(testCase, n, 1, 'one method, no pipeline relation');
 end
 
 function testAVmspikeFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
-% another filter algorithm (vmnospikes' removespikes has no decided term), a
-% parameter other than MedFilterWidth, or no name for the pipeline group:
-% carried whole as v1 (carry-186)
+% another filter algorithm (vmnospikes' removespikes has no decided term) or
+% a parameter other than MedFilterWidth: carried whole as v1 (carry-186)
 v1 = vmspikeBody('vm_c1', 'sess_A', 'elem_1', 't00001', '');
 v1.vmspikefilteringparameters.filter_algorithm = 'removespikes';
 v2 = vmspikeBody('vm_c2', 'sess_A', 'elem_1', 't00001', '');
 v2.vmspikefilteringparameters.filter_algorithm = 'medfilt1';
 v2.vmspikefilteringparameters.filter_algorithm_parameters = struct( ...
     'filter_algorithm_parameter_name', 'order', 'filter_algorithm_parameter_value', 4);
-v3 = vmspikeBody('vm_c3', 'sess_A', 'elem_1', 't00001', '');
-v3.base.name = '';
-cases = {v1, 'removespikes'; v2, 'order'; v3, 'base.name'};
+cases = {v1, 'removespikes'; v2, 'order'};
 for k = 1:size(cases, 1)
     out = runJ(cases{k, 1});
     verifyEmpty(testCase, out.quarantine, cases{k, 2});
@@ -919,6 +916,28 @@ for k = 1:size(cases, 1)
         && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), '[carry-186]') ...
         && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), cases{k, 2}), cases{k, 2});
 end
+end
+
+function testAnUnnamedPipelineIsNamedFromItsV1Class(testCase)
+% [an unnamed pipeline is named from its v1 class] (Decided by Jess Haley,
+% 2026-12-02): a pipeline whose v1 document has an empty base.name is named
+% from its v1 class ("vmspike filtering") and migrates, instead of being
+% carried; the settings keep v1's (empty) name
+v1 = vmspikeBody('vm_un', 'sess_A', 'elem_1', 't00001', '');
+v1.base.name = '';
+out = runJ(v1);
+verifyEmpty(testCase, out.quarantine);
+verifyEmpty(testCase, out.passthrough, 'migrated, not carried');
+steps = pipelineSteps(testCase, out, 'vm_un');
+verifyNumElements(testCase, steps, 2);
+g = out.migrated(cellfun(@(d) strcmp(d.get('base.id'), 'vm_un'), out.migrated));
+verifyEqual(testCase, char(g{1}.get('entity.name')), 'vmspike filtering');
+e = extractionBody('sep_un', '', 'sess_A');
+out = runJ(e);
+verifyEmpty(testCase, out.quarantine);
+g = out.migrated(cellfun(@(d) strcmp(d.get('base.id'), 'sep_un'), out.migrated));
+assertNumElements(testCase, g, 1);
+verifyEqual(testCase, char(g{1}.get('entity.name')), 'spike extraction');
 end
 
 function testVmspikeDefersItsEpochToTheEpochPass(testCase)

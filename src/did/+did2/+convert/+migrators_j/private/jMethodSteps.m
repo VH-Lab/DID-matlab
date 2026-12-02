@@ -13,11 +13,11 @@ function [bodies, unplaced] = jMethodSteps(preBody, bodies, before, after)
 %   group, named by PREBODY's base.name, and the ordered `member of`
 %   relations, BEFORE, then the settings method, then AFTER.
 %
-%   UNPLACED is non-empty when the pipeline cannot be built without
-%   inventing a value: PREBODY states no base.name, which the group needs
-%   (carry-186). The caller then carries the document whole as v1. Called
-%   with BODIES {} it only makes that check, so a caller can carry the
-%   untouched source before building (or deferring) anything.
+%   The group is named by PREBODY's base.name, or, when that is empty, by a
+%   readable form of its v1 class ([an unnamed pipeline is named from its v1
+%   class], Jess Haley, 2026-12-02: "vmspike filtering"). UNPLACED is
+%   therefore always empty today; a caller that passes BODIES {} gets only
+%   that check, before building (or deferring) anything.
 %
 %   [multi-step methods are pipelines] (Decided by Jess Haley, 2026-12-01,
 %   did-schema did_v2_go_forward_class_audit.md). [the pipeline carries the
@@ -40,9 +40,9 @@ if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, '
     name = strtrim(jGetChar(preBody.base, 'name'));
 end
 if isempty(name)
-    unplaced{end+1} = ['[carry-186] base.name (empty: the pipeline group of a ' ...
-        'multi-step method needs a name, which is not invented)'];
-    return;
+    % [an unnamed pipeline is named from its v1 class] (Decided by Jess
+    % Haley, 2026-12-02): a readable form of the v1 class name
+    name = classLabel(preBody);
 end
 if isempty(bodies) || ~isstruct(bodies{1}) || ~isfield(bodies{1}, 'method')
     return;   % a carry (or the check before the build, BODIES {}): nothing to add
@@ -86,5 +86,22 @@ function l = paramList(p)
 l = [];
 if ~isempty(p)
     l = did2.build.list(p{:});
+end
+end
+
+function n = classLabel(preBody)
+%CLASSLABEL A readable form of the v1 class name: snake_case words, without
+%   'parameters' ([an unnamed pipeline is named from its v1 class]).
+cn = '';
+if isfield(preBody, 'document_class') && isfield(preBody.document_class, 'class_name')
+    cn = char(preBody.document_class.class_name);
+end
+switch cn
+    case 'vmspikefilteringparameters'
+        n = 'vmspike filtering';   % the decision's own example
+    otherwise
+        w = strsplit(cn, '_');
+        w = w(~strcmp(w, 'parameters') & ~cellfun(@isempty, w));
+        n = strjoin(w, ' ');
 end
 end

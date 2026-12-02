@@ -549,15 +549,13 @@ function testATreatmentNonMolarUnitIsUnchanged(testCase)
 % CONTROL: a unit the table does not name is written as before, and round
 % trips exactly: Babu's percent volume per volume (NCIT:C48571) as an
 % ingredient's concentration, and the treatmentMaker drug's mg/kg as the
-% dose's amount per body mass. UPDATED 2026-12-01: the chemical is the
-% registered haloperidol (CHEBI:5613); Babu's isoamylol (CHEBI:15837) has no
-% registry row, so the armed term check refuses it (the unit, which this
-% control is about, is unchanged)
+% dose's amount per body mass. Babu's isoamylol (CHEBI:15837) is registered
+% ([fixture diluent and odorant terms registered], Jess Haley, 2026-12-02)
 v1 = birrenCno();
 v1.treatment_drug.location_ontologyName = 'UBERON:0001179';
 v1.treatment_drug.location_name = 'peritoneal cavity';
 v1.treatment_drug.mixture_table = sprintf(['ontologyName,name,value,ontologyUnit,unitName\n' ...
-    'CHEBI:5613,haloperidol,10,NCIT:C48571,Percent Volume per Volume\n']);
+    'CHEBI:15837,isoamylol,10,NCIT:C48571,Percent Volume per Volume\n']);
 out = runRaw(v1);
 assertEmpty(testCase, out.quarantine);
 conc = concentrationOf(testCase, out);
