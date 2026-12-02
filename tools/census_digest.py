@@ -1157,6 +1157,41 @@ POST_PASSES = [
         ("syncrule_software_emitted", "  software entities appended"),
         ("syncrule_fold_quarantined", "QUARANTINED device-pair folds (rule kept)"),
     ]),
+
+    # The time model (did-schema #306, step 3). On a schema that does NOT
+    # declare it (`time_model_declared` 0, did-schema main today) every
+    # `converted_*` row is 0 BY CONSTRUCTION and the only reading is the
+    # dev_global_time measurement ([dev_global_time unit is measured], Jess
+    # Haley, 2026-12-02): how many references, and how many readings are
+    # datenum-sized (about 700,000) or seconds-sized. The value range is
+    # printed by runCorpusDiscovery (a range does not sum across corpora).
+    ("time_model_fold", "did2.convert.resolveTimeModel", [
+        ("documents_inspected", "documents inspected  <- THE DENOMINATOR"),
+        ("time_model_declared", "schema declares the time model (1) or not (0)"),
+        ("relative_time_references_seen", "relative_time_reference documents"),
+        ("absolute_time_references_seen", "absolute_time_reference documents"),
+        ("epoch_entities_seen", "epoch entities"),
+        ("dev_global_time_references", "dev_global_time references (MEASURED, not migrated)"),
+        ("dev_global_time_datenum_sized", "  readings datenum-sized (a datenum?)"),
+        ("dev_global_time_seconds_sized", "  readings seconds-sized (seconds?)"),
+        ("converted", "written as time_reference"),
+        ("converted_session_time", "  one time per session (anchors folded into it)"),
+        ("converted_epoch_during", "  during an epoch, no reading"),
+        ("converted_epoch_reading_seconds", "  epoch reading, device clock (seconds)"),
+        ("converted_extent_reading_seconds", "  device extent on an epoch (seconds)"),
+        ("converted_epoch_reading_datetime", "  epoch reading, date clock (datetime)"),
+        ("converted_extent_reading_datetime", "  device extent on an epoch (datetime)"),
+        ("converted_session_reading_datetime", "  session reading, date clock (datetime)"),
+        ("owner_from_extent", "epoch readings given the owner of the matching extent"),
+        ("owner_unknown", "epoch readings with NO clock owner found"),
+        ("session_anchors_folded", "session anchors FOLDED (listed in folded_ids)"),
+        ("session_times_written", "session times written"),
+        ("referrers_retargeted", "referrers retargeted to a session time"),
+        ("refused_invalid", "REFUSED on validation (left in today's shape)"),
+        ("left_in_todays_shape", "time references LEFT in today's shape"),
+        ("epoch_time_edges_kept", "epoch time_reference_id edges kept (not yet dropped)"),
+        ("interactions_naming_several_times", "statements naming several times"),
+    ]),
 ]
 
 

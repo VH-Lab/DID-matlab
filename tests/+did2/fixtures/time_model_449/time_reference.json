@@ -1,0 +1,224 @@
+{
+    "document_class": {
+        "class_name": "time_reference",
+        "class_version": "5.0.0",
+        "superclasses": [
+            {
+                "class_name": "base"
+            }
+        ],
+        "abstract": false
+    },
+    "depends_on": [
+        {
+            "name": "frame_id",
+            "mustBeNonEmpty": false,
+            "documentation": "What the time belongs to ([frame lives on the time]): an epoch, the session or the dataset, or a standing group entity of epochs, the last only for a time with no reading ([group of epochs frames a statement]; rule reading_one_epoch_frame). An epoch's times are found by this edge ([times are linked from the time, not the epoch], Jess Haley 2026-12-02). With no `origin_id` a relative reading counts from its frame ([what a time is measured from]).",
+            "must_refer_to_document_class": "entity",
+            "multiple": true,
+            "min_count": 0,
+            "ordered": false
+        },
+        {
+            "name": "origin_id",
+            "mustBeNonEmpty": false,
+            "documentation": "Optional: what a relative reading counts from ([what a time is measured from]): an epoch, a device (its own continuous clock), the session or dataset, an interaction, or another time. Origins do not loop (rule origin_acyclic). Never beside a date reading (rule absolute_reading_no_origin).",
+            "must_refer_to_document_class": "base",
+            "multiple": false
+        },
+        {
+            "name": "clock_owner_id",
+            "mustBeNonEmpty": false,
+            "documentation": "Optional: whose clock counted the seconds, a device entity ([time readings have no clock term]); required when the origin is an epoch or a device (rule relative_reading_owner, checked by did2.build.checkTimeOrigins, which holds the origin).",
+            "must_refer_to_document_class": "entity",
+            "multiple": false
+        }
+    ],
+    "file": [],
+    "fields": [
+        {
+            "name": "value",
+            "type": "structure",
+            "blank_value": {},
+            "default_value": {},
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "The time ([time fields are value start and end], Jess Haley 2026-12-01): `start` and `end`, each one reading. Both absent: a time with no numbers, during its frame ([no epoch is during the session]). Optional while `relative_time_reference` and `absolute_time_reference` remain (#306 step 4 retires them; their own `value` is in their own block).",
+            "constraints": {},
+            "fields": [
+                {
+                    "name": "start",
+                    "type": "structure",
+                    "blank_value": {},
+                    "default_value": {},
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The first instant the time covers ([interval ends are inclusive]: `end` is the last instant covered, a recording's last sample, a date's last unit at its written precision; no duration is stored). ONE reading ([one reading per time]): `seconds` (a relative reading) or `datetime` (a date reading), never both ([time fields are value start and end]).",
+                    "constraints": {},
+                    "fields": [
+                        {
+                            "name": "seconds",
+                            "type": "double",
+                            "blank_value": 0.0,
+                            "default_value": 0.0,
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "A relative reading: seconds counted from the origin (`origin_id`, else the one `frame_id`: [what a time is measured from]) on the clock of `clock_owner_id` ([time readings have no clock term]).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "datetime",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "A date reading: ISO 8601 date or date-time, written at the precision the source had and never padded ([date-time written at source precision], Jess Haley 2026-12-02). With a trailing `Z` or a `zone` it is an instant; without either it is local wall-clock time on its frame's clock, comparable only with readings on that clock, never converted to UTC on a guess ([a date reading is an ISO date-time, zone only when known]). A bare UTC offset (`+05:00`) is not a zone. Never beside an `origin_id` (rule absolute_reading_no_origin).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "zone",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "Optional: the named time zone of `datetime` (`America/New_York`, not an offset); with it the reading is an instant ([a date reading is an ISO date-time, zone only when known]).",
+                            "constraints": {}
+                        }
+                    ]
+                },
+                {
+                    "name": "end",
+                    "type": "structure",
+                    "blank_value": {},
+                    "default_value": {},
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The last instant the time covers ([interval ends are inclusive]: `end` is the last instant covered, a recording's last sample, a date's last unit at its written precision; no duration is stored). ONE reading ([one reading per time]): `seconds` (a relative reading) or `datetime` (a date reading), never both ([time fields are value start and end]).",
+                    "constraints": {},
+                    "fields": [
+                        {
+                            "name": "seconds",
+                            "type": "double",
+                            "blank_value": 0.0,
+                            "default_value": 0.0,
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "A relative reading: seconds counted from the origin (`origin_id`, else the one `frame_id`: [what a time is measured from]) on the clock of `clock_owner_id` ([time readings have no clock term]).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "datetime",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "A date reading: ISO 8601 date or date-time, written at the precision the source had and never padded ([date-time written at source precision], Jess Haley 2026-12-02). With a trailing `Z` or a `zone` it is an instant; without either it is local wall-clock time on its frame's clock, comparable only with readings on that clock, never converted to UTC on a guess ([a date reading is an ISO date-time, zone only when known]). A bare UTC offset (`+05:00`) is not a zone. Never beside an `origin_id` (rule absolute_reading_no_origin).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "zone",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "Optional: the named time zone of `datetime` (`America/New_York`, not an offset); with it the reading is an instant ([a date reading is an ISO date-time, zone only when known]).",
+                            "constraints": {}
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "clock_tolerance",
+            "type": "time",
+            "blank_value": 0.0,
+            "default_value": {
+                "seconds": 0.0,
+                "source_unit": {
+                    "node": "",
+                    "name": ""
+                },
+                "source_numeric": 0.0,
+                "approximate": false,
+                "tolerance": {}
+            },
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "The stated precision of the TIMELINE these times are expressed on -- NOT of any one value. ABSENT = no stated tolerance. De-encoded from NDI's `approx_` clocktype prefix, which documents +/-5 s in a docstring (+ndi/+time/clocktype.m:21,23,26): approx_utc -> clock: utc + clock_tolerance {seconds: 5}. The migrator supplies the 5 from writer semantics -- transcription, not invention. On the ROOT because a tolerance-bearing UTC time can be an absolute_time_reference (a wall-clock instant) or a relative_time_reference (offsets on the UTC clock); for absolute_time_reference the timeline is UTC by construction.",
+            "constraints": {}
+        }
+    ],
+    "rules": [
+        {
+            "name": "absolute_reading_no_origin",
+            "fields": [
+                "value.start.datetime",
+                "value.end.datetime"
+            ],
+            "statement": "A date reading counts from nothing: no `origin_id` beside a `datetime` (Jess Haley 2026-11-30 [time combinations refused by rule], [one time reference class])."
+        },
+        {
+            "name": "relative_reading_owner",
+            "fields": [
+                "value.start.seconds",
+                "value.end.seconds"
+            ],
+            "statement": "A relative reading whose origin (the `origin_id`, else the one `frame_id`) is an epoch or a device names its clock's owner by `clock_owner_id` ([time combinations refused by rule], [time readings have no clock term]). The origin is another document, so the check is did2.build.checkTimeOrigins."
+        },
+        {
+            "name": "reading_one_epoch_frame",
+            "fields": [
+                "value.start",
+                "value.end"
+            ],
+            "statement": "No reading on a time whose frame lists several epochs, by several `frame_id` edges or a group entity ([time combinations refused by rule], [group of epochs frames a statement])."
+        },
+        {
+            "name": "reading_end_not_before_start",
+            "fields": [
+                "value.start",
+                "value.end"
+            ],
+            "statement": "`value.end` is not before `value.start`; ends are inclusive, so end equal to start is allowed ([time combinations refused by rule], [interval ends are inclusive]). Two dates are compared only when both are instants or both are local time."
+        },
+        {
+            "name": "origin_acyclic",
+            "fields": [],
+            "statement": "Following `origin_id` never comes back to a document already passed ([time combinations refused by rule], [what a time is measured from])."
+        }
+    ]
+}

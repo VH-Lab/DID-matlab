@@ -1,0 +1,116 @@
+{
+    "document_class": {
+        "class_name": "clock_alignment",
+        "class_version": "1.0.0",
+        "superclasses": [
+            {
+                "class_name": "relation"
+            },
+            {
+                "class_name": "polynomial"
+            }
+        ]
+    },
+    "depends_on": [
+        {
+            "name": "input_id",
+            "mustBeNonEmpty": true,
+            "documentation": "The timeline this alignment maps FROM. The rule is symmetric but its OUTPUT is directed, which is why these are named endpoints and not one repeated edge. WIDENED 2026-12-02 (Jess Haley, [clock alignment maps two times]): the timeline is a `time_reference`, whose origin and owner say which clock it is; no new edges. Today's `relative_time_reference` is one (its subclass) until #306 step 4.",
+            "must_refer_to_document_class": "time_reference"
+        },
+        {
+            "name": "output_id",
+            "mustBeNonEmpty": true,
+            "documentation": "The timeline this alignment maps TO. WIDENED 2026-12-02 (Jess Haley, [clock alignment maps two times]): the timeline is a `time_reference`, whose origin and owner say which clock it is; no new edges. Today's `relative_time_reference` is one (its subclass) until #306 step 4.",
+            "must_refer_to_document_class": "time_reference"
+        },
+        {
+            "name": "clock_alignment_configuration_id",
+            "mustBeNonEmpty": true,
+            "documentation": "The rule that produced this alignment.",
+            "must_refer_to_document_class": "clock_alignment_configuration"
+        },
+        {
+            "name": "clock_alignment_policy_id",
+            "mustBeNonEmpty": true,
+            "documentation": "The policy this alignment belongs to.",
+            "must_refer_to_document_class": "clock_alignment_policy"
+        }
+    ],
+    "file": [],
+    "fields": [
+        {
+            "name": "relation",
+            "type": "ontology_term",
+            "blank_value": {
+                "node": "",
+                "name": ""
+            },
+            "default_value": {
+                "node": "",
+                "name": ""
+            },
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "The alignment relation, as a term. Bound (preferred) to the `clock_alignment` rows of binding_registry_meta.relation_bindings, from which the allowed values are generated (Jess Haley 2026-10-22 [clock alignment relation bound]): today the one kind did2.convert.resolveClockAlignment's bodies write, \"temporally aligned with\", which passes nothing (T17). Its node is still empty: this is a MAPPING predicate, not an OWL-Time interval relation, so it cannot reuse relative_time_reference's binding, and no term is decided for it.",
+            "constraints": {
+                "binding": {
+                    "root": "did_relation_clock_alignment",
+                    "expansion": "value_set",
+                    "values": [
+                        {
+                            "node": "EMPTY:0000440",
+                            "name": "temporally aligned with"
+                        }
+                    ],
+                    "strength": "preferred",
+                    "source": "binding_registry_meta.relation_bindings"
+                }
+            },
+            "fields": [
+                {
+                    "name": "node",
+                    "type": "char",
+                    "blank_value": "",
+                    "default_value": "",
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                    "constraints": {}
+                },
+                {
+                    "name": "name",
+                    "type": "char",
+                    "blank_value": "",
+                    "default_value": "",
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The human-readable label.",
+                    "constraints": {}
+                }
+            ]
+        },
+        {
+            "name": "cost",
+            "type": "double",
+            "blank_value": 0.0,
+            "default_value": 0.0,
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "The path-finding edge weight. On the leaf rather than inside `value` because it is a property of the ALIGNMENT, not of the polynomial.",
+            "constraints": {}
+        }
+    ]
+}

@@ -119,5 +119,14 @@ if ~isempty(options.ClockTolerance)
     fields.clock_tolerance = struct('seconds', options.ClockTolerance);
 end
 options.Files = {};
+cache = schemaCache(options.SchemaCache);
+if cache.hasTimeModel() && ~cache.hasClass('absolute_time_reference')
+    % the time model's schema, with this class retired (did-schema #306):
+    % today's shape, held for did2.convert.resolveTimeModel (heldTimeShape)
+    ct = [];
+    if isfield(fields, 'clock_tolerance'); ct = fields.clock_tolerance; end
+    doc = heldTimeShape('absolute_time_reference', value, ct, struct(), options);
+    return;
+end
 doc = forward('absolute_time_reference', fields, struct(), options);
 end

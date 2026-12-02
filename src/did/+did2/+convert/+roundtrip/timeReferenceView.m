@@ -42,7 +42,12 @@ function [bodies, viewed] = timeReferenceView(bodies, others)
 %   to microseconds), so the inverses rebuild v1's numbers.
 %
 %   The view's `referent_id` is the origin (seconds) or the one frame (a
-%   date, or no reading), as today's writers set it; `clock_tolerance` stays
+%   date, or no reading), as today's writers set it. A time an EPOCH HOLDS
+%   (an epoch entity in BODIES or OTHERS names it by `time_reference_id`)
+%   is a device's extent on that epoch, which today's did2.convert.epochMint
+%   refers to the device: its `referent_id` is the `clock_owner_id`, or, with
+%   no owner, the epoch's session (an untied extent), as
+%   did2.convert.resolveTimeModel writes them (step 3). `clock_tolerance` stays
 %   where both shapes keep it. A time whose `start` and `end` are of
 %   different kinds, or a date that cannot be read, is not placed.
 %
@@ -71,8 +76,27 @@ for k = 1:numel(pool)
         byId(id) = k;
     end
 end
+% the epoch that holds each time (its `time_reference_id`), for the extents
+% (read only for the times in BODIES, and the entity type only of a document
+% that names one: the pool is the whole batch)
+holder = containers.Map('KeyType', 'char', 'ValueType', 'double');
+wanted = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = find(isTime)
-    [v, ok] = viewOf(bodies{k}, pool, byId);
+    id = idOf(bodies{k});
+    if ~isempty(id); wanted(id) = true; end
+end
+for k = 1:numel(pool)
+    if ~isstruct(pool{k}) || ~isfield(pool{k}, 'entity')
+        continue;
+    end
+    tr = edges(pool{k}, 'time_reference_id');
+    hit = tr(cellfun(@(t) isKey(wanted, t) && ~isKey(holder, t), tr));
+    if ~isempty(hit) && strcmp(entityKind(pool{k}), 'epoch')
+        for t = 1:numel(hit); holder(hit{t}) = k; end
+    end
+end
+for k = find(isTime)
+    [v, ok] = viewOf(bodies{k}, pool, byId, holder);
     if ok
         bodies{k} = v;
         viewed = viewed + 1;
@@ -88,7 +112,7 @@ tf = isstruct(b) && isscalar(b) && isfield(b, 'document_class') ...
     && strcmp(char(b.document_class.class_name), 'time_reference');
 end
 
-function [b, ok] = viewOf(b, pool, byId)
+function [b, ok] = viewOf(b, pool, byId, holder)
 ok = false;
 value = struct();
 if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time_reference) ...
@@ -149,6 +173,20 @@ elseif kindOf(s) == "datetime" && (isempty(e) || kindOf(e) == "datetime")
     end
 else
     return;
+end
+if ~(isempty(s) && isempty(e)) && isKey(holder, idOf(b))
+    % a device's extent on the epoch that holds it: today's referent is the
+    % device (the owner), or the epoch's session for an untied extent
+    owner = edges(b, 'clock_owner_id');
+    if isscalar(owner)
+        referent = owner{1};
+    else
+        ses = edges(pool{holder(idOf(b))}, 'session_id');
+        if ~isscalar(ses)
+            return;
+        end
+        referent = ses{1};
+    end
 end
 b.document_class.class_name = 'relative_time_reference';
 b.relative_time_reference = struct('value', old);

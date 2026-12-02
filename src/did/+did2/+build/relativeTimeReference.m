@@ -111,8 +111,34 @@ if ~isempty(options.ClockTolerance)
     fields.clock_tolerance = timeCell(options.ClockTolerance, [], '', [], [], 'ClockTolerance');
 end
 options.Files = {};
+cache = schemaCache(options.SchemaCache);
+if cache.hasTimeModel() && ~cache.hasClass('relative_time_reference')
+    % the time model's schema, with this class retired (did-schema #306):
+    % today's shape, held for did2.convert.resolveTimeModel (heldTimeShape)
+    if isfield(value, 'clock'); value.clock = termOf('clock', value.clock); end
+    if isfield(value, 'relation'); value.relation = relationTerm(value.relation); end
+    ct = [];
+    if isfield(fields, 'clock_tolerance'); ct = fields.clock_tolerance; end
+    doc = heldTimeShape('relative_time_reference', value, ct, ...
+        struct('referent_id', referentId), options);
+    return;
+end
 doc = forward('relative_time_reference', fields, ...
     struct('referent_id', referentId), options);
+end
+
+function t = termOf(kind, t)
+% a clock given by name, as the bound field would complete it
+if ischar(t) || (isstring(t) && isscalar(t))
+    t = struct('node', did2.build.vocabulary(kind, char(t)), 'name', char(t));
+end
+end
+
+function t = relationTerm(t)
+% an OWL-Time interval relation given by name ('intervalDuring')
+if ischar(t) || (isstring(t) && isscalar(t))
+    t = struct('node', ['time:' char(t)], 'name', char(t));
+end
 end
 
 function c = timeCell(seconds, sourceValue, sourceUnit, approximate, tol, optName)

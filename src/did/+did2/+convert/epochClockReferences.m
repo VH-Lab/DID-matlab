@@ -166,6 +166,17 @@ for k = 1:n
     % check that caught a real dead variable in pyraview.m and correctly spared
     % a live one in jAcquisitionChannels.m (since removed).
     [bareClock, toleranceSeconds] = deEncodeApprox(clockName);
+    if strcmp(bareClock, 'dev_global_time') && did2.schema.cache.shared().hasTimeModel()
+        % [dev_global_time unit is measured] (Decided by Jess Haley,
+        % 2026-12-02, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+        % on the schema that declares the time model, an epoch with this
+        % clock is carried as v1 until the clock's unit is measured; refused
+        % here, so the caller keeps its source (did2.convert.resolveTimeModel
+        % measures the clock: its report's `dev_global_time`). Today's
+        % schema is unchanged.
+        stats.refused = stats.refused + 1;
+        continue;
+    end
     % did-schema #88: a relative_time_reference whose referent is the epoch
     % (`referent_id`; `relative_to` before #73), built through did2.build.
     ct = [];

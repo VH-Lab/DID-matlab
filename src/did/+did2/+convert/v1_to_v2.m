@@ -304,6 +304,15 @@ did2.convert.deferredElementTypes('load', bodies);
 % V_eta_relation_inheritance_plan.md, 2026-10-20) or as the field it always
 % was? See renameOutboundBaseFields.
 sessionEdge = outboundSchemaCache(options.SchemaCache).sessionIdIsEdge();
+% Asked once too: does the schema declare the time model's one time class
+% (did2.schema.cache/hasTimeModel; did-schema #306, step 3), and which of
+% today's two time classes does it no longer declare? Today's writers still
+% build those two; on such a schema a document of a class it no longer
+% declares is HELD, unvalidated, for did2.convert.resolveTimeModel, the batch
+% pass that writes it as a `time_reference` (and counts any it cannot), rather
+% than quarantining its whole source. False on did-schema `main` today:
+% nothing changes there.
+heldTimeClasses = timeClassesHeldForTheTimeModel(outboundSchemaCache(options.SchemaCache));
 
 migrated = {};
 quarantine = struct( ...
@@ -868,7 +877,9 @@ for k = 1:numel(bodies)
                         v1NoSchemaNames, v1NoSchemaValues, className);
                 end
             end
-            if options.Validate && ~carried && ~laterStep && ~sourceKept
+            heldForTimeModel = ~isempty(heldTimeClasses) && ~carried && ~laterStep ...
+                && ~sourceKept && any(strcmp(classNameOfBody(outBody), heldTimeClasses));
+            if options.Validate && ~carried && ~laterStep && ~sourceKept && ~heldForTimeModel
                 try
                     doc.validate('SchemaCache', options.SchemaCache);
                 catch vErr
@@ -2550,5 +2561,27 @@ for k = 1:numel(names); counts(k) = tbl.(names{k}); end
 [counts, order] = sort(counts, 'descend');
 for k = 1:min(numel(names), 20)
     fprintf('    %6d  %s\n', counts(k), names{order(k)});
+end
+end
+
+function names = timeClassesHeldForTheTimeModel(cache)
+%TIMECLASSESHELDFORTHETIMEMODEL Today's time classes a time-model schema no
+%   longer declares ({} on any other schema, and on did-schema `main` today).
+names = {};
+if ~cache.hasTimeModel()
+    return;
+end
+for c = {'relative_time_reference', 'absolute_time_reference'}
+    if ~cache.hasClass(c{1})
+        names{end+1} = c{1}; %#ok<AGROW>
+    end
+end
+end
+
+function c = classNameOfBody(b)
+c = '';
+if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
+        && isfield(b.document_class, 'class_name')
+    c = char(b.document_class.class_name);
 end
 end

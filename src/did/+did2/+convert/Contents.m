@@ -100,8 +100,9 @@
 %   carries a BATCH-PASS declaration read by tools/batch_pass_declarations.py)
 %     epochMint, foldGenericFiles, resolveClockAlignment, resolveDatasetEntities,
 %     resolveDeferredBaths, resolveEpochProbemap, resolveOpenmindsCitations,
-%     resolveRegionParts, resolveResponseParameters, resolveValidIntervals
-%     (census only)
+%     resolveRegionParts, resolveResponseParameters, resolveTimeModel (the
+%     time model's writer, only on a schema that declares it; did-schema
+%     #306), resolveValidIntervals (census only)
 %     citationGraphDifferences - where an openMINDS dataset graph's v2
 %                        documents differ from its metadata_editor form's
 %                        (resolveOpenmindsCitations drops a graph that
