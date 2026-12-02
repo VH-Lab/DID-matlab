@@ -304,6 +304,14 @@ assembled = {};
 pendingAnchors = struct('bath_id', {}, 'anchor_id', {}, 'session_id', {}, ...
     'epoch_string', {}, 'epoch_clock', {}, 'clock_source', {});
 seenErrorIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+% THE TIME MODEL (did-schema #306): [a bath on an epoch names the epoch's time
+% on its clock] (Jess Haley, 2026-12-02, R4). epochMint, which mints the
+% epochs' times, re-points each bath at its epoch's time on v1's epoch_clock,
+% or carries the bath whole as v1 (carry-157) when there is no such time; so
+% each handed-on anchor also names the bath's documents and its v1 source
+% (time model only: today's handover is unchanged)
+timeModel = did2.convert.timeModel(options.SchemaCache);
+tmBathDocs = containers.Map('KeyType', 'char', 'ValueType', 'any');
 carriedBodies = {};   % [one-reading quick answers] Q2: v1 sources carried
 carriedNotes = {};    % their carry notes
 for k = 1:numel(q)
@@ -441,6 +449,16 @@ for k = 1:numel(q)
 
     assembled = [assembled, bathBodies]; %#ok<AGROW>
     pendingAnchors(end+1) = anchorInfo; %#ok<AGROW>
+    if timeModel
+        ids = {};
+        for j = 1:numel(bathBodies)
+            if isstruct(bathBodies{j}) && isfield(bathBodies{j}, 'base') ...
+                    && ~strcmp(char(bathBodies{j}.base.id), anchorInfo.anchor_id)
+                ids{end+1} = char(bathBodies{j}.base.id); %#ok<AGROW>
+            end
+        end
+        tmBathDocs(anchorInfo.bath_id) = struct('ids', {ids}, 'v1', v1Body);
+    end
     report.bodies_assembled = report.bodies_assembled + numel(bathBodies);
     report.baths_resolved = report.baths_resolved + 1;
     keep(k) = false;   % resolved -> drop the original deferral
@@ -501,9 +519,21 @@ for k = 1:numel(pendingAnchors)
         report.bath_anchors_no_time = report.bath_anchors_no_time + 1;
         continue;
     end
-    result.deferred_bath_anchors(end+1) = struct('anchor_id', a.anchor_id, ...
+    row = struct('anchor_id', a.anchor_id, ...
         'session_id', a.session_id, 'epoch_string', a.epoch_string, ...
         'epoch_clock', a.epoch_clock);
+    if timeModel
+        % the time model: the bath, its documents and its v1 source (R4)
+        if ~isfield(result.deferred_bath_anchors, 'bath_id')
+            result.deferred_bath_anchors = emptyBathAnchors(true);
+        end
+        d = struct('ids', {{}}, 'v1', struct());
+        if isKey(tmBathDocs, a.bath_id); d = tmBathDocs(a.bath_id); end
+        row.bath_id = a.bath_id;
+        row.document_ids = d.ids;
+        row.v1_body = d.v1;
+    end
+    result.deferred_bath_anchors(end+1) = row;
 end
 report.bath_anchors_handed_over = numel(result.deferred_bath_anchors);
 report.documents_appended = numel(sub.migrated) + numel(carriedBodies);
@@ -885,8 +915,16 @@ if isfield(v1Body, 'epochid') && isstruct(v1Body.epochid) ...
 end
 end
 
-function a = emptyBathAnchors()
-a = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, 'epoch_clock', {});
+function a = emptyBathAnchors(timeModel)
+% TIMEMODEL (the time model's schema, did-schema #306): also the bath's id, its
+% documents and its v1 source, for epochMint's R4 re-pointing or carry
+if nargin < 1; timeModel = false; end
+if timeModel
+    a = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, 'epoch_clock', {}, ...
+        'bath_id', {}, 'document_ids', {}, 'v1_body', {});
+else
+    a = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, 'epoch_clock', {});
+end
 end
 
 function s = charOrEmpty(x)

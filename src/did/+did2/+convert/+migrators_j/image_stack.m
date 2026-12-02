@@ -615,11 +615,9 @@ if did2.convert.timeModel()
         if ok && (tol == 0 || inlineDeclares('clock_tolerance'))
             % [inline times declare repeat and clock tolerance] (Jess Haley,
             % 2026-12-02): approx_utc keeps its 5 s on the inline time
+            % R2 [a bare date-time has no frame and no origin relation]: a
+            % UTC instant with no frame states no origin_relation
             anchor = struct('inline', struct('value', struct('start', struct('datetime', iso))));
-            rel = did2.convert.originRelation('within');
-            if ~isempty(rel)
-                anchor.inline.origin_relation = rel;   % required on every time
-            end
             if tol > 0
                 anchor.inline.clock_tolerance = struct('seconds', tol);
             end

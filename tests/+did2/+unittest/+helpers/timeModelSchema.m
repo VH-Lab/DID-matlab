@@ -80,6 +80,22 @@ if ~contains(txt, '"origin_relation"')
     fwrite(fid, txt, 'char');
     fclose(fid);
 end
+% [a bare date-time has no frame and no origin relation] (Jess Haley,
+% 2026-12-02, R2): origin_relation is required only on a time with a frame or
+% an origin. Until #449 makes it conditional, the copy declares it optional
+% (mustBeNonEmpty false) on the shared and the inline time; DID-matlab's
+% writers state it on every time that has a frame or an origin
+for f = {'time_reference', 'interaction'}
+    p = fullfile(tmp, [f{1} '.json']);
+    txt = fileread(p);
+    out = regexprep(txt, ['("name":\s*"origin_relation",\s*"type":\s*"ontology_term",' ...
+        '[^{}]*?(?:\{[^{}]*\}[^{}]*?)*?"mustBeNonEmpty":\s*)true'], '$1false');
+    if ~strcmp(out, txt)
+        fid = fopen(p, 'w', 'n', 'UTF-8');
+        fwrite(fid, out, 'char');
+        fclose(fid);
+    end
+end
 rules = fullfile(fileparts(which('did2.build.document')), 'private', 'checkRules.m');
 if ~contains(fileread(rules), '''interaction_has_time''')
     p = fullfile(tmp, 'interaction.json');

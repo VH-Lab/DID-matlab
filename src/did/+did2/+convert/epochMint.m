@@ -636,9 +636,12 @@ report = struct( ...
     'bath_anchors_refused_clock_no_time',  0, ...
     'bath_anchors_refused_clock_inherited', 0, ...
     'bath_anchors_refused_clock_unknown',  0, ...
-    ... % the time model's schema only: no decided shape, the bath keeps the
-    ... % session time (0 on today's schema)
-    'bath_anchors_left_time_model',        0, ...
+    ... % the time model's schema only ([a bath on an epoch names the epoch's
+    ... % time on its clock], R4; 0 on today's schema): baths re-pointed at
+    ... % their epoch's time on v1's epoch_clock, and baths carried (carry-157)
+    ... % because the epoch has no one such time
+    'bath_anchors_on_epoch_time',          0, ...
+    'bath_anchors_carried_no_epoch_time',  0, ...
     'bath_anchors_refused_invalid',        0, ...
     'syncrule_already_folded',             0, ...
     'syncrule_edges_stamped',              0, ...
@@ -2719,14 +2722,6 @@ if ~isfield(result, 'deferred_bath_anchors') || isempty(result.deferred_bath_anc
 end
 anchors = result.deferred_bath_anchors;
 report.bath_anchors_handed_over = numel(anchors);
-if did2.convert.timeModel(options.SchemaCache)
-    % THE TIME MODEL (did-schema #306): "during the epoch, on its clock" has no
-    % decided shape (a time with no reading has no clock), and the anchor
-    % handed over is the session's one shared time (did2.convert.sessionTime),
-    % which must not be re-pointed. The baths keep the session time; counted.
-    report.bath_anchors_left_time_model = numel(anchors);
-    return;
-end
 present = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(result.migrated)
     try
@@ -2760,6 +2755,10 @@ for k = 1:numel(result.migrated)
         end
     catch
     end
+end
+if did2.convert.timeModel(options.SchemaCache)
+    [result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options);
+    return;
 end
 rebuilt = {};
 targets = [];
@@ -2855,6 +2854,154 @@ switch raw
     otherwise
         verdict = 'unknown';
 end
+end
+
+function [result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options)
+%BATHONEPOCHTIMES The time model's bath re-pointing (did-schema #306; Decided
+%   by Jess Haley, 2026-12-02, R4 [a bath on an epoch names the epoch's time
+%   on its clock]): each resolved bath's documents name, by
+%   time_reference_id, the epoch's time on v1's epoch_clock (the
+%   time_reference framed by the epoch that holds a reading on that clock:
+%   seconds from the epoch for dev_local_time, a zoneless datetime for
+%   exp_global_time, `Z` for utc; approx_ with clock_tolerance 5), in place of
+%   the session's shared time resolveDeferredBaths gave them. When the epoch
+%   is not in the batch, or holds no one such time, the bath is carried whole
+%   as v1 under carry-157, as a bath whose epoch has no clock record is.
+times = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch -> {id, clock, tol}
+docIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = 1:numel(result.migrated)
+    try
+        b = result.migrated{k}.toStruct();
+    catch
+        continue;
+    end
+    if ~isfield(b, 'base') || ~isfield(b.base, 'id'); continue; end
+    docIdx(char(b.base.id)) = k;
+    if ~strcmp(classNameOf(b), 'time_reference'); continue; end
+    f = depValueOf(b, 'frame_id');
+    if isempty(f) || ~isfield(b, 'time_reference') || ~isfield(b.time_reference, 'value'); continue; end
+    v = b.time_reference.value;
+    if ~isfield(v, 'start') || ~isstruct(v.start); continue; end
+    clk = '';
+    if isfield(v.start, 'seconds') && ~isempty(v.start.seconds) && strcmp(depValueOf(b, 'origin_id'), f)
+        clk = 'dev_local_time';
+    elseif isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
+        clk = 'exp_global_time';
+        if endsWith(char(v.start.datetime), 'Z'); clk = 'utc'; end
+    end
+    if isempty(clk); continue; end
+    tol = 0;
+    if isfield(b.time_reference, 'clock_tolerance') && isstruct(b.time_reference.clock_tolerance) ...
+            && isfield(b.time_reference.clock_tolerance, 'seconds') ...
+            && ~isempty(b.time_reference.clock_tolerance.seconds)
+        tol = double(b.time_reference.clock_tolerance.seconds);
+    end
+    e = struct('id', char(b.base.id), 'clock', clk, 'tol', tol);
+    if isKey(times, f); times(f) = [times(f), e]; else; times(f) = e; end
+end
+changed = {};
+changedAt = [];
+carry = false(1, numel(result.migrated));
+carriedV1 = {};
+carriedNotes = {};
+for k = 1:numel(anchors)
+    a = anchors(k);
+    if ~isfield(a, 'bath_id') || isempty(a.document_ids); continue; end
+    [clockName, tolerance, verdict] = bathClockTerm(a.epoch_clock);
+    key = pairKey(a.session_id, a.epoch_string);
+    hit = {};
+    if strcmp(verdict, 'ok') && isKey(epochByPair, key) && isKey(times, epochByPair(key))
+        cand = times(epochByPair(key));
+        sel = strcmp({cand.clock}, clockName) & [cand.tol] == tolerance;
+        hit = unique({cand(sel).id});
+    end
+    if isscalar(hit)
+        for j = 1:numel(a.document_ids)
+            id = a.document_ids{j};
+            if ~isKey(docIdx, id); continue; end
+            b = result.migrated{docIdx(id)}.toStruct();
+            [b, did] = renameEdgeValue(b, 'time_reference_id', a.anchor_id, hit{1});
+            if did
+                changed{end+1} = b; %#ok<AGROW>
+                changedAt(end+1) = docIdx(id); %#ok<AGROW>
+            end
+        end
+        report.bath_anchors_on_epoch_time = report.bath_anchors_on_epoch_time + 1;
+        continue;
+    end
+    % no one epoch time on that clock: carried whole as v1 (carry-157)
+    for j = 1:numel(a.document_ids)
+        if isKey(docIdx, a.document_ids{j}); carry(docIdx(a.document_ids{j})) = true; end
+    end
+    v1 = a.v1_body;
+    if isfield(v1, 'document_class') && isstruct(v1.document_class)
+        v1.document_class.schema_version = 'did_v1';
+    end
+    carriedV1{end+1} = v1; %#ok<AGROW>
+    carriedNotes{end+1} = sprintf(['[carry-157] needs_mapping: epoch "%s" has no one time on ' ...
+        'its clock %s ([a bath on an epoch names the epoch''s time on its clock])'], ...
+        a.epoch_string, char(a.epoch_clock)); %#ok<AGROW>
+    report.bath_anchors_carried_no_epoch_time = report.bath_anchors_carried_no_epoch_time + 1;
+end
+if ~isempty(changed)
+    out = did2.convert.v1_to_v2(changed, 'Validate', options.Validate, ...
+        'SchemaCache', options.SchemaCache, 'TargetVersion', options.TargetVersion);
+    got = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    for k = 1:numel(out.migrated)
+        try
+            got(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
+        catch
+        end
+    end
+    for j = 1:numel(changed)
+        id = char(changed{j}.base.id);
+        if isKey(got, id)
+            result.migrated{changedAt(j)} = got(id);
+        else
+            report.bath_anchors_refused_invalid = report.bath_anchors_refused_invalid + 1;
+        end
+    end
+end
+if any(carry) || ~isempty(carriedV1)
+    result.migrated = result.migrated(~carry);
+    did2.convert.reportNote('reset');
+    for k = 1:numel(carriedV1)
+        b = carriedV1{k};
+        id = char(b.base.id);
+        result.migrated{end+1} = did2.document(b);
+        rec = struct('input_index', 0, 'id', id, 'class_name', 'stimulus_bath', 'body', b);
+        if isfield(result, 'passthrough') && isstruct(result.passthrough) && ~isempty(result.passthrough)
+            result.passthrough(end+1) = rec;
+        else
+            result.passthrough = rec;
+        end
+        % carry-register: carry-157
+        did2.convert.reportNote('carried_as_v1', 'stimulus_bath', id, carriedNotes{k});
+    end
+    fresh = did2.convert.reportNote('collect');
+    did2.convert.reportNote('reset');
+    old = struct();
+    if isfield(result, 'summary') && isstruct(result.summary) && isfield(result.summary, 'migration_notes')
+        old = result.summary.migration_notes;
+    end
+    result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
+end
+end
+
+function [b, did] = renameEdgeValue(b, name, from, to)
+% B with every edge NAME naming FROM naming TO instead
+did = false;
+if ~isfield(b, 'depends_on') || ~isstruct(b.depends_on); return; end
+d = b.depends_on;
+key = 'document_id';
+if ~isfield(d, key); key = 'value'; end
+for j = 1:numel(d)
+    if strcmp(char(d(j).name), name) && strcmp(char(d(j).(key)), from)
+        d(j).(key) = to;
+        did = true;
+    end
+end
+b.depends_on = d;
 end
 
 % ===================== builders ========================================

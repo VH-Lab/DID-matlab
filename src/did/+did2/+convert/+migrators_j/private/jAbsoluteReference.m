@@ -149,15 +149,12 @@ if ~isempty(stopText)
     end
     args = [args, {'EndDatetime', stopText}];
 end
-% NO FRAME (Proposed, not decided): today's absolute_time_reference names no
-% referent, and a date reading needs no origin; the round trip reads a date
-% framed by nothing (or by a session) as today's absolute_time_reference
-% (did2.convert.roundtrip.timeReferenceView), which a frame it cannot resolve
-% in the batch would prevent
+% [a bare date-time has no frame and no origin relation] (Decided by Jess
+% Haley, 2026-12-02, R2): a treatment or virus date-time with no stated
+% origin is written with no frame and no origin_relation (which is required
+% only on a time with a frame or an origin); the round trip reads it as
+% today's absolute_time_reference (did2.convert.roundtrip.timeReferenceView)
 sid = jSid(preBody);
-% every time states its relation to its origin ([a time states its relation
-% to its origin]; required on did-schema #449): "happens during"
 ref = did2.build.timeReference(args{:}, 'SessionId', sid, ...
-    'OriginRelation', did2.convert.originRelation('within'), ...
     'CreationTimestamp', jStamp(preBody), 'Validate', false);
 end
