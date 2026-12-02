@@ -308,7 +308,12 @@ end
 if ~isMeasurement
     opts = [opts, {'Fields', struct('redundant', true)}];
     if ~strcmp(reduction, 'none')
-        opts = [opts, {'Conditions', did2.build.condition('summary statistic', ...
+        % [lightsheet level statistic is STATO statistic] (Decided by Jess
+        % Haley, 2026-12-02, did-schema did_v2_go_forward_class_audit.md):
+        % the condition's variable is STATO:0000039 "statistic" (it was the
+        % name-only "summary statistic", which the armed term check refuses)
+        opts = [opts, {'Conditions', did2.build.condition( ...
+            did2.build.term('STATO:0000039', 'statistic'), ...
             'Term', statisticName(reduction))}];
     end
 end
@@ -405,8 +410,9 @@ function t = statisticName(reduction)
 % (L1: "summary statistic: mean|maximum"), with its NCIT node (point 10, Jess
 % 2026-10-14, checked on OLS): max -> NCIT:C25564 'Maximum', mean ->
 % NCIT:C53319 'Arithmetic Mean'. Any other label stays NAME-ONLY, as given,
-% rather than guessed at. The variable 'summary statistic' itself is a name
-% with no node (term worksheet).
+% rather than guessed at. The condition's variable is STATO:0000039
+% 'statistic' ([lightsheet level statistic is STATO statistic], Jess Haley,
+% 2026-12-02; the name-only 'summary statistic' before).
 arguments
     reduction {mustBeText}
 end

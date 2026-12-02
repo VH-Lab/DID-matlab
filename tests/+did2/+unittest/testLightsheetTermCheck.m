@@ -52,6 +52,37 @@ end
 verifyEqual(testCase, n, 1, 'the pipeline version is one "version number" assertion');
 end
 
+function testAReducedLevelsStatisticIsTheRegisteredTerm(testCase)
+% [lightsheet level statistic is STATO statistic] (Decided by Jess Haley,
+% 2026-12-02): a reduced level's body condition has the variable
+% STATO:0000039 "statistic" (the name-only "summary statistic" was refused,
+% NDI-matlab #1348 No Cloud run, job 143295818000); its value stays NCIT
+% Arithmetic Mean or Maximum
+p = writerPyramidV1();
+cases = {'mean', 'NCIT:C53319'; 'max', 'NCIT:C25564'};
+for k = 1:size(cases, 1)
+    lvl = levelV1(k, cases{k, 1}, 'raw', 4, 'manifest');
+    out = did2.convert.v1_to_v2({p, lvl}, 'Validate', false, 'TargetVersion', 'did_v2');
+    out = did2.convert.foldGenericFiles(out, 'Validate', false, 'TargetVersion', 'did_v2');
+    verifyEmpty(testCase, out.quarantine, reasonsOf(out));
+    verifyEmpty(testCase, refusedTerms(out), 'a term the armed check refuses');
+    n = 0;
+    for j = 1:numel(out.migrated)
+        s = out.migrated{j}.toStruct();
+        if ~isfield(s, 'data_body') || ~isfield(s.data_body, 'conditions'); continue; end
+        c = s.data_body.conditions;
+        if iscell(c); c = c{1}; end
+        verifyEqual(testCase, upper(char(c(1).variable.node)), 'STATO:0000039', cases{k, 1});
+        verifyEqual(testCase, char(c(1).variable.name), 'statistic', cases{k, 1});
+        t = c(1).term;
+        if iscell(t); t = t{1}; end
+        verifyEqual(testCase, char(t.node), cases{k, 2}, cases{k, 1});
+        n = n + 1;
+    end
+    verifyEqual(testCase, n, 1, sprintf('%s: one reduced level body with a condition', cases{k, 1}));
+end
+end
+
 function testTheChannelAxisIsWrittenByItsNode(testCase)
 p = writerPyramidV1();
 lvl = levelV1(0, 'none', 'raw', 4, 'manifest');
