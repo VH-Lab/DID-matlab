@@ -731,10 +731,23 @@ verifyTrue(testCase, any(strcmp({doc.depends_on.name}, 'instrument_id')));
 end
 
 function testStatementNeedsATimeReference(testCase)
-% subject_interaction declares time_reference_id with min_count 1
-verifyError(testCase, @() did2.build.statement('observation', newId(), 'voltage', ...
-    did2.build.valueCell('voltage', 0.01), 'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage'), ...
-    'did2:build:missingEdge');
+% An interaction needs a time. Before the time model, `interaction` declares
+% time_reference_id with min_count 1 (did2:build:missingEdge). Once
+% did-schema declares the time model (#306 step 2), the edge is optional
+% because a time may be inline, and the rule interaction_has_time refuses
+% neither (Decided by Jess Haley, 2026-12-02 [an interaction has a time]).
+try
+    did2.build.statement('observation', newId(), 'voltage', ...
+        did2.build.valueCell('voltage', 0.01), 'SessionId', testCase.TestData.sid, ...
+        'ValueKind', 'voltage');
+    verifyFail(testCase, 'an observation with no time was built');
+catch err
+    if strcmp(err.identifier, 'did2:build:ruleViolated')
+        verifySubstring(testCase, err.message, 'interaction_has_time');
+    else
+        verifyEqual(testCase, err.identifier, 'did2:build:missingEdge', err.message);
+    end
+end
 end
 
 function testStatementCrossFieldChecks(testCase)

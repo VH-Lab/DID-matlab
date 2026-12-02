@@ -91,6 +91,13 @@ function checkRules(cache, className, doc, chain)
 %        assertion_no_time            an assertion carries no time: no
 %                                     `time_reference_id`, no inline
 %                                     `time_reference`, no reading
+%        interaction_has_time         an interaction has a time: a shared
+%                                     one (`time_reference_id`) or an
+%                                     inline `time_reference` (Decided by
+%                                     Jess Haley, 2026-12-02 [an
+%                                     interaction has a time]; once the
+%                                     shared edge is optional, nothing
+%                                     else refuses neither)
 %
 %      BOTH NUMERIC SHAPES are read ([one shape for measured numbers], Jess
 %      Haley, 2026-11-17, did-schema did_v2_numeric_shape_plan.md, step 1 of
@@ -373,7 +380,8 @@ for c = 1:numel(chain)
                 fitMetricUnit(doc, blocks, ruleName, className);
             case {'absolute_reading_no_origin', 'reading_one_epoch_frame', ...
                     'reading_end_not_before_start', 'origin_acyclic', ...
-                    'time_shared_or_inline', 'assertion_no_time'}
+                    'time_shared_or_inline', 'assertion_no_time', ...
+                    'interaction_has_time'}
                 % Jess Haley 2026-11-30 [time combinations refused by rule]:
                 % the per-document halves (see the header and timeRule)
                 timeRule(doc, ruleName, className);
@@ -1235,6 +1243,19 @@ switch ruleName
             violated(ruleName, className, sprintf( ...
                 ['an assertion is a timeless fact and carries no time (got %s); ' ...
                  'what holds at a time is stated by an interaction (T2).'], strjoin(given, ', ')));
+        end
+    case 'interaction_has_time'
+        % Decided by Jess Haley, 2026-12-02 [an interaction has a time]: "a
+        % new rule `interaction_has_time` refuses an interaction with neither
+        % a shared time nor an inline time (without one it belongs to no
+        % session)". It stands in for the shared edge's `min_count` 1, which
+        % the time model drops because a time may be inline instead. A
+        % migrator that mints the time in a later pass still gives a
+        % stand-in id when it builds (as it does for that `min_count`).
+        if ~t.inline && ~hasEdge(doc, 'time_reference_id')
+            violated(ruleName, className, ...
+                ['the interaction has no time: give a shared time (`time_reference_id`) ' ...
+                 'or an inline `time_reference`.']);
         end
 end
 end
