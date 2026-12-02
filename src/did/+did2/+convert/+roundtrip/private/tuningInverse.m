@@ -201,12 +201,22 @@ if strcmp(family, 'oridir')
     % is restated, and one v1 did not write is not invented
     if isfield(blk, 'vector') && isstruct(blk.vector) && ~isfield(blk.vector, 'bandwidth') ...
             && isfield(blk.vector, 'half_low') && isfield(blk.vector, 'half_high')
-        bw = did2.convert.oridirBandwidth(blk.vector.half_low, blk.vector.half_high);
+        lo = blk.vector.half_low;
+        hi = blk.vector.half_high;
+        bw = did2.convert.oridirBandwidth(lo, hi);
         if ~isempty(bw)
+            % [bandwidth accepted within 1e-12] (Decided by Jess Haley,
+            % 2026-12-02, the same document): the v1 value is restated when
+            % the migrator accepted it, i.e. within a relative 1e-12 of the
+            % computation (Inf and NaN exactly), so the round trip and the
+            % migrator apply one rule
             spec.equivalents(end+1) = struct('path', [resultBlock '.vector.bandwidth'], ...
-                'values', {{bw}}, 'why', ['computed from the stored half points: ' ...
+                'values', {{bw, @(v) acceptedBandwidth(lo, hi, v)}}, ...
+                'why', ['computed from the stored half points: ' ...
                 'Inf when either is NaN, else log2(half_high/half_low) ' ...
-                '([bandwidth accepted, not stored], Jess Haley, 2026-12-01)']);
+                '([bandwidth accepted, not stored], Jess Haley, 2026-12-01), ' ...
+                'within a relative 1e-12 when finite ([bandwidth accepted ' ...
+                'within 1e-12], Jess Haley, 2026-12-02)']);
         end
     end
 end
@@ -446,4 +456,8 @@ end
 if ~ischar(x) || isempty(strtrim(x)); return; end
 p = strtrim(strsplit(x, ','));
 p = cellfun(@(c) lower(regexprep(c, '[_\s]+', ' ')), p, 'UniformOutput', false);
+end
+
+function tf = acceptedBandwidth(lo, hi, v)
+[~, tf] = did2.convert.oridirBandwidth(lo, hi, v);
 end
