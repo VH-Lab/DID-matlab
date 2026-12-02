@@ -11,10 +11,11 @@ function tests = testLightsheetTermCheck
 %   F18, Jess Haley, 2026-12-01). These tests need only the schema set (with
 %   its term registry), not the tombstones, and arm the check themselves.
 %
-%   The writer pyramid's pipeline_version is left empty here: the variable its
-%   version assertion is written under ("version", unregistered) is waiting
-%   for a team answer (whether it is the registered IAO:0000129 "version
-%   number"); once decided, the fixture keeps the writer's version.
+%   The writer pyramid keeps its own pipeline_version: its version assertion
+%   is written under the registered IAO:0000129 "version number" ([lightsheet
+%   pipeline version is version number], Jess Haley, 2026-12-02), and the
+%   method is FBbi:00000369 ([lightsheet technique is FBbi SPIM]), both
+%   registered (did-schema #430).
 
 tests = functiontests(localfunctions);
 end
@@ -35,17 +36,24 @@ end
 
 function testThePyramidAndALevelConvertWithTheCheckArmed(testCase)
 p = writerPyramidV1();
-p.lightsheetZarrPyramid.pipeline_version = '';   % pending: see the header
 lvl = levelV1(0, 'none', 'raw', 4, 'manifest');
 out = did2.convert.v1_to_v2({p, lvl}, 'Validate', false, 'TargetVersion', 'did_v2');
 out = did2.convert.foldGenericFiles(out, 'Validate', false, 'TargetVersion', 'did_v2');
 verifyEmpty(testCase, out.quarantine, reasonsOf(out));
 verifyEmpty(testCase, refusedTerms(out), 'a term the armed check refuses');
+n = 0;
+for k = 1:numel(out.migrated)
+    s = out.migrated{k}.toStruct();
+    if isfield(s, 'statement') && isfield(s.statement, 'variable') ...
+            && strcmpi(char(s.statement.variable.node), 'IAO:0000129')
+        n = n + 1;
+    end
+end
+verifyEqual(testCase, n, 1, 'the pipeline version is one "version number" assertion');
 end
 
 function testTheChannelAxisIsWrittenByItsNode(testCase)
 p = writerPyramidV1();
-p.lightsheetZarrPyramid.pipeline_version = '';
 lvl = levelV1(0, 'none', 'raw', 4, 'manifest');
 out = did2.convert.v1_to_v2({p, lvl}, 'Validate', false, 'TargetVersion', 'did_v2');
 out = did2.convert.foldGenericFiles(out, 'Validate', false, 'TargetVersion', 'did_v2');
