@@ -475,6 +475,10 @@ elseif isfield(anchor, 'inline')
     % the time model: the acquisition time is the observation's own moment,
     % inline ([shared time for a moment in its own right])
     timeOpt = {'Fields', struct('time_reference', anchor.inline)};
+    if isfield(anchor, 'frame') && ~isempty(anchor.frame)
+        % W5: the session frames a time on a device clock
+        timeOpt = [timeOpt, {'Edges', {'frame_id', anchor.frame}}];
+    end
 else
     timeOpt = {'TimeReferenceIds', {anchor.base.id}};
     anchorBodies = {anchor};
@@ -601,9 +605,11 @@ if did2.convert.timeModel()
     % is the datenum to the microsecond with `Z` (did2.convert.isoOfDatenum,
     % exact: it reads back as the same datenum); approx_utc keeps its 5 s as
     % the inline time's clock_tolerance where the schema declares it, else it
-    % is carried; so is any other named clock, whose "during the session, on that clock" has no
-    % decided shape: ANCHOR.carry says so, and the caller carries the stack
-    % whole as v1. With no clock the session time.
+    % is carried. On a device clock (dev_local_time, exp_global_time) it is a
+    % time on that clock framed by the session (W5, below). dev_global_time,
+    % whose unit is not measured ([dev_global_time unit is measured]), is
+    % carried: ANCHOR.carry says so, and the caller carries the stack whole
+    % as v1. With no clock the session time.
     if strcmp(clk, 'utc')
         [iso, ok] = did2.convert.isoOfDatenum(ts, 'Z');
         if ok && (tol == 0 || inlineDeclares('clock_tolerance'))
@@ -613,6 +619,37 @@ if did2.convert.timeModel()
             rel = did2.convert.originRelation('within');
             if ~isempty(rel)
                 anchor.inline.origin_relation = rel;   % required on every time
+            end
+            if tol > 0
+                anchor.inline.clock_tolerance = struct('seconds', tol);
+            end
+            return;
+        end
+    end
+    if any(strcmp(clk, {'dev_local_time', 'exp_global_time'}))
+        % [an acquisition time on a device clock is an epoch-style time]
+        % (Decided by Jess Haley, 2026-12-02, W5): a time on that clock, the
+        % reading in the clock's units (dev_local_time: seconds as v1 states
+        % them; exp_global_time: v1's datenum as a zoneless datetime to the
+        % microsecond), framed by the session, "happens during", as an
+        % epoch's time on its device clock is (did2.convert.epochTime). The
+        % clock's owner would be the device: a v1 image stack names none
+        % (its edges are subject_id and document_id), so none is written.
+        % Inline: the observation's own moment.
+        reading = [];
+        if strcmp(clk, 'dev_local_time')
+            reading = struct('start', struct('seconds', ts));
+        else
+            [iso, ok] = did2.convert.isoOfDatenum(ts, '');
+            if ok
+                reading = struct('start', struct('datetime', iso));
+            end
+        end
+        if ~isempty(reading) && (tol == 0 || inlineDeclares('clock_tolerance'))
+            anchor = struct('inline', struct('value', reading), 'frame', jSid(src));
+            rel = did2.convert.originRelation('within');
+            if ~isempty(rel)
+                anchor.inline.origin_relation = rel;
             end
             if tol > 0
                 anchor.inline.clock_tolerance = struct('seconds', tol);

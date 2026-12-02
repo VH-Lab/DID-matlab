@@ -360,6 +360,46 @@ timeModelCases(testCase, { ...
     'Babu image', babuStack('is_tm_i', 'image')});
 end
 
+function testADeviceClockAcquisitionTimeIsATimeOnThatClock(testCase)
+% [an acquisition time on a device clock is an epoch-style time] (Decided by
+% Jess Haley, 2026-12-02, W5): on the time model's schema a stack read on a
+% named non-UTC device clock converts; its acquisition time is the
+% observation's inline time on that clock, framed by the session, "happens
+% during" (RO:0002092), the reading in the clock's units; it round-trips to
+% v1's timestamp and clocktype
+did2.unittest.helpers.timeModelSchema(testCase);
+cases = {'exp_global_time', 'datetime'; 'dev_local_time', 'seconds'};
+for k = 1:size(cases, 1)
+    v1 = babuStack(sprintf('is_w5_%d', k), 'image');
+    v1.imageStack_parameters.clocktype = cases{k, 1};
+    if strcmp(cases{k, 1}, 'dev_local_time')
+        v1.imageStack_parameters.timestamp = 12.5;
+    end
+    out = runRaw(v1);
+    label = ['W5 ' cases{k, 1}];
+    verifyEmpty(testCase, out.quarantine, label);
+    verifyEmpty(testCase, out.passthrough, [label ': converted, not carried']);
+    obs = [];
+    for d = 1:numel(out.migrated)
+        if strcmp(out.migrated{d}.className(), 'observation'); obs = out.migrated{d}.toStruct(); end
+    end
+    if isempty(obs)
+        verifyFail(testCase, [label ': no observation']);
+        continue;
+    end
+    tr = obs.interaction.time_reference;
+    verifyTrue(testCase, isfield(tr.value.start, cases{k, 2}) && ~isempty(tr.value.start.(cases{k, 2})), label);
+    verifyEqual(testCase, char(tr.origin_relation.node), 'RO:0002092', label);
+    frames = {obs.depends_on(strcmp({obs.depends_on.name}, 'frame_id')).document_id};
+    verifyEqual(testCase, frames, {char(v1.base.session_id)}, [label ': the session frames it']);
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyFalse(testCase, r.carried, label);
+    verifyRoundTrip(testCase, r, label, {});
+    verifyTrue(testCase, any(strcmp('imageStack_parameters.timestamp', r.matched)), [label ': timestamp']);
+    verifyTrue(testCase, any(strcmp('imageStack_parameters.clocktype', r.matched)), [label ': clocktype']);
+end
+end
+
 function testBabuStacksConvertAndRoundTrip(testCase)
 cases = {'Babu video', babuStack('is_b_v', 'video'); ...
     'Babu image', babuStack('is_b_i', 'image')};

@@ -338,6 +338,27 @@ if strcmp(classNameOf(anchor), 'absolute_time_reference')
         extra{end+1} = 'the absolute anchor holds no datenum as its source_value';
     end
 end
+% THE TIME MODEL (did-schema #306; W5, Jess Haley, 2026-12-02): an
+% acquisition time on a device clock is the observation's inline time,
+% framed by the session: seconds on dev_local_time, a zoneless datetime on
+% exp_global_time (v1's datenum, exactly; approx_ when its clock_tolerance
+% is 5 s). (A UTC inline time reaches here as an absolute anchor, the view's.)
+if isempty(ts)
+    tr = getIn(obs, 'interaction', 'time_reference');
+    s0 = getIn(tr, 'value', 'start');
+    tol = numberOf(getIn(tr, 'clock_tolerance', 'seconds'));
+    if isempty(tol); tol = 0; end
+    if isstruct(s0) && isfield(s0, 'seconds') && ~isempty(s0.seconds)
+        ts = double(s0.seconds);
+        clk = 'dev_local_time';
+    elseif isstruct(s0) && isfield(s0, 'datetime') && ~isempty(s0.datetime)
+        r0 = did2.build.datetimeReading(s0);
+        if r0.ok && ~r0.instant
+            ts = r0.datenum;
+            clk = withApprox('exp_global_time', tol);
+        end
+    end
+end
 conds = asCell(conds);
 for k = 1:numel(conds)
     [node, name] = termParts(getIn(conds{k}, 'variable'));
