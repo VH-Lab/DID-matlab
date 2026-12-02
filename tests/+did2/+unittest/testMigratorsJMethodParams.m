@@ -912,7 +912,7 @@ line = p(strcmp(nodes, 'WIKIDATA:Q1361387'));
 order = p(strcmp(nodes, 'OBI:0200152'));
 assertNumElements(testCase, line, 1);
 assertNumElements(testCase, order, 1);
-verifyEqual(testCase, double(line{1}.quantity.value), 60);
+verifyEqual(testCase, double(line{1}.numeric), 60);
 verifyEqual(testCase, char(line{1}.unit.node), 'om:hertz');
 verifyEqual(testCase, double(order{1}.count), 1);
 end
