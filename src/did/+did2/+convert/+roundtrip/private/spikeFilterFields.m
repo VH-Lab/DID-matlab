@@ -4,17 +4,20 @@ function [f, equivalents, bad] = spikeFilterFields(steps, className)
 %
 %   [F, EQUIVALENTS, BAD] = spikeFilterFields(STEPS, CLASSNAME). STEPS is
 %   methodDocParts' fourth output. +migrators_j/private/jSpikeFilterStep
-%   writes do_filter 1 as one filter `method` before the detection settings
-%   (Chebyshev type I, high-pass; passband low edge = filter_high in hertz;
-%   order = filter_order; passband ripple = filter_ripple in decibels), and
-%   do_filter 0 as no filter document ([spike extractor filter is a method],
-%   [multi-step methods are pipelines], Jess Haley, 2026-12-01). F holds the
-%   fields the step states (do_filter, filter_type, filter_high,
-%   filter_order, filter_ripple); EQUIVALENTS (spec.equivalents rows) the
-%   ones it leaves unwritten because they can only be the template's:
-%   filter_low 0 (the writer does not read it), and, with no filter step,
-%   do_filter 0 and the template's cheby1high / 300 / 4 / 0.8. BAD lists what
-%   the steps hold that is not that shape.
+%   writes filter_type cheby1high as one filter `method` before the
+%   detection settings (Chebyshev type I, high-pass; passband low edge =
+%   filter_high in hertz; order = filter_order; passband ripple =
+%   filter_ripple in decibels), and filter_type 'none' as no filter document
+%   ([spike extractor filter is a method], [multi-step methods are
+%   pipelines], Jess Haley, 2026-12-01; [the pipeline records what v1 NDI
+%   ran], Jess Haley, 2026-12-02: the step is there whatever do_filter says,
+%   and do_filter is the settings method's "do filter", read by
+%   spikeExtractionBlock). F holds the fields the step states (filter_type,
+%   filter_high, filter_order, filter_ripple); EQUIVALENTS (spec.equivalents
+%   rows) the ones it leaves unwritten because they can only be the
+%   template's: filter_low 0 (the writer does not read it), and, with no
+%   filter step, filter_type 'none' and the template's 300 / 4 / 0.8. BAD
+%   lists what the steps hold that is not that shape.
 
 f = struct();
 bad = {};
@@ -26,7 +29,7 @@ if ~isempty(steps.after)
     bad{end+1} = sprintf('%d pipeline step(s) after the detection settings', numel(steps.after));
 end
 if isempty(steps.before)
-    defaults = {'do_filter', 0; 'filter_type', 'cheby1high'; 'filter_high', 300; ...
+    defaults = {'filter_type', 'none'; 'filter_high', 300; ...
         'filter_order', 4; 'filter_ripple', 0.8};
     for k = 1:size(defaults, 1)
         equivalents(end+1) = struct('path', [P '.' defaults{k, 1}], ...
@@ -45,7 +48,6 @@ if ~strcmpi(node, 'EMPTY:0000387')
     bad{end+1} = sprintf('the filter step''s term is "%s", not Chebyshev type I', node);
     return;
 end
-f.do_filter = 1;
 f.filter_type = 'cheby1high';
 for e = asCell(getIn(m, 'method', 'parameters'))
     p = e{1};

@@ -98,8 +98,12 @@ end
 % did_v2_go_forward_class_audit.md): the six filter settings are one filter
 % `method`, the first step of a pipeline whose second step is this
 % document's detection settings (jSpikeFilterStep, jMethodSteps); with no
-% filter (do_filter 0) the detection settings are one method, as before.
-[filterStep, other, filterUnplaced] = jSpikeFilterStep(other);
+% filter (filter_type 'none') the detection settings are one method, as
+% before. [the pipeline records what v1 NDI ran] (Decided by Jess Haley,
+% 2026-12-02): the step is there whenever filter_type names a filter, and
+% do_filter is kept as written, a "do filter" setting of this method.
+[filterStep, other, filterUnplaced, filterSettings] = jSpikeFilterStep(other);
+entries = [entries(:)', filterSettings];
 
 % THE RAW READ (see READS RAW v1 above). The bag reads every field of the
 % block, so the block's own fields are all read; the other blocks, base and
