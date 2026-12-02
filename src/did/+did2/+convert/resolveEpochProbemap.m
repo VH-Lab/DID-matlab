@@ -4974,12 +4974,12 @@ for c = 1:numel(crefs)
     key = readingKeyOf(epochId, t.time_reference.value);
     if isempty(key) || ~isKey(owners, key) || ~isscalar(owners(key)); continue; end
     o = owners(key);
-    t = setOwner(t, o{1});
+    t = setClockOwner(t, o{1});
     crefs{c} = t;
 end
 end
 
-function t = setOwner(t, owner)
+function t = setClockOwner(t, owner)
 % the same time with clock_owner_id OWNER, under the id did2.convert.epochTime
 % gives (epoch, clock, owner)
 v = t.time_reference.value;
