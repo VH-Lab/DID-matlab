@@ -179,6 +179,22 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %   reading and stays unplaced. The caller sets it only when the schema in
 %   use declares the block (siblings first); otherwise the four stay
 %   unplaced and carry the document (carry-056), as before.
+%   AMENDED 2026-12-01 by two decisions (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md; Waltham-Data-Science/
+%   did-schema#435 and #436):
+%     [bandwidth accepted, not stored] (Jess Haley): v1 `vector.bandwidth`
+%       (log2(half_high/half_low), octaves; NDIcalc-vis-matlab
+%       +vis/+oridir/+index/compute_bandwidth.m, Inf when a point is not
+%       found) is accepted from v1 and NOT written: it is computed from the
+%       stored half points. It is accepted only when it IS that computation
+%       of the stored half_low and half_high (isequaln); one that is not
+%       stays unplaced and carries the document (carry-056), so nothing is
+%       lost. The round trip lists it as restated from the half points.
+%     [old octave fwhh carried] (Jess Haley): a `vector.fwhh` with neither
+%       `half_low` nor `half_high` is the octave value the NDIcalc-vis-matlab
+%       d015cbc writer wrote (compute_bandwidth, log2(high/low)), which cannot
+%       become degrees; the document is carried whole as v1 (carry-187),
+%       EXTRA.carryReasons holding the tagged reason.
 
 arguments
     srcBlk
@@ -193,7 +209,7 @@ valueAxes = [];
 leafFields = struct();
 dropped = {};
 extra = struct('abs', struct('present', false, 'value', struct(), 'leafFields', struct()), ...
-    'notes', '', 'labelNote', [], 'axisNaming', '');
+    'notes', '', 'labelNote', [], 'axisNaming', '', 'carryReasons', {{}});
 [v0, ~, o0] = jResponseVariable([]);   % no block: the source does not say
 response = struct('variable', v0, 'outcome', o0);
 if ~isstruct(srcBlk) || ~isscalar(srcBlk)
@@ -306,7 +322,7 @@ if ~isempty(fieldnames(vec))
     [cs, usedV] = scalarMap(vec, map);
     if ~isempty(fieldnames(cs)); leafFields.circular_statistics = cs; end
     if strcmp(family, 'oridir') && opts.HalfHeight
-        [hh, usedH, extra.notes] = halfHeightValues(vec);
+        [hh, usedH, extra.notes, extra.carryReasons] = halfHeightValues(vec);
         if ~isempty(fieldnames(hh)); leafFields.interpolated_values = hh; end
         usedV = [usedV, usedH];
     end
@@ -921,15 +937,40 @@ function t = symbolLabel(symbol)
 t = struct('node', '', 'name', symbol);
 end
 
-function [out, used, notes] = halfHeightValues(vec)
+function [out, used, notes, carryReasons] = halfHeightValues(vec)
 %HALFHEIGHTVALUES The oridir calculator's half-height values ([oridir
 %   half-height values], Jess Haley, 2026-11-09): OUT the interpolated_values
-%   fields, USED the v1 `vector` names placed, NOTES one sentence per value
-%   that is NaN in v2 (T14). A value with no reading is left out of USED, so
-%   it stays unplaced.
+%   fields, USED the v1 `vector` names placed (or accepted), NOTES one
+%   sentence per value that is NaN in v2 (T14), CARRYREASONS the tagged
+%   reasons the document is carried whole. A value with no reading is left
+%   out of USED, so it stays unplaced.
+%
+%   [bandwidth accepted, not stored] (Decided by Jess Haley, 2026-12-01,
+%   did-schema did_v2_go_forward_class_audit.md; did-schema#435): `bandwidth`
+%   is not written; it is accepted (in USED) when it is exactly what
+%   NDIcalc-vis-matlab compute_bandwidth gives for the stored half points:
+%   Inf when either is NaN, else log2(half_high/half_low).
+%   [old octave fwhh carried] (Decided by Jess Haley, 2026-12-01; did-schema
+%   #436): a `fwhh` with neither half point is the d015cbc writer's octave
+%   value; the document is carried (carry-187).
 out = struct();
 used = {};
 sentences = {};
+carryReasons = {};
+[lo, loName] = getfn(vec, {'half_low'});
+[hi, hiName] = getfn(vec, {'half_high'});
+[fw, fwName] = getfn(vec, {'fwhh'});
+if ~isempty(fwName) && isempty(loName) && isempty(hiName)
+    % [old octave fwhh carried]: not labelled degrees; the whole document is
+    % carried, so nothing else here is placed
+    carryReasons{end+1} = ['[carry-187] orientation_direction_tuning.vector.fwhh ' ...
+        '(no half_low or half_high: the octave value of the NDIcalc-vis-matlab ' ...
+        'd015cbc writer, log2(high/low), which cannot be read as degrees: ' ...
+        '[old octave fwhh carried])'];
+    used{end+1} = fwName;
+    notes = '';
+    return;
+end
 rows = { ...
     'half_maximum_below', 'half_low', false, ...
         ['half_maximum_below is NaN: the calculator found no direction below ' ...
@@ -941,11 +982,7 @@ rows = { ...
         '(v1 vector.half_high NaN).']; ...
     'full_width_half_height', 'fwhh', true, ...
         ['full_width_half_height is NaN: the calculator wrote Inf, as it does ' ...
-        'when a half-height point is not found (v1 vector.fwhh Inf).']; ...
-    'bandwidth', 'bandwidth', true, ...
-        ['bandwidth is NaN: the calculator wrote Inf, as it does when a ' ...
-        'half-height point is not found or half_maximum_below is 0 degrees ' ...
-        '(v1 vector.bandwidth Inf).']};
+        'when a half-height point is not found (v1 vector.fwhh Inf).']};
 for k = 1:size(rows, 1)
     [x, nm] = getfn(vec, rows(k, 2));
     if ~(isnumeric(x) && isscalar(x))
@@ -962,6 +999,13 @@ for k = 1:size(rows, 1)
         continue;   % -Inf, or NaN where the writer writes Inf: no reading
     end
     used{end+1} = nm; %#ok<AGROW>
+end
+% [bandwidth accepted, not stored]
+[bw, bwName] = getfn(vec, {'bandwidth'});
+if ~isempty(bwName) && isnumeric(bw) && isscalar(bw) ...
+        && isnumeric(lo) && isscalar(lo) && isnumeric(hi) && isscalar(hi) ...
+        && isequaln(double(bw), did2.convert.oridirBandwidth(lo, hi))
+    used{end+1} = bwName;
 end
 notes = strjoin(sentences, ' ');
 end
