@@ -29,7 +29,7 @@
         {
             "name": "clock_owner_id",
             "mustBeNonEmpty": false,
-            "documentation": "Optional: whose clock counted the seconds, a device entity ([time readings have no clock term]); required when the origin is an epoch or a device (rule relative_reading_owner, checked by did2.build.checkTimeOrigins, which holds the origin).",
+            "documentation": "Optional: whose clock counted the reading, a device entity ([time readings have no clock term]); required for a seconds reading whose origin is an epoch or a device (rule relative_reading_owner, checked by did2.build.checkTimeOrigins, which holds the origin). Kept on a date-time reading too when v1 named a device (Jess Haley 2026-12-02 [a date reading keeps its clock owner]).",
             "must_refer_to_document_class": "entity",
             "multiple": false
         }
@@ -114,7 +114,7 @@
             "mustNotHaveNaN": false,
             "queryable": true,
             "ontology": null,
-            "documentation": "The time ([time fields are value start and end], Jess Haley 2026-12-01): `start` and `end`, each one reading. Both absent: a time with no numbers, during its frame ([no epoch is during the session]). It replaces `relative_time_reference` and `absolute_time_reference`, retired in the same change (Jess Haley 2026-12-02 [old time classes retire as the new value lands]).",
+            "documentation": "The time ([time fields are value start and end], Jess Haley 2026-12-01): `start` and `end`, each one reading. Both absent: a time with no numbers, during its frame ([no epoch is during the session]). It replaces `relative_time_reference` and `absolute_time_reference`, retired in the same change (Jess Haley 2026-12-02 [old time classes retire as the new value lands]). Ids: a shared time that migration folds (a session time, an epoch's time per clock) gets an id derived from its content (session and clock), so re-running migration gives the same id; folded v1 ids go in the migration report (Jess Haley 2026-12-02 [shared times have content-derived ids], [migration reports folded ids]).",
             "constraints": {},
             "fields": [
                 {
@@ -224,6 +224,98 @@
                             "constraints": {}
                         }
                     ]
+                }
+            ]
+        },
+        {
+            "name": "repeat",
+            "type": "structure",
+            "blank_value": {},
+            "default_value": {},
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "Optional: a regular repeat of the time (Jess Haley 2026-11-09 [repeat on a time]; 2026-12-01 [regular repeats stay on the time]: if the onsets can be written as a count and a period, use repeat; irregular onsets go in a data body, [many onsets are data]). `value.start` / `value.end` describe the first occurrence; a repeat needs a start. At least one of `period` and `gap` is given; with both, period = (end - start) + gap.",
+            "constraints": {},
+            "fields": [
+                {
+                    "name": "count",
+                    "type": "integer",
+                    "blank_value": 0,
+                    "default_value": 0,
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The number of occurrences, including the first (at least 1).",
+                    "constraints": {
+                        "minimum": 1
+                    }
+                },
+                {
+                    "name": "period",
+                    "type": "time",
+                    "blank_value": {
+                        "seconds": 0.0,
+                        "source_unit": {
+                            "node": "",
+                            "name": ""
+                        },
+                        "source_numeric": 0.0,
+                        "approximate": false,
+                        "tolerance": {}
+                    },
+                    "default_value": {
+                        "seconds": 0.0,
+                        "source_unit": {
+                            "node": "",
+                            "name": ""
+                        },
+                        "source_numeric": 0.0,
+                        "approximate": false,
+                        "tolerance": {}
+                    },
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "Start to start, a time value cell keeping its source unit and value ([repeat on a time]).",
+                    "constraints": {}
+                },
+                {
+                    "name": "gap",
+                    "type": "time",
+                    "blank_value": {
+                        "seconds": 0.0,
+                        "source_unit": {
+                            "node": "",
+                            "name": ""
+                        },
+                        "source_numeric": 0.0,
+                        "approximate": false,
+                        "tolerance": {}
+                    },
+                    "default_value": {
+                        "seconds": 0.0,
+                        "source_unit": {
+                            "node": "",
+                            "name": ""
+                        },
+                        "source_numeric": 0.0,
+                        "approximate": false,
+                        "tolerance": {}
+                    },
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "End to next start, a time value cell keeping its source unit and value ([repeat on a time]).",
+                    "constraints": {}
                 }
             ]
         },
