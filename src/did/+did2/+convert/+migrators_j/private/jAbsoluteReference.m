@@ -115,7 +115,7 @@ function [ref, why] = timeModelReference(preBody, instant, stopText, duration)
 % is the onset (and offset) as v1 wrote it, an ISO 8601 date or date-time at
 % the source's precision, never padded ([date-time written at source
 % precision], Jess Haley, 2026-12-02), `Z` kept as written ([a date reading is
-% an ISO date-time, zone only when known]); framed by the session, no origin.
+% an ISO date-time, zone only when known]); no frame and no origin.
 % It is a shared document: the treatment's statements (and a virus
 % injection's age observation) all name it. WHY (the caller carries the
 % document whole as v1) for what the time model does not yet decide
@@ -146,7 +146,12 @@ if ~isempty(stopText)
     end
     args = [args, {'EndDatetime', stopText}];
 end
+% NO FRAME (Proposed, not decided): today's absolute_time_reference names no
+% referent, and a date reading needs no origin; the round trip reads a date
+% framed by nothing (or by a session) as today's absolute_time_reference
+% (did2.convert.roundtrip.timeReferenceView), which a frame it cannot resolve
+% in the batch would prevent
 sid = jSid(preBody);
-ref = did2.build.timeReference(args{:}, 'Frame', sid, 'SessionId', sid, ...
+ref = did2.build.timeReference(args{:}, 'SessionId', sid, ...
     'CreationTimestamp', jStamp(preBody), 'Validate', false);
 end
