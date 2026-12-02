@@ -12,8 +12,8 @@
         {
             "name": "child_id",
             "mustBeNonEmpty": true,
-            "documentation": "The finer/subordinate/derived side: an entity, a statement (a label calculation derived_from an external atlas, item 27) or a standalone data document (a gene list derived_from its annotation, item 22). Batch check `standalone_value` (report-only first; #73 audit 2 D13): when this names a value document, that document is a STANDALONE value -- not a statement, relation or clock_alignment leaf, all of which are also values.",
-            "must_refer_to_document_class": "entity,statement,value"
+            "documentation": "The finer/subordinate/derived side: an entity, a statement (a label calculation derived_from an external atlas, item 27) or a standalone data document (a gene list derived_from its annotation, item 22). Batch check `standalone_value` (report-only first; #73 audit 2 D13): when this names a value document, that document is a STANDALONE value -- not a statement, relation or clock_alignment leaf, all of which are also values. Or a `method`: a step of a method pipeline, `member of` the pipeline's Group entity with its order ([multi-step methods are pipelines] (Jess Haley, 2026-12-01, did_v2_go_forward_class_audit.md)).",
+            "must_refer_to_document_class": "entity,statement,value,method"
         },
         {
             "name": "parent_id",

@@ -14,7 +14,7 @@ function tmp = timeModelSchema(testCase)
 %     - replaces time_reference.json, interaction.json, assertion.json,
 %       clock_alignment.json, entity.json, directed_relation.json and
 %       clock_alignment_configuration.json with did-schema #449's (branch
-%       claude/time-model-step2-schema, head ab62e62a, held verbatim under
+%       claude/time-model-step2-schema, head 28f7df79, held verbatim under
 %       tests/+did2/fixtures/time_model_449/): the concrete `time_reference`
 %       with `value.start`/`value.end`, `frame_id`, `origin_id`,
 %       `clock_owner_id`, `repeat`, `clock_tolerance` and the five per-time
@@ -23,7 +23,9 @@ function tmp = timeModelSchema(testCase)
 %       clock_alignment ends naming a `time_reference`; a single
 %       `interaction.time_reference_id` and a single
 %       `directed_relation.time_reference_id`; no epoch
-%       `time_reference_id`; `origin_relation` required on every time;
+%       `time_reference_id`; `origin_relation` stated by every time with a
+%       frame or an origin, by rule origin_relation_with_frame_or_origin
+%       (VH-Lab/DID-matlab#584), and by no bare date-time;
 %     - gives time_reference an `origin_relation` term field if the copy
 %       does not declare it (a fallback; #449 declares it from 4e24db2e);
 %     - removes relative_time_reference.json and absolute_time_reference.json,
@@ -79,22 +81,6 @@ if ~contains(txt, '"origin_relation"')
     fid = fopen(p, 'w', 'n', 'UTF-8');
     fwrite(fid, txt, 'char');
     fclose(fid);
-end
-% [a bare date-time has no frame and no origin relation] (Jess Haley,
-% 2026-12-02, R2): origin_relation is required only on a time with a frame or
-% an origin. Until #449 makes it conditional, the copy declares it optional
-% (mustBeNonEmpty false) on the shared and the inline time; DID-matlab's
-% writers state it on every time that has a frame or an origin
-for f = {'time_reference', 'interaction'}
-    p = fullfile(tmp, [f{1} '.json']);
-    txt = fileread(p);
-    out = regexprep(txt, ['("name":\s*"origin_relation",\s*"type":\s*"ontology_term",' ...
-        '[^{}]*?(?:\{[^{}]*\}[^{}]*?)*?"mustBeNonEmpty":\s*)true'], '$1false');
-    if ~strcmp(out, txt)
-        fid = fopen(p, 'w', 'n', 'UTF-8');
-        fwrite(fid, out, 'char');
-        fclose(fid);
-    end
 end
 rules = fullfile(fileparts(which('did2.build.document')), 'private', 'checkRules.m');
 if ~contains(fileread(rules), '''interaction_has_time''')

@@ -47,12 +47,12 @@
                 "node": "",
                 "name": ""
             },
-            "mustBeNonEmpty": true,
+            "mustBeNonEmpty": false,
             "mustBeScalar": true,
             "mustNotHaveNaN": false,
             "queryable": true,
             "ontology": null,
-            "documentation": "Required on every time: how the time stands to its origin (`origin_id`, else its frame), one registered term whose definition fixes what any number counts from (Jess Haley 2026-12-02 [a time states its relation to its origin], [origin relations are RO and BFO terms], which supersedes [origin relation terms]). All three are inclusive: `happens during` (RO:0002092), the time starts at or after the origin's start and ends at or before its end, numbers counting from the origin's start; `preceded by` (BFO:0000062), the time starts at or after the origin's end, numbers counting from that end; `precedes` (BFO:0000063), the time ends at or before the origin's start, numbers counting back from that start. The number is optional; there is no separate boundary field. A frame with neither a relation nor a reading is not a time. v1's `time:intervalDuring` migrates to `happens during`.",
+            "documentation": "How the time stands to its origin (`origin_id`, else its frame), one registered term whose definition fixes what any number counts from (Jess Haley 2026-12-02 [a time states its relation to its origin], [origin relations are RO and BFO terms], which supersedes [origin relation terms]). All three are inclusive: `happens during` (RO:0002092), the time starts at or after the origin's start and ends at or before its end, numbers counting from the origin's start; `preceded by` (BFO:0000062), the time starts at or after the origin's end, numbers counting from that end; `precedes` (BFO:0000063), the time ends at or before the origin's start, numbers counting back from that start. The number is optional; there is no separate boundary field. A frame with neither a relation nor a reading is not a time. v1's `time:intervalDuring` migrates to `happens during`. AMENDED 2026-12-02 (Jess Haley, [a bare date-time has no frame and no origin relation]): required only when the time has a frame or an origin (rule origin_relation_with_frame_or_origin); a date-time reading with no stated origin has no frame and no origin_relation.",
             "constraints": {
                 "binding": {
                     "root": "time_origin_relation",
@@ -379,6 +379,13 @@
             "name": "origin_acyclic",
             "fields": [],
             "statement": "Following `origin_id` never comes back to a document already passed ([time combinations refused by rule], [what a time is measured from])."
+        },
+        {
+            "name": "origin_relation_with_frame_or_origin",
+            "fields": [
+                "origin_relation"
+            ],
+            "statement": "A time with a `frame_id` or an `origin_id` states its `origin_relation`; a time with neither states none: a date-time reading with no stated origin is written with no frame and no origin relation (Jess Haley 2026-12-02 [a bare date-time has no frame and no origin relation], amending [a time states its relation to its origin])."
         }
     ]
 }
