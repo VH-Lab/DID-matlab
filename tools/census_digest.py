@@ -2699,6 +2699,31 @@ def render_carry_register_rows(r, out):
         p("      %-40s %6s" % (row, c))
 
 
+def render_do_filter_contradictions(r, out):
+    """[a filter step's presence is the do_filter record] (Decided by Jess
+    Haley, 2026-12-02, did-schema did_v2_go_forward_class_audit.md): a spike
+    extraction settings document whose do_filter contradicts its filter_type
+    (0 with a filter type, 1 with none) is carried whole as v1 under
+    carry-189 (malformed). Of the documents carried as v1 (the denominator,
+    first), how many cite carry-189. Read from the carried_as_v1 block's
+    per-row counts; a readable block not listing the row is a measured 0.
+    Absent, or a per-row table that is not readable, is NOT MEASURED."""
+    p = out.append if isinstance(out, list) else out
+    label = "do_filter contradicting filter_type, carried as v1 (carry-189)"
+    e = r.get("carried_as_v1")
+    if not isinstance(e, dict):
+        p("    %s: NOT MEASURED -- this report carries no carried_as_v1 block" % label)
+        return
+    total = e.get("notes")
+    rows = [x for x in aslist(e.get("register_rows")) if isinstance(x, str)]
+    counts = aslist(e.get("register_row_counts"))
+    if not isinstance(total, int) or isinstance(total, bool) or len(rows) != len(counts):
+        p("    %s: NOT MEASURED -- the carried_as_v1 block is not readable" % label)
+        return
+    n = dict(zip(rows, counts)).get("carry-189", 0)
+    p("    %s: %s of %d carried document(s)" % (label, n, total))
+
+
 def render_tuning_axis_naming(r, out):
     """[tuning label choices confirmed] (Decided by Jess Haley, 2026-11-17,
     did-schema docs/plans/did_v2_go_forward_class_audit.md): of the raw
@@ -6187,6 +6212,7 @@ def render_report(r, out):
     render_unnamed_rigs(r, out)
     render_stimulus_control_edges(r, out)
     render_carry_register_rows(r, out)
+    render_do_filter_contradictions(r, out)
     render_tuning_response_variable(r, out)
     render_tuning_axis_naming(r, out)
     # DIRECTLY AFTER the silent-loss block, and specifically after its

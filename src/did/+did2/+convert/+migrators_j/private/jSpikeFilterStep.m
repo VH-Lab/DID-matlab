@@ -1,17 +1,16 @@
-function [step, other, unplaced, settings] = jSpikeFilterStep(other)
+function [step, other, unplaced, malformed] = jSpikeFilterStep(other)
 %JSPIKEFILTERSTEP The filter step of a did_v1 spike-extraction settings block.
 %
-%   [STEP, OTHER, UNPLACED, SETTINGS] = jSpikeFilterStep(OTHER) reads the six filter
+%   [STEP, OTHER, UNPLACED, MALFORMED] = jSpikeFilterStep(OTHER) reads the six filter
 %   settings jSpikeExtractionSettings grouped under OTHER.filter (do_filter,
 %   filter_type, filter_low, filter_high, filter_order, filter_ripple),
 %   removes them from OTHER, and returns the filter step: STEP is [] when
 %   the settings run no filter, else a struct {term, parameters} for
 %   did2.build.method (a cell of did2.build.parameter). UNPLACED (a cellstr,
 %   {} when none) names a setting the decided shape cannot hold; the caller
-%   then carries the document whole as v1 (carry-186). SETTINGS is a cell
-%   of parameters for the SETTINGS method (the detection settings): v1's
-%   do_filter as written, under the registered "do filter" ({} when v1 has
-%   no do_filter).
+%   then carries the document whole as v1 (carry-186). MALFORMED (a
+%   cellstr, {} when none) names a do_filter that contradicts filter_type;
+%   the caller then carries the document whole as v1 (carry-189).
 %
 %   THE DECISIONS (did-schema did_v2_go_forward_class_audit.md):
 %     [spike extractor filter is a method] (Jess Haley, 2026-12-01): "the
@@ -22,10 +21,13 @@ function [step, other, unplaced, settings] = jSpikeFilterStep(other)
 %       document exists; no new terms." Its do_filter reading is replaced by
 %     [the pipeline records what v1 NDI ran] (Jess Haley, 2026-12-02): v1
 %       makefilterstruct ignores do_filter, so the pipeline has a filter
-%       step whenever filter_type names a filter, whatever do_filter says,
-%       and do_filter is kept as written (a "do filter" parameter of the
-%       settings method, the name NDI-matlab #1348 reads; did-schema #430
-%       registers it staged).
+%       step whenever filter_type names a filter.
+%     [a filter step's presence is the do_filter record] (Jess Haley,
+%       2026-12-02): no "do filter" term or parameter. A do_filter that
+%       agrees with filter_type (1 with a filter type, 0 with 'none' or no
+%       type) is not stored: the step's presence or absence is the record,
+%       and the round trip restates it. One that contradicts it (0 with a
+%       filter type, 1 with none) carries the document (carry-189, malformed).
 %     [multi-step methods are pipelines] (Jess Haley, 2026-12-01): the spike
 %       extractor (filter, then detection) is a pipeline group entity whose
 %       member methods carry their order on `member_of` (jMethodPipeline).
@@ -41,7 +43,7 @@ function [step, other, unplaced, settings] = jSpikeFilterStep(other)
 %   family, so no source_unit is written (jSpikeExtractionSettings).
 %
 %   WHAT IS CARRIED (UNPLACED): a filter_type other than 'cheby1high' or
-%   'none'; a do_filter that is not a number; a filter_low other than 0; a
+%   'none'; a do_filter other than 0 or 1; a filter_low other than 0; a
 %   non-integer order; with no filter step (filter_type 'none' or absent), a
 %   filter setting other than the template's (300 Hz, order 4, 0.8 dB),
 %   since no document holds it.
@@ -50,7 +52,7 @@ function [step, other, unplaced, settings] = jSpikeFilterStep(other)
 
 step = [];
 unplaced = {};
-settings = {};
+malformed = {};
 if ~isfield(other, 'filter') || ~isstruct(other.filter)
     return;
 end
@@ -69,14 +71,14 @@ if isfield(f, 'filter_low') && ~isequal(low, 0)
     unplaced{end+1} = sprintf('[carry-186] filter_low %s (not read by the writer; only 0 is left unwritten)', ...
         showValue(f.filter_low));
 end
-% [the pipeline records what v1 NDI ran]: do_filter as written, on the
-% settings method
+% [a filter step's presence is the do_filter record]: do_filter must be 0
+% or 1 and agree with filter_type; it is not stored
 if isfield(f, 'do_filter')
-    if isempty(doFilter)
-        unplaced{end+1} = sprintf('[carry-186] do_filter %s (not a number)', showValue(f.do_filter));
-    else
-        settings = {did2.build.parameter(did2.convert.registeredTerm('', 'do filter'), ...
-            'Value', doFilter, 'SourceValue', sourceOf(f.do_filter))};
+    if isempty(doFilter) || ~any(doFilter == [0 1])
+        unplaced{end+1} = sprintf('[carry-186] do_filter %s (not 0 or 1)', showValue(f.do_filter));
+    elseif xor(doFilter == 1, strcmp(type, 'cheby1high')) && any(strcmp(type, {'cheby1high', 'none', ''}))
+        malformed{end+1} = sprintf(['[carry-189] do_filter %g contradicts filter_type "%s" ' ...
+            '(v1 makefilterstruct runs the filter filter_type names)'], doFilter, type);
     end
 end
 
@@ -92,11 +94,9 @@ switch type
                     'filter document holds it)'], defaults{k, 1}, showValue(f.(defaults{k, 1})), type); %#ok<AGROW>
             end
         end
-        if ~isempty(unplaced); settings = {}; end
         return;
     otherwise
         unplaced{end+1} = sprintf('[carry-186] filter_type "%s" (only cheby1high and none have a mapping)', type);
-        settings = {};
         return;
 end
 if ~isempty(order) && mod(order, 1) ~= 0
@@ -107,8 +107,7 @@ for n = {'filter_high', 'filter_order', 'filter_ripple'}
         unplaced{end+1} = sprintf('[carry-186] %s %s (not a number)', n{1}, showValue(f.(n{1}))); %#ok<AGROW>
     end
 end
-if ~isempty(unplaced)
-    settings = {};
+if ~isempty(unplaced) || ~isempty(malformed)
     return;
 end
 

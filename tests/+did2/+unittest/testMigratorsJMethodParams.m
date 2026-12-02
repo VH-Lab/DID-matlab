@@ -411,34 +411,32 @@ verifyEqual(testCase, rep.pipelines_checked, 1);
 verifyEqual(testCase, rep.violations, 0);
 end
 
-function testDoFilterZeroStillHasTheFilterStepAndIsKeptAsWritten(testCase)
+function testADoFilterAgreeingWithTheFilterTypeIsNotStored(testCase)
 % INVERTED 2026-12-02 (was testExtractionWithNoFilterIsOneMethod, which read
 % do_filter 0 as no filter step under [spike extractor filter is a method]).
-% [the pipeline records what v1 NDI ran] (Decided by Jess Haley, 2026-12-02,
-% did-schema did_v2_go_forward_class_audit.md): v1 makefilterstruct ignores
-% do_filter, so a filter_type naming a filter is a filter step whatever
-% do_filter says, and do_filter is kept as written, a "do filter" setting of
-% the settings method.
-for doFilter = [0 1 2]
-    v1 = extractionBody(sprintf('sep_df%d', doFilter), 'default', 'sess_A');
-    v1.spike_extraction_parameters.do_filter = doFilter;
-    out = runJ(v1);
-    verifyEmpty(testCase, out.quarantine);
-    d = settingsMethod(testCase, out);
-    verifyEqual(testCase, doFilterValue(testCase, d), doFilter, 'do_filter as written');
-    steps = pipelineSteps(testCase, out, sprintf('sep_df%d', doFilter));
-    assertNumElements(testCase, steps, 2, 'the filter step, then the settings');
-    verifyEqual(testCase, upper(char(steps{1}.method.term.node)), 'EMPTY:0000387');
-end
+% [the pipeline records what v1 NDI ran] and [a filter step's presence is the
+% do_filter record] (Decided by Jess Haley, 2026-12-02, did-schema
+% did_v2_go_forward_class_audit.md): v1 makefilterstruct ignores do_filter,
+% so filter_type says whether there is a filter step; a do_filter that
+% agrees (1 with cheby1high) is not stored, the step is its record.
+v1 = extractionBody('sep_df1', 'default', 'sess_A');
+v1.spike_extraction_parameters.do_filter = 1;
+out = runJ(v1);
+verifyEmpty(testCase, out.quarantine);
+d = settingsMethod(testCase, out);
+verifyFalse(testCase, any(contains(paramVariables(d), 'filter')), 'do_filter is not stored');
+steps = pipelineSteps(testCase, out, 'sep_df1');
+assertNumElements(testCase, steps, 2, 'the filter step, then the settings');
+verifyEqual(testCase, upper(char(steps{1}.method.term.node)), 'EMPTY:0000387');
 end
 
-function testFilterTypeNoneIsOneMethodKeepingDoFilter(testCase)
-% filter_type 'none' names no filter: no step, no pipeline; the template's
-% other filter values are not written (the round trip restates them), and
-% do_filter is kept as written ([the pipeline records what v1 NDI ran])
+function testFilterTypeNoneIsOneMethod(testCase)
+% filter_type 'none' with do_filter 0 (they agree): no step, no pipeline;
+% the template's other filter values and do_filter are not written (the
+% round trip restates them)
 v1 = extractionBody('sep_nf', 'default', 'sess_A');
 v1.spike_extraction_parameters.filter_type = 'none';
-v1.spike_extraction_parameters.do_filter = 1;
+v1.spike_extraction_parameters.do_filter = 0;
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
@@ -448,34 +446,34 @@ for k = 1:numel(out.migrated)
     n = n + any(strcmp(did2.unittest.helpers.classKey(out.migrated{k}), {'method', 'directed_relation'}));
 end
 verifyEqual(testCase, n, 1, 'one method, no pipeline relation');
-verifyFalse(testCase, any(startsWith(paramVariables(d), 'filter')));
-verifyEqual(testCase, doFilterValue(testCase, d), 1);
+verifyFalse(testCase, any(contains(paramVariables(d), 'filter')));
 end
 
-function x = doFilterValue(testCase, d)
-x = [];
-p = d.get('method.parameters');
-if isstruct(p); p = num2cell(p); end
-hits = 0;
-for k = 1:numel(p)
-    v = p{k}.variable;
-    if isstruct(v); v = v.name; end
-    if strcmp(char(v), 'do filter')
-        hits = hits + 1;
-        x = double(p{k}.numeric);
-    end
+function testADoFilterContradictingTheFilterTypeIsCarriedMalformed(testCase)
+% [a filter step's presence is the do_filter record] (Decided by Jess Haley,
+% 2026-12-02): do_filter 0 with a filter type, or 1 with none, says two
+% things about the run; the document is carried whole as v1 (carry-189,
+% malformed)
+cases = {0, 'cheby1high'; 1, 'none'};
+for k = 1:size(cases, 1)
+    v1 = extractionBody('sep_m', 'default', 'sess_A');
+    v1.spike_extraction_parameters.do_filter = cases{k, 1};
+    v1.spike_extraction_parameters.filter_type = cases{k, 2};
+    [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+    verifyEmpty(testCase, out.quarantine, cases{k, 2});
+    verifyTrue(testCase, carried, cases{k, 2});
+    verifyTrue(testCase, contains(notes, '[carry-189] malformed') && contains(notes, 'do_filter'), notes);
 end
-verifyEqual(testCase, hits, 1, 'one "do filter" setting');
 end
 
 function testAFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
 % a filter setting the filter method cannot hold is carried whole as v1
 % (carry-186): another filter type, a filter_low the writer does not read, a
-% do_filter that is not a number, and with filter_type 'none' a non-template
-% setting. UPDATED 2026-12-02 ([the pipeline records what v1 NDI ran]):
-% do_filter 2 is now kept as written, and do_filter 0 beside filter_high 500
-% is a filter step at 500 Hz, so neither is carried.
-cases = {'filter_type', 'butter'; 'filter_low', 50; 'do_filter', 'yes'};
+% do_filter other than 0 or 1, and with no filter step (filter_type 'none',
+% do_filter 0) a non-template setting. UPDATED 2026-12-02 ([a filter step's
+% presence is the do_filter record]): do_filter 0 beside cheby1high is
+% carry-189 now (testADoFilterContradictingTheFilterTypeIsCarriedMalformed).
+cases = {'filter_type', 'butter'; 'filter_low', 50; 'do_filter', 2; 'do_filter', 'yes'};
 for k = 1:size(cases, 1)
     v1 = extractionBody('sep_c', 'default', 'sess_A');
     v1.spike_extraction_parameters.(cases{k, 1}) = cases{k, 2};
@@ -486,6 +484,7 @@ for k = 1:size(cases, 1)
 end
 v1 = extractionBody('sep_c', 'default', 'sess_A');
 v1.spike_extraction_parameters.filter_type = 'none';
+v1.spike_extraction_parameters.do_filter = 0;
 v1.spike_extraction_parameters.filter_high = 500;
 [carried, notes] = did2.unittest.helpers.carryNote({v1});
 verifyTrue(testCase, carried);
