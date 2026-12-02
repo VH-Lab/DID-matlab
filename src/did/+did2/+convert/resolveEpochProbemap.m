@@ -2451,6 +2451,17 @@ for k = 1:numel(notes)
     %   `[carry-191]` details in keptCarryNotes, below)
     did2.convert.reportNote('carried_as_v1', notes(k).class, notes(k).id, notes(k).detail);
 end
+fresh = did2.convert.reportNote('collect');
+did2.convert.reportNote('reset');
+if ~isfield(result, 'summary') || ~isstruct(result.summary)
+    result.summary = struct();
+end
+old = struct();
+if isfield(result.summary, 'migration_notes')
+    old = result.summary.migration_notes;
+end
+result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
+end
 
 function m = keepWhy(m, id, why)
 %KEEPWHY Record WHY the document ID is kept whole ([kept epoch-file documents
@@ -2504,17 +2515,6 @@ for k = 1:numel(docIds)
         report.archives_kept_carry_noted = report.archives_kept_carry_noted + 1;
     end
 end
-end
-fresh = did2.convert.reportNote('collect');
-did2.convert.reportNote('reset');
-if ~isfield(result, 'summary') || ~isstruct(result.summary)
-    result.summary = struct();
-end
-old = struct();
-if isfield(result.summary, 'migration_notes')
-    old = result.summary.migration_notes;
-end
-result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
 end
 
 % ===================== builders ========================================
