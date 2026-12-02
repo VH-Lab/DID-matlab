@@ -599,15 +599,24 @@ if did2.convert.timeModel()
     % THE TIME MODEL (did-schema #306, step 3): on a UTC clock the acquisition
     % time is the observation's own moment, an inline time whose `datetime`
     % is the datenum to the microsecond with `Z` (did2.convert.isoOfDatenum,
-    % exact: it reads back as the same datenum). The inline time declares no
-    % clock_tolerance (did-schema #449), so approx_utc is carried; so is any
-    % other named clock, whose "during the session, on that clock" has no
+    % exact: it reads back as the same datenum); approx_utc keeps its 5 s as
+    % the inline time's clock_tolerance where the schema declares it, else it
+    % is carried; so is any other named clock, whose "during the session, on that clock" has no
     % decided shape: ANCHOR.carry says so, and the caller carries the stack
     % whole as v1. With no clock the session time.
     if strcmp(clk, 'utc')
         [iso, ok] = did2.convert.isoOfDatenum(ts, 'Z');
-        if ok && tol == 0
+        if ok && (tol == 0 || inlineDeclares('clock_tolerance'))
+            % [inline times declare repeat and clock tolerance] (Jess Haley,
+            % 2026-12-02): approx_utc keeps its 5 s on the inline time
             anchor = struct('inline', struct('value', struct('start', struct('datetime', iso))));
+            rel = did2.convert.originRelation('within');
+            if ~isempty(rel)
+                anchor.inline.origin_relation = rel;   % required on every time
+            end
+            if tol > 0
+                anchor.inline.clock_tolerance = struct('seconds', tol);
+            end
             return;
         end
     end
@@ -988,5 +997,23 @@ end
 t = did2.convert.registeredTerm('', text);
 if ~isempty(t.node)
     f = t;
+end
+end
+
+function tf = inlineDeclares(name)
+% does the loaded `interaction` declare NAME on its inline `time_reference`?
+tf = false;
+c = did2.schema.cache.shared();
+if ~c.hasClass('interaction'); return; end
+fs = c.ownFields('interaction');
+for k = 1:numel(fs)
+    f = fs{k};
+    if isstruct(f) && isfield(f, 'name') && strcmp(char(f.name), 'time_reference') ...
+            && isfield(f, 'fields')
+        sub = f.fields;
+        if isstruct(sub); sub = num2cell(sub); end
+        tf = any(cellfun(@(x) isstruct(x) && isfield(x, 'name') && strcmp(char(x.name), name), sub));
+        return;
+    end
 end
 end

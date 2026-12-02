@@ -152,6 +152,9 @@ end
 % (did2.convert.roundtrip.timeReferenceView), which a frame it cannot resolve
 % in the batch would prevent
 sid = jSid(preBody);
+% every time states its relation to its origin ([a time states its relation
+% to its origin]; required on did-schema #449): "happens during"
 ref = did2.build.timeReference(args{:}, 'SessionId', sid, ...
+    'OriginRelation', did2.convert.originRelation('within'), ...
     'CreationTimestamp', jStamp(preBody), 'Validate', false);
 end

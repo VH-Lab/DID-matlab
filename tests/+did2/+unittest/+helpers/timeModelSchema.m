@@ -14,15 +14,23 @@ function tmp = timeModelSchema(testCase)
 %     - replaces time_reference.json, interaction.json, assertion.json,
 %       clock_alignment.json, entity.json, directed_relation.json and
 %       clock_alignment_configuration.json with did-schema #449's (branch
-%       claude/time-model-step2-schema, head 3bbda144, held verbatim under
+%       claude/time-model-step2-schema, head 4e24db2e, held under
 %       tests/+did2/fixtures/time_model_449/): the concrete `time_reference`
 %       with `value.start`/`value.end`, `frame_id`, `origin_id`,
 %       `clock_owner_id` and the five per-time rules; the inline time and
 %       the time rules on `interaction`; `assertion_no_time`; the
 %       clock_alignment ends naming a `time_reference`; a single
 %       `interaction.time_reference_id`; no epoch `time_reference_id`;
-%     - gives time_reference an `origin_relation` term field while #449 does
-%       not declare it (relayed decision, 2026-12-02);
+%       `origin_relation` required on every time (4e24db2e). Two files are
+%       #449's with an edit each, for decisions #449 does not declare yet
+%       (Jess Haley, 2026-12-02): directed_relation.json's time_reference_id
+%       is single with no referent_unique_by ([a directed relation has one
+%       time]); interaction.json's inline time_reference declares
+%       clock_tolerance, as the shared class does, and repeat (count, period,
+%       gap; its shape Proposed) ([inline times declare repeat and clock
+%       tolerance]). The other five are verbatim;
+%     - gives time_reference an `origin_relation` term field if the copy
+%       does not declare it (a fallback; #449 declares it from 4e24db2e);
 %     - removes relative_time_reference.json and absolute_time_reference.json,
 %       which is the shape recommended to the team: `value` declared and the
 %       old classes retired in one did-schema change;

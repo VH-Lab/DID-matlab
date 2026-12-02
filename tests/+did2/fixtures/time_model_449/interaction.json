@@ -499,7 +499,96 @@
             "ontology": null,
             "documentation": "Optional: the interaction's own moment, an inline time ([shared time for a moment in its own right]: inline for a record's own moment, never both with `time_reference_id`, rule time_shared_or_inline). Its edges are the interaction's own `frame_id`, `origin_id` and `clock_owner_id` ([frame lives on the time]: an inline time carries its own). The same rules as a shared time apply to it.",
             "constraints": {},
-            "fields": [
+            "fields": [{
+            "name": "clock_tolerance",
+            "type": "time",
+            "blank_value": 0.0,
+            "default_value": {
+                "seconds": 0.0,
+                "source_unit": {
+                    "node": "",
+                    "name": ""
+                },
+                "source_numeric": 0.0,
+                "approximate": false,
+                "tolerance": {}
+            },
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "The stated precision of the TIMELINE these times are expressed on -- NOT of any one value. ABSENT = no stated tolerance. De-encoded from NDI's `approx_` clocktype prefix, which documents +/-5 s in a docstring (+ndi/+time/clocktype.m:21,23,26): approx_utc -> clock: utc + clock_tolerance {seconds: 5}. The migrator supplies the 5 from writer semantics -- transcription, not invention. It stays on the one time class ([time readings have no clock term]: `clock_tolerance` stays and carries v1's `approx_`), for a date reading and a seconds reading alike.",
+            "constraints": {}
+        }, {"name": "repeat", "type": "structure", "blank_value": {}, "default_value": {}, "mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, "queryable": true, "ontology": null, "documentation": "Optional (Jess Haley 2026-12-02 [inline times declare repeat and clock tolerance]; shape Proposed in DID-matlab's test copy until did-schema #449 declares it): count, period, gap ([repeat on a time]).", "constraints": {}, "fields": [{"name": "count", "type": "integer", "blank_value": 0, "default_value": 0, "mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, "queryable": true, "ontology": null, "documentation": "", "constraints": {}}, {"name": "period", "type": "time", "blank_value": 0.0, "default_value": {"seconds": 0.0}, "mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, "queryable": true, "ontology": null, "documentation": "", "constraints": {}}, {"name": "gap", "type": "time", "blank_value": 0.0, "default_value": {"seconds": 0.0}, "mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, "queryable": true, "ontology": null, "documentation": "", "constraints": {}}]}, 
+                {
+                    "name": "origin_relation",
+                    "type": "ontology_term",
+                    "blank_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "default_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "mustBeNonEmpty": true,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "As on `time_reference.origin_relation`, for the inline time (its origin is the interaction's `origin_id`, else its `frame_id`). Required on every time: how the time stands to its origin (`origin_id`, else its frame), one registered term whose definition fixes what any number counts from (Jess Haley 2026-12-02 [a time states its relation to its origin], [origin relations are RO and BFO terms], which supersedes [origin relation terms]). All three are inclusive: `happens during` (RO:0002092), the time starts at or after the origin's start and ends at or before its end, numbers counting from the origin's start; `preceded by` (BFO:0000062), the time starts at or after the origin's end, numbers counting from that end; `precedes` (BFO:0000063), the time ends at or before the origin's start, numbers counting back from that start. The number is optional; there is no separate boundary field. A frame with neither a relation nor a reading is not a time. v1's `time:intervalDuring` migrates to `happens during`.",
+                    "constraints": {
+                        "binding": {
+                            "root": "time_origin_relation",
+                            "expansion": "value_set",
+                            "values": [
+                                {
+                                    "node": "RO:0002092",
+                                    "name": "happens during"
+                                },
+                                {
+                                    "node": "BFO:0000062",
+                                    "name": "preceded by"
+                                },
+                                {
+                                    "node": "BFO:0000063",
+                                    "name": "precedes"
+                                }
+                            ],
+                            "strength": "required",
+                            "source": "value_set"
+                        }
+                    },
+                    "fields": [
+                        {
+                            "name": "node",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "name",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The human-readable label.",
+                            "constraints": {}
+                        }
+                    ]
+                },
                 {
                     "name": "value",
                     "type": "structure",

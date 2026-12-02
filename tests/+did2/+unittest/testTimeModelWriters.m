@@ -111,6 +111,10 @@ verifyEmpty(testCase, edge(y, 'origin_id'));
 verifyEqual(testCase, y.time_reference.clock_tolerance.seconds, 5);
 r = did2.build.datetimeReading(y.time_reference.value.('end'));
 verifyEqual(testCase, r.datenum, d1, 'the datenum does not read back exactly');
+% [a date reading keeps its clock owner] (Jess Haley, 2026-12-02)
+yo = did2.convert.epochTime(ep.base.id, 'exp_global_time', d0, d1, 'Owner', dev.base.id, ...
+    'SessionId', sid);
+verifyEqual(testCase, edge(yo, 'clock_owner_id'), {dev.base.id});
 u = did2.convert.epochTime(ep.base.id, 'utc', d0, d1, 'SessionId', sid);
 verifyTrue(testCase, endsWith(u.time_reference.value.start.datetime, 'Z'));
 % [dev_global_time unit is measured]: not migrated
@@ -142,6 +146,10 @@ sid = did.ido.unique_id();
 a = did2.convert.sessionTime(sid, 'FoldedId', 'old_anchor_1');
 b = did2.convert.sessionTime(sid, 'FoldedId', 'old_anchor_2');
 verifyEqual(testCase, a.base.id, b.base.id, 'two writers wrote two session times');
+% [shared times have content-derived ids]: session + clock
+c = did2.convert.sessionTime(sid, 'Clock', 'dev_local_time');
+verifyNotEqual(testCase, c.base.id, a.base.id);
+verifyEqual(testCase, did2.convert.sessionTime(sid, 'Clock', 'dev_local_time').base.id, c.base.id);
 verifyEqual(testCase, edge(a, 'frame_id'), {sid});
 verifyFalse(testCase, hasReading(a));
 % "a frame alone is not a time": the session time is "within" the session
