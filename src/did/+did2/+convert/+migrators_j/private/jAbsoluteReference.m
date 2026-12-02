@@ -118,30 +118,33 @@ function [ref, why] = timeModelReference(preBody, instant, stopText, duration)
 % an ISO date-time, zone only when known]); no frame and no origin.
 % It is a shared document: the treatment's statements (and a virus
 % injection's age observation) all name it. WHY (the caller carries the
-% document whole as v1) for what the time model does not yet decide
-% ([Babu treatment times wait for the Babu import], Jess Haley, 2026-12-02):
-% a time that is not an ISO date or date-time (Babu's date-less clock time),
-% a duration in days, an offset of another kind than the onset.
+% document whole as v1): Decided by Jess Haley, 2026-12-02 (T3, "A"; and
+% [Babu treatment times wait for the Babu import]): a v1 document whose time
+% is a duration or a text that is not an ISO 8601 date or date-time (Babu's
+% date-less clock time), or an offset of another kind than the onset, is
+% carried whole as v1, for every dataset, until that dataset's import states
+% its origin; generic migration never guesses an origin.
 ref = [];
 why = '';
 iso = '^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?Z?$';
 if isempty(regexp(instant, iso, 'once'))
     why = sprintf(['[time model] needs_mapping: the onset "%s" is not an ISO 8601 ' ...
-        'date or date-time ([Babu treatment times wait for the Babu import])'], instant);
+        'date or date-time; carried until the dataset''s import states its origin ' ...
+        '(generic migration never guesses one)'], instant);
     return;
 end
 if ~isempty(duration)
-    why = sprintf(['[time model] needs_mapping: a duration of %g days ([Babu ' ...
-        'treatment times wait for the Babu import]; the time model stores no ' ...
-        'duration)'], duration.source_value);
+    why = sprintf(['[time model] needs_mapping: a duration of %g days (the time ' ...
+        'model stores no duration); carried until the dataset''s import states ' ...
+        'its origin (generic migration never guesses one)'], duration.source_value);
     return;
 end
 args = {'StartDatetime', instant};
 if ~isempty(stopText)
     if isempty(regexp(stopText, iso, 'once')) || endsWith(stopText, 'Z') ~= endsWith(instant, 'Z')
         why = sprintf(['[time model] needs_mapping: the offset "%s" is not an ISO 8601 ' ...
-            'date or date-time of the onset''s kind ([Babu treatment times wait ' ...
-            'for the Babu import])'], stopText);
+            'date or date-time of the onset''s kind; carried until the dataset''s ' ...
+            'import states its origin (generic migration never guesses one)'], stopText);
         return;
     end
     args = [args, {'EndDatetime', stopText}];
