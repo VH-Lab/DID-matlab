@@ -1,14 +1,17 @@
-function [step, other, unplaced] = jSpikeFilterStep(other)
+function [step, other, unplaced, settings] = jSpikeFilterStep(other)
 %JSPIKEFILTERSTEP The filter step of a did_v1 spike-extraction settings block.
 %
-%   [STEP, OTHER, UNPLACED] = jSpikeFilterStep(OTHER) reads the six filter
+%   [STEP, OTHER, UNPLACED, SETTINGS] = jSpikeFilterStep(OTHER) reads the six filter
 %   settings jSpikeExtractionSettings grouped under OTHER.filter (do_filter,
 %   filter_type, filter_low, filter_high, filter_order, filter_ripple),
 %   removes them from OTHER, and returns the filter step: STEP is [] when
 %   the settings run no filter, else a struct {term, parameters} for
 %   did2.build.method (a cell of did2.build.parameter). UNPLACED (a cellstr,
 %   {} when none) names a setting the decided shape cannot hold; the caller
-%   then carries the document whole as v1 (carry-186).
+%   then carries the document whole as v1 (carry-186). SETTINGS is a cell
+%   of parameters for the SETTINGS method (the detection settings): v1's
+%   do_filter as written, under the registered "do filter" ({} when v1 has
+%   no do_filter).
 %
 %   THE DECISIONS (did-schema did_v2_go_forward_class_audit.md):
 %     [spike extractor filter is a method] (Jess Haley, 2026-12-01): "the
@@ -16,7 +19,13 @@ function [step, other, unplaced] = jSpikeFilterStep(other)
 %       are methods]: one filter `method` document using registered terms
 %       (EMPTY:0000387 Chebyshev type I, wikidata:Q262754 high-pass,
 %       EMPTY:0000390, 0000394, 0000395), `do_filter` read as whether that
-%       document exists; no new terms."
+%       document exists; no new terms." Its do_filter reading is replaced by
+%     [the pipeline records what v1 NDI ran] (Jess Haley, 2026-12-02): v1
+%       makefilterstruct ignores do_filter, so the pipeline has a filter
+%       step whenever filter_type names a filter, whatever do_filter says,
+%       and do_filter is kept as written (a "do filter" parameter of the
+%       settings method, the name NDI-matlab #1348 reads; did-schema #430
+%       registers it staged).
 %     [multi-step methods are pipelines] (Jess Haley, 2026-12-01): the spike
 %       extractor (filter, then detection) is a pipeline group entity whose
 %       member methods carry their order on `member_of` (jMethodPipeline).
@@ -32,15 +41,16 @@ function [step, other, unplaced] = jSpikeFilterStep(other)
 %   family, so no source_unit is written (jSpikeExtractionSettings).
 %
 %   WHAT IS CARRIED (UNPLACED): a filter_type other than 'cheby1high' or
-%   'none'; do_filter disagreeing with filter_type (1 with 'none'); a
-%   do_filter other than 0 or 1; a filter_low other than 0; a non-integer
-%   order; with do_filter 0, a filter setting other than the template's
-%   (cheby1high, 300 Hz, order 4, 0.8 dB), since no document holds it.
+%   'none'; a do_filter that is not a number; a filter_low other than 0; a
+%   non-integer order; with no filter step (filter_type 'none' or absent), a
+%   filter setting other than the template's (300 Hz, order 4, 0.8 dB),
+%   since no document holds it.
 %
 %   See also jSpikeExtractionSettings, jMethodPipeline.
 
 step = [];
 unplaced = {};
+settings = {};
 if ~isfield(other, 'filter') || ~isstruct(other.filter)
     return;
 end
@@ -59,50 +69,34 @@ if isfield(f, 'filter_low') && ~isequal(low, 0)
     unplaced{end+1} = sprintf('[carry-186] filter_low %s (not read by the writer; only 0 is left unwritten)', ...
         showValue(f.filter_low));
 end
-if isempty(doFilter) || ~any(doFilter == [0 1])
-    if isfield(f, 'do_filter')
-        unplaced{end+1} = sprintf('[carry-186] do_filter %s (not 0 or 1)', showValue(f.do_filter));
+% [the pipeline records what v1 NDI ran]: do_filter as written, on the
+% settings method
+if isfield(f, 'do_filter')
+    if isempty(doFilter)
+        unplaced{end+1} = sprintf('[carry-186] do_filter %s (not a number)', showValue(f.do_filter));
+    else
+        settings = {did2.build.parameter(did2.convert.registeredTerm('', 'do filter'), ...
+            'Value', doFilter, 'SourceValue', sourceOf(f.do_filter))};
     end
-    doFilter = [];
-end
-
-if isequal(doFilter, 0)
-    % no filter document: the other settings must be the template's, which
-    % the round trip restates
-    defaults = {'filter_type', 'cheby1high'; 'filter_high', 300; ...
-        'filter_order', 4; 'filter_ripple', 0.8};
-    for k = 1:size(defaults, 1)
-        if ~isfield(f, defaults{k, 1}); continue; end
-        v = f.(defaults{k, 1});
-        if ischar(defaults{k, 2})
-            same = strcmpi(strtrim(textOf(v)), defaults{k, 2});
-        else
-            same = isequal(numOf(f, defaults{k, 1}), defaults{k, 2});
-        end
-        if ~same
-            unplaced{end+1} = sprintf(['[carry-186] %s %s with do_filter 0 (no filter ' ...
-                'document holds it)'], defaults{k, 1}, showValue(v)); %#ok<AGROW>
-        end
-    end
-    return;
-end
-if isempty(doFilter)
-    if isfield(f, 'do_filter') || ~isempty(unplaced)
-        return;
-    end
-    if isempty(type)
-        return;   % no filter settings at all
-    end
-    doFilter = 1;   % no do_filter field: the type says it
 end
 
 switch type
     case 'cheby1high'
-    case 'none'
-        unplaced{end+1} = '[carry-186] do_filter 1 with filter_type none';
+    case {'none', ''}
+        % no filter step: the other settings must be the template's, which
+        % the round trip restates
+        defaults = {'filter_high', 300; 'filter_order', 4; 'filter_ripple', 0.8};
+        for k = 1:size(defaults, 1)
+            if isfield(f, defaults{k, 1}) && ~isequal(numOf(f, defaults{k, 1}), defaults{k, 2})
+                unplaced{end+1} = sprintf(['[carry-186] %s %s with filter_type "%s" (no ' ...
+                    'filter document holds it)'], defaults{k, 1}, showValue(f.(defaults{k, 1})), type); %#ok<AGROW>
+            end
+        end
+        if ~isempty(unplaced); settings = {}; end
         return;
     otherwise
         unplaced{end+1} = sprintf('[carry-186] filter_type "%s" (only cheby1high and none have a mapping)', type);
+        settings = {};
         return;
 end
 if ~isempty(order) && mod(order, 1) ~= 0
@@ -114,6 +108,7 @@ for n = {'filter_high', 'filter_order', 'filter_ripple'}
     end
 end
 if ~isempty(unplaced)
+    settings = {};
     return;
 end
 

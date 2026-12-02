@@ -411,12 +411,34 @@ verifyEqual(testCase, rep.pipelines_checked, 1);
 verifyEqual(testCase, rep.violations, 0);
 end
 
-function testExtractionWithNoFilterIsOneMethod(testCase)
-% do_filter 0 "read as whether that document exists" ([spike extractor
-% filter is a method]): no filter step, so no pipeline; the template's
-% filter values are not written (the round trip restates them)
+function testDoFilterZeroStillHasTheFilterStepAndIsKeptAsWritten(testCase)
+% INVERTED 2026-12-02 (was testExtractionWithNoFilterIsOneMethod, which read
+% do_filter 0 as no filter step under [spike extractor filter is a method]).
+% [the pipeline records what v1 NDI ran] (Decided by Jess Haley, 2026-12-02,
+% did-schema did_v2_go_forward_class_audit.md): v1 makefilterstruct ignores
+% do_filter, so a filter_type naming a filter is a filter step whatever
+% do_filter says, and do_filter is kept as written, a "do filter" setting of
+% the settings method.
+for doFilter = [0 1 2]
+    v1 = extractionBody(sprintf('sep_df%d', doFilter), 'default', 'sess_A');
+    v1.spike_extraction_parameters.do_filter = doFilter;
+    out = runJ(v1);
+    verifyEmpty(testCase, out.quarantine);
+    d = settingsMethod(testCase, out);
+    verifyEqual(testCase, doFilterValue(testCase, d), doFilter, 'do_filter as written');
+    steps = pipelineSteps(testCase, out, sprintf('sep_df%d', doFilter));
+    assertNumElements(testCase, steps, 2, 'the filter step, then the settings');
+    verifyEqual(testCase, upper(char(steps{1}.method.term.node)), 'EMPTY:0000387');
+end
+end
+
+function testFilterTypeNoneIsOneMethodKeepingDoFilter(testCase)
+% filter_type 'none' names no filter: no step, no pipeline; the template's
+% other filter values are not written (the round trip restates them), and
+% do_filter is kept as written ([the pipeline records what v1 NDI ran])
 v1 = extractionBody('sep_nf', 'default', 'sess_A');
-v1.spike_extraction_parameters.do_filter = 0;
+v1.spike_extraction_parameters.filter_type = 'none';
+v1.spike_extraction_parameters.do_filter = 1;
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
@@ -427,13 +449,33 @@ for k = 1:numel(out.migrated)
 end
 verifyEqual(testCase, n, 1, 'one method, no pipeline relation');
 verifyFalse(testCase, any(startsWith(paramVariables(d), 'filter')));
+verifyEqual(testCase, doFilterValue(testCase, d), 1);
+end
+
+function x = doFilterValue(testCase, d)
+x = [];
+p = d.get('method.parameters');
+if isstruct(p); p = num2cell(p); end
+hits = 0;
+for k = 1:numel(p)
+    v = p{k}.variable;
+    if isstruct(v); v = v.name; end
+    if strcmp(char(v), 'do filter')
+        hits = hits + 1;
+        x = double(p{k}.numeric);
+    end
+end
+verifyEqual(testCase, hits, 1, 'one "do filter" setting');
 end
 
 function testAFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
 % a filter setting the filter method cannot hold is carried whole as v1
-% (carry-186): another filter type, a filter_low the writer does not read,
-% do_filter 0 beside a non-template setting
-cases = {'filter_type', 'butter'; 'filter_low', 50; 'do_filter', 2};
+% (carry-186): another filter type, a filter_low the writer does not read, a
+% do_filter that is not a number, and with filter_type 'none' a non-template
+% setting. UPDATED 2026-12-02 ([the pipeline records what v1 NDI ran]):
+% do_filter 2 is now kept as written, and do_filter 0 beside filter_high 500
+% is a filter step at 500 Hz, so neither is carried.
+cases = {'filter_type', 'butter'; 'filter_low', 50; 'do_filter', 'yes'};
 for k = 1:size(cases, 1)
     v1 = extractionBody('sep_c', 'default', 'sess_A');
     v1.spike_extraction_parameters.(cases{k, 1}) = cases{k, 2};
@@ -443,7 +485,7 @@ for k = 1:size(cases, 1)
     verifyTrue(testCase, contains(notes, '[carry-186]') && contains(notes, cases{k, 1}), notes);
 end
 v1 = extractionBody('sep_c', 'default', 'sess_A');
-v1.spike_extraction_parameters.do_filter = 0;
+v1.spike_extraction_parameters.filter_type = 'none';
 v1.spike_extraction_parameters.filter_high = 500;
 [carried, notes] = did2.unittest.helpers.carryNote({v1});
 verifyTrue(testCase, carried);
