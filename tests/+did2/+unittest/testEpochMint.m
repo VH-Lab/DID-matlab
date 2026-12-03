@@ -520,6 +520,95 @@ for id = {'ee_1', 'ee_2'}
 end
 end
 
+function testAPyraviewsEpochTimeIsItsSystemsDevicesTime(testCase)
+% THE TIME MODEL ONLY. [every epoch clock time names its system's device]
+% (Decided by Jess Haley, 2026-12-03, T7): a deferred pyraview's epoch time
+% that states the same reading on the epoch as one device's time is that
+% device's time: the pyraview names it (clock_owner_id the rig's device), no
+% owner-less copy is left, and the pyraview round trips. With no rig the
+% epoch is untied and its time names no owner (R3).
+did2.unittest.helpers.assumeTimeModel(testCase, 'pyraview''s epoch time has no owner today');
+span = [0, 452.709856];   % elementEpochBody's dev_local_time t0_t1
+for withRig = [true, false]
+    what = 'with its rig';
+    if ~withRig; what = 'untied'; end
+    v1 = {sessionBody('sess_doc_1', 'sess_1', 'ref'), ...
+        elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1'), ...
+        pyraviewBody('pv_1', 'sess_1', 't00001', 'elem_1', span)};
+    if withRig
+        v1 = [v1, rigBodies('sess_1', 't00001', {'elem_1'}, 'rig1')]; %#ok<AGROW>
+    end
+    [out, rep] = mintFrom(v1);
+    assertEqual(testCase, rep.pyraview_deferred_resolved, 1, what);
+    obs = [];
+    for k = 1:numel(out.migrated)
+        if strcmp(char(out.migrated{k}.get('base.id')), 'pv_1'); obs = out.migrated{k}; end
+    end
+    assertNotEmpty(testCase, obs, [what ': the pyraview''s observation keeps its v1 id']);
+    tid = depValueOf(obs, 'time_reference_id');
+    t = [];
+    for k = 1:numel(out.migrated)
+        if strcmp(char(out.migrated{k}.get('base.id')), tid); t = out.migrated{k}; end
+    end
+    assertNotEmpty(testCase, t, [what ': the pyraview names a time in the batch']);
+    if withRig
+        verifyEqual(testCase, depValueOf(t, 'clock_owner_id'), rigDeviceOf(out, 'daq_rig1'), ...
+            [what ': the time is the rig''s device''s']);
+        verifyEqual(testCase, rep.pyraview_times_owned, 1, what);
+    else
+        verifyEmpty(testCase, depValueOf(t, 'clock_owner_id'), [what ': no owner (R3)']);
+        verifyEqual(testCase, rep.pyraview_times_owned, 0, what);
+    end
+    % one time per reading on the epoch: no owner-less copy beside the owned one
+    readings = {};
+    for k = 1:numel(out.migrated)
+        b = out.migrated{k}.toStruct();
+        if ~strcmp(char(did2.unittest.helpers.classKey(out.migrated{k})), 'time_reference') ...
+                || ~strcmp(depValueOf(out.migrated{k}, 'frame_id'), depValueOf(t, 'frame_id')) ...
+                || ~isfield(b.time_reference.value, 'start') || ~isfield(b.time_reference.value.start, 'seconds')
+            continue;
+        end
+        readings{end+1} = sprintf('%.17g|%.17g', b.time_reference.value.start.seconds, ...
+            b.time_reference.value.end.seconds); %#ok<AGROW>
+    end
+    verifyEqual(testCase, numel(unique(readings)), numel(readings), ...
+        [what ': two times state one reading on the epoch']);
+    r = did2.convert.roundtrip.wholeBatch(v1, out);
+    bad = ~isempty(r.failures) && any(arrayfun(@(f) strcmp(f.source_id, 'pv_1'), r.failures));
+    verifyFalse(testCase, bad, [what ': the pyraview does not round trip']);
+end
+end
+
+function v1 = pyraviewBody(docId, sessionId, epochId, elementId, span)
+%PYRAVIEWBODY A did_v1 `pyraview` as makePyraviewDoc writes it (NDI-matlab
+%   +ndi/+gui/+app/+pyraview/makePyraviewDoc.m; the high-pass shape of
+%   testRawV1RoundTripPyraview's writerShape), on EPOCHID with
+%   epochclocktimes dev_local_time t0_t1 SPAN.
+sr = 20000;
+steps = [100 10 10];
+v1 = did2.unittest.helpers.ndiDocument('pyraview', 'Id', docId, ...
+    'SessionId', sessionId, 'Datestamp', '2024-03-23T13:47:40.237Z');
+v1.epochid = struct('epochid', epochId);
+v1.pyraview = struct('label', 'high', 'nativeRate', sr, 'nativeStartTime', span(1), ...
+    'channels', 4, 'dataType', 'double', 'decimationLevels', steps, ...
+    'decimationSamplingRates', sr ./ cumprod(steps), ...
+    'decimationStartTimes', span(1) * ones(numel(steps), 1));
+v1.filter = struct('label', 'high', 'type', 'high', 'algorithm', 'chebyshev_1', ...
+    'parameters', struct('sampleFrequency', sr, 'order', 4, 'filterFrequency', 300, ...
+    'passBandRipple', 0.8, 'stopbandAttentuation', NaN));
+v1.epochclocktimes = struct('clocktype', 'dev_local_time', 't0_t1', span(:));
+v1 = did2.unittest.helpers.setDependency(v1, 'element_id', elementId);
+info = struct('name', {}, 'locations', {});
+for i = 1:numel(steps)
+    info(i) = struct('name', sprintf('level%d.bin', i), 'locations', struct( ...
+        'delete_original', 1, 'uid', sprintf('%s_L%d', docId, i), ...
+        'location', sprintf('/tmp/pyraview_%s_L%d.bin', docId, i), ...
+        'parameters', '', 'location_type', 'file', 'ingest', 1));
+end
+v1.files.file_info = info;
+v1 = jsondecode(jsonencode(v1, 'ConvertInfAndNaN', false));
+end
+
 function c = rigBodies(sessionId, epochId, elementIds, rigName)
 %RIGBODIES What ties an acquisition_epoch to its acquisition system
 %   ([device clocks on one epoch]): one direct did_v1 element per ELEMENTIDS
