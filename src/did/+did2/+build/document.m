@@ -188,7 +188,7 @@ if ~isempty(kind) && isempty(rule)
         'Class "%s" takes no value kind, so ''ValueKind'' "%s" cannot be given.', className, kind);
 end
 chain = cache.documentChain(className, kind);
-root = chain{1};          % the root class (`base` today): id, timestamp, session id
+root = rootOf(cache, chain);   % the root class (`base` today): id, timestamp, session id
 flat = cache.isFlat();    % "layout": "flat" in did_schema_meta.json
 
 % ---- document_class --------------------------------------------------------
@@ -355,6 +355,21 @@ for f = 1:numel(entries)
         error('did2:build:missingField', 'Required field "%s" was not given.', path);
     end
 end
+end
+
+function root = rootOf(cache, chain)
+% The chain's root class: the one with no superclass (`base` today,
+% `document` after the switch). Not chain{1}: a class with two parents
+% (clock_alignment: data and relation) lists a parent before the root.
+for k = 1:numel(chain)
+    if isempty(cache.superclasses(chain{k}))
+        root = chain{k};
+        return;
+    end
+end
+error('did2:build:badSchema', ...
+    'No class in the chain (%s) is a root (a class with no superclass).', ...
+    strjoin(chain, ', '));
 end
 
 function blk = rootBlock(info, root, options, sessionEdge, className)

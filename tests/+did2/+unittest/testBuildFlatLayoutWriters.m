@@ -38,7 +38,7 @@ ids = struct();
 for n = {'sid', 'entity', 'subject', 'observation', 'timeref', 'instrument', ...
         'method', 'software', 'child', 'parent', 'directed', 'undirected', ...
         'a', 'b', 'owner', 'sampled', 'opaque', 'absolute', 'relative', ...
-        'referent', 'coordinates'}
+        'referent', 'coordinates', 'alignment'}
     ids.(n{1}) = did.ido.unique_id();
 end
 testCase.TestData.ids = ids;
@@ -319,6 +319,9 @@ w(end+1) = writer('opaqueBody', 'opaque_body', '', ids.opaque);
 w(end+1) = writer('absoluteTimeReference', 'absolute_time_reference', '', ids.absolute);
 w(end+1) = writer('relativeTimeReference', 'relative_time_reference', '', ids.relative);
 w(end+1) = writer('document (coordinate_system)', 'coordinate_system', '', ids.coordinates);
+% a class with two parents (relation and polynomial): its root is not first
+% in its chain
+w(end+1) = writer('document (clock_alignment)', 'clock_alignment', '', ids.alignment);
 end
 
 function e = writer(name, className, kind, id)
@@ -376,6 +379,13 @@ switch name
     case 'document (coordinate_system)'
         doc = did2.build.document('coordinate_system', csFields(), ...
             'Edges', struct('referent_id', ids.referent), 'Id', ids.coordinates, common{:});
+    case 'document (clock_alignment)'
+        doc = did2.build.document('clock_alignment', struct( ...
+            'value', struct('coefficients', [0.5 1.0001], 'degree', 1), ...
+            'relation', did2.build.term('EMPTY:0000440', 'temporally aligned with'), ...
+            'cost', 0), 'Edges', struct('input_id', ids.a, 'output_id', ids.b, ...
+            'clock_alignment_configuration_id', ids.parent, ...
+            'clock_alignment_policy_id', ids.child), 'Id', ids.alignment, common{:});
     otherwise
         error('testBuildFlatLayoutWriters:writer', 'no writer "%s"', name);
 end
