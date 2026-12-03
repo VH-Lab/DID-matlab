@@ -34,13 +34,40 @@ verifyEqual(testCase, out.summary.legacy_ndi_document.bodies_read_raw_v1, 1);
 end
 
 function testTheTemplateShapeFoldsAndRoundTrips(testCase)
-v1 = writerFilter('vfp_1', '');
+% UPDATED 2026-12-02 ([multi-step methods are pipelines], [vmspike 60 Hz
+% removal is a Savitzky-Golay step], [an unnamed pipeline is named from its
+% v1 class], Jess Haley, did-schema did_v2_go_forward_class_audit.md): rm60Hz
+% 1 makes the settings a pipeline (the settings, then the Savitzky-Golay
+% step). The writer
+% (E.newdocument) leaves base.name empty, so the group is named from the v1
+% class ("vmspike filtering"); the document folds and round trips, named or
+% not.
+for v1 = {writerFilter('vfp_1', ''), namedFilter('vfp_n', '')}
+    out = runRaw(v1{1});
+    verifyEmpty(testCase, out.quarantine);
+    verifyEmpty(testCase, out.passthrough, 'folded, not carried');
+    r = did2.convert.roundtrip.check(v1{1}, out.migrated);
+    verifyFalse(testCase, r.carried);
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, ...
+        sprintf('vmspikefilteringparameters (name "%s")', v1{1}.base.name), {});
+end
+end
+
+function testTheWritersMedianFilterRoundTrips(testCase)
+% the only writer's settings (VH-Lab/vhlab-publishedstudies
+% roy_et_al_2020/intracell_strf_binnedspikeratevm.m): the median filter with
+% its MedFilterWidth in samples, then the Savitzky-Golay step
+v1 = namedFilter('vfp_m', '');
+v1.vmspikefilteringparameters.filter_algorithm = 'medfilt1';
+v1.vmspikefilteringparameters.filter_algorithm_parameters = struct( ...
+    'filter_algorithm_parameter_name', 'MedFilterWidth', ...
+    'filter_algorithm_parameter_value', 80);
+v1 = jsondecode(jsonencode(v1));
 out = runRaw(v1);
 verifyEmpty(testCase, out.quarantine);
-verifyEmpty(testCase, out.passthrough, 'folded, not carried');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
-did2.unittest.helpers.verifyRoundTrip(testCase, r, 'vmspikefilteringparameters', {});
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'vmspikefilteringparameters (median filter)', {});
 end
 
 function testSpiketimesStillCarry(testCase)
@@ -78,7 +105,7 @@ verifyCarried(testCase, v1, '[carry-100] malformed: outside the NDI template, un
 end
 
 function testAChangedValueIsReportedLost(testCase)
-v1 = writerFilter('vfp_1', '');
+v1 = namedFilter('vfp_1', '');
 out = runRaw(v1);
 v1.vmspikefilteringparameters.refract = 0.003;
 v1.vmspikefilteringparameters.threshold = '0.031';
@@ -88,9 +115,9 @@ verifyEqual(testCase, sort({r.lost.path}), {'vmspikefilteringparameters.refract'
 end
 
 function testAnUnplacedDocumentFailsTheRoundTrip(testCase)
-v1 = writerFilter('vfp_1', '');
+v1 = namedFilter('vfp_1', '');
 out = runRaw(v1);
-extra = runRaw(writerFilter('vfp_2', '')).migrated;
+extra = runRaw(namedFilter('vfp_2', '')).migrated;
 r = did2.convert.roundtrip.check(v1, [out.migrated, extra(1)]);
 verifyFalse(testCase, r.ok);
 verifyNotEmpty(testCase, r.unplaced);
@@ -112,9 +139,18 @@ end
 
 % ===================== helpers =========================================
 
+function v1 = namedFilter(id, spiketimes)
+% writerFilter with a name, which a pipeline group needs
+v1 = writerFilter(id, spiketimes);
+v1.base.name = 'vmfilter';
+end
+
 function out = runRaw(v1)
+% pass 1, then the epoch pass for a settings document naming an epoch
+% ([parked epochid is a link, not a term], Jess Haley, 2026-12-01)
 if ~iscell(v1); v1 = {v1}; end
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.unittest.helpers.withEpochPass(out, false);
 end
 
 function verifyCarried(testCase, v1, part)

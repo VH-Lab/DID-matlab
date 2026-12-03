@@ -1870,6 +1870,16 @@ fprintf(['\n--- v1 SOURCE census (REPORT ONLY): %d document(s) read, ' ...
 
 fprintf('  epoch ids: %d document(s) carry one, %d distinct\n', ...
     sc.docs_with_epoch_id, sc.distinct_epoch_ids);
+% [dev_global_time unit is measured] (Jess Haley, 2026-12-02): the v1
+% dev_global_time readings, their count and range (about 700,000: a datenum)
+if isfield(sc, 'dev_global_time')
+    g = sc.dev_global_time;
+    fprintf(['  dev_global_time (MEASURED, [dev_global_time unit is measured]): ' ...
+        '%d epoch document(s) read, %d stating it, %d reading(s); t0 in [%s], ' ...
+        't1 in [%s]; %d datenum-sized, %d seconds-sized\n'], g.documents_read, ...
+        g.documents_stating, g.readings, rangeText(g.t0_min, g.t0_max), ...
+        rangeText(g.t1_min, g.t1_max), g.datenum_sized, g.seconds_sized);
+end
 for k = 1:numel(sc.epoch_id_by_prefix)
     e = sc.epoch_id_by_prefix(k);
     fprintf('      %-16s %6d distinct  %8d doc(s)\n', ...
@@ -1967,5 +1977,14 @@ if isfield(c, name)
     t = sprintf('%d', c.(name));
 else
     t = 'not measured';
+end
+end
+
+function t = rangeText(a, b)
+% '<a>, <b>' to full precision, or 'none' when nothing was read
+if isempty(a) || isempty(b)
+    t = 'none';
+else
+    t = sprintf('%.17g, %.17g', a, b);
 end
 end

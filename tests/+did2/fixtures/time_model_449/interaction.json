@@ -1,0 +1,888 @@
+{
+    "document_class": {
+        "class_name": "interaction",
+        "class_version": "3.1.0",
+        "superclasses": [
+            {
+                "class_name": "statement"
+            }
+        ],
+        "abstract": true
+    },
+    "depends_on": [
+        {
+            "name": "time_reference_id",
+            "mustBeNonEmpty": false,
+            "documentation": "When the interaction happened: ONE shared `time_reference` (a moment in its own right: an epoch, a session, a stimulus presentation, a recording); the interaction's own moment is the inline `time_reference` instead, never both (rule time_shared_or_inline; Jess Haley 2026-11-30 [shared time for a moment in its own right]). An interaction has exactly one time and the edge's `referent_unique_by` is dropped (Jess Haley 2026-12-02 [an interaction has one time]): a reading on several clocks is one time per clock, related by `clock_alignment`. Optional because a time may be inline; an interaction with neither is refused by rule interaction_has_time ([an interaction has a time]), which replaces the edge's former `min_count` 1. Split-anchored intervals have no instance (every markvalidinterval call site passes one reference for both ends), so there are no `start_anchor`/`end_anchor` edges.",
+            "must_refer_to_document_class": "time_reference",
+            "multiple": false
+        },
+        {
+            "name": "instrument_id",
+            "mustBeNonEmpty": false,
+            "documentation": "Optional: the device that sensed or acted on the subject (an electrode, a stimulator, a camera, a thermometer), an entity of type device; its finer kind is an `Equipment Type` assertion. The agent role; entity_id is the patient. Empty for hand measurements (D2). Kept beside `acquisition_system.device_id` (the device that produced the files), with no rule tying the two; one device that does both is the same entity in both (Jess Haley 2026-10-22 [instrument and device]).",
+            "must_refer_to_document_class": "entity"
+        },
+        {
+            "name": "software_id",
+            "mustBeNonEmpty": false,
+            "documentation": "Optional: the software that PRODUCED this statement, an entity of type software (name + version + citation id) (Jess Haley, 2026-10-26, did_v2_go_forward_class_audit.md [software_id is what produced the statement]): for a calculation the program that computed it; for an acquired observation the program that acquired it; for a decoded stimulus presentation the decoder that produced the playlist from the stimulus files (NDI `decoder.m` stamps its `app`), not the program that presented the stimulus. One meaning everywhere; no separate 'recorded by' link. `operating_system_id` and `interpreter_id` describe the same run ([run environment on interactions]). Distinct from instrument_id (a measuring device) and from input_id (the input data, on calculations). Optional on calculations too (Jess Haley 2026-10-22 [calculation-software-optional decided], did_v2_spatial_transcriptomics_plan.md; calculation.require_inherited is empty): a migrated calculation whose source records no software has none.",
+            "must_refer_to_document_class": "entity"
+        },
+        {
+            "name": "interpreter_id",
+            "mustBeNonEmpty": false,
+            "documentation": "Optional: the interpreter the producing run executed on (e.g. MATLAB R2023b, Python 3.11), as a `software` entity (name + version). Present whenever the producing program runs in one; absent for a compiled program, which has none (#73 item 53, made optional 2026-10-04; replaces the environment entity's interpreter / interpreter_version). The run's, not the calculator's supported interpreters. On `interaction` since 2026-10-26 (Jess Haley, did_v2_go_forward_class_audit.md [run environment on interactions]; moved from `calculation`): a manipulation or an observation has it too, e.g. the machine a stimulus program ran on. It describes the same run as `software_id`, the run that produced this statement ([software_id is what produced the statement]). Not on `method` ([small unread settings]).",
+            "must_refer_to_document_class": "entity"
+        },
+        {
+            "name": "operating_system_id",
+            "mustBeNonEmpty": false,
+            "documentation": "Optional: the operating system the producing run executed on (e.g. macOS 14.5), as a `software` entity (name + version). Present whenever the operating system is known; absent when the source never recorded it, as no v1 calculation does (#73 item 53, made optional 2026-10-21; replaces the environment entity's os / os_version). The run's OS, not the OS the software supports (openMINDS SoftwareVersion.operatingSystem). On `interaction` since 2026-10-26 (Jess Haley, did_v2_go_forward_class_audit.md [run environment on interactions]; moved from `calculation`): a manipulation or an observation has it too, e.g. the machine a stimulus program ran on. It describes the same run as `software_id`, the run that produced this statement ([software_id is what produced the statement]). Not on `method` ([small unread settings]).",
+            "must_refer_to_document_class": "entity"
+        },
+        {
+            "name": "method_id",
+            "mustBeNonEmpty": false,
+            "documentation": "OPTIONAL: a named, shared `method` document this run used -- a protocol, a spike sorter's settings, a stimulus given as a recipe. The statement may ALSO carry an inline `method` whose `parameters` add settings only this run had: no variable in both, and the inline `term` empty (rule `method_shared_and_own`; Jess Haley 2026-10-22 [method shared plus own], replacing \"never both\", team 2026-08-09). A changed SHARED setting still makes a variant `method` document with `parent_id`. (`method_parameters_id` -> `method_parameters` until 2026-10-21.) A run of more than one step names its PIPELINE instead: an `entity` of type Group whose steps are `method` documents `member of` it, ordered from 0 on the relation, as a software pipeline's programs are; the shared settings are then every step's ([multi-step methods are pipelines] (Jess Haley, 2026-12-01, did_v2_go_forward_class_audit.md): \"an interaction's `method_id` may name the pipeline\"). DID-matlab did2.build.checkPipelineMembers and checkMethodSharedAndOwn check that shape.",
+            "must_refer_to_document_class": "method,entity"
+        },
+        {
+            "name": "acquisition_system_id",
+            "mustBeNonEmpty": false,
+            "documentation": "Optional: the acquisition system (rig) this interaction was recorded on or delivered through, pointed at directly (Jess Haley 2026-11-01 [probe wiring is a relation], did_v2_go_forward_class_audit.md: \"a recording's system point[s] straight at the `acquisition_system`\"). Which of the system's channels carried it is not here: the instrument (the probe) is `connected to` (RO:0002170, [wiring relation term]) the system by a `directed_relation` timed by the epoch, whose conditions name the channels per channel type. Distinct from `instrument_id` (the device, an entity) and `acquisition_system.device_id`. Replaces `acquisition_channels_id` and its shared `acquisition_channels` document (#73 item 56), both retired by the same decision.",
+            "must_refer_to_document_class": "acquisition_configuration"
+        },
+        {
+            "name": "frame_id",
+            "mustBeNonEmpty": false,
+            "documentation": "For an inline `time_reference` only: What the time belongs to ([frame lives on the time]): an epoch, the session or the dataset, or a standing group entity of epochs, the last only for a time with no reading ([group of epochs frames a statement]; rule reading_one_epoch_frame). An epoch's times are found by this edge ([times are linked from the time, not the epoch], Jess Haley 2026-12-02). With no `origin_id` a relative reading counts from its frame ([what a time is measured from]).",
+            "must_refer_to_document_class": "entity",
+            "multiple": true,
+            "min_count": 0,
+            "ordered": false
+        },
+        {
+            "name": "origin_id",
+            "mustBeNonEmpty": false,
+            "documentation": "For an inline `time_reference` only: Optional: what a relative reading counts from ([what a time is measured from]): an epoch, a device (its own continuous clock), the session or dataset, an interaction, or another time. Origins do not loop (rule origin_acyclic). Never beside a date reading (rule absolute_reading_no_origin).",
+            "must_refer_to_document_class": "base",
+            "multiple": false
+        },
+        {
+            "name": "clock_owner_id",
+            "mustBeNonEmpty": false,
+            "documentation": "For an inline `time_reference` only: Optional: whose clock counted the seconds, a device entity ([time readings have no clock term]); required when the origin is an epoch or a device (rule relative_reading_owner, checked by did2.build.checkTimeOrigins, which holds the origin).",
+            "must_refer_to_document_class": "entity",
+            "multiple": false
+        }
+    ],
+    "file": [],
+    "fields": [
+        {
+            "name": "method",
+            "type": "structure",
+            "blank_value": {},
+            "default_value": {},
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "HOW it was done: `term` the technique and `parameters` the settings it ran with. The same block inline (here) and on a standalone `method` document (did_v2_method_plan.md, 2026-10-21). Used alone when the method and its settings have no name and id of their own in the source; otherwise the statement points at a `method` document by `method_id`, and an inline block beside it may only ADD settings only this run had, with an empty `term` and no variable the shared document also has (rule `method_shared_and_own`; Jess Haley 2026-10-22 [method shared plus own], replacing \"never both\", team 2026-08-09).",
+            "constraints": {},
+            "fields": [
+                {
+                    "name": "term",
+                    "type": "ontology_term",
+                    "blank_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "default_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The technique, as a term (refrigeration, whole-cell patch clamp, drifting sinusoidal grating) -- recorded only when it adds something the variable and value do not already say, and only when known (T16). Never a generic word that restates the direction ('measurement', 'manipulation'); an unknown method is blank. The device that did it is `instrument_id`, not the method (T7). (The whole of `method` until 2026-10-21.)",
+                    "constraints": {
+                        "binding": {
+                            "strength": "preferred",
+                            "node_form": "curie"
+                        }
+                    },
+                    "fields": [
+                        {
+                            "name": "node",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "name",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The human-readable label.",
+                            "constraints": {}
+                        }
+                    ]
+                },
+                {
+                    "name": "parameters",
+                    "type": "structure",
+                    "blank_value": [],
+                    "default_value": [],
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": false,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The settings the method ran with: an algorithm's configuration for a calculation, the acquisition settings for an observation (exposure time, zoom, a filter set's bands), a procedure's or stimulus's settings for a manipulation (a grating's orientation, spatial and temporal frequency, contrast). `method_parameters` until 2026-10-21. Each entry is {variable, unit, source_unit, approximate} plus exactly ONE value form -- `term`, `numeric`, `count`, `text` or `logical` -- the same entry as a covariate's, holding one value where a covariate holds one per position along its dimensions (2026-10-19; data_body plan AMENDMENT 6). NEW NUMERIC SHAPE (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17, sections 4 and 6): the entry is flat -- a number is `numeric` (canonical, in `unit`; an array at each position adds dimensions; a single number is written as a plain number, [numeric shape details] (3)) with `unit`, `source_numeric`, `source_unit` and `tolerance` only beside it; `count`, `term`, `text`, `logical` are unchanged and carry no unit. `quantity` and `matrix` (the old shape) are removed (did_v2_numeric_shape_plan.md section 9, step 4: removed by did-schema once the readers refused the old shape, DID-matlab #511, NDI-matlab #1283). `source_numeric` holds what the source held, in the source's own type: a number where v1 stored a number, text where v1 stored text ([numeric shape details] (1)). It is declared here with type `number_or_text` ([source numeric is number or text]).",
+                    "constraints": {},
+                    "fields": [
+                        {
+                            "name": "variable",
+                            "type": "ontology_term",
+                            "blank_value": {
+                                "node": "",
+                                "name": ""
+                            },
+                            "default_value": {
+                                "node": "",
+                                "name": ""
+                            },
+                            "mustBeNonEmpty": true,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "WHAT knob this is. Bound {strength: preferred, node_form: curie}, and UNIQUE within the list. Identity lives in a bound variable, so domain-specific knobs are DATA rather than schema and no class or field is minted per program. A knob with no ontology term is a LABEL ({name}, no node; item 33), so every setting fits this list and nothing needs an untyped bag. The entry has the same shape as a condition entry, and as a covariate's without `along`.",
+                            "constraints": {
+                                "binding": {
+                                    "strength": "preferred",
+                                    "node_form": "curie"
+                                }
+                            },
+                            "fields": [
+                                {
+                                    "name": "node",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                                    "constraints": {}
+                                },
+                                {
+                                    "name": "name",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "The human-readable label.",
+                                    "constraints": {}
+                                }
+                            ]
+                        },
+                        {
+                            "name": "unit",
+                            "type": "ontology_term",
+                            "blank_value": {
+                                "node": "",
+                                "name": ""
+                            },
+                            "default_value": {
+                                "node": "",
+                                "name": ""
+                            },
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "Canonical unit of `numeric`, for the whole setting. Absent for a non-numeric value or a unitless number. A registered unit term (schemas/registry/did_v2_term_registry.json), the canonical unit of the variable's quantity: the list is tools/canonical_units.py, read by tools/check_term_registry.py (Jess Haley 2026-10-22 [units bound]). In the new numeric shape: the canonical unit of `numeric` only; absent beside `count`, `term`, `text`, `logical` (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17, section 6).",
+                            "constraints": {
+                                "binding": {
+                                    "strength": "preferred",
+                                    "node_form": "curie"
+                                }
+                            },
+                            "fields": [
+                                {
+                                    "name": "node",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                                    "constraints": {}
+                                },
+                                {
+                                    "name": "name",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "The human-readable label.",
+                                    "constraints": {}
+                                }
+                            ]
+                        },
+                        {
+                            "name": "source_unit",
+                            "type": "ontology_term",
+                            "blank_value": {
+                                "node": "",
+                                "name": ""
+                            },
+                            "default_value": {
+                                "node": "",
+                                "name": ""
+                            },
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The unit the source gave the value in, as a term: the unit's registered term (schemas/registry/did_v2_term_registry.json), its label as the name (did_v2_source_unit_plan.md). Blank when the source gives no unit. In the new numeric shape: only with `numeric` (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17, section 6).",
+                            "constraints": {
+                                "binding": {
+                                    "strength": "preferred",
+                                    "node_form": "curie"
+                                }
+                            },
+                            "fields": [
+                                {
+                                    "name": "node",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                                    "constraints": {}
+                                },
+                                {
+                                    "name": "name",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "The human-readable label.",
+                                    "constraints": {}
+                                }
+                            ]
+                        },
+                        {
+                            "name": "approximate",
+                            "type": "boolean",
+                            "blank_value": false,
+                            "default_value": false,
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "Applies to the whole setting.",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "term",
+                            "type": "ontology_term",
+                            "blank_value": {
+                                "node": "",
+                                "name": ""
+                            },
+                            "default_value": {
+                                "node": "",
+                                "name": ""
+                            },
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "A categorical value: one term ({node, name}), or a LABEL ({name}, no node) when no term exists. Open by design: no binding on this slot, because what it may hold depends on the entry's `variable`; a `subject_statement_bindings` row with `values` closes it per variable (Jess Haley 2026-11-10 [unbound term fields sorted], did_v2_go_forward_class_audit.md).",
+                            "constraints": {},
+                            "fields": [
+                                {
+                                    "name": "node",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                                    "constraints": {}
+                                },
+                                {
+                                    "name": "name",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "The human-readable label.",
+                                    "constraints": {}
+                                }
+                            ]
+                        },
+                        {
+                            "name": "numeric",
+                            "type": "matrix",
+                            "blank_value": [],
+                            "default_value": [],
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": false,
+                            "mustNotHaveNaN": false,
+                            "queryable": false,
+                            "ontology": null,
+                            "documentation": "The canonical number(s), in `unit`: one per position along the `along` dimensions on a covariate, one value on a condition or parameter; an array at each position adds dimensions (replaces `quantity.value` and `matrix`). A single number is written as a plain number, an array keeps its dimensions (did_v2_numeric_shape_plan.md [numeric shape details] (3)). Has a `unit` unless the variable is unitless or the run's report lists a gap. One value form. (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17, section 4.)",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "source_numeric",
+                            "type": "number_or_text",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "What the source wrote for the number, in the source's own type: a number where v1 stored a number, text where v1 stored text, kept verbatim (v1 writes a threshold as the string \"0.030\", and the trailing zero is the stated precision). Filled only for a number written by v1. In `source_unit`.",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "tolerance",
+                            "type": "structure",
+                            "blank_value": {},
+                            "default_value": {},
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": false,
+                            "ontology": null,
+                            "documentation": "The bound on the number(s): the true value lies between `numeric - minus` and `numeric + plus`, in `unit`. One for the whole entry (did_v2_numeric_shape_plan.md [series readings share a source record]). ABSENT means no tolerance is stated. A bound, not a standard deviation. Only with `numeric` (did_v2_numeric_shape_plan.md section 6). (did_v2_numeric_shape_plan.md [one shape for measured numbers], Jess Haley, 2026-11-17.)",
+                            "constraints": {},
+                            "fields": [
+                                {
+                                    "name": "minus",
+                                    "type": "double",
+                                    "blank_value": 0.0,
+                                    "default_value": 0.0,
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": false,
+                                    "ontology": null,
+                                    "documentation": "How far BELOW the stated number the true value may lie, in `unit`. Non-negative.",
+                                    "constraints": {
+                                        "minimum": 0
+                                    }
+                                },
+                                {
+                                    "name": "plus",
+                                    "type": "double",
+                                    "blank_value": 0.0,
+                                    "default_value": 0.0,
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": false,
+                                    "ontology": null,
+                                    "documentation": "How far ABOVE the stated number the true value may lie, in `unit`. Non-negative.",
+                                    "constraints": {
+                                        "minimum": 0
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "count",
+                            "type": "integer",
+                            "blank_value": 0,
+                            "default_value": 0,
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "An integer value.",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "text",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "A free-text value.",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "logical",
+                            "type": "boolean",
+                            "blank_value": false,
+                            "default_value": false,
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "A true/false value (Jess Haley 2026-10-22 [logical entries]): whether a setting was on, whether a condition held. One value form.",
+                            "constraints": {}
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "time_reference",
+            "type": "structure",
+            "blank_value": {},
+            "default_value": {},
+            "mustBeNonEmpty": false,
+            "mustBeScalar": true,
+            "mustNotHaveNaN": false,
+            "queryable": true,
+            "ontology": null,
+            "documentation": "Optional: the interaction's own moment, an inline time ([shared time for a moment in its own right]: inline for a record's own moment, never both with `time_reference_id`, rule time_shared_or_inline). Its edges are the interaction's own `frame_id`, `origin_id` and `clock_owner_id` ([frame lives on the time]: an inline time carries its own). The same rules as a shared time apply to it. It declares `repeat` and `clock_tolerance` as the shared time does (Jess Haley 2026-12-02 [inline times declare repeat and clock tolerance]).",
+            "constraints": {},
+            "fields": [
+                {
+                    "name": "origin_relation",
+                    "type": "ontology_term",
+                    "blank_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "default_value": {
+                        "node": "",
+                        "name": ""
+                    },
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "As on `time_reference.origin_relation`, for the inline time (its origin is the interaction's `origin_id`, else its `frame_id`). How the time stands to its origin (`origin_id`, else its frame), one registered term whose definition fixes what any number counts from (Jess Haley 2026-12-02 [a time states its relation to its origin], [origin relations are RO and BFO terms], which supersedes [origin relation terms]). All three are inclusive: `happens during` (RO:0002092), the time starts at or after the origin's start and ends at or before its end, numbers counting from the origin's start; `preceded by` (BFO:0000062), the time starts at or after the origin's end, numbers counting from that end; `precedes` (BFO:0000063), the time ends at or before the origin's start, numbers counting back from that start. The number is optional; there is no separate boundary field. A frame with neither a relation nor a reading is not a time. v1's `time:intervalDuring` migrates to `happens during`. AMENDED 2026-12-02 (Jess Haley, [a bare date-time has no frame and no origin relation]): required only when the time has a frame or an origin (rule origin_relation_with_frame_or_origin); a date-time reading with no stated origin has no frame and no origin_relation.",
+                    "constraints": {
+                        "binding": {
+                            "root": "time_origin_relation",
+                            "expansion": "value_set",
+                            "values": [
+                                {
+                                    "node": "RO:0002092",
+                                    "name": "happens during"
+                                },
+                                {
+                                    "node": "BFO:0000062",
+                                    "name": "preceded by"
+                                },
+                                {
+                                    "node": "BFO:0000063",
+                                    "name": "precedes"
+                                }
+                            ],
+                            "strength": "required",
+                            "source": "value_set"
+                        }
+                    },
+                    "fields": [
+                        {
+                            "name": "node",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The CURIE (prefix resolved via CURIE_lookups_meta.json).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "name",
+                            "type": "char",
+                            "blank_value": "",
+                            "default_value": "",
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The human-readable label.",
+                            "constraints": {}
+                        }
+                    ]
+                },
+                {
+                    "name": "value",
+                    "type": "structure",
+                    "blank_value": {},
+                    "default_value": {},
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The inline time's reading: `start` and `end`, as on `time_reference.value`.",
+                    "constraints": {},
+                    "fields": [
+                        {
+                            "name": "start",
+                            "type": "structure",
+                            "blank_value": {},
+                            "default_value": {},
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The first instant the time covers ([interval ends are inclusive]: `end` is the last instant covered, a recording's last sample, a date's last unit at its written precision; no duration is stored). ONE reading ([one reading per time]): `seconds` (a relative reading) or `datetime` (a date reading), never both ([time fields are value start and end]).",
+                            "constraints": {},
+                            "fields": [
+                                {
+                                    "name": "seconds",
+                                    "type": "double",
+                                    "blank_value": 0.0,
+                                    "default_value": 0.0,
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "A relative reading: seconds counted from the origin (`origin_id`, else the one `frame_id`: [what a time is measured from]) on the clock of `clock_owner_id` ([time readings have no clock term]).",
+                                    "constraints": {}
+                                },
+                                {
+                                    "name": "datetime",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "A date reading: ISO 8601 date or date-time, written at the precision the source had and never padded ([date-time written at source precision], Jess Haley 2026-12-02). With a trailing `Z` or a `zone` it is an instant; without either it is local wall-clock time on its frame's clock, comparable only with readings on that clock, never converted to UTC on a guess ([a date reading is an ISO date-time, zone only when known]). A bare UTC offset (`+05:00`) is not a zone. Never beside an `origin_id` (rule absolute_reading_no_origin).",
+                                    "constraints": {}
+                                },
+                                {
+                                    "name": "zone",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "Optional: the named time zone of `datetime` (`America/New_York`, not an offset); with it the reading is an instant ([a date reading is an ISO date-time, zone only when known]).",
+                                    "constraints": {}
+                                }
+                            ]
+                        },
+                        {
+                            "name": "end",
+                            "type": "structure",
+                            "blank_value": {},
+                            "default_value": {},
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The last instant the time covers ([interval ends are inclusive]: `end` is the last instant covered, a recording's last sample, a date's last unit at its written precision; no duration is stored). ONE reading ([one reading per time]): `seconds` (a relative reading) or `datetime` (a date reading), never both ([time fields are value start and end]).",
+                            "constraints": {},
+                            "fields": [
+                                {
+                                    "name": "seconds",
+                                    "type": "double",
+                                    "blank_value": 0.0,
+                                    "default_value": 0.0,
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "A relative reading: seconds counted from the origin (`origin_id`, else the one `frame_id`: [what a time is measured from]) on the clock of `clock_owner_id` ([time readings have no clock term]).",
+                                    "constraints": {}
+                                },
+                                {
+                                    "name": "datetime",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "A date reading: ISO 8601 date or date-time, written at the precision the source had and never padded ([date-time written at source precision], Jess Haley 2026-12-02). With a trailing `Z` or a `zone` it is an instant; without either it is local wall-clock time on its frame's clock, comparable only with readings on that clock, never converted to UTC on a guess ([a date reading is an ISO date-time, zone only when known]). A bare UTC offset (`+05:00`) is not a zone. Never beside an `origin_id` (rule absolute_reading_no_origin).",
+                                    "constraints": {}
+                                },
+                                {
+                                    "name": "zone",
+                                    "type": "char",
+                                    "blank_value": "",
+                                    "default_value": "",
+                                    "mustBeNonEmpty": false,
+                                    "mustBeScalar": true,
+                                    "mustNotHaveNaN": false,
+                                    "queryable": true,
+                                    "ontology": null,
+                                    "documentation": "Optional: the named time zone of `datetime` (`America/New_York`, not an offset); with it the reading is an instant ([a date reading is an ISO date-time, zone only when known]).",
+                                    "constraints": {}
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "repeat",
+                    "type": "structure",
+                    "blank_value": {},
+                    "default_value": {},
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "Optional: a regular repeat of the time (Jess Haley 2026-11-09 [repeat on a time]; 2026-12-01 [regular repeats stay on the time]: if the onsets can be written as a count and a period, use repeat; irregular onsets go in a data body, [many onsets are data]). `value.start` / `value.end` describe the first occurrence; a repeat needs a start. At least one of `period` and `gap` is given; with both, period = (end - start) + gap.",
+                    "constraints": {},
+                    "fields": [
+                        {
+                            "name": "count",
+                            "type": "integer",
+                            "blank_value": 0,
+                            "default_value": 0,
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "The number of occurrences, including the first (at least 1).",
+                            "constraints": {
+                                "minimum": 1
+                            }
+                        },
+                        {
+                            "name": "period",
+                            "type": "time",
+                            "blank_value": {
+                                "seconds": 0.0,
+                                "source_unit": {
+                                    "node": "",
+                                    "name": ""
+                                },
+                                "source_numeric": 0.0,
+                                "approximate": false,
+                                "tolerance": {}
+                            },
+                            "default_value": {
+                                "seconds": 0.0,
+                                "source_unit": {
+                                    "node": "",
+                                    "name": ""
+                                },
+                                "source_numeric": 0.0,
+                                "approximate": false,
+                                "tolerance": {}
+                            },
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "Start to start, a time value cell keeping its source unit and value ([repeat on a time]).",
+                            "constraints": {}
+                        },
+                        {
+                            "name": "gap",
+                            "type": "time",
+                            "blank_value": {
+                                "seconds": 0.0,
+                                "source_unit": {
+                                    "node": "",
+                                    "name": ""
+                                },
+                                "source_numeric": 0.0,
+                                "approximate": false,
+                                "tolerance": {}
+                            },
+                            "default_value": {
+                                "seconds": 0.0,
+                                "source_unit": {
+                                    "node": "",
+                                    "name": ""
+                                },
+                                "source_numeric": 0.0,
+                                "approximate": false,
+                                "tolerance": {}
+                            },
+                            "mustBeNonEmpty": false,
+                            "mustBeScalar": true,
+                            "mustNotHaveNaN": false,
+                            "queryable": true,
+                            "ontology": null,
+                            "documentation": "End to next start, a time value cell keeping its source unit and value ([repeat on a time]).",
+                            "constraints": {}
+                        }
+                    ]
+                },
+                {
+                    "name": "clock_tolerance",
+                    "type": "time",
+                    "blank_value": {
+                        "seconds": 0.0,
+                        "source_unit": {
+                            "node": "",
+                            "name": ""
+                        },
+                        "source_numeric": 0.0,
+                        "approximate": false,
+                        "tolerance": {}
+                    },
+                    "default_value": {
+                        "seconds": 0.0,
+                        "source_unit": {
+                            "node": "",
+                            "name": ""
+                        },
+                        "source_numeric": 0.0,
+                        "approximate": false,
+                        "tolerance": {}
+                    },
+                    "mustBeNonEmpty": false,
+                    "mustBeScalar": true,
+                    "mustNotHaveNaN": false,
+                    "queryable": true,
+                    "ontology": null,
+                    "documentation": "The stated precision of the TIMELINE these times are expressed on -- NOT of any one value. ABSENT = no stated tolerance. De-encoded from NDI's `approx_` clocktype prefix, which documents +/-5 s in a docstring (+ndi/+time/clocktype.m:21,23,26): approx_utc -> clock: utc + clock_tolerance {seconds: 5}. The migrator supplies the 5 from writer semantics -- transcription, not invention. It stays on the one time class ([time readings have no clock term]: `clock_tolerance` stays and carries v1's `approx_`), for a date reading and a seconds reading alike.",
+                    "constraints": {}
+                }
+            ]
+        }
+    ],
+    "rules": [
+        {
+            "name": "method_shared_and_own",
+            "fields": [
+                "method.term",
+                "method.parameters.variable"
+            ],
+            "statement": "An interaction with `method_id` may also carry an inline `method` whose `parameters` add settings only this run had: its `term` is empty and no parameter variable is one of the shared method document's parameter variables (Jess Haley 2026-10-22 [method shared plus own], [rules and clock_alignment tenet])."
+        },
+        {
+            "name": "time_shared_or_inline",
+            "fields": [
+                "time_reference"
+            ],
+            "statement": "An interaction's time is shared (`time_reference_id`) or inline (`time_reference`), never both (Jess Haley 2026-11-30 [shared time for a moment in its own right], [time combinations refused by rule])."
+        },
+        {
+            "name": "interaction_has_time",
+            "fields": [
+                "time_reference"
+            ],
+            "statement": "An interaction has a time: a `time_reference_id` or an inline `time_reference`; without one it belongs to no session (Jess Haley 2026-12-02 [an interaction has a time])."
+        },
+        {
+            "name": "absolute_reading_no_origin",
+            "fields": [
+                "time_reference.value.start.datetime",
+                "time_reference.value.end.datetime"
+            ],
+            "statement": "A date reading counts from nothing: no `origin_id` beside a `datetime` (Jess Haley 2026-11-30 [time combinations refused by rule], [one time reference class])."
+        },
+        {
+            "name": "relative_reading_owner",
+            "fields": [
+                "time_reference.value.start.seconds",
+                "time_reference.value.end.seconds"
+            ],
+            "statement": "A relative reading whose origin (the `origin_id`, else the one `frame_id`) is an epoch or a device names its clock's owner by `clock_owner_id` ([time combinations refused by rule], [time readings have no clock term]). The origin is another document, so the check is did2.build.checkTimeOrigins."
+        },
+        {
+            "name": "reading_one_epoch_frame",
+            "fields": [
+                "time_reference.value.start",
+                "time_reference.value.end"
+            ],
+            "statement": "No reading on a time whose frame lists several epochs, by several `frame_id` edges or a group entity ([time combinations refused by rule], [group of epochs frames a statement])."
+        },
+        {
+            "name": "reading_end_not_before_start",
+            "fields": [
+                "time_reference.value.start",
+                "time_reference.value.end"
+            ],
+            "statement": "`value.end` is not before `value.start`; ends are inclusive, so end equal to start is allowed ([time combinations refused by rule], [interval ends are inclusive]). Two dates are compared only when both are instants or both are local time."
+        },
+        {
+            "name": "origin_acyclic",
+            "fields": [],
+            "statement": "Following `origin_id` never comes back to a document already passed ([time combinations refused by rule], [what a time is measured from])."
+        },
+        {
+            "name": "origin_relation_with_frame_or_origin",
+            "fields": [
+                "time_reference.origin_relation"
+            ],
+            "statement": "A time with a `frame_id` or an `origin_id` states its `origin_relation`; a time with neither states none: a date-time reading with no stated origin is written with no frame and no origin relation (Jess Haley 2026-12-02 [a bare date-time has no frame and no origin relation], amending [a time states its relation to its origin])."
+        }
+    ]
+}

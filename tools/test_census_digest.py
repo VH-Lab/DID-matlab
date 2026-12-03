@@ -5054,6 +5054,43 @@ class TestCarryRegisterRows(unittest.TestCase):
         self.assertTrue(any("do not add up" in x for x in out))
 
 
+class TestDoFilterContradictions(unittest.TestCase):
+    """[a filter step's presence is the do_filter record] (Jess Haley,
+    2026-12-02): carry-189 counted, denominator first; absent is NOT
+    MEASURED, a readable block without the row a measured 0."""
+
+    def test_absent_is_not_measured(self):
+        out = []
+        census_digest.render_do_filter_contradictions({}, out)
+        self.assertEqual(len(out), 1)
+        self.assertIn("NOT MEASURED", out[0])
+
+    def test_the_row_is_counted_against_the_carried_documents(self):
+        out = []
+        census_digest.render_do_filter_contradictions({"carried_as_v1": {
+            "notes": 9, "register_rows": ["carry-186", "carry-189"],
+            "register_row_counts": [2, 3]}}, out)
+        self.assertIn("carry-189): 3 of 9 carried document(s)", out[0])
+
+    def test_a_readable_block_without_the_row_is_a_measured_zero(self):
+        out = []
+        census_digest.render_do_filter_contradictions({"carried_as_v1": {
+            "notes": 4, "register_rows": ["carry-033"], "register_row_counts": 4}}, out)
+        self.assertIn("0 of 4", out[0])
+
+    def test_an_unreadable_table_is_not_measured(self):
+        out = []
+        census_digest.render_do_filter_contradictions({"carried_as_v1": {
+            "notes": 4, "register_rows": ["carry-033", "carry-189"],
+            "register_row_counts": [4]}}, out)
+        self.assertIn("NOT MEASURED", out[0])
+
+    def test_it_is_wired_after_the_per_row_table(self):
+        src = open(census_digest.__file__).read()
+        self.assertIn("    render_carry_register_rows(r, out)\n"
+                      "    render_do_filter_contradictions(r, out)\n", src)
+
+
 class TestTuningResponseVariable(unittest.TestCase):
     """[unstated response variable] (Jess Haley, 2026-10-23): every corpus
     summary shows the set / general-term counts, denominator first."""

@@ -203,7 +203,16 @@ report = struct( ...
     'rf_mismatch',                 0, ...
     'rf_mismatch_by_key',          struct(), ...
     'rf_mismatch_examples',        struct('doc_id', {}, 'presentation_id', {}, ...
-                                          'keys', {}));
+                                          'keys', {}), ...
+    ... % [dev_global_time unit is measured] (Decided by Jess Haley, 2026-12-02,
+    ... % did-schema docs/plans/did_v2_go_forward_class_audit.md): "the unit of
+    ... % v1 dev_global_time is measured in step 3's corpus runs (count per
+    ... % corpus and value range: about 700,000 means a datenum, small values
+    ... % mean seconds)". Read from the v1 SOURCE epochs (element_epoch,
+    ... % daqreader_*_epochdata_ingested), REPORT ONLY.
+    'dev_global_time', struct('documents_read', 0, 'documents_stating', 0, ...
+        'readings', 0, 't0_min', [], 't0_max', [], 't1_min', [], 't1_max', [], ...
+        'datenum_sized', 0, 'seconds_sized', 0));
 
 items = normalise(v1Bodies);
 report.total_docs = numel(items);
@@ -237,6 +246,7 @@ for k = 1:numel(items)
             report.skipped_docs = report.skipped_docs + 1; continue;
         end
         rows(end+1) = r; %#ok<AGROW>
+        report.dev_global_time = devGlobalTime(report.dev_global_time, b, r.class_name);
         % NORMALISED spellings: normClass lowercases and strips underscores, so
         % the keys here are `hartleycalc` / `stimuluspresentation`. Writing the
         % snake_case form would match nothing and read as "this corpus holds
@@ -413,6 +423,71 @@ end
 end
 
 % ===================== helpers =========================================
+
+function m = devGlobalTime(m, b, cls)
+%DEVGLOBALTIME The v1 epoch clocks named dev_global_time (approx_ too) of one
+%   source epoch document: count and value range ([dev_global_time unit is
+%   measured]). DOCUMENTS_READ is the denominator (the epoch documents whose
+%   clocks were read).
+names = {};
+t = [];
+switch cls
+    case 'elementepoch'
+        if ~isfield(b, 'element_epoch') || ~isstruct(b.element_epoch); return; end
+        e = b.element_epoch;
+        if isfield(e, 'epoch_clock'); names = clockList(e.epoch_clock); end
+        if isfield(e, 't0_t1'); t = e.t0_t1; end
+    case {'daqreaderepochdataingested', 'daqreadermfdaqepochdataingested'}
+        blk = '';
+        for f = {'daqreader_epochdata_ingested', 'daqreader_mfdaq_epochdata_ingested'}
+            if isfield(b, f{1}); blk = f{1}; break; end
+        end
+        if isempty(blk) || ~isstruct(b.(blk)) || ~isfield(b.(blk), 'epochtable'); return; end
+        et = b.(blk).epochtable;
+        if ~isstruct(et) || ~isscalar(et); return; end
+        if isfield(et, 'epochclock'); names = clockList(et.epochclock); end
+        if isfield(et, 't0_t1'); t = et.t0_t1; end
+    otherwise
+        return;
+end
+m.documents_read = m.documents_read + 1;
+if iscell(t)
+    try t = cell2mat(cellfun(@(x) double(x(:)), t, 'UniformOutput', false)); catch; t = []; end
+end
+if ~isnumeric(t); return; end
+t = double(t);
+if isvector(t); t = t(:); end
+stated = false;
+for k = 1:numel(names)
+    if ~strcmp(regexprep(names{k}, '^approx_', ''), 'dev_global_time') || size(t, 2) < k ...
+            || size(t, 1) < 2
+        continue;
+    end
+    stated = true;
+    a = t(1, k);
+    z = t(2, k);
+    m.readings = m.readings + 1;
+    m.t0_min = min([m.t0_min, a]);
+    m.t0_max = max([m.t0_max, a]);
+    m.t1_min = min([m.t1_min, z]);
+    m.t1_max = max([m.t1_max, z]);
+    if a >= 693962 && a <= 767011   % a datenum between 1900 and 2100
+        m.datenum_sized = m.datenum_sized + 1;
+    else
+        m.seconds_sized = m.seconds_sized + 1;
+    end
+end
+m.documents_stating = m.documents_stating + stated;
+end
+
+function names = clockList(c)
+names = {};
+if ischar(c) || (isstring(c) && isscalar(c))
+    names = strtrim(strsplit(char(c), ','));
+elseif iscell(c)
+    names = cellfun(@(x) strtrim(char(x)), c, 'UniformOutput', false);
+end
+end
 
 function items = normalise(v1Bodies)
 if isempty(v1Bodies)

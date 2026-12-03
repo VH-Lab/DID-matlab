@@ -351,6 +351,100 @@ verifyTrue(testCase, any(strcmp({r2.lost.path}, 'openminds.fields.laboratoryCode
     'a field the second pass is not said to build is still lost');
 end
 
+function testDabsCreStrainsAreCarriedWholeAsV1WithTheTermCheckOn(testCase)
+% Decided by Jess Haley, 2026-12-01 [Dab Cre subjects carried until the
+% import] (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486,
+% #568): with the term check on in v1_to_v2, the Dab `openminds_subject`
+% documents whose strain is a name-only Cre line ("OTR-IRES-Cre", "AVP-Cre",
+% "CRF-Cre") are carried whole as v1 under a document-scoped carry row
+% (carry-182) until the Dab import maps them; nothing unregistered is
+% written. This test ARMS the check (the file's setupOnce turns it off); the
+% tests above describe the migration with the check off, where the term is
+% written by name and carry-178 records the field.
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+ix = did2.schema.termIndex();
+assumeTrue(testCase, ix.present, 'the loaded schema has no term registry');
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
+names = {'OTR-IRES-Cre', 'AVP-Cre', 'CRF-Cre'};
+ids = cell(1, numel(names));
+for k = 1:numel(names)
+    assertFalse(testCase, isKey(ix.byName, did2.schema.termNameKey(names{k})), ...
+        [names{k} ' is registered: the carry is not exercised']);
+    ids{k} = sprintf('41268b6f5c6a3d4e_0e000000000000d%d', k);
+    v1 = labStrain(ids{k}, names{k}, '');
+    [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+    verifyEmpty(testCase, out.quarantine, [names{k} ': quarantined, not carried']);
+    verifyTrue(testCase, carried, [names{k} ': not carried as the untouched v1 source']);
+    verifyTrue(testCase, startsWith(notes, '[carry-182] needs_mapping: '), notes);
+    verifyTrue(testCase, contains(notes, ['"' names{k} '"']), notes);
+    verifyEmpty(testCase, did2.convert.migrationReport('carriedFields', ids{k}), ...
+        [names{k} ': a document carried whole holds the field itself (no carry-178 field)']);
+    r = out.migration_report;
+    verifyEqual(testCase, {r.counts.carried_by_register_row.row}, {'carry-182'}, names{k});
+    verifyEmpty(testCase, r.carried_fields, names{k});
+    rt = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyTrue(testCase, rt.carried, [names{k} ': the round trip does not see the carry']);
+end
+% with an openMINDS id the document is carried the same way
+v1 = labStrain('41268b6f5c6a3d4e_0e000000000000d4', 'AVP-Cre', ...
+    'https://openminds.om-i.org/instances/strain/5b9a95df');
+[carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+verifyEmpty(testCase, out.quarantine);
+verifyTrue(testCase, carried, 'AVP-Cre with an id: not carried');
+verifyTrue(testCase, startsWith(notes, '[carry-182] '), notes);
+% CONTROLS, with the check on: a Strain with a registered node converts (Dab's
+% SD, RRID:RGD_70508, [rat strains named as RGD names them]), and so does a
+% name-only Strain whose name is a STAGED term (a name invented for this test,
+% staged in a copy of the registry), which records the carry-178 field as
+% before
+useRatStrainRows(testCase);
+sd = labStrain('41268b6f5c6a3d4e_0e000000000000d5', 'SD', '');
+sd.openminds.fields.ontologyIdentifier = 'RRID:RGD_70508';
+[carried, notes, out] = did2.unittest.helpers.carryNote({sd});
+verifyEmpty(testCase, out.quarantine, 'SD');
+verifyFalse(testCase, carried, ['SD is carried: ' notes]);
+staged = 'test-only staged strain QX-9';
+useStagedTermRow(testCase, staged);
+id = '41268b6f5c6a3d4e_0e000000000000d6';
+v1 = labStrain(id, staged, '');
+[carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+verifyEmpty(testCase, out.quarantine, 'staged strain');
+verifyFalse(testCase, carried, ['the staged strain is carried: ' notes]);
+assertNumElements(testCase, out.migrated, 1, 'staged strain');
+verifyEqual(testCase, char(out.migrated{1}.get('term.value').name), staged);
+f = did2.convert.migrationReport('carriedFields', id);
+assertNumElements(testCase, f, 1, 'the staged strain records one carried field');
+verifyEqual(testCase, f(1).carry, 'carry-178');
+end
+
+function useStagedTermRow(testCase, name)
+% A copy of the loaded schema whose term registry adds NAME as a STAGED term
+% (no node), as did-schema writes a staged row; the loaded schema is put back
+% on teardown.
+src = did2.schema.cache.shared().schemaPath;
+tmp = tempname;
+mkdir(tmp);
+did2.schema.cache.copySchemaSet(src, tmp);
+testCase.addTeardown(@() rmdir(tmp, 's'));
+f = fullfile(tmp, 'term_registry_meta.json');
+assertTrue(testCase, isfile(f), 'no term registry in the copied schema');
+txt = fileread(f);
+assertNotEmpty(testCase, regexp(txt, '"terms"\s*:\s*\[\s*\{', 'once'), ...
+    'no non-empty terms list in the copied registry');
+add = [jsonencode(struct('node', '', 'name', name, 'status', 'staged')), ','];
+txt = regexprep(txt, '("terms"\s*:\s*\[)', ['$1' add], 'once');
+fid = fopen(f, 'w');
+fwrite(fid, txt);
+fclose(fid);
+did2.schema.cache.setSchemaPath(tmp);
+testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
+ix = did2.schema.termIndex();
+assertTrue(testCase, isKey(ix.byName, did2.schema.termNameKey(name)), ...
+    sprintf('the copy does not hold "%s"', name));
+end
+
 function testDabsRatStrainsAreWrittenWithTheirRegisteredNames(testCase)
 % Decided by Jess Haley, 2026-11-30 [rat strains named as RGD names them]
 % (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#486): Dab's

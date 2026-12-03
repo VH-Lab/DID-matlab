@@ -442,6 +442,9 @@ report = struct( ...
     'acquisition_epoch_kept_ensemble_unverified', 0, ...
     'acquisition_epoch_kept_extent_carried', 0, ...
     'element_epoch_anchors_minted',   0, ...
+    ... % the time model's schema only: the series' epoch time is the device
+    ... % extent epochMint wrote for that reading (0 on today's schema)
+    'element_epoch_anchors_owner_from_extent', 0, ...
     'epoch_clock_archives_read',      0, ...
     'epoch_clocks_stated',            0, ...
     'epoch_clocks_no_time',           0, ...
@@ -827,6 +830,9 @@ newBodies = {};       % structs to validate + append
 newGroupAnchor = {};  % base.id of the epoch anchor each new observation points at
 anchorByEpochId = containers.Map('KeyType', 'char', 'ValueType', 'char');
 anchorBodyById  = containers.Map('KeyType', 'char', 'ValueType', 'any');
+% the time model's device-clock epoch times already in the batch (read once)
+tmOwners = [];
+tmOwnersRead = false;
 retire30Ids = {};     % #30 observation base.ids to remove, once replacements land
 % For each retired #30 obs, remember which new-body ids replace it, so the
 % removal is gated on a replacement actually surviving validation.
@@ -929,6 +935,13 @@ for k = 1:n
                 if isempty(arcStamp); arcStamp = datestamp; end
                 [crefs, cstats] = did2.convert.epochClockReferences( ...
                     archiveEpochTable(arcB), char(epochDocId), char(sid), char(arcStamp));
+                if did2.convert.timeModel(options.SchemaCache)
+                    % THE TIME MODEL: an archive's clock is the epoch's time on
+                    % that clock; where epochMint wrote it for one device (the
+                    % same reading), it is that document
+                    if ~tmOwnersRead; tmOwners = epochReadingOwners(bodies, classOf); tmOwnersRead = true; end
+                    crefs = ownedByExtent(crefs, tmOwners, char(epochDocId), char(sid));
+                end
                 ids = cell(1, numel(crefs));
                 for c = 1:numel(crefs)
                     ids{c} = char(crefs{c}.base.id);
@@ -1220,7 +1233,7 @@ for k = 1:n
         end
         for e = 1:numel(entries)
             obs = mkObservation(entries(e), subjectId, instrumentId, ...
-                [{anchorId}, clockIds], sid, datestamp, acqSystemId, modeMethod);
+                oneTime([{anchorId}, clockIds]), sid, datestamp, acqSystemId, modeMethod);
             newBodies{end+1} = obs;                 %#ok<AGROW>
             specObsIds{end+1} = obs.base.id;        %#ok<AGROW>
             if ~isempty(instrumentId)
@@ -1436,6 +1449,29 @@ for i = 1:numel(acqEpochIdx)
     if isempty(datestamp); datestamp = baseField(b, 'datestamp'); end
     if isempty(datestamp); datestamp = did2.convert.migrationTime(); end
     sec = struct('node', 'om:second-Time', 'name', 'second');
+    if did2.convert.timeModel(options.SchemaCache)
+        % THE TIME MODEL (did-schema #306): the epoch's time on its device
+        % clock ([epoch device-clock reading]), the SAME document as the
+        % device's extent epochMint wrote for that reading ([an epoch keeps a
+        % time per clock]), so the series names it; its owner is that
+        % extent's device, or none when no one extent states this reading
+        if ~tmOwnersRead; tmOwners = epochReadingOwners(bodies, classOf); tmOwnersRead = true; end
+        rk = readingKeyOf(char(epochDocId), struct('start', struct('seconds', t0), ...
+            'end', struct('seconds', t1)));
+        owner = '';
+        if isKey(tmOwners, rk) && isscalar(tmOwners(rk))
+            o = tmOwners(rk); owner = o{1};
+            report.element_epoch_anchors_owner_from_extent = ...
+                report.element_epoch_anchors_owner_from_extent + 1;
+        end
+        anchor = did2.convert.epochTime(char(epochDocId), clk, t0, t1, 'Owner', owner, ...
+            'SessionId', char(sid), 'CreationTimestamp', char(datestamp), ...
+            'FoldedId', did2.convert.mintId('build:relative_time_reference'));
+        if isempty(anchor)
+            report.acquisition_epoch_kept_clock = report.acquisition_epoch_kept_clock + 1;
+            continue;
+        end
+    else
     anchor = did2.build.relativeTimeReference(char(epochDocId), 'Clock', clk, ...
         'Start', t0, 'StartSourceValue', t0, 'StartSourceUnit', sec, ...
         'StartApproximate', false, ...
@@ -1443,6 +1479,7 @@ for i = 1:numel(acqEpochIdx)
         'EndApproximate', false, ...
         'SessionId', char(sid), 'CreationTimestamp', char(datestamp), ...
         'Validate', false);
+    end
     anchorId = anchor.base.id;
     % keyed per series (its own extent), so the group carry below treats it as
     % any other anchor: alive only if validated, emitted only if referenced
@@ -1842,6 +1879,12 @@ if withdraw.Count > 0
         keepA(j) = ~isKey(withdraw, aid);
     end
     appended = appended(keepA);
+end
+if did2.convert.timeModel(options.SchemaCache)
+    % THE TIME MODEL (did-schema #306): an epoch's time on one clock is one
+    % document (did2.convert.epochTime), which epochMint may already have
+    % written; a time the batch holds, or this pass writes twice, is kept once
+    appended = keepTimesOnce(appended, docIds);
 end
 
 % ---- the epoch's metadata archive: LEFT FOR NDI'S SECOND PASS ------------
@@ -2673,10 +2716,27 @@ tf = true;
 end
 
 function anchor = mkEpochAnchor(epochDocId, sessionId, datestamp)
-% "during the epoch": a relative_time_reference onto the epoch entity.
+% "during the epoch": a relative_time_reference onto the epoch entity; on the
+% time model's schema (did-schema #306), the epoch's one time with no reading
+% (did2.convert.epochDuringTime), shared
+if did2.convert.timeModel()
+    anchor = did2.convert.epochDuringTime(char(epochDocId), char(sessionId), ...
+        'FoldedId', did2.convert.mintId('build:relative_time_reference'));
+    return;
+end
 anchor = did2.build.relativeTimeReference(char(epochDocId), 'Relation', 'intervalDuring', ...
     'SessionId', char(sessionId), 'CreationTimestamp', char(datestamp), ...
     'Validate', false);
+end
+
+function ids = oneTime(ids)
+% [an interaction has one time] (Jess Haley, 2026-12-02): on the time model's
+% schema a statement names ONE time, its epoch's (the first); the epoch's
+% clock times are found by their frame_id, not named by the statement. They
+% are still emitted with it (newGroupClock). Today's schema: all of them.
+if did2.convert.timeModel() && numel(ids) > 1
+    ids = ids(1);
+end
 end
 
 function [variableName, valueNode] = assertionTerms(b)
@@ -3664,7 +3724,7 @@ for i = 1:numel(archiveIdxAll)
             man = did2.build.statement('manipulation', char(subjectId), ...
                 did2.convert.registeredTerm('NCIT:C41210', 'Stimulus'), [], ...
                 'ValueKind', 'time', 'DataBody', true, ...
-                'TimeReferenceIds', [{anchorId}, reshape(cids, 1, [])], ...
+                'TimeReferenceIds', oneTime([{anchorId}, reshape(cids, 1, [])]), ...
                 'InstrumentId', char(stimId), 'AcquisitionSystemId', char(sysId), ...
                 'Id', did2.convert.mintId('stimulus log owner', baseField(b, 'id')), ...
                 'SessionId', sid, 'CreationTimestamp', ds, 'Validate', false);
@@ -4018,7 +4078,7 @@ switch prefix
 end
 stmt = did2.build.statement(className, char(entity), variable, [], ...
     'ValueKind', valueKind, 'DataBody', true, ...
-    'TimeReferenceIds', [{char(sp.anchorId)}, sp.clockIds], ...
+    'TimeReferenceIds', oneTime([{char(sp.anchorId)}, sp.clockIds]), ...
     'InstrumentId', char(instrument), 'AcquisitionSystemId', char(sysId), ...
     'Notes', sprintf(['The owner of the ingested channel group %s of epoch %s ' ...
         '(%s): [non-specimen channel groups get their own owner].'], ...
@@ -4836,4 +4896,107 @@ function tf = isElementEpochSlice(className, docId, passOneCarried)
 % 1 handed on, not one it carried
 tf = strcmp(className, 'acquisition_epoch') || (strcmp(className, 'element_epoch') ...
     && ~(~isempty(docId) && isKey(passOneCarried, char(docId))));
+end
+
+function owners = epochReadingOwners(bodies, classOf)
+%EPOCHREADINGOWNERS The time model's device-clock epoch times already in the
+%   batch, by (epoch, t0, t1): the devices (clock_owner_id) whose time states
+%   that reading on that epoch.
+owners = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = find(strcmp(classOf, 'time_reference'))
+    b = bodies{k};
+    f = depValueOf(b, 'frame_id');
+    o = depValueOf(b, 'clock_owner_id');
+    if isempty(f) || isempty(o) || ~isfield(b, 'time_reference') ...
+            || ~isfield(b.time_reference, 'value'); continue; end
+    key = readingKeyOf(f, b.time_reference.value);
+    if isempty(key); continue; end
+    if isKey(owners, key)
+        owners(key) = unique([owners(key), {o}]);
+    else
+        owners(key) = {o};
+    end
+end
+end
+
+function appended = keepTimesOnce(appended, existingIds)
+%KEEPTIMESONCE Drop a `time_reference` the batch already holds, or that APPENDED
+%   holds twice (the time model's shared times; did2.convert.epochTime).
+seen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for k = 1:numel(existingIds)
+    if ~isempty(existingIds{k}); seen(char(existingIds{k})) = true; end
+end
+keep = true(1, numel(appended));
+for j = 1:numel(appended)
+    a = appended{j};
+    if isa(a, 'did2.document'); a = a.toStruct(); end
+    if ~strcmp(classNameOf(a), 'time_reference'); continue; end
+    id = char(a.base.id);
+    if isKey(seen, id)
+        keep(j) = false;
+    else
+        seen(id) = true;
+    end
+end
+appended = appended(keep);
+end
+
+function key = readingKeyOf(frame, v)
+%READINGKEYOF (frame, start, end) of a time-model reading, as text ('' when
+%   the time holds no two-ended reading).
+key = '';
+if ~isstruct(v) || ~isfield(v, 'start') || ~isstruct(v.start) || ~isfield(v, 'end') ...
+        || ~isstruct(v.('end'))
+    return;
+end
+a = cellText(v.start);
+b = cellText(v.('end'));
+if isempty(a) || isempty(b); return; end
+key = [char(frame) '|' a '|' b];
+end
+
+function t = cellText(c)
+t = '';
+if isfield(c, 'datetime') && ~isempty(c.datetime)
+    t = ['d:' char(c.datetime)];
+elseif isfield(c, 'seconds') && ~isempty(c.seconds)
+    t = sprintf('s:%.17g', double(c.seconds));
+end
+end
+
+function crefs = ownedByExtent(crefs, owners, epochId, sessionId)
+%OWNEDBYEXTENT An archive's epoch time, rewritten as the one device extent that
+%   states the same reading on the epoch (its owner, so its id), when there is
+%   exactly one; else as written (no owner).
+for c = 1:numel(crefs)
+    t = crefs{c};
+    if ~isempty(depValueOf(t, 'clock_owner_id')); continue; end
+    key = readingKeyOf(epochId, t.time_reference.value);
+    if isempty(key) || ~isKey(owners, key) || ~isscalar(owners(key)); continue; end
+    o = owners(key);
+    t = setClockOwner(t, o{1});
+    crefs{c} = t;
+end
+end
+
+function t = setClockOwner(t, owner)
+% the same time with clock_owner_id OWNER, under the id did2.convert.epochTime
+% gives (epoch, clock, owner)
+v = t.time_reference.value;
+frame = depValueOf(t, 'frame_id');
+clk = 'dev_local_time';
+if isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
+    clk = 'exp_global_time';
+    if endsWith(char(v.start.datetime), 'Z'); clk = 'utc'; end
+end
+t.base.id = did2.convert.contentId(sprintf('epoch time %s on %s', clk, owner), ...
+    struct('base', struct('id', frame)));
+d = reshape(t.depends_on, 1, []);
+row = d(1);
+for f = reshape(fieldnames(row), 1, [])
+    row.(f{1}) = '';
+end
+row.name = 'clock_owner_id';
+row.document_id = owner;
+t.depends_on = [d, row];
 end

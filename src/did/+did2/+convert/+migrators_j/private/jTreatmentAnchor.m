@@ -69,8 +69,20 @@ if isstruct(block) && isscalar(block)
     if ~isempty(why)
         return;     % the caller carries the document whole as v1
     end
-    anchor = jAbsoluteReference(preBody, onset, stopText, duration);
+    [anchor, why] = jAbsoluteReference(preBody, onset, stopText, duration);
+    if ~isempty(why)
+        anchor = [];
+        return;     % the time model: the caller carries the document whole as v1
+    end
     if isempty(anchor)
+        if did2.convert.timeModel() && isfield(block, 'timestamp') && ~isempty(block.timestamp)
+            % the time model: a transfer time is Babu's, on a clock offset
+            % from the session ([Babu treatment times wait for the Babu
+            % import]); the caller carries the document whole as v1
+            why = ['[time model] needs_mapping: a treatment_transfer timestamp on ' ...
+                'its clocktype ([Babu treatment times wait for the Babu import])'];
+            return;
+        end
         anchor = transferAnchor(preBody, block);
     end
 end

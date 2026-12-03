@@ -832,6 +832,41 @@ classdef cache < handle
             tf = strcmp(obj.layout, 'flat');
         end
 
+        function tf = hasTimeModel(obj)
+            % hasTimeModel - true when the loaded schema declares the time
+            %   model's one time class: `time_reference` is concrete (not
+            %   abstract) and declares a `value` of its own (did-schema #306;
+            %   Decided by Jess Haley, 2026-11-30 [one time reference class],
+            %   2026-12-01 [time fields are value start and end]).
+            %
+            %   ASKED OF THE SCHEMA, as isFlat and sessionIdIsEdge are: the
+            %   migration writes the time model's shape (step 3 of the
+            %   time-model pass, did2.convert.resolveTimeModel) only on a
+            %   schema that declares it. On did-schema `main` today
+            %   `time_reference` is the abstract superclass of
+            %   `relative_time_reference` and `absolute_time_reference`, it
+            %   declares no `value`, and this is false: nothing changes.
+            %   False when no `time_reference` schema is readable.
+            arguments
+                obj
+            end
+            tf = false;
+            if ~obj.hasClass('time_reference')
+                return;
+            end
+            if obj.classIsAbstract(obj.getClass('time_reference'))
+                return;
+            end
+            own = obj.ownFields('time_reference');
+            for k = 1:numel(own)
+                f = own{k};
+                if isstruct(f) && isfield(f, 'name') && strcmp(char(f.name), 'value')
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
         function tf = sourceUnitIsTerm(obj)
             % sourceUnitIsTerm - true when a dimensioned value's `source_unit`
             %   is declared an `ontology_term` rather than char.
@@ -1932,15 +1967,11 @@ classdef cache < handle
                     ... ontology term in a vocabulary slot (a variable, method,
                     ... unit, condition, parameter or key) that the schema's
                     ... term registry does not hold. Only did2.build reads it;
-                    ... did2.convert.v1_to_v2 turns it off while it migrates,
-                    ... because a migrator transcribes the v1 source's own
-                    ... terms; of the batch passes after it, those that
-                    ... build no unregistered term leave it as the caller set
-                    ... it ([early migration pieces fixed] item 3,
-                    ... VH-Lab/DID-matlab#486; migrationRecord and
-                    ... resolveDeferredBaths since 2026-11-30), and
-                    ... resolveEpochProbemap and
-                    ... resolveResponseParameters still turn it off. A
+                    ... did2.convert.v1_to_v2 and the batch passes leave it
+                    ... as the caller set it ([early migration pieces fixed]
+                    ... item 3, VH-Lab/DID-matlab#486: the check stays on
+                    ... during migration), except resolveEpochProbemap until
+                    ... VH-Lab/DID-matlab#566 arms it. A
                     ... schema with no registry (did-schema main) checks
                     ... nothing. DID_ENFORCE_TERM_REGISTRY=0 turns it off.
                     'TermRegistry', ...

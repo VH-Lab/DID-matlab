@@ -124,6 +124,13 @@ for k = find(~used)
         || (isempty(vnode) && any(strcmpi(vname, {'probe model', 'Model Number'})));
     if strcmp(classNameOf(b), 'assertion') && isModel && isempty(model)
         [~, model] = termParts(getIn(b, 'term', 'value'));
+        if isempty(model)
+            % [fixture terms F21-F26] F21 (Jess Haley, 2026-12-01): the model
+            % name is the assertion's text (a term before)
+            t = getIn(b, 'text', 'value', 'text');
+            if iscell(t) && ~isempty(t); t = t{1}; end
+            if ischar(t) || (isstring(t) && isscalar(t)); model = char(t); end
+        end
         probes = [probes, edgeIds(b, 'entity_id')]; %#ok<AGROW>
         used(k) = true;
     end
