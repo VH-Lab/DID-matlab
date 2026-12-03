@@ -24,14 +24,15 @@ function tests = testBindingConformance
 %   and testABindingWithNothingBehindItRejectsNothing pins that so it cannot
 %   quietly start rejecting on a half-built lookup.
 %
-%   ARMED BY DEFAULT since 2026-12-03, and the first test asserts the default
-%   rather than assuming it ([binding check armed after a corpus count] and
-%   [binding check reaches nested fields], Decided by Jess Haley, did-schema
-%   did_v2_go_forward_class_audit.md): the check was counted on every corpus,
-%   with 0 refused, and extended to bound fields at ANY depth before it was
-%   armed. The "nested bound fields" section pins the second decision: a bound
-%   field inside a list or sub-block (method.parameters(k).variable) is checked
-%   by the same checkBinding as a block's own field.
+%   DISARMED BY DEFAULT, and the first test asserts the default rather than
+%   assuming it. Arming waits for [nested check lands before arming] (Decided
+%   by Jess Haley, 2026-12-03, did-schema did_v2_go_forward_class_audit.md):
+%   armed, the check refuses name-only variables that production writers
+%   still write, so it is armed only once each has a registered term. The
+%   "nested bound fields" section pins [binding check reaches nested fields]
+%   (same date and document): a bound field inside a list or sub-block
+%   (method.parameters(k).variable) is checked by the same checkBinding as a
+%   block's own field.
 %
 %   Run with:
 %       results = runtests('did2.unittest.testBindingConformance');
@@ -65,40 +66,40 @@ end
 
 % ===================== the default ==========================================
 
-function testBindingConformanceIsARMEDByDefault(testCase)
-% The most important test in the file: the default, after a reset with the
-% environment variable unset. It was DISARMED until the team decided to arm
-% it after a corpus count ([binding check armed after a corpus count], Jess
-% Haley, 2026-12-03); if someone flips the default back, this fails and says
-% so.
+function testBindingConformanceIsDISARMEDByDefault(testCase)
+% The most important test in the file. A new gate arriving silently is the
+% failure this project has already paid for (2,484 corpus-B quarantines from a
+% schema half that landed ahead of its migrator). Arming waits for [nested
+% check lands before arming] (Jess Haley, 2026-12-03). If someone flips the
+% default, this fails and says so.
 clearBindingEnv(testCase);
-did2.schema.cache.strictMode('-reset');
-verifyTrue(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
-    'BindingConformance must be ARMED after a reset -- the default is on');
-
-doc = blankOf(testCase, 'demoBoundSet');
-doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'not_a_member'));
-verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
-    'did2:validation:bindingValueNotInSet', ...
-    'with the default, an out-of-set value must be refused');
-end
-
-function testTheEnvironmentCanDisarmIt(testCase)
-% DID_ENFORCE_BINDING_CONFORMANCE=0 disarms it, as the other armed switches'
-% variables do; a typo leaves it armed.
-clearBindingEnv(testCase);
-setenv('DID_ENFORCE_BINDING_CONFORMANCE', '0');
 did2.schema.cache.strictMode('-reset');
 verifyFalse(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
-    'an explicit 0 must disarm it');
+    'BindingConformance must be DISARMED after a reset -- the default is off');
+
 doc = blankOf(testCase, 'demoBoundSet');
 doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'not_a_member'));
 doc.validate('SchemaCache', testCase.TestData.cache);
+verifyTrue(testCase, true, ...
+    'with the default, an out-of-set value must still pass');
+end
 
-setenv('DID_ENFORCE_BINDING_CONFORMANCE', 'of');
+function testTheEnvironmentCanArmIt(testCase)
+% DID_ENFORCE_BINDING_CONFORMANCE=1 arms it (envFlag); a typo leaves it off.
+clearBindingEnv(testCase);
+setenv('DID_ENFORCE_BINDING_CONFORMANCE', '1');
 did2.schema.cache.strictMode('-reset');
 verifyTrue(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
-    'a typo must leave it armed');
+    'an explicit 1 must arm it');
+doc = blankOf(testCase, 'demoBoundSet');
+doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'not_a_member'));
+verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
+    'did2:validation:bindingValueNotInSet');
+
+setenv('DID_ENFORCE_BINDING_CONFORMANCE', 'onn');
+did2.schema.cache.strictMode('-reset');
+verifyFalse(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
+    'a typo must leave it off');
 end
 
 function testTheSwitchCanBeArmedDeliberately(testCase)
