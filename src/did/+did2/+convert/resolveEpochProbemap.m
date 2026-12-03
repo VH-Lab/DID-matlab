@@ -4484,6 +4484,16 @@ if isempty(refIds)
     % than the anchor itself
     anchorId = '';
     if isfield(bodies{pv.anchorIdx}, 'base'); anchorId = char(bodies{pv.anchorIdx}.base.id); end
+    ab = bodies{pv.anchorIdx};
+    if strcmp(classNameOf(ab), 'time_reference') && ~isempty(depValueOf(ab, 'clock_owner_id')) ...
+            && strcmp(depValueOf(ab, 'frame_id'), pv.epochDocId)
+        % [every epoch clock time names its system's device] (T7, Jess
+        % Haley, 2026-12-03): the anchor IS a device's time on the epoch
+        % (epochMint>ownPyraviewTimes names it only when it states that
+        % time's reading), so it is the epoch's own extent
+        state = 'equal';
+        return;
+    end
     ids = idxById.keys;
     for q = 1:numel(ids)
         tb = bodies{idxById(ids{q})};
