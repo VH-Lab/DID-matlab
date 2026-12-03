@@ -495,7 +495,9 @@ for k = 1:size(cases, 1)
     out = did2.unittest.helpers.viewResultTimes(runRaw(v1));
     label = sprintf('clock "%s"', cases{k, 1});
     verifyEmpty(testCase, out.quarantine, label);
-    names = cellfun(@(d) d.className(), out.migrated, 'UniformOutput', false);
+    % the class as written (className() resolves the class in the loaded
+    % schema, which has no absolute_time_reference on the time model)
+    names = cellfun(@(d) char(d.get('document_class.class_name')), out.migrated, 'UniformOutput', false);
     verifyFalse(testCase, any(strcmp(names, 'relative_time_reference')), ...
         [label ': no relative reference to the session']);
     i = find(strcmp(names, 'absolute_time_reference'));

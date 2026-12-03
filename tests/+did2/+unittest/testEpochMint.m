@@ -1815,7 +1815,10 @@ refs = realEpochExtentReferences(1);
 bad = refs{1};
 blanked = false;
 for k = 1:numel(bad.depends_on)
-    if any(strcmp(char(bad.depends_on(k).name), {'referent_id', 'relative_to'}))
+    % on the time model's schema (did-schema #306) the epoch time's required
+    % anchor is its frame (rule reading_one_epoch_frame: a seconds reading
+    % has one epoch frame), so that edge is the one blanked there
+    if any(strcmp(char(bad.depends_on(k).name), {'referent_id', 'relative_to', 'frame_id'}))
         if isfield(bad.depends_on, 'value'); bad.depends_on(k).value = ''; end
         if isfield(bad.depends_on, 'document_id'); bad.depends_on(k).document_id = ''; end
         blanked = true;

@@ -155,10 +155,11 @@ for k = 1:numel(out.migrated)
 end
 epochType = did2.convert.registeredTerm(did2.build.vocabulary('entity_type', 'epoch'), ...
     'recording epoch');
-for f = setdiff(unique(frames), have)
+missing = setdiff(unique(frames), have);
+for i = 1:numel(missing)
     stubs{end+1} = struct('document_class', struct('class_name', 'entity'), ...
-        'base', struct('id', f{1}), 'depends_on', struct('name', {}, 'value', {}), ...
-        'entity', struct('type', epochType, 'local_identifier', f{1})); %#ok<AGROW>
+        'base', struct('id', missing{i}), 'depends_on', struct('name', {}, 'value', {}), ...
+        'entity', struct('type', epochType, 'local_identifier', missing{i})); %#ok<AGROW>
 end
 end
 
@@ -460,9 +461,17 @@ verifyEqual(testCase, depVal(ref, 'referent_id'), 'epoch_doc_1');
 did2.unittest.helpers.verifyClock(testCase, ref.get('relative_time_reference.value.clock'), 'dev_local_time');   % by node [clock terms get nodes]
 verifyEqual(testCase, ref.get('relative_time_reference.value.start.seconds'), 0);
 val = ref.get('relative_time_reference.value');
-verifyFalse(testCase, isfield(val, 'end'));
-verifyEqual(testCase, val.duration.seconds, 10);
-verifyEqual(testCase, val.duration.source_unit.name, 'second');   % #88: a registry term
+if did2.convert.timeModel()
+    % the time model: a reading is its start and end ([time fields are value
+    % start and end], Jess Haley, 2026-12-01), in seconds; it stores no
+    % duration and no source unit, and the view reads its end as written
+    verifyEqual(testCase, val.end.seconds, 10);
+    verifyFalse(testCase, isfield(val, 'duration'));
+else
+    verifyFalse(testCase, isfield(val, 'end'));
+    verifyEqual(testCase, val.duration.seconds, 10);
+    verifyEqual(testCase, val.duration.source_unit.name, 'second');   % #88: a registry term
+end
 % dev_local_time is the precise tier (within 0.1 ms). It states NO tolerance, so
 % no clock_tolerance is written -- absence, not a fabricated zero.
 tr = ref.get('time_reference');

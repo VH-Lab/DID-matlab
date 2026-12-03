@@ -556,6 +556,23 @@ for i = 1:numel(trs)
     v = r.relative_time_reference.value;
     if isfield(v, 'clock') && ~isempty(v.clock); clocked{end+1} = r; end %#ok<AGROW>
 end
+if did2.convert.timeModel() && isscalar(trs) && isempty(clocked)
+    % the time model: the observation's one time is the epoch's time on its
+    % clock, framed by the epoch; where the view does not place it on a v1
+    % clock it is read as written: dev_local_time is seconds from the epoch
+    % ([epoch device-clock reading]), start 0 and end 10
+    r = docById(out, trs{1});
+    assertNotEmpty(testCase, r, 'the time is in the batch');
+    assertTrue(testCase, isfield(r, 'time_reference'), 'the time is neither placed nor a time_reference');
+    ep = docById(out, depVal(r, 'frame_id'));
+    assertNotEmpty(testCase, ep, 'the time is framed by the epoch');
+    verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
+    verifyEqual(testCase, depVal(r, 'origin_id'), depVal(r, 'frame_id'), 'seconds from the epoch');
+    verifyEqual(testCase, r.time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
+    verifyEqual(testCase, r.time_reference.value.end.seconds, 10, 'AbsTol', 1e-12);
+    verifyEmpty(testCase, out.quarantine);
+    return;
+end
 assertNumElements(testCase, clocked, 1);
 ref = clocked{1};
 if did2.convert.timeModel()
