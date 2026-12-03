@@ -100,9 +100,11 @@ end
 % (jParameterList), so nothing is dropped -- a CONSERVATIVE CHOICE, recorded.
 % The run environment is not a method's (the software edge is): a document
 % that states one is carried whole as v1 below ([small unread settings]). The
-% epoch STRING is parked as a parameter named
-% 'epochid' (text); did2.convert.epochMint stamps the `epoch_id` edge from it
-% and removes the entry.
+% epoch STRING is not written: a document that names an epoch with no epoch
+% link yet is deferred to did2.convert.epochMint (did2:convert:needsEpochContext),
+% which stamps the `epoch_id` edge and re-runs the migrator ([parked epochid
+% is a link, not a term], 2026-12-01; it was parked as a parameter 'epochid'
+% before).
 % [small unread settings] (1) (Jess Haley, 2026-10-26): an app block that names
 % the OS or interpreter the settings were saved on carries the document whole
 % as v1; `method` gains no OS or interpreter link.
@@ -157,7 +159,17 @@ if ~isempty(rest)
     params{end+1} = rest;
 end
 if isempty(epochDocId) && ~isempty(epochString)
-    params{end+1} = did2.build.parameter(jLabel('epochid'), 'Text', epochString);
+    % [parked epochid is a link, not a term] (Decided by Jess Haley,
+    % 2026-12-01, did-schema did_v2_go_forward_class_audit.md): the epoch
+    % string is not a vocabulary term, so it is not written as a parameter
+    % (it was, under the name-only variable 'epochid'). The document is
+    % deferred to the epoch pass, which stamps the epoch link and re-runs this
+    % migrator, or carries it whole as v1 when the epoch cannot be resolved
+    % (did2.convert.epochMint resolveDeferredMethods, carry-185).
+    error('did2:convert:needsEpochContext', ...
+        ['%s "%s" names epoch "%s"; its epoch link is to the epoch entity ' ...
+         'epochMint mints, so it is deferred to that pass.'], ...
+        classNameOf(preBody), char(preBody.base.id), epochString);
 end
 f = struct();
 nm = baseName(preBody);

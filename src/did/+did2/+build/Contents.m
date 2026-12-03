@@ -21,6 +21,8 @@
 %     opaqueBody             bytes in a named container format
 %     relativeTimeReference  a time offset from another document, on a clock
 %     absoluteTimeReference  a wall-clock (UTC) instant or interval
+%     timeReference          the time model's one time (did-schema #306),
+%                            only on a schema that declares it
 %     directedRelation       child <relation> parent
 %     pipelineMembership     a pipeline's programs `member of` it, ordered
 %                            from 0 ([pipeline steps use member of])

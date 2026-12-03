@@ -340,6 +340,8 @@ POST_PASSES = [
         ("bath_anchors_refused_clock_no_time", "  refused: no_time clock"),
         ("bath_anchors_refused_clock_inherited", "  refused: inherited clock"),
         ("bath_anchors_refused_clock_unknown", "  refused: unknown clock"),
+        ("bath_anchors_on_epoch_time", "  re-pointed at the epoch's time on its clock (time-model schema only)"),
+        ("bath_anchors_carried_no_epoch_time", "  CARRIED (carry-157): the epoch has no one time on its clock (time-model schema only)"),
         ("bath_anchors_refused_invalid", "  refused: re-pointed anchor did not validate"),
         ("skipped_synthetic", "refused: synthetic whole_session_ id"),
         ("skipped_no_session_id", "refused: no base.session_id"),
@@ -529,6 +531,10 @@ POST_PASSES = [
         ("epoch_extent_duplicate_clock", "  duplicate clock dropped (expected)"),
         ("epoch_extent_conflicting_clock",
          "  CONFLICTING clock dropped -- two sources disagree on t0/t1"),
+        # [dev_global_time unit is measured] (Jess Haley, 2026-12-02): on the
+        # time model's schema only (0 on did-schema main today)
+        ("epoch_extent_dev_global_time_carried",
+         "  dev_global_time clock: source CARRIED as v1 (time-model schema only)"),
         # [device clocks on one epoch] (Jess Haley, 2026-10-26): each extent's
         # referent is its acquisition system; one that cannot be tied to
         # exactly one system is carried, as is the second of two disagreeing
@@ -602,6 +608,12 @@ POST_PASSES = [
         ("spikewaves_deferred_quarantined", "  deferred spikewaves QUARANTINED by the re-run"),
         ("spikewaves_deferred_carried_dependent", "  deferred spikewaves CARRIED: an edge to a carried document"),
         ("spikewaves_deferred_epochs_minted", "  epochs minted for a deferred spikewaves (it alone named them)"),
+        # [parked epochid is a link, not a term] (Jess Haley, 2026-12-01)
+        ("methods_deferred_seen", "settings documents DEFERRED from pass 1 for their epoch"),
+        ("methods_deferred_resolved", "  deferred settings MIGRATED with their epoch link"),
+        ("methods_deferred_carried_unresolved", "  deferred settings CARRIED: the epoch is not resolved (carry-185)"),
+        ("methods_deferred_quarantined", "  deferred settings QUARANTINED by the re-run"),
+        ("methods_deferred_epochs_minted", "  epochs minted for a deferred settings document (it alone named them)"),
     ]),
     # #66 INCREMENT 1 (jess/2026-08-21): decompose an ingested epoch's serialized
     # `epochprobemap` into one epoch-scoped `<modality>_observation` per probe
@@ -767,6 +779,7 @@ POST_PASSES = [
         ("acquisition_epoch_seen", "acquisition_epoch seen  <- DISSOLUTION DENOMINATOR"),
         ("acquisition_epoch_dissolved", "  DISSOLVED (observation + own anchor + body, id kept)"),
         ("element_epoch_anchors_minted", "  per-train epoch anchors minted"),
+        ("element_epoch_anchors_owner_from_extent", "    of which the device extent's time (time-model schema only)"),
         ("acquisition_epoch_kept_type_undecided", "  KEPT: element type has no decided row"),
         ("acquisition_epoch_kept_types", "    kept, by element type"),
         ("acquisition_epoch_kept_no_epoch", "  KEPT: no epoch document"),
@@ -2691,6 +2704,31 @@ def render_carry_register_rows(r, out):
         return
     for row, c in zip(rows, counts):
         p("      %-40s %6s" % (row, c))
+
+
+def render_do_filter_contradictions(r, out):
+    """[a filter step's presence is the do_filter record] (Decided by Jess
+    Haley, 2026-12-02, did-schema did_v2_go_forward_class_audit.md): a spike
+    extraction settings document whose do_filter contradicts its filter_type
+    (0 with a filter type, 1 with none) is carried whole as v1 under
+    carry-189 (malformed). Of the documents carried as v1 (the denominator,
+    first), how many cite carry-189. Read from the carried_as_v1 block's
+    per-row counts; a readable block not listing the row is a measured 0.
+    Absent, or a per-row table that is not readable, is NOT MEASURED."""
+    p = out.append if isinstance(out, list) else out
+    label = "do_filter contradicting filter_type, carried as v1 (carry-189)"
+    e = r.get("carried_as_v1")
+    if not isinstance(e, dict):
+        p("    %s: NOT MEASURED -- this report carries no carried_as_v1 block" % label)
+        return
+    total = e.get("notes")
+    rows = [x for x in aslist(e.get("register_rows")) if isinstance(x, str)]
+    counts = aslist(e.get("register_row_counts"))
+    if not isinstance(total, int) or isinstance(total, bool) or len(rows) != len(counts):
+        p("    %s: NOT MEASURED -- the carried_as_v1 block is not readable" % label)
+        return
+    n = dict(zip(rows, counts)).get("carry-189", 0)
+    p("    %s: %s of %d carried document(s)" % (label, n, total))
 
 
 def render_tuning_axis_naming(r, out):
@@ -6181,6 +6219,7 @@ def render_report(r, out):
     render_unnamed_rigs(r, out)
     render_stimulus_control_edges(r, out)
     render_carry_register_rows(r, out)
+    render_do_filter_contradictions(r, out)
     render_tuning_response_variable(r, out)
     render_tuning_axis_naming(r, out)
     # DIRECTLY AFTER the silent-loss block, and specifically after its

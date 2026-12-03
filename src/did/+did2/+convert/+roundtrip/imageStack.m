@@ -189,6 +189,18 @@ end
 if all(letters ~= ' ')
     p.dimension_order = letters;
 end
+if all(letters ~= ' ')
+    % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01, did-schema
+    % did_v2_go_forward_class_audit.md), F17: the migrator names each axis by
+    % its letter, so v1's labels ('height,width') are a spelling of the
+    % letters: two label lists are the same when each label derives the
+    % letter of its axis (did2.convert.axisLetter; an empty list, or an empty
+    % label, is the letter itself)
+    spec.same(end+1) = struct('path', 'imageStack_parameters.dimension_labels', ...
+        'fn', @(a, b) sameLabelSpelling(a, b, letters), 'why', ['each label ' ...
+        'derives its axis''s letter: the axes are named by letter ([fixture ' ...
+        'terms F17-F20] F17)']);
+end
 if all(letters ~= ' ') && all(cellfun(@(nm, L) isLetterName(nm, L), names, num2cell(letters)))
     p.dimension_labels = '';
 else
@@ -269,8 +281,39 @@ switch letter
     case 'X', tf = strcmp(name, 'X-Coordinate');
     case 'Y', tf = strcmp(name, 'Y-Coordinate');
     case 'Z', tf = strcmp(name, 'Z-Coordinate');
+    case 'C', tf = strcmp(name, 'Channel');   % [fixture terms F17-F20] F18
     case 'T', tf = false;   % 't' and 'time' both write om:Time 'time'
     otherwise, tf = false;
+end
+end
+
+function tf = sameLabelSpelling(a, b, letters)
+% two dimension_labels texts that spell the same axis letters
+tf = false;
+if ~(ischar(a) || isstring(a)) || ~(ischar(b) || isstring(b))
+    return;
+end
+tf = isequal(labelLetters(char(a), letters), labelLetters(char(b), letters));
+end
+
+function L = labelLetters(text, letters)
+% the letter each label derives (an empty label, or no labels, its axis's own)
+L = letters;
+text = strtrim(text);
+if isempty(text)
+    return;
+end
+parts = strtrim(strsplit(text, ','));
+if numel(parts) ~= numel(letters)
+    L = ['?' text];
+    return;
+end
+for k = 1:numel(parts)
+    if ~isempty(parts{k})
+        x = did2.convert.axisLetter(parts{k});
+        if isempty(x); x = '?'; end
+        L(k) = x;
+    end
 end
 end
 
@@ -336,6 +379,27 @@ if strcmp(classNameOf(anchor), 'absolute_time_reference')
         clk = withApprox('utc', atol);
     else
         extra{end+1} = 'the absolute anchor holds no datenum as its source_value';
+    end
+end
+% THE TIME MODEL (did-schema #306; W5, Jess Haley, 2026-12-02): an
+% acquisition time on a device clock is the observation's inline time,
+% framed by the session: seconds on dev_local_time, a zoneless datetime on
+% exp_global_time (v1's datenum, exactly; approx_ when its clock_tolerance
+% is 5 s). (A UTC inline time reaches here as an absolute anchor, the view's.)
+if isempty(ts)
+    tr = getIn(obs, 'interaction', 'time_reference');
+    s0 = getIn(tr, 'value', 'start');
+    tol = numberOf(getIn(tr, 'clock_tolerance', 'seconds'));
+    if isempty(tol); tol = 0; end
+    if isstruct(s0) && isfield(s0, 'seconds') && ~isempty(s0.seconds)
+        ts = double(s0.seconds);
+        clk = 'dev_local_time';
+    elseif isstruct(s0) && isfield(s0, 'datetime') && ~isempty(s0.datetime)
+        r0 = did2.build.datetimeReading(s0);
+        if r0.ok && ~r0.instant
+            ts = r0.datenum;
+            clk = withApprox('exp_global_time', tol);
+        end
     end
 end
 conds = asCell(conds);

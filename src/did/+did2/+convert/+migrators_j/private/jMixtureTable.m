@@ -66,13 +66,41 @@ if ischar(raw) && ~isempty(strtrim(raw))
             % [treatment units corrected like baths] (header)
             unit = did2.convert.bathTermCorrections('unit', unode, uname);
         end
-        chemicals(end+1) = struct('substance', jOntologyTerm(node, name), ...
+        chemicals(end+1) = struct('substance', substanceTerm(node, name), ...
             'source_value', value, 'source_unit', unit); %#ok<AGROW>
     end
 end
 if isempty(chemicals)
     chemicals(end+1) = struct('substance', jOntologyTerm('', ''), ...
         'source_value', [], 'source_unit', []);
+end
+end
+
+function t = substanceTerm(node, name)
+%SUBSTANCETERM The chemical's term: the registry's for its node, else, where
+%   the node is a registered row's `equivalent`, that row's node and name.
+%   [fixture terms F21-F26] (Decided by Jess Haley, 2026-12-01, did-schema
+%   did_v2_go_forward_class_audit.md), F25: "CHEBI:2611 alprazolam is
+%   registered with NCIT:C227 as its `equivalent`, as [bath chemicals take
+%   ChEBI] does, the writer correcting the node" (Hunsberger writes
+%   NCIT:C227). The round trip compares the two nodes as one row
+%   (+roundtrip/private/sameMixture).
+t = jOntologyTerm(node, name);
+if isempty(node)
+    return;
+end
+try
+    ix = did2.schema.termIndex();
+catch
+    return;
+end
+if ~isstruct(ix) || ~isfield(ix, 'present') || ~ix.present || ~isfield(ix, 'byEquivalent')
+    return;
+end
+key = did2.schema.curieKey(node);
+if ~isKey(ix.byNode, key) && isKey(ix.byEquivalent, key)
+    e = ix.byEquivalent(key);
+    t = struct('node', char(e.node), 'name', char(e.name));
 end
 end
 

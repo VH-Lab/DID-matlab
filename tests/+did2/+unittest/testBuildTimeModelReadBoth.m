@@ -31,6 +31,15 @@ function tests = testBuildTimeModelReadBoth
 %   The edits are text insertions; a missing anchor is an error, never a
 %   skip.
 %
+%   Once did-schema declares the time model (step 2 of #306), the loaded
+%   `time_reference` is concrete with that `value`, those edges and rules,
+%   and `interaction` has the inline time and its rules (with
+%   interaction_has_time, [an interaction has a time], Jess Haley,
+%   2026-12-02). setupOnce then checks that the loaded classes declare what
+%   these tests need and leaves them as they are, so the same tests run on
+%   the real classes. A class half declared (the field without its rules)
+%   is an error, never a skip.
+%
 %   Run with:  results = runtests('did2.unittest.testBuildTimeModelReadBoth');
 
 tests = functiontests(localfunctions);
@@ -115,6 +124,11 @@ t = newTime(testCase, struct('start', secs(0), 'end', secs(1)), {'frame_id', ep.
 verifyRule(testCase, @() did2.build.checkTimeOrigins(t, {ep}), 'relative_reading_owner');
 end
 
+function testAnInteractionWithNoTimeIsRefusedOnTheRealClass(testCase)
+% [an interaction has a time] (Jess Haley, 2026-12-02)
+verifyRule(testCase, @() observation(testCase), 'interaction_has_time');
+end
+
 function testAnInlineTimeOnTheRealInteraction(testCase)
 doc = observation(testCase, 'Fields', struct('time_reference', ...
     struct('value', struct('start', secs(2), 'end', secs(3)))));
@@ -140,7 +154,15 @@ verifyEqual(testCase, r.base.id, t.base.id, 'the id is kept');
 did2.unittest.helpers.verifyClock(testCase, r.relative_time_reference.value.clock, 'dev_local_time');
 verifyEqual(testCase, r.relative_time_reference.value.start.seconds, 0);
 verifyEqual(testCase, r.relative_time_reference.value.duration.seconds, 930.34795);
-verifyEqual(testCase, edge(r, 'referent_id'), {ep.base.id});
+% step 3 (did-schema #306; relayed decision of Jess Haley, 2026-12-02, [each
+% time writer writes the new shape]): the epoch's time on a device's clock is
+% ONE document (did2.convert.epochTime), today's two shapes of it (epochMint's
+% extent, referent the device; the series' reading, referent the epoch) fold
+% into it, and the view reads it as the extent: referent the clock's owner.
+% Its epoch is the time's frame (kept on the view), which the inverse reads
+% (did2.convert.roundtrip.element_epoch).
+verifyEqual(testCase, edge(r, 'referent_id'), {dev.base.id});
+verifyEqual(testCase, edge(r, 'frame_id'), {ep.base.id});
 end
 
 function testALocalDateReadsAsExpGlobalTimeInDays(testCase)
@@ -218,8 +240,20 @@ end
 function doc = newTime(testCase, value, edges)
 fields = struct();
 if ~isempty(value); fields.value = value; end
+% did-schema's time class (#306, did-schema #449) declares `origin_relation`,
+% which a time with a frame or an origin states ([a time states its relation
+% to its origin]; [a bare date-time has no frame and no origin relation],
+% Jess Haley, 2026-12-02). The schema copy of today's shape has no such field.
+if declaresOriginRelation() && any(ismember(edges(:, 1), {'frame_id', 'origin_id'}))
+    fields.origin_relation = struct('node', 'RO:0002092', 'name', 'happens during');
+end
 doc = did2.build.document('time_reference', fields, 'Edges', edges, ...
     'SessionId', testCase.TestData.sid, 'Validate', false);
+end
+
+function tf = declaresOriginRelation()
+s = did2.schema.cache.shared().getClass('time_reference');
+tf = any(strcmp(declaredNames(s, 'fields'), 'origin_relation'));
 end
 
 function doc = observation(testCase, varargin)
@@ -260,6 +294,15 @@ end
 
 function editTimeReference(file)
 txt = fileread(file);
+s = jsondecode(txt);
+if ~(isfield(s.document_class, 'abstract') && isequal(s.document_class.abstract, true)) ...
+        && any(strcmp(declaredNames(s, 'fields'), 'value'))
+    % did-schema declares the time model: test the real class
+    requireDeclared(s, 'depends_on', {'frame_id', 'origin_id', 'clock_owner_id'}, file);
+    requireDeclared(s, 'rules', {'absolute_reading_no_origin', 'relative_reading_owner', ...
+        'reading_one_epoch_frame', 'reading_end_not_before_start', 'origin_acyclic'}, file);
+    return;
+end
 % today `time_reference` is abstract (only its two subclasses are built); the
 % time model builds it
 tok = regexp(txt, '"abstract":\s*true', 'match');
@@ -312,6 +355,13 @@ end
 
 function editInteraction(file)
 txt = fileread(file);
+s = jsondecode(txt);
+if any(strcmp(declaredNames(s, 'fields'), 'time_reference'))
+    % did-schema declares the inline time: test the real class
+    requireDeclared(s, 'rules', {'time_shared_or_inline', 'reading_end_not_before_start', ...
+        'interaction_has_time'}, file);
+    return;
+end
 tok = regexp(txt, '"min_count":\s*1\s*,', 'match');
 if numel(tok) ~= 1
     error('testBuildTimeModelReadBoth:anchor', ...
@@ -326,8 +376,36 @@ txt = insertFirst(txt, 'rules', ...
     ['{"name": "time_shared_or_inline", "fields": ["time_reference"], ' ...
      '"statement": "declared for testBuildTimeModelReadBoth"}, ' ...
      '{"name": "reading_end_not_before_start", "fields": ["time_reference"], ' ...
+     '"statement": "declared for testBuildTimeModelReadBoth"}, ' ...
+     '{"name": "interaction_has_time", "fields": ["time_reference"], ' ...
      '"statement": "declared for testBuildTimeModelReadBoth"}'], file);
 writeText(file, txt);
+end
+
+function requireDeclared(s, key, names, file)
+missing = setdiff(names, declaredNames(s, key));
+if ~isempty(missing)
+    error('testBuildTimeModelReadBoth:anchor', ...
+        '%s declares the time model but not %s %s.', file, key, strjoin(missing, ', '));
+end
+end
+
+function names = declaredNames(s, key)
+% the `name` of each entry of the class's top-level list KEY (jsondecode
+% gives a struct array, or a cell when the entries' keys differ)
+names = {};
+if ~isfield(s, key) || isempty(s.(key))
+    return;
+end
+items = s.(key);
+if isstruct(items)
+    items = num2cell(items);
+end
+for k = 1:numel(items)
+    if isstruct(items{k}) && isfield(items{k}, 'name')
+        names{end+1} = char(items{k}.name); %#ok<AGROW>
+    end
+end
 end
 
 function txt = insertFirst(txt, key, item, file)

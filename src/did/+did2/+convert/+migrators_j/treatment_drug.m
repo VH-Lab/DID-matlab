@@ -131,9 +131,10 @@ if ~isempty(anchorWhy)
     % [drug end without start needs mapping] and [drug times that disagree
     % need mapping] (Jess Haley, 2026-10-29, did-schema
     % V_eta_go_forward_class_audit.md): carried whole as v1, needs_mapping
-    % carry-register: carry-127 via private/jTreatmentAnchor.m
+    % carry-register: carry-127 via private/jTreatmentAnchor.m; carry-192 ([durations and text offsets carried as v1 until their import],
+    %   Jess Haley 2026-12-02; on the time model's schema only)
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), anchorWhy);
+        char(preBody.base.id), regexprep(anchorWhy, '^\[time model\]', '[carry-192]'));
     v2Body = {preBody};
     return;
 end

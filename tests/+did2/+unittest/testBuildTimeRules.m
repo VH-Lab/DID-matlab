@@ -1,6 +1,7 @@
 function tests = testBuildTimeRules
-%TESTBUILDTIMERULES did2.build checks the seven time-model rules (Decided by
-%   Jess Haley, 2026-11-30 [time combinations refused by rule], did-schema
+%TESTBUILDTIMERULES did2.build checks the eight time-model rules (Decided by
+%   Jess Haley, 2026-11-30 [time combinations refused by rule], and
+%   2026-12-02 [an interaction has a time], did-schema
 %   did_v2_go_forward_class_audit.md; design in did-schema #306):
 %
 %     absolute_reading_no_origin    a date reading with an `origin_id`
@@ -15,6 +16,16 @@ function tests = testBuildTimeRules
 %     time_shared_or_inline         a `time_reference_id` AND an inline
 %                                   `time_reference` on one interaction
 %     assertion_no_time             a time on an assertion
+%     interaction_has_time          an interaction with neither a shared nor
+%                                   an inline time
+%     origin_relation_with_frame_or_origin
+%                                   a time with a frame or an origin and no
+%                                   `origin_relation`, or one with neither and
+%                                   an `origin_relation` (2026-12-02 [a bare
+%                                   date-time has no frame and no origin
+%                                   relation]); on a second probe class,
+%                                   `origin_relation_probe`, so the first
+%                                   probe's tests are unchanged
 %
 %   The rules land in DID-matlab before did-schema declares them (siblings
 %   first), so no loaded schema declares them yet. setupOnce therefore copies
@@ -25,11 +36,18 @@ function tests = testBuildTimeRules
 %   `clock_owner_id`) that
 %   declares five of the rules, (2) gives `interaction` an inline
 %   `time_reference`, makes its `time_reference_id` optional (a time is
-%   shared or inline) and declares time_shared_or_inline and
-%   reading_end_not_before_start, and (3) gives `assertion` the edge and the
-%   inline field and declares assertion_no_time, so that a time can reach an
-%   assertion for the rule to refuse. The edits are text insertions, and a
-%   missing anchor is an error, never a skip.
+%   shared or inline) and declares time_shared_or_inline,
+%   reading_end_not_before_start and interaction_has_time, and (3) gives
+%   `assertion` the edge and the inline field and declares assertion_no_time
+%   (unless it already does), so that a time can reach an assertion for the
+%   rule to refuse. The edits are text insertions, and a missing anchor is
+%   an error, never a skip.
+%
+%   Once did-schema declares the time model (step 2 of #306), `interaction`
+%   already has the inline `time_reference`, the optional edge and those
+%   three rules. Step (2) then checks that the loaded class declares them
+%   and leaves the file as it is; a class that has the inline field but not
+%   the rules is an error, never a skip.
 %
 %   A date cell carries `datetime` (ISO 8601, optional named `zone`: [a date
 %   reading is an ISO date-time, zone only when known], 2026-12-01); a
@@ -55,6 +73,7 @@ mkdir(tmp);
 did2.schema.cache.copySchemaSet(src, tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 writeText(fullfile(tmp, 'time_rule_probe.json'), probeClassJson());
+writeText(fullfile(tmp, 'origin_relation_probe.json'), originRelationProbeJson());
 editInteraction(fullfile(tmp, 'interaction.json'));
 editAssertion(fullfile(tmp, 'assertion.json'));
 did2.schema.cache.setSchemaPath(tmp);
@@ -306,6 +325,67 @@ verifyRule(testCase, @() observation(testCase, 'Fields', struct('time_reference'
     struct('value', reading(secs(2), secs(1))))), 'reading_end_not_before_start');
 end
 
+% ===================== interaction_has_time =================================
+
+function testAnInteractionWithNoTimeIsRefused(testCase)
+% [an interaction has a time]: neither a shared nor an inline time
+verifyRule(testCase, @() observation(testCase), 'interaction_has_time');
+end
+
+function testAnInteractionWithABlankInlineTimeIsRefused(testCase)
+% an inline time with nothing in it is no time
+verifyRule(testCase, @() observation(testCase, 'Fields', struct('time_reference', ...
+    struct('value', struct()))), 'interaction_has_time');
+end
+
+function testEitherTimeSatisfiesInteractionHasTime(testCase)
+shared = observation(testCase, 'TimeReferenceIds', {newId()});
+verifyEqual(testCase, numel(edge(shared, 'time_reference_id')), 1);
+inline = observation(testCase, 'Fields', struct('time_reference', ...
+    struct('value', reading(secs(0), []))));
+verifyEmpty(testCase, edge(inline, 'time_reference_id'));
+end
+
+% ===================== origin_relation_with_frame_or_origin =================
+
+function testAFramedTimeStatesItsOriginRelation(testCase)
+% [a time states its relation to its origin], as amended 2026-12-02
+doc = orProbe(testCase, struct('origin_relation', within(), ...
+    'value', reading(secs(0), secs(1))), {'frame_id', newId()});
+verifyEqual(testCase, doc.origin_relation_probe.origin_relation.node, 'RO:0002092');
+orProbe(testCase, struct('origin_relation', within(), 'value', reading(secs(2), [])), ...
+    {'origin_id', newId()});   % an origin alone also takes one
+end
+
+function testAFrameOrAnOriginWithNoRelationIsRefused(testCase)
+verifyRule(testCase, @() orProbe(testCase, struct('value', reading(secs(0), secs(1))), ...
+    {'frame_id', newId()}), 'origin_relation_with_frame_or_origin');
+verifyRule(testCase, @() orProbe(testCase, struct('value', reading(secs(0), [])), ...
+    {'origin_id', newId()}), 'origin_relation_with_frame_or_origin');
+end
+
+function testABareDateTimeHasNoFrameAndNoRelation(testCase)
+% [a bare date-time has no frame and no origin relation] (Jess Haley, 2026-12-02)
+doc = orProbe(testCase, struct('value', reading(dateCell('2021-11-16T10:00:00Z'), [])), {});
+verifyEmpty(testCase, edge(doc, 'frame_id'));
+verifyRule(testCase, @() orProbe(testCase, struct('origin_relation', within(), ...
+    'value', reading(dateCell('2021-11-16T10:00:00Z'), [])), {}), ...
+    'origin_relation_with_frame_or_origin');
+end
+
+function testAnInlineTimeIsCheckedTheSameWay(testCase)
+% the inline time's relation is read from the block's `time_reference`; its
+% edges are the document's
+orProbe(testCase, struct('time_reference', struct('origin_relation', within(), ...
+    'value', reading(secs(0), []))), {'frame_id', newId()});
+verifyRule(testCase, @() orProbe(testCase, struct('time_reference', ...
+    struct('value', reading(secs(0), []))), {'frame_id', newId()}), ...
+    'origin_relation_with_frame_or_origin');
+verifyRule(testCase, @() orProbe(testCase, struct('time_reference', ...
+    struct('origin_relation', within(), 'value', reading(dateCell('2021-11-16'), []))), {}), ...
+    'origin_relation_with_frame_or_origin');
+end
+
 % ===================== assertion_no_time ====================================
 
 function testAnAssertionWithNoTimeBuilds(testCase)
@@ -348,6 +428,15 @@ fields = struct();
 if ~isempty(r); fields.value = r; end
 doc = did2.build.document('time_rule_probe', fields, 'Edges', edges, ...
     'SessionId', testCase.TestData.sid, 'Validate', false, varargin{:});
+end
+
+function doc = orProbe(testCase, fields, edges)
+doc = did2.build.document('origin_relation_probe', fields, 'Edges', edges, ...
+    'SessionId', testCase.TestData.sid, 'Validate', false);
+end
+
+function t = within()
+t = struct('node', 'RO:0002092', 'name', 'happens during');
 end
 
 function doc = observation(testCase, varargin)
@@ -412,6 +501,24 @@ s = ['{' newline ...
     '}' newline];
 end
 
+function s = originRelationProbeJson()
+edgeDef = @(name, multiple) sprintf([ ...
+    '{"name": "%s", "mustBeNonEmpty": false, "multiple": %s, ' ...
+    '"must_refer_to_document_class": "base", "documentation": "for the test"}'], name, multiple);
+s = ['{' newline ...
+    '"document_class": {"class_name": "origin_relation_probe", "class_version": "1.0.0", ' ...
+    '"superclasses": [{"class_name": "base"}]},' newline ...
+    '"depends_on": [' edgeDef('frame_id', 'true') ', ' edgeDef('origin_id', 'false') '],' newline ...
+    '"file": [],' newline ...
+    '"fields": [' structureField('origin_relation', 'the time''s relation to its origin') ', ' ...
+        structureField('value', 'start and end') ', ' ...
+        structureField('time_reference', 'an inline time') '],' newline ...
+    '"rules": [{"name": "origin_relation_with_frame_or_origin", ' ...
+        '"fields": ["origin_relation", "time_reference.origin_relation"], ' ...
+        '"statement": "declared for testBuildTimeRules"}]' newline ...
+    '}' newline];
+end
+
 function f = structureField(name, doc)
 f = sprintf(['{"name": "%s", "type": "structure", "blank_value": {}, "default_value": {}, ' ...
     '"mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, ' ...
@@ -420,6 +527,17 @@ end
 
 function editInteraction(file)
 txt = fileread(file);
+rules = {'time_shared_or_inline', 'reading_end_not_before_start', 'interaction_has_time'};
+if declaresName(jsondecode(txt), 'fields', 'time_reference')
+    % did-schema has declared the time model on interaction: test the real
+    % class, which must declare the rules this file tests
+    missing = setdiff(rules, declaredNames(jsondecode(txt), 'rules'));
+    if ~isempty(missing)
+        error('testBuildTimeRules:anchor', ...
+            '%s declares the inline time_reference but not rule(s) %s.', file, strjoin(missing, ', '));
+    end
+    return;
+end
 % a time is shared OR inline, so the shared edge is no longer required
 tok = regexp(txt, '"min_count":\s*1\s*,', 'match');
 if numel(tok) ~= 1
@@ -432,20 +550,47 @@ txt = insertFirst(txt, 'rules', ...
     ['{"name": "time_shared_or_inline", "fields": ["time_reference"], ' ...
      '"statement": "declared for testBuildTimeRules"}, ' ...
      '{"name": "reading_end_not_before_start", "fields": ["time_reference"], ' ...
+     '"statement": "declared for testBuildTimeRules"}, ' ...
+     '{"name": "interaction_has_time", "fields": ["time_reference"], ' ...
      '"statement": "declared for testBuildTimeRules"}'], file);
 writeText(file, txt);
 end
 
 function editAssertion(file)
 txt = fileread(file);
+declared = any(strcmp(declaredNames(jsondecode(txt), 'rules'), 'assertion_no_time'));
 txt = insertFirst(txt, 'depends_on', ...
     ['{"name": "time_reference_id", "mustBeNonEmpty": false, "multiple": true, ' ...
      '"must_refer_to_document_class": "base", "documentation": "for the test"}'], file);
 txt = insertFirst(txt, 'fields', structureField('time_reference', 'for the test'), file);
-txt = insertFirst(txt, 'rules', ...
-    ['{"name": "assertion_no_time", "fields": ["time_reference"], ' ...
-     '"statement": "declared for testBuildTimeRules"}'], file);
+if ~declared
+    txt = insertFirst(txt, 'rules', ...
+        ['{"name": "assertion_no_time", "fields": ["time_reference"], ' ...
+         '"statement": "declared for testBuildTimeRules"}'], file);
+end
 writeText(file, txt);
+end
+
+function tf = declaresName(s, key, name)
+tf = any(strcmp(declaredNames(s, key), name));
+end
+
+function names = declaredNames(s, key)
+% the `name` of each entry of the class's top-level list KEY (jsondecode
+% gives a struct array, or a cell when the entries' keys differ)
+names = {};
+if ~isfield(s, key) || isempty(s.(key))
+    return;
+end
+items = s.(key);
+if isstruct(items)
+    items = num2cell(items);
+end
+for k = 1:numel(items)
+    if isstruct(items{k}) && isfield(items{k}, 'name')
+        names{end+1} = char(items{k}.name); %#ok<AGROW>
+    end
+end
 end
 
 function txt = insertFirst(txt, key, item, file)

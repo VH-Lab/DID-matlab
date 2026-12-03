@@ -79,9 +79,32 @@ block = preBody.virus_injection;
 
 % universalRenames snake_cases block fields (virus_OntologyName ->
 % virus_ontology_name); read the snake form first, camelCase as a fallback.
-virusTerm = jOntologyTerm( ...
-    jGetCharAny(block, {'virus_ontology_name', 'virus_OntologyName'}), ...
-    jGetCharAny(block, {'virus_name'}));
+% [fixture terms F21-F26] (Decided by Jess Haley, 2026-12-01, did-schema
+% did_v2_go_forward_class_audit.md), F26: an Addgene plasmid is written
+% `RRID:Addgene_<n>` (TEAM-SIGN-OFF [prefix spelling]; the CURIE table's
+% `addgene` row is written as rrid/Addgene_), so a typed `addgene:<n>` or
+% `AddGene:<n>` is respelled through did2.schema.curieSpelling and then names
+% the registered row. A construct name in the id slot (Birren's
+% `AddGene:AAV9-...`) is not an Addgene id: it maps through the dataset's map.
+virusNode = jGetCharAny(block, {'virus_ontology_name', 'virus_OntologyName'});
+% [Birren construct name carried for mapping] (Decided by Jess Haley,
+% 2026-12-01, did-schema did_v2_go_forward_class_audit.md): an Addgene slot
+% that holds a construct name, not a number (Birren's
+% "AddGene:AAV9-hSyn-hM3D(Gq)-mCherry"), is carried whole as v1
+% (needs_mapping); Birren's dataset map maps it to RRID:Addgene_50474.
+if ~isempty(regexpi(strtrim(virusNode), '^addgene:', 'once')) ...
+        && isempty(regexpi(strtrim(virusNode), '^addgene:\d+$', 'once'))
+    % carry-register: carry-184
+    did2.convert.reportNote('carried_as_v1', 'virus_injection', char(preBody.base.id), ...
+        sprintf(['[carry-184] needs_mapping: virus_injection.virus_OntologyName "%s" ' ...
+        '(an Addgene slot holding a construct name, not a number)'], strtrim(virusNode)));
+    v2Body = {preBody};
+    return;
+end
+if ~isempty(regexpi(strtrim(virusNode), '^addgene:\d', 'once'))
+    virusNode = did2.schema.curieSpelling(virusNode);
+end
+virusTerm = jOntologyTerm(virusNode, jGetCharAny(block, {'virus_name'}));
 dilution = [];
 dilutionUnit = '';
 if isfield(block, 'dilution') && isnumeric(block.dilution) && ~isempty(block.dilution) ...
@@ -106,7 +129,18 @@ end
 siteTerm = jOntologyTerm( ...
     jGetCharAny(block, {'virus_location_ontology_name', 'virusLocation_OntologyName'}), ...
     jGetCharAny(block, {'virus_location_name', 'virusLocation_name'}));
-anchor = jTreatmentAnchor(preBody, block);  % the recorded onset, else the session
+[anchor, anchorWhy] = jTreatmentAnchor(preBody, block);  % the recorded onset, else the session
+if ~isempty(anchorWhy)
+    % the time model (did-schema #306): a time it does not yet decide
+    % ([Babu treatment times wait for the Babu import], Jess Haley,
+    % 2026-12-02): carried whole as v1 (jTreatmentAnchor); today's schema
+    % sets no reason here
+    % carry-register: carry-194 ([durations and text offsets carried as v1 until their import], Jess Haley 2026-12-02; on the time model's schema only)
+    did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
+        char(preBody.base.id), regexprep(anchorWhy, '^\[time model\]', '[carry-194]'));
+    v2Body = {preBody};
+    return;
+end
 % a body site: the dose is about the site's region part, computed from
 % (subject, region) ([region parts], [region part ids computed]; jRegionSite)
 [partBodies, partId] = jRegionSite(preBody, siteTerm);

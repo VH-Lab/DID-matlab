@@ -15,9 +15,14 @@ function report = pipelineMembers(docs)
 %     parent_not_in_batch              of those, the parent_id names no document
 %                                      here (NOT CHECKED: not a pass, not a fail)
 %     software_parent_relations        of those, the parent is a software entity
+%     method_parent_relations          of those, the parent is a Group whose
+%                                      child is a `method` here: a method
+%                                      pipeline ([multi-step methods are
+%                                      pipelines], Jess Haley, 2026-12-01)
 %     other_parent_relations           of those, the parent is something else
-%                                      (a Group): not this rule
-%     pipelines_inspected              distinct software parents
+%                                      (a Group of entities): not this rule
+%     pipelines_inspected              distinct software parents and Group
+%                                      parents of a method
 %     pipelines_child_not_in_batch     of those, a member names a child that is
 %                                      not here (NOT CHECKED)
 %     pipelines_checked                pipelines actually run through the rule
@@ -30,7 +35,8 @@ function report = pipelineMembers(docs)
 
 report = struct('docs_inspected', 0, 'docs_unreadable', 0, ...
     'member_of_relations', 0, 'parent_not_in_batch', 0, ...
-    'software_parent_relations', 0, 'other_parent_relations', 0, ...
+    'software_parent_relations', 0, 'method_parent_relations', 0, ...
+    'other_parent_relations', 0, ...
     'pipelines_inspected', 0, 'pipelines_child_not_in_batch', 0, ...
     'pipelines_checked', 0, 'violations', 0, ...
     'violation_examples', struct('id', {}, 'message', {}));
@@ -57,11 +63,16 @@ for k = 1:numel(bodies)
         report.parent_not_in_batch = report.parent_not_in_batch + 1;
         continue;
     end
-    if ~isSoftwareEntity(bodies{byId(parent{1})})
+    if ~isSoftwareEntity(bodies{byId(parent{1})}) ...
+            && ~isMethodPipelineRelation(b, bodies{byId(parent{1})}, byId, bodies)
         report.other_parent_relations = report.other_parent_relations + 1;
         continue;
     end
-    report.software_parent_relations = report.software_parent_relations + 1;
+    if isSoftwareEntity(bodies{byId(parent{1})})
+        report.software_parent_relations = report.software_parent_relations + 1;
+    else
+        report.method_parent_relations = report.method_parent_relations + 1;
+    end
     p = parent{1};
     if ~isKey(childMissing, p)
         pipelines{end+1} = p; %#ok<AGROW>
@@ -90,6 +101,24 @@ for k = 1:numel(pipelines)
         end
     end
 end
+end
+
+function tf = isMethodPipelineRelation(rel, parent, byId, bodies)
+% a Group parent and a `method` child ([multi-step methods are pipelines])
+tf = false;
+if ~isstruct(parent) || ~isfield(parent, 'entity') || ~isstruct(parent.entity) ...
+        || ~isfield(parent.entity, 'type') ...
+        || ~strcmp(did2.build.vocabularyHandle('entity_type', parent.entity.type), 'group')
+    return;
+end
+child = edgeValues(rel, 'child_id');
+if ~isscalar(child) || ~isKey(byId, child{1})
+    return;
+end
+c = bodies{byId(child{1})};
+tf = isstruct(c) && isfield(c, 'document_class') && isstruct(c.document_class) ...
+    && isfield(c.document_class, 'class_name') ...
+    && strcmp(char(c.document_class.class_name), 'method');
 end
 
 function tf = isSoftwareEntity(b)
