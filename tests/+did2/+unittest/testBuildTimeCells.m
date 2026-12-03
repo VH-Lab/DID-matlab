@@ -269,7 +269,8 @@ if ~cache.hasTimeModel()
     return;
 end
 raw = jsondecode(fileread(classFileIn(cache.schemaPath, 'time_reference')));
-start = subField(subField(raw.fields, 'value'), 'start');
+value = subField(raw.fields, 'value');
+start = subField(value.fields, 'start');
 if iscell(start.type) || (isstring(start.type) && numel(start.type) > 1)
     shape = 'cells';
 else
@@ -282,7 +283,9 @@ tf = false;
 if ~cache.hasClass('interaction'); return; end
 raw = jsondecode(fileread(classFileIn(cache.schemaPath, 'interaction')));
 try
-    subField(subField(subField(raw.fields, 'time_reference'), 'value'), 'start');
+    tr = subField(raw.fields, 'time_reference');
+    value = subField(tr.fields, 'value');
+    subField(value.fields, 'start');
     tf = true;
 catch
 end
