@@ -42,7 +42,12 @@ function [bodies, viewed] = timeReferenceView(bodies, others)
 %   to microseconds), so the inverses rebuild v1's numbers.
 %
 %   The view's `referent_id` is the origin (seconds) or the one frame (a
-%   date, or no reading), as today's writers set it; `clock_tolerance` stays
+%   date, or no reading), as today's writers set it. A time an EPOCH HOLDS
+%   (an epoch entity in BODIES or OTHERS names it by `time_reference_id`)
+%   is a device's extent on that epoch, which today's did2.convert.epochMint
+%   refers to the device: its `referent_id` is the `clock_owner_id`, or, with
+%   no owner, the epoch's session (an untied extent), as
+%   did2.convert.resolveTimeModel writes them (step 3). `clock_tolerance` stays
 %   where both shapes keep it. A time whose `start` and `end` are of
 %   different kinds, or a date that cannot be read, is not placed.
 %
@@ -60,7 +65,19 @@ isTime = false(1, numel(bodies));
 for k = 1:numel(bodies)
     isTime(k) = isNewTime(bodies{k});
 end
-if ~any(isTime)
+hasEpoch = false;
+hasInline = false;
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~isscalar(b); continue; end
+    if isfield(b, 'interaction') && isstruct(b.interaction) && isfield(b.interaction, 'time_reference')
+        hasInline = true;
+    elseif ~hasEpoch && isfield(b, 'entity') && isempty(edges(b, 'time_reference_id')) ...
+            && strcmp(entityKind(b), 'epoch')
+        hasEpoch = true;
+    end
+end
+if ~any(isTime) && ~hasEpoch && ~hasInline
     return;
 end
 pool = [reshape(bodies, 1, []), reshape(others, 1, [])];
@@ -71,6 +88,37 @@ for k = 1:numel(pool)
         byId(id) = k;
     end
 end
+% THE TIME MODEL'S EPOCHS NAME NO TIME ([times are linked from the time, not
+% the epoch], Jess Haley, 2026-12-02): today an epoch holds its devices'
+% extents by `time_reference_id`; an epoch in BODIES that names none is given
+% back an edge to each time in the batch framed by it that has a reading and
+% a clock owner (did2.convert.epochTime's extents), as today's epochMint
+% wrote them
+framedBy = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(pool) * hasEpoch
+    if ~isNewTime(pool{k}); continue; end
+    f = edges(pool{k}, 'frame_id');
+    if ~isscalar(f) || isempty(edges(pool{k}, 'clock_owner_id')) || ~hasReading(pool{k})
+        continue;
+    end
+    id = idOf(pool{k});
+    if isKey(framedBy, f{1})
+        if ~any(strcmp(framedBy(f{1}), id)); framedBy(f{1}) = [framedBy(f{1}), {id}]; end
+    else
+        framedBy(f{1}) = {id};
+    end
+end
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~isfield(b, 'entity') || ~isKey(framedBy, idOf(b)) ...
+            || ~isempty(edges(b, 'time_reference_id')) || ~strcmp(entityKind(b), 'epoch')
+        continue;
+    end
+    for t = framedBy(idOf(b))
+        b = addEdge(b, 'time_reference_id', t{1});
+    end
+    bodies{k} = b;
+end
 for k = find(isTime)
     [v, ok] = viewOf(bodies{k}, pool, byId);
     if ok
@@ -78,6 +126,73 @@ for k = find(isTime)
         viewed = viewed + 1;
     end
 end
+% INLINE TIMES ([shared time for a moment in its own right]): an interaction
+% in BODIES that carries its own `time_reference` is read as today's: an
+% anchor document of its own (appended to BODIES), named by its
+% `time_reference_id`
+extra = {};
+for k = 1:numel(bodies)
+    [b, anchor] = inlineAsAnchor(bodies{k});
+    if ~isempty(anchor)
+        bodies{k} = b;
+        extra{end+1} = anchor; %#ok<AGROW>
+        viewed = viewed + 1;
+    end
+end
+if ~isempty(extra)
+    bodies = [reshape(bodies, 1, []), extra];
+end
+end
+
+function tf = hasReading(b)
+tf = false;
+if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time_reference) ...
+        && isfield(b.time_reference, 'value') && isstruct(b.time_reference.value)
+    tf = ~isempty(cellOf(b.time_reference.value, 'start'));
+end
+end
+
+function [b, anchor] = inlineAsAnchor(b)
+% today's anchor for an interaction's inline time: an absolute_time_reference
+% for a UTC date reading with no frame (image_stack's acquisition time:
+% `utc` to the millisecond and `source_value` the datenum, %.17g, as
+% +migrators_j/image_stack.m wrote it), a relative_time_reference for any
+% other reading, by the same rules as a shared time
+anchor = [];
+if ~isstruct(b) || ~isscalar(b) || isNewTime(b) || ~isfield(b, 'interaction') ...
+        || ~isstruct(b.interaction) || ~isfield(b.interaction, 'time_reference') ...
+        || ~isstruct(b.interaction.time_reference) || ~isfield(b.interaction.time_reference, 'value')
+    return;
+end
+v = b.interaction.time_reference.value;
+s = cellOf(v, 'start');
+if isempty(s); return; end
+id = [idOf(b) '#time'];
+if kindOf(s) == "datetime" && isempty(edges(b, 'frame_id'))
+    r = did2.build.datetimeReading(s);
+    if ~r.ok || ~r.instant || isnan(r.datenum); return; end
+    whole = floor(r.datenum);
+    d = datetime(whole, 'ConvertFrom', 'datenum', 'TimeZone', 'UTC') ...
+        + milliseconds(round((r.datenum - whole) * 86400000));
+    d.Format = 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z''';
+    start = struct('utc', char(d), 'source_value', sprintf('%.17g', r.datenum), ...
+        'approximate', false);
+    anchor = struct('document_class', struct('class_name', 'absolute_time_reference'), ...
+        'base', struct('id', id), ...
+        'absolute_time_reference', struct('value', struct('start', start)));
+    if isfield(b.interaction.time_reference, 'clock_tolerance') ...
+            && isstruct(b.interaction.time_reference.clock_tolerance) ...
+            && isfield(b.interaction.time_reference.clock_tolerance, 'seconds') ...
+            && ~isempty(b.interaction.time_reference.clock_tolerance.seconds) ...
+            && b.interaction.time_reference.clock_tolerance.seconds > 0
+        % approx_utc: today's anchor keeps the 5 s on its time_reference block
+        anchor.time_reference = struct('clock_tolerance', b.interaction.time_reference.clock_tolerance);
+    end
+else
+    return;
+end
+b.interaction = rmfield(b.interaction, 'time_reference');
+b = addEdge(b, 'time_reference_id', id);
 end
 
 % =============================================================================
@@ -97,6 +212,26 @@ if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time
 end
 s = cellOf(value, 'start');
 e = cellOf(value, 'end');
+% [origin relation on a time] (relayed decision of Jess Haley, 2026-12-02):
+% "within" (migration's, for every v1 reading and for v1's intervalDuring)
+% reads as today's shape; "after" / "before" (counting from an origin's end,
+% or back from its start) have no v1 shape and are not placed. A time with no
+% origin_relation (a schema that does not declare it) reads as "within".
+% "within" is RO:0002092 "happens during" (compared by node, then name);
+% "after" BFO:0000062, "before" BFO:0000063
+relNode = '';
+relName = '';
+if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time_reference) ...
+        && isfield(b.time_reference, 'origin_relation') && isstruct(b.time_reference.origin_relation)
+    r = b.time_reference.origin_relation;
+    if isfield(r, 'node'); relNode = char(r.node); end
+    if isfield(r, 'name'); relName = char(r.name); end
+end
+if ~isempty(relNode)
+    if ~strcmp(relNode, 'RO:0002092'); return; end
+elseif ~isempty(relName) && ~strcmp(relName, 'happens during')
+    return;
+end
 origins = edges(b, 'origin_id');
 frames = edges(b, 'frame_id');
 old = struct();
@@ -105,6 +240,7 @@ if isempty(s) && isempty(e)
     if ~isscalar(frames)
         return;
     end
+    % "within" its frame with no reading: v1's intervalDuring
     old.relation = struct('node', 'time:intervalDuring', 'name', 'intervalDuring');
     referent = frames{1};
 elseif kindOf(s) == "seconds" && (isempty(e) || kindOf(e) == "seconds")
@@ -127,6 +263,21 @@ elseif kindOf(s) == "seconds" && (isempty(e) || kindOf(e) == "seconds")
         old.end = secondsCell(e, double(e.seconds));
     end
     referent = o{1};
+elseif kindOf(s) == "datetime" && (isempty(e) || kindOf(e) == "datetime") ...
+        && (isempty(frames) || any(strcmp(frameKindOf(frames, pool, byId), {'session', 'dataset'})))
+    % a date framed by the session (or by nothing): today's
+    % absolute_time_reference (a treatment's onset and offset,
+    % +migrators_j/private/jAbsoluteReference.m): the text as v1 wrote it is
+    % `source_value`, and `utc` too when it is a UTC instant
+    if ~isempty(e) && ~strcmp(char(e.datetime(end)), char(s.datetime(end)))
+        return;
+    end
+    v = struct('start', absoluteCell(s));
+    if ~isempty(e); v.('end') = absoluteCell(e); end
+    b.document_class.class_name = 'absolute_time_reference';
+    b.absolute_time_reference = struct('value', v);
+    ok = true;
+    return;
 elseif kindOf(s) == "datetime" && (isempty(e) || kindOf(e) == "datetime")
     rs = did2.build.datetimeReading(s);
     if ~rs.ok || isnan(rs.datenum)
@@ -149,6 +300,13 @@ elseif kindOf(s) == "datetime" && (isempty(e) || kindOf(e) == "datetime")
     end
 else
     return;
+end
+frameKind = frameKindOf(frames, pool, byId);
+owner = edges(b, 'clock_owner_id');
+if ~(isempty(s) && isempty(e)) && strcmp(frameKind, 'epoch') && isscalar(owner)
+    % a device's extent on the epoch (did2.convert.epochTime): today's
+    % epochMint refers it to the device, the clock's owner
+    referent = owner{1};
 end
 b.document_class.class_name = 'relative_time_reference';
 b.relative_time_reference = struct('value', old);
@@ -242,4 +400,21 @@ id = '';
 if isstruct(b) && isscalar(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id')
     id = char(b.base.id);
 end
+end
+
+function k = frameKindOf(frames, pool, byId)
+k = '';
+if isscalar(frames) && isKey(byId, frames{1})
+    k = entityKind(pool{byId(frames{1})});
+end
+end
+
+function c = absoluteCell(t)
+txt = char(t.datetime);
+c = struct();
+if ~isempty(regexp(txt, '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$', 'once'))
+    c.utc = txt;
+end
+c.source_value = txt;
+c.approximate = false;
 end

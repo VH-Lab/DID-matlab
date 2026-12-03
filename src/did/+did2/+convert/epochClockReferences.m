@@ -123,6 +123,13 @@ function [refs, stats] = epochClockReferences(epochTable, epochDocId, sessionId,
 % that. The emptiness check below is the contract.
 refs = {};
 stats = struct('stated', 0, 'emitted', 0, 'no_time', 0, 'refused', 0);
+% the time model's schema (did2.convert.timeModel): its shape, and the
+% dev_global_time clocks refused (that field only there: today's stats are
+% unchanged)
+timeModel = did2.convert.timeModel();
+if timeModel
+    stats.dev_global_time = 0;
+end
 if ~isstruct(epochTable) || ~isscalar(epochTable)
     return;
 end
@@ -166,6 +173,26 @@ for k = 1:n
     % check that caught a real dead variable in pyraview.m and correctly spared
     % a live one in jAcquisitionChannels.m (since removed).
     [bareClock, toleranceSeconds] = deEncodeApprox(clockName);
+    if timeModel
+        % THE TIME MODEL (did-schema #306, step 3): the epoch's time on this
+        % clock (did2.convert.epochTime): seconds from the epoch for
+        % dev_local_time, a datetime from v1's datenum for a date clock, the
+        % approx_ 5 s kept as clock_tolerance. [dev_global_time unit is
+        % measured] (Jess Haley, 2026-12-02): a dev_global_time clock is
+        % refused, so the caller keeps its source as v1.
+        [ref, why] = did2.convert.epochTime(epochDocId, bareClock, t(1), t(2), ...
+            'ClockTolerance', toleranceSeconds, 'SessionId', sessionId, ...
+            'CreationTimestamp', datestamp);
+        if isempty(ref)
+            stats.refused = stats.refused + 1;
+            if strcmp(why, 'dev_global_time')
+                stats.dev_global_time = stats.dev_global_time + 1;
+            end
+            continue;
+        end
+        refs{end+1} = ref; %#ok<AGROW>
+        continue;
+    end
     % did-schema #88: a relative_time_reference whose referent is the epoch
     % (`referent_id`; `relative_to` before #73), built through did2.build.
     ct = [];

@@ -154,7 +154,15 @@ verifyEqual(testCase, r.base.id, t.base.id, 'the id is kept');
 did2.unittest.helpers.verifyClock(testCase, r.relative_time_reference.value.clock, 'dev_local_time');
 verifyEqual(testCase, r.relative_time_reference.value.start.seconds, 0);
 verifyEqual(testCase, r.relative_time_reference.value.duration.seconds, 930.34795);
-verifyEqual(testCase, edge(r, 'referent_id'), {ep.base.id});
+% step 3 (did-schema #306; relayed decision of Jess Haley, 2026-12-02, [each
+% time writer writes the new shape]): the epoch's time on a device's clock is
+% ONE document (did2.convert.epochTime), today's two shapes of it (epochMint's
+% extent, referent the device; the series' reading, referent the epoch) fold
+% into it, and the view reads it as the extent: referent the clock's owner.
+% Its epoch is the time's frame (kept on the view), which the inverse reads
+% (did2.convert.roundtrip.element_epoch).
+verifyEqual(testCase, edge(r, 'referent_id'), {dev.base.id});
+verifyEqual(testCase, edge(r, 'frame_id'), {ep.base.id});
 end
 
 function testALocalDateReadsAsExpGlobalTimeInDays(testCase)
@@ -232,8 +240,20 @@ end
 function doc = newTime(testCase, value, edges)
 fields = struct();
 if ~isempty(value); fields.value = value; end
+% did-schema's time class (#306, did-schema #449) declares `origin_relation`,
+% which a time with a frame or an origin states ([a time states its relation
+% to its origin]; [a bare date-time has no frame and no origin relation],
+% Jess Haley, 2026-12-02). The schema copy of today's shape has no such field.
+if declaresOriginRelation() && any(ismember(edges(:, 1), {'frame_id', 'origin_id'}))
+    fields.origin_relation = struct('node', 'RO:0002092', 'name', 'happens during');
+end
 doc = did2.build.document('time_reference', fields, 'Edges', edges, ...
     'SessionId', testCase.TestData.sid, 'Validate', false);
+end
+
+function tf = declaresOriginRelation()
+s = did2.schema.cache.shared().getClass('time_reference');
+tf = any(strcmp(declaredNames(s, 'fields'), 'origin_relation'));
 end
 
 function doc = observation(testCase, varargin)

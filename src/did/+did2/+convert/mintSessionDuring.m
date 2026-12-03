@@ -96,11 +96,19 @@ for j = 1:numel(marked)
     else
         % its id derived from the observation's (did2.convert.mintId; practice
         % (b) of [migration reliability practices], Jess Haley, 2026-10-26)
+        folded = did2.convert.mintId('session time reference', baseField(b, 'id'));
+        if did2.convert.timeModel(getOr(options, 'SchemaCache', []))
+            % THE TIME MODEL (did-schema #306): the session's one time
+            % (did2.convert.sessionTime), the folded anchor id listed
+            ref = did2.convert.sessionTime(docOf(sid), 'SessionId', sid, ...
+                'FoldedId', folded, 'SchemaCache', getOr(options, 'SchemaCache', []));
+        else
         ref = did2.build.relativeTimeReference(docOf(sid), ...
             'Relation', 'intervalDuring', 'SessionId', sid, ...
-            'Id', did2.convert.mintId('session time reference', baseField(b, 'id')), ...
+            'Id', folded, ...
             'CreationTimestamp', creationOf(b), 'Validate', false, ...
             'SchemaCache', getOr(options, 'SchemaCache', []));
+        end
         refs{end+1} = ref; %#ok<AGROW>
         b = addEdge(b, 'time_reference_id', ref.base.id);
         report.session_references_minted = report.session_references_minted + 1;

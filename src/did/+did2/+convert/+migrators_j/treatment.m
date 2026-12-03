@@ -139,7 +139,18 @@ notesText = strValue;
 % generic fallback below and are carried as v1 under carry-022.
 
 % --- branch dispatch into strict-J leaves (first match wins) -----------
-anchor = jTreatmentAnchor(preBody, block);   % the recorded onset, else the session
+[anchor, anchorWhy] = jTreatmentAnchor(preBody, block);   % the recorded onset, else the session
+if ~isempty(anchorWhy)
+    % the time model (did-schema #306): a time it does not yet decide
+    % ([Babu treatment times wait for the Babu import], Jess Haley,
+    % 2026-12-02): carried whole as v1 (jTreatmentAnchor); today's schema
+    % sets no reason here
+    % carry-register: carry-193 ([durations and text offsets carried as v1 until their import], Jess Haley 2026-12-02; on the time model's schema only)
+    did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
+        char(preBody.base.id), regexprep(anchorWhy, '^\[time model\]', '[carry-193]'));
+    v2Body = {preBody};
+    return;
+end
 
 % --- numeric_value is NEVER an amount (Jess Haley, 2026-10-21, "yes"): it is
 % the value the treatment's TERM says it is. A term that says what kind of

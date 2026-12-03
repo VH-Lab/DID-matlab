@@ -340,6 +340,8 @@ POST_PASSES = [
         ("bath_anchors_refused_clock_no_time", "  refused: no_time clock"),
         ("bath_anchors_refused_clock_inherited", "  refused: inherited clock"),
         ("bath_anchors_refused_clock_unknown", "  refused: unknown clock"),
+        ("bath_anchors_on_epoch_time", "  re-pointed at the epoch's time on its clock (time-model schema only)"),
+        ("bath_anchors_carried_no_epoch_time", "  CARRIED (carry-157): the epoch has no one time on its clock (time-model schema only)"),
         ("bath_anchors_refused_invalid", "  refused: re-pointed anchor did not validate"),
         ("skipped_synthetic", "refused: synthetic whole_session_ id"),
         ("skipped_no_session_id", "refused: no base.session_id"),
@@ -529,6 +531,10 @@ POST_PASSES = [
         ("epoch_extent_duplicate_clock", "  duplicate clock dropped (expected)"),
         ("epoch_extent_conflicting_clock",
          "  CONFLICTING clock dropped -- two sources disagree on t0/t1"),
+        # [dev_global_time unit is measured] (Jess Haley, 2026-12-02): on the
+        # time model's schema only (0 on did-schema main today)
+        ("epoch_extent_dev_global_time_carried",
+         "  dev_global_time clock: source CARRIED as v1 (time-model schema only)"),
         # [device clocks on one epoch] (Jess Haley, 2026-10-26): each extent's
         # referent is its acquisition system; one that cannot be tied to
         # exactly one system is carried, as is the second of two disagreeing
@@ -773,6 +779,7 @@ POST_PASSES = [
         ("acquisition_epoch_seen", "acquisition_epoch seen  <- DISSOLUTION DENOMINATOR"),
         ("acquisition_epoch_dissolved", "  DISSOLVED (observation + own anchor + body, id kept)"),
         ("element_epoch_anchors_minted", "  per-train epoch anchors minted"),
+        ("element_epoch_anchors_owner_from_extent", "    of which the device extent's time (time-model schema only)"),
         ("acquisition_epoch_kept_type_undecided", "  KEPT: element type has no decided row"),
         ("acquisition_epoch_kept_types", "    kept, by element type"),
         ("acquisition_epoch_kept_no_epoch", "  KEPT: no epoch document"),

@@ -111,6 +111,23 @@ roundTripCases(testCase, { ...
     'virus at V1', virusAtV1(), false});
 end
 
+function testWriterShapesOnTheTimeModel(testCase)
+% step 3 of the time-model pass (did-schema #306): the same writer shapes, on
+% the schema that declares the time model with today's time classes retired
+timeModelCases(testCase, { ...
+    'vhlab grating hours', vhlabHours(); ...
+    'ChEBI substance at an UBERON site', muscimolAtV1(); ...
+    'table2treatment group link', groupLinked(); ...
+    'Haley food restriction onset', haleyOnset(); ...
+    'Dabrowska target location', dabTarget(); ...
+    'Birren CNO in the bath', birrenCno(); ...
+    'treatmentMaker drug at an UBERON site', drugAtSite(); ...
+    'Birren DREADD virus in the bath', birrenVirus(); ...
+    'Birren DREADD virus by its Addgene number', birrenVirusById(); ...
+    'virus at V1', virusAtV1(); ...
+    'Babu pick transfer', babuTransfer(-72000)});
+end
+
 function testABirrenConstructNameIsCarriedForMapping(testCase)
 % [Birren construct name carried for mapping] (Decided by Jess Haley,
 % 2026-12-01): "a virus_injection whose Addgene slot holds a construct name,
@@ -744,6 +761,50 @@ verifyEqual(testCase, n, 3, 'the transfer fixtures were found');
 end
 
 % ===================== helpers =========================================
+
+function timeModelCases(testCase, cases)
+%TIMEMODELCASES The same writer shapes on the time model's schema (did-schema
+%   #306, step 3; did2.unittest.helpers.timeModelSchema): nothing
+%   quarantines; a converted document writes no time of today's classes and
+%   at least one `time_reference` or inline time; its round trip (through
+%   did2.convert.roundtrip.timeReferenceView) reports exactly its known
+%   findings and nothing invented or unplaced. Whether a document is carried
+%   is printed, not asserted: the time model carries what it does not decide
+%   ([Babu treatment times wait for the Babu import]).
+did2.unittest.helpers.timeModelSchema(testCase);
+for k = 1:size(cases, 1)
+    [label, v1] = cases{k, 1:2};
+    out = runRaw(v1);
+    verifyEmpty(testCase, out.quarantine, [label ': quarantined on the time model''s schema']);
+    if ~isempty(out.quarantine)
+        for q = 1:numel(out.quarantine)
+            fprintf('  %s: QUARANTINED [%s] %s\n', label, out.quarantine(q).identifier, ...
+                out.quarantine(q).reason);
+        end
+        continue;
+    end
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    fprintf('  time model: %s -> carried %d, %d document(s)\n', label, r.carried, numel(out.migrated));
+    if r.carried
+        continue;
+    end
+    classes = cellfun(@(d) d.className(), out.migrated, 'UniformOutput', false);
+    verifyFalse(testCase, any(ismember(classes, {'relative_time_reference', ...
+        'absolute_time_reference'})), [label ': today''s time class written on the time model''s schema']);
+    inline = false;
+    for d = 1:numel(out.migrated)
+        b = out.migrated{d}.toStruct();
+        inline = inline || (isfield(b, 'interaction') && isfield(b.interaction, 'time_reference'));
+    end
+    verifyTrue(testCase, any(strcmp(classes, 'time_reference')) || inline, ...
+        [label ': no time_reference and no inline time']);
+    lost = reshape(sort({r.lost.path}), 1, []);
+    verifyEqual(testCase, lost, findingsFor(label), ...
+        sprintf('%s (time model): lost paths are not the listed findings; lost: %s', label, describeLost(r)));
+    verifyEmpty(testCase, r.invented, sprintf('%s (time model): invented: %s', label, strjoin(r.invented, ', ')));
+    verifyEmpty(testCase, r.unplaced, sprintf('%s (time model): unplaced: %s', label, strjoin(r.unplaced, '; ')));
+end
+end
 
 function roundTripCases(testCase, cases)
 for k = 1:size(cases, 1)

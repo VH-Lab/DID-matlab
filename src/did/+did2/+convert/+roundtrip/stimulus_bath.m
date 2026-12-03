@@ -58,8 +58,11 @@ function [v1, spec] = stimulus_bath(bodies)
 %   The time reference must be the session anchor the pass makes (a
 %   relative_time_reference `intervalDuring` the manipulation's session, with no
 %   time of its own), or that anchor re-pointed at an epoch entity given in
-%   BODIES, and the manipulation's value kind `formulation`; anything else, or
-%   a document no role claims, is unplaced.
+%   BODIES, or, on the time model's schema, the epoch's time on its clock (a
+%   `time_reference` framed by an epoch entity given in BODIES, with a clock
+%   and a reading, as did2.convert.epochMint re-points it: R4, Jess Haley,
+%   2026-12-02), and the manipulation's value kind `formulation`; anything
+%   else, or a document no role claims, is unplaced.
 %
 %   See also did2.convert.roundtrip.check, did2.convert.resolveDeferredBaths,
 %            did2.convert.migrators_j.stimulus_bath.
@@ -99,9 +102,29 @@ else
             epochHit = k;
         end
     end
-    if ~strcmp(classNameOf(p.anchor), 'relative_time_reference') ...
+    % THE TIME MODEL (did-schema #306; Decided by Jess Haley, 2026-12-02, R4
+    % [a bath on an epoch names the epoch's time on its clock]): the anchor is
+    % the epoch's own time on one clock, a `time_reference` framed by the
+    % epoch, read by timeReferenceView as a relative_time_reference with a
+    % clock and a reading. Its `frame_id` (kept by the view) names the epoch;
+    % the clock and its numbers are the stimulator's element_epoch's, which v1
+    % does not keep on the bath
+    epochTimeHit = false;
+    frame = edgeIds(p.anchor, 'frame_id');
+    if epochHit == 0 && isscalar(frame) ...
+            && strcmp(classNameOf(p.anchor), 'relative_time_reference') ...
+            && ~allEmpty(getIn(p.anchor, 'relative_time_reference', 'value', 'clock')) ...
+            && ~allEmpty(getIn(p.anchor, 'relative_time_reference', 'value', 'start'))
+        for k = 1:numel(epochs)
+            if strcmp(char(getIn(epochs{k}, 'base', 'id')), frame{1})
+                epochHit = k;
+                epochTimeHit = true;
+            end
+        end
+    end
+    if ~epochTimeHit && (~strcmp(classNameOf(p.anchor), 'relative_time_reference') ...
             || ~(isequal(ref, {base.session_id}) || epochHit > 0) || ~during ...
-            || ~allEmpty(getIn(p.anchor, 'relative_time_reference', 'value', 'start'))
+            || ~allEmpty(getIn(p.anchor, 'relative_time_reference', 'value', 'start')))
         spec.unplaced{end+1} = ['the time reference is not the session anchor ' ...
             '(intervalDuring the session) or that anchor on an epoch'];
     end
