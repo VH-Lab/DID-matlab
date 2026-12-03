@@ -107,6 +107,68 @@ end
 verifyGreaterThan(testCase, n, 0, 'no channel axis was found: the test checked nothing');
 end
 
+function testChannelNamesAreAnIdentifierTextCovariate(testCase)
+% [lightsheet channel names are identifiers] (Jess Haley, 2026-12-03, tracked
+% in VH-Lab/DID-matlab#486): a pyramid's v1 channel_names become a `text`
+% covariate along `c` with variable NCIT:C25364 "Identifier", as [channel
+% name is an identifier] decided for an ingested channel list. As name-only
+% `term`s the armed check refused them, and the pyramid migrator's
+% try/catch then dropped its carried axes, so the level lost its channel
+% names AND its `t` unit with nothing quarantined (NDI-matlab
+% TestLightsheetMigrated, V2 run 46965886354). With the check armed, the
+% batch pass now completes the level from its pyramid.
+p = writerPyramidV1();
+lvl = levelV1(0, 'none', 'raw', 4, 'manifest');
+out = did2.convert.v1_to_v2({p, lvl}, 'Validate', false, 'TargetVersion', 'did_v2');
+[out, rep] = did2.convert.foldGenericFiles(out, 'Validate', false, 'TargetVersion', 'did_v2');
+assertEmpty(testCase, out.quarantine, reasonsOf(out));
+verifyEqual(testCase, rep.level_bodies_seen, 1, 'the pyramid carried its axes to the pass');
+verifyEqual(testCase, rep.level_bodies_completed, 1);
+n = 0;
+for k = 1:numel(out.migrated)
+    s = out.migrated{k}.toStruct();
+    if ~isfield(s, 'data') || ~isstruct(s.data); continue; end
+    ax = did2.unittest.helpers.axesOf(s.data);
+    if isempty(ax); continue; end
+    letters = arrayfun(@(a) did2.convert.axisLetter(a.term), ax, 'UniformOutput', false);
+    c = ax(strcmp(letters, 'C'));
+    if isempty(c); continue; end
+    id = char(s.base.id);
+    assertNotEmpty(testCase, c.cov, sprintf('%s: the channel axis has its names', id));
+    v = c.cov.variable;
+    if iscell(v); v = v{1}; end
+    verifyEqual(testCase, upper(char(v.node)), 'NCIT:C25364', sprintf('%s: variable Identifier', id));
+    t = c.cov.text;
+    if ischar(t) || isstring(t); t = cellstr(t); end
+    verifyEqual(testCase, reshape(cellfun(@char, t, 'UniformOutput', false), 1, []), ...
+        {'GCaMP6s', 'tdTomato'}, sprintf('%s: the names as text', id));
+    verifyTrue(testCase, ~isfield(c.cov, 'term') || isempty(c.cov.term), ...
+        sprintf('%s: no name-only terms', id));
+    if strcmp(id, lvl.base.id)
+        tAx = ax(strcmp(letters, 'T'));
+        u = tAx.cov.unit;
+        if iscell(u); u = u{1}; end
+        verifyEqual(testCase, char(u.node), 'om:second-Time', 'the level''s t unit, from its pyramid');
+    end
+    n = n + 1;
+end
+verifyGreaterThan(testCase, n, 0, 'no named channel axis was found: the test checked nothing');
+end
+
+function testABuildErrorInThePyramidsAxesIsSurfaced(testCase)
+% "surface or carry, never drop silently" ([lightsheet channel names are
+% identifiers], 2026-12-03): a pyramid whose axes cannot be built (here a
+% shape with one entry too few) is quarantined with the error, not
+% migrated without its axes.
+p = writerPyramidV1();
+p.lightsheetZarrPyramid.shape_level0 = [2 400 2048 2048];
+out = did2.convert.v1_to_v2({p}, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyNumElements(testCase, out.quarantine, 1, 'the pyramid is quarantined, not dropped silently');
+if ~isempty(out.quarantine)
+    verifyEqual(testCase, out.quarantine(1).identifier, 'did2:migrators_j:lightsheet:badAxes');
+end
+end
+
 % ===================== helpers =============================================
 
 function r = refusedTerms(out)
