@@ -137,9 +137,9 @@ function k = entityKind(b)
 % the entity's type handle ('epoch', 'device', 'group', ...), by node; '' for
 % a document that is not an entity
 k = '';
-if isstruct(b) && isfield(b, 'entity') && isstruct(b.entity) && isscalar(b.entity) ...
-        && isfield(b.entity, 'type')
-    k = char(did2.build.vocabularyHandle('entity_type', b.entity.type));
+e = blockView(b, 'entity');   % either layout
+if isstruct(e) && isfield(e, 'type')
+    k = char(did2.build.vocabularyHandle('entity_type', e.type));
 end
 end
 

@@ -64,7 +64,7 @@ if ~isSoftwareEntity(pipeline) && ~isMethodPipeline
     error('did2:build:badOption', ...
         'checkPipelineMembers: PIPELINE must be a `software` entity or a Group entity.');
 end
-pid = char(pipeline.base.id);
+pid = did2.document.idOf(pipeline);
 if ~iscell(docs)
     if isstruct(docs); docs = num2cell(docs(:)'); else; docs = {docs}; end
 end
@@ -77,8 +77,8 @@ end
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
     b = bodies{k};
-    if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
-        byId(char(b.base.id)) = k;
+    if isstruct(b) && ~isempty(did2.document.idOf(b))
+        byId(did2.document.idOf(b)) = k;
     end
 end
 
@@ -89,7 +89,7 @@ for k = 1:numel(bodies)
     if ~isMemberOf(b) || ~isequal(edgeValues(b, 'parent_id'), {pid})
         continue;
     end
-    rid = char(b.base.id);
+    rid = did2.document.idOf(b);
     child = edgeValues(b, 'child_id');
     if numel(child) ~= 1
         error('did2:build:ruleViolated', ...
@@ -134,8 +134,8 @@ function checkMethodPipeline(pid, bodies)
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
     b = bodies{k};
-    if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
-        byId(char(b.base.id)) = k;
+    if isstruct(b) && ~isempty(did2.document.idOf(b))
+        byId(did2.document.idOf(b)) = k;
     end
 end
 rels = {};
@@ -158,7 +158,7 @@ orders = [];
 relIds = {};
 for k = 1:numel(rels)
     b = rels{k};
-    rid = char(b.base.id);
+    rid = did2.document.idOf(b);
     child = edgeValues(b, 'child_id');
     if ~isscalar(child) || ~isKey(byId, child{1}) || ~isMethodDoc(bodies{byId(child{1})})
         error('did2:build:ruleViolated', ...
@@ -186,11 +186,11 @@ end
 
 function tf = isGroupEntity(b)
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'entity') || ~isstruct(b.entity) ...
-        || ~isfield(b.entity, 'type') || ~isfield(b, 'base') || ~isfield(b.base, 'id')
+e = blockView(b, 'entity');   % either layout
+if ~isstruct(e) || ~isfield(e, 'type') || isempty(did2.document.idOf(b))
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), 'group');
+tf = strcmp(did2.build.vocabularyHandle('entity_type', e.type), 'group');
 end
 
 function tf = isMethodDoc(b)
@@ -209,27 +209,27 @@ end
 
 function tf = isSoftwareEntity(b)
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'entity') || ~isstruct(b.entity) ...
-        || ~isfield(b.entity, 'type') || ~isfield(b, 'base') || ~isfield(b.base, 'id')
+e = blockView(b, 'entity');   % either layout
+if ~isstruct(e) || ~isfield(e, 'type') || isempty(did2.document.idOf(b))
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), 'software');
+tf = strcmp(did2.build.vocabularyHandle('entity_type', e.type), 'software');
 end
 
 function tf = isMemberOf(b)
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'directed_relation') || ~isstruct(b.directed_relation) ...
-        || ~isfield(b.directed_relation, 'relation') || ~isfield(b, 'base')
+r = blockView(b, 'directed_relation');   % either layout
+if ~isstruct(r) || ~isfield(r, 'relation') || isempty(did2.document.idOf(b))
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), 'member_of');
+tf = strcmp(did2.build.vocabularyHandle('relation', r.relation), 'member_of');
 end
 
 function o = orderOf(b)
 o = [];
-if isfield(b.directed_relation, 'order') && isnumeric(b.directed_relation.order) ...
-        && isscalar(b.directed_relation.order)
-    o = double(b.directed_relation.order);
+r = blockView(b, 'directed_relation');   % either layout
+if isstruct(r) && isfield(r, 'order') && isnumeric(r.order) && isscalar(r.order)
+    o = double(r.order);
 end
 end
 
