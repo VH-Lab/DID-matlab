@@ -71,6 +71,15 @@ function [v1, spec] = tuningInverse(bodies, leafClass, v1Class, methodName, fami
 if isempty(leaf)
     return;
 end
+% [a tuning curve from mean+F1 names its calculation] (Decided by Jess Haley,
+% 2026-12-02, did-schema did_v2_go_forward_class_audit.md): a fit family's
+% last input, when it is the mean+F1 response, is the source the curve names,
+% not a v1 edge; it restates properties.response_type 'mean+F1'
+meanPlusF1 = '';
+if ~any(strcmp(family, {'stimulus', 'csf'}))
+    [ins, meanPlusF1, bad] = meanPlusF1Input(ins, leaf);
+    spec.unplaced = [spec.unplaced, bad];
+end
 absFitless = struct();
 absFits = struct();
 switch family
@@ -130,10 +139,24 @@ switch family
             'fn', @sameDisplayLabel, 'why', whyLabel);
     case 'csf'
         [blk, bad] = csfBlock(leaf);
+        % [contrast sensitivity from mean+F1 names its calculation] (Decided
+        % by Jess Haley, 2026-12-03, did-schema
+        % did_v2_go_forward_class_audit.md): no response type is written when
+        % the response input (the first, v1 stimulus_response_scalar_id) is
+        % the mean+F1 response; it restates response_type 'mean+F1'
+        if ~isempty(ins) && ~isfield(getIn(leaf, 'contrast_sensitivity', 'value'), 'response_type')
+            [r, found] = did2.convert.tuningBatchIndex('response', ins{1});
+            if found && strcmp(r.response_type, 'mean+F1')
+                blk.response_type = 'mean+F1';
+            end
+        end
     otherwise
         [blk, bad, absFitless, absFits] = tuningBlock(leaf, family);
 end
 spec.unplaced = [spec.unplaced, bad];
+if ~isempty(meanPlusF1)
+    blk.properties.response_type = meanPlusF1;
+end
 if ~isempty(absLeaf)
     if any(strcmp(family, {'sf', 'tf'}))
         [ab, bad] = tuningBlock(absLeaf, family);
