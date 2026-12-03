@@ -50,7 +50,7 @@ verifyEqual(testCase, dep(times, 'method_id'), {f.params});
 verifyEqual(testCase, kind, 'time');
 % (2) the waveforms: input (1), the same method and element
 calcs = docs(strcmp(names, 'calculation'));
-waves = calcs{~strcmp(cellfun(@(d) char(d.base.id), calcs, 'UniformOutput', false), f.id)};
+waves = calcs{~strcmp(cellfun(@(d) char(did2.document.idOf(d)), calcs, 'UniformOutput', false), f.id)};
 [~, kind] = did2.convert.statementKind(waves);
 verifyEqual(testCase, kind, 'voltage');
 verifyEqual(testCase, dep(waves, 'input_id'), {f.id});

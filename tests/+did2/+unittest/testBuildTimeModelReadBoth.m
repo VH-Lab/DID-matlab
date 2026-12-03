@@ -95,7 +95,7 @@ verifyFalse(testCase, isfield(did2.document.blockOf(ref, 'time_reference'), 'val
     'today''s offsets stay in the relative_time_reference block');
 verifyEqual(testCase, edge(ref, 'referent_id'), {ep});
 during = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', 'SessionId', sid);
-verifyEqual(testCase, during.relative_time_reference.value.relation.node, 'time:intervalDuring');
+verifyEqual(testCase, did2.document.blockOf(during, 'relative_time_reference').value.relation.node, 'time:intervalDuring');
 end
 
 function testTodaysAbsoluteReferenceBuildsUnchanged(testCase)

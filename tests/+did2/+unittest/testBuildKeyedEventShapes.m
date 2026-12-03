@@ -139,11 +139,11 @@ verifyEqual(testCase, f.tv.document_class.class_name, 'time');
 verifyEqual(testCase, edgeIds(f.tbody, 'owner_id'), {did2.document.idOf(f.tv)});
 verifyEqual(testCase, edgeIds(f.body, 'owner_id'), {did2.document.idOf(f.obs)});
 verifyEqual(testCase, edgeIds(f.body, 'key_id'), {did2.document.idOf(f.tv)});
-c = f.body.data.covariates(1);
+c = did2.document.blockOf(f.body, 'data').covariates(1);
 verifyEqual(testCase, c.variable.node, 'om:Time');
 verifyEqual(testCase, c.along, 0);
 verifyEqual(testCase, c.key, 0);
-verifyEqual(testCase, f.body.data.dimensions(1).n, f.tbody.data.dimensions(1).n);
+verifyEqual(testCase, did2.document.blockOf(f.body, 'data').dimensions(1).n, f.tbody.data.dimensions(1).n);
 end
 
 function checkValidates(testCase, f)

@@ -45,11 +45,11 @@ function testARequiredFieldListedAsAGapMayBeLeftOut(testCase)
 g = struct('field', 'coordinate_system.reference_point', ...
     'reason', 'v1 probe_geometry does not state where zero is');
 doc = buildCS(testCase, rmfield(csFields(), 'reference_point'), g);
-verifyFalse(testCase, isfield(doc.coordinate_system, 'reference_point'));
+verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'coordinate_system'), 'reference_point'));
 % the document says nothing about it; the run's report lists it
-verifyFalse(testCase, isfield(doc.base, 'needs_info'));
-listed = did2.convert.migrationReport('gaps', doc.base.id);
-verifyEqual(testCase, {listed.field}, {'coordinate_system.reference_point'});
+verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'base'), 'needs_info'));
+listed = did2.convert.migrationReport('gaps', did2.document.idOf(doc));
+verifyEqual(testCase, {listed.field}, {csPath('coordinate_system.reference_point')});
 verifyEqual(testCase, listed(1).reason, g.reason);
 % and the validator accepts it (did2.build validated it already; once more
 % on its own so a failure names the validator)
@@ -70,7 +70,7 @@ f.axes = rmfield(f.axes, 'positive_direction');
 g = struct('field', 'coordinate_system.axes(1).positive_direction', ...
     'reason', 'v1 does not state which way depth runs');
 doc = buildCS(testCase, f, g);
-verifyFalse(testCase, isfield(doc.coordinate_system.axes, 'positive_direction'));
+verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'coordinate_system').axes, 'positive_direction'));
 wrong = struct('field', 'coordinate_system.axes(2).positive_direction', 'reason', 'r');
 verifyError(testCase, @() buildCS(testCase, f, wrong), 'did2:build:missingField');
 end
@@ -123,7 +123,7 @@ function verifyGapHoldsOneValue(testCase, cond, gapPattern)
 g = struct('field', sprintf(gapPattern, 1), 'reason', 'a datenum on a clock that is not UTC');
 doc = buildObs(testCase, cond, g);
 listed = did2.convert.migrationReport('gaps', did2.document.idOf(doc));
-verifyEqual(testCase, listed(1).field, g.field);
+verifyEqual(testCase, listed(1).field, did2.build.gapPath(g.field, 'observation', 'ValueKind', 'voltage'));
 verifyError(testCase, @() buildObs(testCase, cond, []), 'did2:build:ruleViolated', ...
     'a condition with no value and no gap listed holds none');
 other = struct('field', sprintf(gapPattern, 2), 'reason', 'r');
@@ -169,7 +169,7 @@ edges = struct('ingredient_id', {{did2.document.idOf(chem)}});
 g = struct('field', 'formulation.value.ingredients(1).concentration', ...
     'reason', 'the source lists this ingredient but states no amount');
 doc = did2.build.document('formulation', struct('value', value), ...
-    'SessionId', sid, 'Edges', edges, 'Gaps', g);
+    'SessionId', sid, 'Edges', edges, 'Gaps', did2.build.gapPath(g, 'formulation'));
 verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'base'), 'needs_info'));
 cache.validateDocument(jsondecode(jsonencode(doc)));
 verifyError(testCase, @() did2.build.document('formulation', struct('value', value), ...
@@ -177,7 +177,7 @@ verifyError(testCase, @() did2.build.document('formulation', struct('value', val
     'a blank value no gap lists is nowhere');
 other = struct('field', 'formulation.data_type', 'reason', 'not stated');
 verifyError(testCase, @() did2.build.document('formulation', struct('value', value), ...
-    'SessionId', sid, 'Edges', edges, 'Gaps', other), 'did2:build:ruleViolated', ...
+    'SessionId', sid, 'Edges', edges, 'Gaps', did2.build.gapPath(other, 'formulation')), 'did2:build:ruleViolated', ...
     'a gap for a field outside the value excuses nothing');
 end
 
@@ -198,7 +198,7 @@ did2.convert.migrationReport('load', jsondecode(jsonencode(r)));
 cache.validateDocument(doc);
 % a gap naming a field the document gives says something false
 full = buildCS(testCase, csFields(), []);
-did2.convert.migrationReport('gap', full.base.id, 'coordinate_system', g.field, g.reason);
+did2.convert.migrationReport('gap', did2.document.idOf(full), 'coordinate_system', csPath(g.field), g.reason);
 verifyError(testCase, @() cache.validateDocument(full), 'did2:validation:badGap');
 end
 
@@ -209,16 +209,16 @@ g = struct('field', 'coordinate_system.reference_point', 'reason', 'unstated');
 kept = buildCS(testCase, rmfield(csFields(), 'reference_point'), g);
 dropped = buildCS(testCase, rmfield(csFields(), 'reference_point'), g);
 r = did2.convert.migrationReport('collect', {kept});
-verifyEqual(testCase, {r.gaps.document_id}, {kept.base.id}, ...
+verifyEqual(testCase, {r.gaps.document_id}, {did2.document.idOf(kept)}, ...
     'a gap of a document the run does not write is not reported');
 verifyEqual(testCase, r.gaps(1).class, 'coordinate_system');
-verifyEqual(testCase, r.gaps(1).field, g.field);
+verifyEqual(testCase, r.gaps(1).field, csPath(g.field));
 verifyEqual(testCase, r.gaps(1).reason, g.reason);
 verifyEqual(testCase, r.counts.documents, 1);
 verifyEqual(testCase, r.counts.gaps, 1);
 verifyEqual(testCase, r.counts.documents_with_gaps, 1);
 verifyEqual(testCase, r.counts.carried_as_v1, 0);
-verifyNotEqual(testCase, dropped.base.id, kept.base.id);
+verifyNotEqual(testCase, did2.document.idOf(dropped), did2.document.idOf(kept));
 end
 
 function testTheReportCountsCarriesByRegisterRow(testCase)
@@ -286,26 +286,26 @@ end
 function testAKnownDefectIsListedApartFromTheGaps(testCase)
 doc = buildCS(testCase, csFields(), []);
 why = 'the source wrote this value wrongly';
-did2.convert.migrationReport('defect', doc, 'coordinate_system.reference_point', why);
-verifyEmpty(testCase, did2.convert.migrationReport('gaps', doc.base.id), ...
+did2.convert.migrationReport('defect', doc, csPath('coordinate_system.reference_point'), why);
+verifyEmpty(testCase, did2.convert.migrationReport('gaps', did2.document.idOf(doc)), ...
     'a defect is not a gap');
-d = did2.convert.migrationReport('defects', doc.base.id);
-verifyEqual(testCase, {d.field}, {'coordinate_system.reference_point'});
+d = did2.convert.migrationReport('defects', did2.document.idOf(doc));
+verifyEqual(testCase, {d.field}, {csPath('coordinate_system.reference_point')});
 % the validator reads only the gaps: a gap for this field would be badGap
 did2.schema.cache.shared().validateDocument(doc);
 r = did2.convert.migrationReport('collect', {doc});
 verifyTrue(testCase, all(isfield(r, {'gaps', 'carried_as_v1', 'known_v1_defects', 'counts'})));
 verifyEmpty(testCase, r.gaps);
 verifyEqual(testCase, numel(r.known_v1_defects), 1);
-verifyEqual(testCase, r.known_v1_defects(1).document_id, doc.base.id);
+verifyEqual(testCase, r.known_v1_defects(1).document_id, did2.document.idOf(doc));
 verifyEqual(testCase, r.known_v1_defects(1).class, 'coordinate_system');
-verifyEqual(testCase, r.known_v1_defects(1).field, 'coordinate_system.reference_point');
+verifyEqual(testCase, r.known_v1_defects(1).field, csPath('coordinate_system.reference_point'));
 verifyEqual(testCase, r.known_v1_defects(1).reason, why);
 verifyEqual(testCase, r.counts.known_v1_defects, 1);
 verifyEqual(testCase, r.counts.gaps, 0);
 % loaded again from the attached file's JSON, it is still a defect
 did2.convert.migrationReport('load', jsondecode(jsonencode(r)));
-verifyEmpty(testCase, did2.convert.migrationReport('gaps', doc.base.id));
+verifyEmpty(testCase, did2.convert.migrationReport('gaps', did2.document.idOf(doc)));
 r2 = did2.convert.migrationReport('collect', {doc});
 verifyEqual(testCase, r2.counts.known_v1_defects, 1);
 end
@@ -314,9 +314,9 @@ function testAKnownDefectMustNameAFieldTheDocumentGives(testCase)
 g = struct('field', 'coordinate_system.reference_point', 'reason', 'unstated');
 doc = buildCS(testCase, rmfield(csFields(), 'reference_point'), g);
 verifyError(testCase, @() did2.convert.migrationReport('defect', doc, ...
-    'coordinate_system.reference_point', 'wrong'), 'did2:convert:badKnownDefect');
+    csPath('coordinate_system.reference_point'), 'wrong'), 'did2:convert:badKnownDefect');
 verifyError(testCase, @() did2.convert.migrationReport('defect', doc, ...
-    'coordinate_system.axes', ''), 'did2:convert:badKnownDefect', 'a reason is needed');
+    csPath('coordinate_system.axes'), ''), 'did2:convert:badKnownDefect', 'a reason is needed');
 end
 
 function testTheReportHasNoDefectsWhenNoneIsListed(testCase)
@@ -366,7 +366,9 @@ function doc = buildObs(testCase, conditions, gaps)
 args = {'SessionId', testCase.TestData.sid, 'TimeReferenceIds', {did.ido.unique_id()}, ...
     'Conditions', conditions, 'ValueKind', 'voltage'};
 if ~isempty(gaps)
-    args = [args, {'Gaps', gaps}];
+    % a gap path as written today, named as did2.build names it on the
+    % loaded schema (did2.build.gapPath; did-schema #414)
+    args = [args, {'Gaps', did2.build.gapPath(gaps, 'observation', 'ValueKind', 'voltage')}];
 end
 doc = did2.build.statement('observation', did.ido.unique_id(), 'voltage', ...
     did2.build.valueCell('voltage', 0.01), args{:});
@@ -383,7 +385,14 @@ function doc = buildCS(testCase, fields, gaps)
 args = {'SessionId', testCase.TestData.sid, ...
     'Edges', struct('referent_id', did.ido.unique_id())};
 if ~isempty(gaps)
-    args = [args, {'Gaps', gaps}];
+    args = [args, {'Gaps', csPath(gaps)}];
 end
 doc = did2.build.document('coordinate_system', fields, args{:});
+end
+
+function p = csPath(p)
+%CSPATH A coordinate_system gap path (or 'Gaps' struct) written as on the
+%   nested schema, named as did2.build names it on the loaded schema
+%   (did2.build.gapPath; did-schema #414, [flat accessor names])
+p = did2.build.gapPath(p, 'coordinate_system');
 end

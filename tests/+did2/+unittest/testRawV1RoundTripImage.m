@@ -522,10 +522,10 @@ for k = 1:size(cases, 1)
     verifyEqual(testCase, str2double(did2.document.blockOf(a, 'absolute_time_reference').value.start.source_value), ...
         739321.4166666666, [label ': the datenum as v1 wrote it']);
     if isempty(cases{k, 2})
-        verifyFalse(testCase, isfield(a, 'time_reference') && isfield(a.time_reference, 'clock_tolerance') ...
-            && ~isempty(a.time_reference.clock_tolerance), label);
+        verifyFalse(testCase, isfield(did2.document.blockOf(a, 'time_reference'), 'clock_tolerance') ...
+            && ~isempty(did2.document.blockOf(a, 'time_reference').clock_tolerance), label);
     else
-        verifyEqual(testCase, a.time_reference.clock_tolerance.seconds, cases{k, 2}, label);
+        verifyEqual(testCase, did2.document.blockOf(a, 'time_reference').clock_tolerance.seconds, cases{k, 2}, label);
     end
     if did2.convert.timeModel()
         % the view's anchor is a reading, not a document of the time model's

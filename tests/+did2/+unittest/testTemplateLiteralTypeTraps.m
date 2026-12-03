@@ -428,8 +428,8 @@ st = anchor.get('absolute_time_reference.value.start');
 verifyEqual(testCase, char(st.utc), '2023-06-01T12:00:00.000Z');
 verifyEqual(testCase, str2double(st.source_value), 739038.5);
 a = anchor.toStruct();
-verifyFalse(testCase, isfield(a, 'time_reference') && isfield(a.time_reference, 'clock_tolerance') ...
-    && ~isempty(a.time_reference.clock_tolerance));
+verifyFalse(testCase, isfield(did2.document.blockOf(a, 'time_reference'), 'clock_tolerance') ...
+    && ~isempty(did2.document.blockOf(a, 'time_reference').clock_tolerance));
 end
 
 function testAnApproxUtcTimestampKeepsItsFiveSeconds(testCase)

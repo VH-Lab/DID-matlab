@@ -254,7 +254,7 @@ verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'method')
 ref = findClass(testCase, out, 'relative_time_reference');
 a   = ref.toStruct();
 verifyEqual(testCase, depValue(a, 'referent_id'), epochDocId());
-verifyEqual(testCase, depValue(s, 'time_reference_id'), a.base.id);
+verifyEqual(testCase, depValue(s, 'time_reference_id'), did2.document.idOf(a));
 verifyFalse(testCase, isfield(a, 'stimulus_response'));
 
 % the string IS present on the input, so a drop would have been a real drop and

@@ -158,7 +158,7 @@ function testTheSourceIdNowLandsOnTheImageObservation(testCase)
 out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 verifyEqual(testCase, did2.document.idOf(pickKind(out, 'observation', 'intensity')), 'oi_fold');
 verifyNotEqual(testCase, did2.document.idOf(pick(out, 'sampled_body')), 'oi_fold');
-ids = cellfun(@(b) char(b.base.id), out, 'UniformOutput', false);
+ids = cellfun(@(b) char(did2.document.idOf(b)), out, 'UniformOutput', false);
 verifyEqual(testCase, nnz(strcmp(ids, 'oi_fold')), 1, ...
     'exactly one emitted body carries the source id');
 end
@@ -240,8 +240,8 @@ obs = pickKind(out, 'observation', 'intensity');
 % #88: the plain array's element type is the value's `data_type`
 verifyEqual(testCase, did2.document.blockOf(obs, 'value').data_type, 'bool');
 verifyEqual(testCase, did2.document.blockOf(obs, 'value').source_data_type, 'ubit1');
-verifyFalse(testCase, isfield(body.sampled_body, 'data_size'));
-verifyFalse(testCase, isfield(body.sampled_body, 'datum'));
+verifyFalse(testCase, isfield(did2.document.blockOf(body, 'sampled_body'), 'data_size'));
+verifyFalse(testCase, isfield(did2.document.blockOf(body, 'sampled_body'), 'datum'));
 % and the dtype is ALSO explicit on the composite -- R6 decision 4, because a
 % dtype is not recoverable from a raster
 % INVERTED 2026-10-21: the `image` value retired (#73 item 51), so the dtype is
@@ -297,7 +297,7 @@ imgObs = pickKind(out, 'observation', 'intensity');
 % #88: `storage_mode` 'body' is `value.data_body` true (rule
 % value_inline_or_body), and the inline value stays empty
 verifyEqual(testCase, did2.unittest.helpers.valueIsExternal(imgObs), true);
-verifyEmpty(testCase, fieldnames(imgObs.intensity.value));
+verifyEmpty(testCase, fieldnames(did2.unittest.helpers.valueCell(imgObs)));
 verifyFalse(testCase, isfield(imgObs.interaction, 'sample_time'));
 end
 

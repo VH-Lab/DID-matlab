@@ -210,11 +210,11 @@ for k = 1:size(cases, 1)
     docs = elementOutputs(out, id);
     if isempty(docs); continue; end
     ent = docs{1};
-    verifyEqual(testCase, char(ent.entity.local_identifier), localId, label);
+    verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').local_identifier), localId, label);
     if isempty(name)
-        verifyFalse(testCase, isfield(ent.entity, 'name'), [label ': an empty name wrote entity.name']);
+        verifyFalse(testCase, isfield(did2.document.blockOf(ent, 'entity'), 'name'), [label ': an empty name wrote entity.name']);
     else
-        verifyEqual(testCase, char(ent.entity.name), name, [label ': entity.name']);
+        verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').name), name, [label ': entity.name']);
     end
     r = did2.convert.roundtrip.check(v1, docs);
     verifyFalse(testCase, r.carried, label);
@@ -237,8 +237,13 @@ v1 = probeDoc('el_old', 'leftcortex', 2, 'n-trode', 'ndi.probe.timeseries.mfdaq'
 docs = elementOutputs(runRaw(v1), 'el_old');
 for form = {'leftcortex | 2', 'leftcortex (ref 2)'}
     old = docs;
-    old{1}.entity = rmfield(old{1}.entity, 'name');
-    old{1}.entity.local_identifier = form{1};
+    if isfield(old{1}, 'entity')   % nested: the entity block
+        old{1}.entity = rmfield(old{1}.entity, 'name');
+        old{1}.entity.local_identifier = form{1};
+    else                           % flat (did-schema #414): the top level
+        old{1} = rmfield(old{1}, 'name');
+        old{1}.local_identifier = form{1};
+    end
     r = did2.convert.roundtrip.check(v1, old);
     verifyEmpty(testCase, r.lost, sprintf('%s: %s', form{1}, describeLost(r)));
     verifyEmpty(testCase, r.invented, sprintf('%s: invented: %s', form{1}, strjoin(r.invented, ', ')));
@@ -344,7 +349,7 @@ for k = 1:size(cases, 1)
     verifyNumElements(testCase, kinds, 1, ty);
     if numel(kinds) == 1
         verifyEqual(testCase, char(did2.document.blockOf(kinds{1}, 'statement').variable.node), 'NCIT:C178920', ty);
-        verifyEqual(testCase, char(kinds{1}.term.value.node), node, ty);
+        verifyEqual(testCase, char(did2.unittest.helpers.valueCell(kinds{1}).node), node, ty);
     end
 end
 end
@@ -512,7 +517,7 @@ v1 = probeDoc('el_c_sp', 'p', 1, 'n-trode', 'ndi.probe.timeseries');
 out = runRaw(v1);
 docs = elementOutputs(out, 'el_c_sp');
 ix = find(cellfun(@(b) strcmp(char(b.document_class.class_name), 'assertion') ...
-    && isClassVariable(b.statement.variable), docs));
+    && isClassVariable(did2.document.blockOf(b, 'statement').variable), docs));
 assertNumElements(testCase, ix, 1, 'the kept class assertion');
 spellings = { ...
     'node and registry label', struct('node', 'EMPTY:0000401', 'name', 'software class'); ...

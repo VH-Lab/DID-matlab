@@ -340,7 +340,7 @@ verifyEqual(testCase, depValue(obs, 'interpreter_id'), ...
     softwareNamed(testCase, out, 'MATLAB').get('base.id'));
 verifyFalse(testCase, hasClass(out, 'runtime_environment'));
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s, 'interaction') && isfield(s.interaction, 'execution_environment'));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'execution_environment'));
 end
 
 
@@ -377,7 +377,7 @@ verifyEmpty(testCase, out.quarantine);
 obs = onlyClass(testCase, out, 'calculation+label');
 verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.value, 'data_type') && ~isempty(s.value.data_type));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'value'), 'data_type') && ~isempty(did2.document.blockOf(s, 'value').data_type));
 onlyClass(testCase, out, 'opaque_body');
 end
 

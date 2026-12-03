@@ -291,7 +291,7 @@ for k = 1:numel(out.migrated)
     % the response's own documents, and the spike train it reads (its anchor
     % is the spike train's source's, the method is the parameters', and the
     % unit is the train's subject, read from the batch)
-    if ~any(strcmp(char(b.base.id), {'par_s1', 'spk_s1_anchor', 'el_unit_1'}))
+    if ~any(strcmp(char(did2.document.idOf(b)), {'par_s1', 'spk_s1_anchor', 'el_unit_1'}))
         emitted{end+1} = b; %#ok<AGROW>
     end
 end

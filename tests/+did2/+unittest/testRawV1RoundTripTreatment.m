@@ -239,10 +239,10 @@ for k = 1:size(cases, 1)
     assertNotEmpty(testCase, manip, [label ': no manipulation']);
     assertNotEmpty(testCase, age, [label ': no age observation']);
     verifyEqual(testCase, char(did2.document.blockOf(age, 'statement').variable.node), 'NCIT:C25150', label);
-    verifyEqual(testCase, age.time.value(1).source_numeric, days, label);   % the new numeric shape
-    verifyEqual(testCase, age.time.value(1).seconds, days * 86400, label);
-    verifyEqual(testCase, char(age.time.value(1).source_unit.name), 'day', label);
-    verifyEqual(testCase, char(age.time.value(1).source_unit.node), 'om:day', label);
+    verifyEqual(testCase, getfield(did2.unittest.helpers.valueCell(age), {1}, 'source_numeric'), days, label);   % the new numeric shape
+    verifyEqual(testCase, getfield(did2.unittest.helpers.valueCell(age), {1}, 'seconds'), days * 86400, label);
+    verifyEqual(testCase, char(getfield(did2.unittest.helpers.valueCell(age), {1}, 'source_unit', 'name')), 'day', label);
+    verifyEqual(testCase, char(getfield(did2.unittest.helpers.valueCell(age), {1}, 'source_unit', 'node')), 'om:day', label);
     % the age is the injected SUBJECT's; a dose at a body site is about the
     % site's region part, `part_of` that subject ([region part ids computed],
     % VH-Lab/DID-matlab #488), so the age is compared with the v1 subject

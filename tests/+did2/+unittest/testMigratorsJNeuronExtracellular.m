@@ -185,7 +185,7 @@ v1.neuron_extracellular = rmfield(v1.neuron_extracellular, ...
     {'mean_waveform', 'waveform_sample_times', ...
      'number_of_samples_per_channel', 'number_of_channels'});
 out = did2.convert.migrators_j.neuron_extracellular(v1);
-verifyEqual(testCase, labelCalc(out, 'cluster identifier').base.id, 'ne_1');
+verifyEqual(testCase, did2.document.idOf(labelCalc(out, 'cluster identifier')), 'ne_1');
 end
 
 % ===================== the axes ============================================
@@ -347,8 +347,8 @@ verifyEqual(testCase, did2.document.blockOf(w, 'value').source_data_type, 'doubl
 % by Jess Haley, 2026-11-12, did-schema did_v2_go_forward_class_audit.md):
 % the variable is EMPTY:0000447 "spike waveform" ('mean spike waveform', no
 % node, until then)
-verifyEqual(testCase, char(w.statement.variable.node), 'EMPTY:0000447');
-verifyEqual(testCase, char(w.statement.variable.name), 'spike waveform');
+verifyEqual(testCase, char(did2.document.blockOf(w, 'statement').variable.node), 'EMPTY:0000447');
+verifyEqual(testCase, char(did2.document.blockOf(w, 'statement').variable.name), 'spike waveform');
 end
 
 
@@ -366,11 +366,11 @@ verifyFalse(testCase, isfield(did2.document.blockOf(w, 'interaction').method, 'p
 q = labelCalc(out, 'unit isolation quality');
 verifyEqual(testCase, char(did2.document.blockOf(q, 'statement').variable.node), 'EMPTY:0000446');
 s = pick(out, 'calculation+score');
-verifyEqual(testCase, char(s.statement.variable.node), 'EMPTY:0000446');
-verifyEqual(testCase, char(s.statement.variable.name), 'unit isolation quality');
-verifyFalse(testCase, isfield(s, 'interaction') && isfield(s.interaction, 'method') ...
-    && isfield(s.interaction.method, 'term') ...
-    && strcmp(char(s.interaction.method.term.node), 'NCIT:C53319'), ...
+verifyEqual(testCase, char(did2.document.blockOf(s, 'statement').variable.node), 'EMPTY:0000446');
+verifyEqual(testCase, char(did2.document.blockOf(s, 'statement').variable.name), 'unit isolation quality');
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'method') ...
+    && isfield(did2.document.blockOf(s, 'interaction').method, 'term') ...
+    && strcmp(char(did2.document.blockOf(s, 'interaction').method.term.node), 'NCIT:C53319'), ...
     'the quality is not an average');
 end
 
@@ -492,7 +492,7 @@ cidx = labelCalc(out, 'cluster identifier');
 verifyEqual(testCase, char(did2.document.blockOf(cidx, 'statement').variable.node), 'AFO:AFR_0003339');
 names = classNames(out);
 for k = find(strcmp(names, 'calculation+label'))
-    verifyNotEqual(testCase, out{k}.statement.variable.name, 'spike sorter cluster index');
+    verifyNotEqual(testCase, did2.document.blockOf(out{k}, 'statement').variable.name, 'spike sorter cluster index');
 end
 end
 
@@ -599,7 +599,7 @@ verifyFalse(testCase, any(strcmp(names, 'calculation+score')));
 wcalc = pick(out, 'calculation+voltage');
 sws = out(strcmp(names, 'software'));
 app = sws{cellfun(@(b) strcmp(did2.document.blockOf(b, 'entity').name, 'JRCLUST'), sws)};
-verifyEqual(testCase, depValueOf(wcalc, 'software_id'), app.base.id);
+verifyEqual(testCase, depValueOf(wcalc, 'software_id'), did2.document.idOf(app));
 os = sws{cellfun(@(b) strcmp(did2.document.blockOf(b, 'entity').name, 'MACA64'), sws)};
 verifyEqual(testCase, depValueOf(wcalc, 'operating_system_id'), os.base.id);
 end

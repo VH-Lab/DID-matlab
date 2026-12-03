@@ -755,7 +755,7 @@ verifyEqual(testCase, doc.document_class.class_name, cls);
 verifyEqual(testCase, {doc.document_class.superclasses.class_name}, supers);
 verifyEqual(testCase, [did2.unittest.helpers.valueCell(doc).volts], [0.01 0.02 0.03]);
 [stmt, ~] = vetaNamesOf();
-verifyEqual(testCase, doc.(stmt).variable.name, 'voltage');
+verifyEqual(testCase, did2.document.blockOf(doc, stmt).variable.name, 'voltage');
 verifyTrue(testCase, any(strcmp({doc.depends_on.name}, 'instrument_id')));
 end
 
@@ -1012,9 +1012,9 @@ value = struct('volume', did2.build.valueCell('volume', NaN), ...
 doc = did2.build.statement('manipulation', newId(), 'treatment', value, ...
     'TimeReferenceIds', {newId()}, 'SessionId', sid, ...
     'Edges', struct('formulation_id', did2.document.idOf(form), 'ingredient_id', {{did2.document.idOf(chemA)}}), 'ValueKind', 'dose');
-blk = blockWith(doc, 'value');
-verifyEqual(testCase, doc.(blk).value.ingredients(1).amount_per_body_mass.grams_per_gram, 1e-6);
-verifyTrue(testCase, isnan(doc.(blk).value.volume.liters));
+v = did2.unittest.helpers.valueCell(doc);   % the dose cell, in either layout
+verifyEqual(testCase, v.ingredients(1).amount_per_body_mass.grams_per_gram, 1e-6);
+verifyTrue(testCase, isnan(v.volume.liters));
 verifyEqual(testCase, sum(strcmp({doc.depends_on.name}, 'ingredient_id')), 1);
 did2.build.checkDoseIngredients(doc, form);                  % alprazolam is in it
 % one entry, no edge (or two edges, one entry): refused
@@ -1063,9 +1063,16 @@ common = {'TimeReferenceIds', {newId()}, 'SessionId', sid};
 doc = did2.build.statement('observation', newId(), 'voltage', [], ...
     'DataBody', true, 'DatumType', did2.build.datumType('int16'), common{:}, 'ValueKind', 'voltage');
 cache.validateDocument(doc);                       % in bodies: valid
-blk = blockWith(doc, 'data_body');
 bad = doc;
-bad.(blk).data_body = false;
+if ~isfield(doc, 'base') && isfield(doc, 'external')
+    % a flat document: the flag is `external`, beside the cell (did-schema
+    % [data_body flag is external], [external is declared on value, not in
+    % the kind cell], Jess Haley; #414)
+    bad.external = false;
+else
+    blk = blockWith(doc, 'data_body');
+    bad.(blk).data_body = false;
+end
 verifyError(testCase, @() cache.validateDocument(bad), 'did2:validation:valueNowhere');
 % switched off, the same document validates
 prev = did2.schema.cache.strictMode('ValueInlineOrBody', false);
@@ -1150,26 +1157,26 @@ b = did2.build.method('blank screen', [], 'SessionId', sid);
 verifyFalse(testCase, isfield(did2.document.blockOf(b, 'method'), 'parameters'));
 % lineage points at another method
 c = did2.build.method([], did2.build.parameter('contrast', 'Value', 0.5), ...
-    'ParentId', m.base.id, 'SessionId', sid);
-verifyEqual(testCase, c.depends_on(strcmp({c.depends_on.name}, 'parent_id')).document_id, m.base.id);
+    'ParentId', did2.document.idOf(m), 'SessionId', sid);
+verifyEqual(testCase, c.depends_on(strcmp({c.depends_on.name}, 'parent_id')).document_id, did2.document.idOf(m));
 % the same knob twice
 verifyError(testCase, @() did2.build.method('x', did2.build.list( ...
     did2.build.parameter('gain', 'Value', 1), did2.build.parameter('gain', 'Value', 2)), ...
     'SessionId', sid), 'did2:build:ruleViolated');
 % a statement points at it by `method_id`
 obs = did2.build.statement('observation', newId(), 'voltage', ...
-    did2.build.valueCell('voltage', 0.01), 'MethodId', m.base.id, ...
+    did2.build.valueCell('voltage', 0.01), 'MethodId', did2.document.idOf(m), ...
     'TimeReferenceIds', {newId()}, 'SessionId', sid, 'ValueKind', 'voltage');
-verifyEqual(testCase, obs.depends_on(strcmp({obs.depends_on.name}, 'method_id')).document_id, m.base.id);
+verifyEqual(testCase, obs.depends_on(strcmp({obs.depends_on.name}, 'method_id')).document_id, did2.document.idOf(m));
 verifyFalse(testCase, isfield(obs.interaction, 'method'));
 % the option's old name writes the same edge
 old = did2.build.statement('observation', newId(), 'voltage', ...
-    did2.build.valueCell('voltage', 0.01), 'MethodParametersId', m.base.id, ...
+    did2.build.valueCell('voltage', 0.01), 'MethodParametersId', did2.document.idOf(m), ...
     'TimeReferenceIds', {newId()}, 'SessionId', sid, 'ValueKind', 'voltage');
 verifyTrue(testCase, any(strcmp({old.depends_on.name}, 'method_id')));
 verifyError(testCase, @() did2.build.statement('observation', newId(), 'voltage', ...
-    did2.build.valueCell('voltage', 0.01), 'MethodId', m.base.id, ...
-    'MethodParametersId', m.base.id, 'TimeReferenceIds', {newId()}, 'SessionId', sid, 'ValueKind', 'voltage'), ...
+    did2.build.valueCell('voltage', 0.01), 'MethodId', did2.document.idOf(m), ...
+    'MethodParametersId', did2.document.idOf(m), 'TimeReferenceIds', {newId()}, 'SessionId', sid, 'ValueKind', 'voltage'), ...
     'did2:build:badOption');
 end
 
@@ -1330,7 +1337,7 @@ verifyEqual(testCase, body.files.file_list, {'body_data_0', 'body_data_1'});
 % does not carry it. Both shapes: testBuildDatumOrder.
 where = did2.schema.cache.shared().datumOrderBlock();
 verifyNotEmpty(testCase, where, 'the loaded schema declares datum_order nowhere');
-verifyEqual(testCase, body.(where).datum_order, 'F');
+verifyEqual(testCase, did2.document.blockOf(body, where).datum_order, 'F');
 other = setdiff({'data', 'sampled_body'}, {where});
 verifyFalse(testCase, isfield(body.(other{1}), 'datum_order'), ...
     sprintf('datum_order is declared on `%s`, so `%s` must not carry it', where, other{1}));
@@ -1396,9 +1403,9 @@ verifyEqual(testCase, did2.document.idOf(body), id);
 a = did2.build.sampledBody(newId(), keys, 'SessionId', sid);
 b = did2.build.opaqueBody(newId(), 'EDAM:format_3591', 'SessionId', sid);
 verifyNotEmpty(testCase, did2.document.idOf(a));
-verifyNotEmpty(testCase, b.base.id);
+verifyNotEmpty(testCase, did2.document.idOf(b));
 verifyNotEqual(testCase, did2.document.idOf(a), id);
-verifyNotEqual(testCase, b.base.id, id);
+verifyNotEqual(testCase, did2.document.idOf(b), id);
 end
 
 % ===================== time references =====================================
@@ -1552,7 +1559,7 @@ verifyEqual(testCase, did2.document.blockOf(old, 'absolute_time_reference').valu
     '''SourceEnd'' keeps working: it fills end.source_value');
 rel = did2.build.relativeTimeReference(newId(), 'Clock', 'dev_local_time', ...
     'Start', 10, 'StartApproximate', true, 'End', 70, 'SessionId', sid);
-verifyEqual(testCase, rel.relative_time_reference.value.end.seconds, 70);
+verifyEqual(testCase, did2.document.blockOf(rel, 'relative_time_reference').value.end.seconds, 70);
 end
 
 function testTimeReferenceEndRules(testCase)

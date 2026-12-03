@@ -103,9 +103,9 @@ verifyEmpty(testCase, out.quarantine, 'the epoch time does not validate');
 % the same (epoch, clock, owner) is the same document
 t2 = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, 930.34795, 'Owner', did2.document.idOf(dev), ...
     'SessionId', sid);
-verifyEqual(testCase, t2.base.id, t.base.id);
+verifyEqual(testCase, did2.document.idOf(t2), did2.document.idOf(t));
 t3 = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, 930.34795, 'SessionId', sid);
-verifyNotEqual(testCase, t3.base.id, t.base.id);
+verifyNotEqual(testCase, t3.base.id, did2.document.idOf(t));
 % [a date reading is an ISO date-time, zone only when known]: v1's datenum
 d0 = 739312.668060123;
 d1 = 739312.669297891;
@@ -153,7 +153,7 @@ verifyEqual(testCase, did2.document.idOf(a), did2.document.idOf(b), 'two writers
 % [shared times have content-derived ids]: session + clock
 c = did2.convert.sessionTime(sid, 'Clock', 'dev_local_time');
 verifyNotEqual(testCase, did2.document.idOf(c), did2.document.idOf(a));
-verifyEqual(testCase, did2.convert.sessionTime(sid, 'Clock', 'dev_local_time').base.id, did2.document.idOf(c));
+verifyEqual(testCase, did2.document.idOf(did2.convert.sessionTime(sid, 'Clock', 'dev_local_time')), did2.document.idOf(c));
 verifyEqual(testCase, edge(a, 'frame_id'), {sid});
 verifyFalse(testCase, hasReading(a));
 % "a frame alone is not a time": the session time is "within" the session
@@ -196,7 +196,7 @@ onset = did2.build.timeReference('StartDatetime', '2024-05-30T09:00:00Z', ...
     'OriginRelation', within, 'Validate', false);
 [v, n] = did2.convert.roundtrip.timeReferenceView({ep, x, onset}, {ses, dev});
 verifyEqual(testCase, n, 2);
-verifyEqual(testCase, edge(v{1}, 'time_reference_id'), {x.base.id}, ...
+verifyEqual(testCase, edge(v{1}, 'time_reference_id'), {did2.document.idOf(x)}, ...
     'the epoch does not name its device''s time again');
 verifyEqual(testCase, v{2}.document_class.class_name, 'relative_time_reference');
 verifyEqual(testCase, edge(v{2}, 'referent_id'), {did2.document.idOf(dev)});

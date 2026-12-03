@@ -1037,7 +1037,7 @@ docs = {};
 seen = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
-    id = char(b.base.id);
+    id = char(did2.document.idOf(b));
     if any(strcmp(seen, id)); continue; end
     keep = any(strcmp(id, {did2.document.idOf(e), did2.document.idOf(t)})) ...
         || (any(strcmp(id, ids)) && ~strcmp(b.document_class.class_name, 'time_reference'));

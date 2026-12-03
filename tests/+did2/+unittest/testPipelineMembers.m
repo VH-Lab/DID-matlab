@@ -34,8 +34,8 @@ function testKilosortPipelineBuildsAndPasses(testCase)
 verifyEqual(testCase, numel(rels), 3);
 for k = 1:3
     r = rels{k};
-    verifyEqual(testCase, r.directed_relation.order, k - 1);
-    verifyEqual(testCase, lower(r.directed_relation.relation.node), 'ro:0002350');
+    verifyEqual(testCase, did2.document.blockOf(r, 'directed_relation').order, k - 1);
+    verifyEqual(testCase, lower(did2.document.blockOf(r, 'directed_relation').relation.node), 'ro:0002350');
     verifyEqual(testCase, edge(r, 'child_id'), progs{k}.base.id);
     verifyEqual(testCase, edge(r, 'parent_id'), pipe.base.id);
 end

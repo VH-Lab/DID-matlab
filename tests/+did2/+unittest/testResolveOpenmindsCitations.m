@@ -521,13 +521,13 @@ verifyEqual(testCase, a.document_class.class_name, 'assertion');
 verifyEqual(testCase, char(did2.document.blockOf(a, 'statement').variable.node), 'schema:copyrightYear');
 verifyEqual(testCase, depOf(a, 'entity_id'), 'ds_01', 'about the dataset entity');
 leaf = did2.convert.dateLeaf();
-verifyEqual(testCase, did2.convert.dateText(a.(leaf).value), '2021');
+verifyEqual(testCase, did2.convert.dateText(did2.unittest.helpers.valueCell(a)), '2021');
 if strcmp(leaf, 'datetime')
     % [the date leaf becomes datetime] (Jess Haley, 2026-12-03): the year is
     % the text '2021'; no precision field
-    verifyFalse(testCase, isfield(a.datetime.value, 'precision'));
+    verifyFalse(testCase, isfield(did2.unittest.helpers.valueCell(a), 'precision'));
 else
-    verifyEqual(testCase, char(a.date.value.precision), 'year');
+    verifyEqual(testCase, char(did2.unittest.helpers.valueCell(a).precision), 'year');
 end
 end
 
@@ -1423,5 +1423,5 @@ end
 function t = textAbout(out, entityId, varName)
 t = '';
 a = assertionAbout(out, entityId, varName);
-if ~isempty(a); t = char(a.text.value(1).text); end
+if ~isempty(a); t = char(getfield(did2.unittest.helpers.valueCell(a), {1}, 'text')); end
 end
