@@ -310,19 +310,21 @@ end
 % (point 8): they hold
 % the per-axis units (the `t` unit among them) and the channel names, which no
 % level document has, and the batch pass copies them onto each level's covariates.
-% They reach the store body only for an OME-Zarr source (point 4). A pyramid
-% whose axes, shape and voxel size do not agree carries none rather than
-% failing: they are a convenience for the pass, not the observation.
+% They reach the store body only for an OME-Zarr source (point 4).
+% NEVER DROPPED SILENTLY ([lightsheet channel names are identifiers], Jess
+% Haley, 2026-12-03, tracked in VH-Lab/DID-matlab#486: "surface or carry,
+% never drop silently"). Until then a `try ... catch end` here dropped the
+% axes on any build error, so a refused channel-name term (the armed term
+% check, since VH-Lab/DID-matlab#568) silently cost every level its `t`
+% unit and channel names. A build error now propagates: v1_to_v2's
+% per-document catch quarantines the pyramid with the error as its reason.
 axesOrder = char(field(blk, 'axes_order', ''));
-try
-    units = splitList(field(blk, 'axes_units', ''), numel(axesOrder));
-    units = defaultSpaceUnits(units, axesOrder, char(field(blk, 'voxel_size_units', '')));
-    [dims, covs] = jLightsheetAxes(axesOrder, field(blk, 'shape_level0', []), ...
-        field(blk, 'voxel_size_level0', []), field(blk, 'translation_level0', []), ...
-        units, splitList(field(blk, 'channel_names', ''), 0), []);
-    carried = [carried, {'Dimensions', dims, 'Covariates', covs}];
-catch
-end
+units = splitList(field(blk, 'axes_units', ''), numel(axesOrder));
+units = defaultSpaceUnits(units, axesOrder, char(field(blk, 'voxel_size_units', '')));
+[dims, covs] = jLightsheetAxes(axesOrder, field(blk, 'shape_level0', []), ...
+    field(blk, 'voxel_size_level0', []), field(blk, 'translation_level0', []), ...
+    units, splitList(field(blk, 'channel_names', ''), 0), []);
+carried = [carried, {'Dimensions', dims, 'Covariates', covs}];
 
 % ---- the observation -------------------------------------------------------
 % did2.build insists on the schema's time_reference_id min_count; there is no
