@@ -264,6 +264,7 @@ dropped = {};
 response = [];   % no response variable read (receptive field)
 csfInputs = {};  % the contrast-sensitivity family's extra input (stimulus_presentation_id)
 tuningExtra = struct('abs', struct('present', false));
+csfMeanPlusF1 = false;   % a 'mean+F1' contrast sensitivity (jContrastSensitivityValue)
 isFit = any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf', 'speed'}));
 % (the contrast-sensitivity calculator writes no settings, NDIcalc-vis-matlab
 % 00e3e0f contrast_sensitivity.m: input_parameters struct([]); it is not a
@@ -276,7 +277,7 @@ if strcmp(family, 'stimulus')
     curve = curveContext(preBody, sourceBlock, srcBlk);
 end
 if strcmp(family, 'csf')
-    [value, valueAxes, dropped] = jContrastSensitivityValue(srcBlk);
+    [value, valueAxes, dropped, csfMeanPlusF1] = jContrastSensitivityValue(srcBlk);
     % contrast_sensitivity_calc carries no response_units (NDIcalc-vis mock):
     % the source does not say what the response measured -> "neural response"
     [rv, ~, ro] = jResponseVariable([]);
@@ -347,20 +348,36 @@ if isfield(tuningExtra, 'carryReasons') && ~isempty(tuningExtra.carryReasons)
     reasons = [reasons, reshape(tuningExtra.carryReasons, 1, [])];
 end
 % [a tuning curve from mean+F1 names its calculation] (Decided by Jess Haley,
-% 2026-12-02, did-schema did_v2_go_forward_class_audit.md): a curve of
-% response_type 'mean+F1' (jTuningCurve EXTRA.meanPlusF1) writes no response
-% type; it names the mean+F1 calculation as its source, an input after the
-% standard ones. That calculation is the response its tuning curve
-% (stimulus_tuningcurve_id) is built from, found through the batch index;
-% one the batch does not show is not guessed: the document is carried whole
-% as v1, for a reason with no register row yet (an untagged reason).
+% 2026-12-02) and [a mean+F1 curve names its calculation directly] (Decided
+% by Jess Haley, 2026-12-03; did-schema did_v2_go_forward_class_audit.md): a
+% curve of response_type 'mean+F1' (jTuningCurve EXTRA.meanPlusF1) writes no
+% response type; it names the mean+F1 calculation as its source by a direct
+% input_id edge, after the standard ones. That calculation is the response
+% its tuning curve (stimulus_tuningcurve_id) is built from, found through the
+% batch index.
+% [contrast sensitivity from mean+F1 names its calculation] (Decided by Jess
+% Haley, 2026-12-03): a contrast sensitivity of response_type 'mean+F1'
+% writes no response type either. Its writer (NDIcalc-vis-matlab
+% contrast_sensitivity.m) already names the response of that type as its
+% `stimulus_response_scalar_id`, its first input, so that edge is the direct
+% one and nothing is added.
+% [a mean+F1 curve with no source in the batch needs mapping] (Decided by
+% Jess Haley, 2026-12-03): a source the batch does not show is not guessed;
+% the document is carried whole as v1 under carry-195 (needs_mapping).
 sourceInputs = {};
 if isfield(tuningExtra, 'meanPlusF1') && tuningExtra.meanPlusF1
-    [mf1, why] = meanPlusF1Source(preBody, sourceBlock);
+    [mf1, why] = meanPlusF1Source(preBody, sourceBlock, ...
+        jDependency(preBody, 'stimulus_tuningcurve_id'));
     if isempty(mf1)
         reasons{end+1} = why;
     else
         sourceInputs = {mf1};
+    end
+elseif csfMeanPlusF1
+    [~, why] = meanPlusF1Source(preBody, sourceBlock, '', ...
+        jDependency(preBody, 'stimulus_response_scalar_id'));
+    if ~isempty(why)
+        reasons{end+1} = why;
     end
 end
 % [parameter names map by table] (Jess Haley, 2026-10-27): the tuning
@@ -1148,17 +1165,34 @@ end
 v = jsondecode(jsonencode(v));
 end
 
-function [id, why] = meanPlusF1Source(preBody, sourceBlock)
-%MEANPLUSF1SOURCE The mean+F1 calculation a 'mean+F1' tuning curve is built
-%   from ([a tuning curve from mean+F1 names its calculation], Decided by Jess
-%   Haley, 2026-12-02): the response the curve's stimulus_tuningcurve_id names
-%   (did2.convert.tuningBatchIndex 'curveResponse'), when the batch holds it as
-%   a response of response_type 'mean+F1'. ID is '' and WHY the untagged carry
-%   reason otherwise.
+function [id, why] = meanPlusF1Source(preBody, sourceBlock, curveId, responseId)
+%MEANPLUSF1SOURCE The mean+F1 calculation a 'mean+F1' tuning curve or contrast
+%   sensitivity is built from ([a tuning curve from mean+F1 names its
+%   calculation], Decided by Jess Haley, 2026-12-02; [contrast sensitivity
+%   from mean+F1 names its calculation], 2026-12-03).
+%
+%   [ID, WHY] = meanPlusF1Source(PREBODY, SOURCEBLOCK, CURVEID): the response
+%   the tuning curve CURVEID (the v1 stimulus_tuningcurve_id) is built from
+%   (did2.convert.tuningBatchIndex 'curveResponse').
+%   [ID, WHY] = meanPlusF1Source(PREBODY, SOURCEBLOCK, '', RESPONSEID): the
+%   response RESPONSEID itself (a contrast sensitivity's
+%   stimulus_response_scalar_id).
+%   ID is that response when the batch holds it as a response of
+%   response_type 'mean+F1'. Otherwise ID is '' and WHY the carry reason,
+%   tagged carry-195 ([a mean+F1 curve with no source in the batch needs
+%   mapping], Decided by Jess Haley, 2026-12-03).
 id = '';
 why = '';
-curveId = jDependency(preBody, 'stimulus_tuningcurve_id');
-[rid, found] = did2.convert.tuningBatchIndex('curveResponse', curveId);
+if nargin < 4
+    responseId = '';
+end
+found = true;
+rid = char(responseId);
+what = sprintf('the response "%s" it names', rid);
+if ~isempty(curveId)
+    [rid, found] = did2.convert.tuningBatchIndex('curveResponse', curveId);
+    what = sprintf('the response its tuning curve "%s" is built from', char(curveId));
+end
 r = [];
 if found
     [r, found] = did2.convert.tuningBatchIndex('response', rid);
@@ -1167,10 +1201,13 @@ if found && strcmp(r.response_type, 'mean+F1')
     id = rid;
     return;
 end
-why = sprintf(['%s.properties.response_type ''mean+F1'' (the batch does not show ' ...
-    'the mean+F1 response its tuning curve "%s" is built from, so the calculation ' ...
-    'it would name is not known: [a tuning curve from mean+F1 names its ' ...
-    'calculation])'], sourceBlock, char(curveId));
+key = 'properties.response_type';
+if isempty(curveId)
+    key = 'response_type';
+end
+why = sprintf(['[carry-195] %s.%s ''mean+F1'' (the batch does not show %s as a ' ...
+    'mean+F1 response, so the calculation it would name is not known: [a mean+F1 ' ...
+    'curve with no source in the batch needs mapping])'], sourceBlock, key, what);
 end
 
 function ids = inputIds(preBody)

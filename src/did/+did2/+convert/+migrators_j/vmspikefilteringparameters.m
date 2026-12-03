@@ -137,9 +137,10 @@ function bodies = vmspikefilteringparameters(preBody)
 %                       with no data body, so there is no time axis here for it
 %                       to duplicate, and this document is the only place the
 %                       number exists: it is kept.
-%     new_sampling_rate -> not written, and a document stating it is carried
-%                       whole as v1 ([vmspike never resamples], Jess Haley,
-%                       2026-12-02; see THE TERMS below)
+%     new_sampling_rate -> parameter wikidata:Q137925352 "sampling period":
+%                       the input's sample interval, not a resampling target
+%                       ([vmspike keeps its input sample interval], Jess
+%                       Haley, 2026-12-03; see THE TERMS below)
 %     filter_algorithm, filter_algorithm_parameters, rm60Hz
 %                    -> other.* (filter settings grouped under other.filter, as
 %                       in jSpikeExtractionSettings, because the built
@@ -243,16 +244,16 @@ other = dropField(other, 'spiketimes');
 % resampling target is one interval]): "the vmspike writer sets newsi =
 % t_raw(2)-t_raw(1), the recording's own interval, so vmnospikes' resampling
 % branch never runs; the pipeline has no resampling step and no resampling
-% parameter for this writer". So `new_sampling_rate` is not written (it was
-% a staged EMPTY term for the resampling target). Not writing it is
-% lossless only where the round trip can restate it exactly from the
-% recording's own sample interval, and no v1 document states that interval:
-% the recording's sample times are in its data files, and NDI-matlab's
-% locked `main` templates hold a sampling rate in no class but this one and
-% SpikeInterfaceSortingOutputs. So the spacing is unknown here, and a
-% document that states `new_sampling_rate` (any value, the template's 0
-% included, which is no recording's spacing) is carried whole as v1 below;
-% no carry register row covers it yet.
+% parameter for this writer". [vmspike keeps its input sample interval]
+% (Decided by Jess Haley, 2026-12-03, the same document): v1
+% `new_sampling_rate` is kept as the input's sample interval, not a
+% resampling target, under an existing term (T19): wikidata:Q137925352
+% "sampling period" (alias "sampling interval", a subclass of time interval;
+% no registry term held an interval, NCIT:C142234 Digital Sampling Rate is a
+% rate, and OLS4 held none outside NMR). The value is written as v1 states
+% it, so the round trip restates it exactly; no document is carried for it.
+% (It was the staged EMPTY term for a resampling target, 2026-12-01 to
+% 2026-12-02.)
 % --- refractory period -------------------------------------------------------
 v = numField(blk, 'refract');
 if ~isempty(v)
@@ -269,9 +270,15 @@ if ~isempty(t)
     other = dropField(other, 'threshold');
 end
 
-% --- no resampling ([vmspike never resamples]) --------------------------------
-statesNewSamplingRate = isfield(blk, 'new_sampling_rate');
-other = dropField(other, 'new_sampling_rate');   % carried below when stated
+% --- the input sample interval ([vmspike keeps its input sample interval]) ----
+r = numField(blk, 'new_sampling_rate');
+if ~isempty(r)
+    args = {'Value', r};
+    srcText = rawText(blk, 'new_sampling_rate');
+    if ~isempty(srcText); args = [args, {'SourceValue', srcText}]; end
+    entries{end+1} = did2.build.parameter(SAMPLING_PERIOD(), args{:});
+    other = dropField(other, 'new_sampling_rate');
+end
 sr = numField(blk, 'sampling_rate');
 if ~isempty(sr) && sr == 0
     other = dropField(other, 'sampling_rate');
@@ -304,21 +311,6 @@ if ~isempty(filterUnplaced) && ~jNamesRunEnvironment(preBody)
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
         ['[carry-186] needs_mapping: ' strjoin(filterUnplaced, '; ')]);
-    bodies = {src};
-    return;
-end
-if statesNewSamplingRate && ~jNamesRunEnvironment(preBody)
-    % [vmspike never resamples] (THE TERMS above): new_sampling_rate cannot
-    % be restated from the recording's own sample interval, which no
-    % document states. No register row covers this reason yet; the team
-    % names one (carry-186, filter settings the decided pipeline cannot hold,
-    % lists no new_sampling_rate).
-    % carry-register: none (new_sampling_rate whose recording interval is not known)
-    did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
-        sprintf(['vmspikefilteringparameters.new_sampling_rate %s is not written and cannot ' ...
-        'be restated: no document states the recording''s own sample interval, so ' ...
-        'whether it is that interval is not known ([vmspike never resamples])'], ...
-        valueText(blk.new_sampling_rate)));
     bodies = {src};
     return;
 end
@@ -399,15 +391,13 @@ elseif isnumeric(x) && isscalar(x)
 end
 end
 
-function s = valueText(x)
-%VALUETEXT A v1 value as the note shows it.
-if isnumeric(x) && isscalar(x)
-    s = sprintf('%.17g', double(x));
-elseif ischar(x) || (isstring(x) && isscalar(x))
-    s = ['"' char(x) '"'];
-else
-    s = char(jsonencode(x));
-end
+function t = SAMPLING_PERIOD()
+%SAMPLING_PERIOD The term of the input's sample interval ([vmspike keeps its
+%   input sample interval], Jess Haley, 2026-12-03): wikidata:Q137925352
+%   "sampling period", written with its node whether or not the loaded
+%   registry holds it yet (did2.convert.registeredTerm gives the registry's
+%   label when it does).
+t = did2.convert.registeredTerm('wikidata:Q137925352', 'sampling period');
 end
 
 function s = dropField(s, name)

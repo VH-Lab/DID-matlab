@@ -42,7 +42,13 @@ function tests = testMeanPlusF1Response
 %   curve is built from as an input_id; the round trip restates
 %   response_type 'mean+F1' from that input and writes no v1 edge for it.
 %   One whose curve or mean+F1 response the batch does not show is carried
-%   whole as v1 (a reason with no register row yet). The curve and the
+%   whole as v1 under carry-195 ([a mean+F1 curve with no source in the batch
+%   needs mapping], Decided by Jess Haley, 2026-12-03); the edge is direct
+%   ([a mean+F1 curve names its calculation directly], 2026-12-03). The
+%   same holds for a contrast sensitivity ([contrast sensitivity from mean+F1
+%   names its calculation], 2026-12-03), whose writer already names the
+%   mean+F1 response as its stimulus_response_scalar_id: that edge is the
+%   source, and no response type is written. The curve and the
 %   orientation document are testRawV1RoundTripTuningResults' writer fixtures
 %   (ndi.app.stimulus.tuning_response and ndi.app.oridirtuning), their edges
 %   set to the mean+F1 response and that curve.
@@ -215,7 +221,7 @@ v1 = meanPlusF1Oridir('od_mf1', 'tc_absent');
 [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
 verifyEmpty(testCase, out.quarantine);
 verifyTrue(testCase, carried, 'carried as the untouched v1 source');
-verifyTrue(testCase, contains(notes, '[a tuning curve from mean+F1 names its calculation]'), notes);
+verifyTrue(testCase, contains(notes, '[carry-195] orientation_direction_tuning.properties.response_type'), notes);
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyTrue(testCase, r.carried);
 verifyRoundTrip(testCase, r, 'orientation tuning from mean+F1, carried', {});
@@ -227,7 +233,59 @@ verifyEqual(testCase, classNameOfBody(bodyWithId(out, 'od_mf1')), ...
     'orientation_direction_tuning', 'a mean curve is not a mean+F1 source: carried');
 end
 
+function testAContrastSensitivityFromMeanPlusF1NamesItsCalculation(testCase)
+batch = [writerTriple('', false), {meanPlusF1Csf('csf_mf1', 'resp_mf1')}];
+out = runRaw(batch);
+verifyEmpty(testCase, out.quarantine);
+calc = bodyWithId(out, 'csf_mf1');
+assertEqual(testCase, classNameOfBody(calc), 'contrast_sensitivity_calculation', ...
+    'the contrast sensitivity converts');
+verifyFalse(testCase, isfield(calc.contrast_sensitivity.value, 'response_type'), ...
+    'no response type is written');
+verifyFalse(testCase, contains(jsonencode(calc), 'mean+F1'), 'no bare ''mean+F1'' label');
+ins = edgeIds(calc, 'input_id');
+verifyEqual(testCase, ins{1}, 'resp_mf1', 'the mean+F1 calculation is its response input');
+verifyEqual(testCase, nnz(strcmp(ins, 'resp_mf1')), 1, 'named once, directly');
+r = did2.convert.roundtrip.check(batch{4}, sourceDocs(out, 'csf_mf1'));
+verifyFalse(testCase, r.carried);
+verifyRoundTrip(testCase, r, 'contrast sensitivity from mean+F1', {});
+verifyTrue(testCase, any(strcmp(r.matched, 'contrastsensitivity_calc.response_type')), ...
+    'the response type is rebuilt');
+end
+
+function testAContrastSensitivityFromMeanPlusF1WithoutItsSourceIsCarried(testCase)
+% its response is the mean one, or not in the batch: carry-195
+for responseId = {'resp_m', 'resp_absent'}
+    batch = [writerTriple('', false), {meanPlusF1Csf('csf_mf1', responseId{1})}];
+    out = runRaw(batch);
+    verifyEmpty(testCase, out.quarantine);
+    verifyEqual(testCase, classNameOfBody(bodyWithId(out, 'csf_mf1')), ...
+        'contrastsensitivity_calc', [responseId{1} ': carried whole as v1']);
+    txt = jsonencode(out.summary.migration_notes.carried_as_v1);
+    verifyTrue(testCase, contains(txt, '[carry-195] contrastsensitivity_calc.response_type'), txt);
+    r = did2.convert.roundtrip.check(batch{4}, sourceDocs(out, 'csf_mf1'));
+    verifyTrue(testCase, r.carried);
+    verifyRoundTrip(testCase, r, ['contrast sensitivity from mean+F1, carried, ' responseId{1}], {});
+end
+end
+
 % ===================== fixtures =============================================
+
+function d = meanPlusF1Csf(id, responseId)
+% ndi.calc.vis.contrast_sensitivity's own output (NDIcalc-vis-matlab
+% contrastsensitivity_calc.mock.1.json, testRawV1RoundTripTuning), of
+% response_type 'mean+F1', its stimulus_response_scalar_id RESPONSEID: the
+% writer names the response of the type it states there
+d = writerMock('contrastsensitivity_calc.mock.1.json');
+d.base.id = id;
+d.contrastsensitivity_calc.response_type = 'mean+F1';
+for k = 1:numel(d.depends_on)
+    if strcmp(d.depends_on(k).name, 'stimulus_response_scalar_id')
+        d.depends_on(k).value = responseId;
+    end
+end
+d = jsondecode(jsonencode(d));
+end
 
 function d = meanPlusF1Curve(id, responseId)
 % tuning_response.tuning_curve (testRawV1RoundTripTuningResults

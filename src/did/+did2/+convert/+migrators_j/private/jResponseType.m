@@ -32,9 +32,10 @@ function [t, harmonic, fromSource] = jResponseType(rt, withHarmonic, sourceNamed
 %   spelling (NDI-matlab tuning_response.m), gives no term (T is []) and
 %   FROMSOURCE true: the caller writes no response type and names the
 %   mean+F1 calculation as an input instead (jCalculation). FROMSOURCE is
-%   false for every other text. With SOURCENAMED false (the contrast
-%   sensitivity value, which the decision does not cover) `mean+F1` stays
-%   the label it was.
+%   false for every other text. [contrast sensitivity from mean+F1 names its
+%   calculation] (Decided by Jess Haley, 2026-12-03, the same document): the
+%   contrast sensitivity value (jContrastSensitivityValue) passes SOURCENAMED
+%   true too. With SOURCENAMED false `mean+F1` stays the label it was.
 arguments
     rt
     withHarmonic (1,1) logical = false

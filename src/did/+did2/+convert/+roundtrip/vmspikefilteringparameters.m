@@ -16,13 +16,11 @@ function [v1, spec] = vmspikefilteringparameters(bodies, ctx)
 %                 the parameter bag (private/methodParameters; the `filter`
 %                 group flattened; the bag's `rm60_hz`, the spelling the
 %                 renamed path gave it, back to the template's `rm60Hz`)
-%     new_sampling_rate  not rebuilt: [vmspike never resamples] (Decided by
-%                 Jess Haley, 2026-12-02, did-schema
-%                 did_v2_go_forward_class_audit.md) leaves it unwritten, and
-%                 the migrator folds only a document that states none (one
-%                 that states it is carried whole as v1, the recording's own
-%                 sample interval it would be restated from being stated by
-%                 no document)
+%     new_sampling_rate  the input sample interval parameter,
+%                 wikidata:Q137925352 "sampling period" ([vmspike keeps its
+%                 input sample interval], Decided by Jess Haley, 2026-12-03,
+%                 did-schema did_v2_go_forward_class_audit.md): its
+%                 `source_value` text when v1 stated text, else the number
 %     spiketimes  not rebuilt: the migrator folds only a document whose
 %                 `spiketimes` is empty (a non-empty one is carried whole as
 %                 v1, carry-143, and never reaches this inverse)
@@ -53,7 +51,10 @@ blk = struct();
 rest = {};
 for k = 1:numel(entries)
     e = entries{k};
-    [~, name] = termParts(getIn(e, 'variable'));
+    [node, name] = termParts(getIn(e, 'variable'));
+    if sameCurie(node, 'wikidata:Q137925352')
+        name = 'sampling period';   % [vmspike keeps its input sample interval]
+    end
     switch lower(name)
         % the decided terms (Jess Haley, 2026-12-01; the migrator's THE
         % TERMS), and the names written before them
@@ -61,6 +62,8 @@ for k = 1:numel(entries)
             field = 'refract';
         case {'threshold', 'absolute voltage threshold'}
             field = 'threshold';
+        case 'sampling period'
+            field = 'new_sampling_rate';
         otherwise
             rest{end+1} = e; %#ok<AGROW>
             continue;

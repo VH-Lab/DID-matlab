@@ -325,12 +325,6 @@ function v1 = vmspikeBody(id, sessionId, elementId, epochString, spiketimes)
 % look like mistakes and are not: `threshold` is the STRING "0.030" (its own
 % schema_documents pair calls it a number), and `rm60Hz` is camelCase, which
 % universalRenames turns into `rm60_hz`.
-% UPDATED 2026-12-02 ([vmspike never resamples], Decided by Jess Haley,
-% did-schema did_v2_go_forward_class_audit.md): `new_sampling_rate` is left
-% out. A document that states it is carried whole as v1, because no document
-% states the recording's own sample interval it would be restated from
-% (testVmspikeNeverResamples, vmspikeWithNewSamplingRate); every other test
-% here is about the fold, which only a document without it reaches.
 v1 = struct();
 v1.document_class = struct('class_name', 'vmspikefilteringparameters', ...
     'class_version', '1.0.0', ...
@@ -345,6 +339,7 @@ v1.app = struct('name', 'vhlab_voltage2firingrate', 'version', '0.9', ...
 v1.epochid = struct('epochid', epochString);
 v1.vmspikefilteringparameters = struct( ...
     'sampling_rate',     0, ...
+    'new_sampling_rate', 0, ...
     'threshold',         '0.030', ...
     'spiketimes',        spiketimes, ...
     'filter_algorithm',  '0', ...
@@ -881,44 +876,37 @@ verifyEqual(testCase, d.get('vmspikefilteringparameters.spiketimes'), [0.11 0.22
 verifyEqual(testCase, out.summary.unconverted_count, 1);
 end
 
-function testVmspikeNeverResamples(testCase)
-% INVERTED 2026-12-02 (was testVmspikeResamplingTargetIsOneInterval, which
+function testVmspikeKeepsItsInputSampleInterval(testCase)
+% INVERTED 2026-12-03 (was testVmspikeResamplingTargetIsOneInterval, which
 % asserted the staged resampling-target parameter). [vmspike never
-% resamples] (Decided by Jess Haley, 2026-12-02, did-schema
-% did_v2_go_forward_class_audit.md; supersedes, for this writer, the
-% resampling target of [vmspike resampling target is one interval]): "the
-% pipeline has no resampling step and no resampling parameter for this
-% writer". So the fold writes no resampling parameter, and the unset
-% `sampling_rate` (always 0) is still not written. `new_sampling_rate` is
-% lossless only when restated exactly from the recording's own sample
-% interval, which no document states, so a document stating it, the
-% writer's interval or the template's 0, is carried whole as v1, untouched.
-d = settingsMethod(testCase, runJ(vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '')));
-verifyFalse(testCase, contains(lower(jsonencode(d.get('method.parameters'))), 'resampl'), ...
-    'a resampling parameter is written');
-b = bag(d);
-verifyFalse(testCase, isfield(b, 'sampling_rate'), 'the unset sampling rate is written');
-verifyFalse(testCase, isfield(b, 'new_sampling_rate'), 'new_sampling_rate is written');
+% resamples] (Decided by Jess Haley, 2026-12-02) and [vmspike keeps its input
+% sample interval] (Decided by Jess Haley, 2026-12-03; did-schema
+% did_v2_go_forward_class_audit.md): no resampling parameter is written; v1
+% `new_sampling_rate`, which the writer sets to the recording's own interval
+% (newsi = t_raw(2)-t_raw(1)), is one parameter, wikidata:Q137925352
+% "sampling period" (the input's sample interval), written as v1 states it so
+% the round trip restates it exactly; the document is not carried for it.
+% The unset `sampling_rate` (always 0) is still not written.
 for value = {1e-4, 0}
-    v1 = vmspikeWithNewSamplingRate('vm_5r', value{1});
-    [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
-    verifyEmpty(testCase, out.quarantine);
-    verifyTrue(testCase, carried, 'carried as the untouched v1 source');
-    verifyTrue(testCase, contains(notes, 'vmspikefilteringparameters.new_sampling_rate') ...
-        && contains(notes, '[vmspike never resamples]'), notes);
-    r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyTrue(testCase, r.carried);
-    did2.unittest.helpers.verifyRoundTrip(testCase, r, ...
-        sprintf('vmspikefilteringparameters (new_sampling_rate %g)', value{1}), {});
+    v1 = vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '');
+    v1.vmspikefilteringparameters.new_sampling_rate = value{1};
+    d = settingsMethod(testCase, runJ(v1));
+    verifyFalse(testCase, contains(lower(jsonencode(d.get('method.parameters'))), 'resampl'), ...
+        'a resampling parameter is written');
+    e = paramEntryByNode(testCase, d, 'wikidata:Q137925352');
+    verifyEqual(testCase, e.numeric, value{1}, 'the input sample interval as v1 states it');
+    b = bag(d);
+    verifyFalse(testCase, isfield(b, 'sampling_rate'), 'the unset sampling rate is written');
+    verifyFalse(testCase, isfield(b, 'new_sampling_rate'), 'the interval is written twice');
 end
 end
 
-function v1 = vmspikeWithNewSamplingRate(id, newSamplingRate)
-% vmspikeBody with the template's `new_sampling_rate`, set as the writer
-% sets it (newsi = t_raw(2)-t_raw(1), an interval), or left at 0
-v1 = vmspikeBody(id, 'sess_A', 'elem_1', 't00001', '');
-v1.vmspikefilteringparameters.new_sampling_rate = newSamplingRate;
-v1 = jsondecode(jsonencode(v1));
+function e = paramEntryByNode(testCase, doc, node)
+%PARAMENTRYBYNODE The one `parameter` row whose bound variable's node is NODE.
+list = doc.get('method.parameters');
+hit = arrayfun(@(x) strcmp(x.variable.node, node), list);
+assertEqual(testCase, nnz(hit), 1, sprintf('one parameter entry for %s', node));
+e = list(hit);
 end
 
 function testVmspikeIsAPipelineOfItsSettingsThenItsFilters(testCase)
