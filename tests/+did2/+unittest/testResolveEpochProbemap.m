@@ -1148,6 +1148,15 @@ function testASecondTiedSourceRestatingTheFirstIsNotMatched(testCase)
 assertEqual(testCase, rep.acquisition_epoch_dissolved, 2, 'both element_epochs dissolve');
 r = did2.convert.roundtrip.wholeBatch(bodies, out);
 verifyFalse(testCase, failedSource(r, 'ee_rt'), failureText(r, 'ee_rt'));
+if did2.convert.timeModel()
+    % THE TIME MODEL: an epoch's clock times are its device's, one per (epoch,
+    % clock, device) ([every epoch clock time names its system's device], T7,
+    % and [shared times have content-derived ids], Jess Haley, 2026-12-02/03),
+    % not one per source: a second source on the same device that states the
+    % same clocks and t0_t1 reads them back whole, as the first does
+    verifyFalse(testCase, failedSource(r, 'ee_rt2'), failureText(r, 'ee_rt2'));
+    return;
+end
 f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt2'), r.failures));
 assertNotEmpty(testCase, f, 'the second element_epoch did not fail');
 verifyEqual(testCase, sort(f(1).lost(:))', {'element_epoch.epoch_clock', 'element_epoch.t0_t1'});

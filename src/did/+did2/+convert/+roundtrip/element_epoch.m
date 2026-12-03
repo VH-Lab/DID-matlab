@@ -315,6 +315,14 @@ if ~any(own)
 end
 clocks = clocks(own);
 refs = refs(own);
+if ~isempty(edgeIds(ref, 'frame_id'))
+    % the time model: no clock position is recorded; v1's order is rebuilt as
+    % did2.convert.epochClockOrder ([an epoch's main clock is its seconds
+    % clock], T6, Jess Haley, 2026-12-03)
+    order = did2.convert.epochClockOrder(clocks);
+    clocks = clocks(order);
+    refs = refs(order);
+end
 if nnz(strcmp(clocks, devName)) ~= 1
     return;   % the position of dev_local_time is not recorded
 end
