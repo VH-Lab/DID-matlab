@@ -324,6 +324,21 @@ for i = 1:numel(owners)
     end
 end
 
+% THE TIME MODEL (did-schema #306): a statement names one time, its epoch's
+% ([an interaction has one time]); the epoch's clocks are the times framed by
+% it ([times are linked from the time, not the epoch]), in batch order
+if isempty(clockRefs) && ~isempty(epochId) && isstruct(ctx) && isfield(ctx, 'docs')
+    for k = 1:numel(ctx.docs)
+        d = ctx.docs{k};
+        if ~strcmp(classNameOf(d), 'relative_time_reference') ...
+                || ~any(strcmp(edgeIds(d, 'frame_id'), epochId)) ...
+                || isempty(clockText(getIn(d, 'relative_time_reference', 'value', 'clock')))
+            continue;
+        end
+        clockRefs{end+1} = d; %#ok<AGROW>
+    end
+end
+
 % [stimulus log owned by its presentation] (Jess Haley, 2026-11-19): a
 % stimulus log owned by its presentation names no acquisition system and no
 % clock (the presentation is the v1 document pass 1 carries, or the

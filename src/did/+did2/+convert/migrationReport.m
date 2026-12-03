@@ -206,6 +206,18 @@ function out = migrationReport(action, varargin)
 %                           carried_fields (entries listed),
 %                           documents_with_carried_fields,
 %                           carried_fields_by_register_row {row, count}.
+%   did2.convert.migrationReport('folded', DOCID, CLASSNAME, REPLACEDBY, REASON)
+%       list one id folded away ([migration reports folded ids], Jess Haley,
+%       2026-12-02, did-schema docs/plans/did_v2_go_forward_class_audit.md:
+%       "the migration report lists every v1 id folded away (per-clock
+%       references, per-statement session anchors) with the id that
+%       replaced it"): the document DOCID (of class CLASSNAME) is no longer
+%       written, and REPLACEDBY is written in its place, for REASON. Written
+%       by did2.convert.resolveTimeModel. 'collect' then adds
+%       R.folded_ids {document_id, class, replaced_by, reason}, by id, and
+%       R.counts.folded_ids, ONLY when an id was folded, so a report with
+%       none is unchanged. Listed once per document (the latest). With no
+%       run held it begins one first, as 'gap' does.
 %   did2.convert.migrationReport('load', R)
 %       begin a run holding R's gaps, carries, known v1 defects, inputs
 %       not found and carried fields (R a
@@ -437,6 +449,19 @@ switch char(action)
             m(docId) = struct('class', cls, 'carry', joinRows('', carry), ...
                 'reason', reason); %#ok<NASGU> handle
         end
+    case 'folded'
+        if ~st.active
+            st = emptyState(true);
+        end
+        [docId, cls, by, reason] = deal(text(varargin{1}), text(varargin{2}), ...
+            text(varargin{3}), text(varargin{4}));
+        if isempty(docId) || isempty(by) || isempty(reason)
+            error('did2:convert:badFoldedId', ...
+                'A folded id needs the id, its replacement and a reason (got "%s", "%s", "%s").', ...
+                docId, by, reason);
+        end
+        m = st.folded;
+        m(docId) = struct('class', cls, 'replaced_by', by, 'reason', reason); %#ok<NASGU> handle
     case 'collect'
         out = collect(st, varargin{1});
     case 'load'
@@ -472,6 +497,12 @@ switch char(action)
                 migrationReportAdd(st, 'carriedField', d(k));
             end
         end
+        if isfield(r, 'folded_ids')
+            d = asStructs(r.folded_ids);
+            for k = 1:numel(d)
+                migrationReportAdd(st, 'folded', d(k));
+            end
+        end
     otherwise
         error('did2:convert:badArgument', ...
             'migrationReport: unknown action "%s".', char(action));
@@ -487,7 +518,8 @@ st = struct('active', active, 'own', false, 'depth', 0, ...
     'defects', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'notMigrated', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'inputs', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
-    'carriedFields', containers.Map('KeyType', 'char', 'ValueType', 'any'));
+    'carriedFields', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+    'folded', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 end
 
 function migrationReportAdd(st, kind, e)
@@ -540,6 +572,10 @@ switch kind
         else
             m(docId) = x; %#ok<NASGU> handle
         end
+    case 'folded'
+        m = st.folded;
+        m(docId) = struct('class', text(fieldOr(e, 'class')), 'replaced_by', ...
+            text(fieldOr(e, 'replaced_by')), 'reason', text(fieldOr(e, 'reason'))); %#ok<NASGU>
     case 'carried'
         m = st.carried;
         m(docId) = struct('class', text(fieldOr(e, 'class')), 'carry', ...
@@ -662,6 +698,18 @@ for k = 1:numel(cfields)
     fieldRows = [fieldRows, unique(regexp(cfields(k).carry, 'carry-\d{3}', 'match'), 'stable')]; %#ok<AGROW>
 end
 r.counts.carried_fields_by_register_row = tally(fieldRows, 'row');
+if st.folded.Count > 0
+    % [migration reports folded ids]: only when one was folded
+    ks = sort(keys(st.folded));
+    f = struct('document_id', {}, 'class', {}, 'replaced_by', {}, 'reason', {});
+    for k = 1:numel(ks)
+        e = st.folded(ks{k});
+        f(end+1) = struct('document_id', ks{k}, 'class', e.class, ...
+            'replaced_by', e.replaced_by, 'reason', e.reason); %#ok<AGROW>
+    end
+    r.folded_ids = f;
+    r.counts.folded_ids = numel(f);
+end
 end
 
 function c = counts(nDocs, gaps, withGaps, carried, defects, inputs)

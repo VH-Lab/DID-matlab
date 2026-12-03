@@ -15,7 +15,10 @@ function f = lightsheetFrame(dimensions, covariates)
 %     units        cellstr, each axis's unit as v1 spelled it (the OM node
 %                  mapped back to the UDUNITS-2 name OME-NGFF writes, e.g.
 %                  om:micrometre -> 'micrometer'); '' where none
-%     channel_names  the channel covariate's term names joined with ','
+%     channel_names  the channel covariate's names joined with ',': its
+%                  `text` ([lightsheet channel names are identifiers], Jess
+%                  Haley, 2026-12-03: variable NCIT:C25364 "Identifier"),
+%                  or, as migrated before that, its `term` names
 %     bad          cellstr: what could not be read
 %
 %   The same reading as NDI-matlab ndi.vintage.lightsheetKeys (origin/V2),
@@ -45,10 +48,17 @@ for k = 1:n
     cov = along(covs, k - 1);
     if isempty(cov); continue; end
     if f.axes_order(k) == 'c'
-        t = asCell(getIn(cov, 'term'));
-        names = cell(1, numel(t));
-        for j = 1:numel(t)
-            [~, names{j}] = termParts(t{j});
+        txt = getIn(cov, 'text');
+        if ~isempty(txt)
+            % [lightsheet channel names are identifiers] (2026-12-03)
+            if ischar(txt) || isstring(txt); txt = cellstr(txt); end
+            names = cellfun(@char, reshape(asCell(txt), 1, []), 'UniformOutput', false);
+        else
+            t = asCell(getIn(cov, 'term'));
+            names = cell(1, numel(t));
+            for j = 1:numel(t)
+                [~, names{j}] = termParts(t{j});
+            end
         end
         f.channel_names = strjoin(names, ',');
         continue;
@@ -95,6 +105,7 @@ switch lower(node)
     case 'ncit:c44478'; a = 'y'; return;
     case 'ncit:c44479'; a = 'z'; return;
     case 'om:time';     a = 't'; return;
+    case 'ncit:c44170'; a = 'c'; return;   % [fixture terms F17-F20] F18
 end
 switch lower(strtrim(name))
     case {'x', 'x-coordinate'}; a = 'x';

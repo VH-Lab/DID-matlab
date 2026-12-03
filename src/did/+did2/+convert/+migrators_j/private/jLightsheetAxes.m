@@ -22,8 +22,10 @@ function [dims, covs] = jLightsheetAxes(axesOrder, shape, scale, translation, un
 %                is the NGFF default for an absent translation -- the format's
 %                own rule, not a value invented here.
 %   UNITS        cellstr, one unit name per axis ('' when the source gives none).
-%   CHANNELNAMES cellstr of channel names; used as the `c` covariate's `term`
-%                only when there is exactly one per channel.
+%   CHANNELNAMES cellstr of channel names; written as a `text` covariate
+%                along `c` (variable NCIT:C25364 "Identifier") only when
+%                there is exactly one per channel ([lightsheet channel names
+%                are identifiers], below).
 %   CHUNKS       per-axis chunk extent, or [] (a sampled_body's dimensions
 %                only: did-schema rule dimension_chunk_sampled_only).
 %
@@ -57,7 +59,13 @@ function [dims, covs] = jLightsheetAxes(axesOrder, shape, scale, translation, un
 %   as origin 0, spacing 1, no unit (Jess 2026-10-15) and as `quantity`
 %   0..n-1 (the channel). The translation is not used there: with no scale it
 %   has no unit to be read in. The `c` axis with names is categorical: its
-%   names, as `term`.
+%   names are a `text` covariate along it, variable NCIT:C25364
+%   "Identifier", one string per channel ([lightsheet channel names are
+%   identifiers], Jess Haley, 2026-12-03, tracked in VH-Lab/DID-matlab#486,
+%   as [channel name is an identifier] decided for an ingested channel
+%   list). They were name-only `term`s until then, which the armed term
+%   check refuses ('"GCaMP6s" is not in the term registry'); a term for what
+%   a channel images is left to each dataset's import.
 %
 %   Shared helper for the lightsheet migrators (+migrators_j).
 
@@ -130,9 +138,13 @@ for k = 1:nAx
                 'Axis "%s" of "%s" is not one of t, c, z, y, x.', ...
                 axesOrder(k), axesOrder);
     end
+    covVariable = variable;
     if strcmp(kind, 'channel')
         if numel(channelNames) == n && n > 0
-            opts = {'Term', reshape(channelNames, 1, [])};
+            % [lightsheet channel names are identifiers] (Jess Haley,
+            % 2026-12-03): text, variable NCIT:C25364 "Identifier"
+            covVariable = did2.convert.registeredTerm('NCIT:C25364', 'Identifier');
+            opts = {'Text', reshape(cellfun(@char, channelNames, 'UniformOutput', false), 1, [])};
         end   % else only the indices 0..n-1: no covariate (6.2a)
     elseif isempty(scale)
         % only the indices 0..n-1 (Jess 2026-10-15): no covariate (6.2a)
@@ -166,7 +178,7 @@ for k = 1:nAx
     % the pyramid's `second` (point 8, foldGenericFiles). Only the axes with
     % no stated positions at all are bare.
     if ~isempty(opts)
-        covList{end+1} = did2.build.covariate(variable, k - 1, opts{:}); %#ok<AGROW>
+        covList{end+1} = did2.build.covariate(covVariable, k - 1, opts{:}); %#ok<AGROW>
     end
 end
 dims = did2.build.list(dimList{:});
