@@ -155,9 +155,18 @@ if did2.convert.timeModel()
     % end]), so it has no source number or text to write: a cell naming one
     % is refused, never dropped, and the reading is written as given
     verifyError(testCase, @() did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', 'Start', 12.5, 'SessionId', sid), 'did2:schema:missingClass');
-    verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+    srcStart = @() did2.build.document('time_reference', struct('value', ...
         struct('start', struct('seconds', 12.5, 'source_numeric', 12500))), ...
-        'SessionId', sid), 'did2:build:unknownField');
+        'SessionId', sid);
+    if did2.unittest.helpers.timeCellsAreLeaves()
+        % [a time's start and end are time or datetime cells] (Jess Haley,
+        % 2026-12-03): a time cell is the time leaf's, with its source
+        % number. INVERTED from refused (did2:build:unknownField)
+        t = srcStart();
+        verifyEqual(testCase, t.time_reference.value.start.source_numeric, 12500);
+    else
+        verifyError(testCase, srcStart, 'did2:build:unknownField');
+    end
     t = did2.build.timeReference('Frame', did.ido.unique_id(), 'StartSeconds', 12.5, 'EndSeconds', 14.5, 'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
     verifyEqual(testCase, t.time_reference.value.start.seconds, 12.5);
     return;
