@@ -5510,7 +5510,7 @@ for j = 1:4
     verifyEqual(testCase, rb.(hmFit), c50s(j));
     co = rb.coefficients;
     if iscell(co); co = [co{:}]; end
-    verifyEqual(testCase, arrayfun(@(x) char(x.variable.name), co, 'UniformOutput', false), {'Rm', 'c50'});
+    verifyEqual(testCase, arrayfun(@fitSymbolT, co, 'UniformOutput', false), {'Rm', 'c50'});
     verifyEqual(testCase, [co.numeric], P(:, j)');   % the new numeric shape: {variable, numeric}
 end
 % [interpolated values are a list] (Decided by Jess Haley, 2026-10-30, did-schema
@@ -6944,7 +6944,7 @@ if ~isfield(e, 'constraints') || isempty(e.constraints)
 end
 c = e.constraints;
 if isstruct(c); c = num2cell(c); end
-parts = cellfun(@(x) sprintf('%s=%g', char(x.variable.name), x.numeric), c, ...   % the new numeric shape
+parts = cellfun(@(x) sprintf('%s=%g', fitSymbolT(x), x.numeric), c, ...   % the new numeric shape
     'UniformOutput', false);
 s = strjoin(sort(parts), ';');
 end
@@ -8011,4 +8011,17 @@ verifyTrue(testCase, carried, notes);
 verifyTrue(testCase, contains(notes, ['[carry-170] malformed: its epochprobemap rows ' ...
     'name a subject other than its own (rat_other@lab)']), notes);
 verifyFalse(testCase, contains(notes, 'name a type other than its own'), notes);
+end
+
+function s = fitSymbolT(x)
+% a tuning fit coefficient's or constraint's symbol: its `symbol` once the
+% schema declares it ([fit symbols need term nodes], Decided by Jess Haley,
+% 2026-12-03, did-schema did_v2_go_forward_class_audit.md: `variable` is then
+% the symbol's registered term), else its variable's name (the symbol as a
+% label, [tuning fit coefficients named by symbol])
+if isfield(x, 'symbol') && ~isempty(x.symbol)
+    s = char(x.symbol);
+else
+    s = char(x.variable.name);
+end
 end

@@ -92,6 +92,18 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %   more values than its model has symbols, stays unplaced and carries the
 %   document (carry-056). `movshon` and `movshon c` are one model, the first
 %   with the constraint C = 0.
+%   AMENDED 2026-12-03 (Decided by Jess Haley, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md [fit symbols need term nodes],
+%   [a fit with an equation names every symbol], [fit terms name their
+%   meaning], [fit symbol terms batch 1] U5; Waltham-Data-Science/did-schema
+%   #474): once the schema in use declares `symbol` on the fit's lists
+%   (jFitSymbolsDeclared), each coefficient's and constraint's `variable` is
+%   the symbol's registered term (did2.convert.tuningFitModels `terms`) and
+%   its `symbol` the writer's symbol, and the fit names its independent
+%   variable (the family's: Direction, Contrast, Spatial or Temporal
+%   Frequency, with its symbol in `equation`) and its dependent variable (the
+%   curve's response variable, symbol `R`); the cubic spline writes the
+%   variables with no symbol. Until then a fit is written as before.
 %
 %   ONE FUNCTION, TOLD APART BY ITS CONSTRAINTS (Jess Haley, 2026-10-27, did-schema
 %   V_eta_go_forward_class_audit.md):
@@ -365,6 +377,10 @@ if ~isempty(fieldnames(fl))
 end
 
 % ---- model fits -------------------------------------------------------------
+% [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03; see NAMED
+% BY SYMBOL): what a fit of a model row needs to name its variables
+fitContext = struct('named', jFitSymbolsDeclared('tuning_curve'), ...
+    'response', response.variable, 'axes', valueAxes);
 fits = {};
 names = fieldnames(srcBlk);
 for k = 1:numel(names)
@@ -372,7 +388,7 @@ for k = 1:numel(names)
     if ~(strcmp(nm, 'fit') || startsWith(nm, 'fit_')) || ~isstruct(srcBlk.(nm))
         continue;
     end
-    [entries, d] = fitEntries(srcBlk.(nm), nm, family);
+    [entries, d] = fitEntries(srcBlk.(nm), nm, family, fitContext);
     fits = [fits, entries]; %#ok<AGROW>
     dropped = [dropped, d]; %#ok<AGROW>
 end
@@ -710,7 +726,7 @@ else
 end
 end
 
-function [entries, dropped] = fitEntries(blk, blockName, family)
+function [entries, dropped] = fitEntries(blk, blockName, family, ctx)
 % one v1 fit block -> one or more model_fit entries
 entries = {};
 dropped = {};
@@ -753,7 +769,7 @@ for g = 1:numel(prefixes)
         if startsWith(model, 'fit_'); model = model(5:end); end
     end
     [model, constraints, spec] = oneFunction(model, blockName, family);
-    [e, d] = oneFit(grp, model, constraints, family, spec);
+    [e, d] = oneFit(grp, model, constraints, family, spec, ctx);
     entries{end+1} = e; %#ok<AGROW>
     dropped = [dropped, prefixed([blockName '.' P], d)]; %#ok<AGROW>
 end
@@ -788,19 +804,25 @@ if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit')
 end
 end
 
-function c = coefficient(variable, x)
+function c = coefficient(variable, x, symbol)
 % a fit's coefficient or constraint: in the new numeric shape the list item
 % {variable, numeric} ([one shape for measured numbers], plan section 8,
 % answer 5: "unit optional, empty for migrated fits since v1 states none"),
-% as did2.build.fitEntry writes it; in the old shape {variable, value}
+% as did2.build.fitEntry writes it; in the old shape {variable, value}.
+% SYMBOL, when given and not empty, is the writer's symbol ([fit symbols need
+% term nodes] G2; jFitNamed).
+c = struct('variable', variable);
+if nargin >= 3 && ~isempty(symbol)
+    c.symbol = symbol;
+end
 if strcmp(did2.build.numericShape(), 'new')
-    c = struct('variable', variable, 'numeric', x);
+    c.numeric = x;
 else
-    c = struct('variable', variable, 'value', x);
+    c.value = x;
 end
 end
 
-function [e, dropped] = oneFit(s, model, constraints, family, spec)
+function [e, dropped] = oneFit(s, model, constraints, family, spec, ctx)
 label = strrep(model, '_', ' ');
 used = {};
 dropped = {};
@@ -819,7 +841,8 @@ if nargin >= 5 && isstruct(spec) && isscalar(spec)
         if ~isempty(p)
             c = cell(1, numel(p));
             for k = 1:numel(p)
-                c{k} = coefficient(symbolLabel(spec.symbols{k}), double(p(k)));
+                [v, sym] = jFitNamed(spec, spec.symbols{k}, ctx.named);
+                c{k} = coefficient(v, double(p(k)), sym);
             end
             e.coefficients = did2.build.list(c{:});
         end
@@ -833,10 +856,19 @@ if nargin >= 5 && isstruct(spec) && isscalar(spec)
     if ~isempty(spec.constraints)
         c = cell(1, size(spec.constraints, 1));
         for k = 1:size(spec.constraints, 1)
-            c{k} = coefficient(symbolLabel(spec.constraints{k, 1}), ...
-                spec.constraints{k, 2});
+            [v, sym] = jFitNamed(spec, spec.constraints{k, 1}, ctx.named);
+            c{k} = coefficient(v, spec.constraints{k, 2}, sym);
         end
         e.constraints = did2.build.list(c{:});
+    end
+    if ctx.named
+        % [fit symbols need term nodes] G3, [a fit with an equation names
+        % every symbol] S2, [fit symbol terms batch 1] U5: the family's
+        % independent variable and the curve's response, each with its
+        % symbol in `equation` (none for the spline)
+        [~, independent] = did2.convert.tuningFitModels(family);
+        e = jFitVariables(e, spec, independent, ctx.response, ...
+            covariateUnit(ctx.axes, independent));
     end
 else
     % [fixture terms F2 and F13-F16] (Decided by Jess Haley, 2026-12-01,
@@ -956,10 +988,28 @@ if numel(p) > numel(spec.symbols)
 end
 end
 
-function t = symbolLabel(symbol)
-% a coefficient's symbol as a label ({node '', name}): never looked up in the
-% term registry, where a one-letter symbol could match a registered name
-t = struct('node', '', 'name', symbol);
+function u = covariateUnit(valueAxes, term)
+% the `unit` of the curve's covariate whose variable is TERM (by node), or []
+% when there is none or it states no unit: a fit's independent variable takes
+% it so that the rule fit_metric_unit (the fit's metrics are in the
+% covariate's unit) holds
+u = [];
+if ~isstruct(valueAxes) || ~isfield(valueAxes, 'covariates') || isempty(term.node)
+    return;
+end
+covs = valueAxes.covariates;
+if iscell(covs); covs = [covs{:}]; end
+if ~isstruct(covs) || ~isfield(covs, 'variable') || ~isfield(covs, 'unit')
+    return;
+end
+for k = 1:numel(covs)
+    v = covs(k).variable;
+    if isstruct(v) && isfield(v, 'node') && strcmpi(strtrim(char(v.node)), term.node) ...
+            && isstruct(covs(k).unit) && ~isempty(covs(k).unit)
+        u = covs(k).unit;
+        return;
+    end
+end
 end
 
 function [out, used, notes, carryReasons] = halfHeightValues(vec)
