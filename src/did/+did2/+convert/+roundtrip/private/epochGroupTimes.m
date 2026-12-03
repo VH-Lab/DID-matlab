@@ -9,7 +9,7 @@ function ids = epochGroupTimes(ctx, epochId)
 %   by such a time, so a reader looking for an epoch's wirings looks through
 %   these times as well as the epoch's own anchor. {} when there are none
 %   (today's schema, or a wiring held for one epoch).
-ids = {};
+ids = cell(1, 0);
 if isempty(ctx) || isempty(epochId)
     return;
 end
@@ -26,7 +26,8 @@ for k = ctxReferrers(ctx, epochId)
     end
     groups = [groups, edgeIds(r, 'parent_id')]; %#ok<AGROW>
 end
-for g = unique(groups, 'stable')
+groups = reshape(unique(groups, 'stable'), 1, []);
+for g = groups
     for k = ctxReferrers(ctx, g{1})
         t = ctx.docs{k};
         if ~any(strcmp(classNameOf(t), {'time_reference', 'relative_time_reference'}))
@@ -37,5 +38,5 @@ for g = unique(groups, 'stable')
         end
     end
 end
-ids = unique(ids, 'stable');
+ids = reshape(unique(ids, 'stable'), 1, []);
 end

@@ -1679,10 +1679,14 @@ end
 % resolveSessionAnchors' relative_to does -- v1_to_v2's per-batch validate does
 % not resolve references (that is the corpus orphan gate), so this is fine.
 % A quarantined observation is a defect and propagates to the 0-quarantine gate.
+groupBodies = {};
+groupTimeOfAc = containers.Map('KeyType', 'char', 'ValueType', 'char');
+groupDocsOfTime = containers.Map('KeyType', 'char', 'ValueType', 'any');
 if tmWirings && acEpochsById.Count > 0
-    [acBodyById, groupBodies, gStats] = groupWirings(acBodyById, acEpochsById, ...
-        acSidById, epochStringById);
-    newBodies = [newBodies, groupBodies];
+    % validated with the wirings below, and emitted with a wiring that
+    % survives (not in newBodies, which is indexed alike with newGroupAnchor)
+    [acBodyById, groupBodies, gStats, groupTimeOfAc, groupDocsOfTime] = groupWirings( ...
+        acBodyById, acEpochsById, acSidById, epochStringById);
     report.wiring_relations_grouped = report.wiring_relations_grouped + gStats.grouped;
     report.wiring_epoch_groups_minted = report.wiring_epoch_groups_minted + gStats.groups;
     report.wiring_group_memberships = report.wiring_group_memberships + gStats.members;
@@ -1692,7 +1696,8 @@ if ~isempty(newBodies) || ~isempty(wiringOnlyRows) || haveClockRefs
     anchorBodies = anchorBodyById.values;
     acBodies = acBodyById.values;
     clockBodies = clockBodyById.values;
-    out = did2.convert.v1_to_v2([newBodies, anchorBodies(:)', acBodies(:)', clockBodies(:)'], ...
+    out = did2.convert.v1_to_v2([newBodies, anchorBodies(:)', acBodies(:)', clockBodies(:)', ...
+        reshape(groupBodies, 1, [])], ...
         'Validate',      options.Validate, ...
         'SchemaCache',   options.SchemaCache, ...
         'TargetVersion', options.TargetVersion);
@@ -1842,6 +1847,21 @@ end
 acKeys = acHasSurvivor.keys;
 for a = 1:numel(acKeys)
     appended{end+1} = producedById(acKeys{a}); %#ok<AGROW>
+end
+% a surviving wiring of an epoch group brings its group, the epochs'
+% memberships and the group's time, once each (#484 W1, W2)
+groupEmitted = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for a = 1:numel(acKeys)
+    if ~isKey(groupTimeOfAc, acKeys{a}); continue; end
+    tId = groupTimeOfAc(acKeys{a});
+    if isKey(groupEmitted, tId); continue; end
+    groupEmitted(tId) = true;
+    gIds = groupDocsOfTime(tId);
+    for g = 1:numel(gIds)
+        if isKey(producedById, gIds{g})
+            appended{end+1} = producedById(gIds{g}); %#ok<AGROW>
+        end
+    end
 end
 % Clock references: emitted where a surviving observation names them.
 clockKeys = clockHasSurvivor.keys;
@@ -3068,7 +3088,8 @@ for i = 1:numel(channels)
 end
 end
 
-function [acBodyById, out, stats] = groupWirings(acBodyById, acEpochsById, acSidById, epochStringById)
+function [acBodyById, out, stats, timeOfAc, docsOfTime] = groupWirings(acBodyById, ...
+        acEpochsById, acSidById, epochStringById)
 %GROUPWIRINGS THE TIME MODEL (DID-matlab #484 W1, W2). Decided by Jess
 %   Haley, 2026-12-02 (did-schema did_v2_go_forward_class_audit.md):
 %   [a wiring names its epoch group through its time]: a wiring recorded once
@@ -3084,9 +3105,13 @@ function [acBodyById, out, stats] = groupWirings(acBodyById, acEpochsById, acSid
 %   today (Claude's reading: a set of one is the epoch itself). OUT holds
 %   each group entity, its member_of relations and its time, once per
 %   (session, epoch set). The wiring bodies in ACBODYBYID are rewritten to
-%   name the group's time.
+%   name the group's time. TIMEOFAC: wiring id -> its group's time id;
+%   DOCSOFTIME: group time id -> the ids of the group, its memberships and
+%   its time (emitted with a surviving wiring).
 stats = struct('grouped', 0, 'groups', 0, 'members', 0);
 out = {};
+timeOfAc = containers.Map('KeyType', 'char', 'ValueType', 'char');
+docsOfTime = containers.Map('KeyType', 'char', 'ValueType', 'any');
 made = containers.Map('KeyType', 'char', 'ValueType', 'char');   % group key -> time id
 groupType = did2.convert.registeredTerm(did2.build.vocabulary('entity_type', 'group'), 'Group');
 memberOf = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member of');
@@ -3100,6 +3125,7 @@ for k = 1:numel(ids)
     sid = acSidById(acId);
     gKey = [sid '|' strjoin(epochs, ',')];
     if ~isKey(made, gKey)
+        first = numel(out) + 1;
         what = struct('session_id', sid, 'epoch_ids', {reshape(epochs, 1, [])});
         groupId = did2.convert.contentId('epoch group', what);
         labels = cellfun(@(e) epochLabel(epochStringById, e), epochs, 'UniformOutput', false);
@@ -3121,10 +3147,17 @@ for k = 1:numel(ids)
         if isa(t, 'did2.document'); t = t.toStruct(); end
         out{end+1} = t; %#ok<AGROW>
         made(gKey) = char(t.base.id);
+        docsOfTime(char(t.base.id)) = cellfun(@docIdOf, out(first:end), 'UniformOutput', false);
     end
     acBodyById(acId) = withTime(acBodyById(acId), made(gKey));
+    timeOfAc(acId) = made(gKey);
     stats.grouped = stats.grouped + 1;
 end
+end
+
+function id = docIdOf(d)
+% a built document's base.id
+if isa(d, 'did2.document'); id = char(d.get('base.id')); else; id = char(d.base.id); end
 end
 
 function s = epochLabel(epochStringById, epochId)

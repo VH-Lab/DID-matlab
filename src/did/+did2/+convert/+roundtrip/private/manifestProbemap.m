@@ -453,7 +453,7 @@ times = {anchorId};
 anchor = ctxDoc(ctx, anchorId);
 if ~isempty(anchor)
     epochOf = [edgeIds(anchor, 'frame_id'), edgeIds(anchor, 'referent_id')];
-    for e = unique(epochOf(~cellfun(@isempty, epochOf)), 'stable')
+    for e = reshape(unique(epochOf(~cellfun(@isempty, epochOf)), 'stable'), 1, [])
         times = [times, epochGroupTimes(ctx, e{1})]; %#ok<AGROW>
     end
 end
