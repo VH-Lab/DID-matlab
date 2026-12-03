@@ -1519,17 +1519,23 @@ if did2.convert.timeModel()
     rel = did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, 'EndSeconds', 70, ...
         'OriginRelation', w, 'SessionId', sid);
     verifyEqual(testCase, rel.time_reference.value.end.seconds, 70);
-    approxStart = @() did2.build.document('time_reference', struct('value', ...
-        struct('start', struct('datetime', '2024-03-01T09:00:00.000Z', 'approximate', true))), ...
-        'SessionId', sid);
-    if did2.unittest.helpers.timeCellsAreLeaves()
+    if any(strcmp(did2.build.timeSlots('datetime'), 'approximate'))
         % [a time's start and end are time or datetime cells] (Jess Haley,
-        % 2026-12-03): a datetime cell states `approximate`. INVERTED from
-        % refused (did2:build:unknownField)
-        t = approxStart();
+        % 2026-12-03; did-schema #449 at 0e44ba95 and later): each end is a
+        % `datetime` cell with its own `approximate` and `source_value`, so an
+        % approximate start beside an exact end is written, end by end
+        % (testBuildTimeCells has the rest)
+        t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
+            'StartApproximate', true, 'EndDatetime', '2024-03-01T10:00:00.000Z', ...
+            'EndSourceValue', '1 Mar 2024 11:00', 'SessionId', sid);
         verifyTrue(testCase, t.time_reference.value.start.approximate);
+        verifyEqual(testCase, t.time_reference.value.end.source_value, '1 Mar 2024 11:00');
+        verifyFalse(testCase, isfield(t.time_reference.value.end, 'approximate') ...
+            && isequal(t.time_reference.value.end.approximate, true), 'the end is exact');
     else
-        verifyError(testCase, approxStart, 'did2:build:unknownField');
+        verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+            struct('start', struct('datetime', '2024-03-01T09:00:00.000Z', 'approximate', true))), ...
+            'SessionId', sid), 'did2:build:unknownField');
     end
     return;
 end
@@ -1594,17 +1600,24 @@ if timeModel
     % `clock_tolerance` ([time readings have no clock term]).
     verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
         'Tolerance', [300 0], 'SessionId', sid), 'did2:schema:missingClass');
-    tolStart = @() did2.build.document('time_reference', struct('value', ...
-        struct('start', struct('seconds', 10, 'tolerance', struct('minus', 60, 'plus', 60)))), ...
-        'SessionId', sid);
-    if did2.unittest.helpers.timeCellsAreLeaves()
+    if any(strcmp(did2.build.timeSlots('seconds'), 'tolerance'))
         % [a time's start and end are time or datetime cells] (Jess Haley,
-        % 2026-12-03): a time cell states its `tolerance` (a hand-written
-        % +-60 s time). INVERTED from refused (did2:build:unknownField)
-        t = tolStart();
-        verifyEqual(testCase, t.time_reference.value.start.tolerance, struct('minus', 60, 'plus', 60));
+        % 2026-12-03): a `time` cell carries its own bound, as v1's did; the
+        % 'StartTolerance' / 'EndTolerance' options write it
+        % (testBuildTimeCells has the rest)
+        t = did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, ...
+            'StartTolerance', [300 0], 'EndSeconds', 20, 'EndTolerance', [0 0], ...
+            'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
+        v = t.time_reference.value;
+        verifyEqual(testCase, v.start.tolerance, struct('minus', 300, 'plus', 0));
+        verifyTrue(testCase, v.start.approximate, 'a non-zero bound sets approximate');
+        verifyEqual(testCase, v.end.tolerance, struct('minus', 0, 'plus', 0));
+        verifyFalse(testCase, isfield(v.end, 'approximate') && isequal(v.end.approximate, true), ...
+            '[0 0] states exact; not approximate');
     else
-        verifyError(testCase, tolStart, 'did2:build:unknownField');
+        verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+            struct('start', struct('seconds', 10, 'tolerance', struct('minus', 60, 'plus', 60)))), ...
+            'SessionId', sid), 'did2:build:unknownField');
     end
     t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
         'ClockTolerance', 5, 'SessionId', sid);

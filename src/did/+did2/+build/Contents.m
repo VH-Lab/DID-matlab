@@ -23,6 +23,14 @@
 %     absoluteTimeReference  a wall-clock (UTC) instant or interval
 %     timeReference          the time model's one time (did-schema #306),
 %                            only on a schema that declares it
+%     timeValue              a time's value {start, end}, each end a `time`
+%                            or `datetime` cell with its own approximate,
+%                            tolerance and source record where the schema
+%                            declares them; for timeReference or an
+%                            interaction's inline time
+%     timeSlots              the slots the loaded schema declares on a
+%                            time's start or end cell ([a time's start and
+%                            end are time or datetime cells])
 %     directedRelation       child <relation> parent
 %     pipelineMembership     a pipeline's programs `member of` it, ordered
 %                            from 0 ([pipeline steps use member of])
