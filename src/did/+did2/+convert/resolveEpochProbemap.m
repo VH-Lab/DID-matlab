@@ -933,8 +933,17 @@ for k = 1:n
                 arcStamp = baseField(arcB, 'creation_timestamp');
                 if isempty(arcStamp); arcStamp = baseField(arcB, 'datestamp'); end
                 if isempty(arcStamp); arcStamp = datestamp; end
+                % [every epoch clock time names its system's device] (T7, Jess
+                % Haley, 2026-12-03): the archive's clocks are its rig's
+                % (the system whose file navigator read it), owned by that
+                % rig's device
+                arcOwner = '';
+                if did2.convert.timeModel(options.SchemaCache) && isKey(systemIdByNavId, fnId) ...
+                        && isKey(deviceOfSystem, systemIdByNavId(fnId))
+                    arcOwner = deviceOfSystem(systemIdByNavId(fnId));
+                end
                 [crefs, cstats] = did2.convert.epochClockReferences( ...
-                    archiveEpochTable(arcB), char(epochDocId), char(sid), char(arcStamp));
+                    archiveEpochTable(arcB), char(epochDocId), char(sid), char(arcStamp), arcOwner);
                 if did2.convert.timeModel(options.SchemaCache)
                     % THE TIME MODEL: an archive's clock is the epoch's time on
                     % that clock; where epochMint wrote it for one device (the

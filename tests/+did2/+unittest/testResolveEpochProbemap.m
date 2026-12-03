@@ -1100,6 +1100,27 @@ function testADissolvedElementEpochKeepsItsClockOrder(testCase)
 for how = {'tied', 'untied'}
     [bodies, out, rep] = dissolvedBatch(how{1}, 'exp_global_time,dev_local_time', ...
         fliplr(TWO_CLOCK_T0T1()));
+    if did2.convert.timeModel()
+        % THE TIME MODEL: [an epoch's main clock is its seconds clock] (Decided
+        % by Jess Haley, 2026-12-03, T6): no clock position is written, and a
+        % reader rebuilds v1's epoch_clock with dev_local_time first, then the
+        % others in did2.convert.epochClockOrder. A v1 list that starts with
+        % another clock is therefore rebuilt in that order: its epoch_clock
+        % and t0_t1 are reported changed, and nothing else is. (Measured
+        % 2026-12-03 over the six test corpora: no v1 epoch lists another
+        % clock first, so no corpus epoch takes this path.)
+        assertEqual(testCase, rep.acquisition_epoch_dissolved, 1, how{1});
+        r = did2.convert.roundtrip.wholeBatch(bodies, out);
+        assertTrue(testCase, failedSource(r, 'ee_rt'), [how{1} ': the reorder is not reported']);
+        f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
+        lost = f(1).lost;
+        if isstruct(lost); lost = {lost.path}; end
+        verifyEqual(testCase, sort(reshape(cellstr(lost), 1, [])), ...
+            {'element_epoch.epoch_clock', 'element_epoch.t0_t1'}, failureText(r, 'ee_rt'));
+        verifyEmpty(testCase, f(1).invented, failureText(r, 'ee_rt'));
+        verifyEmpty(testCase, f(1).unplaced, failureText(r, 'ee_rt'));
+        continue;
+    end
     verifyDissolvedRoundTrip(testCase, bodies, out, rep, 'ee_rt');
 end
 end

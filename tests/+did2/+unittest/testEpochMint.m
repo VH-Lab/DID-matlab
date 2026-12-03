@@ -480,6 +480,46 @@ epochs = ofClass(out, 'epoch');
 verifyEqual(testCase, numel(epochs), 1, 'ONE epoch for the one recording');
 end
 
+function testTwoSystemsOnOneClockStayTwoTimesAndBothRoundTrip(testCase)
+% THE TIME MODEL ONLY (today's shape: testTwoSystemsOnOneEpochGiveTwoReferencesOfOneClock).
+% [every epoch clock time names its system's device] (Decided by Jess Haley,
+% 2026-12-03, T7): two systems read one epoch on one clock with different
+% t0_t1; each reading is its system's device's time, its id derived from
+% (epoch, clock, owner), so the two stay two times (did2.convert.keepTimesOnce
+% never drops a differing reading), and both element_epochs round trip.
+did2.unittest.helpers.assumeTimeModel(testCase, ...
+    'today''s two references per system are checked by testTwoSystemsOnOneEpochGiveTwoReferencesOfOneClock');
+a = elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1');
+b = elementEpochBody('ee_2', 'sess_1', 't00001', 'elem_2');
+b.element_epoch.t0_t1 = [0, 120.5];
+v1 = [{sessionBody('sess_doc_1', 'sess_1', 'ref'), a, b}, ...
+    rigBodies('sess_1', 't00001', {'elem_1'}, 'rig1'), ...
+    rigBodies('sess_1', 't00001', {'elem_2'}, 'rig2')];
+out = mintFrom(v1);
+times = ofClass(out, 'time_reference');
+owned = {};
+ends = [];
+for k = 1:numel(times)
+    t = times{k}.toStruct();
+    o = depValueOf(times{k}, 'clock_owner_id');
+    if isempty(o) || ~isfield(t.time_reference.value, 'start') || ~isfield(t.time_reference.value.start, 'seconds')
+        continue;
+    end
+    owned{end+1} = o; %#ok<AGROW>
+    ends(end+1) = t.time_reference.value.end.seconds; %#ok<AGROW>
+end
+verifyEqual(testCase, sort(owned), sort({rigDeviceOf(out, 'daq_rig1'), rigDeviceOf(out, 'daq_rig2')}), ...
+    'each system''s reading is its device''s time');
+verifyEqual(testCase, numel(unique(ends)), 2, 'the two differing readings are both kept');
+ids = cellfun(@(d) char(d.get('base.id')), times, 'UniformOutput', false);
+verifyEqual(testCase, numel(unique(ids)), numel(ids), 'no two times share an id');
+r = did2.convert.roundtrip.wholeBatch(v1, out);
+for id = {'ee_1', 'ee_2'}
+    bad = ~isempty(r.failures) && any(arrayfun(@(f) strcmp(f.source_id, id{1}), r.failures));
+    verifyFalse(testCase, bad, sprintf('%s does not round trip', id{1}));
+end
+end
+
 function c = rigBodies(sessionId, epochId, elementIds, rigName)
 %RIGBODIES What ties an acquisition_epoch to its acquisition system
 %   ([device clocks on one epoch]): one direct did_v1 element per ELEMENTIDS

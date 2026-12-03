@@ -2210,6 +2210,9 @@ if emitted < numel(mintedIds)
 end
 
 result.migrated = docs;
+if did2.convert.timeModel(options.SchemaCache)
+    [result.migrated, report.epoch_lift_times_owned] = ownLiftedTimes(result.migrated);
+end
 result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
 result.summary = recountSummary(result);
 % The schema authority's own counters, carried out with the report so
@@ -3264,6 +3267,104 @@ function k = pairKey(sessionId, epochString)
 %   between the writer and the reader resolves to nothing while looking like a
 %   data problem, and four copies is four chances for that.
 k = did2.convert.epochIndex.pairKey(sessionId, epochString);
+end
+
+function [docs, nOwned] = ownLiftedTimes(docs)
+%OWNLIFTEDTIMES [every epoch clock time names its system's device] (T7,
+%   Decided by Jess Haley, 2026-12-03; did-schema #306): the epoch times an
+%   ingested lift wrote in pass 1 (+migrators_j/daqreader_epochdata_ingested,
+%   did2.convert.epochClockReferences) name no owner, since pass 1 does not
+%   see the acquisition system. Here the lift's v1 source, kept in the batch,
+%   names its reader (daqreader_id) and its epoch (epoch_id); the
+%   acquisition system with that reader names its device, and each owner-less
+%   time with a reading framed by that epoch becomes that device's: its
+%   clock_owner_id is the device and its id is content-derived from (epoch,
+%   clock, owner) as did2.convert.epochTime derives it, every edge naming the
+%   old id renamed. A reader no system names, or a system with no device,
+%   leaves the times as they are (an untied epoch has no owner, R3).
+nOwned = 0;
+bodies = cell(1, numel(docs));
+for k = 1:numel(docs)
+    try
+        if isa(docs{k}, 'did2.document'); bodies{k} = docs{k}.toStruct(); else; bodies{k} = docs{k}; end
+    catch
+        bodies{k} = [];
+    end
+end
+deviceOfReader = containers.Map('KeyType', 'char', 'ValueType', 'char');
+configs = did2.convert.acquisitionConfigurationNames();
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~any(strcmp(classNameOf(b), configs)); continue; end
+    r = depValueOf(b, 'reader_id');
+    d = depValueOf(b, 'device_id');
+    if isempty(r) || isempty(d); continue; end
+    if isKey(deviceOfReader, r) && ~strcmp(deviceOfReader(r), d)
+        deviceOfReader(r) = '';   % two devices read by one reader: no owner chosen
+    else
+        deviceOfReader(r) = d;
+    end
+end
+ownerOfEpoch = containers.Map('KeyType', 'char', 'ValueType', 'char');
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~any(strcmp(classNameOf(b), {'daqreader_epochdata_ingested', ...
+            'daqreader_mfdaq_epochdata_ingested'}))
+        continue;
+    end
+    r = depValueOf(b, 'daqreader_id');
+    e = depValueOf(b, 'epoch_id');
+    if isempty(r) || isempty(e) || ~isKey(deviceOfReader, r) || isempty(deviceOfReader(r)); continue; end
+    if isKey(ownerOfEpoch, e) && ~strcmp(ownerOfEpoch(e), deviceOfReader(r))
+        ownerOfEpoch(e) = '';   % two systems' lifts on one epoch string: each must name its own
+    else
+        ownerOfEpoch(e) = deviceOfReader(r);
+    end
+end
+if ownerOfEpoch.Count == 0; return; end
+renamed = containers.Map('KeyType', 'char', 'ValueType', 'char');
+for k = 1:numel(bodies)
+    t = bodies{k};
+    if ~isstruct(t) || ~strcmp(classNameOf(t), 'time_reference') ...
+            || ~isempty(depValueOf(t, 'clock_owner_id')) ...
+            || ~isfield(t, 'time_reference') || ~isfield(t.time_reference, 'value') ...
+            || ~isstruct(t.time_reference.value) || ~isfield(t.time_reference.value, 'start')
+        continue;
+    end
+    f = depValueOf(t, 'frame_id');
+    if isempty(f) || ~isKey(ownerOfEpoch, f) || isempty(ownerOfEpoch(f)); continue; end
+    owner = ownerOfEpoch(f);
+    v = t.time_reference.value;
+    clk = 'dev_local_time';
+    if isstruct(v.start) && isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
+        clk = 'exp_global_time';
+        if endsWith(char(v.start.datetime), 'Z'); clk = 'utc'; end
+    end
+    old = char(t.base.id);
+    t.base.id = did2.convert.contentId(sprintf('epoch time %s on %s', clk, owner), ...
+        struct('base', struct('id', f)));
+    t = addDep(t, 'clock_owner_id', owner);
+    renamed(old) = char(t.base.id);
+    bodies{k} = t;
+    docs{k} = did2.document(t);
+    nOwned = nOwned + 1;
+end
+if renamed.Count == 0; return; end
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~isfield(b, 'depends_on') || isempty(b.depends_on) || iscell(b.depends_on); continue; end
+    changed = false;
+    for j = 1:numel(b.depends_on)
+        for fld = {'value', 'document_id'}
+            if isfield(b.depends_on, fld{1}) && ischar(b.depends_on(j).(fld{1})) ...
+                    && isKey(renamed, b.depends_on(j).(fld{1}))
+                b.depends_on(j).(fld{1}) = renamed(b.depends_on(j).(fld{1}));
+                changed = true;
+            end
+        end
+    end
+    if changed; docs{k} = did2.document(b); end
+end
 end
 
 function cn = classNameOf(b)
