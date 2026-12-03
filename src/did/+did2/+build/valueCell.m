@@ -111,8 +111,6 @@ if isempty(cellName) || ~strcmp(cellOwner, typeName)
 end
 def = fieldDef(cache, typeName, cellName);
 subDefs = asDefs(getSub(def));
-% the data-body flag is set by the statement ('DataBody'), not from numbers
-subDefs = subDefs(~cellfun(@(d) strcmp(char(d.name), 'external'), subDefs));
 logicalBlock = did2.schema.cache.declaresLogicalBlock(def);
 if logicalBlock && ~isNew
     % did-schema declares logical's value as the block (#346): its old

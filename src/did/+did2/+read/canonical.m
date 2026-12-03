@@ -247,7 +247,7 @@ if ~isempty(canonNames)
     end
     return;
 end
-skip = {'source_value', 'source_numeric', 'source_unit', 'approximate', 'tolerance', 'external'};
+skip = {'source_value', 'source_numeric', 'source_unit', 'approximate', 'tolerance'};
 fn = fieldnames(e);
 for k = 1:numel(fn)
     if any(strcmp(fn{k}, skip))

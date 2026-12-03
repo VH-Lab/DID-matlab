@@ -2,20 +2,22 @@ function tests = testBuildKindCells
 %TESTBUILDKINDCELLS did2.build writes, and DID-matlab reads, a statement's
 %   value cell under the name the schema gives it: today's role field `value`
 %   with a `data_body` flag on did-schema `main`, and a field named for the
-%   value kind with `external` inside it where the schema says so (did-schema
-%   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
-%   2026-12-02 [a quantity cell is named for its kind], [a kind's slot is
-%   named for its unit or its quantity]; 2026-12-01 [data_body flag is
-%   external]; did-schema #414).
+%   value kind with the flag `external` beside it where the schema says so
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-12-02 [a quantity cell is named for its kind], [a kind's slot
+%   is named for its unit or its quantity]; 2026-12-01 [data_body flag is
+%   external]; 2026-12-03 [external is declared on value, not in the kind
+%   cell]; did-schema #414).
 %
 %   did-schema does not declare kind cells yet. setupOnce builds each writer's
 %   document on the loaded (nested) schema, then on a FLAT copy whose value
-%   kinds name their cell for the kind and carry `external` in it
+%   kinds name their cell for the kind and whose `value` declares `external`
 %   (did2.unittest.helpers.flatLayoutSchema, 'KindCells', true), with the same
 %   inputs, ids and timestamps. Callers are unchanged: they pass `value` and
 %   'DataBody' as today. The tests check that
 %     - on the kind-cell schema the cell is named for the kind, there is no
-%       `value` and no `data_body`, and `external` is in the cell;
+%       `value` and no `data_body`, and `external` is top-level, never in
+%       the cell;
 %     - the cell holds what the nested `value` holds, and `external` what
 %       `data_body` says;
 %     - did2.schema.cache/valueCellIn reads cell and flag in both;
@@ -70,7 +72,7 @@ for k = 1:numel(kinds)
     verifyEqual(testCase, owner, kinds{k});
     subs = cellfun(@(d) char(d.name), defsOf(def.fields), ...
         'UniformOutput', false);
-    verifyTrue(testCase, any(strcmp(subs, 'external')), kinds{k});
+    verifyFalse(testCase, any(strcmp(subs, 'external')), [kinds{k} ': the cell carries no flag']);
     [nName, ~, nOwner] = testCase.TestData.nested.valueCellField(kinds{k});
     verifyEqual(testCase, nName, 'value', [kinds{k} ': today''s schema names it value']);
     verifyEqual(testCase, nOwner, kinds{k});
@@ -80,10 +82,14 @@ verifyEqual(testCase, c.valueCellField('observation', 'temperature'), 'temperatu
 verifyEqual(testCase, c.valueCellField('clock_alignment'), 'polynomial');
 verifyEqual(testCase, testCase.TestData.nested.valueCellField('clock_alignment'), 'value');
 verifyEqual(testCase, c.valueCellField('entity'), '', 'an entity holds no value cell');
+own = cellfun(@(d) char(d.name), c.ownFields('value'), 'UniformOutput', false);
+verifyTrue(testCase, any(strcmp(own, 'external')) && ~any(strcmp(own, 'data_body')), ...
+    '`value` declares `external`');
 end
 
-function testAnEmbeddedCellCarriesNoFlag(testCase)
-% a dose's `mass` is a mass cell, but the data-body flag is the statement's
+function testAnEmbeddedCellHasTheKindsShape(testCase)
+% a dose's `mass` is a mass cell: the same fields as a statement's `mass`
+% ([external is declared on value, not in the kind cell]: one shape)
 c = testCase.TestData.flat;
 d = c.getClass('dose');
 f = defsOf(d.fields);
@@ -93,7 +99,31 @@ massDef = subs{cellfun(@(x) strcmp(char(x.name), 'mass'), subs)};
 inner = cellfun(@(x) char(x.name), defsOf(massDef.fields), ...
     'UniformOutput', false);
 verifyTrue(testCase, any(strcmp(inner, 'grams')), 'the embedded mass cell is expanded');
-verifyFalse(testCase, any(strcmp(inner, 'external')), 'and carries no `external`');
+[~, own] = c.valueCellField('mass');
+mine = cellfun(@(x) char(x.name), defsOf(own.fields), 'UniformOutput', false);
+verifyEqual(testCase, inner, mine, 'the embedded cell has the kind cell''s fields');
+end
+
+function testOnlyTheStatementsCellIsASeries(testCase)
+% the value kind's own cell holds a series (`grams` an array); a copy
+% embedded in a dose holds one reading
+c = testCase.TestData.flat;
+[~, own] = c.valueCellField('mass');
+[defs, kind] = did2.schema.numericShapeFields(own.fields, 'mass', ...
+    did2.schema.classCanonical('mass', c));
+verifyEqual(testCase, kind, 'cell');
+g = defs{cellfun(@(x) strcmp(char(x.name), 'grams'), defs)};
+verifyTrue(testCase, isfield(g, 'series') && g.series, 'the statement''s cell: a series');
+d = c.getClass('dose');
+f = defsOf(d.fields);
+cellDef = f{cellfun(@(x) strcmp(char(x.name), 'dose'), f)};
+subs = defsOf(cellDef.fields);
+massDef = subs{cellfun(@(x) strcmp(char(x.name), 'mass'), subs)};
+[defs, kind] = did2.schema.numericShapeFields(massDef.fields, 'mass', ...
+    did2.schema.classCanonical('mass', c));
+verifyEqual(testCase, kind, 'cell');
+g = defs{cellfun(@(x) strcmp(char(x.name), 'grams'), defs)};
+verifyFalse(testCase, isfield(g, 'series') && g.series, 'the embedded cell: one reading');
 end
 
 % ===================== the writers ===========================================
@@ -114,16 +144,18 @@ for k = 1:numel(w)
     f = fd{k};
     n = nd{k};
     what = w(k).name;
-    verifyTrue(testCase, isfield(f, w(k).cell), [what ': the cell is named for its kind']);
     verifyFalse(testCase, isfield(f, 'value'), [what ': no `value`']);
     verifyFalse(testCase, isfield(f, 'data_body'), [what ': no `data_body`']);
-    fv = f.(w(k).cell);
     if w(k).external
-        verifyEqual(testCase, fv, struct('external', true), [what ': only the flag']);
+        verifyEqual(testCase, f.external, true, [what ': `external` at the top level']);
+        verifyFalse(testCase, isfield(f, w(k).cell), [what ': no inline cell']);
         verifyTrue(testCase, n.value.data_body, [what ': nested, `data_body` on the value block']);
         verifyFalse(testCase, isfield(n.(w(k).owner), 'value'), what);
         continue;
     end
+    verifyTrue(testCase, isfield(f, w(k).cell), [what ': the cell is named for its kind']);
+    fv = f.(w(k).cell);
+    verifyFalse(testCase, isstruct(fv) && isfield(fv, 'external'), [what ': no flag in the cell']);
     nv = n.(w(k).owner).value;
     verifyEqual(testCase, fv, nv, [what ': the cell holds what `value` holds']);
 end
@@ -190,9 +222,12 @@ f = testCase.TestData.flatDocs{strcmp({testCase.TestData.writers.name}, 'voltage
 verifyError(testCase, @() c.validateDocument(rmfield(f, 'voltage')), ...
     'did2:validation:valueNowhere');
 % `external` false is not a value
-g = f;
-g.voltage = struct('external', false);
+g = rmfield(f, 'voltage');
+g.external = false;
 verifyError(testCase, @() c.validateDocument(g), 'did2:validation:valueNowhere');
+% `external` true is
+g.external = true;
+c.validateDocument(g);   % no error
 end
 
 function testACallerMayNameTheCellItself(testCase)

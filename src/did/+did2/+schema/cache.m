@@ -245,6 +245,17 @@ classdef cache < handle
                     obj.loadedClasses(className) = s;
                 end
             end
+            % A value kind's own cell, named for the kind ([a quantity cell
+            % is named for its kind], Jess Haley, 2026-12-02), is the
+            % statement's cell and holds a series, as `value` did: its slots
+            % are marked `kind_cell_slot` for did2.schema.numericShapeFields.
+            % A copy embedded elsewhere (a dose's `mass`) is not
+            % (valueCellDef drops the mark).
+            [tagged, changed] = did2.schema.cache.markKindCell(s, className);
+            if changed
+                s = tagged;
+                obj.loadedClasses(className) = s;
+            end
         end
 
         function tf = namesValueClass(obj, typeName)
@@ -906,10 +917,11 @@ classdef cache < handle
             %   holds (in the field valueCellField names; at the top level of
             %   a flat document, in its kind's block of a nested one), or []
             %   when S holds none; EXTERNAL is true when the value's bytes are
-            %   in data bodies: `external` true inside the cell (did-schema
-            %   [data_body flag is external], Jess Haley, 2026-12-01; [a
-            %   quantity cell is named for its kind], 2026-12-02: the flag
-            %   sits in the kind cell), or today's `data_body` true; NAME is
+            %   in data bodies: `external` true (did-schema [data_body flag is
+            %   external], Jess Haley, 2026-12-01), declared by `value` and so
+            %   at the top level of a flat document beside the cell, never in
+            %   it ([external is declared on value, not in the kind cell],
+            %   2026-12-03), or today's `data_body` true; NAME is
             %   the cell's field name. A document stamped did_v1, or of a class
             %   this schema does not hold, has none.
             arguments
@@ -959,17 +971,14 @@ classdef cache < handle
                 v = cellHolder.(name);
             end
             for k = 1:numel(holders)
-                if isfield(holders{k}, 'data_body')
-                    d = holders{k}.data_body;
-                    if (islogical(d) || isnumeric(d)) && ~isempty(d) && all(d(:))
-                        external = true;
+                for flag = {'external', 'data_body'}
+                    if isfield(holders{k}, flag{1})
+                        d = holders{k}.(flag{1});
+                        if (islogical(d) || isnumeric(d)) && ~isempty(d) && all(d(:))
+                            external = true;
+                        end
                     end
                 end
-            end
-            if isstruct(v) && ~isempty(v) && isfield(v, 'external')
-                flags = {v.external};
-                external = external || all(cellfun(@(x) (islogical(x) || isnumeric(x)) ...
-                    && ~isempty(x) && all(x(:)), flags));
             end
         end
 
@@ -1766,6 +1775,41 @@ classdef cache < handle
     end
 
     methods (Static)
+        function [s, changed] = markKindCell(s, className)
+            % markKindCell - S (a parsed class) with the slots of its own
+            %   cell named for CLASSNAME marked `kind_cell_slot`, when the
+            %   class descends directly from `value` (see getClass).
+            changed = false;
+            if ~isfield(s, 'document_class') || ~isfield(s.document_class, 'superclasses') ...
+                    || isempty(s.document_class.superclasses) || ~isfield(s, 'fields') ...
+                    || isempty(s.fields)
+                return;
+            end
+            sc = s.document_class.superclasses;
+            if iscell(sc); sc = [sc{:}]; end
+            if ~isstruct(sc) || ~isfield(sc, 'class_name') || ~any(strcmp({sc.class_name}, 'value'))
+                return;
+            end
+            defs = did2.schema.cache.asCellOfDefs(s.fields);
+            for k = 1:numel(defs)
+                d = defs{k};
+                if ~isstruct(d) || ~isfield(d, 'name') || ~strcmp(char(d.name), className) ...
+                        || ~isfield(d, 'fields') || isempty(d.fields)
+                    continue;
+                end
+                subs = did2.schema.cache.asCellOfDefs(d.fields);
+                for j = 1:numel(subs)
+                    subs{j}.kind_cell_slot = true;
+                end
+                d.fields = subs;
+                defs{k} = d;
+                changed = true;
+            end
+            if changed
+                s.fields = defs;
+            end
+        end
+
         function tf = declaresLogicalBlock(fieldDef)
             % declaresLogicalBlock - true when FIELDDEF (a `value` field
             %   definition) declares the block {logical: boolean} and nothing
@@ -1782,10 +1826,6 @@ classdef cache < handle
             if isstruct(subs)
                 subs = num2cell(reshape(subs, 1, []));
             end
-            % the data-body flag a kind cell carries ([data_body flag is
-            % external], Jess Haley, 2026-12-01) is not a value field
-            subs = subs(~cellfun(@(d) isstruct(d) && isfield(d, 'name') ...
-                && strcmp(char(d.name), 'external'), subs));
             tf = numel(subs) == 1 && isstruct(subs{1}) && isfield(subs{1}, 'name') ...
                 && strcmp(char(subs{1}.name), 'logical') && isfield(subs{1}, 'type') ...
                 && strcmp(char(subs{1}.type), 'boolean');
@@ -3086,15 +3126,17 @@ classdef cache < handle
                     end
                 end
             end
-            % an embedded cell (a dose's `mass`) carries no data-body flag:
-            % `external` is the statement's own cell's ([data_body flag is
-            % external], Jess Haley, 2026-12-01)
+            % a copy embedded elsewhere (a dose's `mass`) is one reading, not
+            % the statement's series: its slots lose the kind-cell mark
+            % (getClass, markKindCell)
             if ~isempty(def) && isfield(def, 'fields') && ~isempty(def.fields)
                 subs = did2.schema.cache.asCellOfDefs(def.fields);
-                keep = ~cellfun(@(d) isstruct(d) && isfield(d, 'name') ...
-                    && strcmp(char(d.name), 'external'), subs);
-                if ~all(keep)
-                    def.fields = subs(keep);
+                marked = cellfun(@(d) isstruct(d) && isfield(d, 'kind_cell_slot'), subs);
+                if any(marked)
+                    for j = find(marked)
+                        subs{j} = rmfield(subs{j}, 'kind_cell_slot');
+                    end
+                    def.fields = subs;
                 end
             end
         end
@@ -3829,14 +3871,10 @@ classdef cache < handle
             end
             % the value cell and its data-body flag, in either layout and
             % under either name (valueCellIn: `value` and `data_body` today,
-            % the kind cell with `external` in it once did-schema declares it)
+            % the kind cell and `external` once did-schema declares them)
             [value, external] = obj.valueCellIn(s);
             if external
                 return;
-            end
-            if isstruct(value) && isfield(value, 'external')
-                % the flag alone (false) states no value
-                value = rmfield(value, 'external');
             end
             if isfield(s, 'depends_on') && ~isempty(s.depends_on)
                 d = s.depends_on;

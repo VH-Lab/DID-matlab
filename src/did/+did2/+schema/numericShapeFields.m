@@ -125,10 +125,12 @@ elseif ~has('variable') && has('source_unit') ...
     kind = 'cell';
     % a statement's own cell holds a series: today the role field `value`;
     % once did-schema names the cell for its kind ([a quantity cell is named
-    % for its kind], Jess Haley, 2026-12-02) it is the cell that carries the
-    % data-body flag `external` ([data_body flag is external]), which an
-    % embedded cell (a dose's `mass`) does not (cache/valueCellDef)
-    isSeries = strcmp(char(parentName), 'value') || has('external');
+    % for its kind], Jess Haley, 2026-12-02) it is the value kind's own cell,
+    % whose slots the schema cache marks `kind_cell_slot` (cache/getClass,
+    % markKindCell); a copy embedded elsewhere (a dose's `mass`) has the same
+    % fields but no mark (cache/valueCellDef)
+    isSeries = strcmp(char(parentName), 'value') ...
+        || any(cellfun(@(d) isstruct(d) && isfield(d, 'kind_cell_slot'), defs));
     defs = cellFields(defs, names, isSeries, canonicalNames);
 end
 end
