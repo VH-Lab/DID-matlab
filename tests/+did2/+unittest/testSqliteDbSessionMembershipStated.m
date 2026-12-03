@@ -202,11 +202,14 @@ end
 
 function testIncrementalOrRebuildEqualsAFullRebuild(testCase)
 % [the session index rebuilds past 1% of an add], [a batch remove rebuilds
-% past 1% or 200 documents]: with the threshold at 10% of these small
-% databases (testHookSetRebuildThreshold; 1% of 25 documents is under one),
-% adds of 1 to 4 documents and batch removes of 1 to 4 fall on either side
-% of it, and after every step the index equals a full rebuild, both when the
-% step rebuilt it and when the step updated it
+% past 1% or 200 documents]: each step, an add of 1 to 4 documents or a
+% batch remove of 1 to 4, is put at random on one side of the threshold or
+% the other (testHookSetRebuildThreshold: 0, every batch rebuilds; Inf, every
+% batch is updated incrementally; on these small graphs 1% is under one
+% document, so the decided threshold would rebuild every step), and after
+% every step the index equals a full rebuild, whichever way the step kept it
+% and whichever way the step before it did. testTheDecidedThresholds tests
+% the 1% and 200 comparisons themselves.
 runRandomSequence(testCase, graph(), 7:8, 60, 'either');
 runRandomSequence(testCase, [graph(), supportingDocs()], 9:10, 80, 'either');
 end
@@ -436,8 +439,8 @@ end
 
 function runRandomSequence(testCase, docs, seeds, nSteps, how)
 % HOW: 'incremental' (the rebuild threshold lifted: every step is updated
-% incrementally) or 'either' (the threshold at 10%, so steps of 1 to 4
-% documents fall on either side of it)
+% incrementally) or 'either' (each step on a random side of the threshold:
+% rebuilt, or updated incrementally)
 ids = cellfun(@(d) did2.document.idOf(d), docs, 'UniformOutput', false);
 for seed = seeds
     rng(seed, 'twister');
@@ -446,13 +449,18 @@ for seed = seeds
     cleanup = onCleanup(@() closeAndDelete(db, file));
     if strcmp(how, 'incremental')
         db.testHookSetRebuildThreshold(Inf, Inf);
-    else
-        db.testHookSetRebuildThreshold(0.1, 200);
     end
     stored = false(1, numel(docs));
     nAdds = 0;
     nRemoves = 0;
     for step = 1:nSteps
+        if strcmp(how, 'either')
+            if rand() < 0.5
+                db.testHookSetRebuildThreshold(0, 0);       % this step rebuilds
+            else
+                db.testHookSetRebuildThreshold(Inf, Inf);   % this step updates
+            end
+        end
         r = rand();
         if r < 0.25 && any(~stored)
             free = find(~stored);
