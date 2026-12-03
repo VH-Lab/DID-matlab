@@ -9,7 +9,8 @@ function tests = testBuildTimeRepeat
 %   gap (end to next start), at least one of period and gap; a repeat needs a
 %   start; with both, period = (end - start) + gap.
 %   On today's schema (no time model) timeReference refuses
-%   (did2:build:noTimeModel), the 'Repeat' option included.
+%   (did2:build:noTimeModel), the 'Repeat' option included; each test checks
+%   that refusal there (a builder test branches, never assumes).
 tests = functiontests(localfunctions);
 end
 
@@ -29,7 +30,12 @@ verifyEqual(testCase, t.time_reference.repeat.gap.seconds, 3);
 end
 
 function testARepeatIsChecked(testCase)
-did2.unittest.helpers.assumeTimeModel(testCase, 'today timeReference refuses (testARepeatIsWrittenOnTheTime)');
+% (a builder test branches rather than assume: the builder job fails on a
+% filtered test)
+if ~did2.convert.timeModel()
+    verifyError(testCase, @() repeated(struct('period', 6, 'gap', 3)), 'did2:build:noTimeModel');
+    return;
+end
 verifyError(testCase, @() repeated(struct('count', 3)), 'did2:build:ruleViolated');
 verifyError(testCase, @() repeated(struct('period', 6, 'gap', 3)), 'did2:build:ruleViolated');
 verifyError(testCase, @() repeated(struct('period', 5, 'count', 0)), 'did2:build:badOption');
