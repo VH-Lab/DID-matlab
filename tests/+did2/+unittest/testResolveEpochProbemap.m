@@ -541,7 +541,14 @@ verifyEqual(testCase, rep.archive_kept_clock_not_carried, 0);
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 assertNumElements(testCase, obs, 1);
 trs = depVals(obs{1}, 'time_reference_id');
-verifyNumElements(testCase, trs, 2, 'the epoch''s ''during'' anchor and its one clock');
+if did2.convert.timeModel()
+    % [an interaction has one time] (Jess Haley, 2026-12-02; did-schema #449
+    % makes interaction.time_reference_id single): the epoch's one clock, no
+    % separate 'during' anchor beside it
+    verifyNumElements(testCase, trs, 1, 'the epoch''s one clock');
+else
+    verifyNumElements(testCase, trs, 2, 'the epoch''s ''during'' anchor and its one clock');
+end
 clocked = {};
 for i = 1:numel(trs)
     r = docById(out, trs{i});
@@ -551,7 +558,13 @@ for i = 1:numel(trs)
 end
 assertNumElements(testCase, clocked, 1);
 ref = clocked{1};
-ep = docById(out, depVal(ref, 'referent_id'));
+if did2.convert.timeModel()
+    % the time model: the epoch's time is framed by the epoch ([times are
+    % linked from the time, not the epoch], Jess Haley, 2026-12-02)
+    ep = docById(out, depVal(ref, 'frame_id'));
+else
+    ep = docById(out, depVal(ref, 'referent_id'));
+end
 assertNotEmpty(testCase, ep, 'the clock reference is onto the epoch');
 verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');
@@ -787,7 +800,15 @@ assertNotEmpty(testCase, o, 'the train observation carries the element_epoch id'
 ref = docById(out, depVal(o, 'time_reference_id'));
 assertNotEmpty(testCase, ref, 'its time reference is in the batch');
 verifyEqual(testCase, char(did2.unittest.helpers.classKey(ref)), 'relative_time_reference');
-ep = docById(out, depVal(ref, 'referent_id'));
+if did2.convert.timeModel()
+    % the time model: the train names the epoch's time on its device's clock
+    % ([times are linked from the time, not the epoch], [shared times have
+    % content-derived ids], Jess Haley, 2026-12-02), FRAMED by the epoch; read
+    % in today's shape its referent is that clock's owner, the device
+    ep = docById(out, depVal(ref, 'frame_id'));
+else
+    ep = docById(out, depVal(ref, 'referent_id'));
+end
 assertNotEmpty(testCase, ep, 'the referent is in the batch');
 verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ep.entity.type), 'epoch');
 verifyEqual(testCase, char(ep.entity.local_identifier), 't00sx');

@@ -559,7 +559,7 @@ for s = 1:size(sites, 1)
     verifyEmpty(testCase, r.lost, sprintf('%s: lost %s', label, describeLost(r)));
 end
 % a row matches ignoring case: OM:MolarVolumeUnit "molar" is corrected too
-v1 = birrenCno();
+v1 = statesNoDuration(birrenCno());
 v1.treatment_drug.mixture_table = strrep(v1.treatment_drug.mixture_table, ',Molar', ',molar');
 out = runRaw(v1);
 conc = concentrationOf(testCase, out);

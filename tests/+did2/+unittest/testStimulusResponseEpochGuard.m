@@ -292,8 +292,16 @@ out = runJ(withEpochEdge(responseFixture('t00003'), 'epochdoc_aa11'));
 ref = findClass(testCase, out, 'relative_time_reference');
 verifyEqual(testCase, char(ref.get('relative_time_reference.value.relation.node')), ...
     'time:intervalDuring');
-did2.unittest.helpers.verifyClock(testCase, ref.get('relative_time_reference.value.clock'), ...
-    'dev_local_time');   % by node [clock terms get nodes]
+if did2.convert.timeModel()
+    % [time readings have no clock term] (Jess Haley, 2026-12-02): on the time
+    % model's schema a time with no reading states no clock (readers derive a
+    % clock from a reading's origin and owner), and the view reads none
+    verifyFalse(testCase, isfield(ref.get('relative_time_reference.value'), 'clock'), ...
+        'a clock on a time with no reading');
+else
+    did2.unittest.helpers.verifyClock(testCase, ref.get('relative_time_reference.value.clock'), ...
+        'dev_local_time');   % by node [clock terms get nodes]
+end
 val = ref.get('relative_time_reference.value');
 % what the source wrote: source_value (old numeric shape) or source_numeric (new)
 for f = {'source_value', 'source_numeric'}

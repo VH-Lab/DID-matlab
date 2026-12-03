@@ -1,4 +1,4 @@
-function result = viewResultTimes(result)
+function result = viewResultTimes(result, others)
 %VIEWRESULTTIMES A migration result whose times read as today's shape.
 %
 %   RESULT = did2.unittest.helpers.viewResultTimes(RESULT) takes a migration
@@ -15,6 +15,11 @@ function result = viewResultTimes(result)
 %        reader of both shapes, DID-matlab #575), ids kept, as did2.document.
 %   On today's schema RESULT is returned unchanged.
 %
+%   RESULT = viewResultTimes(RESULT, OTHERS) also looks up frames and origins
+%   in OTHERS (a cell of document structs that are not part of RESULT, e.g.
+%   the epoch a unit test's lift is framed by when that epoch is not in its
+%   batch); OTHERS are never returned.
+%
 %   For test files whose subject is a migration pass, not the time's shape
 %   (which epoch a statement is anchored at, how many times an epoch gets):
 %   their assertions, written against today's shape, then check what the
@@ -22,6 +27,12 @@ function result = viewResultTimes(result)
 %   clock stays a `time_reference`, so an assertion about it fails rather
 %   than passes.
 if ~did2.convert.timeModel() || ~isstruct(result) || ~isfield(result, 'migrated')
+    return;
+end
+% idempotent: a result this helper already read is returned as it is (its
+% documents are today's shape now, which the retired-class check below would
+% otherwise report as written by the migration)
+if isfield(result, 'times_viewed_as_todays_shape') && isequal(result.times_viewed_as_todays_shape, true)
     return;
 end
 docs = cellfun(@asStruct, result.migrated, 'UniformOutput', false);
@@ -33,8 +44,12 @@ if any(retired)
          'time class (%s); its writers write time_reference.'], ...
         nnz(retired), strjoin(unique(names(retired)), ', '));
 end
-docs = did2.convert.roundtrip.timeReferenceView(docs, docs);
+if nargin < 2 || isempty(others)
+    others = {};
+end
+docs = did2.convert.roundtrip.timeReferenceView(docs, [reshape(docs, 1, []), reshape(others, 1, [])]);
 result.migrated = cellfun(@(d) did2.document(d), docs, 'UniformOutput', false);
+result.times_viewed_as_todays_shape = true;
 end
 
 function s = asStruct(d)

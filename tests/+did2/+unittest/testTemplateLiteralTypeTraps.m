@@ -367,6 +367,27 @@ function testTheBuiltPathStillReadsARealTimestamp(testCase)
 % and the clock is on the observation's session anchor -- no longer the
 % "acquisition timestamp (<clock>)" label with the datenum as its value.
 [obs, anchor] = builtStack(testCase, 739038.5, 'exp_global_time');
+if did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #306): the acquisition time is the
+    % observation's own inline time (rule time_shared_or_inline), v1's datenum
+    % read as a zoneless ISO date-time ([a date reading is an ISO date-time,
+    % zone only when known]: what exp_global_time is read back as; exact for a
+    % datenum to the microsecond, did2.convert.isoOfDatenum), so it is no
+    % longer a condition with a gap ([old time classes retire as the new value
+    % lands], Jess Haley, 2026-12-02), and no anchor document is written
+    s = obs.toStruct();
+    verifyEmpty(testCase, anchor, 'an anchor document on the time model');
+    verifyFalse(testCase, isfield(s.statement, 'conditions') && ~isempty(s.statement.conditions), ...
+        'the acquisition time is still a condition');
+    [iso, ok] = did2.convert.isoOfDatenum(739038.5, '');
+    assertTrue(testCase, ok, 'premise: the datenum reads exactly');
+    t = s.interaction.time_reference;
+    verifyEqual(testCase, char(t.value.start.datetime), iso, 'the datenum as the reading');
+    deps = s.depends_on;
+    if iscell(deps); deps = [deps{:}]; end
+    verifyTrue(testCase, any(strcmp({deps.name}, 'frame_id')), 'the inline time names its frame');
+    return;
+end
 c = obs.get('statement.conditions');
 verifyEqual(testCase, char(c.variable.node), 'AFO:AFR_0001158');
 % the new numeric shape: the datenum is source_numeric, a number as v1 stored
@@ -383,24 +404,10 @@ verifyEqual(testCase, numel(g), 1);
 if isempty(g); return; end
 verifyEqual(testCase, g(1).field, 'statement.conditions(1).numeric');
 verifyTrue(testCase, contains(g(1).reason, '''exp_global_time'''));
-if did2.convert.timeModel()
-    % the time model (did-schema #306): the stack's time is inline on the
-    % observation (rule time_shared_or_inline), a zoneless date-time
-    % ([a date reading is an ISO date-time, zone only when known]: what
-    % exp_global_time is read back as), framed, and no anchor document
-    verifyEmpty(testCase, anchor, 'an anchor document on the time model');
-    t = s.interaction.time_reference;
-    verifyTrue(testCase, isfield(t.value.start, 'datetime') && ~endsWith(char(t.value.start.datetime), 'Z'), ...
-        'the exp_global_time reading is a zoneless date-time');
-    deps = s.depends_on;
-    if iscell(deps); deps = [deps{:}]; end
-    verifyTrue(testCase, any(strcmp({deps.name}, 'frame_id')), 'the inline time names its frame');
-else
-    did2.unittest.helpers.verifyClock(testCase, anchor.get('relative_time_reference.value.clock'), ...
-        'exp_global_time');   % by node [clock terms get nodes]
-    verifyEqual(testCase, char(anchor.get('relative_time_reference.value.relation').node), ...
-        'time:intervalDuring');
-end
+did2.unittest.helpers.verifyClock(testCase, anchor.get('relative_time_reference.value.clock'), ...
+    'exp_global_time');   % by node [clock terms get nodes]
+verifyEqual(testCase, char(anchor.get('relative_time_reference.value.relation').node), ...
+    'time:intervalDuring');
 end
 
 function testAUtcTimestampIsTheObservationsTimeReference(testCase)

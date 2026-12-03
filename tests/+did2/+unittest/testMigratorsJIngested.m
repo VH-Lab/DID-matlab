@@ -115,12 +115,50 @@ function docs = docsOfClass(out, className)
 %   clock, its extent and its referent runs on both schemas.
 docs = {};
 if strcmp(className, 'relative_time_reference')
-    out = did2.unittest.helpers.viewResultTimes(out);
+    out = did2.unittest.helpers.viewResultTimes(out, standInEpochs(out));
 end
 for k = 1:numel(out.migrated)
     if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), className)
         docs{end+1} = out.migrated{k}; %#ok<AGROW>
     end
+end
+end
+
+function stubs = standInEpochs(out)
+%STANDINEPOCHS The epochs the reader lift's times are framed by, as entities.
+%   These unit tests run one ingested document, so the epoch its epoch_id
+%   names (whose time the lift writes: did2.convert.epochClockReferences,
+%   frame and, for dev_local_time, origin the epoch) is not in the batch. The
+%   view (did2.convert.roundtrip.timeReferenceView) places a time by what its
+%   frame IS, so each missing frame is given as a bare epoch entity, which is
+%   what the lift's epoch_id names. Only on the time model's schema.
+stubs = {};
+if ~did2.convert.timeModel(); return; end
+have = {};
+frames = {};
+for k = 1:numel(out.migrated)
+    b = out.migrated{k};
+    if isa(b, 'did2.document'); b = b.toStruct(); end
+    if isfield(b, 'base') && isfield(b.base, 'id'); have{end+1} = char(b.base.id); end %#ok<AGROW>
+    if ~isfield(b, 'depends_on') || isempty(b.depends_on); continue; end
+    deps = b.depends_on;
+    if iscell(deps); deps = [deps{:}]; end
+    for e = 1:numel(deps)
+        if strcmp(deps(e).name, 'frame_id')
+            if isfield(deps(e), 'value') && ~isempty(deps(e).value)
+                frames{end+1} = char(deps(e).value); %#ok<AGROW>
+            elseif isfield(deps(e), 'document_id') && ~isempty(deps(e).document_id)
+                frames{end+1} = char(deps(e).document_id); %#ok<AGROW>
+            end
+        end
+    end
+end
+epochType = did2.convert.registeredTerm(did2.build.vocabulary('entity_type', 'epoch'), ...
+    'recording epoch');
+for f = setdiff(unique(frames), have)
+    stubs{end+1} = struct('document_class', struct('class_name', 'entity'), ...
+        'base', struct('id', f{1}), 'depends_on', struct('name', {}, 'value', {}), ...
+        'entity', struct('type', epochType, 'local_identifier', f{1})); %#ok<AGROW>
 end
 end
 
