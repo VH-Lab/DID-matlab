@@ -34,6 +34,15 @@ if isempty(leaf)
 end
 [blk, bad] = speedBlock(leaf);
 spec.unplaced = [spec.unplaced, bad];
+% [a tuning curve from mean+F1 names its calculation] (Decided by Jess Haley,
+% 2026-12-02, did-schema did_v2_go_forward_class_audit.md): the last input,
+% when it is the mean+F1 response, is the source the curve names, not a v1
+% edge; it restates properties.response_type 'mean+F1'
+[ins, meanPlusF1, bad] = meanPlusF1Input(ins, leaf);
+spec.unplaced = [spec.unplaced, bad];
+if ~isempty(meanPlusF1)
+    blk.properties.response_type = meanPlusF1;
+end
 % [spelling is notation] (Jess Haley, 2026-10-26): a recognised response_units
 % spelling comes back as its registered term's name (sameTermSpelling)
 spec.same(end+1) = struct('path', 'speed_tuning.properties.response_units', ...

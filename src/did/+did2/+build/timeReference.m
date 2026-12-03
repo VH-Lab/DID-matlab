@@ -33,6 +33,17 @@ function doc = timeReference(options)
 %     'StartDatetime', 'EndDatetime'   ISO 8601 text as the source had it
 %                                      (never padded); 'Zone' a named zone
 %                                      for both
+%     'StartApproximate', 'EndApproximate', 'StartTolerance', 'EndTolerance'
+%     ([minus plus] seconds), 'StartSourceValue', 'EndSourceValue' (a
+%     datetime end's source text, ISO or not), 'StartSourceUnit',
+%     'EndSourceUnit', 'StartSourceNumeric', 'EndSourceNumeric' (a seconds
+%     end's source record)
+%                       each end's own slots ([a time's start and end are
+%                       time or datetime cells], Jess Haley, 2026-12-03),
+%                       written only where the loaded schema declares them
+%                       (did2.build.timeSlots) and refused where it does not
+%                       (did2:build:undeclaredTimeSlot); see
+%                       did2.build.timeValue, which builds the value
 %     'Frame'           an id or a cell of ids (frame_id)
 %     'Origin'          an id (origin_id)
 %     'ClockOwner'      an id (clock_owner_id)
@@ -60,6 +71,16 @@ arguments
     options.StartDatetime = ''
     options.EndDatetime = ''
     options.Zone = ''
+    options.StartApproximate = []
+    options.EndApproximate = []
+    options.StartTolerance = []
+    options.EndTolerance = []
+    options.StartSourceValue = ''
+    options.EndSourceValue = ''
+    options.StartSourceUnit = []
+    options.EndSourceUnit = []
+    options.StartSourceNumeric = []
+    options.EndSourceNumeric = []
     options.Frame = {}
     options.Origin = ''
     options.ClockOwner = ''
@@ -84,32 +105,17 @@ if ~cache.hasTimeModel()
          'is abstract or declares no `value`); build today''s shape with ' ...
          'did2.build.relativeTimeReference or did2.build.absoluteTimeReference.']);
 end
-hasSec = ~isempty(options.StartSeconds) || ~isempty(options.EndSeconds);
-hasDate = ~isempty(options.StartDatetime) || ~isempty(options.EndDatetime);
-if hasSec && hasDate
-    error('did2:build:ruleViolated', ...
-        'One reading per time: give seconds or a datetime, not both ([one reading per time]).');
+% the reading and each end's own slots ([a time's start and end are time or
+% datetime cells]); one reading per time, an end needs a start
+reading = {'StartSeconds', 'EndSeconds', 'StartDatetime', 'EndDatetime', 'Zone', ...
+    'StartApproximate', 'EndApproximate', 'StartTolerance', 'EndTolerance', ...
+    'StartSourceValue', 'EndSourceValue', 'StartSourceUnit', 'EndSourceUnit', ...
+    'StartSourceNumeric', 'EndSourceNumeric'};
+args = cell(1, 2 * numel(reading));
+for r = 1:numel(reading)
+    args(2 * r - 1:2 * r) = {reading{r}, options.(reading{r})};
 end
-if (~isempty(options.EndSeconds) && isempty(options.StartSeconds)) ...
-        || (~isempty(options.EndDatetime) && isempty(options.StartDatetime))
-    error('did2:build:ruleViolated', 'An end needs a start; give it too.');
-end
-if ~isempty(options.Zone) && ~hasDate
-    error('did2:build:ruleViolated', '''Zone'' belongs to a datetime reading.');
-end
-
-value = struct();
-if hasSec
-    value.start = struct('seconds', double(options.StartSeconds));
-    if ~isempty(options.EndSeconds)
-        value.('end') = struct('seconds', double(options.EndSeconds));
-    end
-elseif hasDate
-    value.start = dateCell(options.StartDatetime, options.Zone);
-    if ~isempty(options.EndDatetime)
-        value.('end') = dateCell(options.EndDatetime, options.Zone);
-    end
-end
+value = did2.build.timeValue(args{:}, 'For', 'time_reference', 'SchemaCache', cache);
 fields = struct();
 if ~isempty(fieldnames(value))
     fields.value = value;
@@ -135,11 +141,4 @@ if ~isempty(options.Origin); named.origin_id = char(options.Origin); end
 if ~isempty(options.ClockOwner); named.clock_owner_id = char(options.ClockOwner); end
 options.Files = {};
 doc = forward('time_reference', fields, named, options);
-end
-
-function c = dateCell(txt, zone)
-c = struct('datetime', char(txt));
-if ~isempty(zone)
-    c.zone = char(zone);
-end
 end
