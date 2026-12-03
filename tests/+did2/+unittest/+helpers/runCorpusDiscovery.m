@@ -701,6 +701,7 @@ did2.unittest.helpers.printUnregisteredTerms(corpusName, result.migrated);
 % lacks. REPORT ONLY; never throws, and prints NOT MEASURED when it read
 % nothing (a slot with 0 entries read included).
 did2.unittest.helpers.printVariableTerms(corpusName, result.migrated);
+did2.unittest.helpers.b1BindingCensus(corpusName, result.migrated); % SCRATCH did-schema #89 B1, branch claude/b1-scratch
 printV1NameCheck(corpusName, result);
 printUnnamedRigs(corpusName, result);
 

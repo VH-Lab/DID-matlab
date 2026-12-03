@@ -258,6 +258,7 @@ catch termErr
     fprintf('--- UNREGISTERED TERMS (PRED): NOT MEASURED (%s) ---\n', termErr.message);
 end
 did2.unittest.helpers.printVariableTerms('PRED', result.migrated);
+did2.unittest.helpers.b1BindingCensus('PRED', result.migrated); % SCRATCH did-schema #89 B1, branch claude/b1-scratch
 
 % WRITE THE CENSUS REPORT, before the assertions so a red gate still reports.
 %
