@@ -68,7 +68,7 @@ end
 function testSyncSoftwareGlobalIdentifierStaysEmpty(testCase)
 out = runJ(syncruleBody('ndi.time.syncrule.randomPulses'));
 sw = firstOfClass(testCase, out, 'software');
-e = sw.get('entity');
+e = did2.document.blockOf(sw, 'entity');
 verifyTrue(testCase, ~isfield(e, 'global_identifier') || isempty(e.global_identifier));
 end
 
@@ -333,7 +333,7 @@ function n = nameOf(out, id)
 n = '';
 for k = 1:numel(out.migrated)
     if strcmp(out.migrated{k}.get('base.id'), id)
-        e = out.migrated{k}.get('entity');
+        e = did2.document.blockOf(out.migrated{k}, 'entity');
         if isfield(e, 'name'); n = char(e.name); end
         return;
     end

@@ -112,7 +112,7 @@ verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.n
     boundName(did2.schema.cache.shared(), 'directed_relation', 'relation', 'RO:0002350'));
 ent = did2.build.document('entity', struct('type', did2.build.term('', 'epoch'), ...
     'local_identifier', 'e1'), 'SessionId', sid);
-verifyEqual(testCase, ent.entity.type.node, 'EMPTY:0000383');
+verifyEqual(testCase, did2.document.blockOf(ent, 'entity').type.node, 'EMPTY:0000383');
 end
 
 function testAHandleStillFindsItsRowWhenTheSchemaStoresTheLabel(testCase)

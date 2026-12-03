@@ -190,7 +190,7 @@ did2.schema.cache.shared().validateDocument(ref);
 old = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
     'Start', 12.5, 'StartSourceValue', 12500, 'StartSourceUnit', ms, 'SessionId', sid, ...
     'Validate', false);
-verifyEqual(testCase, old.relative_time_reference.value.start.source_numeric, 12500);
+verifyEqual(testCase, did2.document.blockOf(old, 'relative_time_reference').value.start.source_numeric, 12500);
 prev = did2.build.numericShape('old');
 testCase.addTeardown(@() did2.build.numericShape(prev));
 oldRef = @() did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
@@ -259,7 +259,7 @@ verifyNotEmpty(testCase, strfind(txt, '[[0.2,0.3,0.5]]'), 'a row keeps its dimen
 back = did2.document.fromJSON(txt, 'SchemaCache', cache);
 s = back.toStruct();
 verifyEqual(testCase, did2.document.blockOf(s, 'statement').conditions.numeric, 37);
-params = s.interaction.method.parameters;
+params = did2.document.blockOf(s, 'interaction').method.parameters;
 if iscell(params); params = [params{:}]; end
 verifyEqual(testCase, params(1).numeric, 4.5);
 verifyEqual(testCase, params(2).numeric, [1 2; 3 4]);

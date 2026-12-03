@@ -92,11 +92,11 @@ verifyEqual(testCase, t.document_class.class_name, 'time_reference');
 verifyEqual(testCase, edge(t, 'frame_id'), {did2.document.idOf(ep)});
 verifyEqual(testCase, edge(t, 'origin_id'), {did2.document.idOf(ep)});
 verifyEqual(testCase, edge(t, 'clock_owner_id'), {did2.document.idOf(dev)});
-verifyEqual(testCase, t.time_reference.value.('end').seconds, 930.34795);
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.('end').seconds, 930.34795);
 % [origin relation on a time] (relayed, 2026-12-02): migration writes "within",
 % RO:0002092 "happens during"
-verifyEqual(testCase, t.time_reference.origin_relation.node, 'RO:0002092');
-verifyEqual(testCase, t.time_reference.origin_relation.name, 'happens during');
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').origin_relation.node, 'RO:0002092');
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').origin_relation.name, 'happens during');
 did2.build.checkTimeOrigins(t, {ep, dev});   % relative_reading_owner, origin_acyclic
 out = did2.convert.v1_to_v2({t}, 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEmpty(testCase, out.quarantine, 'the epoch time does not validate');
@@ -139,7 +139,7 @@ verifyEqual(testCase, stats.dev_global_time, 1);
 verifyEqual(testCase, stats.refused, 1, 'dev_global_time is refused: its source is kept');
 verifyEqual(testCase, edge(refs{1}, 'frame_id'), {ep});
 verifyEqual(testCase, did2.document.blockOf(refs{1}, 'time_reference').value.start.seconds, 0);
-verifyTrue(testCase, isfield(refs{2}.time_reference.value.start, 'datetime'));
+verifyTrue(testCase, isfield(did2.document.blockOf(refs{2}, 'time_reference').value.start, 'datetime'));
 end
 
 function testTheSessionTimeIsOneDocumentAndFoldsTheAnchors(testCase)
@@ -152,8 +152,8 @@ b = did2.convert.sessionTime(sid, 'FoldedId', 'old_anchor_2');
 verifyEqual(testCase, did2.document.idOf(a), did2.document.idOf(b), 'two writers wrote two session times');
 % [shared times have content-derived ids]: session + clock
 c = did2.convert.sessionTime(sid, 'Clock', 'dev_local_time');
-verifyNotEqual(testCase, c.base.id, did2.document.idOf(a));
-verifyEqual(testCase, did2.convert.sessionTime(sid, 'Clock', 'dev_local_time').base.id, c.base.id);
+verifyNotEqual(testCase, did2.document.idOf(c), did2.document.idOf(a));
+verifyEqual(testCase, did2.convert.sessionTime(sid, 'Clock', 'dev_local_time').base.id, did2.document.idOf(c));
 verifyEqual(testCase, edge(a, 'frame_id'), {sid});
 verifyFalse(testCase, hasReading(a));
 % "a frame alone is not a time": the session time is "within" the session
@@ -192,7 +192,7 @@ x = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, 12.5, 'O
     'SessionId', sid);
 within = did2.convert.originRelation();   % required on every time (#449)
 onset = did2.build.timeReference('StartDatetime', '2024-05-30T09:00:00Z', ...
-    'EndDatetime', '2024-05-30T10:00:00Z', 'Frame', ses.base.id, 'SessionId', sid, ...
+    'EndDatetime', '2024-05-30T10:00:00Z', 'Frame', did2.document.idOf(ses), 'SessionId', sid, ...
     'OriginRelation', within, 'Validate', false);
 [v, n] = did2.convert.roundtrip.timeReferenceView({ep, x, onset}, {ses, dev});
 verifyEqual(testCase, n, 2);
@@ -208,16 +208,16 @@ verifyEqual(testCase, v{3}.absolute_time_reference.value.start.utc, '2024-05-30T
 verifyEqual(testCase, v{3}.absolute_time_reference.value.('end').source_value, '2024-05-30T10:00:00Z');
 % "within" with no reading reads as v1's intervalDuring; "after" has no v1
 % shape and is not placed
-during = did2.convert.sessionTime(ses.base.id);
-after = did2.build.timeReference('Frame', ses.base.id, 'SessionId', sid, ...
+during = did2.convert.sessionTime(did2.document.idOf(ses));
+after = did2.build.timeReference('Frame', did2.document.idOf(ses), 'SessionId', sid, ...
     'OriginRelation', did2.convert.originRelation('after'), 'Validate', false);
 [q, nq] = did2.convert.roundtrip.timeReferenceView({during, after}, {ses});
 verifyEqual(testCase, nq, 1);
 verifyEqual(testCase, q{1}.relative_time_reference.value.relation.name, 'intervalDuring');
-verifyEqual(testCase, edge(q{1}, 'referent_id'), {ses.base.id});
+verifyEqual(testCase, edge(q{1}, 'referent_id'), {did2.document.idOf(ses)});
 verifyEqual(testCase, q{2}.document_class.class_name, 'time_reference');
 % a local date framed by the session keeps no utc
-local = did2.build.timeReference('StartDatetime', '2024-05-30T09:00:00', 'Frame', ses.base.id, ...
+local = did2.build.timeReference('StartDatetime', '2024-05-30T09:00:00', 'Frame', did2.document.idOf(ses), ...
     'SessionId', sid, 'OriginRelation', within, 'Validate', false);
 w = did2.convert.roundtrip.timeReferenceView({local}, {ses});
 verifyEqual(testCase, w{1}.absolute_time_reference.value.start.source_value, '2024-05-30T09:00:00');

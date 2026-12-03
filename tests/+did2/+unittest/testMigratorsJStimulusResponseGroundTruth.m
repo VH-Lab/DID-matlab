@@ -241,10 +241,10 @@ s    = leaf.toStruct();
 % moves the fact onto the anchor rather than parking a string on the statement.
 verifyFalse(testCase, isfield(s, 'stimulus_response'));
 verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'element_epochid'));
-verifyFalse(testCase, isfield(s.interaction, 'element_epochid'));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'element_epochid'));
 % not smuggled into the parameters block either -- that block is reserved for
 % the resolver and must stay empty beside the edge
-verifyFalse(testCase, isfield(s.interaction, 'method'));   % never beside method_id
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'method'));   % never beside method_id
 
 % ...and the fact is on the ANCHOR, as an edge to the epoch document. The old
 % assertion here was that the anchor is ordinal ('during' the session) and so NOT

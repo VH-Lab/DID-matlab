@@ -398,8 +398,8 @@ verifyFalse(testCase, isfield(c, 'numeric') && ~isempty(c.numeric), ...
 verifyEqual(testCase, char(c.source_unit.name), 'day');
 verifyEqual(testCase, char(c.source_unit.node), 'om:day', 'the day by its registered node');
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.base, 'needs_info'));
-g = did2.convert.migrationReport('gaps', char(s.base.id));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'base'), 'needs_info'));
+g = did2.convert.migrationReport('gaps', char(did2.document.idOf(s)));
 verifyEqual(testCase, numel(g), 1);
 if isempty(g); return; end
 verifyEqual(testCase, g(1).field, 'statement.conditions(1).numeric');
@@ -422,7 +422,7 @@ function testAUtcTimestampIsTheObservationsTimeReference(testCase)
 [obs, anchor] = builtStack(testCase, 739038.5, 'utc');
 s = obs.toStruct();
 verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'conditions') && ~isempty(did2.document.blockOf(s, 'statement').conditions));
-verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(s.base.id)));
+verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(did2.document.idOf(s))));
 verifyEqual(testCase, anchor.get('document_class.class_name'), 'absolute_time_reference');
 st = anchor.get('absolute_time_reference.value.start');
 verifyEqual(testCase, char(st.utc), '2023-06-01T12:00:00.000Z');

@@ -260,7 +260,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'group');
 verifyEqual(testCase, doc.get('document_class.schema_version'), 'did_v2');
 verifyEqual(testCase, doc.get('entity.local_identifier'), 'cohortA');
 % bare identity: is_group / is_biological must NOT be present in V_eta
-sub = doc.get('entity');
+sub = did2.document.blockOf(doc, 'entity');
 verifyFalse(testCase, isfield(sub, 'is_group'));
 verifyFalse(testCase, isfield(sub, 'is_biological'));
 end
@@ -2033,7 +2033,7 @@ obs = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
 verifyEqual(testCase, obs.get('base.id'), 'img_01');     % id PRESERVED
 verifyEqual(testCase, depVal(obs, 'entity_id'), 'subj_007');
-verifyTrue(testCase, logical(obs.get('value.data_body')));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 % dtype comes from the parameters block, never guessed from the pixels
 verifyEqual(testCase, obs.get('value.data_type'), 'uint8');
 names = cellfun(@(d) did2.unittest.helpers.classKey(d), out.migrated, ...
@@ -2193,7 +2193,7 @@ v1.imageStack_parameters.data_limits = [10 200];
 out = runJ(v1);
 b = firstOfClassJ(out.migrated, 'sampled_body');
 assertNotEmpty(testCase, b, 'another range folds too');
-c = b.toStruct().data_body.conditions;
+c = did2.document.blockOf(b.toStruct(), 'data_body').conditions;
 if iscell(c); c = c{1}; end
 verifyEqual(testCase, char(c(1).variable.node), 'EMPTY:0000402');
 verifyEqual(testCase, double(c(1).numeric(:)'), [10 200]);   % the new numeric shape
@@ -2385,7 +2385,7 @@ verifyEqual(testCase, obs.get('statement.variable').node, 'NCIT:C221750');
 verifyEqual(testCase, obs.get('statement.notes'), 'a two-photon stack');
 verifyEqual(testCase, depVal(obs, 'entity_id'), 'subj_007');
 verifyEqual(testCase, obs.get('value.data_type'), 'uint16');
-verifyTrue(testCase, logical(obs.get('value.data_body')));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 sb = out.migrated{2};
 verifyEqual(testCase, did2.unittest.helpers.classKey(sb), 'sampled_body');
 verifyEqual(testCase, depVal(sb, 'owner_id'), obs.get('base.id'));
@@ -2490,7 +2490,7 @@ verifyEqual(testCase, nLeafJ(out.migrated, 'observation+intensity'), 1);
 obs = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
 s = obs.toStruct();   % not stated: the field is absent or empty
-verifyTrue(testCase, ~isfield(s.value, 'data_type') || isempty(s.value.data_type));
+verifyTrue(testCase, ~isfield(did2.document.blockOf(s, 'value'), 'data_type') || isempty(did2.document.blockOf(s, 'value').data_type));
 end
 
 function testSourceDatestampIsKept(testCase)
@@ -3661,7 +3661,7 @@ if did2.convert.timeModel()
     assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
     verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
     v = anchor.get('relative_time_reference.value');
-    did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');
+    did2.unittest.helpers.verifyClock(testCase, did2.document.blockOf(v, 'clock'), 'dev_local_time');
     return;
 end
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
@@ -3805,7 +3805,7 @@ ds = firstOfClassJ(out.migrated, 'dataset');
 id = ds.get('base.id');
 verifyEqual(testCase, id, 'sess_09');
 verifyEqual(testCase, ds.get('entity.name'), 'The Big Worm Dataset');
-verifyEqual(testCase, did2.unittest.helpers.notesOf(ds.documentProperties.entity), ...
+verifyEqual(testCase, did2.unittest.helpers.notesOf(did2.document.blockOf(ds.documentProperties, 'entity')), ...
     'A dataset of worms.');   % `notes` ([one free-text field: notes])
 verifyEqual(testCase, textAboutJ(out.migrated, id, 'Abbreviation'), {'BigWorm'});
 verifyEqual(testCase, textAboutJ(out.migrated, id, 'version number'), {'1.0.0'});
@@ -4320,7 +4320,7 @@ org = firstOfClassJ(m, 'organization');
 % is the organization's global_identifier `ndicloud:<org id>`, not its name; no
 % name (no v1 name states one) and no local_identifier
 verifyEqual(testCase, globalIdsJ(org), {'ndicloud:ndicloud-lab'});
-e = org.get('entity');
+e = did2.document.blockOf(org, 'entity');
 verifyFalse(testCase, isfield(e, 'name') && ~isempty(e.name), 'the id is not a name');
 verifyFalse(testCase, isfield(e, 'local_identifier') && ~isempty(e.local_identifier));
 verifyEqual(testCase, depVal(hosted, 'parent_id'), org.get('base.id'));
@@ -4361,7 +4361,7 @@ function testAnIngestedSessionsMembershipSaysSo(testCase)
 out = runJ(sessionInADatasetDoc('member_sess_9'));
 rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
-m = rel.get('relation.method');
+m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000399');
 end
 
@@ -4376,7 +4376,7 @@ v1.session_in_a_dataset = struct('session_id', 'member_sess_9', 'is_linked', 1, 
 out = runJ(v1);
 rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
-m = rel.get('relation.method');
+m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000400');
 p = m.parameters;
 if iscell(p); p = [p{:}]; end
@@ -4416,7 +4416,7 @@ verifyFalse(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), ...
     'the membership was carried');
 rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
-m = rel.get('relation.method');
+m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000400');
 p = m.parameters;
 if iscell(p); p = [p{:}]; end
@@ -4505,7 +4505,7 @@ verifyFalse(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), ...
     'the membership was carried');
 rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
-m = rel.get('relation.method');
+m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000399');
 p = m.parameters;
 if iscell(p); p = [p{:}]; end
@@ -4863,7 +4863,7 @@ software = out{2};
 verifyEqual(testCase, did2.unittest.helpers.classKey(reader), 'acquisition_reader');
 verifyEqual(testCase, did2.document.idOf(reader), 'ndr_1', ...
     'base.id must be preserved on the reader or reader_id edges dangle');
-verifyEqual(testCase, reader.acquisition_reader.reader_string, 'intan');
+verifyEqual(testCase, did2.document.blockOf(reader, 'acquisition_reader').reader_string, 'intan');
 % The implementation class became a `software` entity with its OWN id -- which
 % is what lets the deferred dedup pass merge rigs sharing one class (#25).
 verifyEqual(testCase, did2.unittest.helpers.classKey(software), 'software');
@@ -5063,8 +5063,8 @@ verifyEqual(testCase, numel(sbods), 2);
 
 obs = out{find(strcmp(names, 'observation+voltage'), 1)};
 verifyEqual(testCase, did2.document.idOf(obs), 'pv_1');
-verifyTrue(testCase, logical(obs.value.data_body));   % #88: the value lives in bodies
-verifyEqual(testCase, obs.value.data_type, 'int16');
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));   % #88: the value lives in bodies
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').data_type, 'int16');
 % [variable terms batch 1] (Jess Haley, 2026-11-19): AFO:AFR_0001916 "voltage"
 % by node; the v1 label, exactly as written, in the observation's notes
 verifyEqual(testCase, obs.statement.variable.node, 'AFO:AFR_0001916');
@@ -5817,8 +5817,8 @@ o = out{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(o), 'observation+term');
 % [variable terms batch 1] (Jess Haley, 2026-11-19): NCIT:C13717 by node
 verifyEqual(testCase, did2.document.blockOf(o, 'statement').variable.node, 'NCIT:C13717');
-verifyEqual(testCase, o.term.value.node, regNode('uberon:0002436'));
-verifyEqual(testCase, o.term.value.name, 'primary visual cortex');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(o).node, regNode('uberon:0002436'));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(o).name, 'primary visual cortex');
 verifyEqual(testCase, depValue(o, 'entity_id'), 'elem_9');
 end
 
@@ -5909,7 +5909,7 @@ verifyEqual(testCase, vals(1).source_unit.node, 'om:volt');
 verifyEqual(testCase, vals(1).source_unit.name, 'volt');
 verifyEqual(testCase, vals(1).volts, 0.5, 'AbsTol', 1e-9);
 % temperature qualifies the SAME statement rather than becoming its own doc
-c = o.statement.conditions;   % #88: conditions live on `statement`
+c = did2.document.blockOf(o, 'statement').conditions;   % #88: conditions live on `statement`
 verifyEqual(testCase, c.variable.name, regName('temperature'));
 verifyEqual(testCase, c.numeric, 11, 'AbsTol', 1e-9);
 % [numeric shape details] (1), Jess Haley, 2026-11-17: v1 stored a number
@@ -5973,8 +5973,8 @@ verifyEqual(testCase, numel(out), 1);
 a = out{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(a), 'assertion+term');
 verifyEqual(testCase, did2.document.blockOf(a, 'statement').variable.name, 'Species');   % the registry label of NCIT:C45293
-verifyEqual(testCase, a.term.value.node, 'NCBITaxon:6239');
-verifyEqual(testCase, a.term.value.name, 'Caenorhabditis elegans');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(a).node, 'NCBITaxon:6239');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(a).name, 'Caenorhabditis elegans');
 verifyEqual(testCase, depValue(a, 'entity_id'), 'elem_9');
 verifyEqual(testCase, a.document_class.class_name, 'assertion');   % #88
 end
@@ -6099,9 +6099,9 @@ verifyEqual(testCase, char(did2.document.blockOf(obs, 'interaction').method.term
 % extent at all (the real spike count lives in the payload), so there is no key
 % to assert and none is invented.
 sbod = out{find(strcmp(names, 'opaque_body'), 1)};
-verifyEqual(testCase, depValue(sbod, 'owner_id'), obs.base.id);   % == 'jc_1'
+verifyEqual(testCase, depValue(sbod, 'owner_id'), did2.document.idOf(obs));   % == 'jc_1'
 % data_body AMENDMENT 5: the value is in the opaque body; no data_type (opaque)
-verifyTrue(testCase, logical(obs.value.data_body));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 verifyFalse(testCase, isfield(obs.value, 'data_type') && ~isempty(obs.value.data_type));
 verifyEqual(testCase, sbod.data_body.format.node, 'EDAM:format_2333');
 verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(sbod.data_body), 'd41d8cd9'));   % MD5 noted
@@ -6148,12 +6148,12 @@ verifyEqual(testCase, did2.document.idOf(obs), 'ks_1');                         
 % general] (Jess Haley, 2026-10-26, did-schema V_eta_go_forward_class_audit.md)
 % -- the method term is wikidata:Q2003571 "Spike sorting"; Kilosort is the
 % software entity.
-verifyEqual(testCase, char(obs.interaction.method.term.node), 'wikidata:Q2003571');
-verifyNotEqual(testCase, lower(char(obs.interaction.method.term.name)), 'kilosort');
+verifyEqual(testCase, char(did2.document.blockOf(obs, 'interaction').method.term.node), 'wikidata:Q2003571');
+verifyNotEqual(testCase, lower(char(did2.document.blockOf(obs, 'interaction').method.term.name)), 'kilosort');
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'sub_ks');
 % data_body AMENDMENT 5: no inline value, so the value is in data bodies; and
 % no data_type, because the body is opaque (Jess Haley, 2026-10-21)
-verifyTrue(testCase, logical(obs.value.data_body));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 verifyFalse(testCase, isfield(obs.value, 'data_type') && ~isempty(obs.value.data_type));
 
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
@@ -6202,7 +6202,7 @@ obs = out{find(strcmp(names, 'calculation+label'), 1)};
 verifyEqual(testCase, did2.document.idOf(obs), 'ka_1');
 % INVERTED 2026-10-29 from method 'kiasort': [method terms are general] (Jess
 % Haley, 2026-10-26) -- wikidata:Q2003571 "Spike sorting"; Kiasort is software.
-verifyEqual(testCase, char(obs.interaction.method.term.node), 'wikidata:Q2003571');
+verifyEqual(testCase, char(did2.document.blockOf(obs, 'interaction').method.term.node), 'wikidata:Q2003571');
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
 verifyEqual(testCase, ob.data_body.filename, 'ka_out/session1');
 % [sorter keys] (Jess Haley, 2026-10-21): no keys on kiasort either
@@ -6303,11 +6303,11 @@ verifyFalse(testCase, any(strcmp(vars, 'NCIT:C44479')), 'Z-Coordinate (depth): n
 lr = out{find(strcmp(names, 'observation+length'), 1)};
 verifyEqual(testCase, depValue(lr, 'entity_id'), 'probe_5');
 % the new numeric shape: the series is ONE cell of arrays (plan section 8, answer 4)
-verifyEqual(testCase, numel(lr.length.value), 1);
-verifyEqual(testCase, numel(lr.length.value.source_numeric), 2);
-verifyEqual(testCase, lr.length.value.source_numeric(2), 20, 'AbsTol', 1e-9);
-verifyEqual(testCase, lr.length.value.source_unit.name, 'micrometre');   % registry label for 'um'
-verifyEqual(testCase, lr.length.value.meters(2), 2e-5, 'AbsTol', 1e-12);
+verifyEqual(testCase, numel(did2.unittest.helpers.valueCell(lr)), 1);
+verifyEqual(testCase, numel(did2.unittest.helpers.valueCell(lr).source_numeric), 2);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(lr).source_numeric(2), 20, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(lr).source_unit.name, 'micrometre');   % registry label for 'um'
+verifyEqual(testCase, did2.unittest.helpers.valueCell(lr).meters(2), 2e-5, 'AbsTol', 1e-12);
 
 % probe_model, not the invented probe_type
 % [fixture terms F21-F26] (Jess Haley, 2026-12-01), F21: the model name is
@@ -6366,7 +6366,7 @@ verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'coordinate_system'), 'r
 
 % the two gaps in the run's migration report, and nothing else; the
 % document itself says nothing about them ([migration record])
-verifyFalse(testCase, isfield(cs.base, 'needs_info'));
+verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'base'), 'needs_info'));
 [fields, reasons] = gapFieldsJ(cs);
 verifyEqual(testCase, sort(fields), sort({'coordinate_system.reference_point', ...
     'coordinate_system.axes(3).positive_direction'}));
@@ -6384,7 +6384,7 @@ isObs = strcmp(names, 'observation+length');
 verifyEqual(testCase, sum(isObs), 3, 'three populated axes');
 vars = {};
 for k = find(isObs)
-    verifyEqual(testCase, depValue(out{k}, 'coordinate_system_id'), char(cs.base.id), ...
+    verifyEqual(testCase, depValue(out{k}, 'coordinate_system_id'), char(did2.document.idOf(cs)), ...
         sprintf('observation %d does not name the coordinate system', k));
     verifyEqual(testCase, depValue(out{k}, 'entity_id'), 'probe_7');
     vars{end+1} = out{k}.statement.variable.node; %#ok<AGROW>
@@ -7003,7 +7003,7 @@ verifyEqual(testCase, depValue(qobs, 'entity_id'), 'rec_sub_1');
 verifyEqual(testCase, did2.unittest.helpers.valueCell(qobs).score, 3, 'AbsTol', 1e-9);
 % [every v1 id survives]: the first calculation (the cluster index) keeps ne_1
 lab = out{find(strcmp(names, 'calculation+label'), 1)};
-verifyEqual(testCase, lab.base.id, 'ne_1');
+verifyEqual(testCase, did2.document.idOf(lab), 'ne_1');
 end
 
 function body = spikeClustersBody()
@@ -7086,8 +7086,8 @@ calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
 verifyEqual(testCase, did2.document.idOf(calc), 'fc_1', 'id preserved');
 verifyEqual(testCase, depValue(calc, 'entity_id'), 'sub_9');
 verifyNotEmpty(testCase, depValue(calc, 'operating_system_id'));
-verifyEqual(testCase, calc.model_fit.value.equation, 'gaussian');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 12.5, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).equation, 'gaussian');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 12.5, 'AbsTol', 1e-9);
 % [data analysis is the general method] (Jess Haley, 2026-10-30, G29): a generic
 % fit's method term is OBI:0200072 "curve fitting data transformation"
 verifyEqual(testCase, char(calc.interaction.method.term.node), 'OBI:0200072');
@@ -7108,7 +7108,7 @@ verifyEqual(testCase, did2.document.idOf(calc), 'fc_1', 'id preserved');
 verifyEqual(testCase, depValue(calc, 'entity_id'), 'sub_9');
 verifyEmpty(testCase, depValue(calc, 'operating_system_id'), ...
     'no operating system was recorded, so none is named');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 12.5, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 12.5, 'AbsTol', 1e-9);
 end
 
 function body = fitcurveBody(id, elementId)
@@ -7219,8 +7219,8 @@ body.app = struct('name', 'vm', 'version', '1', 'os', 'GLNXA64');
 out = did2.convert.migrators_j.vmspikefit(body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc.model_fit.value.equation, 'exp2');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 3.25, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).equation, 'exp2');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 3.25, 'AbsTol', 1e-9);
 verifyEqual(testCase, char(calc.interaction.method.term.node), 'OBI:0200072', ...
     '[data analysis is the general method]: a generic fit is curve fitting');
 end
@@ -7670,7 +7670,7 @@ function [fields, reasons] = gapFieldsJ(doc)
 % accepted when the report lists it], Jess Haley, 2026-11-01): the fields and
 % their reasons, as cellstrs
 if isa(doc, 'did2.document'); doc = doc.toStruct(); end
-g = did2.convert.migrationReport('gaps', char(doc.base.id));
+g = did2.convert.migrationReport('gaps', char(did2.document.idOf(doc)));
 fields = reshape({g.field}, 1, []);
 reasons = reshape({g.reason}, 1, []);
 end
@@ -7798,7 +7798,7 @@ end
 function g = globalIdsJ(e)
 % #88: an entity's global identifiers as a cell row ({} when none).
 g = {};
-s = e.get('entity');
+s = did2.document.blockOf(e, 'entity');
 if isfield(s, 'global_identifier') && ~isempty(s.global_identifier)
     g = reshape(cellstr(s.global_identifier), 1, []);
 end

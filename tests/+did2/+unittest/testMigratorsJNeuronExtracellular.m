@@ -178,7 +178,7 @@ function testTheWaveformCalculationKeepsTheSourceId(testCase)
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 ids = cellfun(@(b) char(did2.document.idOf(b)), out, 'UniformOutput', false);
 verifyEqual(testCase, sum(strcmp(ids, 'ne_1')), 1);
-verifyEqual(testCase, pick(out, 'calculation+voltage').base.id, 'ne_1');
+verifyEqual(testCase, did2.document.idOf(pick(out, 'calculation+voltage')), 'ne_1');
 % with no waveform, the first calculation (the cluster index) keeps it
 v1 = neuronExtracellularV1();
 v1.neuron_extracellular = rmfield(v1.neuron_extracellular, ...
@@ -340,9 +340,9 @@ function testTheStatementIsInlineAndCarriesTheEncoding(testCase)
 % inline value is simply a value with no data_body flag.
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 w = pick(out, 'calculation+voltage');
-verifyFalse(testCase, isfield(w.value, 'data_body') && logical(w.value.data_body));
-verifyEqual(testCase, w.value.data_type, 'float64');
-verifyEqual(testCase, w.value.source_data_type, 'double');
+verifyFalse(testCase, did2.unittest.helpers.valueIsExternal(w));
+verifyEqual(testCase, did2.document.blockOf(w, 'value').data_type, 'float64');
+verifyEqual(testCase, did2.document.blockOf(w, 'value').source_data_type, 'double');
 % INVERTED 2026-11-13: [spike unit quality and mean waveform terms] (Decided
 % by Jess Haley, 2026-11-12, did-schema did_v2_go_forward_class_audit.md):
 % the variable is EMPTY:0000447 "spike waveform" ('mean spike waveform', no
@@ -364,7 +364,7 @@ verifyEqual(testCase, char(did2.document.blockOf(w, 'interaction').method.term.n
 verifyFalse(testCase, isfield(did2.document.blockOf(w, 'interaction').method, 'parameters') ...
     && ~isempty(did2.document.blockOf(w, 'interaction').method.parameters), 'the mean has no settings');
 q = labelCalc(out, 'unit isolation quality');
-verifyEqual(testCase, char(q.statement.variable.node), 'EMPTY:0000446');
+verifyEqual(testCase, char(did2.document.blockOf(q, 'statement').variable.node), 'EMPTY:0000446');
 s = pick(out, 'calculation+score');
 verifyEqual(testCase, char(s.statement.variable.node), 'EMPTY:0000446');
 verifyEqual(testCase, char(s.statement.variable.name), 'unit isolation quality');
@@ -381,7 +381,7 @@ function testTheWaveformStatementHasNoSampleTimeBlock(testCase)
 % sample_time block (the interaction block has none to carry).
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 verifyFalse(testCase, isfield(did2.document.blockOf(pick(out, 'calculation+voltage'), 'interaction'), 'sample_time'));
-verifyFalse(testCase, isfield(pick(out, 'calculation+score').interaction, 'sample_time'));
+verifyFalse(testCase, isfield(did2.document.blockOf(pick(out, 'calculation+score'), 'interaction'), 'sample_time'));
 end
 
 
@@ -479,7 +479,7 @@ function testTheClusterIndexGetsAQueryableHomeAndNotOnlyAName(testCase)
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 cidx = labelCalc(out, 'cluster identifier');
 verifyEqual(testCase, depValueOf(cidx, 'entity_id'), 'rec_sub_1');
-verifyEqual(testCase, cidx.label.value.name, '7');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(cidx).name, '7');
 end
 
 function testTheClusterIndexVariableIsTheAfoClusterIdentifier(testCase)
@@ -489,7 +489,7 @@ function testTheClusterIndexVariableIsTheAfoClusterIdentifier(testCase)
 % identifier".
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 cidx = labelCalc(out, 'cluster identifier');
-verifyEqual(testCase, char(cidx.statement.variable.node), 'AFO:AFR_0003339');
+verifyEqual(testCase, char(did2.document.blockOf(cidx, 'statement').variable.node), 'AFO:AFR_0003339');
 names = classNames(out);
 for k = find(strcmp(names, 'calculation+label'))
     verifyNotEqual(testCase, out{k}.statement.variable.name, 'spike sorter cluster index');
@@ -502,7 +502,7 @@ function testTheQualityLabelIsALabelCalculationNotDropped(testCase)
 % 48; it is now a label calculation about the unit.
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 q = labelCalc(out, 'unit isolation quality');   % 'spike sort quality' until 2026-11-12
-verifyEqual(testCase, q.label.value.name, 'multi');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(q).name, 'multi');
 verifyEqual(testCase, depValueOf(q, 'entity_id'), 'rec_sub_1');
 end
 
@@ -514,7 +514,7 @@ out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 names = classNames(out);
 idx = find(strncmp(names, 'calculation+', 12));
 verifyEqual(testCase, numel(idx), 4, 'DENOMINATOR: two labels, the waveform, the score');
-swIds = cellfun(@(b) b.base.id, out(strcmp(names, 'software')), 'UniformOutput', false);
+swIds = cellfun(@(b) did2.document.idOf(b), out(strcmp(names, 'software')), 'UniformOutput', false);
 for k = idx
     c = out{k};
     verifyTrue(testCase, any(strcmp(depValueOf(c, 'software_id'), swIds)));
@@ -598,9 +598,9 @@ names = classNames(out);
 verifyFalse(testCase, any(strcmp(names, 'calculation+score')));
 wcalc = pick(out, 'calculation+voltage');
 sws = out(strcmp(names, 'software'));
-app = sws{cellfun(@(b) strcmp(b.entity.name, 'JRCLUST'), sws)};
+app = sws{cellfun(@(b) strcmp(did2.document.blockOf(b, 'entity').name, 'JRCLUST'), sws)};
 verifyEqual(testCase, depValueOf(wcalc, 'software_id'), app.base.id);
-os = sws{cellfun(@(b) strcmp(b.entity.name, 'MACA64'), sws)};
+os = sws{cellfun(@(b) strcmp(did2.document.blockOf(b, 'entity').name, 'MACA64'), sws)};
 verifyEqual(testCase, depValueOf(wcalc, 'operating_system_id'), os.base.id);
 end
 

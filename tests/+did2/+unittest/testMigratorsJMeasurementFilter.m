@@ -615,7 +615,7 @@ bodies = out.migrated(strcmp(names, 'sampled_body'));
 verifyEqual(testCase, numel(bodies), 2);
 for k = 1:numel(bodies)
     sb = bodies{k}.toStruct();
-    verifyEqual(testCase, depValue(sb, 'method_id'), m.base.id);
+    verifyEqual(testCase, depValue(sb, 'method_id'), did2.document.idOf(m));
     verifyEmpty(testCase, depValue(sb, 'filter_id'));
 end
 end
@@ -806,8 +806,8 @@ verifyFalse(testCase, any(strcmp(classNames(out), 'frequency_filter')));
 m = methodOf(testCase, out);
 [p, vars] = methodParams(m);
 % algorithm -> the method's term (the design); type -> the band parameter
-verifyEqual(testCase, m.method.term.node, 'EMPTY:0000387');
-verifyEqual(testCase, m.method.term.name, 'Chebyshev type I filter');
+verifyEqual(testCase, did2.document.blockOf(m, 'method').term.node, 'EMPTY:0000387');
+verifyEqual(testCase, did2.document.blockOf(m, 'method').term.name, 'Chebyshev type I filter');
 band = p(strcmp(vars, 'filter band'));
 assertNumElements(testCase, band, 1);
 verifyEqual(testCase, band.term.name, 'high-pass filter');
@@ -843,7 +843,7 @@ bodies = did2.convert.migrators_j.pyraview(pyraviewBody(predFilterBlock()));
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), bodies, 'UniformOutput', false);
 idx = find(strcmp(names, 'method'), 1);
 assertNotEmpty(testCase, idx);
-p = bodies{idx}.method.parameters;
+p = did2.document.blockOf(bodies{idx}, 'method').parameters;
 if iscell(p); p = [p{:}]; end
 vars = arrayfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
 verifyEqual(testCase, p(strcmp(vars, 'filter band')).term.name, 'high-pass filter');
@@ -883,7 +883,7 @@ function testMethodLabelEqualToTypeIsNotDuplicated(testCase)
 useMethodSchema(testCase);
 m = methodOf(testCase, runJ(pyraviewBody(predFilterBlock())));
 [~, vars] = methodParams(m);
-verifyFalse(testCase, isfield(m.method, 'label'));
+verifyFalse(testCase, isfield(did2.document.blockOf(m, 'method'), 'label'));
 verifyFalse(testCase, any(strcmp(vars, 'label')));
 end
 

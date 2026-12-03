@@ -488,8 +488,8 @@ docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
 classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), docs, 'UniformOutput', false);
 verifyEqual(testCase, classes, {did2.convert.acquisitionConfigurationClass(), 'software', 'device'});
 dev = docs{strcmp(classes, 'device')};
-verifyEqual(testCase, char(dev.entity.name), 'vhvis_spike2');
-verifyTrue(testCase, ~isfield(dev.entity, 'local_identifier') || isempty(dev.entity.local_identifier), ...
+verifyEqual(testCase, char(did2.document.blockOf(dev, 'entity').name), 'vhvis_spike2');
+verifyTrue(testCase, ~isfield(did2.document.blockOf(dev, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(dev, 'entity').local_identifier), ...
     'the rig''s device writes name only');
 r = did2.convert.roundtrip.check(v1, docs);
 verifyRoundTrip(testCase, r, 'daqsystem with its device', {});

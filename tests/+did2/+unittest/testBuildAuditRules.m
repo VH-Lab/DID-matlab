@@ -70,8 +70,8 @@ doc = did2.build.statement('observation', newId(), 'voltage', ...
     did2.build.valueCell('voltage', 0.01), 'MethodId', did2.document.idOf(m), ...
     'MethodParameters', did2.build.parameter('holding potential', 'Value', -70, 'Unit', 'millivolt'), ...
     'TimeReferenceIds', {newId()}, 'SessionId', sid, 'ValueKind', 'voltage');
-verifyEqual(testCase, doc.interaction.method.parameters.variable.name, 'holding potential');
-verifyFalse(testCase, isfield(doc.interaction.method, 'term'));
+verifyEqual(testCase, did2.document.blockOf(doc, 'interaction').method.parameters.variable.name, 'holding potential');
+verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'interaction').method, 'term'));
 % the across-document half: the shared method's variables are not repeated
 did2.build.checkMethodSharedAndOwn(doc, m);
 end
@@ -230,7 +230,7 @@ doc = did2.build.statement('observation', newId(), 'voltage', ...
     'MethodParameters', p, 'TimeReferenceIds', {newId()}, ...
     'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage');
 verifyEqual(testCase, did2.document.blockOf(doc, 'statement').conditions.logical, true);
-verifyEqual(testCase, doc.interaction.method.parameters.logical, false);
+verifyEqual(testCase, did2.document.blockOf(doc, 'interaction').method.parameters.logical, false);
 % one value, and only one form
 verifyError(testCase, @() did2.build.condition('x', 'Logical', [true false]), ...
     'did2:build:ruleViolated');

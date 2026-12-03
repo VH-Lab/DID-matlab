@@ -43,7 +43,7 @@ verifyEqual(testCase, sum(strcmp(names, did2.unittest.helpers.timeClassName())),
 times = byId(docs, f.id);
 assertNotEmpty(testCase, times, 'the v1 id is not on the spike-times calculation');
 verifyEqual(testCase, char(times.document_class.class_name), 'calculation');
-verifyEqual(testCase, char(times.statement.variable.node), 'GO:0001508');
+verifyEqual(testCase, char(did2.document.blockOf(times, 'statement').variable.node), 'GO:0001508');
 verifyEqual(testCase, dep(times, 'entity_id'), {f.element});
 verifyEqual(testCase, dep(times, 'method_id'), {f.params});
 [~, kind] = did2.convert.statementKind(times);

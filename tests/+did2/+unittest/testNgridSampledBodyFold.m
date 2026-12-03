@@ -157,7 +157,7 @@ function testTheSourceIdNowLandsOnTheImageObservation(testCase)
 % rule itself is unchanged: exactly one body carries it.
 out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 verifyEqual(testCase, did2.document.idOf(pickKind(out, 'observation', 'intensity')), 'oi_fold');
-verifyNotEqual(testCase, pick(out, 'sampled_body').base.id, 'oi_fold');
+verifyNotEqual(testCase, did2.document.idOf(pick(out, 'sampled_body')), 'oi_fold');
 ids = cellfun(@(b) char(b.base.id), out, 'UniformOutput', false);
 verifyEqual(testCase, nnz(strcmp(ids, 'oi_fold')), 1, ...
     'exactly one emitted body carries the source id');
@@ -238,8 +238,8 @@ body = pick(out, 'sampled_body');
 % spelling beside its canonical 'bool', which is more than the old block said.
 obs = pickKind(out, 'observation', 'intensity');
 % #88: the plain array's element type is the value's `data_type`
-verifyEqual(testCase, obs.value.data_type, 'bool');
-verifyEqual(testCase, obs.value.source_data_type, 'ubit1');
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').data_type, 'bool');
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').source_data_type, 'ubit1');
 verifyFalse(testCase, isfield(body.sampled_body, 'data_size'));
 verifyFalse(testCase, isfield(body.sampled_body, 'datum'));
 % and the dtype is ALSO explicit on the composite -- R6 decision 4, because a
@@ -265,9 +265,9 @@ out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 body = pick(out, 'sampled_body');
 verifyFalse(testCase, isfield(did2.document.blockOf(body, 'sampled_body'), 'sample_time') ...
     && ~isempty(fieldnames(did2.document.blockOf(body, 'sampled_body').sample_time)));
-verifyTrue(testCase, isfield(body.data, 'dimensions'));   % AMENDMENT 6: dimensions, on `data`
-verifyTrue(testCase, numel(body.data.dimensions) >= 1);
-verifyFalse(testCase, isfield(body.data, 'keys'));
+verifyTrue(testCase, isfield(did2.document.blockOf(body, 'data'), 'dimensions'));   % AMENDMENT 6: dimensions, on `data`
+verifyTrue(testCase, numel(did2.document.blockOf(body, 'data').dimensions) >= 1);
+verifyFalse(testCase, isfield(did2.document.blockOf(body, 'data'), 'keys'));
 end
 
 function testTheRasterBytesMoveToTheBodyUnderNDIsOwnFileName(testCase)
@@ -296,7 +296,7 @@ out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 imgObs = pickKind(out, 'observation', 'intensity');
 % #88: `storage_mode` 'body' is `value.data_body` true (rule
 % value_inline_or_body), and the inline value stays empty
-verifyEqual(testCase, imgObs.value.data_body, true);
+verifyEqual(testCase, did2.unittest.helpers.valueIsExternal(imgObs), true);
 verifyEmpty(testCase, fieldnames(imgObs.intensity.value));
 verifyFalse(testCase, isfield(imgObs.interaction, 'sample_time'));
 end

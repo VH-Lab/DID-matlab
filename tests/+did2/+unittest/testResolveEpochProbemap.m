@@ -140,7 +140,7 @@ withInstrument = 0;
 for i = 1:numel(obs)
     b = obs{i};
     verifyEqual(testCase, char(did2.unittest.helpers.classKey(b)), 'observation+voltage');
-    verifyTrue(testCase, logical(b.value.data_body));   % its value is the epoch's files
+    verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(b));   % its value is the epoch's files
     verifyEqual(testCase, depVal(b, 'entity_id'), 'specimen_1');
     tr = depVal(b, 'time_reference_id');
     verifyNotEmpty(testCase, tr);
@@ -262,8 +262,8 @@ jc   = jrclustV1('jc_cd', 'sess_cd', 'el_cd');
 verifyEqual(testCase, rep.sorter_calculations_seen, 1);
 calc = docById(out, 'jc_cd');
 assertNotEmpty(testCase, calc);
-verifyEqual(testCase, char(calc.statement.variable.node), 'OBI:0000648');
-verifyEqual(testCase, char(calc.statement.variable.name), 'clustered data set');
+verifyEqual(testCase, char(did2.document.blockOf(calc, 'statement').variable.node), 'OBI:0000648');
+verifyEqual(testCase, char(did2.document.blockOf(calc, 'statement').variable.name), 'clustered data set');
 end
 
 function testASpikeSortedProbeGetsOnlyItsOwnEpochObservation(testCase)
@@ -2696,7 +2696,7 @@ for k = 1:numel(result.migrated)
     if ~strcmp(depVal(d, 'entity_id'), entityId); continue; end
     if ~strcmpi(char(did2.document.blockOf(d, 'statement').variable.name), variableName); continue; end
     node = '';
-    if isstruct(d.term.value) && isfield(d.term.value, 'node'); node = char(d.term.value.node); end
+    if isstruct(did2.unittest.helpers.valueCell(d)) && isfield(did2.unittest.helpers.valueCell(d), 'node'); node = char(did2.unittest.helpers.valueCell(d).node); end
     vals{end+1} = node; %#ok<AGROW>
 end
 end

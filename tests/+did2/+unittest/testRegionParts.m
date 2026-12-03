@@ -66,7 +66,7 @@ side = struct('node', 'UBERON:0002812', 'name', 'left cerebral hemisphere');
 verifyEqual(testCase, numel(b), 4);
 verifyEqual(testCase, b{1}.document_class.class_name, 'entity');
 verifyEqual(testCase, did2.document.idOf(b{1}), ids.part);
-verifyEqual(testCase, b{1}.entity.local_identifier, ids.local_identifier);
+verifyEqual(testCase, did2.document.blockOf(b{1}, 'entity').local_identifier, ids.local_identifier);
 verifyEqual(testCase, b{2}.base.id, ids.kind);
 verifyEqual(testCase, b{2}.statement.variable.node, 'UBERON:0000061');
 verifyEqual(testCase, b{2}.term.value.node, 'UBERON:0002436');

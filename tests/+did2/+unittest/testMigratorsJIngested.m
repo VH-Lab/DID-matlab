@@ -473,7 +473,7 @@ else
 end
 % dev_local_time is the precise tier (within 0.1 ms). It states NO tolerance, so
 % no clock_tolerance is written -- absence, not a fabricated zero.
-tr = ref.get('time_reference');
+tr = did2.document.blockOf(ref, 'time_reference');
 verifyFalse(testCase, isfield(tr, 'clock_tolerance'));
 verifyEqual(testCase, ref.get('base.session_id'), 'sess_09');
 end

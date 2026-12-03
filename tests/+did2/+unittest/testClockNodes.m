@@ -102,7 +102,7 @@ verifyTrue(testCase, any(strcmp(clk.name, names)), ...
 verifyEqual(testCase, did2.build.vocabularyHandle('clock', clk), 'dev_local_time');
 utc = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'utc', ...
     'Start', 0, 'SessionId', testCase.TestData.sid);
-verifyEqual(testCase, utc.relative_time_reference.value.clock.node, 'wikidata:Q1536');
+verifyEqual(testCase, did2.document.blockOf(utc, 'relative_time_reference').value.clock.node, 'wikidata:Q1536');
 end
 
 function testTheWrittenNodePassesTheBindingCheckOnTodaysSchema(testCase)

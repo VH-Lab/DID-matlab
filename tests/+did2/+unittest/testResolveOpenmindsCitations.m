@@ -194,7 +194,7 @@ out = did2.convert.resolveDatasetEntities(out, ...
 verifyEqual(testCase, numel(classesOf(out, 'dataset')), 1);
 b = bodyOfClass(out, 'dataset');
 verifyEqual(testCase, did2.document.idOf(b), 'ds_01');
-verifyEqual(testCase, b.entity.name, 'A Real Dataset', ...
+verifyEqual(testCase, did2.document.blockOf(b, 'entity').name, 'A Real Dataset', ...
     'the bare dataset_remote stub won the richness ranking');
 end
 
@@ -237,7 +237,7 @@ verifyEqual(testCase, gA, {'https://example.org/docs'});
 [outB, repB] = runPass(testCase, citationGraphDocumentedByDoi());
 verifyEqual(testCase, repB.web_resources_from_iri, 0);
 verifyEqual(testCase, repB.web_resources_from_doi, 1);
-gB = cellstr(bodyOfClass(outB, 'protocol').entity.global_identifier);
+gB = cellstr(did2.document.blockOf(bodyOfClass(outB, 'protocol'), 'entity').global_identifier);
 verifyEqual(testCase, numel(gB), 1);
 verifyTrue(testCase, strcmpi(gB{1}, 'doi:10.5555/docs'));
 end
@@ -863,10 +863,10 @@ verifyEqual(testCase, numel(classesOf(out, 'publication')), 1);
 b = bodyOfClass(out, 'dataset');
 verifyEqual(testCase, did2.document.blockOf(b, 'entity').name, 'A Real Dataset', 'the form''s dataset entity');
 % listed as not migrated, each naming the form
-verifyEqual(testCase, numel(out.not_migrated), 12);
-verifyEqual(testCase, sort({out.not_migrated.id}), sort(graphIds));
-verifyTrue(testCase, all(strcmp({out.not_migrated.class_name}, 'openminds')));
-verifyTrue(testCase, all(strcmp({out.not_migrated.twin_id}, 'me_01')));
+verifyEqual(testCase, numel(did2.document.blockOf(out, 'not_migrated')), 12);
+verifyEqual(testCase, sort({did2.document.blockOf(out, 'not_migrated').id}), sort(graphIds));
+verifyTrue(testCase, all(strcmp({did2.document.blockOf(out, 'not_migrated').class_name}, 'openminds')));
+verifyTrue(testCase, all(strcmp({did2.document.blockOf(out, 'not_migrated').twin_id}, 'me_01')));
 % the round trip lists every dropped id as the accepted loss, none as lost
 wb = did2.convert.roundtrip.wholeBatch(bodies, out);
 hits = wb.accepted_losses(strcmp({wb.accepted_losses.name}, ...
@@ -1413,7 +1413,7 @@ for k = 1:numel(out.migrated)
     for j = 1:numel(s.depends_on)
         if strcmp(s.depends_on(j).name, 'entity_id'); e = s.depends_on(j).document_id; end
     end
-    if strcmp(e, entityId) && strcmpi(s.statement.variable.name, varName)
+    if strcmp(e, entityId) && strcmpi(did2.document.blockOf(s, 'statement').variable.name, varName)
         a = s; return;
     end
 end

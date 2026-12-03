@@ -72,7 +72,7 @@ verifyError(testCase, @() did2.build.checkPipelineMembers(pipe, [progs, rels]), 
 rep = did2.validate.pipelineMembers([{pipe}, progs, rels]);
 verifyEqual(testCase, rep.pipelines_checked, 1);
 verifyEqual(testCase, rep.violations, 1);
-verifyEqual(testCase, rep.violation_examples(1).id, pipe.base.id);
+verifyEqual(testCase, rep.violation_examples(1).id, did2.document.idOf(pipe));
 end
 
 function testGapIsRefused(testCase)
@@ -93,7 +93,7 @@ function testUnorderedMemberIsRefused(testCase)
 % -1, the blank `order`, is "unordered"; a pipeline's programs have an order
 [pipe, progs] = pipelineAndPrograms(testCase, 2);
 rels = manual(testCase, pipe, progs, [0 NaN]);
-verifyEqual(testCase, rels{2}.directed_relation.order, -1);
+verifyEqual(testCase, did2.document.blockOf(rels{2}, 'directed_relation').order, -1);
 verifyError(testCase, @() did2.build.checkPipelineMembers(pipe, [progs, rels]), ...
     'did2:build:ruleViolated');
 rep = did2.validate.pipelineMembers([{pipe}, progs, rels]);
@@ -141,7 +141,7 @@ a = entity(testCase, 'organism', '', 'worm a');
 b = entity(testCase, 'organism', '', 'worm b');
 member = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member of');
 r1 = did2.build.directedRelation(did2.document.idOf(a), did2.document.idOf(grp), member, 'SessionId', testCase.TestData.sid);
-r2 = did2.build.directedRelation(b.base.id, did2.document.idOf(grp), member, 'SessionId', testCase.TestData.sid);
+r2 = did2.build.directedRelation(did2.document.idOf(b), did2.document.idOf(grp), member, 'SessionId', testCase.TestData.sid);
 rep = did2.validate.pipelineMembers({grp, a, b, r1, r2});
 verifyEqual(testCase, rep.member_of_relations, 2);
 verifyEqual(testCase, rep.other_parent_relations, 2);
@@ -179,7 +179,7 @@ verifyError(testCase, @() did2.build.checkPipelineMembers(grp, [steps, rels]), .
 [grp, steps, rels] = methodPipeline(testCase, [0 1]);
 worm = entity(testCase, 'organism', '', 'worm');
 member = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member of');
-rels{end+1} = did2.build.directedRelation(worm.base.id, grp.base.id, member, ...
+rels{end+1} = did2.build.directedRelation(did2.document.idOf(worm), did2.document.idOf(grp), member, ...
     'Order', 2, 'SessionId', testCase.TestData.sid);
 verifyError(testCase, @() did2.build.checkPipelineMembers(grp, [steps, {worm}, rels]), ...
     'did2:build:ruleViolated');
@@ -194,7 +194,7 @@ sid = testCase.TestData.sid;
 mine = did2.build.list(did2.build.parameter( ...
     did2.convert.registeredTerm('EMPTY:0000395', 'passband ripple'), 'Count', 1));
 st = struct('base', struct('id', 'obs_1'), ...
-    'depends_on', struct('name', 'method_id', 'value', grp.base.id), ...
+    'depends_on', struct('name', 'method_id', 'value', did2.document.idOf(grp)), ...
     'observation', struct('method', struct('parameters', mine)));
 did2.build.checkMethodSharedAndOwn(st, grp, [steps, rels]);   % no error
 again = did2.build.list(did2.build.parameter(stepTerm(1), 'Count', 2));
@@ -250,7 +250,7 @@ progs = {entity(testCase, 'software', 'Kilosort', 'Kilosort@2.5'), ...
          entity(testCase, 'software', 'Phy', 'Phy'), ...
          entity(testCase, 'software', 'ndi.fun.probe.import.kilosort', 'ndi.fun.probe.import.kilosort')};
 rels = did2.build.pipelineMembership(did2.document.idOf(pipe), ...
-    cellfun(@(e) e.base.id, progs, 'UniformOutput', false), ...
+    cellfun(@(e) did2.document.idOf(e), progs, 'UniformOutput', false), ...
     'SessionId', testCase.TestData.sid);
 end
 

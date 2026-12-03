@@ -137,7 +137,7 @@ verifyTrue(testCase, any(strcmp({f.obs.document_class.superclasses.class_name}, 
     sprintf('the observation''s value kind is %s', kind));
 verifyEqual(testCase, f.tv.document_class.class_name, 'time');
 verifyEqual(testCase, edgeIds(f.tbody, 'owner_id'), {did2.document.idOf(f.tv)});
-verifyEqual(testCase, edgeIds(f.body, 'owner_id'), {f.obs.base.id});
+verifyEqual(testCase, edgeIds(f.body, 'owner_id'), {did2.document.idOf(f.obs)});
 verifyEqual(testCase, edgeIds(f.body, 'key_id'), {did2.document.idOf(f.tv)});
 c = f.body.data.covariates(1);
 verifyEqual(testCase, c.variable.node, 'om:Time');

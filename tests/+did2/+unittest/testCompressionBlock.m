@@ -228,5 +228,5 @@ bad.data_body.compression = 'gzip';
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(bad), ?MException);
 % a body with no compression has none
 plain = did2.build.opaqueBody(did.ido.unique_id(), 'EDAM:format_2333', 'SessionId', sid);
-verifyFalse(testCase, isfield(plain.data_body, 'compression') && ~isempty(plain.data_body.compression));
+verifyFalse(testCase, isfield(did2.document.blockOf(plain, 'data_body'), 'compression') && ~isempty(did2.document.blockOf(plain, 'data_body').compression));
 end

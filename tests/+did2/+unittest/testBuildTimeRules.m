@@ -296,7 +296,7 @@ ep = entity(testCase, 'epoch');
 dev = entity(testCase, 'device');
 stim = probe(testCase, reading(secs(5), secs(6)), ...
     {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(ep); 'clock_owner_id', did2.document.idOf(dev)});
-later = probe(testCase, reading(secs(0.25), []), {'frame_id', did2.document.idOf(ep); 'origin_id', stim.base.id});
+later = probe(testCase, reading(secs(0.25), []), {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(stim)});
 did2.build.checkTimeOrigins(later, {stim, ep, dev});   % no error
 end
 

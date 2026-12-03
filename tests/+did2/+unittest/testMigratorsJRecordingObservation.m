@@ -137,7 +137,7 @@ verifyNotEmpty(testCase, obs, 'no voltage_observation was emitted for an n-trode
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'specimen_1');   % the SPECIMEN
 verifyEqual(testCase, depValue(obs, 'instrument_id'), 'el_1');      % the electrode (T7)
 verifyEqual(testCase, obs.get('statement.variable').name, 'voltage');
-verifyTrue(testCase, logical(obs.get('value.data_body')), ...
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs), ...
     'the recording''s value is its epoch files: data_body must be true');
 % timing: the EPOCH, not the session (one observation per element per epoch)
 anchor = docById(out, depValue(obs, 'time_reference_id'));

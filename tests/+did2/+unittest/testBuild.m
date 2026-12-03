@@ -1011,7 +1011,7 @@ value = struct('volume', did2.build.valueCell('volume', NaN), ...
     'ingredients', perMass);
 doc = did2.build.statement('manipulation', newId(), 'treatment', value, ...
     'TimeReferenceIds', {newId()}, 'SessionId', sid, ...
-    'Edges', struct('formulation_id', form.base.id, 'ingredient_id', {{did2.document.idOf(chemA)}}), 'ValueKind', 'dose');
+    'Edges', struct('formulation_id', did2.document.idOf(form), 'ingredient_id', {{did2.document.idOf(chemA)}}), 'ValueKind', 'dose');
 blk = blockWith(doc, 'value');
 verifyEqual(testCase, doc.(blk).value.ingredients(1).amount_per_body_mass.grams_per_gram, 1e-6);
 verifyTrue(testCase, isnan(doc.(blk).value.volume.liters));
@@ -1020,15 +1020,15 @@ did2.build.checkDoseIngredients(doc, form);                  % alprazolam is in 
 % one entry, no edge (or two edges, one entry): refused
 verifyError(testCase, @() did2.build.statement('manipulation', newId(), ...
     'treatment', value, 'TimeReferenceIds', {newId()}, 'SessionId', sid, ...
-    'Edges', struct('formulation_id', form.base.id), 'ValueKind', 'dose'), 'did2:build:ruleViolated');
+    'Edges', struct('formulation_id', did2.document.idOf(form)), 'ValueKind', 'dose'), 'did2:build:ruleViolated');
 verifyError(testCase, @() did2.build.statement('manipulation', newId(), ...
     'treatment', value, 'TimeReferenceIds', {newId()}, 'SessionId', sid, ...
-    'Edges', struct('formulation_id', form.base.id, 'ingredient_id', ...
+    'Edges', struct('formulation_id', did2.document.idOf(form), 'ingredient_id', ...
     {{did2.document.idOf(chemA), did2.document.idOf(chemB)}}), 'ValueKind', 'dose'), 'did2:build:ruleViolated');
 % an ingredient that is not the formulation's: refused by the cross-document check
 other = did2.build.statement('manipulation', newId(), 'treatment', value, ...
     'TimeReferenceIds', {newId()}, 'SessionId', sid, ...
-    'Edges', struct('formulation_id', form.base.id, 'ingredient_id', {{newId()}}), 'ValueKind', 'dose');
+    'Edges', struct('formulation_id', did2.document.idOf(form), 'ingredient_id', {{newId()}}), 'ValueKind', 'dose');
 verifyError(testCase, @() did2.build.checkDoseIngredients(other, form), ...
     'did2:build:ruleViolated');
 end
@@ -1127,7 +1127,7 @@ verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'interaction'), 'method
 t = did2.build.statement('observation', newId(), 'voltage', ...
     did2.build.valueCell('voltage', 0.01), 'Method', 'refrigeration', ...
     'TimeReferenceIds', {newId()}, 'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage');
-verifyEqual(testCase, fieldnames(t.interaction.method), {'term'});
+verifyEqual(testCase, fieldnames(did2.document.blockOf(t, 'interaction').method), {'term'});
 end
 
 function testMethodDocument(testCase)
@@ -1147,7 +1147,7 @@ verifyEqual(testCase, numel(did2.document.blockOf(m, 'method').parameters), 2);
 verifyTrue(testCase, any(strcmp({m.depends_on.name}, 'software_id')));
 % a blank: a term, no settings
 b = did2.build.method('blank screen', [], 'SessionId', sid);
-verifyFalse(testCase, isfield(b.method, 'parameters'));
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'method'), 'parameters'));
 % lineage points at another method
 c = did2.build.method([], did2.build.parameter('contrast', 'Value', 0.5), ...
     'ParentId', m.base.id, 'SessionId', sid);
@@ -1227,7 +1227,7 @@ verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.term.name, '
 verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.parameters.numeric, 0.5);
 u = did2.build.undirectedRelation({newId(), newId()}, did2.build.term('', 'same_as'), ...
     'Method', 'manual curation', 'SessionId', testCase.TestData.sid);
-verifyEqual(testCase, u.relation.method.term.name, 'manual curation');
+verifyEqual(testCase, did2.document.blockOf(u, 'relation').method.term.name, 'manual curation');
 end
 
 function tf = methodIsABlock()
@@ -1376,8 +1376,8 @@ body = did2.build.opaqueBody(newId(), 'EDAM:format_3591', ...
     'Dimensions', did2.build.list(did2.build.dimension('y', 4), did2.build.dimension('x', 5)), ...
     'Covariates', did2.build.covariate('x', 1, 'Origin', 0, 'Spacing', 1), ...
     'DatumOrder', 'C', 'SessionId', testCase.TestData.sid);
-verifyEqual(testCase, numel(body.data.dimensions), 2);
-verifyEqual(testCase, body.data.covariates.along, 1);
+verifyEqual(testCase, numel(did2.document.blockOf(body, 'data').dimensions), 2);
+verifyEqual(testCase, did2.document.blockOf(body, 'data').covariates.along, 1);
 verifyError(testCase, @() did2.build.opaqueBody(newId(), 'EDAM:format_3591', ...
     'Dimensions', did2.build.dimension('y', 4, 'Chunk', 2), 'SessionId', testCase.TestData.sid), ...
     'did2:build:ruleViolated');
@@ -1395,9 +1395,9 @@ body = did2.build.opaqueBody(newId(), 'EDAM:format_3591', 'SessionId', sid, 'Id'
 verifyEqual(testCase, did2.document.idOf(body), id);
 a = did2.build.sampledBody(newId(), keys, 'SessionId', sid);
 b = did2.build.opaqueBody(newId(), 'EDAM:format_3591', 'SessionId', sid);
-verifyNotEmpty(testCase, a.base.id);
+verifyNotEmpty(testCase, did2.document.idOf(a));
 verifyNotEmpty(testCase, b.base.id);
-verifyNotEqual(testCase, a.base.id, id);
+verifyNotEqual(testCase, did2.document.idOf(a), id);
 verifyNotEqual(testCase, b.base.id, id);
 end
 
@@ -1548,7 +1548,7 @@ verifyEqual(testCase, v.end.utc, '2024-03-01T10:00:00.000Z');
 verifyFalse(testCase, isfield(v.end, 'approximate'), 'the end is exact');
 old = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
     'SourceEnd', '1 Mar 2024 11:00', 'SessionId', sid);
-verifyEqual(testCase, old.absolute_time_reference.value.end.source_value, '1 Mar 2024 11:00', ...
+verifyEqual(testCase, did2.document.blockOf(old, 'absolute_time_reference').value.end.source_value, '1 Mar 2024 11:00', ...
     '''SourceEnd'' keeps working: it fills end.source_value');
 rel = did2.build.relativeTimeReference(newId(), 'Clock', 'dev_local_time', ...
     'Start', 10, 'StartApproximate', true, 'End', 70, 'SessionId', sid);
@@ -1633,7 +1633,7 @@ else
     verifyFalse(testCase, isfield(v.end, 'approximate'), '[0 0] states exact; not approximate');
     rel = did2.build.relativeTimeReference(newId(), 'Clock', 'dev_local_time', ...
         'Start', 10, 'StartTolerance', [60 60], 'StartApproximate', false, 'SessionId', sid);
-    s = rel.relative_time_reference.value.start;
+    s = did2.document.blockOf(rel, 'relative_time_reference').value.start;
     verifyEqual(testCase, s.tolerance, struct('minus', 60, 'plus', 60));
     verifyFalse(testCase, s.approximate, 'an explicit Approximate is kept');
 end
@@ -1652,7 +1652,7 @@ verifyError(testCase, @() did2.build.valueCell('mass', [1.5 2.5], 'Tolerance', [
 c = did2.build.valueCell('mass', [1.5 2.5], 'Tolerance', [0.05 0.05]);
 verifyEqual(testCase, c.tolerance, struct('minus', 0.05, 'plus', 0.05), 'one for the series');
 if ~timeModel
-    verifyFalse(testCase, isfield(rel.relative_time_reference.value, 'duration'));
+    verifyFalse(testCase, isfield(did2.document.blockOf(rel, 'relative_time_reference').value, 'duration'));
     verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
         'Tolerance', [-1 0], 'SessionId', sid), 'did2:build:badTolerance');
     verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'Clock', 'utc', ...
@@ -1716,7 +1716,7 @@ first = did2.build.directedRelation(child, parent, did2.build.term('', 'part_of'
 verifyEqual(testCase, did2.document.blockOf(first, 'directed_relation').order, 0);
 none = did2.build.directedRelation(child, parent, did2.build.term('', 'part_of'), ...
     'SessionId', testCase.TestData.sid);
-verifyEqual(testCase, none.directed_relation.order, -1);
+verifyEqual(testCase, did2.document.blockOf(none, 'directed_relation').order, -1);
 verifyError(testCase, @() did2.build.directedRelation(child, parent, ...
     did2.build.term('', 'part_of'), 'Order', -1, 'SessionId', testCase.TestData.sid), ...
     'did2:build:badOption');

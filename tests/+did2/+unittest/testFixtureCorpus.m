@@ -610,7 +610,7 @@ for k = 1:numel(migrated)
     ids{k} = '';
     classes{k} = '';
     if isstruct(d) && ~isempty(did2.document.idOf(d))
-        ids{k} = char(d.base.id);
+        ids{k} = char(did2.document.idOf(d));
     elseif isstruct(d) && isfield(d, 'ndi_document') && isstruct(d.ndi_document) ...
             && isfield(d.ndi_document, 'id')
         ids{k} = char(d.ndi_document.id);

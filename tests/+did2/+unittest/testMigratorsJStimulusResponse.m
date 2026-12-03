@@ -341,7 +341,7 @@ verifyEqual(testCase, k.n, 6);
 verifyEqual(testCase, numel(did2.unittest.helpers.valueCell(s).real), 6);
 verifyEqual(testCase, k.cov.variable.name, 'Stimulus');
 verifyEqual(testCase, k.cov.numeric(:)', [1 2 3 1 2 3]);   % the new numeric shape
-verifyFalse(testCase, isfield(s.data, 'conditions') && ~isempty(s.data.conditions));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'data'), 'conditions') && ~isempty(did2.document.blockOf(s, 'data').conditions));
 % the presentation is still the first input
 verifyTrue(testCase, ismember('pres_b671ff', inputSet(s)));
 end

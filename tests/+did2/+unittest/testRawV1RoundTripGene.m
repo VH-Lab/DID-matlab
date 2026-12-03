@@ -149,7 +149,7 @@ term = docs{strcmp(names, 'term')};
 body = docs{strcmp(names, 'opaque_body')};
 % the term keeps the v1 id; its value is in its body
 verifyEqual(testCase, did2.document.idOf(term), v1.base.id);
-verifyTrue(testCase, logical(term.value.data_body));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(term));
 % the body: owned by the term, genes.tsv unchanged, TSV, one Gene dimension
 % of n_genes, the label as notes
 owner = body.depends_on(strcmp({body.depends_on.name}, 'owner_id'));
@@ -188,7 +188,7 @@ rels = docs(strcmp(names, 'directed_relation'));
 entNames = cellfun(@(e) did2.document.blockOf(e, 'entity').name, ents, 'UniformOutput', false);
 verifyEqual(testCase, sort(entNames), {'GRCm39', 'Xenium panel v1'});
 for k = 1:2
-    verifyEqual(testCase, ents{k}.entity.type.node, 'NCIT:C47824');
+    verifyEqual(testCase, did2.document.blockOf(ents{k}, 'entity').type.node, 'NCIT:C47824');
 end
 ann = ents{strcmp(entNames, 'Xenium panel v1')};
 asm = ents{strcmp(entNames, 'GRCm39')};
@@ -319,7 +319,7 @@ listB = '41268b6f5c6a3d4e_6e00000000000011';
 verifyEqual(testCase, did2.document.idOf(rel), v1.base.id);
 verifyEqual(testCase, edge(rel, 'child_id'), {listA});
 verifyEqual(testCase, edge(rel, 'parent_id'), {listB});
-verifyEqual(testCase, rel.directed_relation.relation.node, 'EMPTY:0000386');
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.node, 'EMPTY:0000386');
 verifyEqual(testCase, rel.relation.notes, 'mouse to human orthologs');
 % [orthology mapping has no method term]: only the tool text, as a parameter
 verifyFalse(testCase, isfield(rel.relation.method, 'term') && ~isempty(rel.relation.method.term) ...
@@ -338,7 +338,7 @@ verifyEqual(testCase, double(covs(1).index(:)'), [417 418 418]);
 verifyEqual(testCase, double(covs(2).index(:)'), [1902 2044 2045]);
 verifyEqual(testCase, covs(1).variable.node, 'NCIT:C16612');
 verifyEqual(testCase, edge(val, 'key_id'), {listA, listB});
-verifyTrue(testCase, logical(val.value.data_body));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(val));
 % the body: mapping.tsv unchanged, TSV, owned by the value
 verifyEqual(testCase, edge(body, 'owner_id'), {val.base.id});
 verifyEqual(testCase, body.data_body.format.node, 'EDAM:format_3475');
@@ -362,8 +362,8 @@ verifyEqual(testCase, did2.build.relatumIds(rel), ...
     {'41268b6f5c6a3d4e_6e0000000000000a', '41268b6f5c6a3d4e_6e00000000000011'});
 verifyEqual(testCase, did2.document.blockOf(rel, 'undirected_relation').relation.node, 'EMPTY:0000381');
 % an alias mapping's method term is ID mapping, the v1 text its parameter
-verifyEqual(testCase, rel.relation.method.term.node, 'EDAM:operation_3282');
-verifyEqual(testCase, rel.relation.method.parameters.text, 'GEF geneID/geneName pairing');
+verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.term.node, 'EDAM:operation_3282');
+verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.parameters.text, 'GEF geneID/geneName pairing');
 verifyEqual(testCase, val.data.dimensions.n, 2);
 r = did2.convert.roundtrip.check(v1, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'geneListMapping alias', {});

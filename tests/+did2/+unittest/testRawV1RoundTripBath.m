@@ -481,8 +481,8 @@ for k = 1:numel(ing)
     verifyEqual(testCase, ing{k}.concentration.source_unit.node, 'om:molar', sprintf('ingredient %d', k));
     verifyEqual(testCase, ing{k}.concentration.source_unit.name, 'molar', sprintf('ingredient %d', k));
 end
-verifyEqual(testCase, f.formulation.value.ph.source_unit.node, 'UO:0000196');
-verifyEqual(testCase, f.formulation.value.ph.source_unit.name, 'pH');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(f).ph.source_unit.node, 'UO:0000196');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(f).ph.source_unit.name, 'pH');
 txt = strjoin(cellfun(@(d) jsonencode(d.toStruct()), mine, 'UniformOutput', false), ' ');
 verifyEmpty(testCase, strfind(txt, 'OM:MolarVolumeUnit'), 'OM:MolarVolumeUnit was written');
 verifyEmpty(testCase, strfind(txt, 'OM:Acidity'), 'OM:Acidity was written');
@@ -772,7 +772,7 @@ for k = 1:size(rows, 1)
     assertTrue(testCase, isfield(c, 'molar') && ~isempty(c.molar), [label ': no molar']);
     verifyEqual(testCase, c.molar, rows{k, 3}, 'RelTol', 1e-12, label);
 end
-verifyEmpty(testCase, did2.convert.migrationReport('gaps', f.base.id), 'no gap');
+verifyEmpty(testCase, did2.convert.migrationReport('gaps', did2.document.idOf(f)), 'no gap');
 r = did2.convert.roundtrip.check(v1, mine);
 verifyFalse(testCase, r.carried);
 verifyFalse(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), describeLost(r));
@@ -810,7 +810,7 @@ ing = ingredientsOf(f);
 verifyEqual(testCase, ing{2}.concentration.source_numeric, 3);
 verifyFalse(testCase, isfield(ing{2}.concentration, 'molar') ...
     && ~isempty(ing{2}.concentration.molar), 'a molar for a number with no unit');
-g = did2.convert.migrationReport('gaps', f.base.id);
+g = did2.convert.migrationReport('gaps', did2.document.idOf(f));
 verifyEqual(testCase, {g.field}, {'formulation.value.ingredients(2).concentration.canonical'});
 end
 
@@ -829,7 +829,7 @@ for c = {{'mOsm/L', 290, 0.29}, {'Osm/L', 0.3, 0.3}, {'mOsM', 300, 0.3}, ...
     verifyEqual(testCase, o.source_numeric, value, u);
     assertTrue(testCase, isfield(o, 'osmolar') && ~isempty(o.osmolar), [u ': no osmolar']);
     verifyEqual(testCase, o.osmolar, expected, 'RelTol', 1e-12, u);
-    verifyEmpty(testCase, did2.convert.migrationReport('gaps', f.base.id), [u ': a gap']);
+    verifyEmpty(testCase, did2.convert.migrationReport('gaps', did2.document.idOf(f)), [u ': a gap']);
     did2.convert.migrationReport('end');
 end
 end
@@ -850,7 +850,7 @@ for u = {'mOsm', 'mOsm/kg', ''}
     o = did2.unittest.helpers.valueCell(f).osmolarity;
     verifyEqual(testCase, o.source_numeric, 290, label);
     verifyFalse(testCase, isfield(o, 'osmolar') && ~isempty(o.osmolar), [label ': an osmolar']);
-    g = did2.convert.migrationReport('gaps', f.base.id);
+    g = did2.convert.migrationReport('gaps', did2.document.idOf(f));
     verifyEqual(testCase, {g.field}, {'formulation.value.osmolarity.osmolar'}, label);
     did2.convert.migrationReport('end');
 end
@@ -1024,9 +1024,9 @@ verifyEqual(testCase, out.epoch_mint.bath_anchors_carried_no_epoch_time, 0, 'car
 manip = docById(out.migrated, v1.base.id);
 assertNotEmpty(testCase, manip, 'the bath''s manipulation is gone');
 verifyEqual(testCase, manip.document_class.class_name, 'manipulation');
-verifyEqual(testCase, edgeOf(manip, 'time_reference_id'), {t.base.id}, ...
+verifyEqual(testCase, edgeOf(manip, 'time_reference_id'), {did2.document.idOf(t)}, ...
     'the bath does not name the epoch''s time on its clock');
-named = docById(out.migrated, t.base.id);
+named = docById(out.migrated, did2.document.idOf(t));
 assertNotEmpty(testCase, named, 'the epoch''s time is not in the batch');
 verifyEqual(testCase, edgeOf(named, 'frame_id'), {did2.document.idOf(e)}, 'the time is not framed by the epoch');
 verifyEqual(testCase, edgeOf(named, 'origin_id'), {did2.document.idOf(e)}, 'the time does not count from the epoch');
@@ -1039,7 +1039,7 @@ for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     id = char(b.base.id);
     if any(strcmp(seen, id)); continue; end
-    keep = any(strcmp(id, {did2.document.idOf(e), t.base.id})) ...
+    keep = any(strcmp(id, {did2.document.idOf(e), did2.document.idOf(t)})) ...
         || (any(strcmp(id, ids)) && ~strcmp(b.document_class.class_name, 'time_reference'));
     if keep
         docs{end+1} = out.migrated{k}; %#ok<AGROW>
@@ -1088,7 +1088,7 @@ for c = {{'no time on the clock', {}}, {'two times on the clock', {'stim_1', 'st
     r = did2.convert.roundtrip.check(v1, mine);
     verifyTrue(testCase, r.carried, [label ': not carried']);
     verifyEmpty(testCase, lostPaths(r), [label ': ' describeLost(r)]);
-    n = did2.document.blockOf(out.summary.migration_notes, 'carried_as_v1');
+    n = out.summary.migration_notes.carried_as_v1;
     verifyTrue(testCase, any(strcmp(n.register_rows, 'carry-157')), [label ': no carry-157 note']);
 end
 end

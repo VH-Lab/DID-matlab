@@ -336,7 +336,7 @@ emitted = result.migrated{1}.toStruct();
 emitted.document_class = rmfield(emitted.document_class, 'schema_version');
 verifyTrue(testCase, isequaln(emitted, v1), 'the carry is not the v1 source');
 notes = result.summary.migration_notes;
-d = did2.document.blockOf(notes, 'carried_as_v1').distinct_details{1};
+d = notes.carried_as_v1.distinct_details{1};
 verifyTrue(testCase, startsWith(d, '[carry-106] awaiting_home: base.name "a named treatment"'), d);
 verifyEqual(testCase, notes.v1_name_statement_carried.count, 1, 'the count');
 verifyEqual(testCase, notes.v1_name_statement_carried.by_class.treatment, 1);

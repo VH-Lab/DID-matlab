@@ -219,7 +219,7 @@ docs = structs(runRaw(v1).migrated);
 keep = true(1, numel(docs));
 for k = 1:numel(docs)
     if strcmp(docs{k}.document_class.class_name, 'observation') && ...
-            strcmp(char(docs{k}.statement.variable.node), 'NCIT:C44479')   % Z-Coordinate (depth)
+            strcmp(char(did2.document.blockOf(docs{k}, 'statement').variable.node), 'NCIT:C44479')   % Z-Coordinate (depth)
         keep(k) = false;
     end
 end

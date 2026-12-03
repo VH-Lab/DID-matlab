@@ -53,7 +53,7 @@ verifyEqual(testCase, numel(stmts), 1);
 s = stmts{1};
 verifyEqual(testCase, did2.document.blockOf(s, 'statement').variable.node, 'EMPTY:0000359');
 verifyEqual(testCase, did2.unittest.helpers.valueCell(s).node, 'wikidata:Q458');
-verifySubstring(testCase, s.statement.notes, 'additional ethics assessment');
+verifySubstring(testCase, did2.document.blockOf(s, 'statement').notes, 'additional ethics assessment');
 txt = jsonencode(docs);
 verifyFalse(testCase, contains(txt, 'EMPTY:0000355'), 'the obsolete term is not written');
 end

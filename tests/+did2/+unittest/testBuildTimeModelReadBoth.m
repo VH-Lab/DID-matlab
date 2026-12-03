@@ -90,8 +90,8 @@ ref = did2.build.relativeTimeReference(ep, 'Clock', 'dev_local_time', ...
 did2.unittest.helpers.verifyClock(testCase, did2.document.blockOf(ref, 'relative_time_reference').value.clock, 'dev_local_time');
 verifyEqual(testCase, did2.document.blockOf(ref, 'relative_time_reference').value.start.seconds, 0);
 verifyEqual(testCase, did2.document.blockOf(ref, 'relative_time_reference').value.duration.seconds, 930.34795);
-verifyEqual(testCase, ref.time_reference.clock_tolerance.seconds, 5);
-verifyFalse(testCase, isfield(ref.time_reference, 'value'), ...
+verifyEqual(testCase, did2.document.blockOf(ref, 'time_reference').clock_tolerance.seconds, 5);
+verifyFalse(testCase, isfield(did2.document.blockOf(ref, 'time_reference'), 'value'), ...
     'today''s offsets stay in the relative_time_reference block');
 verifyEqual(testCase, edge(ref, 'referent_id'), {ep});
 during = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', 'SessionId', sid);
@@ -152,7 +152,7 @@ ep = entity(testCase, 'epoch');
 dev = entity(testCase, 'device');
 t = newTime(testCase, struct('start', secs(0), 'end', secs(930.34795)), ...
     {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(ep); 'clock_owner_id', did2.document.idOf(dev)});
-verifyEqual(testCase, t.time_reference.value.end.seconds, 930.34795);
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.end.seconds, 930.34795);
 verifyEqual(testCase, t.document_class.class_name, 'time_reference');
 did2.build.checkTimeOrigins(t, {ep, dev});   % no error
 end
@@ -195,7 +195,7 @@ t = newTime(testCase, struct('start', secs(0), 'end', secs(930.34795)), ...
 verifyEqual(testCase, n, 1);
 r = v{1};
 verifyEqual(testCase, r.document_class.class_name, 'relative_time_reference');
-verifyEqual(testCase, r.base.id, t.base.id, 'the id is kept');
+verifyEqual(testCase, did2.document.idOf(r), did2.document.idOf(t), 'the id is kept');
 did2.unittest.helpers.verifyClock(testCase, r.relative_time_reference.value.clock, 'dev_local_time');
 verifyEqual(testCase, r.relative_time_reference.value.start.seconds, 0);
 verifyEqual(testCase, r.relative_time_reference.value.duration.seconds, 930.34795);

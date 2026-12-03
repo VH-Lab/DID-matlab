@@ -171,10 +171,10 @@ end
 assertNotEmpty(testCase, obs);
 assertNotEmpty(testCase, body);
 verifyEqual(testCase, char(did2.document.blockOf(obs, 'statement').notes), v1.image.label, 'the label is the notes');
-verifyEqual(testCase, char(body.data_body.format.node), 'EDAM:format_3591');
+verifyEqual(testCase, char(did2.document.blockOf(body, 'data_body').format.node), 'EDAM:format_3591');
 % either shape: the char, or the {term, parameters} block ([compression block
 % and empty levels] (1))
-verifyEqual(testCase, did2.build.compressionCodec(body.data_body.compression), 'lzw');
+verifyEqual(testCase, did2.build.compressionCodec(did2.document.blockOf(body, 'data_body').compression), 'lzw');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
 verifyRoundTrip(testCase, r, 'image', {});
@@ -517,9 +517,9 @@ for k = 1:size(cases, 1)
     end
     verifyTrue(testCase, any(strcmp(ids, did2.document.idOf(a))), ...
         [label ': the observation''s time reference']);
-    verifyEqual(testCase, char(a.absolute_time_reference.value.start.utc), ...
+    verifyEqual(testCase, char(did2.document.blockOf(a, 'absolute_time_reference').value.start.utc), ...
         '2024-03-10T10:00:00.000Z', label);
-    verifyEqual(testCase, str2double(a.absolute_time_reference.value.start.source_value), ...
+    verifyEqual(testCase, str2double(did2.document.blockOf(a, 'absolute_time_reference').value.start.source_value), ...
         739321.4166666666, [label ': the datenum as v1 wrote it']);
     if isempty(cases{k, 2})
         verifyFalse(testCase, isfield(a, 'time_reference') && isfield(a.time_reference, 'clock_tolerance') ...

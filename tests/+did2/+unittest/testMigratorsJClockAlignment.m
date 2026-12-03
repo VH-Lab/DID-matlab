@@ -232,7 +232,7 @@ function testDeclaredParametersReplaceTheBag(testCase)
 % channel rule, which now passes through).
 out = runJ(syncruleFixture('filematch'));
 cfg = findClass(testCase, out, 'clock_alignment_configuration');
-block = cfg.get('clock_alignment_configuration');
+block = did2.document.blockOf(cfg, 'clock_alignment_configuration');
 verifyFalse(testCase, isfield(block, 'parameters'));
 verifyFalse(testCase, isfield(block, 'errorOnFailure'));
 p = block.method.parameters;
@@ -253,7 +253,7 @@ v1 = syncruleFixture('filematch');
 v1.syncrule.parameters.errorOnFailure = true;
 out = runJ(v1);
 cfg = findClass(testCase, out, 'clock_alignment_configuration');
-block = cfg.get('clock_alignment_configuration');
+block = did2.document.blockOf(cfg, 'clock_alignment_configuration');
 p = block.method.parameters;
 names = arrayfun(@(e) char(e.variable.name), p, 'UniformOutput', false);
 verifyEqual(testCase, numel(p), 2, strjoin(names, ', '));
@@ -272,7 +272,7 @@ verifyFalse(testCase, any(strcmp(names, 'errorOnFailure')), strjoin(names, ', ')
 v1.syncrule.parameters.errorOnFailure = 1;
 out = runJ(v1);
 cfg = findClass(testCase, out, 'clock_alignment_configuration');
-p = cfg.get('clock_alignment_configuration').method.parameters;
+p = did2.document.blockOf(cfg, 'clock_alignment_configuration').method.parameters;
 names = arrayfun(@(e) char(e.variable.name), p, 'UniformOutput', false);
 verifyEqual(testCase, numel(p), 2, strjoin(names, ', '));
 ix = find(strcmp(names, 'error on failure'));

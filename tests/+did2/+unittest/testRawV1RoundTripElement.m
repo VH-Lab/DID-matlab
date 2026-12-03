@@ -343,7 +343,7 @@ for k = 1:size(cases, 1)
     kinds = assertionsAbout(out, id, 'Equipment Type');
     verifyNumElements(testCase, kinds, 1, ty);
     if numel(kinds) == 1
-        verifyEqual(testCase, char(kinds{1}.statement.variable.node), 'NCIT:C178920', ty);
+        verifyEqual(testCase, char(did2.document.blockOf(kinds{1}, 'statement').variable.node), 'NCIT:C178920', ty);
         verifyEqual(testCase, char(kinds{1}.term.value.node), node, ty);
     end
 end
@@ -483,8 +483,8 @@ verifyNumElements(testCase, cls, 1);
 % did_v2_go_forward_class_audit.md): its variable is EMPTY:0000401 "software
 % class", looked up by node; the old label 'ndi element class' is not written
 if ~isempty(cls)
-    verifyEqual(testCase, char(cls{1}.statement.variable.node), 'EMPTY:0000401');
-    verifyEqual(testCase, char(cls{1}.statement.variable.name), 'software class', ...
+    verifyEqual(testCase, char(did2.document.blockOf(cls{1}, 'statement').variable.node), 'EMPTY:0000401');
+    verifyEqual(testCase, char(did2.document.blockOf(cls{1}, 'statement').variable.name), 'software class', ...
         'the registry label (did2.convert.registeredTerm)');
     % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01), F19: the
     % class name is the assertion's TEXT, not a term
@@ -767,8 +767,8 @@ function testGroupIsWrittenAsTheRegistryNamesIt(testCase)
 % NCIT:C43359, not `group`
 out = runRaw({unitDoc('el_unit_m', 'leftcortex_18', 1), neuronDoc('ne_2', 'el_unit_m', 'multi'), unitProbe()});
 ent = elementOutputs(out, 'el_unit_m');
-verifyEqual(testCase, char(ent{1}.entity.type.name), 'Group');
-verifyEqual(testCase, char(ent{1}.entity.type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(did2.document.blockOf(ent{1}, 'entity').type.name), 'Group');
+verifyEqual(testCase, char(did2.document.blockOf(ent{1}, 'entity').type.node), 'NCIT:C43359');
 end
 
 function testAUnitThatDisagreesWithItsProbeIsCarried(testCase)
@@ -1021,7 +1021,7 @@ for k = 1:numel(out.migrated)
     if strcmp(char(did2.document.idOf(b)), elementId)
         docs = [{b}, docs]; %#ok<AGROW>
     elseif strcmp(cn, 'assertion') && strcmp(edgeOf(b, 'entity_id'), elementId)
-        v = b.statement.variable;
+        v = did2.document.blockOf(b, 'statement').variable;
         if isstruct(v) && (isClassVariable(v) || any(strcmpi(char(v.name), {'element type', ...
                 'modality unresolved', 'Equipment Type'})))
             docs{end+1} = b; %#ok<AGROW>
