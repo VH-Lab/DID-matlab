@@ -177,7 +177,8 @@ verifyEqual(testCase, b.entity.name, 'A Real Dataset');
 verifyEqual(testCase, textAbout(out, 'ds_01', 'Abbreviation'), 'ARD');
 verifyEqual(testCase, textAbout(out, 'ds_01', 'version number'), '1.0.1');
 rd = assertionAbout(out, 'ds_01', 'release date');
-verifyEqual(testCase, rd.date.value.instant, '2024-05-05');
+% either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
+verifyEqual(testCase, did2.convert.dateText(rd.(did2.convert.dateLeaf()).value), '2024-05-05');
 end
 
 
@@ -519,8 +520,15 @@ assertNotEmpty(testCase, a, 'no document keeps the Copyright''s id');
 verifyEqual(testCase, a.document_class.class_name, 'assertion');
 verifyEqual(testCase, char(a.statement.variable.node), 'schema:copyrightYear');
 verifyEqual(testCase, depOf(a, 'entity_id'), 'ds_01', 'about the dataset entity');
-verifyEqual(testCase, char(a.date.value.instant), '2021');
-verifyEqual(testCase, char(a.date.value.precision), 'year');
+leaf = did2.convert.dateLeaf();
+verifyEqual(testCase, did2.convert.dateText(a.(leaf).value), '2021');
+if strcmp(leaf, 'datetime')
+    % [the date leaf becomes datetime] (Jess Haley, 2026-12-03): the year is
+    % the text '2021'; no precision field
+    verifyFalse(testCase, isfield(a.datetime.value, 'precision'));
+else
+    verifyEqual(testCase, char(a.date.value.precision), 'year');
+end
 end
 
 function testEachCopyrightHolderIsARelationFromTheDataset(testCase)

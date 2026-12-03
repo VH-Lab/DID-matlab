@@ -3821,7 +3821,8 @@ else
     verifyEqual(testCase, lic.get('term.value').name, reg.name);
 end
 rd = assertionAboutJ(out.migrated, id, 'release date');
-verifyEqual(testCase, rd.get('date.value').instant, '2024-01-15');
+% either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
+verifyEqual(testCase, did2.convert.dateText(rd.get([did2.convert.dateLeaf() '.value'])), '2024-01-15');
 kw = textAboutJ(out.migrated, id, 'Keyword');
 verifyEqual(testCase, sort(kw), {'calcium imaging', 'worm'});
 % INVERTED 2026-10-26 (they were dropped as projections): [dataset form terms]
