@@ -106,11 +106,60 @@ end
 end
 
 function docs = docsOfClass(out, className)
+%DOCSOFCLASS OUT's documents of CLASSNAME. For relative_time_reference on the
+%   time model's schema (did-schema #306, where it is retired: [old time
+%   classes retire as the new value lands], Jess Haley, 2026-12-02), the
+%   migration's time_reference documents read in today's shape through
+%   did2.convert.roundtrip.timeReferenceView (helpers.viewResultTimes, which
+%   fails if a retired class was written), so every check of the lifted
+%   clock, its extent and its referent runs on both schemas.
 docs = {};
+if strcmp(className, 'relative_time_reference')
+    out = did2.unittest.helpers.viewResultTimes(out, standInEpochs(out));
+end
 for k = 1:numel(out.migrated)
     if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), className)
         docs{end+1} = out.migrated{k}; %#ok<AGROW>
     end
+end
+end
+
+function stubs = standInEpochs(out)
+%STANDINEPOCHS The epochs the reader lift's times are framed by, as entities.
+%   These unit tests run one ingested document, so the epoch its epoch_id
+%   names (whose time the lift writes: did2.convert.epochClockReferences,
+%   frame and, for dev_local_time, origin the epoch) is not in the batch. The
+%   view (did2.convert.roundtrip.timeReferenceView) places a time by what its
+%   frame IS, so each missing frame is given as a bare epoch entity, which is
+%   what the lift's epoch_id names. Only on the time model's schema.
+stubs = {};
+if ~did2.convert.timeModel(); return; end
+have = {};
+frames = {};
+for k = 1:numel(out.migrated)
+    b = out.migrated{k};
+    if isa(b, 'did2.document'); b = b.toStruct(); end
+    if isfield(b, 'base') && isfield(b.base, 'id'); have{end+1} = char(b.base.id); end %#ok<AGROW>
+    if ~isfield(b, 'depends_on') || isempty(b.depends_on); continue; end
+    deps = b.depends_on;
+    if iscell(deps); deps = [deps{:}]; end
+    for e = 1:numel(deps)
+        if strcmp(deps(e).name, 'frame_id')
+            if isfield(deps(e), 'value') && ~isempty(deps(e).value)
+                frames{end+1} = char(deps(e).value); %#ok<AGROW>
+            elseif isfield(deps(e), 'document_id') && ~isempty(deps(e).document_id)
+                frames{end+1} = char(deps(e).document_id); %#ok<AGROW>
+            end
+        end
+    end
+end
+epochType = did2.convert.registeredTerm(did2.build.vocabulary('entity_type', 'epoch'), ...
+    'recording epoch');
+missing = setdiff(unique(frames), have);
+for i = 1:numel(missing)
+    stubs{end+1} = struct('document_class', struct('class_name', 'entity'), ...
+        'base', struct('id', missing{i}), 'depends_on', struct('name', {}, 'value', {}), ...
+        'entity', struct('type', epochType, 'local_identifier', missing{i})); %#ok<AGROW>
 end
 end
 
@@ -135,7 +184,10 @@ did2.unittest.helpers.installSchemaPath(testCase, ...
     'skipping the V_eta validation tests');
 try
     cache = did2.schema.cache.shared();
-    cache.getClass('relative_time_reference');
+    % what the reader lift emits: relative_time_reference today,
+    % time_reference on the time model's schema (did-schema #306), so the
+    % gate does not filter every test there
+    cache.getClass(did2.unittest.helpers.timeClassName());
 catch err
     assumeFail(testCase, ...
         ['DID_SCHEMA_PATH does not resolve the V_eta ingested-payload ' ...
@@ -409,9 +461,16 @@ verifyEqual(testCase, depVal(ref, 'referent_id'), 'epoch_doc_1');
 did2.unittest.helpers.verifyClock(testCase, ref.get('relative_time_reference.value.clock'), 'dev_local_time');   % by node [clock terms get nodes]
 verifyEqual(testCase, ref.get('relative_time_reference.value.start.seconds'), 0);
 val = ref.get('relative_time_reference.value');
-verifyFalse(testCase, isfield(val, 'end'));
-verifyEqual(testCase, val.duration.seconds, 10);
-verifyEqual(testCase, val.duration.source_unit.name, 'second');   % #88: a registry term
+if did2.convert.timeModel()
+    % the time model: a reading is its start and end ([time fields are value
+    % start and end], Jess Haley, 2026-12-01), in seconds; it stores no
+    % duration and no source unit, and the view reads its end as written
+    verifyEqual(testCase, val.end.seconds, 10);
+else
+    verifyFalse(testCase, isfield(val, 'end'));
+    verifyEqual(testCase, val.duration.seconds, 10);
+    verifyEqual(testCase, val.duration.source_unit.name, 'second');   % #88: a registry term
+end
 % dev_local_time is the precise tier (within 0.1 ms). It states NO tolerance, so
 % no clock_tolerance is written -- absence, not a fabricated zero.
 tr = ref.get('time_reference');
@@ -517,7 +576,15 @@ function testApproxClockDeEncodesToAClockToleranceNotABoolean(testCase)
 % so the five seconds were being thrown away. It de-encodes to DATA instead --
 % the bare clock plus an explicit tolerance on the ROOT -- and the four-term
 % vocabulary has no `approx_utc` member for the clock term to have carried.
-out = runJ(withEpochEdge(readerIngestedV1({'approx_utc'}, [0; 10]), 'epoch_doc_1'));
+t0t1 = [0; 10];
+if did2.convert.timeModel()
+    % the time model writes a date clock's reading as an ISO date-time from
+    % v1's datenum, only where the datenum reads exactly (did2.convert.epochTime,
+    % did2.convert.isoOfDatenum); a datenum of 0..10 (year 0) does not, so
+    % the fixture states real datenums there (2024-03-10 12:00 to 2024-03-11)
+    t0t1 = [739321.5; 739322];
+end
+out = runJ(withEpochEdge(readerIngestedV1({'approx_utc'}, t0t1), 'epoch_doc_1'));
 refs = docsOfClass(out, 'relative_time_reference');
 verifyEqual(testCase, numel(refs), 1);
 did2.unittest.helpers.verifyClock(testCase, refs{1}.get('relative_time_reference.value.clock'), 'utc');   % by node [clock terms get nodes]

@@ -292,7 +292,12 @@ for k = 1:numel(final)
     finalBodies{k} = bodyOf(final{k});
     finalIds{k} = idOf(finalBodies{k});
 end
-ctx = batchContext(finalBodies);
+% the whole batch as the inverses read it: on the time model's schema
+% (did-schema #306) each time_reference read as today's shape, as check reads
+% a source's own documents (timeReferenceView), so an inverse that looks a
+% time up in the batch (a stimulus log's clocks, a syncrule endpoint, an
+% archive's epoch clocks) finds it; unchanged on today's schema
+ctx = batchContext(did2.convert.roundtrip.timeReferenceView(finalBodies, finalBodies));
 notMigrated = notMigratedIds(result);
 passBody = passthroughBodies(result);
 passOutputs = batchPassOutputs(result);

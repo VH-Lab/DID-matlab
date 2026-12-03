@@ -603,6 +603,12 @@ report = struct( ...
     'pyraview_deferred_resolved',          0, ...
     'pyraview_deferred_unresolved',        0, ...
     'pyraview_deferred_epochs_minted',     0, ...
+    ... % [every epoch clock time names its system's device] (T7, Jess Haley,
+    ... % 2026-12-03), the time model only: owner-less lift times given their
+    ... % system's device (ownLiftedTimes), and deferred pyraviews' epoch times
+    ... % found to be one device's time on the epoch (ownPyraviewTimes)
+    'epoch_lift_times_owned',              0, ...
+    'pyraview_times_owned',                0, ...
     ... % [spike waveforms built now] (Jess Haley, 2026-11-10), D3: the
     ... % spikewaves pass 1 deferred (did2:convert:needsEpochContext), re-run
     ... % with their epoch (resolveDeferredSpikewaves). seen is the denominator:
@@ -2210,6 +2216,9 @@ if emitted < numel(mintedIds)
 end
 
 result.migrated = docs;
+if did2.convert.timeModel(options.SchemaCache)
+    [result.migrated, report.epoch_lift_times_owned] = ownLiftedTimes(result.migrated);
+end
 result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
 result.summary = recountSummary(result);
 % The schema authority's own counters, carried out with the report so
@@ -2326,6 +2335,9 @@ for j = 1:numel(out.migrated)
         end
     catch
     end
+end
+if did2.convert.timeModel(options.SchemaCache)
+    [out.migrated, report.pyraview_times_owned] = ownPyraviewTimes(result.migrated, out.migrated);
 end
 result.migrated = [result.migrated, out.migrated];
 result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time model's shared times (did-schema #306)
@@ -3264,6 +3276,206 @@ function k = pairKey(sessionId, epochString)
 %   between the writer and the reader resolves to nothing while looking like a
 %   data problem, and four copies is four chances for that.
 k = did2.convert.epochIndex.pairKey(sessionId, epochString);
+end
+
+function [added, nOwned] = ownPyraviewTimes(batch, added)
+%OWNPYRAVIEWTIMES [every epoch clock time names its system's device] (T7,
+%   Decided by Jess Haley, 2026-12-03; did-schema #306): a deferred
+%   pyraview's epoch time (+migrators_j/pyraview, did2.convert.epochTime with
+%   no owner: a per-document migrator does not see the acquisition system)
+%   is the device's time on that epoch when exactly one device's time in
+%   BATCH states the same reading on the same epoch (frame, start, end), the
+%   rule resolveEpochProbemap applies to an element_epoch's reading
+%   (epochReadingOwners). Then that time is the pyraview's: every edge in
+%   ADDED naming the owner-less time names it instead, and the owner-less
+%   copy is dropped. No device time, or two devices stating that reading,
+%   leave it as written (no owner chosen; an untied epoch has none, R3).
+nOwned = 0;
+owned = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(batch)
+    b = bodyOf(batch{k});
+    if ~isTimeWithReading(b) || isempty(depValueOf(b, 'clock_owner_id')); continue; end
+    key = readingKey(depValueOf(b, 'frame_id'), b.time_reference.value);
+    if isempty(key); continue; end
+    id = char(b.base.id);
+    if isKey(owned, key)
+        owned(key) = unique([owned(key), {id}]);
+    else
+        owned(key) = {id};
+    end
+end
+if owned.Count == 0; return; end
+renamed = containers.Map('KeyType', 'char', 'ValueType', 'char');
+drop = false(1, numel(added));
+for k = 1:numel(added)
+    b = bodyOf(added{k});
+    if ~isTimeWithReading(b) || ~isempty(depValueOf(b, 'clock_owner_id')); continue; end
+    key = readingKey(depValueOf(b, 'frame_id'), b.time_reference.value);
+    if isempty(key) || ~isKey(owned, key) || ~isscalar(owned(key)); continue; end
+    target = owned(key);
+    renamed(char(b.base.id)) = target{1};
+    drop(k) = true;
+    nOwned = nOwned + 1;
+end
+if renamed.Count == 0; return; end
+added = added(~drop);
+for k = 1:numel(added)
+    b = bodyOf(added{k});
+    if ~isstruct(b) || ~isfield(b, 'depends_on') || isempty(b.depends_on); continue; end
+    deps = b.depends_on;
+    wasCell = iscell(deps);
+    if wasCell; deps = [deps{:}]; end
+    changed = false;
+    for j = 1:numel(deps)
+        for fld = {'value', 'document_id'}
+            if isfield(deps, fld{1}) && ischar(deps(j).(fld{1})) && isKey(renamed, deps(j).(fld{1}))
+                deps(j).(fld{1}) = renamed(deps(j).(fld{1}));
+                changed = true;
+            end
+        end
+    end
+    if ~changed; continue; end
+    if wasCell; deps = num2cell(deps); end
+    b.depends_on = deps;
+    added{k} = did2.document(b);
+end
+end
+
+function b = bodyOf(d)
+% a batch entry as a struct ([] when it cannot be read)
+b = [];
+try
+    if isa(d, 'did2.document'); b = d.toStruct(); else; b = d; end
+catch
+end
+end
+
+function tf = isTimeWithReading(b)
+% a time-model time_reference holding a value
+tf = isstruct(b) && strcmp(classNameOf(b), 'time_reference') ...
+    && isfield(b, 'time_reference') && isfield(b.time_reference, 'value') ...
+    && isstruct(b.time_reference.value);
+end
+
+function key = readingKey(frame, v)
+% (frame, start, end) of a two-ended reading, as text; '' when it is not one
+% (resolveEpochProbemap's readingKeyOf, the same text)
+key = '';
+if isempty(frame) || ~isfield(v, 'start') || ~isfield(v, 'end') ...
+        || ~isstruct(v.start) || ~isstruct(v.('end'))
+    return;
+end
+a = readingText(v.start);
+z = readingText(v.('end'));
+if isempty(a) || isempty(z); return; end
+key = [char(frame) '|' a '|' z];
+end
+
+function t = readingText(c)
+t = '';
+if isfield(c, 'datetime') && ~isempty(c.datetime)
+    t = ['d:' char(c.datetime)];
+elseif isfield(c, 'seconds') && ~isempty(c.seconds)
+    t = sprintf('s:%.17g', double(c.seconds));
+end
+end
+
+function [docs, nOwned] = ownLiftedTimes(docs)
+%OWNLIFTEDTIMES [every epoch clock time names its system's device] (T7,
+%   Decided by Jess Haley, 2026-12-03; did-schema #306): the epoch times an
+%   ingested lift wrote in pass 1 (+migrators_j/daqreader_epochdata_ingested,
+%   did2.convert.epochClockReferences) name no owner, since pass 1 does not
+%   see the acquisition system. Here the lift's v1 source, kept in the batch,
+%   names its reader (daqreader_id) and its epoch (epoch_id); the
+%   acquisition system with that reader names its device, and each owner-less
+%   time with a reading framed by that epoch becomes that device's: its
+%   clock_owner_id is the device and its id is content-derived from (epoch,
+%   clock, owner) as did2.convert.epochTime derives it, every edge naming the
+%   old id renamed. A reader no system names, or a system with no device,
+%   leaves the times as they are (an untied epoch has no owner, R3).
+nOwned = 0;
+bodies = cell(1, numel(docs));
+for k = 1:numel(docs)
+    try
+        if isa(docs{k}, 'did2.document'); bodies{k} = docs{k}.toStruct(); else; bodies{k} = docs{k}; end
+    catch
+        bodies{k} = [];
+    end
+end
+deviceOfReader = containers.Map('KeyType', 'char', 'ValueType', 'char');
+configs = did2.convert.acquisitionConfigurationNames();
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~any(strcmp(classNameOf(b), configs)); continue; end
+    r = depValueOf(b, 'reader_id');
+    d = depValueOf(b, 'device_id');
+    if isempty(r) || isempty(d); continue; end
+    if isKey(deviceOfReader, r) && ~strcmp(deviceOfReader(r), d)
+        deviceOfReader(r) = '';   % two devices read by one reader: no owner chosen
+    else
+        deviceOfReader(r) = d;
+    end
+end
+ownerOfEpoch = containers.Map('KeyType', 'char', 'ValueType', 'char');
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~any(strcmp(classNameOf(b), {'daqreader_epochdata_ingested', ...
+            'daqreader_mfdaq_epochdata_ingested'}))
+        continue;
+    end
+    r = depValueOf(b, 'daqreader_id');
+    e = depValueOf(b, 'epoch_id');
+    if isempty(r) || isempty(e) || ~isKey(deviceOfReader, r) || isempty(deviceOfReader(r)); continue; end
+    if isKey(ownerOfEpoch, e) && ~strcmp(ownerOfEpoch(e), deviceOfReader(r))
+        ownerOfEpoch(e) = '';   % two systems' lifts on one epoch string: each must name its own
+    else
+        ownerOfEpoch(e) = deviceOfReader(r);
+    end
+end
+if ownerOfEpoch.Count == 0; return; end
+renamed = containers.Map('KeyType', 'char', 'ValueType', 'char');
+for k = 1:numel(bodies)
+    t = bodies{k};
+    if ~isstruct(t) || ~strcmp(classNameOf(t), 'time_reference') ...
+            || ~isempty(depValueOf(t, 'clock_owner_id')) ...
+            || ~isfield(t, 'time_reference') || ~isfield(t.time_reference, 'value') ...
+            || ~isstruct(t.time_reference.value) || ~isfield(t.time_reference.value, 'start')
+        continue;
+    end
+    f = depValueOf(t, 'frame_id');
+    if isempty(f) || ~isKey(ownerOfEpoch, f) || isempty(ownerOfEpoch(f)); continue; end
+    owner = ownerOfEpoch(f);
+    v = t.time_reference.value;
+    clk = 'dev_local_time';
+    if isstruct(v.start) && isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
+        clk = 'exp_global_time';
+        if endsWith(char(v.start.datetime), 'Z'); clk = 'utc'; end
+    end
+    old = char(t.base.id);
+    t.base.id = did2.convert.contentId(sprintf('epoch time %s on %s', clk, owner), ...
+        struct('base', struct('id', f)));
+    t = addDep(t, 'clock_owner_id', owner);
+    renamed(old) = char(t.base.id);
+    bodies{k} = t;
+    docs{k} = did2.document(t);
+    nOwned = nOwned + 1;
+end
+if renamed.Count == 0; return; end
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if ~isstruct(b) || ~isfield(b, 'depends_on') || isempty(b.depends_on) || iscell(b.depends_on); continue; end
+    changed = false;
+    for j = 1:numel(b.depends_on)
+        for fld = {'value', 'document_id'}
+            if isfield(b.depends_on, fld{1}) && ischar(b.depends_on(j).(fld{1})) ...
+                    && isKey(renamed, b.depends_on(j).(fld{1}))
+                b.depends_on(j).(fld{1}) = renamed(b.depends_on(j).(fld{1}));
+                changed = true;
+            end
+        end
+    end
+    if changed; docs{k} = did2.document(b); end
+end
 end
 
 function cn = classNameOf(b)

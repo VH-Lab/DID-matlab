@@ -142,7 +142,11 @@ verifyTrue(testCase, logical(obs.get('value.data_body')), ...
 % timing: the EPOCH, not the session (one observation per element per epoch)
 anchor = docById(out, depValue(obs, 'time_reference_id'));
 verifyNotEmpty(testCase, anchor);
-ep = docById(out, depValue(anchor, 'referent_id'));
+% today the anchor's referent_id; on the time model's schema the epoch frames
+% its time ([times are linked from the time, not the epoch], Jess Haley,
+% 2026-12-02)
+if did2.convert.timeModel(); edge = 'frame_id'; else; edge = 'referent_id'; end
+ep = docById(out, depValue(anchor, edge));
 verifyEqual(testCase, did2.unittest.helpers.classKey(ep), 'epoch');
 % and pass 1 alone emits no observation at all
 verifyFalse(testCase, anyObservationEmitted(runJ(elementDoc('ctx_probe', 'n-trode', ...

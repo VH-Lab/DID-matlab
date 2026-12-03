@@ -288,7 +288,7 @@ verifyTrue(testCase, contains(notes, '[carry-145] needs_mapping'), notes);
 names = classNames(out);
 verifyFalse(testCase, any(startsWith(names, 'observation')), strjoin(names, ', '));
 verifyFalse(testCase, any(strcmp(names, 'absolute_time_reference')));
-verifyFalse(testCase, any(strcmp(names, 'relative_time_reference')));
+verifyFalse(testCase, any(strcmp(names, did2.unittest.helpers.timeClassName())));
 end
 
 function testTheCarriedMeasurementKeepsItsInstant(testCase)
@@ -336,7 +336,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(out.migrated{1}), ...
     'subjectmeasurement');
 % and no orphan anchor is left behind pointing at a fold that did not happen
 verifyFalse(testCase, any(strcmp(classNames(out), 'absolute_time_reference')));
-verifyFalse(testCase, any(strcmp(classNames(out), 'relative_time_reference')));
+verifyFalse(testCase, any(strcmp(classNames(out), did2.unittest.helpers.timeClassName())));
 end
 
 function testVoltageIsNotTypedAsADuration(testCase)
@@ -459,7 +459,7 @@ verifyEmpty(testCase, out.quarantine);
 obs = docOfClass(testCase, out, 'observation+term');
 verifyEqual(testCase, obs.get('term.value.node'), 'NCBITaxon:10090');
 verifyEqual(testCase, obs.get('statement.variable.node'), 'NCIT:C14250');
-verifyTrue(testCase, any(strcmp(classNames(out), 'relative_time_reference')));
+verifyTrue(testCase, any(strcmp(classNames(out), did2.unittest.helpers.timeClassName())));
 end
 
 % ===================== FAMILY 2: the pyraview filter ========================
@@ -782,7 +782,7 @@ function testPyraviewWithNoFilterBlockIsUnchanged(testCase)
 out = runJ(pyraviewBody());
 names = classNames(out);
 verifyTrue(testCase, any(strcmp(names, 'observation+voltage')));
-verifyTrue(testCase, any(strcmp(names, 'relative_time_reference')));
+verifyTrue(testCase, any(strcmp(names, did2.unittest.helpers.timeClassName())));
 verifyEqual(testCase, sum(strcmp(names, 'sampled_body')), 2);
 verifyFalse(testCase, any(strcmp(names, 'frequency_filter')));
 verifyFalse(testCase, any(strcmp(names, 'method')));

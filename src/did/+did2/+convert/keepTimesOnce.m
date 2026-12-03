@@ -13,7 +13,11 @@ function docs = keepTimesOnce(docs)
 if ~iscell(docs) || isempty(docs)
     return;
 end
-seen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+% [every epoch clock time names its system's device] (T7, Jess Haley,
+% 2026-12-03): a second copy is dropped only when it states the same time; a
+% copy under the same id that states a different reading is never dropped
+% (it stays in the batch, where the duplicate id is reported, not hidden)
+seen = containers.Map('KeyType', 'char', 'ValueType', 'any');
 keep = true(1, numel(docs));
 for k = 1:numel(docs)
     d = docs{k};
@@ -28,13 +32,35 @@ for k = 1:numel(docs)
     catch
         continue;
     end
-    if isKey(seen, id)
+    if isa(d, 'did2.document'); body = d.toStruct(); else; body = d; end
+    what = timeContent(body);
+    if isKey(seen, id) && isequaln(seen(id), what)
         keep(k) = false;
-    else
-        seen(id) = true;
+    elseif ~isKey(seen, id)
+        seen(id) = what;
     end
 end
 if ~all(keep)
     docs = docs(keep);
+end
+end
+
+function c = timeContent(b)
+% what a time states: its time_reference block and its edges other than the
+% session's (the creation time may differ between the writers of one time)
+c = struct('time', [], 'edges', {{}});
+if isfield(b, 'time_reference'); c.time = b.time_reference; end
+if isfield(b, 'depends_on') && ~isempty(b.depends_on)
+    deps = b.depends_on;
+    if iscell(deps); deps = [deps{:}]; end
+    e = {};
+    for k = 1:numel(deps)
+        if strcmp(deps(k).name, 'session_id'); continue; end
+        val = '';
+        if isfield(deps, 'value') && ~isempty(deps(k).value); val = char(deps(k).value); end
+        if isfield(deps, 'document_id') && ~isempty(deps(k).document_id); val = char(deps(k).document_id); end
+        e{end+1} = [char(deps(k).name) '=' val]; %#ok<AGROW>
+    end
+    c.edges = sort(e);
 end
 end

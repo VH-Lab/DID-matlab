@@ -128,7 +128,7 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 verifyEqual(testCase, sum(strcmp(names, 'receptive_field_calculation')), 2, strjoin(names, ', '));
 verifyEqual(testCase, sum(strcmp(names, 'sampled_body')), 4, ...
     'two planes, the hartley numbers and the spike-time input body');
-verifyEqual(testCase, sum(strcmp(names, 'relative_time_reference')), 1);
+verifyEqual(testCase, sum(strcmp(names, did2.unittest.helpers.timeClassName())), 1);
 % the calculator, its operating system and its interpreter are each a
 % `software` entity on #88
 verifyGreaterThanOrEqual(testCase, sum(strcmp(names, 'software')), 1);
