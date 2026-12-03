@@ -978,7 +978,7 @@ if ~isstruct(quantity) || ~isscalar(quantity) || ~isfield(quantity, 'source_valu
 end
 named = did2.schema.reportedGaps(doc);
 suffix = sprintf('.conditions(%d).quantity.value', k);
-tf = any(cellfun(@(f) endsWith(f, suffix), named));
+tf = any(cellfun(@(f) endsWith(f, suffix) || strcmp(f, suffix(2:end)), named));
 end
 
 function tf = numericListedAsGap(doc, entry, k)
@@ -991,7 +991,7 @@ if ~isfield(entry, 'source_numeric') || isAbsent(entry.source_numeric)
 end
 named = did2.schema.reportedGaps(doc);
 suffix = sprintf('.conditions(%d).numeric', k);
-tf = any(cellfun(@(f) endsWith(f, suffix), named));
+tf = any(cellfun(@(f) endsWith(f, suffix) || strcmp(f, suffix(2:end)), named));
 end
 
 function n = valueCount(entry, form)
