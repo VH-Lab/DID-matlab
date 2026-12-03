@@ -774,8 +774,8 @@ end
 
 function id = docId(s)
 id = '';
-if isstruct(s) && isfield(s, 'base') && isstruct(s.base) && isfield(s.base, 'id')
-    id = text(s.base.id);
+if isstruct(s) && ~isempty(did2.document.idOf(s))
+    id = text(did2.document.idOf(s));
 end
 end
 

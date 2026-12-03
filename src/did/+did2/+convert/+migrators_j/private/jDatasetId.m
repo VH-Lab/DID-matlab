@@ -10,8 +10,8 @@ id = '';
 if isfield(preBody, 'base') && isstruct(preBody.base)
     if isfield(preBody.base, 'session_id') && ~isempty(preBody.base.session_id)
         id = char(preBody.base.session_id);
-    elseif isfield(preBody.base, 'id') && ~isempty(preBody.base.id)
-        id = char(preBody.base.id);
+    elseif isfield(preBody.base, 'id') && ~isempty(did2.document.idOf(preBody))
+        id = char(did2.document.idOf(preBody));
     end
 end
 if isempty(id)

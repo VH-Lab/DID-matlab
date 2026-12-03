@@ -703,7 +703,7 @@ for f = 1:numel(fileIds)
     rebuilt{end+1} = anchor;                                  %#ok<AGROW>
     changedIdx(end+1) = k;                                    %#ok<AGROW>
     pairBodyId{end+1} = bodyId;                               %#ok<AGROW>
-    pairAnchorId{end+1} = anchor.base.id;                     %#ok<AGROW>
+    pairAnchorId{end+1} = did2.document.idOf(anchor);                     %#ok<AGROW>
 end
 
 report.refused_total = report.refused_no_label ...
@@ -990,7 +990,7 @@ end
 refIds = cell(1, numel(sessionRefs));
 for r = 1:numel(sessionRefs)
     rebuilt{end+1} = sessionRefs{r}; %#ok<AGROW>
-    refIds{r} = sessionRefs{r}.base.id;
+    refIds{r} = did2.document.idOf(sessionRefs{r});
 end
 
 report.store_refused_total = report.store_refused_not_in_batch ...
@@ -1713,7 +1713,7 @@ anchor = did2.build.relativeTimeReference(sid, 'Relation', 'intervalDuring', ...
     'SessionId', sid, 'CreationTimestamp', ds, 'Validate', false);
 end
 body = did2.build.statement('observation', char(subjectId), term, term, ...
-    'TimeReferenceIds', {anchor.base.id}, ...
+    'TimeReferenceIds', {did2.document.idOf(anchor)}, ...
     'Id', baseField(src, 'id'), 'SessionId', sid, 'CreationTimestamp', ds, ...
     'Validate', false, 'ValueKind', 'term');
 % NOTHING from the source `generic_file` block reaches the statement: filename,

@@ -268,7 +268,7 @@ BUILDER = 'NDI lightsheet pyramid builder (ndi.fun.doc.lightsheet.makePyramid)';
 software = did2.build.document('entity', ...
     struct('type', 'software', 'name', BUILDER), ...
     'SessionId', sessionId, 'CreationTimestamp', created, 'Validate', false);
-softwareId = software.base.id;
+softwareId = did2.document.idOf(software);
 pipelineVersion = strtrim(char(field(blk, 'pipeline_version', '')));
 versionAssertion = [];
 if ~isempty(pipelineVersion)

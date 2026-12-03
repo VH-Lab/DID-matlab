@@ -758,7 +758,7 @@ for k = 1:n
 
         refIds = cell(1, numel(refs));
         for r = 1:numel(refs)
-            refIds{r} = refs{r}.base.id;
+            refIds{r} = did2.document.idOf(refs{r});
             refBodies{end+1} = refs{r}; %#ok<AGROW>
             report.staged_ontology_nodes = report.staged_ontology_nodes + 1;  % clock
         end
@@ -860,7 +860,7 @@ if ~isempty(keptStmts)
     end
     % COUNTED FROM WHAT LANDED, never from what was intended.
     for s = 1:numel(keptStmts)
-        id = keptStmts{s}.base.id;
+        id = did2.document.idOf(keptStmts{s});
         if ~isKey(stmtSurvived, id); continue; end
         appended{end+1} = stmtSurvived(id); %#ok<AGROW>
         report.statements_emitted = report.statements_emitted + 1;

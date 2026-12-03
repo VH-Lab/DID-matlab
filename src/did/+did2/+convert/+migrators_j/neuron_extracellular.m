@@ -338,7 +338,7 @@ preBody = jRawBody(raw, 'neuron_extracellular');
 collision = jResponseRenameCollisions(raw, cell(0, 3));
 if ~isempty(collision)
     % carry-register: carry-100 (a rename-era clash: [rename clashes are malformed])
-    did2.convert.reportNote('carried_as_v1', 'neuron_extracellular', char(preBody.base.id), ...
+    did2.convert.reportNote('carried_as_v1', 'neuron_extracellular', char(did2.document.idOf(preBody)), ...
         ['[carry-100] malformed: outside the NDI template, unplaced: ' strjoin(collision, ', ')]);
     bodies = {raw};
     return;
@@ -428,7 +428,7 @@ end
 clusterIndex = getField(blk, 'cluster_index');
 
 anchor = jSessionAnchor(preBody, 'during');
-anchorId = anchor.base.id;
+anchorId = did2.document.idOf(anchor);
 
 bodies = {anchor};
 
@@ -617,7 +617,7 @@ channelAxis = jAxis(jOntologyTerm('', 'channel'), nChannels);
 % in the migration report, however many samples it holds (v1 mean spike
 % waveforms: one entry per waveform, not per sample)" -- the canonical
 % `volts` it cannot have, listed once
-gap = struct('field', 'voltage.value.volts', 'reason', sprintf( ...
+gap = struct('field', did2.build.gapPath('voltage.value.volts', 'voltage'), 'reason', sprintf( ...
     'unit not stated: the mean waveform''s %d samples (%d x %d) carry no unit in v1', ...
     numel(w), nTime, nChannels));
 % [spike unit quality and mean waveform terms] (Decided by Jess Haley,

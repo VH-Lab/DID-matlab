@@ -60,9 +60,8 @@ end
 unplaced = {};
 rels = {};
 relId = '';
-if isscalar(entries) && isfield(preBody, 'base') && isstruct(preBody.base) ...
-        && isfield(preBody.base, 'id')
-    relId = char(preBody.base.id);   % ITS ID (above)
+if isscalar(entries) && ~isempty(did2.document.idOf(preBody))
+    relId = char(did2.document.idOf(preBody));   % ITS ID (above)
 end
 for k = 1:numel(entries)
     memberSession = jGetChar(entries(k), 'session_id');
@@ -80,7 +79,7 @@ if ~isempty(unplaced)
     % carry-register: carry-060 carry-066 carry-068 carry-069 carry-074 carry-075
     %   carry-119; none for: an input 1..3 that is not a copy
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), ['unplaced: ' strjoin(unplaced, '; ')]);
+        char(did2.document.idOf(preBody)), ['unplaced: ' strjoin(unplaced, '; ')]);
     bodies = {preBody};
     return;
 end

@@ -480,7 +480,7 @@ elseif isfield(anchor, 'inline')
         timeOpt = [timeOpt, {'Edges', {'frame_id', anchor.frame}}];
     end
 else
-    timeOpt = {'TimeReferenceIds', {anchor.base.id}};
+    timeOpt = {'TimeReferenceIds', {did2.document.idOf(anchor)}};
     anchorBodies = {anchor};
 end
 [datumType, sourceDatumType] = jDatumType(dataType);
@@ -699,7 +699,7 @@ if isempty(raw)
 else
     onClock = sprintf('on clock ''%s''', raw);
 end
-gaps = struct('field', gapField, ...
+gaps = struct('field', did2.build.gapPath(gapField, 'observation', 'ValueKind', 'intensity'), ...
     'reason', sprintf(['v1 states the acquisition time as a MATLAB datenum %s, ' ...
     '%s ([acquisition time on its clock])'], onClock, why));
 did2.convert.reportNote('gap', noteClass, baseField(src, 'id', ''), ...

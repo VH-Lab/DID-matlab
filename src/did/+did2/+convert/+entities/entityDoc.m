@@ -146,8 +146,8 @@ if ~isstruct(tv); tv = asTerms(v); end
 for j = 1:numel(tv)
     [t, note] = did2.convert.ethicsJurisdiction(tv(j));
     srcId = '';
-    if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-        srcId = char(preBody.base.id);
+    if ~isempty(did2.document.idOf(preBody))
+        srcId = char(did2.document.idOf(preBody));
     end
     if isempty(t)
         did2.convert.reportNote('ethics_assessment_no_statement', className, srcId, note);

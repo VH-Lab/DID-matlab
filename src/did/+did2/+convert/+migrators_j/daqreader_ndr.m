@@ -77,7 +77,7 @@ if ~isempty(textField(preBody, 'daqreader_ndr', 'file_extension'))
 end
 if ~isempty(unplaced)
     % carry-register: carry-017 (the reader class item); carry-039 (file_extension)
-    did2.convert.reportNote('carried_as_v1', 'daqreader_ndr', char(preBody.base.id), ...
+    did2.convert.reportNote('carried_as_v1', 'daqreader_ndr', char(did2.document.idOf(preBody)), ...
         ['unplaced: ' strjoin(unplaced, ', ')]);
     v2Body = {src};
     return;

@@ -89,7 +89,7 @@ if options.AlwaysDose
 else
     route = jTreatmentRoute(locationTerm);
 end
-id = char(preBody.base.id);
+id = char(did2.document.idOf(preBody));
 % the entity the manipulation is about: the subject, or the region part the
 % caller computed for a body site ([region parts], [region part ids computed];
 % did2.convert.regionPart)
@@ -179,7 +179,7 @@ switch route
         % chemical (jDoseBodies emits the chemicals first, in row order)
         edges = struct('formulation_id', formulationId);
         if ~isempty(ingredientRows)
-            ingIds = cellfun(@(r) char(parts{r}.base.id), num2cell(ingredientRows), ...
+            ingIds = cellfun(@(r) char(did2.document.idOf(parts{r})), num2cell(ingredientRows), ...
                 'UniformOutput', false);
             edges.ingredient_id = ingIds;
         end

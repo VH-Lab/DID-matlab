@@ -588,8 +588,7 @@ end
 
 function id = sourceId(preBody)
 id = '<no base.id>';
-if isfield(preBody, 'base') && isstruct(preBody.base) ...
-        && isfield(preBody.base, 'id') && ~isempty(preBody.base.id)
-    id = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    id = char(did2.document.idOf(preBody));
 end
 end

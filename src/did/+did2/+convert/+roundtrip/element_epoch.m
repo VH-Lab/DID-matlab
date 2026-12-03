@@ -291,7 +291,7 @@ did2.convert.mintId('-push', '');   % a fresh context: each (source, role) is it
 restore = onCleanup(@() did2.convert.mintId('-popto', depth));
 for r = 1:numel(refs)
     if isempty(clocks{r}) || isempty(referents{r}); continue; end
-    own(r) = strcmp(char(refs{r}.base.id), did2.convert.mintId( ...
+    own(r) = strcmp(char(did2.document.idOf(refs{r})), did2.convert.mintId( ...
         ['epoch clock ' clocks{r} ' on ' referents{r}], char(sourceId)));
 end
 clear restore
@@ -343,7 +343,7 @@ function [names, t0t1] = framedClocks(ref, ep, ctx, devName, devT)
 % the observation's time REF (none: an untied epoch), in epochClockOrder
 names = {devName};
 t0t1 = devT;
-epId = char(ep.base.id);
+epId = char(did2.document.idOf(ep));
 owner = edgeIds(ref, 'clock_owner_id');
 found = {};
 for k = 1:numel(ctx.docs)

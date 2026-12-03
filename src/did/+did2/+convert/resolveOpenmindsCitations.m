@@ -774,7 +774,7 @@ for c = 1:nComp
     end
 
     for a = 1:numel(newBodies)
-        id = newBodies{a}.base.id;
+        id = did2.document.idOf(newBodies{a});
         if isKey(survived, id); appended{end+1} = survived(id); end %#ok<AGROW>
     end
     removeMask(planned) = true;
@@ -1509,8 +1509,8 @@ id = '';
 if isstruct(s) && isfield(s, 'base') && isstruct(s.base)
     % the field, or the `session_id` edge that replaced it (did2.schema.cache.sessionIdOf)
     id = did2.schema.cache.sessionIdOf(s);
-    if isempty(id) && isfield(s.base, 'id') && ~isempty(s.base.id)
-        id = char(s.base.id);
+    if isempty(id) && isfield(s.base, 'id') && ~isempty(did2.document.idOf(s))
+        id = char(did2.document.idOf(s));
     end
 end
 if isempty(id)

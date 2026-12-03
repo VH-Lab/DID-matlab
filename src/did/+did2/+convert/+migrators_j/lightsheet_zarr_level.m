@@ -616,8 +616,8 @@ arguments
 end
 
 id = '';
-if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, 'id')
-    id = char(body.base.id);
+if ~isempty(did2.document.idOf(body))
+    id = char(did2.document.idOf(body));
 end
 end
 

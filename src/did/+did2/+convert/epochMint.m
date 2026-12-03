@@ -907,10 +907,10 @@ for k = 1:n
             continue;
         end
         body = mintEpoch(es, sid, sessionDocId(sid), rows(k).datestamp);
-        epochIdByKey(key) = body.base.id;
+        epochIdByKey(key) = did2.document.idOf(body);
         minted{end+1} = body; %#ok<AGROW>
         indexRows(end+1) = struct('session_id', sid, 'local_identifier', es, ...
-            'epoch_document_id', body.base.id); %#ok<AGROW>
+            'epoch_document_id', did2.document.idOf(body)); %#ok<AGROW>
     end
 end
 
@@ -1143,7 +1143,7 @@ timeModel = did2.convert.timeModel(options.SchemaCache);
 extentByKey = containers.Map('KeyType', 'char', 'ValueType', 'any');
 mintedIdxById = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for m = 1:numel(minted)
-    mintedIdxById(char(minted{m}.base.id)) = m;
+    mintedIdxById(char(did2.document.idOf(minted{m}))) = m;
 end
 for m = 1:numel(minted)
     epochBody = minted{m};
@@ -1166,7 +1166,7 @@ for m = 1:numel(minted)
     end
     [refs, stats] = epochExtentReferences(entriesHere, ...
         sessionDocumentId, did2.schema.cache.sessionIdOf(epochBody), creationTime(epochBody), ...
-        epochBody.base.id);
+        did2.document.idOf(epochBody));
     report.epoch_extent_dev_global_time_carried = ...
         report.epoch_extent_dev_global_time_carried + stats.dev_global_time;
     report.epoch_extent_skipped_no_time = ...
@@ -1184,16 +1184,16 @@ for m = 1:numel(minted)
         % 2026-12-02): on the time model's schema the epoch names no time;
         % its times name it by frame_id (did2.convert.epochTime)
         if ~timeModel
-            epochBody = addDep(epochBody, 'time_reference_id', refs{r}.base.id);
+            epochBody = addDep(epochBody, 'time_reference_id', did2.document.idOf(refs{r}));
         end
         % TWO LISTS, TWO JOBS. `extraBodies` gets the body VALIDATED (it joins
         % rebuildIn); `extentRefIds` gets it EMITTED (the append loop after the
         % mint). Using only the first is what dropped them in 68a1900.
         extraBodies{end+1} = refs{r}; %#ok<AGROW>
-        extentRefIds{end+1} = refs{r}.base.id; %#ok<AGROW>
+        extentRefIds{end+1} = did2.document.idOf(refs{r}); %#ok<AGROW>
         [rc, rs, rd] = extentValue(refs{r});
-        extentByKey(extentKey(epochBody.base.id, referentOf(refs{r}), rc)) = ...
-            {refs{r}.base.id, rs, rd};
+        extentByKey(extentKey(did2.document.idOf(epochBody), referentOf(refs{r}), rc)) = ...
+            {did2.document.idOf(refs{r}), rs, rd};
     end
     % Code scanning flags this line as "variable appears to change size on
     % every loop iteration" (alert 218). FALSE POSITIVE, verified by reading
@@ -1745,19 +1745,19 @@ for k = 1:n
         if isKey(extentByKey, ek)
             % the other endpoint just minted the same one: share it
             prior = extentByKey(ek);
-            if strcmp(refA, nr.base.id); refA = prior{1}; end
-            if strcmp(refB, nr.base.id); refB = prior{1}; end
+            if strcmp(refA, did2.document.idOf(nr)); refA = prior{1}; end
+            if strcmp(refB, did2.document.idOf(nr)); refB = prior{1}; end
             continue;
         end
         holder = depValueOf(nr, 'epoch_holder');
         nr = rmEpochHolder(nr);
         m = mintedIdxById(holder);
         if ~timeModel
-            minted{m} = addDep(minted{m}, 'time_reference_id', nr.base.id);
+            minted{m} = addDep(minted{m}, 'time_reference_id', did2.document.idOf(nr));
         end
         extraBodies{end+1} = nr; %#ok<AGROW>
-        extentRefIds{end+1} = nr.base.id; %#ok<AGROW>
-        extentByKey(ek) = {nr.base.id, rs, rd};
+        extentRefIds{end+1} = did2.document.idOf(nr); %#ok<AGROW>
+        extentByKey(ek) = {did2.document.idOf(nr), rs, rd};
         report.syncrule_endpoint_references_minted = ...
             report.syncrule_endpoint_references_minted + 1;
     end
@@ -2174,7 +2174,7 @@ for a = 1:numel(armings)
     % testEpochMintResponseArming rather than guessed at with a catch-all that
     % would attribute it to whichever counter came last.
 end
-mintedIds = cellfun(@(b) b.base.id, minted, 'UniformOutput', false);
+mintedIds = cellfun(@(b) did2.document.idOf(b), minted, 'UniformOutput', false);
 emitted = 0;
 for j = 1:numel(mintedIds)
     if isKey(producedById, mintedIds{j})
@@ -2265,7 +2265,7 @@ for k = 1:numel(result.migrated)
     try
         b = result.migrated{k}.toStruct();
         if strcmp(classNameOf(b), 'session')
-            sessionIds(char(b.base.id)) = true;
+            sessionIds(char(did2.document.idOf(b))) = true;
         end
     catch
     end
@@ -2301,7 +2301,7 @@ for k = 1:numel(q)
         ds = '';
         if isfield(v1.base, 'datestamp'); ds = char(v1.base.datestamp); end
         e = mintEpoch(es, sid, sid, ds);
-        epochIdByKey(key) = e.base.id;
+        epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
         report.pyraview_deferred_epochs_minted = ...
             report.pyraview_deferred_epochs_minted + 1;
@@ -2312,7 +2312,7 @@ for k = 1:numel(q)
     end
     stamped{end+1} = setDep(v1, 'epoch_id', epochIdByKey(key)); %#ok<AGROW>
     vid = '';
-    if isfield(v1.base, 'id'); vid = char(v1.base.id); end
+    if isfield(v1.base, 'id'); vid = char(did2.document.idOf(v1)); end
     deferredIds{end+1} = vid; %#ok<AGROW>
     deferredEpochIds{end+1} = epochIdByKey(key); %#ok<AGROW>
     nDeferredFolded = nDeferredFolded + 1;
@@ -2423,12 +2423,12 @@ for k = 1:numel(result.migrated)
         b = result.migrated{k}.toStruct();
         cn = classNameOf(b);
         if strcmp(cn, 'session')
-            sessionIds(char(b.base.id)) = true;
+            sessionIds(char(did2.document.idOf(b))) = true;
         end
         if isfield(b.document_class, 'schema_version') ...
                 && strcmp(char(b.document_class.schema_version), 'did_v1') ...
                 && ~any(strcmp(cn, handedOn))
-            carriedIds(char(b.base.id)) = true;
+            carriedIds(char(did2.document.idOf(b))) = true;
         end
     catch
     end
@@ -2477,7 +2477,7 @@ for k = 1:numel(q)
         ds = '';
         if isfield(v1.base, 'datestamp'); ds = char(v1.base.datestamp); end
         e = mintEpoch(es, sid, sid, ds);
-        epochIdByKey(key) = e.base.id;
+        epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
         report.spikewaves_deferred_epochs_minted = ...
             report.spikewaves_deferred_epochs_minted + 1;
@@ -2555,7 +2555,7 @@ for k = 1:numel(result.migrated)
     try
         b = result.migrated{k}.toStruct();
         if strcmp(classNameOf(b), 'session')
-            sessionIds(char(b.base.id)) = true;
+            sessionIds(char(did2.document.idOf(b))) = true;
         end
     catch
     end
@@ -2587,7 +2587,7 @@ for k = 1:numel(q)
         ds = '';
         if isfield(v1.base, 'datestamp'); ds = char(v1.base.datestamp); end
         e = mintEpoch(es, sid, sid, ds);
-        epochIdByKey(key) = e.base.id;
+        epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
         report.methods_deferred_epochs_minted = report.methods_deferred_epochs_minted + 1;
     end
@@ -2606,7 +2606,7 @@ for k = 1:numel(q)
     end
     stamped{end+1} = setDep(v1, 'epoch_id', epochIdByKey(key)); %#ok<AGROW>
     vid = '';
-    if isfield(v1.base, 'id'); vid = char(v1.base.id); end
+    if isfield(v1.base, 'id'); vid = char(did2.document.idOf(v1)); end
     deferredIds{end+1} = vid; %#ok<AGROW>
     deferredEpochIds{end+1} = epochIdByKey(key); %#ok<AGROW>
     keep(k) = false;
@@ -2763,7 +2763,7 @@ for k = 1:numel(result.migrated)
         if isempty(sid); sid = depValueOf(b, 'session_id'); end
         key = pairKey(char(sid), lid);
         if ~isempty(lid) && ~isKey(epochByPair, key)
-            epochByPair(key) = char(b.base.id);
+            epochByPair(key) = char(did2.document.idOf(b));
         end
     catch
     end
@@ -2828,7 +2828,7 @@ for k = 1:numel(out.migrated)
     end
 end
 for j = 1:numel(rebuilt)
-    id = char(rebuilt{j}.base.id);
+    id = char(did2.document.idOf(rebuilt{j}));
     if ~isKey(produced, id)
         % the re-pointed anchor did not validate: the session anchor stays,
         % so the bath keeps a valid time reference; counted, never dropped
@@ -2887,8 +2887,8 @@ for k = 1:numel(result.migrated)
     catch
         continue;
     end
-    if ~isfield(b, 'base') || ~isfield(b.base, 'id'); continue; end
-    docIdx(char(b.base.id)) = k;
+    if isempty(did2.document.idOf(b)); continue; end
+    docIdx(char(did2.document.idOf(b))) = k;
     if ~strcmp(classNameOf(b), 'time_reference'); continue; end
     f = depValueOf(b, 'frame_id');
     if isempty(f) || ~isfield(b, 'time_reference') || ~isfield(b.time_reference, 'value'); continue; end
@@ -2908,7 +2908,7 @@ for k = 1:numel(result.migrated)
             && ~isempty(b.time_reference.clock_tolerance.seconds)
         tol = double(b.time_reference.clock_tolerance.seconds);
     end
-    e = struct('id', char(b.base.id), 'clock', clk, 'tol', tol);
+    e = struct('id', char(did2.document.idOf(b)), 'clock', clk, 'tol', tol);
     if isKey(times, f); times(f) = [times(f), e]; else; times(f) = e; end
 end
 changed = {};
@@ -2966,7 +2966,7 @@ if ~isempty(changed)
         end
     end
     for j = 1:numel(changed)
-        id = char(changed{j}.base.id);
+        id = char(did2.document.idOf(changed{j}));
         if isKey(got, id)
             result.migrated{changedAt(j)} = got(id);
         else
@@ -2979,7 +2979,7 @@ if any(carry) || ~isempty(carriedV1)
     did2.convert.reportNote('reset');
     for k = 1:numel(carriedV1)
         b = carriedV1{k};
-        id = char(b.base.id);
+        id = char(did2.document.idOf(b));
         result.migrated{end+1} = did2.document(b);
         rec = struct('input_index', 0, 'id', id, 'class_name', 'stimulus_bath', 'body', b);
         if isfield(result, 'passthrough') && isstruct(result.passthrough) && ~isempty(result.passthrough)
@@ -3297,7 +3297,7 @@ for k = 1:numel(batch)
     if ~isTimeWithReading(b) || isempty(depValueOf(b, 'clock_owner_id')); continue; end
     key = readingKey(depValueOf(b, 'frame_id'), b.time_reference.value);
     if isempty(key); continue; end
-    id = char(b.base.id);
+    id = char(did2.document.idOf(b));
     if isKey(owned, key)
         owned(key) = unique([owned(key), {id}]);
     else
@@ -3313,7 +3313,7 @@ for k = 1:numel(added)
     key = readingKey(depValueOf(b, 'frame_id'), b.time_reference.value);
     if isempty(key) || ~isKey(owned, key) || ~isscalar(owned(key)); continue; end
     target = owned(key);
-    renamed(char(b.base.id)) = target{1};
+    renamed(char(did2.document.idOf(b))) = target{1};
     drop(k) = true;
     nOwned = nOwned + 1;
 end
@@ -3451,11 +3451,11 @@ for k = 1:numel(bodies)
         clk = 'exp_global_time';
         if endsWith(char(v.start.datetime), 'Z'); clk = 'utc'; end
     end
-    old = char(t.base.id);
-    t.base.id = did2.convert.contentId(sprintf('epoch time %s on %s', clk, owner), ...
-        struct('base', struct('id', f)));
+    old = char(did2.document.idOf(t));
+    t = did2.document.setIdOf(t, did2.convert.contentId(sprintf('epoch time %s on %s', clk, owner), ...
+        struct('base', struct('id', f))));
     t = addDep(t, 'clock_owner_id', owner);
-    renamed(old) = char(t.base.id);
+    renamed(old) = char(did2.document.idOf(t));
     bodies{k} = t;
     docs{k} = did2.document(t);
     nOwned = nOwned + 1;
@@ -3702,7 +3702,7 @@ catch
     why = 'clock not in the bound set'; return;
 end
 ref = addDep(ref, 'epoch_holder', epochId);
-refId = ref.base.id;
+refId = did2.document.idOf(ref);
 newRefs = {ref};
 end
 

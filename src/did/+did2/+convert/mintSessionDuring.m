@@ -110,7 +110,7 @@ for j = 1:numel(marked)
             'SchemaCache', getOr(options, 'SchemaCache', []));
         end
         refs{end+1} = ref; %#ok<AGROW>
-        b = addEdge(b, 'time_reference_id', ref.base.id);
+        b = addEdge(b, 'time_reference_id', did2.document.idOf(ref));
         report.session_references_minted = report.session_references_minted + 1;
     end
     bodies{k} = b;
