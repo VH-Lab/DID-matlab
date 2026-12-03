@@ -85,6 +85,7 @@ end
 % ===================== writers, on today's schema ==========================
 
 function testTheBuilderWritesTheNodeWithTheSchemasName(testCase)
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 c = did2.schema.cache.shared();
 names = boundClockNames(c, 'relative_time_reference');
 if isempty(names)
@@ -134,6 +135,7 @@ end
 % ===================== writers and readers, after the flip =================
 
 function testAfterTheFlipTheBuilderWritesTheLabel(testCase)
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 flipClocks(testCase);
 ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
     'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', false);
@@ -149,6 +151,7 @@ verifyEqual(testCase, ref.relative_time_reference.value.clock.name, 'UTC');
 end
 
 function testAfterTheFlipBothShapesPassTheBindingCheck(testCase)
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 flipClocks(testCase);
 prev = did2.schema.cache.strictMode('BindingConformance', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('BindingConformance', prev));
