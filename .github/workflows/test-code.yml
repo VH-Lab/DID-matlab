@@ -326,6 +326,9 @@ jobs:
             % files and any future +abstract base classes. Mirrors the
             % discovery pattern in test-symmetry.yml.
             suite = TestSuite.fromPackage("did2.unittest", "IncludingSubpackages", true);
+            % A test file that does not parse is EXCLUDED by the loader with only a
+            % warning (#573). Gate on the suite as loaded, before any filter.
+            did2.unittest.helpers.assertTestFilesLoaded(suite, fullfile("tests", "+did2", "+unittest"), "did2.unittest (unit job)");
             % The corpus tests run in the `corpus` matrix job, one runner per
             % big corpus. Excluded by the SAME prefix tools/corpus_matrix.py
             % derives that matrix from, and counted, so the split is visible.
@@ -375,6 +378,9 @@ jobs:
             import matlab.unittest.TestSuite;
             runner = TestRunner.withTextOutput;
             suite = TestSuite.fromPackage("did.unittest", "IncludingSubpackages", true);
+            % A test file that does not parse is EXCLUDED by the loader with only a
+            % warning (#573). Gate on the suite as loaded, before any filter.
+            did2.unittest.helpers.assertTestFilesLoaded(suite, fullfile("tests", "+did", "+unittest"), "did.unittest");
             fprintf("DID.UNITTEST SUITE: %d test(s) discovered\n", numel(suite));
             results = runner.run(suite);
             disp(table(results));
@@ -578,6 +584,9 @@ jobs:
                 assert(isfile(f), "corpus %s: no test file %s", corpora(k), f);
                 suite = [suite, TestSuite.fromFile(char(f))]; %#ok<AGROW>
             end
+            % A corpus test file that does not parse must fail the job, not load
+            % nothing quietly (#573).
+            did2.unittest.helpers.assertTestFilesLoaded(suite, fullfile("tests", "+did2", "+unittest", "testCorpus" + corpora + ".m"), "corpus job " + getenv("GROUP"));
             fprintf("CORPUS JOB %s: %d corpus file(s) [%s], %d test(s)\n", ...
                 getenv("GROUP"), numel(corpora), strjoin(corpora, " "), numel(suite));
             results = runner.run(suite);
