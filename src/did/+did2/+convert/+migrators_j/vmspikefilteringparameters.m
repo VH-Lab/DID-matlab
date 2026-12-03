@@ -137,7 +137,11 @@ function bodies = vmspikefilteringparameters(preBody)
 %                       with no data body, so there is no time axis here for it
 %                       to duplicate, and this document is the only place the
 %                       number exists: it is kept.
-%     new_sampling_rate, filter_algorithm, filter_algorithm_parameters, rm60Hz
+%     new_sampling_rate -> parameter wikidata:Q137925352 "sampling period":
+%                       the input's sample interval, not a resampling target
+%                       ([vmspike keeps its input sample interval], Jess
+%                       Haley, 2026-12-03; see THE TERMS below)
+%     filter_algorithm, filter_algorithm_parameters, rm60Hz
 %                    -> other.* (filter settings grouped under other.filter, as
 %                       in jSpikeExtractionSettings, because the built
 %                       method_parameters class carries no filter_id edge)
@@ -231,12 +235,25 @@ other = dropField(other, 'spiketimes');
 % did_v2_go_forward_class_audit.md): `refract` is the EMPTY term "detection
 % refractory period" and `threshold` the registered NCIT:C48228 "Threshold"
 % ([spike extractor settings terms] F1, F6; 'refractory period' and 'absolute
-% voltage threshold' before); `new_sampling_rate`, which its only writer fills
-% with the target sample INTERVAL, is the EMPTY term "resampling target sample
-% interval" (a time, seconds), and the unset `sampling_rate` (always 0) is not
+% voltage threshold' before); the unset `sampling_rate` (always 0) is not
 % written: the input's spacing is the recording's own axis spacing ([vmspike
 % resampling target is one interval]). A non-zero `sampling_rate` stays a
 % settings entry, as before.
+% [vmspike never resamples] (Decided by Jess Haley, 2026-12-02, the same
+% document; supersedes, for this writer, the resampling target of [vmspike
+% resampling target is one interval]): "the vmspike writer sets newsi =
+% t_raw(2)-t_raw(1), the recording's own interval, so vmnospikes' resampling
+% branch never runs; the pipeline has no resampling step and no resampling
+% parameter for this writer". [vmspike keeps its input sample interval]
+% (Decided by Jess Haley, 2026-12-03, the same document): v1
+% `new_sampling_rate` is kept as the input's sample interval, not a
+% resampling target, under an existing term (T19): wikidata:Q137925352
+% "sampling period" (alias "sampling interval", a subclass of time interval;
+% no registry term held an interval, NCIT:C142234 Digital Sampling Rate is a
+% rate, and OLS4 held none outside NMR). The value is written as v1 states
+% it, so the round trip restates it exactly; no document is carried for it.
+% (It was the staged EMPTY term for a resampling target, 2026-12-01 to
+% 2026-12-02.)
 % --- refractory period -------------------------------------------------------
 v = numField(blk, 'refract');
 if ~isempty(v)
@@ -253,11 +270,13 @@ if ~isempty(t)
     other = dropField(other, 'threshold');
 end
 
-% --- the resampling target --------------------------------------------------
+% --- the input sample interval ([vmspike keeps its input sample interval]) ----
 r = numField(blk, 'new_sampling_rate');
 if ~isempty(r)
-    entries{end+1} = jParameterEntry('resampling target sample interval', r, '', ...
-        rawText(blk, 'new_sampling_rate'));
+    args = {'Value', r};
+    srcText = rawText(blk, 'new_sampling_rate');
+    if ~isempty(srcText); args = [args, {'SourceValue', srcText}]; end
+    entries{end+1} = did2.build.parameter(SAMPLING_PERIOD(), args{:});
     other = dropField(other, 'new_sampling_rate');
 end
 sr = numField(blk, 'sampling_rate');
@@ -281,9 +300,9 @@ other = groupFields(other, 'filter', {'filter_algorithm', ...
 % Savitzky-Golay step] and [vmspike never resamples] (Decided by Jess Haley,
 % 2026-12-02; did-schema did_v2_go_forward_class_audit.md): the median filter
 % and the 60 Hz Savitzky-Golay step are filter methods, the steps after this
-% document's own settings (threshold, refractory period, resampling target)
-% in one pipeline (jVmspikeFilterSteps, jMethodSteps); with neither, the
-% settings are one method, as before.
+% document's own settings (threshold, refractory period) in one pipeline
+% (jVmspikeFilterSteps, jMethodSteps); there is no resampling step; with
+% neither filter, the settings are one method, as before.
 [filterSteps, other, filterUnplaced] = jVmspikeFilterSteps(other);
 
 [~, nameUnplaced] = jMethodSteps(preBody, {}, {}, filterSteps);
@@ -291,7 +310,7 @@ filterUnplaced = [filterUnplaced, nameUnplaced];
 if ~isempty(filterUnplaced) && ~jNamesRunEnvironment(preBody)
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
-        ['[carry-186] not_modelled: ' strjoin(filterUnplaced, '; ')]);
+        ['[carry-186] needs_mapping: ' strjoin(filterUnplaced, '; ')]);
     bodies = {src};
     return;
 end
@@ -301,7 +320,7 @@ unplacedSteps = stepsUnplaced;
 if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
-        ['[carry-186] not_modelled: ' strjoin(unplacedSteps, '; ')]);
+        ['[carry-186] needs_mapping: ' strjoin(unplacedSteps, '; ')]);
     bodies = {src};
     return;
 end
@@ -370,6 +389,15 @@ elseif isnumeric(x) && isscalar(x) && strcmp(did2.build.numericShape(), 'new')
 elseif isnumeric(x) && isscalar(x)
     s = sprintf('%.15g', double(x));
 end
+end
+
+function t = SAMPLING_PERIOD()
+%SAMPLING_PERIOD The term of the input's sample interval ([vmspike keeps its
+%   input sample interval], Jess Haley, 2026-12-03): wikidata:Q137925352
+%   "sampling period", written with its node whether or not the loaded
+%   registry holds it yet (did2.convert.registeredTerm gives the registry's
+%   label when it does).
+t = did2.convert.registeredTerm('wikidata:Q137925352', 'sampling period');
 end
 
 function s = dropField(s, name)

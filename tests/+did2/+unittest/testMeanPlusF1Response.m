@@ -31,6 +31,27 @@ function tests = testMeanPlusF1Response
 %   are that file's writerResponse values; the 'mean+F1' values are what the
 %   writer's ndi.app.stimulus.tuning_response.meanPlusF1 (same file, run with
 %   its arguments block removed) gives for them, printed with %.17g.
+%
+%   A TUNING CURVE BUILT FROM IT. Decided by Jess Haley, 2026-12-02 [a tuning
+%   curve from mean+F1 names its calculation] (the same document): "a tuning
+%   curve built from a mean+F1 response names the mean+F1 calculation as its
+%   source (the [mean+F1 is derived from mean and F1] rule), with no bare
+%   'mean+F1' label and no new term". THE BUILD: an orientation_direction_tuning
+%   of response_type 'mean+F1' writes no response type; after its standard
+%   input (the stimulus_tuningcurve) it names the mean+F1 calculation the
+%   curve is built from as an input_id; the round trip restates
+%   response_type 'mean+F1' from that input and writes no v1 edge for it.
+%   One whose curve or mean+F1 response the batch does not show is carried
+%   whole as v1 under carry-195 ([a mean+F1 curve with no source in the batch
+%   needs mapping], Decided by Jess Haley, 2026-12-03); the edge is direct
+%   ([a mean+F1 curve names its calculation directly], 2026-12-03). The
+%   same holds for a contrast sensitivity ([contrast sensitivity from mean+F1
+%   names its calculation], 2026-12-03), whose writer already names the
+%   mean+F1 response as its stimulus_response_scalar_id: that edge is the
+%   source, and no response type is written. The curve and the
+%   orientation document are testRawV1RoundTripTuningResults' writer fixtures
+%   (ndi.app.stimulus.tuning_response and ndi.app.oridirtuning), their edges
+%   set to the mean+F1 response and that curve.
 tests = functiontests(localfunctions);
 end
 
@@ -154,7 +175,156 @@ verifyEqual(testCase, edgeIds(calc, 'input_id'), ...
     {'pres_1', 'ctl_1', 'resp_m', 'resp_f1'});
 end
 
+% ===================== a tuning curve built from it ==========================
+
+function testATuningCurveFromMeanPlusF1NamesItsCalculation(testCase)
+batch = [writerTriple('', false), {meanPlusF1Curve('tc_mf1', 'resp_mf1'), ...
+    meanPlusF1Oridir('od_mf1', 'tc_mf1')}];
+out = runRaw(batch);
+verifyEmpty(testCase, out.quarantine);
+assertEqual(testCase, classNameOfBody(bodyWithId(out, 'tc_mf1')), 'tuning_curve_calculation', ...
+    'premise: the curve converts');
+calc = bodyWithId(out, 'od_mf1');
+assertEqual(testCase, classNameOfBody(calc), 'orientation_direction_tuning_calculation', ...
+    'the orientation document converts');
+value = calc.tuning_curve.value;
+verifyFalse(testCase, isfield(value, 'response_type'), 'no response type is written');
+verifyFalse(testCase, contains(jsonencode(calc), 'mean+F1'), 'no bare ''mean+F1'' label');
+verifyEqual(testCase, edgeIds(calc, 'input_id'), {'tc_mf1', 'resp_mf1'}, ...
+    'its tuning curve, then the mean+F1 calculation it names as its source');
+r = did2.convert.roundtrip.check(batch{5}, sourceDocs(out, 'od_mf1'));
+verifyFalse(testCase, r.carried);
+verifyRoundTrip(testCase, r, 'orientation tuning from mean+F1', {});
+verifyTrue(testCase, any(strcmp(r.matched, 'orientation_direction_tuning.properties.response_type')), ...
+    'the response type is rebuilt');
+end
+
+function testATuningCurveFromMeanStillStatesItsResponseType(testCase)
+% the same curve built from the mean response: Arithmetic Mean, as before,
+% and no extra input
+batch = [writerTriple('', false), {meanPlusF1Curve('tc_m', 'resp_m'), ...
+    meanPlusF1Oridir('od_m', 'tc_m')}];
+batch{5}.orientation_direction_tuning.properties.response_type = 'mean';
+out = runRaw(batch);
+calc = bodyWithId(out, 'od_m');
+assertEqual(testCase, classNameOfBody(calc), 'orientation_direction_tuning_calculation');
+verifyEqual(testCase, char(calc.tuning_curve.value.response_type.node), 'NCIT:C53319');
+verifyEqual(testCase, edgeIds(calc, 'input_id'), {'tc_m'});
+r = did2.convert.roundtrip.check(batch{5}, sourceDocs(out, 'od_m'));
+verifyRoundTrip(testCase, r, 'orientation tuning from mean', {});
+end
+
+function testATuningCurveFromMeanPlusF1WithoutItsSourceIsCarried(testCase)
+% the curve it names is not in the batch, so the mean+F1 calculation is not
+% known: carried whole as v1, not given a bare label
+v1 = meanPlusF1Oridir('od_mf1', 'tc_absent');
+[carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+verifyEmpty(testCase, out.quarantine);
+verifyTrue(testCase, carried, 'carried as the untouched v1 source');
+verifyTrue(testCase, contains(notes, '[carry-195] orientation_direction_tuning.properties.response_type'), notes);
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyTrue(testCase, r.carried);
+verifyRoundTrip(testCase, r, 'orientation tuning from mean+F1, carried', {});
+% and a curve built from the mean response is not a mean+F1 source
+batch = [writerTriple('', false), {meanPlusF1Curve('tc_m', 'resp_m'), ...
+    meanPlusF1Oridir('od_mf1', 'tc_m')}];
+out = runRaw(batch);
+verifyEqual(testCase, classNameOfBody(bodyWithId(out, 'od_mf1')), ...
+    'orientation_direction_tuning', 'a mean curve is not a mean+F1 source: carried');
+end
+
+function testAContrastSensitivityFromMeanPlusF1NamesItsCalculation(testCase)
+batch = [writerTriple('', false), {meanPlusF1Csf('csf_mf1', 'resp_mf1')}];
+out = runRaw(batch);
+verifyEmpty(testCase, out.quarantine);
+calc = bodyWithId(out, 'csf_mf1');
+assertEqual(testCase, classNameOfBody(calc), 'contrast_sensitivity_calculation', ...
+    'the contrast sensitivity converts');
+verifyFalse(testCase, isfield(calc.contrast_sensitivity.value, 'response_type'), ...
+    'no response type is written');
+verifyFalse(testCase, contains(jsonencode(calc), 'mean+F1'), 'no bare ''mean+F1'' label');
+ins = edgeIds(calc, 'input_id');
+verifyEqual(testCase, ins{1}, 'resp_mf1', 'the mean+F1 calculation is its response input');
+verifyEqual(testCase, nnz(strcmp(ins, 'resp_mf1')), 1, 'named once, directly');
+r = did2.convert.roundtrip.check(batch{4}, sourceDocs(out, 'csf_mf1'));
+verifyFalse(testCase, r.carried);
+verifyRoundTrip(testCase, r, 'contrast sensitivity from mean+F1', {});
+verifyTrue(testCase, any(strcmp(r.matched, 'contrastsensitivity_calc.response_type')), ...
+    'the response type is rebuilt');
+end
+
+function testAContrastSensitivityFromMeanPlusF1WithoutItsSourceIsCarried(testCase)
+% its response is the mean one, or not in the batch: carry-195
+for responseId = {'resp_m', 'resp_absent'}
+    batch = [writerTriple('', false), {meanPlusF1Csf('csf_mf1', responseId{1})}];
+    out = runRaw(batch);
+    verifyEmpty(testCase, out.quarantine);
+    verifyEqual(testCase, classNameOfBody(bodyWithId(out, 'csf_mf1')), ...
+        'contrastsensitivity_calc', [responseId{1} ': carried whole as v1']);
+    txt = jsonencode(out.summary.migration_notes.carried_as_v1);
+    verifyTrue(testCase, contains(txt, '[carry-195] contrastsensitivity_calc.response_type'), txt);
+    r = did2.convert.roundtrip.check(batch{4}, sourceDocs(out, 'csf_mf1'));
+    verifyTrue(testCase, r.carried);
+    verifyRoundTrip(testCase, r, ['contrast sensitivity from mean+F1, carried, ' responseId{1}], {});
+end
+end
+
 % ===================== fixtures =============================================
+
+function d = meanPlusF1Csf(id, responseId)
+% ndi.calc.vis.contrast_sensitivity's own output (NDIcalc-vis-matlab
+% contrastsensitivity_calc.mock.1.json, testRawV1RoundTripTuning), of
+% response_type 'mean+F1', its stimulus_response_scalar_id RESPONSEID: the
+% writer names the response of the type it states there
+d = writerMock('contrastsensitivity_calc.mock.1.json');
+d.base.id = id;
+d.contrastsensitivity_calc.response_type = 'mean+F1';
+for k = 1:numel(d.depends_on)
+    if strcmp(d.depends_on(k).name, 'stimulus_response_scalar_id')
+        d.depends_on(k).value = responseId;
+    end
+end
+d = jsondecode(jsonencode(d));
+end
+
+function d = meanPlusF1Curve(id, responseId)
+% tuning_response.tuning_curve (testRawV1RoundTripTuningResults
+% curveConverted(): without the stimid and stimulus_presentation_number that
+% carry the writer's curve, carry-056, so that the curve converts and the
+% orientation document built on it is not carried with it, carry-064), its
+% stimulus_response_scalar_id the response it is built from
+m = writerMock('tuningcurve_calc.mock.1.json');
+d = did2.unittest.helpers.ndiDocument('stimulus_tuningcurve', 'Id', id, ...
+    'SessionId', m.base.session_id, 'Datestamp', m.base.datestamp);
+d.stimulus_tuningcurve = m.stimulus_tuningcurve;
+d.stimulus_tuningcurve.stimid = [];
+d.stimulus_tuningcurve.stimulus_presentation_number = [];
+d = did2.unittest.helpers.setDependency(d, 'stimulus_response_scalar_id', responseId);
+d = did2.unittest.helpers.setDependency(d, 'element_id', 'el_unit_1');
+d = jsondecode(jsonencode(d));
+end
+
+function d = meanPlusF1Oridir(id, curveId)
+% oridirtuning.calculate_oridir_indexes (testRawV1RoundTripTuningResults
+% oridir()) on the curve CURVEID, of response_type 'mean+F1'
+m = writerMock('oridirtuning_calc.mock.1.json');
+d = did2.unittest.helpers.ndiDocument('orientation_direction_tuning', 'Id', id, ...
+    'SessionId', m.base.session_id, 'Datestamp', m.base.datestamp);
+d.orientation_direction_tuning = m.orientation_direction_tuning;
+d.orientation_direction_tuning.properties.response_type = 'mean+F1';
+d.app = struct('name', 'ndi_app_oridirtuning', 'version', m.app.version, ...
+    'url', 'https://github.com/VH-Lab/NDI-matlab', 'os', m.app.os, ...
+    'os_version', m.app.os_version, 'interpreter', 'MATLAB', ...
+    'interpreter_version', m.app.interpreter_version);
+d = did2.unittest.helpers.setDependency(d, 'element_id', 'el_unit_1');
+d = did2.unittest.helpers.setDependency(d, 'stimulus_tuningcurve_id', curveId);
+d = jsondecode(jsonencode(d));
+end
+
+function m = writerMock(file)
+thisDir = fileparts(mfilename('fullpath'));
+m = jsondecode(fileread(fullfile(fileparts(thisDir), 'fixtures', 'ndi_writer_outputs', file)));
+end
 
 function v = MEAN_F1_REAL()
 v = [7.4990744168685373 9.9925785396547298 12.481590534384885 ...
@@ -293,6 +463,17 @@ function c = migratedWithId(out, id)
 c = {};
 for k = 1:numel(out.migrated)
     if strcmp(char(out.migrated{k}.get('base.id')), id)
+        c{end+1} = out.migrated{k}; %#ok<AGROW>
+    end
+end
+end
+
+function c = sourceDocs(out, sourceId)
+% every document the source SOURCEID became (v1_to_v2 source_outputs)
+rows = out.source_outputs(strcmp({out.source_outputs.id}, sourceId));
+c = {};
+for k = 1:numel(out.migrated)
+    if ~isempty(rows) && any(strcmp(char(out.migrated{k}.get('base.id')), rows(1).output_ids))
         c{end+1} = out.migrated{k}; %#ok<AGROW>
     end
 end
