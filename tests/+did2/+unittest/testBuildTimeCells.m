@@ -305,7 +305,9 @@ for e = 1:numel(ends)
         ends{e}.type = {'time'; 'datetime'};
         ends{e}.blank_value = struct();
         if isfield(ends{e}, 'default_value'); ends{e}.default_value = struct(); end
-        ends{e} = rmfield(ends{e}, 'fields');
+        % (did-schema #449 from 7f3991ef already types the inline ends as
+        % the choice, with no `fields` of their own)
+        if isfield(ends{e}, 'fields'); ends{e} = rmfield(ends{e}, 'fields'); end
     end
 end
 val.fields = ends;
