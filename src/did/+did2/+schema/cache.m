@@ -2938,8 +2938,10 @@ classdef cache < handle
             %
             %   D.fields becomes every listed leaf's cell fields, in list
             %   order, each name once: a name two leaves both declare must be
-            %   declared identically (approximate, tolerance), or the schema
-            %   is refused (did2:schema:leafChoice). D.leaf_choice records,
+            %   declared identically but for its `documentation` (approximate,
+            %   tolerance: each leaf words them for itself), or the schema is
+            %   refused (did2:schema:leafChoice). The first leaf's wording is
+            %   kept. D.leaf_choice records,
             %   per leaf, its `leaf` name, its `tag` (the slot that says a
             %   cell is that leaf: its first `canonical` field, else the
             %   first field its cell requires, else its first field) and the
@@ -2981,7 +2983,8 @@ classdef cache < handle
                     if isempty(at)
                         merged{end+1} = subs{i}; %#ok<AGROW>
                         mergedNames{end+1} = names{i}; %#ok<AGROW>
-                    elseif ~isequaln(merged{at}, subs{i})
+                    elseif ~isequaln(obj.withoutDocumentation(merged{at}), ...
+                            obj.withoutDocumentation(subs{i}))
                         error('did2:schema:leafChoice', ...
                             ['%s: "%s" is declared differently by the leaves it ' ...
                              'chooses between, so the cell has no one shape.'], ...
@@ -3002,6 +3005,19 @@ classdef cache < handle
             d.fields = merged;
             d.leaf_choice = choice;
             d.type = 'structure';
+        end
+
+        function d = withoutDocumentation(obj, d)
+            % withoutDocumentation - field declaration D with every
+            %   `documentation` removed, at every depth of its `fields`
+            if isfield(d, 'documentation'); d = rmfield(d, 'documentation'); end
+            if isfield(d, 'fields') && ~isempty(d.fields)
+                subs = obj.toCellArray(d.fields);
+                for i = 1:numel(subs)
+                    subs{i} = obj.withoutDocumentation(subs{i});
+                end
+                d.fields = subs;
+            end
         end
 
         function tf = holdsOnlyBlanks(obj, el, subs)

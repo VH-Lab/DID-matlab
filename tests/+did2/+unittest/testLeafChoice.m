@@ -70,6 +70,13 @@ verifyEqual(testCase, defNames(single.fields), ...
     {'seconds', 'source_unit', 'source_numeric', 'approximate', 'tolerance'});
 end
 
+function testASharedNameMayBeWordedDifferently(testCase)
+% each leaf words `approximate` for itself (the real time and datetime leaves
+% do): only the declaration's shape must agree
+start = startDef();
+verifyEqual(testCase, sum(strcmp(defNames(start.fields), 'approximate')), 1);
+end
+
 function testLeavesThatDeclareASharedNameDifferentlyAreRefused(testCase)
 did2.schema.cache.resetSingleton();
 useFixture(testCase, true);
@@ -189,8 +196,10 @@ writeClass(dirPath, 'time', {'value'}, {cellField('value', 'time', ...
     struct('field', 'seconds', 'unit', struct('node', 'om:second-Time', 'name', 'second')));
 dt = leaf('datetime', 'char');
 dt.mustBeNonEmpty = true;
+dtApproximate = approximate;
+dtApproximate.documentation = 'worded for the datetime leaf';
 writeClass(dirPath, 'datetime', {'value'}, {cellField('value', 'datetime', ...
-    {dt, leaf('zone', 'char'), leaf('source_value', 'char'), approximate, tolerance})}, []);
+    {dt, leaf('zone', 'char'), leaf('source_value', 'char'), dtApproximate, tolerance})}, []);
 start = leaf('start', '');
 start.type = {'time', 'datetime'};
 marks = leaf('marks', '');
