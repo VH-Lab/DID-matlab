@@ -191,7 +191,7 @@ verifyEmpty(testCase, out.quarantine);
 % `app` block names its method's software, as jCalculation does (it emitted
 % none before #88).
 verifyEqual(testCase, numel(out.migrated), 3);
-verifyTrue(testCase, anyClass(out, 'relative_time_reference'));
+verifyTrue(testCase, anyClass(out, did2.unittest.helpers.timeClassName()));
 
 leaf = findHarmonicCalc(testCase, out);
 verifyEqual(testCase, leaf.get('document_class.schema_version'), 'did_v2');
@@ -728,6 +728,15 @@ end
 
 function doc = findClass(testCase, out, className)
 doc = [];
+% relative_time_reference on the time model's schema (did-schema #306, where
+% it is retired: [old time classes retire as the new value lands], Jess Haley,
+% 2026-12-02): the migration's time_reference read in today's shape
+% (helpers.viewResultTimes, through did2.convert.roundtrip.timeReferenceView;
+% it fails if a retired class was written), so the anchor's checks run on
+% both schemas
+if strcmp(className, 'relative_time_reference')
+    out = did2.unittest.helpers.viewResultTimes(out);
+end
 for k = 1:numel(out.migrated)
     if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), className)
         doc = out.migrated{k};

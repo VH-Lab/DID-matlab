@@ -68,6 +68,15 @@ end
 
 function d = findClass(testCase, out, className)
 d = [];
+% relative_time_reference on the time model's schema (did-schema #306, where
+% it is retired: [old time classes retire as the new value lands], Jess Haley,
+% 2026-12-02): the migration's time_reference read in today's shape
+% (helpers.viewResultTimes, through did2.convert.roundtrip.timeReferenceView;
+% it fails if a retired class was written), so the anchor's checks run on
+% both schemas
+if strcmp(className, 'relative_time_reference')
+    out = did2.unittest.helpers.viewResultTimes(out);
+end
 for k = 1:numel(out.migrated)
     if strcmp(char(did2.unittest.helpers.classKey(out.migrated{k})), className)
         d = out.migrated{k};
@@ -258,7 +267,7 @@ ref  = findClass(testCase, out, 'relative_time_reference');
 nRefs = 0;
 for k = 1:numel(out.migrated)
     nRefs = nRefs + strcmp(char(out.migrated{k}.get('document_class.class_name')), ...
-        'relative_time_reference');
+        did2.unittest.helpers.timeClassName());
 end
 verifyEqual(testCase, nRefs, 1);
 

@@ -2157,6 +2157,7 @@ end
 
 function w = wiringsOfChild(result, childId)
 % every `connected to` relation whose child is CHILDID
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 w = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
@@ -2599,6 +2600,7 @@ end
 
 function vals = assertionsAbout(result, entityId, variableName)
 % the term value nodes of ENTITYID's assertions of VARIABLENAME
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 vals = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
@@ -2804,6 +2806,7 @@ end
 function out = relationsNamed(result, handle)
 % the directed_relations of RESULT whose relation is HANDLE (by
 % did2.build.vocabularyHandle)
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 out = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k};
@@ -2827,6 +2830,7 @@ function out = bodiesNamed(result, baseName)
 %     migrated_recording_observation
 %         an observation with an instrument whose time reference anchors at the
 %         SESSION (the element migrator's whole-session recording observation).
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 docs = cell(1, numel(result.migrated));
 byId = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(result.migrated)
@@ -2860,6 +2864,7 @@ end
 
 function ids = carriedIds(result)
 %CARRIEDIDS base.id of every migrated document stamped did_v1 (carried as v1).
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 ids = {};
 for k = 1:numel(result.migrated)
     b = result.migrated{k}.toStruct();
@@ -2873,6 +2878,7 @@ end
 function out = uncarriedSlices(result)
 %UNCARRIEDSLICES The element-epoch slices left in the batch (sliceBodies) whose
 %   source pass 1 did not carry as v1 (result.source_outputs `carried`).
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 carried = {};
 if isfield(result, 'source_outputs') && isfield(result.source_outputs, 'carried')
     so = result.source_outputs([result.source_outputs.carried]);
@@ -2892,11 +2898,13 @@ function out = sliceBodies(result)
 %   Haley, 2026-10-25, step (1)) and, from a batch written before,
 %   acquisition_epoch documents. Both are counted, so a dissolution test cannot
 %   pass because the class it looked for is no longer written.
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 out = [bodiesOfClass(result, 'element_epoch'), bodiesOfClass(result, 'acquisition_epoch')];
 end
 
 function out = bodiesOfClass(result, className)
 %BODIESOFCLASS Migrated bodies (as structs) of document_class className.
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 out = {};
 for k = 1:numel(result.migrated)
     b = result.migrated{k}.toStruct();
@@ -2910,6 +2918,7 @@ end
 function m = entitiesOf(result)
 % the batch's entities by id (the subjects did2.convert.isSpikeTimesObservation
 % reads)
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 m = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
@@ -2969,6 +2978,7 @@ end
 function w = wiringOf(result, b)
 % the `connected to` relation whose child is the observation's instrument and
 % whose time is the observation's epoch anchor
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 w = [];
 instr = depVal(b, 'instrument_id');
 anchor = depVal(b, 'time_reference_id');
@@ -2996,6 +3006,7 @@ if ~isempty(d); id = depVal(d, 'device_id'); end
 end
 
 function d = docById(result, id)
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 d = [];
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();

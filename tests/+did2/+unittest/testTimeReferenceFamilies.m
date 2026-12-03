@@ -180,6 +180,7 @@ function testAStatementWithNoReferenceIsAMeasuredZeroNotAVacuousOne(testCase)
 % The distinction the whole report turns on. A validity `logical_observation` that
 % declares the family and carries no member IS a result: the family could have
 % been populated and was not. It must NOT be reported as vacuous.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 b = logicalObservation('vo_1', {});
 rep = did2.validate.timeReferenceFamilies({did2.document(b)});
 verifyEqual(testCase, rep.docs_declaring_family, 1);
@@ -195,6 +196,7 @@ function testABlankMemberIsNotAReference(testCase)
 % `time_reference_1 = ''` satisfies min_count and names no document. Counting it
 % as a reference would make "one anchor" and "one blank where an anchor goes"
 % the same number, which is the hole #72 had to open in silentLoss.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 b = logicalObservation('vo_1', {});
 b.depends_on(end+1) = struct('name', 'time_reference_id', 'value', '');
 rep = did2.validate.timeReferenceFamilies({did2.document(b)});
@@ -211,6 +213,7 @@ function testASingleReferenceIsTheWellDefinedCase(testCase)
 % What every migrator in the tree writes today: exactly one member. The count
 % distribution must say so, and the SHAPE census must declare itself vacuous
 % with a reason that distinguishes "does not occur" from "is fine".
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 docs = statementWithReferences('vo_1', nClockPair(1, 'a'));
 rep = did2.validate.timeReferenceFamilies(docs);
 verifyEqual(testCase, rep.statements_with_reference, 1);
@@ -226,6 +229,7 @@ end
 function testTheDistributionSeparatesOneTwoAndThree(testCase)
 % THE NUMBER THAT MATTERS is how many statements are in the undefined regime, so
 % the distribution has to distinguish the counts rather than report a total.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 docs = [ statementWithReferences('vo_1', nClockPair(1, 'a')), ...
          statementWithReferences('vo_2', nClockPair(2, 'b')), ...
          statementWithReferences('vo_3', nClockPair(3, 'c')) ];
@@ -247,6 +251,7 @@ function testTheSplitAnchorAndNClockShapesAreDistinguishable(testCase)
 %
 %   split anchor : same clock, DIFFERENT relative_to, two INSTANTS
 %   N clocks     : DIFFERENT clocks, same relative_to, two SPANS
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 docs = [ statementWithReferences('vo_split', splitAnchorPair()), ...
          statementWithReferences('vo_clocks', nClockPair(2, 'k')) ];
 rep = did2.validate.timeReferenceFamilies(docs);
@@ -277,6 +282,7 @@ end
 function testAMixedAbsoluteAndRelativeFamilyIsItsOwnShape(testCase)
 % "is one an absolute_reference and the other relative" is one of the properties
 % the team asked to be grouped on. It must not be folded in with two relatives.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 refs = nClockPair(1, 'm');
 abs1 = bodyOf('absolute_time_reference', 'ref_abs');
 abs1.document_class.class_version = '2.0.0';
@@ -301,6 +307,7 @@ function testAnUnshapeableStatementIsCountedNeverGuessed(testCase)
 % An incremental import can hand over the statement without its anchors. The
 % shape is then UNKNOWN, and "unknown" must be its own row -- this is the one
 % zero that must never read as clean.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 docs = statementWithReferences('vo_1', splitAnchorPair());
 statementOnly = docs(1);          % the two references left out of the batch
 rep = did2.validate.timeReferenceFamilies(statementOnly);
@@ -322,6 +329,7 @@ function testTheShapeTablePartitionsTheMultiReferenceStatements(testCase)
 % different shapes plus one that cannot be shaped at all. A statement that falls
 % out of the shape table has dropped into a silence, and a constant-returning
 % implementation cannot satisfy this together with the distinctness test above.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 docs = [ statementWithReferences('vo_split',  splitAnchorPair()), ...
          statementWithReferences('vo_clocks', nClockPair(2, 'k')) ];
 orphan = statementWithReferences('vo_orphan', nClockPair(2, 'ORPHAN'));
@@ -347,6 +355,7 @@ end
 function testEachShapeCarriesAnExampleStatementIdThatCanBeOpened(testCase)
 % The team asked for an example id per shape so a row can be looked at rather
 % than believed.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 docs = statementWithReferences('vo_split', splitAnchorPair());
 rep = did2.validate.timeReferenceFamilies(docs);
 verifyEqual(testCase, numel(rep.shape), 1);
@@ -366,6 +375,7 @@ function testTheEmitterIsAttributedFromWhatTheDocumentsActuallyCarry(testCase)
 % `base.name` is the only provenance a migrated document carries, and the ANCHOR
 % names are the sharper fingerprint -- a split-anchor pair is two
 % `migrated_valid_interval_anchor` documents, which names the pass.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 docs = statementWithReferences('vo_split', splitAnchorPair());
 rep = did2.validate.timeReferenceFamilies(docs);
 verifyEqual(testCase, numel(rep.emitter), 1);
@@ -380,6 +390,7 @@ end
 function testTwoEmittersProducingOneShapeAreSeparateRows(testCase)
 % Question 4 is whether a shape is one migrator's habit or a real pattern, so
 % two emitters landing on the same shape must NOT be summed into one row.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 a = statementWithReferences('vo_a', nClockPair(2, 'k'));
 b = statementWithReferences('vo_b', nClockPair(2, 'k'));
 % Re-stamp the second statement as if a different pass had written it. Real
@@ -397,6 +408,7 @@ end
 function testAnUnattributableStatementIsCountedAsSuch(testCase)
 % A batch whose documents carry no name must be visibly UNATTRIBUTED, not
 % silently attributed to ''.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 docs = statementWithReferences('vo_1', splitAnchorPair());
 body = docs{1}.documentProperties;
 body.base.name = '';
@@ -414,6 +426,7 @@ function testTheFamilyIsFoundThroughASubclassReferent(testCase)
 % SUBCLASS; on #88 an epoch is an `entity` and `entity.time_reference_id`
 % refers to `time_reference` itself. Either way it must be found, and on a
 % class that is not a statement.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 ep = bodyOf('entity', 'ep_host');
 ep.entity = struct('type', struct('node', '', 'name', 'epoch'), ...
     'local_identifier', 'ep_host');
@@ -440,6 +453,7 @@ function testANonTimeFamilyContributesNothingNotEvenADenominator(testCase)
 % interaction), so the class is in scope -- but its input members must not
 % enter any counter. Asserting only "0 shapes" would pass even if they had been
 % examined, which is the vacuous half of the assertion.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 b = bodyOf('calculation', 'calc_1');
 b.document_class.superclasses = struct('class_name', {'interaction'}, ...
     'class_version', {'1.0.0'});
@@ -486,6 +500,7 @@ function testACompositeKeyLabelsEachDeclaredPath(testCase)
 % declares it), the shape key carries one agreement part per path, clock first,
 % and the referent is read off the referenced document's `referent_id` EDGE.
 % The case is epochMint's: one clock, one reference per acquisition system.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, 'a statement holds one time ([an interaction has one time], [a directed relation has one time]), so there is no multi-reference shape to tabulate: did2.unittest.testSilentLoss (the one time counted and walked to its epoch) and did2.unittest.testBuild/testEdgesAreCheckedAgainstTheChain (a second time is refused)');
 compositeSchema(testCase);
 refs = { relativeReference('ref_sys_a', 'dev_local_time', 'sys_a', 0, 30), ...
          relativeReference('ref_sys_b', 'dev_local_time', 'sys_b', 0, 30) };

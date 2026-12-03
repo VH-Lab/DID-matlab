@@ -383,10 +383,24 @@ verifyEqual(testCase, numel(g), 1);
 if isempty(g); return; end
 verifyEqual(testCase, g(1).field, 'statement.conditions(1).numeric');
 verifyTrue(testCase, contains(g(1).reason, '''exp_global_time'''));
-did2.unittest.helpers.verifyClock(testCase, anchor.get('relative_time_reference.value.clock'), ...
-    'exp_global_time');   % by node [clock terms get nodes]
-verifyEqual(testCase, char(anchor.get('relative_time_reference.value.relation').node), ...
-    'time:intervalDuring');
+if did2.convert.timeModel()
+    % the time model (did-schema #306): the stack's time is inline on the
+    % observation (rule time_shared_or_inline), a zoneless date-time
+    % ([a date reading is an ISO date-time, zone only when known]: what
+    % exp_global_time is read back as), framed, and no anchor document
+    verifyEmpty(testCase, anchor, 'an anchor document on the time model');
+    t = s.interaction.time_reference;
+    verifyTrue(testCase, isfield(t.value.start, 'datetime') && ~endsWith(char(t.value.start.datetime), 'Z'), ...
+        'the exp_global_time reading is a zoneless date-time');
+    deps = s.depends_on;
+    if iscell(deps); deps = [deps{:}]; end
+    verifyTrue(testCase, any(strcmp({deps.name}, 'frame_id')), 'the inline time names its frame');
+else
+    did2.unittest.helpers.verifyClock(testCase, anchor.get('relative_time_reference.value.clock'), ...
+        'exp_global_time');   % by node [clock terms get nodes]
+    verifyEqual(testCase, char(anchor.get('relative_time_reference.value.relation').node), ...
+        'time:intervalDuring');
+end
 end
 
 function testAUtcTimestampIsTheObservationsTimeReference(testCase)
@@ -435,6 +449,11 @@ v1.depends_on(2).value = '';
 did2.convert.migrationReport('begin');
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
+% on the time model's schema the stack's inline time is read as today's anchor
+% (did2.convert.roundtrip.timeReferenceView: a UTC reading becomes today's
+% absolute_time_reference; another reading stays inline, and ANCHOR is then
+% empty); on today's schema OUT is unchanged
+out = did2.unittest.helpers.viewResultTimes(out);
 names = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), out.migrated, ...
     'UniformOutput', false);
 verifyTrue(testCase, any(strcmp(names, 'observation+intensity')));
@@ -444,7 +463,10 @@ k = find(strcmp(names, 'absolute_time_reference'), 1);
 if isempty(k)
     k = find(strcmp(names, 'relative_time_reference'), 1);
 end
-anchor = out.migrated{k};
+anchor = [];
+if ~isempty(k)
+    anchor = out.migrated{k};
+end
 end
 
 

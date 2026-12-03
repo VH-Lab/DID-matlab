@@ -106,7 +106,17 @@ end
 end
 
 function docs = docsOfClass(out, className)
+%DOCSOFCLASS OUT's documents of CLASSNAME. For relative_time_reference on the
+%   time model's schema (did-schema #306, where it is retired: [old time
+%   classes retire as the new value lands], Jess Haley, 2026-12-02), the
+%   migration's time_reference documents read in today's shape through
+%   did2.convert.roundtrip.timeReferenceView (helpers.viewResultTimes, which
+%   fails if a retired class was written), so every check of the lifted
+%   clock, its extent and its referent runs on both schemas.
 docs = {};
+if strcmp(className, 'relative_time_reference')
+    out = did2.unittest.helpers.viewResultTimes(out);
+end
 for k = 1:numel(out.migrated)
     if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), className)
         docs{end+1} = out.migrated{k}; %#ok<AGROW>
@@ -135,7 +145,10 @@ did2.unittest.helpers.installSchemaPath(testCase, ...
     'skipping the V_eta validation tests');
 try
     cache = did2.schema.cache.shared();
-    cache.getClass('relative_time_reference');
+    % what the reader lift emits: relative_time_reference today,
+    % time_reference on the time model's schema (did-schema #306), so the
+    % gate does not filter every test there
+    cache.getClass(did2.unittest.helpers.timeClassName());
 catch err
     assumeFail(testCase, ...
         ['DID_SCHEMA_PATH does not resolve the V_eta ingested-payload ' ...
