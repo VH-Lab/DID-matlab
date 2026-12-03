@@ -187,14 +187,14 @@ verifyEqual(testCase, loc(1).location, '/data/stores/brain7.ome.zarr');
 verifyEqual(testCase, double(loc(1).ingest), 0);
 % the full-resolution keys moved onto the body
 keys = axisList(b.data);
-verifyEqual(testCase, cellfun(@(k) did2.convert.axisKey(k.variable), keys, 'UniformOutput', false), ...
+verifyEqual(testCase, cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false), ...
     {'time', 'channel', 'z', 'y', 'x'});
 % each axis is written as the term registry holds it ([migrator writes the
 % registry spelling], Jess Haley, 2026-10-26): X-Coordinate NCIT:C44477,
 % Y-Coordinate NCIT:C44478, Z-Coordinate NCIT:C44479, time om:Time -- each
 % only where the loaded registry holds the node (did2.convert.axisTerm)
 for a = {'time', 'z', 'y', 'x'}
-    k = keys{strcmp(cellfun(@(q) did2.convert.axisKey(q.variable), keys, ...
+    k = keys{strcmp(cellfun(@(q) did2.convert.axisKey(q.dimTerm), keys, ...
         'UniformOutput', false), a{1})};
     want = did2.convert.axisTerm(a{1});
     verifyEqual(testCase, char(k.variable.name), want.name, [a{1} ': the registry''s label']);
@@ -203,7 +203,11 @@ for a = {'time', 'z', 'y', 'x'}
     end
 end
 verifyEqual(testCase, cellfun(@(k) double(k.n), keys), [1 2 400 2048 2048]);
-verifyEqual(testCase, labelNames(keys{2}.term), {'GCaMP6s', 'tdTomato'});
+% [lightsheet channel names are identifiers] (Jess Haley, 2026-12-03): a
+% `text` covariate along c, variable NCIT:C25364 "Identifier" (name-only
+% `term`s until then, which the armed term check refuses)
+verifyEqual(testCase, textNames(keys{2}.text), {'GCaMP6s', 'tdTomato'});
+verifyEqual(testCase, termNode(keys{2}.variable), 'NCIT:C25364');
 % nothing transient left on the observation; the label stays as its notes
 obs = pickById(out, p.base.id);
 verifyEqual(testCase, edge(obs, 'source_file_id'), '');
@@ -353,7 +357,7 @@ verifyEqual(testCase, rep.level_bodies_completed, 1);
 verifyEqual(testCase, rep.level_unit_disagreements, 0);
 b = onlyBody(testCase, out);
 keys = axisList(b.data);
-names = cellfun(@(k) did2.convert.axisKey(k.variable), keys, 'UniformOutput', false);
+names = cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false);
 t = keys{strcmp(names, 'time')};
 % units are OM terms (Jess 2026-10-21), node and English label from om-2.0.rdf
 verifyEqual(testCase, t.unit.name, 'second');
@@ -363,7 +367,9 @@ verifyEqual(testCase, z.unit.node, 'om:metre');
 verifyEqual(testCase, z.unit.name, 'metre', 'OM''s label, not the NGFF spelling');
 verifyEqual(testCase, rep.pyramid_key_units_name_only, 0);
 c = keys{strcmp(names, 'channel')};
-verifyEqual(testCase, labelNames(c.term), {'GCaMP6s', 'tdTomato'});
+verifyEqual(testCase, textNames(c.text), {'GCaMP6s', 'tdTomato'}, ...
+    '[lightsheet channel names are identifiers]: text, not terms');
+verifyEqual(testCase, termNode(c.variable), 'NCIT:C25364');
 verifyFalse(testCase, (isfield(c, 'quantity') && ~isempty(c.quantity)) ...
     || (isfield(c, 'numeric') && ~isempty(c.numeric)), ...
     'named positions replace the index positions');
@@ -382,7 +388,7 @@ verifyEqual(testCase, rep.level_unit_disagreements, 1, ...
     'z: the pyramid says millimeter, the level micrometer');
 b = onlyBody(testCase, out);
 keys = axisList(b.data);
-names = cellfun(@(k) did2.convert.axisKey(k.variable), keys, 'UniformOutput', false);
+names = cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false);
 z = keys{strcmp(names, 'z')};
 % the source's spelling, or on a schema where source_unit is a term
 % (V_eta_source_unit_plan.md) that spelling's OM term (Jess 2026-10-21)
@@ -402,7 +408,7 @@ verifyEqual(testCase, rep.level_bodies_seen, 0);
 verifyEqual(testCase, rep.level_bodies_without_pyramid, 1);
 b = onlyBody(testCase, out);
 keys = axisList(b.data);
-names = cellfun(@(k) did2.convert.axisKey(k.variable), keys, 'UniformOutput', false);
+names = cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false);
 t = keys{strcmp(names, 'time')};
 verifyFalse(testCase, isfield(t, 'unit') && ~isempty(t.unit), 'nothing to complete it from');
 end
@@ -449,7 +455,9 @@ obs = pickById(out, 'pyr_ls_1');
 ax = did2.unittest.helpers.axesOf(obsAxes(obs));
 names = arrayfun(@(a) did2.convert.axisKey(a.term), ax, 'UniformOutput', false);
 c = ax(strcmp(names, 'channel'));
-verifyEqual(testCase, labelNames(c.cov.term), {'GCaMP6s', 'tdTomato'});
+verifyEqual(testCase, textNames(c.cov.text), {'GCaMP6s', 'tdTomato'}, ...
+    '[lightsheet channel names are identifiers]: text, not terms');
+verifyEqual(testCase, termNode(c.cov.variable), 'NCIT:C25364');
 z = ax(strcmp(names, 'z'));
 verifyTrue(testCase, isRegular(z.cov), 'z: origin + spacing from the voxel size');
 end
@@ -487,7 +495,7 @@ out = runJ(p);
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 obs = pickById(out, 'pyr_ls_1');
 keys = axisList(obsAxes(obs));
-names = cellfun(@(k) did2.convert.axisKey(k.variable), keys, 'UniformOutput', false);
+names = cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false);
 expect = {'time', 'om:second-Time', 'second', 'millisecond', 'om:millisecond-Time', 'millisecond'; ...
           'z',    'om:metre',       'metre',  'nanometer',   'om:nanometre',        'nanometre'; ...
           'y',    'om:metre',       'metre',  'millimeter',  'om:millimetre',       'millimetre'; ...
@@ -1224,14 +1232,11 @@ function tf = isRegular(k)
 tf = isfield(k, 'origin') && ~isempty(k.origin) && isfield(k, 'spacing') && ~isempty(k.spacing);
 end
 
-function names = labelNames(labels)
-arguments
-    labels % terms as a struct array or a cell of structs
-end
-
-if isstruct(labels); labels = num2cell(labels); end
-names = cellfun(@(l) char(l.name), labels, 'UniformOutput', false);
-names = reshape(names, 1, []);
+function names = textNames(t)
+%TEXTNAMES A `text` covariate's strings as a 1xN cellstr (a JSON round trip
+%   may give a char for one string).
+if ischar(t) || isstring(t); t = cellstr(t); end
+names = reshape(cellfun(@char, t, 'UniformOutput', false), 1, []);
 end
 
 function n = termNode(v)
