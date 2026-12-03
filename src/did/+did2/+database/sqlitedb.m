@@ -25,7 +25,7 @@ classdef sqlitedb < handle
     %       isOpen       - has this instance an open connection?
     %       add          - insert one document or a list of documents.
     %       countV1      - how many stored documents are v1 ('did_v1'), of all.
-    %       remove       - delete by id (string) or by did2.document.
+    %       remove       - delete by id (string) or by did2.document, or a batch of them.
     %       has          - true if a document with the given id exists.
     %       get          - fetch the did2.document for an id.
     %       allIds       - return every document id (cellstr).
@@ -74,8 +74,14 @@ classdef sqlitedb < handle
     %       at, and, transitively, those that read them. They are derived
     %       again from the stored sessions of what they read (the PRESET of
     %       deriveSessionMembership), which gives the rows a full rebuild
-    %       would. When they are most of a large database, the whole index is
-    %       rebuilt instead, with the same result.
+    %       would. A large batch rebuilds the whole index instead, with the
+    %       same result, because that is faster (measured on DID-matlab #582):
+    %       an add holding more than 1% of the database, counted after the
+    %       add ([the session index rebuilds past 1% of an add], 2026-12-03),
+    %       and a batch remove of more than min(1% of the database, 200)
+    %       documents, whose upkeep waits for the end of the batch ([the
+    %       session index has a batch remove], [a batch remove rebuilds past
+    %       1% or 200 documents], 2026-12-03).
     %   rebuildSessionMembership stays as the check-and-repair tool, and
     %   verifySessionMembership compares the stored index with a full
     %   derivation without writing. The mode the index was built in is kept
@@ -150,6 +156,8 @@ classdef sqlitedb < handle
         queryableBootstrapOk (1,1) logical = false
         membershipMode = ''          % 'session_id', 'stated', or '' (no schema to ask)
         passesCache = []             % the binding registry's `passes`, read once (passesMap)
+        rebuildFraction = 0.01       % stated mode: a batch over this share of the database rebuilds the index
+        rebuildCap = 200             % stated mode: a batch remove over this many documents rebuilds it
         membershipUpkeep = struct('incremental', 0, 'full', 0, 'derived', 0, 'widened', 0, 'last', {{}})   % test hook
     end
 
@@ -291,33 +299,65 @@ classdef sqlitedb < handle
         end
 
         function remove(obj, target)
-            % remove - delete a document by id or by did2.document.
-            id = obj.coerceId(target);
+            % remove - delete a document, or a batch of documents, by id or by did2.document.
+            %
+            %   db.remove(ID) or db.remove(DOC) deletes one document;
+            %   db.remove({ID1, ID2, ...}) (ids or did2.documents) deletes a
+            %   batch in ONE transaction: all of it, or none of it on error.
+            %   An id that is not stored is ignored.
+            %
+            %   THE SESSION INDEX ('stated' mode; Decided by Jess Haley,
+            %   2026-12-03 [the session index has a batch remove], [a batch
+            %   remove rebuilds past 1% or 200 documents]): its upkeep is
+            %   deferred to the end of the batch, then the index is rebuilt
+            %   once when the batch removes more than min(1% of the database,
+            %   200) documents (the database as it was before the batch), and
+            %   updated incrementally otherwise. A single remove is a batch of
+            %   one.
+            if iscell(target)
+                ids = cellfun(@(t) obj.coerceId(t), reshape(target, 1, []), 'UniformOutput', false);
+            elseif isa(target, 'did2.document') && numel(target) > 1
+                ids = arrayfun(@(d) obj.coerceId(d), reshape(target, 1, []), 'UniformOutput', false);
+            else
+                ids = {obj.coerceId(target)};
+            end
+            ids = unique(ids(~cellfun(@isempty, ids)), 'stable');
+            if isempty(ids)
+                return;
+            end
             obj.ensureConnection();
-            stored = mksqlite(obj.dbid, ...
-                'SELECT DISTINCT uid FROM files WHERE doc_id = ? AND ingested = 1', id);
-            % The derived rows recording this document or a document it points
-            % at (session_id excepted) are dropped in the same transaction as
-            % the document (see derivedPut).
+            stored = mksqlite(obj.dbid, ['SELECT DISTINCT uid FROM files WHERE ingested = 1 ' ...
+                'AND doc_id IN (SELECT value FROM json_each(?))'], jsonencode(ids));
+            % The derived rows recording a removed document or a document it
+            % points at (session_id excepted) are dropped in the same
+            % transaction as the documents (see derivedPut).
             % ON DELETE CASCADE handles superclasses / depends_on / files rows.
             mksqlite(obj.dbid, 'BEGIN');
             try
-                e = mksqlite(obj.dbid, ['SELECT document_id FROM depends_on ' ...
-                    'WHERE doc_id = ? AND name <> ''session_id'''], id);
-                targets = {};
-                if ~isempty(e); targets = cellfun(@char, {e.document_id}, 'UniformOutput', false); end
-                obj.derivedInvalidate([{char(id)}, targets]);
-                % its own session_membership rows (and the record of what
-                % its derivation read) go by the cascade; in 'stated' mode
-                % the memberships that read it, or the incoming edges of
-                % what it pointed at, are recomputed (see the class help)
+                % their own session_membership rows (and the record of what
+                % their derivation read) go by the cascade; in 'stated' mode
+                % the memberships that read them, or the incoming edges of
+                % what they pointed at, are recomputed once, at the end
                 stated = strcmp(obj.effectiveMembershipMode(), 'stated');
                 if stated
-                    keys = [{char(id)}, strcat('in:', obj.edgeTargetsOf({char(id)}))];
+                    nBefore = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
+                    nBefore = double(nBefore.n);
+                    keys = [ids, strcat('in:', obj.edgeTargetsOf(ids))];
                 end
-                mksqlite(obj.dbid, 'DELETE FROM documents WHERE id = ?', id);
+                for k = 1:numel(ids)
+                    e = mksqlite(obj.dbid, ['SELECT document_id FROM depends_on ' ...
+                        'WHERE doc_id = ? AND name <> ''session_id'''], ids{k});
+                    targets = {};
+                    if ~isempty(e); targets = cellfun(@char, {e.document_id}, 'UniformOutput', false); end
+                    obj.derivedInvalidate([ids(k), targets]);
+                    mksqlite(obj.dbid, 'DELETE FROM documents WHERE id = ?', ids{k});
+                end
                 if stated
-                    obj.updateMembership(keys);
+                    if numel(ids) > min(obj.rebuildFraction * nBefore, obj.rebuildCap)
+                        obj.rebuildMembershipRows();
+                    else
+                        obj.updateMembership(keys);
+                    end
                 end
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
@@ -325,8 +365,8 @@ classdef sqlitedb < handle
                 rethrow(err);
             end
             obj.presentClassMap = [];   % the stored chains changed
-            obj.writesSinceCounts = obj.writesSinceCounts + 1;
-            % The bytes this document ingested go with it, unless another
+            obj.writesSinceCounts = obj.writesSinceCounts + numel(ids);
+            % The bytes these documents ingested go with them, unless another
             % document still records the same uid.
             for k = 1:numel(stored)
                 still = mksqlite(obj.dbid, ...
@@ -1407,6 +1447,16 @@ classdef sqlitedb < handle
             %   including the one on open) and `last` (the documents the
             %   last incremental update derived again). Not part of the API.
             c = obj.membershipUpkeep;
+        end
+
+        function testHookSetRebuildThreshold(obj, fraction, cap)
+            % testHookSetRebuildThreshold - the batch sizes past which the
+            %   stated index is rebuilt rather than updated: FRACTION of the
+            %   database (default 0.01) and, for a batch remove, CAP
+            %   documents (default 200). Lets a test on a small graph reach
+            %   either path. Not part of the API.
+            obj.rebuildFraction = fraction;
+            obj.rebuildCap = cap;
         end
 
         function n = testHookReconnects(obj)
@@ -2694,13 +2744,23 @@ classdef sqlitedb < handle
             % add's upkeep of the index, in add's transaction: in
             % 'session_id' mode each added document's documents.session_id
             % row, in one statement; in 'stated' mode the memberships the
-            % added documents can change are recomputed (updateMembership).
+            % added documents can change are recomputed (updateMembership),
+            % or the index is rebuilt when the add holds more than 1% of the
+            % database.
             ids = ids(~cellfun(@isempty, ids));
             if isempty(ids)
                 return;
             end
             if strcmp(obj.effectiveMembershipMode(), 'stated')
-                obj.updateMembership([ids, strcat('in:', obj.edgeTargetsOf(ids))]);
+                % [the session index rebuilds past 1% of an add] (Jess
+                % Haley, 2026-12-03): an add holding more than 1% of the
+                % database, counted after the add, rebuilds it in full
+                n = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
+                if numel(ids) > obj.rebuildFraction * double(n.n)
+                    obj.rebuildMembershipRows();
+                else
+                    obj.updateMembership([ids, strcat('in:', obj.edgeTargetsOf(ids))]);
+                end
                 return;
             end
             mksqlite(obj.dbid, ['INSERT OR IGNORE INTO session_membership' ...
@@ -2723,8 +2783,8 @@ classdef sqlitedb < handle
             % their neighbours by edge, and is widened until every id the
             % derivation read, and every document pointing at an 'in:' id it
             % read, is in it. Their rows and recorded reads are then
-            % replaced. When they are over half of a database of more than
-            % 200 documents, the whole index is rebuilt instead.
+            % replaced. (Whether to rebuild the whole index instead is
+            % decided by the caller, add or remove, from the batch size.)
             keys = unique(keys(~cellfun(@isempty, keys)));
             if isempty(keys)
                 return;
@@ -2737,13 +2797,6 @@ classdef sqlitedb < handle
             if isempty(affected)
                 obj.noteMembershipUpkeep();
                 return;
-            end
-            if numel(affected) > 200
-                n = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
-                if 2 * numel(affected) > double(n.n)
-                    obj.rebuildMembershipRows();
-                    return;
-                end
             end
             aj = jsonencode(affected);
             r = mksqlite(obj.dbid, ['SELECT DISTINCT dep AS x FROM session_membership_deps ' ...
