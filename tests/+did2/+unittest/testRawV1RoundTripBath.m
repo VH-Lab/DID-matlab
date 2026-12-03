@@ -977,6 +977,100 @@ n = out.summary.migration_notes.carried_as_v1;
 verifyTrue(testCase, any(strcmp(n.register_rows, 'carry-157')), 'no carry-157 note');
 end
 
+% ===================== the time model: R4 ================================
+
+function testOnTheTimeModelABathNamesItsEpochsTimeOnItsClock(testCase)
+% Decided by Jess Haley, 2026-12-02, R4 [a bath on an epoch names the epoch's
+% time on its clock] (did-schema #306; built in VH-Lab/DID-matlab#580): on the
+% time model's schema did2.convert.epochMint re-points the bath, by
+% time_reference_id, at the epoch's time on v1's epoch_clock (here the
+% stimulator's element_epoch's dev_local_time: seconds from the epoch, framed
+% by it), and the bath round trips with its stimulator AND its epoch
+did2.unittest.helpers.timeModelSchema(testCase);
+v1 = dabBath(oneDrug());
+[mine, out] = bathOutputs(v1);
+verifyEmpty(testCase, quarantinedBaths(out), 'left quarantined');
+e = epochEntity(v1);
+t = did2.convert.epochTime(e.base.id, 'dev_local_time', 0, 100, 'Owner', 'stim_1', ...
+    'SessionId', v1.base.session_id);
+assertNotEmpty(testCase, t, 'no epoch time on dev_local_time');
+out.migrated{end+1} = did2.document(e);
+out.migrated{end+1} = did2.document(t);
+out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1, 'not on the epoch''s time');
+verifyEqual(testCase, out.epoch_mint.bath_anchors_carried_no_epoch_time, 0, 'carried');
+manip = docById(out.migrated, v1.base.id);
+assertNotEmpty(testCase, manip, 'the bath''s manipulation is gone');
+verifyEqual(testCase, manip.document_class.class_name, 'manipulation');
+verifyEqual(testCase, edgeOf(manip, 'time_reference_id'), {t.base.id}, ...
+    'the bath does not name the epoch''s time on its clock');
+named = docById(out.migrated, t.base.id);
+assertNotEmpty(testCase, named, 'the epoch''s time is not in the batch');
+verifyEqual(testCase, edgeOf(named, 'frame_id'), {e.base.id}, 'the time is not framed by the epoch');
+verifyEqual(testCase, edgeOf(named, 'origin_id'), {e.base.id}, 'the time does not count from the epoch');
+% the bath's documents, less the session time it no longer names, with its
+% epoch and the epoch's time
+ids = cellfun(@(d) char(d.get('base.id')), mine, 'UniformOutput', false);
+docs = {};
+seen = {};
+for k = 1:numel(out.migrated)
+    b = out.migrated{k}.toStruct();
+    id = char(b.base.id);
+    if any(strcmp(seen, id)); continue; end
+    keep = any(strcmp(id, {e.base.id, t.base.id})) ...
+        || (any(strcmp(id, ids)) && ~strcmp(b.document_class.class_name, 'time_reference'));
+    if keep
+        docs{end+1} = out.migrated{k}; %#ok<AGROW>
+        seen{end+1} = id; %#ok<AGROW>
+    end
+end
+r = did2.convert.roundtrip.check(v1, docs);
+verifyFalse(testCase, r.carried, 'carried');
+verifyEmpty(testCase, lostPaths(r), describeLost(r));
+verifyTrue(testCase, any(strcmp(r.matched, 'epochid.epochid')), 'the epoch');
+verifyTrue(testCase, any(strcmp(r.matched, 'depends_on(1).value')), 'the stimulator');
+verifyEmpty(testCase, r.invented, 'invented');
+verifyEmpty(testCase, r.unplaced, sprintf('unplaced: %s', strjoin(r.unplaced, '; ')));
+end
+
+function testOnTheTimeModelABathWithNoOneEpochTimeIsCarried(testCase)
+% Decided by Jess Haley, 2026-12-02, R4 [a bath on an epoch names the epoch's
+% time on its clock]: when the bath's epoch holds no one time on v1's
+% epoch_clock, the bath is carried whole as v1 under carry-157, as a bath
+% whose epoch has no clock record is ([one-reading quick answers] Q2). Two
+% ways: the epoch holds no time on that clock, and it holds two (two devices'
+% dev_local_time), so which is the bath's is not decided
+did2.unittest.helpers.timeModelSchema(testCase);
+for c = {{'no time on the clock', {}}, {'two times on the clock', {'stim_1', 'stim_other'}}}
+    [label, owners] = c{1}{:};
+    v1 = dabBath(oneDrug());
+    [~, out] = bathOutputs(v1);
+    verifyEmpty(testCase, quarantinedBaths(out), [label ': left quarantined']);
+    e = epochEntity(v1);
+    out.migrated{end+1} = did2.document(e);
+    for j = 1:numel(owners)
+        t = did2.convert.epochTime(e.base.id, 'dev_local_time', 0, 100, 'Owner', owners{j}, ...
+            'SessionId', v1.base.session_id);
+        out.migrated{end+1} = did2.document(t);
+    end
+    out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
+    verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 0, [label ': on a time']);
+    verifyEqual(testCase, out.epoch_mint.bath_anchors_carried_no_epoch_time, 1, [label ': not carried']);
+    mine = {};
+    for k = 1:numel(out.migrated)
+        if strcmp(char(out.migrated{k}.get('base.id')), v1.base.id)
+            mine{end+1} = out.migrated{k}; %#ok<AGROW>
+        end
+    end
+    assertEqual(testCase, numel(mine), 1, [label ': not one document: the carry']);
+    r = did2.convert.roundtrip.check(v1, mine);
+    verifyTrue(testCase, r.carried, [label ': not carried']);
+    verifyEmpty(testCase, lostPaths(r), [label ': ' describeLost(r)]);
+    n = out.summary.migration_notes.carried_as_v1;
+    verifyTrue(testCase, any(strcmp(n.register_rows, 'carry-157')), [label ': no carry-157 note']);
+end
+end
+
 function testABrokenAssemblyIsReportedLost(testCase)
 % a concentration changed
 assembleWithTheCheckOff(testCase);
@@ -1069,6 +1163,26 @@ end
 
 function out = resolved(out)
 out = did2.convert.resolveDeferredBaths(out, 'Validate', false, 'TargetVersion', 'did_v2');
+end
+
+function b = docById(docs, id)
+% the struct of the first document in DOCS whose base.id is ID ([] when none)
+b = [];
+for k = 1:numel(docs)
+    if strcmp(char(docs{k}.get('base.id')), id)
+        b = docs{k}.toStruct();
+        return;
+    end
+end
+end
+
+function ids = edgeOf(b, name)
+% the ids b's depends_on edge NAME names (either spelling)
+ids = {};
+deps = did2.convert.v1read.readDependsOn(b, 'Name', ['^' name '$']);
+for k = 1:numel(deps)
+    if ~isempty(deps(k).document_id); ids{end+1} = char(deps(k).document_id); end %#ok<AGROW>
+end
 end
 
 function q = quarantinedBaths(out)
