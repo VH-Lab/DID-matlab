@@ -40,6 +40,13 @@ function [out, found] = tuningBatchIndex(action, arg)
 %       source is a response of that type with those four edges and epoch
 %       (and, for F1, that parameters edge). FOUND is false when ID is not a
 %       held response. The caller decides what other than one of each means.
+%   [RID, FOUND] = did2.convert.tuningBatchIndex('curveResponse', ID)
+%       for the v1 tuning curve ID (a stimulus_tuningcurve or a
+%       tuningcurve_calc), the id its `stimulus_response_scalar_id` edge
+%       names: the response the curve is built from ([a tuning curve from
+%       mean+F1 names its calculation], Decided by Jess Haley, 2026-12-02,
+%       did-schema did_v2_go_forward_class_audit.md). FOUND is false when ID
+%       is not a held tuning curve or the curve names no response.
 %
 %   FOUND is false when ID is not in the index. Not found is never a pass: the
 %   caller carries what it could not check.
@@ -49,15 +56,16 @@ function [out, found] = tuningBatchIndex(action, arg)
 
 arguments
     action (1,:) char {mustBeMember(action, {'reset', 'load', 'class', 'response', ...
-        'presentation', 'meanPlusF1Sources'})}
+        'presentation', 'meanPlusF1Sources', 'curveResponse'})}
     arg = []
 end
 
-persistent classes responses presentations
-if isempty(classes) || ~isa(classes, 'containers.Map')
+persistent classes responses presentations curves
+if isempty(classes) || ~isa(classes, 'containers.Map') || ~isa(curves, 'containers.Map')
     classes = containers.Map('KeyType', 'char', 'ValueType', 'char');
     responses = containers.Map('KeyType', 'char', 'ValueType', 'any');
     presentations = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    curves = containers.Map('KeyType', 'char', 'ValueType', 'char');
 end
 out = [];
 found = false;
@@ -66,6 +74,7 @@ switch action
         classes = containers.Map('KeyType', 'char', 'ValueType', 'char');
         responses = containers.Map('KeyType', 'char', 'ValueType', 'any');
         presentations = containers.Map('KeyType', 'char', 'ValueType', 'any');
+        curves = containers.Map('KeyType', 'char', 'ValueType', 'char');
     case 'load'
         bodies = arg;
         if isstruct(bodies); bodies = num2cell(bodies); end
@@ -94,6 +103,11 @@ switch action
                     responses(id) = responseOf(b);
                 case 'stimulus_presentation'
                     presentations(id) = stimuliOf(b);
+                case {'stimulus_tuningcurve', 'tuningcurve_calc'}
+                    rid = curveResponseOf(b);
+                    if ~isempty(rid)
+                        curves(id) = rid;
+                    end
             end
         end
     case 'class'
@@ -114,6 +128,13 @@ switch action
         id = char(arg);
         if ~isempty(id) && isKey(presentations, id)
             out = presentations(id);
+            found = true;
+        end
+    case 'curveResponse'
+        id = char(arg);
+        out = '';
+        if ~isempty(id) && isKey(curves, id)
+            out = curves(id);
             found = true;
         end
     case 'meanPlusF1Sources'
@@ -182,6 +203,20 @@ try
     end
 catch
     id = '';
+end
+end
+
+function rid = curveResponseOf(b)
+%CURVERESPONSEOF The id a tuning curve's stimulus_response_scalar_id edge names
+%   ('' when it names none, or more than one).
+rid = '';
+try
+    deps = did2.convert.v1read.readDependsOn(b);
+    hit = deps(strcmp({deps.name}, 'stimulus_response_scalar_id'));
+    if isscalar(hit) && ~isempty(hit.document_id)
+        rid = char(hit.document_id);
+    end
+catch
 end
 end
 

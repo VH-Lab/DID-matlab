@@ -473,6 +473,9 @@ function testAFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
 % do_filter 0) a non-template setting. UPDATED 2026-12-02 ([a filter step's
 % presence is the do_filter record]): do_filter 0 beside cheby1high is
 % carry-189 now (testADoFilterContradictingTheFilterTypeIsCarriedMalformed).
+% UPDATED 2026-12-02 ([carry-185 and carry-186 need mapping], Decided by Jess
+% Haley, did-schema did_v2_go_forward_class_audit.md): the note names the
+% register's kind, needs_mapping (it said not_modelled).
 cases = {'filter_type', 'butter'; 'filter_low', 50; 'do_filter', 2; 'do_filter', 'yes'};
 for k = 1:size(cases, 1)
     v1 = extractionBody('sep_c', 'default', 'sess_A');
@@ -480,7 +483,7 @@ for k = 1:size(cases, 1)
     [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
     verifyEmpty(testCase, out.quarantine, cases{k, 1});
     verifyTrue(testCase, carried, cases{k, 1});
-    verifyTrue(testCase, contains(notes, '[carry-186]') && contains(notes, cases{k, 1}), notes);
+    verifyTrue(testCase, contains(notes, '[carry-186] needs_mapping: ') && contains(notes, cases{k, 1}), notes);
 end
 v1 = extractionBody('sep_c', 'default', 'sess_A');
 v1.spike_extraction_parameters.filter_type = 'none';
@@ -588,12 +591,15 @@ function testUnknownThresholdMethodIsNotGivenADimension(testCase)
 % the armed term check refuses): the writer knows only standard_deviation and
 % absolute, so the document is carried whole as v1 (carry-186) and its
 % values are kept as v1 wrote them.
+% UPDATED 2026-12-02 ([carry-185 and carry-186 need mapping], Decided by Jess
+% Haley, did-schema did_v2_go_forward_class_audit.md): the note names the
+% register's kind, needs_mapping (it said not_modelled).
 v1 = extractionBody('sep_8', 'default', 'sess_A');
 v1.spike_extraction_parameters.threshold_method = 'median_absolute_deviation';
 [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
 verifyEmpty(testCase, out.quarantine);
 verifyTrue(testCase, carried, 'carried as the untouched v1 source');
-verifyTrue(testCase, contains(notes, '[carry-186]') && contains(notes, 'threshold_method'), notes);
+verifyTrue(testCase, contains(notes, '[carry-186] needs_mapping: ') && contains(notes, 'threshold_method'), notes);
 verifyEqual(testCase, out.migrated{1}.get('spike_extraction_parameters.threshold_method'), ...
     'median_absolute_deviation');
 end
@@ -870,21 +876,38 @@ verifyEqual(testCase, d.get('vmspikefilteringparameters.spiketimes'), [0.11 0.22
 verifyEqual(testCase, out.summary.unconverted_count, 1);
 end
 
-function testVmspikeResamplingTargetIsOneInterval(testCase)
-% INVERTED 2026-12-01 (was testVmspikeKeepsSamplingRateRatherThanDroppingIt).
-% [vmspike resampling target is one interval] (Decided by Jess Haley,
-% 2026-12-01, did-schema did_v2_go_forward_class_audit.md): the only writer
-% puts the target sample interval in `new_sampling_rate`, so it is one
-% parameter, "resampling target sample interval" (seconds); the unset
-% `sampling_rate` (always 0) is not written.
-v1 = vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '');
-v1.vmspikefilteringparameters.new_sampling_rate = 1e-4;
-d = settingsMethod(testCase, runJ(v1));
-e = paramEntry(testCase, d, 'resampling target sample interval');
-verifyEqual(testCase, e.numeric, 1e-4, 'AbsTol', 1e-15);
-b = bag(d);
-verifyFalse(testCase, isfield(b, 'sampling_rate'), 'the unset sampling rate is written');
-verifyFalse(testCase, isfield(b, 'new_sampling_rate'), 'the target is written twice');
+function testVmspikeKeepsItsInputSampleInterval(testCase)
+% INVERTED 2026-12-03 (was testVmspikeResamplingTargetIsOneInterval, which
+% asserted the staged resampling-target parameter). [vmspike never
+% resamples] (Decided by Jess Haley, 2026-12-02) and [vmspike keeps its input
+% sample interval] (Decided by Jess Haley, 2026-12-03; did-schema
+% did_v2_go_forward_class_audit.md): no resampling parameter is written; v1
+% `new_sampling_rate`, which the writer sets to the recording's own interval
+% (newsi = t_raw(2)-t_raw(1)), is one parameter, wikidata:Q137925352
+% "sampling period" (the input's sample interval), written as v1 states it so
+% the round trip restates it exactly; the document is not carried for it.
+% The unset `sampling_rate` (always 0) is still not written.
+for value = {1e-4, 0}
+    v1 = vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '');
+    v1.vmspikefilteringparameters.new_sampling_rate = value{1};
+    d = settingsMethod(testCase, runJ(v1));
+    verifyFalse(testCase, contains(lower(jsonencode(d.get('method.parameters'))), 'resampl'), ...
+        'a resampling parameter is written');
+    e = paramEntryByNode(testCase, d, 'wikidata:Q137925352');
+    verifyEqual(testCase, e.numeric, value{1}, 'the input sample interval as v1 states it');
+    b = bag(d);
+    verifyFalse(testCase, isfield(b, 'sampling_rate'), 'the unset sampling rate is written');
+    verifyFalse(testCase, isfield(b, 'new_sampling_rate'), 'the interval is written twice');
+end
+end
+
+function e = paramEntryByNode(testCase, doc, node)
+%PARAMENTRYBYNODE The one `parameter` row whose bound variable's node is NODE.
+list = doc.get('method.parameters');
+hit = arrayfun(@(x) isstruct(x.variable) && isfield(x.variable, 'node') ...
+    && strcmp(char(x.variable.node), node), list);
+assertEqual(testCase, nnz(hit), 1, sprintf('one parameter entry for %s', node));
+e = list(hit);
 end
 
 function testVmspikeIsAPipelineOfItsSettingsThenItsFilters(testCase)
@@ -961,6 +984,9 @@ end
 function testAVmspikeFilterTheDecidedShapeCannotHoldCarriesTheDocument(testCase)
 % another filter algorithm (vmnospikes' removespikes has no decided term) or
 % a parameter other than MedFilterWidth: carried whole as v1 (carry-186)
+% UPDATED 2026-12-02 ([carry-185 and carry-186 need mapping], Decided by Jess
+% Haley, did-schema did_v2_go_forward_class_audit.md): the note names the
+% register's kind, needs_mapping (it said not_modelled).
 v1 = vmspikeBody('vm_c1', 'sess_A', 'elem_1', 't00001', '');
 v1.vmspikefilteringparameters.filter_algorithm = 'removespikes';
 v2 = vmspikeBody('vm_c2', 'sess_A', 'elem_1', 't00001', '');
@@ -975,7 +1001,7 @@ for k = 1:size(cases, 1)
         strcmp(d.get('document_class.class_name'), 'vmspikefilteringparameters'), out.migrated)), 1);
     notes = out.summary.migration_notes;
     verifyTrue(testCase, isfield(notes, 'carried_as_v1') ...
-        && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), '[carry-186]') ...
+        && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), '[carry-186] needs_mapping: ') ...
         && contains(strjoin(cellstr(notes.carried_as_v1.distinct_details), ' '), cases{k, 2}), cases{k, 2});
 end
 end
