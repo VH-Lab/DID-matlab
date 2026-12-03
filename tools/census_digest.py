@@ -688,6 +688,11 @@ POST_PASSES = [
         # directed_relation per (probe, rig, epoch, channels); replaces #73 item
         # 56's shared acquisition_channels document.
         ("wiring_relations_minted", "probe wiring relations minted (connected to, RO:0002170)"),
+        # THE TIME MODEL (DID-matlab #484 W1, W2; Jess Haley 2026-12-02): wirings recorded
+        # once for several epochs, the standing epoch groups and their memberships (0 today)
+        ("wiring_relations_grouped", "  wiring relations timed by a standing epoch group"),
+        ("wiring_epoch_groups_minted", "  epoch groups minted (one per distinct epoch set)"),
+        ("wiring_group_memberships", "  member_of relations of epochs to their groups"),
         # [acquisition system is a device entity] (Jess Haley 2026-11-19,
         # did-schema did_v2_standing_wiring_plan.md): the wiring's parent is
         # the rig's device entity, the only parent ([unnamed rig is malformed],
