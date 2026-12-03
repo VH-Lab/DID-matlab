@@ -492,7 +492,8 @@ for k = 1:size(cases, 1)
     % observation; it is read as today's absolute_time_reference through
     % did2.convert.roundtrip.timeReferenceView (helpers.viewResultTimes), so
     % the instant, the datenum and the 5 s are checked on both schemas
-    out = did2.unittest.helpers.viewResultTimes(runRaw(v1));
+    raw = runRaw(v1);
+    out = did2.unittest.helpers.viewResultTimes(raw);
     label = sprintf('clock "%s"', cases{k, 1});
     verifyEmpty(testCase, out.quarantine, label);
     % the class as written (className() resolves the class in the loaded
@@ -526,8 +527,16 @@ for k = 1:size(cases, 1)
     else
         verifyEqual(testCase, a.time_reference.clock_tolerance.seconds, cases{k, 2}, label);
     end
-    did2.schema.cache.shared().validateDocument(a);
-    r = did2.convert.roundtrip.check(v1, out.migrated);
+    if did2.convert.timeModel()
+        % the view's anchor is a reading, not a document of the time model's
+        % schema: what is validated is what the migration wrote, the
+        % observation carrying its time inline
+        rawNames = cellfun(@(d) char(d.get('document_class.class_name')), raw.migrated, 'UniformOutput', false);
+        did2.schema.cache.shared().validateDocument(raw.migrated{find(strcmp(rawNames, 'observation'), 1)}.toStruct());
+    else
+        did2.schema.cache.shared().validateDocument(a);
+    end
+    r = did2.convert.roundtrip.check(v1, raw.migrated);
     verifyRoundTrip(testCase, r, label, {});
 end
 end

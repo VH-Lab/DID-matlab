@@ -557,27 +557,32 @@ for i = 1:numel(trs)
     if isfield(v, 'clock') && ~isempty(v.clock); clocked{end+1} = r; end %#ok<AGROW>
 end
 if did2.convert.timeModel() && isscalar(trs) && isempty(clocked)
-    % the time model: the observation's one time is the epoch's time on its
-    % clock, framed by the epoch; where the view does not place it on a v1
-    % clock it is read as written: dev_local_time is seconds from the epoch
-    % ([epoch device-clock reading]), start 0 and end 10
+    % the time model: [an interaction has one time] (Jess Haley, 2026-12-02):
+    % the observation names its epoch's one time with no reading ("during the
+    % epoch", did2.convert.epochDuringTime); the archive's clock is the
+    % epoch's time on that clock, found by its frame ([times are linked from
+    % the time, not the epoch]), not named by the statement
+    % (resolveEpochProbemap>oneTime). dev_local_time is seconds from the
+    % epoch: start 0, end 10.
     r = docById(out, trs{1});
     assertNotEmpty(testCase, r, 'the time is in the batch');
-    cls = char(r.document_class.class_name);
-    assertTrue(testCase, any(strcmp(cls, {'time_reference', 'relative_time_reference'})), cls);
-    v = r.(cls).value;
-    ep = docById(out, depVal(r, 'frame_id'));
-    assertNotEmpty(testCase, ep, 'the time is framed by the epoch');
+    epochId = depVal(r, 'frame_id');
+    if isempty(epochId); epochId = depVal(r, 'referent_id'); end
+    ep = docById(out, epochId);
+    assertNotEmpty(testCase, ep, 'the observation''s time is not on the epoch');
     verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
-    o = depVal(r, 'origin_id');
-    verifyTrue(testCase, isempty(o) || strcmp(o, depVal(r, 'frame_id')), ...
-        'seconds from the epoch (its origin, else its one frame)');
-    verifyEqual(testCase, v.start.seconds, 0, 'AbsTol', 1e-12);
-    if isfield(v, 'end')
-        verifyEqual(testCase, v.end.seconds, 10, 'AbsTol', 1e-12);
-    else
-        verifyEqual(testCase, v.duration.seconds, 10, 'AbsTol', 1e-12);
+    read = {};
+    for k = 1:numel(out.migrated)
+        t = out.migrated{k}.toStruct();
+        if strcmp(char(t.document_class.class_name), 'time_reference') ...
+                && strcmp(depVal(t, 'frame_id'), epochId) && isfield(t.time_reference, 'value') ...
+                && isfield(t.time_reference.value, 'start') && isfield(t.time_reference.value.start, 'seconds')
+            read{end+1} = t; %#ok<AGROW>
+        end
     end
+    assertNumElements(testCase, read, 1, 'the epoch''s one clock time');
+    verifyEqual(testCase, read{1}.time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
+    verifyEqual(testCase, read{1}.time_reference.value.end.seconds, 10, 'AbsTol', 1e-12);
     verifyEmpty(testCase, out.quarantine);
     return;
 end
