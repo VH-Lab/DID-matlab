@@ -904,7 +904,8 @@ end
 function e = paramEntryByNode(testCase, doc, node)
 %PARAMENTRYBYNODE The one `parameter` row whose bound variable's node is NODE.
 list = doc.get('method.parameters');
-hit = arrayfun(@(x) strcmp(x.variable.node, node), list);
+hit = arrayfun(@(x) isstruct(x.variable) && isfield(x.variable, 'node') ...
+    && strcmp(char(x.variable.node), node), list);
 assertEqual(testCase, nnz(hit), 1, sprintf('one parameter entry for %s', node));
 e = list(hit);
 end
