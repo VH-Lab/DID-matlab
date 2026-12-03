@@ -456,6 +456,18 @@ verifyError(testCase, @() did2.build.valueCell('term', 'x'), 'did2:build:notACel
 end
 
 function testValueCellDateNeedsItsPrecision(testCase)
+if strcmp(did2.convert.dateLeaf(), 'datetime')
+    % [the date leaf becomes datetime] (Decided by Jess Haley, 2026-12-03):
+    % the leaf is `datetime`, its text written at the source's precision, and
+    % it has no `precision` field (the text carries it)
+    d = did2.build.valueCell('datetime', {'2024-03-01'}, 'SourceValue', {'1 March 2024'});
+    verifyEqual(testCase, d.datetime, '2024-03-01');
+    verifyFalse(testCase, isfield(d, 'precision'), 'the datetime leaf has no precision');
+    verifyFalse(testCase, isfield(d, 'instant'), 'the datetime leaf has no instant');
+    verifyError(testCase, @() did2.build.valueCell('datetime', {'2024'}, ...
+        'Fields', struct('precision', 'year')), 'did2:build:unknownField');
+    return;
+end
 verifyError(testCase, @() did2.build.valueCell('date', {'2024-03-01T00:00:00Z'}), ...
     'did2:build:missingField');
 d = did2.build.valueCell('date', {'2024-03-01T00:00:00Z'}, ...

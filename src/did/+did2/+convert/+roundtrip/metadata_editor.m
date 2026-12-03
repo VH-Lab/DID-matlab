@@ -166,7 +166,10 @@ for k = 1:n
             spec.unplaced{end+1} = sprintf('ethics jurisdiction "%s" has no v1 text', tnode);
         end
     elseif sameCurie(vnode, 'EMPTY:0000346')
-        ms.ReleaseDate = char(getIn(b, 'date', 'value', 'instant'));
+        % either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
+        dv = getIn(b, 'datetime', 'value');
+        if isempty(dv); dv = getIn(b, 'date', 'value'); end
+        ms.ReleaseDate = did2.convert.dateText(dv);
     else
         spec.unplaced{end+1} = sprintf('an assertion about the dataset with variable "%s %s"', ...
             vnode, vname);

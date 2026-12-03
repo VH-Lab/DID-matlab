@@ -283,8 +283,11 @@ for v = asCell(getIn(b, 'term', 'value'))
         t{end+1} = curieKey(node); %#ok<AGROW>
     end
 end
-d = getIn(b, 'date', 'value', 'instant');
-if ischar(d) || (isstring(d) && isscalar(d)); t{end+1} = char(d); end
+% either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
+dv = getIn(b, 'datetime', 'value');
+if isempty(dv); dv = getIn(b, 'date', 'value'); end
+[d, ok] = did2.convert.dateText(dv);
+if ok; t{end+1} = d; end
 end
 
 function tf = isStatementAbout(b, id)

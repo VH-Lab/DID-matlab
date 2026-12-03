@@ -1148,11 +1148,14 @@ elseif isscalar(copyRefs)
         if ~isempty(creationTime(cp)); cb.datestamp = char(creationTime(cp)); end
         idOpt = {};
         if ~isempty(baseField(cp, 'id', '')); idOpt = {'Id', char(baseField(cp, 'id', ''))}; end
+        % the year on the date leaf the schema declares ([the date leaf
+        % becomes datetime], Jess Haley, 2026-12-03): did2.convert.dateValue
+        [yearCells, yearKind] = did2.convert.dateValue({year}, 'year');
         newBodies{end+1} = did2.build.statement('assertion', datasetId, ...
             did2.convert.registeredTerm('schema:copyrightYear', 'copyright year'), ...
-            did2.build.valueCell('date', {year}, 'Fields', struct('precision', 'year')), ...
+            yearCells, ...
             'SessionId', cb.session_id, 'CreationTimestamp', cb.datestamp, ...
-            'Validate', false, 'ValueKind', 'date', idOpt{:}); %#ok<AGROW>
+            'Validate', false, 'ValueKind', yearKind, idOpt{:}); %#ok<AGROW>
         tally.copyright_years_emitted = tally.copyright_years_emitted + 1;
         for i = 1:numel(holders)
             h = bodies{holders(i)};
