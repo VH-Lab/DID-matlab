@@ -880,6 +880,7 @@ if did2.convert.isV2Set(options.TargetVersion)
     verifyEmpty(testCase, notWired, sprintf(['%s: batch post-pass(es) NOT WIRED ' ...
         'into a %s run: %s'], corpusName, options.TargetVersion, strjoin(notWired, ', ')));
 end
+did2.unittest.helpers.m600QuantityCensus(corpusName, result); % SCRATCH DID-matlab#600, branch claude/m600-scratch
 fprintf('top quarantine reasons:\n');
 for k = 1:min(numel(reasons), 15)
     fprintf('  %5d  [%s] %s\n', reasons(k).count, ...
