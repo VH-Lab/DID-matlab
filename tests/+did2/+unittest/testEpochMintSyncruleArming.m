@@ -51,6 +51,15 @@ function [out, rep] = mintFrom(v1)
 out = runJ(v1);
 [out, rep] = did2.convert.epochMint(out, ...
     'Validate', false, 'TargetVersion', 'did_v2');
+% On the time model's schema (did-schema #306; [old time classes retire as the
+% new value lands], [times are linked from the time, not the epoch], Jess
+% Haley, 2026-12-02) the endpoints are time_reference documents framed by
+% their epochs and owned by their rigs' devices; they are read in today's
+% shape (did2.convert.roundtrip.timeReferenceView, through
+% helpers.viewResultTimes, which fails if a retired class was written: the
+% referent is the clock's owner and each epoch holds its times again), so
+% every check of the endpoints runs on both schemas. Today: unchanged.
+out = did2.unittest.helpers.viewResultTimes(out);
 end
 
 function docs = ofClass(out, className)

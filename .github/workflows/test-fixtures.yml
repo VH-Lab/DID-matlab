@@ -133,6 +133,9 @@ jobs:
             % they belong on the fast gate together.
             results = runtests(["did2.unittest.testFixtureCorpus", ...
                                 "did2.unittest.testMigratorsJ"]);
+            % A test file that does not parse is EXCLUDED by runtests with only a
+            % warning (#573): both files must be in the results.
+            did2.unittest.helpers.assertTestFilesLoaded(results, fullfile("tests", "+did2", "+unittest", ["testFixtureCorpus.m", "testMigratorsJ.m"]), "fast gate");
             disp(table(results));
             % THE VERDICT BLOCK PRINTS LAST so a red run is readable from a log
             % tail: the failing test's NAME, not just a count. This workflow was

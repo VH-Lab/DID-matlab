@@ -68,6 +68,7 @@ function testTwoMembersOnTheSameClockAreReported(testCase)
 % THE test. An epoch pointing at two references that BOTH say `dev_local_time`
 % is a document whose `_1`/`_2` index carries no information -- exactly the
 % state #52 exists to make visible.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 [docs, ~] = epochWithClocks({'dev_local_time', 'dev_local_time'});
 rep = did2.validate.silentLoss(docs);
 verifyEqual(testCase, rep.total_docs, 3);
@@ -103,6 +104,7 @@ end
 function testThreeMembersTwoOfWhichCollideCountOnce(testCase)
 % One occurrence per DUPLICATE member, not per pair: the second member sharing
 % a clock is the one nothing distinguishes from the first.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 [docs, ~] = epochWithClocks({'utc', 'dev_local_time', 'utc'});
 rep = did2.validate.silentLoss(docs);
 verifyEqual(testCase, rep.family_uniqueness_violation_count, 1);
@@ -115,6 +117,7 @@ function testAnUnresolvableTargetIsCountedNotPassed(testCase)
 % incremental import), the rule CANNOT be evaluated. It must say so, not report
 % a clean family. Silently passing here is the same defect as a census that
 % drops what it cannot parse and then takes its total from the survivors.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 [docs, ~] = epochWithClocks({'dev_local_time', 'dev_local_time'});
 epochOnly = docs(1);          % the two references left out of the batch
 rep = did2.validate.silentLoss(epochOnly);
@@ -130,6 +133,7 @@ function testAReferentWithNoClockIsCountedAsNoKey(testCase)
 % every live anchor is still a `session_relative_reference`. Those members are
 % not comparable -- which is a third answer, distinct from "unique" and from
 % "duplicate", and must be visible as its own number.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 [docs, ~] = epochWithClocks({'', ''});   % blank ontology_term on both
 rep = did2.validate.silentLoss(docs);
 verifyEqual(testCase, rep.family_uniqueness_violation_count, 0, ...
@@ -153,6 +157,7 @@ function testMembersKeyedByLabelAreCountedSeparatelyFromCuries(testCase)
 % family -- one member minted, one not -- which would key the same clock two
 % ways and read as unique. Counting the two separately is what makes that
 % visible instead of inferred.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 [docs, ~] = epochWithClocks({'dev_local_time', 'utc'});
 rep = did2.validate.silentLoss(docs);
 verifyEqual(testCase, rep.uniqueness_denominator.members_keyed_by_name, 2);
@@ -163,6 +168,7 @@ function testKeyPrefersTheCurieOverTheLabel(testCase)
 % What changes when #67 mints the terms: two members whose LABELS differ but
 % whose CURIEs agree are the SAME clock and must collide. Written now, while
 % the decision is fresh, so the minting is not also a silent change of meaning.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 [docs, refs] = epochWithClocks({'dev_local_time', 'device local time'});
 refs{1}.relative_time_reference.value.clock.node = 'NDIC:0000123';
 refs{2}.relative_time_reference.value.clock.node = 'ndic:0000123';   % case-folded
@@ -187,6 +193,7 @@ function testCompositeKeyKeepsOneClockOnTwoSystemsApart(testCase)
 % THE case the amendment exists for: one epoch, files from two acquisition
 % systems, so two references on `dev_local_time`, each with its own system as
 % `referent_id` (epochMint, [device clocks on one epoch] (2)). Not a violation.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 compositeSchema(testCase);
 docs = epochWithClocksOn({'dev_local_time', 'dev_local_time'}, {'sys_a', 'sys_b'});
 rep = did2.validate.silentLoss(docs);
@@ -200,6 +207,7 @@ end
 function testCompositeKeyStillCatchesOneClockOnOneSystemTwice(testCase)
 % The composite must not license a real duplicate: the same clock with the same
 % referent twice is still two members nothing distinguishes.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 compositeSchema(testCase);
 docs = epochWithClocksOn({'dev_local_time', 'dev_local_time'}, {'sys_a', 'sys_a'});
 rep = did2.validate.silentLoss(docs);
@@ -218,6 +226,7 @@ function testCompositeKeyNeverKeysAMemberTheClockLeavesUnkeyed(testCase)
 % The first path decides whether a member is compared at all. Two blank clocks
 % are nothing to compare under the single path, and adding the referent must
 % not turn them into a comparison.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 compositeSchema(testCase);
 docs = epochWithClocksOn({'', ''}, {'sys_a', 'sys_a'});
 rep = did2.validate.silentLoss(docs);
@@ -228,6 +237,7 @@ end
 function testCompositeKeyWithNoReferentStillCollidesOnTheClock(testCase)
 % A member with no referent (an absolute reference is anchored to the calendar)
 % keys its referent as absent; two of them on one clock still collide.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[an interaction has one time], [a directed relation has one time] and [times are linked from the time, not the epoch] leave no family of several times to key by clock and referent: did-schema tests/test_veta_time_reference_family_uniqueness.py (no edge declares referent_unique_by) and did2.unittest.testSilentLoss (the one time counted and walked to its epoch)');
 compositeSchema(testCase);
 docs = epochWithClocksOn({'utc', 'utc'}, {'', ''});
 rep = did2.validate.silentLoss(docs);

@@ -132,6 +132,14 @@ end
 function testTheMergeDoesNotDependOnReadingOrder(testCase)
 a = drugAt('td_a', '2024-06-02T12:00:00.000Z', 'UBERON:0002436', 'primary visual cortex');
 b = drugAt('td_b', '2024-06-01T12:00:00.000Z', 'UBERON:0002436', 'primary visual cortex');
+% both runs share one run time: a document with no source datestamp of its own
+% (the time model's shared session time, did2.convert.sessionTime) carries
+% the run's time ([no invented values], Jess Haley, 2026-10-25;
+% did2.convert.migrationTime); the subject here is the merge, not the clock
+if isempty(did2.convert.migrationTime('get'))
+    did2.convert.migrationTime('pin');
+    unpin = onCleanup(@() did2.convert.migrationTime('unpin')); %#ok<NASGU>
+end
 o1 = merged({a, b});
 o2 = merged({b, a});
 verifyEqual(testCase, sortedJson(o1.migrated), sortedJson(o2.migrated));

@@ -45,8 +45,12 @@ end
 % ===================== today's schema: nothing changes ======================
 
 function testTodaysSchemaDoesNotDeclareTheTimeModel(testCase)
-verifyFalse(testCase, did2.convert.timeModel(), ...
-    'did-schema main declares the time model: this test''s premise is out of date');
+% TODAY'S SCHEMA ONLY: on a did-schema that declares the time model (#449) the
+% premise does not hold, and the run reports the test filtered; the same
+% writers on that schema are checked by testEpochClockReferencesWriteTheEpochsTimes,
+% testAnEpochTimeOnEachClock and testTheSessionTimeIsOneDocumentAndFoldsTheAnchors.
+assumeFalse(testCase, did2.convert.timeModel(), ['the loaded did-schema declares ' ...
+    'the time model; its writers are checked by testEpochClockReferencesWriteTheEpochsTimes']);
 verifyError(testCase, @() did2.build.timeReference('Frame', did.ido.unique_id(), ...
     'StartSeconds', 0, 'SessionId', did.ido.unique_id()), 'did2:build:noTimeModel');
 [refs, stats] = did2.convert.epochClockReferences(epochTable(), did.ido.unique_id(), ...

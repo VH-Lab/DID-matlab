@@ -299,11 +299,13 @@ end
 function testAPopulatedFamilyReachingAnEpochIsCountedEndToEnd(testCase)
 % The chain the decision rests on, assembled in full:
 %   observation --time_reference_id--> relative_time_reference
+%   (on the time model's schema: --> time_reference --frame_id--> epoch,
+%   did-schema #449; timeClass / anchorEdge below)
 %               --referent_id--------> entity (kind epoch)      (#88)
 obs = bodyStruct('observation', 'obs_1');
 obs.depends_on = struct('name', {'time_reference_id'}, 'value', {'ref_1'});
-ref = bodyStruct('relative_time_reference', 'ref_1');
-ref.depends_on = struct('name', {'referent_id'}, 'value', {'epoch_1'});
+ref = bodyStruct(timeClass(), 'ref_1');
+ref.depends_on = struct('name', {anchorEdge()}, 'value', {'epoch_1'});
 ep  = epochEntity('epoch_1');
 rep = did2.validate.silentLoss({did2.document(obs), did2.document(ref), ...
                                 did2.document(ep)});
@@ -322,8 +324,8 @@ function testAReferenceWhoseAnchorIsBlankIsItsOwnState(testCase)
 % broken document as a sampling artefact.
 obs = bodyStruct('observation', 'obs_1');
 obs.depends_on = struct('name', {'time_reference_id'}, 'value', {'ref_1'});
-ref = bodyStruct('relative_time_reference', 'ref_1');
-ref.depends_on = struct('name', {'referent_id'}, 'value', {''});
+ref = bodyStruct(timeClass(), 'ref_1');
+ref.depends_on = struct('name', {anchorEdge()}, 'value', {''});
 rep = did2.validate.silentLoss({did2.document(obs), did2.document(ref)});
 ea = rep.epoch_association;
 verifyEqual(testCase, ea.chain_member_anchor_empty, 1);
@@ -352,8 +354,8 @@ function testTheEightMemberStatesAreExhaustive(testCase)
 obs = bodyStruct('observation', 'obs_1');
 obs.depends_on = struct('name', {'time_reference_id', 'time_reference_id'}, ...
                         'value', {'ref_1', 'ref_missing'});
-ref = bodyStruct('relative_time_reference', 'ref_1');
-ref.depends_on = struct('name', {'referent_id'}, 'value', {'epoch_1'});
+ref = bodyStruct(timeClass(), 'ref_1');
+ref.depends_on = struct('name', {anchorEdge()}, 'value', {'epoch_1'});
 ep  = epochEntity('epoch_1');
 rep = did2.validate.silentLoss({did2.document(obs), did2.document(ref), ...
                                 did2.document(ep)});
@@ -918,6 +920,23 @@ function b = epochEntity(id)
 b = bodyStruct('entity', id);
 b.entity = struct('type', struct('node', '', 'name', 'epoch'), ...
     'local_identifier', id);
+end
+
+function c = timeClass()
+% the time a statement points at: today's relative_time_reference, or the
+% time model's one class (did-schema #306, #449; [old time classes retire as
+% the new value lands], Jess Haley, 2026-12-02)
+c = did2.unittest.helpers.timeClassName();
+end
+
+function e = anchorEdge()
+% what that time is anchored by: today's referent_id, or the time model's
+% frame_id ([frame lives on the time], Jess Haley, 2026-11-30)
+if did2.convert.timeModel()
+    e = 'frame_id';
+else
+    e = 'referent_id';
+end
 end
 
 function b = bodyStruct(className, id)

@@ -173,6 +173,19 @@ for k = 1:numel(bodies)
     end
 end
 if isempty(epoch)
+    % the time model's schema (did-schema #306; [times are linked from the
+    % time, not the epoch], Jess Haley, 2026-12-02): the epoch names no time;
+    % the endpoint's time names its epoch by frame_id (did2.convert.epochTime)
+    fr = edgeIds(ref, 'frame_id');
+    if isscalar(fr)
+        [e, ie] = withId(bodies, fr{1});
+        if ~isempty(e) && isEntityOfType(e, 'epoch')
+            epoch = e;
+            used(ie) = true;
+        end
+    end
+end
+if isempty(epoch)
     why = 'no epoch entity holds its reference';
 else
     node.epoch_id = fieldText(epoch.entity, 'local_identifier');
@@ -190,6 +203,15 @@ i = 0;
 iDev = 0;
 if ~isempty(sysIds)
     [sys, ~, i, iDev] = rigSystem(sysIds{1}, bodies, []);
+end
+if isempty(sys) || i == 0
+    % the time model: the clock's owner is the rig's device (clock_owner_id,
+    % did2.convert.epochTime 'Owner'), which a view of the time may not have
+    % made its referent
+    own = edgeIds(ref, 'clock_owner_id');
+    if ~isempty(own)
+        [sys, ~, i, iDev] = rigSystem(own{1}, bodies, []);
+    end
 end
 if isempty(sys) || i == 0
     why = 'its referent acquisition_system is not among the documents';
@@ -253,11 +275,23 @@ for r = 1:numel(refIds)
     [docs, seen] = addDoc(docs, seen, ref);
     epochIds = {};
     epochStrings = {};
+    holders = {};
     for k = ctxReferrers(ctx, refIds{r})
-        if isEntityOfType(ctx.docs{k}, 'epoch')
-            [docs, seen] = addDoc(docs, seen, ctx.docs{k});
-            epochIds{end+1} = char(ctx.docs{k}.base.id); %#ok<AGROW>
-            epochStrings{end+1} = fieldText(ctx.docs{k}.entity, 'local_identifier'); %#ok<AGROW>
+        holders{end+1} = ctx.docs{k}; %#ok<AGROW>
+    end
+    if ~isempty(ref)
+        % the time model ([times are linked from the time, not the epoch]):
+        % the endpoint's time names its epoch by frame_id
+        for f = edgeIds(ref, 'frame_id')
+            holders{end+1} = ctxDoc(ctx, f{1}); %#ok<AGROW>
+        end
+    end
+    for k = 1:numel(holders)
+        h = holders{k};
+        if ~isempty(h) && isEntityOfType(h, 'epoch') && ~any(strcmp(epochIds, char(h.base.id)))
+            [docs, seen] = addDoc(docs, seen, h);
+            epochIds{end+1} = char(h.base.id); %#ok<AGROW>
+            epochStrings{end+1} = fieldText(h.entity, 'local_identifier'); %#ok<AGROW>
         end
     end
     % the renamed manifests name their epoch
@@ -269,7 +303,8 @@ for r = 1:numel(refIds)
         end
     end
     if isempty(ref); continue; end
-    sysIds = edgeIds(ref, 'referent_id');
+    % today's referent, or the time model's clock owner (the rig's device)
+    sysIds = [edgeIds(ref, 'referent_id'), edgeIds(ref, 'clock_owner_id')];
     for s = 1:numel(sysIds)
         % the rig's device and the acquisition_system naming it, or the
         % system itself (a batch migrated before the device; rigSystem)
