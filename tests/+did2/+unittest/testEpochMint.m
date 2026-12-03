@@ -1775,10 +1775,12 @@ did2.unittest.helpers.installSchemaPath(testCase, ...
 try
     % `relative_reference` until did-schema #88, which renamed it
     % `relative_time_reference` (the referent edge is `referent_id`).
-    did2.schema.cache.shared().getClass('relative_time_reference');
+    % on the time model's schema (did-schema #306) the extents are
+    % time_reference: probing today's class there would filter every test
+    did2.schema.cache.shared().getClass(refClass());
 catch err
     assumeFail(testCase, ...
-        ['DID_SCHEMA_PATH does not resolve relative_time_reference (' ...
+        ['DID_SCHEMA_PATH does not resolve ' refClass() ' (' ...
          err.message ').']);
 end
 out = runJ(oneMetadataBatch());
