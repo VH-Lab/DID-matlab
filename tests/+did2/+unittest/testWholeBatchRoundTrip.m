@@ -1116,8 +1116,18 @@ verifyEqual(testCase, rep.stimulus_log_to_fallback, 0);
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
 verifyEqual(testCase, rep.stimulus_log_kept_stimulator_several_subjects, 0);
 verifyStimLogArchiveKeptAsV1(testCase, result, [stem '_arc']);
-verifyEmpty(testCase, stimLogCarryNotes(result, [stem '_arc']), ...
+% INVERTED 2026-12-02 for [kept epoch-file documents cite carry rows] (Jess
+% Haley, 2026-12-02, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+% VH-Lab/NDI-matlab#1352): this test asserted no carry note at all. The
+% archive is still not the malformed case (no carry-170), but it is an
+% ingested archive kept whole, so it now cites carry-191, naming its files
+% with no new owner.
+notes = stimLogCarryNotes(result, [stem '_arc']);
+verifyFalse(testCase, any(contains(notes, 'carry-170')), ...
     'no carry-170 note: this is not the malformed case');
+assertNumElements(testCase, notes, 1, 'one carry note for the archive');
+verifyTrue(testCase, startsWith(notes{1}, '[carry-191] needs_mapping: '), notes{1});
+verifyTrue(testCase, contains(notes{1}, '(archive_docs_kept_unowned_files)'), notes{1});
 end
 
 function testAStimulusLogWithTwoStimulatorsIsCarriedAndCounted(testCase)

@@ -679,6 +679,7 @@ POST_PASSES = [
         # did-schema #88 (#73 item 39): no serialized probemap on the manifest,
         # so a document with ANY row that did not decompose keeps its tombstone.
         ("rename_skipped_rows_without_home", "  rename SKIPPED: a probemap row has no home (tombstone kept)"),
+        ("epochfiles_kept_carry_noted", "  kept whole with a carried_as_v1 note citing carry-190 ([kept epoch-file documents cite carry rows])"),
         # [probe wiring is a relation] (Jess Haley 2026-11-01): one `connected to`
         # directed_relation per (probe, rig, epoch, channels); replaces #73 item
         # 56's shared acquisition_channels document.
@@ -796,6 +797,7 @@ POST_PASSES = [
         ("archive_files_unowned", "    files with no new owner"),
         ("archive_kept_referenced", "  KEPT: still referenced by a survivor"),
         ("archive_dangling_references", "    dangling references found (and avoided)"),
+        ("archives_kept_carry_noted", "  kept whole with a carried_as_v1 note citing carry-191 ([kept epoch-file documents cite carry rows])"),
         ("archive_kept_clock_not_carried", "  KEPT: a clock it states is on no emitted time reference"),
         # [stimulus log owned by its presentation] (Jess Haley 2026-11-19): a
         # stimulus system's archive (channel_list.bin + evmktx, no recording
