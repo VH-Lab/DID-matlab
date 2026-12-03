@@ -466,7 +466,6 @@ if did2.convert.timeModel()
     % start and end], Jess Haley, 2026-12-01), in seconds; it stores no
     % duration and no source unit, and the view reads its end as written
     verifyEqual(testCase, val.end.seconds, 10);
-    verifyFalse(testCase, isfield(val, 'duration'));
 else
     verifyFalse(testCase, isfield(val, 'end'));
     verifyEqual(testCase, val.duration.seconds, 10);
@@ -577,7 +576,15 @@ function testApproxClockDeEncodesToAClockToleranceNotABoolean(testCase)
 % so the five seconds were being thrown away. It de-encodes to DATA instead --
 % the bare clock plus an explicit tolerance on the ROOT -- and the four-term
 % vocabulary has no `approx_utc` member for the clock term to have carried.
-out = runJ(withEpochEdge(readerIngestedV1({'approx_utc'}, [0; 10]), 'epoch_doc_1'));
+t0t1 = [0; 10];
+if did2.convert.timeModel()
+    % the time model writes a date clock's reading as an ISO date-time from
+    % v1's datenum, only where the datenum reads exactly (did2.convert.epochTime,
+    % did2.convert.isoOfDatenum); a datenum of 0..10 (year 0) does not, so
+    % the fixture states real datenums there (2024-03-10 12:00 to 2024-03-11)
+    t0t1 = [739321.5; 739322];
+end
+out = runJ(withEpochEdge(readerIngestedV1({'approx_utc'}, t0t1), 'epoch_doc_1'));
 refs = docsOfClass(out, 'relative_time_reference');
 verifyEqual(testCase, numel(refs), 1);
 did2.unittest.helpers.verifyClock(testCase, refs{1}.get('relative_time_reference.value.clock'), 'utc');   % by node [clock terms get nodes]

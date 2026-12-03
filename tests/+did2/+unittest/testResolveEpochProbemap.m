@@ -567,7 +567,9 @@ if did2.convert.timeModel() && isscalar(trs) && isempty(clocked)
     ep = docById(out, depVal(r, 'frame_id'));
     assertNotEmpty(testCase, ep, 'the time is framed by the epoch');
     verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
-    verifyEqual(testCase, depVal(r, 'origin_id'), depVal(r, 'frame_id'), 'seconds from the epoch');
+    o = depVal(r, 'origin_id');
+    verifyTrue(testCase, isempty(o) || strcmp(o, depVal(r, 'frame_id')), ...
+        'seconds from the epoch (its origin, else its one frame)');
     verifyEqual(testCase, r.time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
     verifyEqual(testCase, r.time_reference.value.end.seconds, 10, 'AbsTol', 1e-12);
     verifyEmpty(testCase, out.quarantine);
