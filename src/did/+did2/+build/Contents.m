@@ -49,6 +49,9 @@
 %     term, label            an ontology term; a term known only by name
 %     list                   join separately built entries into one array
 %     composite              the general form: any nested structure a class declares
+%     gapPath                a 'Gaps' field path as did2.build names it on the
+%                            loaded schema (nested as given; flat, the cell
+%                            named for its kind, on a flat schema)
 %     datumType              a MATLAB / source type name -> `datum_type`
 %     compression            a body's `compression`, in the form the schema
 %                            declares: a codec name (char), or the {term,
