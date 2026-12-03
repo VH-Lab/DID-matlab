@@ -139,7 +139,7 @@ end
 if ~isempty([settingsUnplaced, filterUnplaced, nameUnplaced]) && ~jNamesRunEnvironment(preBody)
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters', char(src.base.id), ...
-        ['[carry-186] not_modelled: ' strjoin([settingsUnplaced, filterUnplaced, nameUnplaced], '; ')]);
+        ['[carry-186] needs_mapping: ' strjoin([settingsUnplaced, filterUnplaced, nameUnplaced], '; ')]);
     bodies = {src};
     return;
 end
@@ -149,7 +149,7 @@ unplacedSteps = stepsUnplaced;
 if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'spike_extraction_parameters', char(src.base.id), ...
-        ['[carry-186] not_modelled: ' strjoin(unplacedSteps, '; ')]);
+        ['[carry-186] needs_mapping: ' strjoin(unplacedSteps, '; ')]);
     bodies = {src};
     return;
 end

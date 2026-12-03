@@ -1,4 +1,4 @@
-function [value, valueAxes, dropped] = jContrastSensitivityValue(block)
+function [value, valueAxes, dropped, meanPlusF1] = jContrastSensitivityValue(block)
 %JCONTRASTSENSITIVITYVALUE Reshape the v1 contrast_sensitivity_calc result bag into the
 %   `contrast_sensitivity` value cell. Sibling of jTuningCurveValue; same principle,
 %   different independent axis.
@@ -63,6 +63,7 @@ arguments
     block struct
 end
 
+meanPlusF1 = false;
 value = struct();
 valueAxes = [];
 dropped = {};
@@ -81,8 +82,17 @@ if ischar(rt) && ~isempty(rt)
     % [harmonic is a field beside the response type] (Jess Haley, 2026-11-17):
     % F1 / F2 are Fourier Analysis with `harmonic` 1 / 2, once the schema in
     % use declares contrast_sensitivity.value.harmonic (siblings first)
-    [value.response_type, h] = jResponseType(rt, ...
-        jSchemaHasPath('contrast_sensitivity', {'value', 'harmonic'}));
+    % [contrast sensitivity from mean+F1 names its calculation] (Decided by
+    % Jess Haley, 2026-12-03, did-schema did_v2_go_forward_class_audit.md):
+    % as a tuning curve, a 'mean+F1' one writes no response type; MEANPLUSF1
+    % tells jCalculation to name the mean+F1 calculation instead
+    [t, h, fromSource] = jResponseType(rt, ...
+        jSchemaHasPath('contrast_sensitivity', {'value', 'harmonic'}), true);
+    if fromSource
+        meanPlusF1 = true;
+    else
+        value.response_type = t;
+    end
     if ~isempty(h); value.harmonic = h; end
 end
 c50 = getf(block, {'fitless_interpolated_c50'});
