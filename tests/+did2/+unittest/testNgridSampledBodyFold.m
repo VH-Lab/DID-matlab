@@ -125,7 +125,7 @@ verifyFalse(testCase, ismember('observation+term', names), ...
     'the separate term observation (item 51) is gone');
 verifyTrue(testCase, ismember('observation+intensity', names));
 verifyTrue(testCase, ismember('sampled_body', names));
-verifyTrue(testCase, ismember('relative_time_reference', names));
+verifyTrue(testCase, ismember(did2.unittest.helpers.timeClassName(), names));
 end
 
 function testTheBodyIsBoundToTheImageObservationNotTheTermObservation(testCase)

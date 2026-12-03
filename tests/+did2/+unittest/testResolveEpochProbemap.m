@@ -548,7 +548,14 @@ verifyEqual(testCase, rep.archive_kept_clock_not_carried, 0);
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 assertNumElements(testCase, obs, 1);
 trs = depVals(obs{1}, 'time_reference_id');
-verifyNumElements(testCase, trs, 2, 'the epoch''s ''during'' anchor and its one clock');
+if did2.convert.timeModel()
+    % [an interaction has one time] (Jess Haley, 2026-12-02; did-schema #449
+    % makes interaction.time_reference_id single): the epoch's one clock, no
+    % separate 'during' anchor beside it
+    verifyNumElements(testCase, trs, 1, 'the epoch''s one clock');
+else
+    verifyNumElements(testCase, trs, 2, 'the epoch''s ''during'' anchor and its one clock');
+end
 clocked = {};
 for i = 1:numel(trs)
     r = docById(out, trs{i});
@@ -556,9 +563,45 @@ for i = 1:numel(trs)
     v = r.relative_time_reference.value;
     if isfield(v, 'clock') && ~isempty(v.clock); clocked{end+1} = r; end %#ok<AGROW>
 end
+if did2.convert.timeModel() && isscalar(trs) && isempty(clocked)
+    % the time model: [an interaction has one time] (Jess Haley, 2026-12-02):
+    % the observation names its epoch's one time with no reading ("during the
+    % epoch", did2.convert.epochDuringTime); the archive's clock is the
+    % epoch's time on that clock, found by its frame ([times are linked from
+    % the time, not the epoch]), not named by the statement
+    % (resolveEpochProbemap>oneTime). dev_local_time is seconds from the
+    % epoch: start 0, end 10.
+    r = docById(out, trs{1});
+    assertNotEmpty(testCase, r, 'the time is in the batch');
+    epochId = depVal(r, 'frame_id');
+    if isempty(epochId); epochId = depVal(r, 'referent_id'); end
+    ep = docById(out, epochId);
+    assertNotEmpty(testCase, ep, 'the observation''s time is not on the epoch');
+    verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
+    read = {};
+    for k = 1:numel(out.migrated)
+        t = out.migrated{k}.toStruct();
+        if strcmp(char(t.document_class.class_name), 'time_reference') ...
+                && strcmp(depVal(t, 'frame_id'), epochId) && isfield(t.time_reference, 'value') ...
+                && isfield(t.time_reference.value, 'start') && isfield(t.time_reference.value.start, 'seconds')
+            read{end+1} = t; %#ok<AGROW>
+        end
+    end
+    assertNumElements(testCase, read, 1, 'the epoch''s one clock time');
+    verifyEqual(testCase, read{1}.time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
+    verifyEqual(testCase, read{1}.time_reference.value.end.seconds, 10, 'AbsTol', 1e-12);
+    verifyEmpty(testCase, out.quarantine);
+    return;
+end
 assertNumElements(testCase, clocked, 1);
 ref = clocked{1};
-ep = docById(out, depVal(ref, 'referent_id'));
+if did2.convert.timeModel()
+    % the time model: the epoch's time is framed by the epoch ([times are
+    % linked from the time, not the epoch], Jess Haley, 2026-12-02)
+    ep = docById(out, depVal(ref, 'frame_id'));
+else
+    ep = docById(out, depVal(ref, 'referent_id'));
+end
 assertNotEmpty(testCase, ep, 'the clock reference is onto the epoch');
 verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');
@@ -794,7 +837,15 @@ assertNotEmpty(testCase, o, 'the train observation carries the element_epoch id'
 ref = docById(out, depVal(o, 'time_reference_id'));
 assertNotEmpty(testCase, ref, 'its time reference is in the batch');
 verifyEqual(testCase, char(did2.unittest.helpers.classKey(ref)), 'relative_time_reference');
-ep = docById(out, depVal(ref, 'referent_id'));
+if did2.convert.timeModel()
+    % the time model: the train names the epoch's time on its device's clock
+    % ([times are linked from the time, not the epoch], [shared times have
+    % content-derived ids], Jess Haley, 2026-12-02), FRAMED by the epoch; read
+    % in today's shape its referent is that clock's owner, the device
+    ep = docById(out, depVal(ref, 'frame_id'));
+else
+    ep = docById(out, depVal(ref, 'referent_id'));
+end
 assertNotEmpty(testCase, ep, 'the referent is in the batch');
 verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ep.entity.type), 'epoch');
 verifyEqual(testCase, char(ep.entity.local_identifier), 't00sx');
@@ -1056,6 +1107,27 @@ function testADissolvedElementEpochKeepsItsClockOrder(testCase)
 for how = {'tied', 'untied'}
     [bodies, out, rep] = dissolvedBatch(how{1}, 'exp_global_time,dev_local_time', ...
         fliplr(TWO_CLOCK_T0T1()));
+    if did2.convert.timeModel()
+        % THE TIME MODEL: [an epoch's main clock is its seconds clock] (Decided
+        % by Jess Haley, 2026-12-03, T6): no clock position is written, and a
+        % reader rebuilds v1's epoch_clock with dev_local_time first, then the
+        % others in did2.convert.epochClockOrder. A v1 list that starts with
+        % another clock is therefore rebuilt in that order: its epoch_clock
+        % and t0_t1 are reported changed, and nothing else is. (Measured
+        % 2026-12-03 over the six test corpora: no v1 epoch lists another
+        % clock first, so no corpus epoch takes this path.)
+        assertEqual(testCase, rep.acquisition_epoch_dissolved, 1, how{1});
+        r = did2.convert.roundtrip.wholeBatch(bodies, out);
+        assertTrue(testCase, failedSource(r, 'ee_rt'), [how{1} ': the reorder is not reported']);
+        f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
+        lost = f(1).lost;
+        if isstruct(lost); lost = {lost.path}; end
+        verifyEqual(testCase, sort(reshape(cellstr(lost), 1, [])), ...
+            {'element_epoch.epoch_clock', 'element_epoch.t0_t1'}, failureText(r, 'ee_rt'));
+        verifyEmpty(testCase, f(1).invented, failureText(r, 'ee_rt'));
+        verifyEmpty(testCase, f(1).unplaced, failureText(r, 'ee_rt'));
+        continue;
+    end
     verifyDissolvedRoundTrip(testCase, bodies, out, rep, 'ee_rt');
 end
 end
@@ -1083,6 +1155,15 @@ function testASecondTiedSourceRestatingTheFirstIsNotMatched(testCase)
 assertEqual(testCase, rep.acquisition_epoch_dissolved, 2, 'both element_epochs dissolve');
 r = did2.convert.roundtrip.wholeBatch(bodies, out);
 verifyFalse(testCase, failedSource(r, 'ee_rt'), failureText(r, 'ee_rt'));
+if did2.convert.timeModel()
+    % THE TIME MODEL: an epoch's clock times are its device's, one per (epoch,
+    % clock, device) ([every epoch clock time names its system's device], T7,
+    % and [shared times have content-derived ids], Jess Haley, 2026-12-02/03),
+    % not one per source: a second source on the same device that states the
+    % same clocks and t0_t1 reads them back whole, as the first does
+    verifyFalse(testCase, failedSource(r, 'ee_rt2'), failureText(r, 'ee_rt2'));
+    return;
+end
 f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt2'), r.failures));
 assertNotEmpty(testCase, f, 'the second element_epoch did not fail');
 verifyEqual(testCase, sort(f(1).lost(:))', {'element_epoch.epoch_clock', 'element_epoch.t0_t1'});
@@ -2164,6 +2245,7 @@ end
 
 function w = wiringsOfChild(result, childId)
 % every `connected to` relation whose child is CHILDID
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 w = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
@@ -2606,6 +2688,7 @@ end
 
 function vals = assertionsAbout(result, entityId, variableName)
 % the term value nodes of ENTITYID's assertions of VARIABLENAME
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 vals = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
@@ -2957,6 +3040,7 @@ end
 function out = relationsNamed(result, handle)
 % the directed_relations of RESULT whose relation is HANDLE (by
 % did2.build.vocabularyHandle)
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 out = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k};
@@ -2980,6 +3064,7 @@ function out = bodiesNamed(result, baseName)
 %     migrated_recording_observation
 %         an observation with an instrument whose time reference anchors at the
 %         SESSION (the element migrator's whole-session recording observation).
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 docs = cell(1, numel(result.migrated));
 byId = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(result.migrated)
@@ -3013,6 +3098,7 @@ end
 
 function ids = carriedIds(result)
 %CARRIEDIDS base.id of every migrated document stamped did_v1 (carried as v1).
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 ids = {};
 for k = 1:numel(result.migrated)
     b = result.migrated{k}.toStruct();
@@ -3026,6 +3112,7 @@ end
 function out = uncarriedSlices(result)
 %UNCARRIEDSLICES The element-epoch slices left in the batch (sliceBodies) whose
 %   source pass 1 did not carry as v1 (result.source_outputs `carried`).
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 carried = {};
 if isfield(result, 'source_outputs') && isfield(result.source_outputs, 'carried')
     so = result.source_outputs([result.source_outputs.carried]);
@@ -3045,11 +3132,13 @@ function out = sliceBodies(result)
 %   Haley, 2026-10-25, step (1)) and, from a batch written before,
 %   acquisition_epoch documents. Both are counted, so a dissolution test cannot
 %   pass because the class it looked for is no longer written.
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 out = [bodiesOfClass(result, 'element_epoch'), bodiesOfClass(result, 'acquisition_epoch')];
 end
 
 function out = bodiesOfClass(result, className)
 %BODIESOFCLASS Migrated bodies (as structs) of document_class className.
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 out = {};
 for k = 1:numel(result.migrated)
     b = result.migrated{k}.toStruct();
@@ -3063,6 +3152,7 @@ end
 function m = entitiesOf(result)
 % the batch's entities by id (the subjects did2.convert.isSpikeTimesObservation
 % reads)
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 m = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
@@ -3122,6 +3212,7 @@ end
 function w = wiringOf(result, b)
 % the `connected to` relation whose child is the observation's instrument and
 % whose time is the observation's epoch anchor
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 w = [];
 instr = depVal(b, 'instrument_id');
 anchor = depVal(b, 'time_reference_id');
@@ -3149,6 +3240,7 @@ if ~isempty(d); id = depVal(d, 'device_id'); end
 end
 
 function d = docById(result, id)
+result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (did-schema #449)
 d = [];
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();

@@ -64,6 +64,9 @@ jobs:
             import matlab.unittest.plugins.DiagnosticsOutputPlugin;
             runner = TestRunner.withTextOutput;
             makeSuite = TestSuite.fromPackage("did.symmetry.makeArtifacts", "IncludingSubpackages", true);
+            % A test file that does not parse is EXCLUDED by the loader with only a
+            % warning (#573). Gate on the suite as loaded.
+            did2.unittest.helpers.assertTestFilesLoaded(makeSuite, fullfile("tests_symmetry", "+did", "+symmetry", "+makeArtifacts"), "did.symmetry.makeArtifacts");
             makeResults = runner.run(makeSuite);
             disp(table(makeResults));
             assert(all([makeResults.Passed]), "makeArtifacts tests failed");
@@ -79,6 +82,9 @@ jobs:
             import matlab.unittest.TestSuite;
             runner = TestRunner.withTextOutput;
             readSuite = TestSuite.fromPackage("did.symmetry.readArtifacts", "IncludingSubpackages", true);
+            % A test file that does not parse is EXCLUDED by the loader with only a
+            % warning (#573). Gate on the suite as loaded.
+            did2.unittest.helpers.assertTestFilesLoaded(readSuite, fullfile("tests_symmetry", "+did", "+symmetry", "+readArtifacts"), "did.symmetry.readArtifacts");
             readResults = runner.run(readSuite);
             disp(table(readResults));
             % Same verdict block as the other gates, so a red run names the test.

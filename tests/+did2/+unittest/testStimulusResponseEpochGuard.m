@@ -68,6 +68,15 @@ end
 
 function d = findClass(testCase, out, className)
 d = [];
+% relative_time_reference on the time model's schema (did-schema #306, where
+% it is retired: [old time classes retire as the new value lands], Jess Haley,
+% 2026-12-02): the migration's time_reference read in today's shape
+% (helpers.viewResultTimes, through did2.convert.roundtrip.timeReferenceView;
+% it fails if a retired class was written), so the anchor's checks run on
+% both schemas
+if strcmp(className, 'relative_time_reference')
+    out = did2.unittest.helpers.viewResultTimes(out);
+end
 for k = 1:numel(out.migrated)
     if strcmp(char(did2.unittest.helpers.classKey(out.migrated{k})), className)
         d = out.migrated{k};
@@ -258,7 +267,7 @@ ref  = findClass(testCase, out, 'relative_time_reference');
 nRefs = 0;
 for k = 1:numel(out.migrated)
     nRefs = nRefs + strcmp(char(out.migrated{k}.get('document_class.class_name')), ...
-        'relative_time_reference');
+        did2.unittest.helpers.timeClassName());
 end
 verifyEqual(testCase, nRefs, 1);
 
@@ -283,8 +292,16 @@ out = runJ(withEpochEdge(responseFixture('t00003'), 'epochdoc_aa11'));
 ref = findClass(testCase, out, 'relative_time_reference');
 verifyEqual(testCase, char(ref.get('relative_time_reference.value.relation.node')), ...
     'time:intervalDuring');
-did2.unittest.helpers.verifyClock(testCase, ref.get('relative_time_reference.value.clock'), ...
-    'dev_local_time');   % by node [clock terms get nodes]
+if did2.convert.timeModel()
+    % [time readings have no clock term] (Jess Haley, 2026-12-02): on the time
+    % model's schema a time with no reading states no clock (readers derive a
+    % clock from a reading's origin and owner), and the view reads none
+    verifyFalse(testCase, isfield(ref.get('relative_time_reference.value'), 'clock'), ...
+        'a clock on a time with no reading');
+else
+    did2.unittest.helpers.verifyClock(testCase, ref.get('relative_time_reference.value.clock'), ...
+        'dev_local_time');   % by node [clock terms get nodes]
+end
 val = ref.get('relative_time_reference.value');
 % what the source wrote: source_value (old numeric shape) or source_numeric (new)
 for f = {'source_value', 'source_numeric'}

@@ -9,7 +9,11 @@ function ctx = batchContext(docs)
 %     byId       containers.Map base.id -> position in DOCS (the first, when
 %                an id repeats)
 %     referrers  containers.Map id -> the positions of every document whose
-%                depends_on names that id, in batch order. The `session_id`
+%                depends_on names that id, in batch order, each document
+%                once however many of its edges name the id (a time-model
+%                epoch time names its epoch by frame_id and origin_id;
+%                listed twice, the stimulus-log archive inverse rebuilt its
+%                one clock twice, MATLAB scratch run 47030137755). The `session_id`
 %                edge is not indexed: every document has one, and no inverse
 %                looks a document up by the session it is in.
 %
@@ -87,5 +91,8 @@ for k = 1:numel(deps)
     if ischar(v) || (isstring(v) && isscalar(v))
         t{end+1} = char(v); %#ok<AGROW>
     end
+end
+if ~isempty(t)
+    t = reshape(unique(t, 'stable'), 1, []);   % one entry per document per id it names
 end
 end

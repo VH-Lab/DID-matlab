@@ -159,7 +159,7 @@ v1 = imageDoc('im_conv', 'tiff');
 out = runRaw(v1);
 verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'converted, not carried');
-verifyEqual(testCase, numel(out.migrated), 3, 'observation, sampled_body, anchor');
+verifyEqual(testCase, numel(out.migrated), imageDocs(), 'observation, sampled_body, anchor (today)');
 obs = [];
 body = [];
 for k = 1:numel(out.migrated)
@@ -408,7 +408,7 @@ for k = 1:size(cases, 1)
     out = runRaw(v1);
     verifyEmpty(testCase, out.quarantine, label);
     verifyEmpty(testCase, out.passthrough, [label ': converted, not carried']);
-    verifyEqual(testCase, numel(out.migrated), 3, [label ': observation, sampled_body, anchor']);
+    verifyEqual(testCase, numel(out.migrated), imageDocs(), [label ': observation, sampled_body, anchor (today)']);
     r = did2.convert.roundtrip.check(v1, out.migrated);
     verifyFalse(testCase, r.carried, label);
     verifyRoundTrip(testCase, r, label, findingsFor(label));
@@ -488,10 +488,17 @@ for k = 1:size(cases, 1)
     v1 = babuStack(sprintf('is_b_abs%d', k), 'image');
     v1.imageStack_parameters.clocktype = cases{k, 1};
     v1.imageStack_parameters.timestamp = 739321.4166666666;
-    out = runRaw(v1);
+    % on the time model's schema the UTC acquisition time is inline on the
+    % observation; it is read as today's absolute_time_reference through
+    % did2.convert.roundtrip.timeReferenceView (helpers.viewResultTimes), so
+    % the instant, the datenum and the 5 s are checked on both schemas
+    raw = runRaw(v1);
+    out = did2.unittest.helpers.viewResultTimes(raw);
     label = sprintf('clock "%s"', cases{k, 1});
     verifyEmpty(testCase, out.quarantine, label);
-    names = cellfun(@(d) d.className(), out.migrated, 'UniformOutput', false);
+    % the class as written (className() resolves the class in the loaded
+    % schema, which has no absolute_time_reference on the time model)
+    names = cellfun(@(d) char(d.get('document_class.class_name')), out.migrated, 'UniformOutput', false);
     verifyFalse(testCase, any(strcmp(names, 'relative_time_reference')), ...
         [label ': no relative reference to the session']);
     i = find(strcmp(names, 'absolute_time_reference'));
@@ -520,8 +527,16 @@ for k = 1:size(cases, 1)
     else
         verifyEqual(testCase, a.time_reference.clock_tolerance.seconds, cases{k, 2}, label);
     end
-    did2.schema.cache.shared().validateDocument(a);
-    r = did2.convert.roundtrip.check(v1, out.migrated);
+    if did2.convert.timeModel()
+        % the view's anchor is a reading, not a document of the time model's
+        % schema: what is validated is what the migration wrote, the
+        % observation carrying its time inline
+        rawNames = cellfun(@(d) char(d.get('document_class.class_name')), raw.migrated, 'UniformOutput', false);
+        did2.schema.cache.shared().validateDocument(raw.migrated{find(strcmp(rawNames, 'observation'), 1)}.toStruct());
+    else
+        did2.schema.cache.shared().validateDocument(a);
+    end
+    r = did2.convert.roundtrip.check(v1, raw.migrated);
     verifyRoundTrip(testCase, r, label, {});
 end
 end
@@ -826,6 +841,14 @@ for k = 1:numel(out.migrated)
     ids{k} = char(out.migrated{k}.get('base.id'));
 end
 ids = sort(ids);
+end
+
+function n = imageDocs()
+% the documents an image converts to: today an observation, its sampled_body
+% and the anchor (3); on the time model's schema (did-schema #306, rule
+% time_shared_or_inline) the stack's own time is inline on the observation and
+% no anchor document is written (2)
+if did2.convert.timeModel(); n = 2; else; n = 3; end
 end
 
 function out = runRaw(v1)

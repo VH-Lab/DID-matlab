@@ -230,6 +230,9 @@ jobs:
             addpath(genpath("src"));
             addpath(genpath("tests"));
             results = runtests('did2.unittest.testCorpusSoph');
+            % A test file that does not parse is EXCLUDED by runtests with only a
+            % warning (#573), and assertSuccess passes on an empty result.
+            did2.unittest.helpers.assertTestFilesLoaded(results, fullfile("tests", "+did2", "+unittest", "testCorpusSoph.m"), "Soph corpus");
             disp(table(results));
             assertSuccess(results);
 

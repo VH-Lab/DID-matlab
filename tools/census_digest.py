@@ -602,6 +602,10 @@ POST_PASSES = [
         ("pyraview_deferred_resolved", "  deferred pyraview FOLDED (left the quarantine)"),
         ("pyraview_deferred_unresolved", "  deferred pyraview UNRESOLVED (stays quarantined)"),
         ("pyraview_deferred_epochs_minted", "  epochs minted for a deferred pyraview (it alone named them)"),
+        # [every epoch clock time names its system's device] (T7, Jess Haley,
+        # 2026-12-03), the time model only (0 on today's schema)
+        ("pyraview_times_owned", "  deferred pyraview epoch times found to be one device's time"),
+        ("epoch_lift_times_owned", "ingested-lift epoch times given their system's device"),
         ("spikewaves_deferred_seen", "spikewaves DEFERRED from pass 1 (in the quarantine)"),
         ("spikewaves_deferred_resolved", "  deferred spikewaves MIGRATED (left the quarantine)"),
         ("spikewaves_deferred_unresolved", "  deferred spikewaves UNRESOLVED (stays quarantined)"),
