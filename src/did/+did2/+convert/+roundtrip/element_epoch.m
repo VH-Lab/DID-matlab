@@ -233,6 +233,13 @@ ep = [];
 if isscalar(epochIds)
     ep = ctxDoc(ctx, epochIds{1});
 end
+if ~isEntityOfType(ep, 'epoch') && isscalar(edgeIds(ref, 'frame_id'))
+    % the time model (did-schema #306): the series names its epoch's time on
+    % the device clock, which the view reads as that device's extent; its
+    % epoch is the time's frame
+    f = edgeIds(ref, 'frame_id');
+    ep = ctxDoc(ctx, f{1});
+end
 if isEntityOfType(ep, 'epoch')
     v1.epochid = struct('epochid', fieldText(ep.entity, 'local_identifier'));
 else
@@ -277,6 +284,13 @@ for r = 1:numel(refs)
         ['epoch clock ' clocks{r} ' on ' referents{r}], char(sourceId)));
 end
 clear restore
+if ~any(own) && ~isempty(edgeIds(ref, 'clock_owner_id'))
+    % the time model (did-schema #306): an epoch's times are one per (clock,
+    % device), not one per source: this series' clocks are its device's
+    % times on the epoch (the time it names is one of them)
+    owner = edgeIds(ref, 'clock_owner_id');
+    own = strcmp(referents, owner{1});
+end
 if ~any(own)
     % [agreeing untied sources count as one]: the session-anchored extents
     % are every agreeing untied source's

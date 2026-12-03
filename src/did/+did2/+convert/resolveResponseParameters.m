@@ -870,6 +870,11 @@ for k = 1:n
     if strcmp(classes{k}, 'relative_time_reference') && ~isempty(docIds{k})
         r = depValue(bodies{k}, 'referent_id');
         if ~isempty(r); anchorReferent(docIds{k}) = r; end
+    elseif strcmp(classes{k}, 'time_reference') && ~isempty(docIds{k})
+        % the time model (did-schema #306): an epoch's time names its epoch
+        % by frame_id
+        r = depValue(bodies{k}, 'frame_id');
+        if ~isempty(r); anchorReferent(docIds{k}) = r; end
     end
 end
 % the batch's entities by id: a spike-time observation is a unit's train

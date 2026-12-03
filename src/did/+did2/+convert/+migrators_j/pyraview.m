@@ -260,7 +260,20 @@ if ~isempty(filterDoc)
     filterOpt = {'MethodId', filterDoc.base.id};
 end
 
-if ~isempty(epochDocId)
+if ~isempty(epochDocId) && did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #306): the epoch's time on that clock
+    % (did2.convert.epochTime, shared), the span as v1 wrote it
+    if isempty(epochClk); epochClk = 'dev_local_time'; end
+    [anchor, tmWhy] = did2.convert.epochTime(epochDocId, epochClk, double(epochSpan(1)), ...
+        double(epochSpan(2)), 'SessionId', jSid(preBody), ...
+        'CreationTimestamp', jStamp(preBody), ...
+        'FoldedId', did2.convert.mintId('build:relative_time_reference'));
+    if isempty(anchor)
+        error('did2:convert:noTimeModelShape', ...
+            'pyraview "%s": its epoch clock %s has no time-model shape (%s).', ...
+            char(preBody.base.id), epochClk, tmWhy);
+    end
+elseif ~isempty(epochDocId)
     if isempty(epochClk); epochClk = 'dev_local_time'; end
     sec = struct('node', 'om:second-Time', 'name', 'second');
     anchor = did2.build.relativeTimeReference(epochDocId, 'Clock', epochClk, ...
