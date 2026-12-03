@@ -378,6 +378,9 @@ jobs:
             import matlab.unittest.TestSuite;
             runner = TestRunner.withTextOutput;
             suite = TestSuite.fromPackage("did2.unittest", "IncludingSubpackages", true);
+            % A test file that does not parse is EXCLUDED by the loader with only a
+            % warning (#573). Gate on the suite as loaded, before any filter.
+            did2.unittest.helpers.assertTestFilesLoaded(suite, fullfile("tests", "+did2", "+unittest"), "did2.unittest (quick migrator job)");
             % Drop the heavy corpus-discovery tests; keep every transform test.
             names = string({suite.Name});
             suite = suite(~contains(names, "testCorpus"));
