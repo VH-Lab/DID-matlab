@@ -29,6 +29,13 @@ function out = fillField(def, value, path)
 %   A `structure` with no declared sub-fields cannot be checked and is passed
 %   through as given (it must still be a struct).
 %
+%   A CHOICE OF LEAVES ([a field may be typed as one of two value leaves],
+%   Jess Haley, 2026-12-03): a field the schema cache expanded from a list
+%   `type` (["time", "datetime"]) carries `leaf_choice`. Each element must
+%   carry exactly one leaf's tag slot (did2:build:leafChoice) and is filled
+%   against that leaf's fields only, so one leaf's required slot is never
+%   demanded of the other.
+%
 %   A value's `source_unit` is read by the shape the schema declares
 %   (DID-schema V_eta_source_unit_plan.md, 2026-10-21): where it is an
 %   ontology_term it must be given as a term ({node, name}, e.g.
@@ -91,13 +98,22 @@ names = cell(1, numel(subDefs));
 for j = 1:numel(subDefs)
     names{j} = char(subDefs{j}.name);
 end
+choice = [];
+if isfield(def, 'leaf_choice') && ~isempty(def.leaf_choice)
+    choice = def.leaf_choice;
+end
 for k = 1:numel(elems)
     if isArray
         elemPath = sprintf('%s(%d)', path, k);
     else
         elemPath = path;
     end
-    elems{k} = fillStruct(subDefs, names, elems{k}, fieldType, elemPath);
+    if isempty(choice)
+        elems{k} = fillStruct(subDefs, names, elems{k}, fieldType, elemPath);
+    else
+        keep = ismember(names, chosenLeaf(choice, elems{k}, elemPath).fields);
+        elems{k} = fillStruct(subDefs(keep), names(keep), elems{k}, fieldType, elemPath);
+    end
     if strcmp(fieldType, 'ontology_term')
         elems{k} = completeFromValueSet(def, elems{k});
         checkTerm(def, elems{k}, elemPath);
@@ -114,6 +130,22 @@ end
 end
 
 % -------------------------------------------------------------------------
+
+function c = chosenLeaf(choice, el, path)
+% the one leaf of CHOICE whose tag slot EL carries ([a field may be typed as
+% one of two value leaves], Jess Haley, 2026-12-03)
+if ~isstruct(el) || ~isscalar(el)
+    error('did2:build:typeMismatch', '"%s" must be a struct.', path);
+end
+has = arrayfun(@(x) isfield(el, x.tag) && ~isempty(el.(x.tag)), choice);
+if nnz(has) ~= 1
+    error('did2:build:leafChoice', ...
+        ['"%s" is one of [%s] and must carry exactly one of the slots [%s]; ' ...
+         'it carries %d.'], path, strjoin({choice.leaf}, ', '), ...
+        strjoin({choice.tag}, ', '), nnz(has));
+end
+c = choice(has);
+end
 
 function seriesShape(subDefs, elems, path)
 %SERIESSHAPE A value cell's series in one shape, not a mix of the two
