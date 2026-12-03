@@ -20,10 +20,24 @@ function tf = reportedGapNamesValue(s)
 
 tf = false;
 named = did2.schema.reportedGaps(s);
+if isempty(named)
+    return;
+end
+% the value cell's name: `value`, or the kind's own name where the schema
+% names the cell for its kind ([a quantity cell is named for its kind],
+% Jess Haley, 2026-12-02; did2.schema.cache/valueCellField)
+cellNames = {'value'};
+try
+    [~, ~, n] = did2.schema.cache.shared().valueCellIn(s);
+    if ~isempty(n)
+        cellNames{end+1} = n;
+    end
+catch
+end
 for k = 1:numel(named)
     seg = strsplit(char(named{k}), '.');
     for i = 1:min(2, numel(seg))
-        if strcmp(stripIndex(seg{i}), 'value')
+        if any(strcmp(stripIndex(seg{i}), cellNames))
             tf = true;
             return;
         end

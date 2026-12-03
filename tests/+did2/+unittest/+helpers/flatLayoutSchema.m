@@ -1,4 +1,4 @@
-function [nested, flat] = flatLayoutSchema(testCase)
+function [nested, flat, kinds] = flatLayoutSchema(testCase, options)
 %FLATLAYOUTSCHEMA Switch the shared schema cache to a FLAT copy of the loaded
 %   schema set, for the length of a test class.
 %
@@ -16,7 +16,24 @@ function [nested, flat] = flatLayoutSchema(testCase)
 %   key to a copy. The class files are the loaded ones. A missing anchor is
 %   an error, never a skip.
 %
+%   [NESTED, FLAT, KINDS] = flatLayoutSchema(TESTCASE, 'KindCells', true)
+%   also names each value kind's cell for its kind, as did-schema will
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-12-02 [a quantity cell is named for its kind]; 2026-12-01
+%   [data_body flag is external]; 2026-12-03 [external is declared on value,
+%   not in the kind cell]): in the copy of every class that descends directly
+%   from `value` and declares a field `value`, that field is renamed for the
+%   class (`mass`, `ph`), and `value`'s own `data_body` is renamed `external`
+%   (never put inside a cell). Text edits at the files' fixed indentation
+%   (each anchor must match exactly once, else an error). KINDS lists the
+%   classes edited.
+%
 %   See also did2.schema.cache/isFlat, did2.schema.cache.layoutIn.
+arguments
+    testCase
+    options.KindCells (1,1) logical = false
+end
+kinds = {};
 nested = did2.schema.cache.shared();
 src = nested.schemaPath;
 tmp = tempname;
@@ -24,6 +41,9 @@ mkdir(tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 did2.schema.cache.copySchemaSet(src, tmp);
 setFlat(fullfile(tmp, 'did_schema_meta.json'));
+if options.KindCells
+    kinds = nameCellsForKinds(tmp);
+end
 did2.schema.cache.setSchemaPath(tmp);
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
 flat = did2.schema.cache.shared();
@@ -48,6 +68,63 @@ if isempty(s)
     error('flatLayoutSchema:anchor', '%s does not start with {', file);
 end
 txt = [txt(1:e) newline '    "layout": "flat",' txt(e+1:end)];
+fid = fopen(file, 'w');
+if fid < 0
+    error('flatLayoutSchema:write', 'cannot write %s', file);
+end
+fwrite(fid, txt);
+fclose(fid);
+end
+
+function kinds = nameCellsForKinds(root)
+% rename each value kind's `value` to its class name, and `value`'s
+% `data_body` to `external` (see the help)
+kinds = {};
+files = dir(fullfile(root, '**', '*.json'));
+for k = 1:numel(files)
+    file = fullfile(files(k).folder, files(k).name);
+    txt = fileread(file);
+    if ~contains(txt, '"document_class"')
+        continue;
+    end
+    s = jsondecode(txt);
+    if ~isfield(s, 'document_class') || ~isfield(s.document_class, 'superclasses') ...
+            || isempty(s.document_class.superclasses)
+        continue;
+    end
+    sc = s.document_class.superclasses;
+    if iscell(sc); sc = [sc{:}]; end
+    name = char(s.document_class.class_name);
+    if strcmp(name, 'value')
+        writeText(file, renameOnce(txt, 'data_body', 'external', file));
+        continue;
+    end
+    if ~any(strcmp({sc.class_name}, 'value'))
+        continue;
+    end
+    if ~contains(txt, sprintf('\n            "name": "value",'))
+        continue;   % a kind with no cell of its own
+    end
+    writeText(file, renameOnce(txt, 'value', name, file));
+    kinds{end+1} = name; %#ok<AGROW>
+end
+if isempty(kinds)
+    error('flatLayoutSchema:anchor', 'no value kind found under %s', root);
+end
+end
+
+function txt = renameOnce(txt, from, to, file)
+% the class's own top-level field FROM renamed TO (its `"name"` at the
+% indentation of a class's own fields)
+anchor = sprintf('\n            "name": "%s",', from);
+at = strfind(txt, anchor);
+if numel(at) ~= 1
+    error('flatLayoutSchema:anchor', '%s: %d top-level `%s` fields', file, numel(at), from);
+end
+txt = strrep(txt, anchor, sprintf('\n            "name": "%s",', to));
+end
+
+function writeText(file, txt)
 fid = fopen(file, 'w');
 if fid < 0
     error('flatLayoutSchema:write', 'cannot write %s', file);
