@@ -215,12 +215,13 @@ arguments
     className {mustBeText}
     doc (1,1) struct
     chain = {}
+    raw = []
 end
 
 if isempty(chain)
     chain = cache.classChain(className);
 end
-if nargin < 5 || isempty(raw)
+if isempty(raw)
     raw = doc;
 end
 blocks = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
