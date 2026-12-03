@@ -637,6 +637,9 @@ for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
         assertNotEmpty(testCase, et, [label ': premise: the epoch''s time builds']);
         out.migrated{end+1} = did2.document(et);
         keep{end+1} = char(et.base.id);
+        % the session's shared time the bath named before epochMint is no
+        % longer this bath's (it names the epoch's time now)
+        ids = setdiff(ids, {char(out.deferred_bath_anchors(1).anchor_id)}, 'stable');
     end
     out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
     if did2.convert.timeModel()
