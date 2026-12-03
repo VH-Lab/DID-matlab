@@ -3020,6 +3020,10 @@ if ~did2.convert.timeModel()
     verifyEqual(testCase, rep.wiring_epoch_groups_minted, 0);
     verifyEqual(testCase, rep.wiring_group_memberships, 0);
     verifyEmpty(testCase, groupEntities(out));
+    r = did2.convert.roundtrip.wholeBatch(v1, out);
+    for id = {'ing_w1', 'ing_w2'}
+        verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
+    end
     return;
 end
 verifyEqual(testCase, rep.wiring_relations_minted, 1, '[wiring recorded once]');
@@ -3095,6 +3099,11 @@ for k = 1:numel(probes)
 end
 v1{end+1} = ingestedWithDeviceRows('ing_w1', 'sess_w', 't0w1', rows);
 v1{end+1} = ingestedWithDeviceRows('ing_w2', 'sess_w', 't0w2', rows);
+% the rig reads the manifests' files (daqsystemBody's navigator), so the round
+% trip finds the rows' statements through the rig
+for k = numel(v1) - 1:numel(v1)
+    v1{k}.depends_on.value = 'nav_acqsys_w';
+end
 end
 
 function g = groupEntities(result)
