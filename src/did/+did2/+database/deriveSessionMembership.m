@@ -1,15 +1,31 @@
-function [rows, report] = deriveSessionMembership(docs, passes)
+function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %DERIVESESSIONMEMBERSHIP Each document's sessions, from its stated links.
 %
-%   [ROWS, REPORT] = did2.database.deriveSessionMembership(DOCS, PASSES)
+%   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES)
 %   derives the session membership of every document in DOCS from what the
 %   documents state, never from nearness or overlap alone (did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
 %   2026-11-30 [session membership is stated, not stored]; 2026-12-01 [a
-%   relation's sessions], [session membership is its own table]; did-schema
-%   #414, the flat-layout plan's section 7 table). It is the one function the
-%   SQLite index is rebuilt by (did2.database.sqlitedb/rebuildSessionMembership)
-%   once the schema has no `session_id` edge. It reads nothing from disk.
+%   relation's sessions], [session membership is its own table]; 2026-12-02
+%   [the session index is updated incrementally], [a timed relation falls
+%   back to all its ends' sessions], [a supporting document belongs to the
+%   sessions that use it], [a body or value passes its sessions to what it
+%   names], [a pipeline named by method_id is a supporting document], [a body
+%   owned by a value follows the value]; did-schema #414, the flat-layout
+%   plan's section 7 table). It is the one function the SQLite index is built by
+%   (did2.database.sqlitedb: rebuildSessionMembership, and the incremental
+%   upkeep of add and remove) once the schema has no `session_id` edge. It
+%   reads nothing from disk.
+%
+%   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES, PRESET)
+%   derives only the documents whose id is NOT a key of PRESET, a
+%   containers.Map from a document's id to its sessions as already stored
+%   (a cellstr, {} for none). A preset document is read, never derived, and
+%   gets no row. This is how sqlitedb updates the index incrementally: it
+%   derives the documents an add or remove can change, given the stored
+%   sessions of the documents they read. The result for a derived document
+%   is the same as in a run over every document, provided DOCS holds every
+%   document its DEPS name (sqlitedb widens DOCS until it does).
 %
 %   DOCS is a struct array, one element per document, with fields
 %     id          the document's id
@@ -24,6 +40,9 @@ function [rows, report] = deriveSessionMembership(docs, passes)
 %                 interaction's inline time: a struct with `start` and,
 %                 optionally, `end` (each holding `seconds` or `datetime`),
 %                 else []
+%     order       OPTIONAL: the document's place in the store (sqlitedb
+%                 passes the rowid); its index in DOCS when absent. DOCS
+%                 must be in this order.
 %   PASSES is a containers.Map from a relation's node (and its name) to the
 %   `passes` its binding-registry row declares ('assertions', 'distributive',
 %   'context', 'nothing'); an empty map passes nothing.
@@ -37,6 +56,10 @@ function [rows, report] = deriveSessionMembership(docs, passes)
 %                             or an epoch's session; the dataset gives none
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
+%     method                  a method, or a pipeline entity, through an
+%                             interaction that names it by `method_id`; a
+%                             method also through a data body or a
+%                             standalone value naming it
 %     relation_epoch          a relation with an `epoch_id`: that epoch's session
 %     relation_time           a timed relation: the sessions of its ends whose
 %                             time overlaps the relation's
@@ -46,8 +69,15 @@ function [rows, report] = deriveSessionMembership(docs, passes)
 %     entity                  an assertion: its entity's sessions
 %     passes                  an assertion: the sessions of an entity it reaches
 %                             through relations whose `passes` carries it
+%     coordinate_system       a coordinate_system: the statements, data bodies
+%                             and standalone values naming it by
+%                             `coordinate_system_id`
+%     value                   a standalone value document: the statements and
+%                             relations naming it by `value_id`
+%     purpose                 a purpose: its interactions (`interaction_id`)
 %     owner                   a data body: its owner's sessions (`owner_id`)
 %     base.session_id         a document carried whole as v1
+%   A migration document has no session.
 %
 %   WHAT NAMES AN ENTITY. An interaction names the entities its edges point at,
 %   except the edges of its time (`time_reference_id`, `frame_id`,
@@ -57,28 +87,68 @@ function [rows, report] = deriveSessionMembership(docs, passes)
 %   An entity's sessions do not come from its relations ([a relation's
 %   sessions]: no cycle).
 %
+%   A SUPPORTING DOCUMENT ([a supporting document belongs to the sessions
+%   that use it]) has no membership of its own; it belongs to the sessions of
+%   the documents that use it: a method (or a pipeline, an entity: [a
+%   pipeline named by method_id is a supporting document]) those of the
+%   interactions naming it by `method_id`; a coordinate_system those of the
+%   statements (interactions and assertions) naming it by
+%   `coordinate_system_id`; a standalone value document (a `value` that is
+%   not a statement) those of the statements and relations naming it by
+%   `value_id`; a purpose those of the interactions its `interaction_id`
+%   names. A data body owned by a value document takes the value's sessions
+%   ([a body owned by a value follows the value]). A data body or a
+%   standalone value naming a method by `method_id`, or a coordinate_system
+%   by `coordinate_system_id`, is a user of it too, so the method or
+%   coordinate_system also takes the body's or value's sessions ([a body or
+%   value passes its sessions to what it names]; a body's sessions come from
+%   its owner).
+%
 %   A SHARED CLOCK. Two readings are on one clock when both are instants (a
 %   date with `Z` or a named zone), both are local wall-clock dates on the same
 %   frame, or both are seconds from the same `origin_id` on the same
 %   `clock_owner_id` (with no origin, from the same frame). A timed relation
 %   whose every end session has a reading on its clock takes the sessions
 %   whose reading overlaps its own (ends inclusive); otherwise it falls back
-%   to every session of its ends, and VIA says so.
+%   to every session of its ends, and VIA says so ([a timed relation falls
+%   back to all its ends' sessions]: the fallback is per relation).
 %
-%   REPORT gives the denominator first: `documents`, then the count of
-%   documents of each kind (`by_kind`), `with_membership`, `without_membership`
-%   by kind, `rows`, `relation_fallbacks`, `dataset_frames` (frames on the
-%   dataset, which give no session), `unresolved_frames` (a frame naming no
-%   stored session, epoch or dataset) and `passes_rows` (the rows PASSES held).
+%   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
+%   epochs, times, interactions, entities, relations, assertions, standalone
+%   values, data bodies, then methods, coordinate_systems and purposes, then
+%   v1 documents. A document reads another's
+%   sessions only when the other comes earlier: an earlier kind, or the same
+%   kind earlier in ORDER; otherwise it reads none (a relation whose end is
+%   an assertion takes nothing from that end). The rule is applied
+%   explicitly, so a preset document is read exactly as a derived one.
+%
+%   REPORT gives the denominator first: `documents` (derived), `preset` (read,
+%   not derived), then the count of derived documents of each kind
+%   (`by_kind`), `with_membership`, `without_membership` by kind, `rows`,
+%   `relation_fallbacks`, `dataset_frames` (frames on the dataset, which give
+%   no session), `unresolved_frames` (a frame naming no session, epoch or
+%   dataset in DOCS) and `passes_rows` (the rows PASSES held).
+%
+%   DEPS is a struct with cell columns document_id and dep: for each derived
+%   document, what its derivation read: the id of every document it looked
+%   up (found in DOCS or not) or whose sessions it read, and `in:<id>` for
+%   every document whose INCOMING edges it read (an epoch its included_in
+%   relations, an entity the interactions naming it, an assertion the
+%   relations from each entity it reaches, a supporting document its users).
+%   A document whose derivation could change when D is added or removed
+%   names D, or `in:<T>` for a T that D points at, or a document that does.
 %
 %   See also did2.database.sqlitedb.
 
 if nargin < 2 || isempty(passes)
     passes = containers.Map('KeyType', 'char', 'ValueType', 'char');
 end
-% The parent's own variables end in X: MATLAB shares a variable between a
-% nested function and its parent whenever both use the name, so the helpers
-% below use none of these.
+if nargin < 3 || isempty(preset)
+    preset = containers.Map('KeyType', 'char', 'ValueType', 'any');
+end
+% The parent's own variables end in X unless a nested function is meant to
+% share them: MATLAB shares a variable between a nested function and its
+% parent whenever both use the name, so the helpers below use none of these.
 docs = reshape(docs, 1, []);
 n = numel(docs);
 ids = cell(1, n);
@@ -93,23 +163,46 @@ for kX = 1:n
 end
 
 kinds = cell(1, n);
+steps = zeros(1, n);
+order = 1:n;
+hasOrderX = isfield(docs, 'order');
 for kX = 1:n
     kinds{kX} = kindOf(docs(kX));
+    steps(kX) = stepOf(kinds{kX});
+    if hasOrderX && ~isempty(docs(kX).order)
+        order(kX) = double(docs(kX).order);
+    end
 end
 
 % the sessions of each document: one cell per document, each an N x 2 cell
-% {session_id, via}
+% {session_id, via}; a preset document's are its stored sessions
 mem = repmat({cell(0, 2)}, 1, n);
-report = struct('documents', n, 'by_kind', struct(), 'with_membership', 0, ...
-    'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
+compute = true(1, n);
+for kX = 1:n
+    if isKey(preset, ids{kX})
+        compute(kX) = false;
+        pX = preset(ids{kX});
+        if isempty(pX)
+            pX = {};
+        end
+        pX = unique(cellstr(pX));
+        mem{kX} = [reshape(pX, [], 1), repmat({'preset'}, numel(pX), 1)];
+    end
+end
+reads = repmat({{}}, 1, n);   % what each derived document read (DEPS)
+report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind', struct(), ...
+    'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
     'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
 
 % 1. a session is its own
-for kX = find(strcmp(kinds, 'session'))
+for kX = find(strcmp(kinds, 'session') & compute)
     addRow(kX, ids{kX}, 'session');
 end
 
 % 2. an epoch: its included_in session
+for kX = find(strcmp(kinds, 'epoch') & compute)
+    read(kX, ['in:' ids{kX}]);
+end
 for kX = find(strcmp(kinds, 'relation'))
     if isVocab(docs(kX).relation, 'relation', 'included_in')
         includedIn(kX);
@@ -117,75 +210,112 @@ for kX = find(strcmp(kinds, 'relation'))
 end
 
 % 3. a time: its frame
-for kX = find(strcmp(kinds, 'time_reference'))
+for kX = find(strcmp(kinds, 'time_reference') & compute)
     addFrames(kX);
 end
 
 % 4. an interaction: its inline time's frame, and its shared times' sessions
-for kX = find(strcmp(kinds, 'interaction'))
+for kX = find(strcmp(kinds, 'interaction') & compute)
     addFrames(kX);
     timesX = edgeTargets(docs(kX), 'time_reference_id');
     for jX = 1:numel(timesX)
-        addFrom(kX, lookup(timesX{jX}), 'time_reference');
+        addFrom(kX, lookupFor(kX, timesX{jX}), 'time_reference');
     end
 end
 
-% 5. an entity: the interactions that name it
+% 5. an entity: the interactions that name it (by method_id: a pipeline)
 timeEdges = {'time_reference_id', 'frame_id', 'origin_id', 'clock_owner_id'};
+for kX = find(strcmp(kinds, 'entity') & compute)
+    read(kX, ['in:' ids{kX}]);
+end
 for kX = find(strcmp(kinds, 'interaction'))
     edX = docs(kX).edges;
     for jX = 1:numel(edX)
-        if any(strcmp(char(edX(jX).name), timeEdges))
+        nameX = char(edX(jX).name);
+        if any(strcmp(nameX, timeEdges))
             continue;
         end
         eX = lookup(char(edX(jX).target));
         if eX > 0 && strcmp(kinds{eX}, 'entity')
-            addFrom(eX, kX, 'interaction');
+            if strcmp(nameX, 'method_id')
+                addFrom(eX, kX, 'method');
+            else
+                addFrom(eX, kX, 'interaction');
+            end
         end
     end
 end
 
 % 6. a relation
 readings = cell(1, n);   % each document's reading, filled on first use
-for kX = find(strcmp(kinds, 'relation'))
+for kX = find(strcmp(kinds, 'relation') & compute)
     relationSessions(kX);
 end
 
 % 7. an assertion: its entity's, and those its relations pass it to
 children = passChildren();
-for kX = find(strcmp(kinds, 'assertion'))
+for kX = find(strcmp(kinds, 'assertion') & compute)
     entX = edgeTargets(docs(kX), 'entity_id');
     for jX = 1:numel(entX)
-        addSessions(kX, endSessions(entX{jX}), 'entity');
-        reachedX = reach(entX{jX}, logical(docs(kX).distributive));
+        addSessions(kX, endSessions(kX, entX{jX}), 'entity');
+        reachedX = reach(kX, entX{jX}, logical(docs(kX).distributive));
         for rX = 1:numel(reachedX)
-            addSessions(kX, endSessions(reachedX{rX}), 'passes');
+            addSessions(kX, endSessions(kX, reachedX{rX}), 'passes');
         end
     end
 end
 
-% 8. a data body: its owner's
-for kX = find(strcmp(kinds, 'data_body'))
+% 8. a standalone value: the statements and relations naming it by value_id
+for kX = find(strcmp(kinds, 'value') & compute)
+    read(kX, ['in:' ids{kX}]);
+end
+usedBy('value_id', {'interaction', 'assertion', 'relation'}, 'value');
+
+% 9. a data body: its owner's (a statement, a relation, or a value)
+for kX = find(strcmp(kinds, 'data_body') & compute)
     ownX = edgeTargets(docs(kX), 'owner_id');
     for jX = 1:numel(ownX)
-        addFrom(kX, lookup(ownX{jX}), 'owner');
+        addFrom(kX, lookupFor(kX, ownX{jX}), 'owner');
     end
 end
 
-% 9. a document carried whole as v1: its base.session_id
-for kX = find(strcmp(kinds, 'v1'))
+% 10. a method or coordinate_system: the sessions of what names it (a
+% statement, a data body or a standalone value: [a body or value passes its
+% sessions to what it names]); a purpose: its interactions'
+for kX = find(ismember(kinds, {'method', 'coordinate_system'}) & compute)
+    read(kX, ['in:' ids{kX}]);
+end
+usedBy('method_id', {'interaction', 'data_body', 'value'}, 'method');
+usedBy('coordinate_system_id', {'interaction', 'assertion', 'data_body', 'value'}, ...
+    'coordinate_system');
+for kX = find(strcmp(kinds, 'purpose') & compute)
+    intX = edgeTargets(docs(kX), 'interaction_id');
+    for jX = 1:numel(intX)
+        iX = lookupFor(kX, intX{jX});
+        if iX > 0 && strcmp(kinds{iX}, 'interaction')
+            addFrom(kX, iX, 'purpose');
+        end
+    end
+end
+
+% 11. a document carried whole as v1: its base.session_id
+for kX = find(strcmp(kinds, 'v1') & compute)
     sidX = char(docs(kX).v1Session);
     if ~isempty(sidX)
         addRow(kX, sidX, 'base.session_id');
     end
 end
 
-% the rows, and the report
-totalX = sum(cellfun(@(q) size(q, 1), mem));
+% the rows, the reads, and the report
+totalX = sum(cellfun(@(q) size(q, 1), mem(compute)));
 rows = struct('session_id', {cell(totalX, 1)}, 'document_id', {cell(totalX, 1)}, ...
     'via', {cell(totalX, 1)});
+depCellsX = cell(1, n);
 atX = 0;
-for kX = 1:n
+for kX = find(compute)
+    rdX = unique(reads{kX});
+    rdX = rdX(~strcmp(rdX, ids{kX}));
+    depCellsX{kX} = [repmat(ids(kX), numel(rdX), 1), reshape(rdX, [], 1)];
     mX = mem{kX};
     kindX = kinds{kX};
     if ~isfield(report.by_kind, kindX); report.by_kind.(kindX) = 0; end
@@ -204,9 +334,59 @@ for kX = 1:n
     end
 end
 report.rows = totalX;
+depAllX = vertcat(cell(0, 2), depCellsX{:});
+deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
 
-% ---- nested helpers (they share mem, docs, kinds, ids, byId, report,
-% readings, children and passes with the parent) ----
+% ---- nested helpers (they share mem, docs, kinds, steps, order, compute,
+% reads, ids, byId, report, readings, children and passes with the parent) ----
+
+    function usedBy(edgeName, userKinds, want)
+        % every document of a USERKINDS kind naming a WANT document by
+        % EDGENAME gives it its sessions (via WANT)
+        for u = find(ismember(kinds, userKinds))
+            ed = docs(u).edges;
+            for j = 1:numel(ed)
+                if ~strcmp(char(ed(j).name), edgeName)
+                    continue;
+                end
+                t = lookup(char(ed(j).target));
+                if t > 0 && strcmp(kinds{t}, want)
+                    addFrom(t, u, want);
+                end
+            end
+        end
+    end
+
+    function read(r, key)
+        % document R's derivation read KEY (an id, or 'in:<id>')
+        if compute(r)
+            reads{r}{end+1} = key;
+        end
+    end
+
+    function k = lookupFor(r, id)
+        % look up ID on behalf of document R, recording that R read it
+        id = char(id);
+        if ~isempty(id)
+            read(r, id);
+        end
+        k = lookup(id);
+    end
+
+    function s = memOf(r, y)
+        % the sessions of document Y as document R reads them: none unless
+        % Y comes earlier (see THE ORDER OF THE STEPS)
+        s = {};
+        if y == 0
+            return;
+        end
+        read(r, ids{y});
+        if steps(y) < steps(r) || (steps(y) == steps(r) && order(y) < order(r))
+            if ~isempty(mem{y})
+                s = reshape(unique(mem{y}(:, 1)), 1, []);
+            end
+        end
+    end
 
     function includedIn(k)
         % an epoch (the child) takes its included_in relation K's session
@@ -217,8 +397,9 @@ report.rows = totalX;
             if e == 0 || ~strcmp(kinds{e}, 'epoch')
                 continue;
             end
+            read(e, ids{k});
             for j = 1:numel(parent)
-                s = lookup(parent{j});
+                s = lookupFor(e, parent{j});
                 if s > 0 && strcmp(kinds{s}, 'session')
                     addRow(e, parent{j}, 'included_in');
                 end
@@ -235,6 +416,9 @@ report.rows = totalX;
     end
 
     function addRow(k, sid, via)
+        if ~compute(k)
+            return;
+        end
         m = mem{k};
         if ~isempty(m) && any(strcmp(m(:, 1), sid) & strcmp(m(:, 2), via))
             return;
@@ -250,16 +434,16 @@ report.rows = totalX;
 
     function addFrom(k, src, via)
         % K takes every session SRC has (by any via)
-        if src == 0 || src == k
+        if src == 0 || src == k || ~compute(k)
             return;
         end
-        addSessions(k, unique(mem{src}(:, 1))', via);
+        addSessions(k, memOf(k, src), via);
     end
 
     function addFrames(k)
         f = edgeTargets(docs(k), 'frame_id');
         for i = 1:numel(f)
-            [sids, how] = frameSessions(f{i});
+            [sids, how] = frameSessions(k, f{i});
             switch how
                 case 'dataset'
                     report.dataset_frames = report.dataset_frames + 1;
@@ -270,10 +454,10 @@ report.rows = totalX;
         end
     end
 
-    function [sids, how] = frameSessions(id)
+    function [sids, how] = frameSessions(r, id)
         sids = {};
         how = 'session';
-        f = lookup(id);
+        f = lookupFor(r, id);
         if f == 0
             how = 'unresolved';
             return;
@@ -282,7 +466,7 @@ report.rows = totalX;
             case 'session'
                 sids = {ids{f}};
             case 'epoch'
-                sids = unique(mem{f}(:, 1))';
+                sids = memOf(r, f);
             case 'dataset'
                 how = 'dataset';
             otherwise
@@ -290,10 +474,11 @@ report.rows = totalX;
         end
     end
 
-    function sids = endSessions(id)
-        % the sessions of one end of a relation (or of an assertion's entity)
+    function sids = endSessions(r, id)
+        % the sessions of one end of a relation (or of an assertion's
+        % entity), read on behalf of document R
         sids = {};
-        e = lookup(id);
+        e = lookupFor(r, id);
         if e == 0
             return;
         end
@@ -303,7 +488,7 @@ report.rows = totalX;
             case 'dataset'
                 sids = {};
             otherwise
-                sids = unique(mem{e}(:, 1))';
+                sids = memOf(r, e);
         end
     end
 
@@ -312,10 +497,7 @@ report.rows = totalX;
         ep = edgeTargets(d, 'epoch_id');
         if ~isempty(ep)
             for i = 1:numel(ep)
-                e = lookup(ep{i});
-                if e > 0
-                    addSessions(k, unique(mem{e}(:, 1))', 'relation_epoch');
-                end
+                addSessions(k, memOf(k, lookupFor(k, ep{i})), 'relation_epoch');
             end
             return;
         end
@@ -323,7 +505,7 @@ report.rows = totalX;
             edgeTargets(d, 'relatum_id'), edgeTargets(d, 'input_id'), edgeTargets(d, 'output_id')];
         sids = {};
         for i = 1:numel(ends)
-            sids = [sids, endSessions(ends{i})]; %#ok<AGROW>
+            sids = [sids, endSessions(k, ends{i})]; %#ok<AGROW>
         end
         sids = unique(sids);
         times = edgeTargets(d, 'time_reference_id');
@@ -331,17 +513,17 @@ report.rows = totalX;
             addSessions(k, sids, 'relation_untimed');
             return;
         end
-        mine = readingsOf(times);
+        mine = readingsOf(k, times);
         keep = false(1, numel(sids));
         comparable = ~isempty(mine);
         for i = 1:numel(sids)
             if ~comparable
                 break;
             end
-            s = lookup(sids{i});
+            s = lookupFor(k, sids{i});
             theirs = {};
             if s > 0
-                theirs = readingsOf(edgeTargets(docs(s), 'time_reference_id'));
+                theirs = readingsOf(k, edgeTargets(docs(s), 'time_reference_id'));
             end
             [same, over] = compareReadings(mine, theirs);
             if ~same
@@ -357,19 +539,19 @@ report.rows = totalX;
         end
     end
 
-    function out = readingsOf(timeIds)
+    function out = readingsOf(r, timeIds)
         out = {};
         for i = 1:numel(timeIds)
-            t = lookup(timeIds{i});
+            t = lookupFor(r, timeIds{i});
             if t == 0
                 continue;
             end
             if isempty(readings{t})
                 readings{t} = {readingOf(t)};
             end
-            r = readings{t}{1};
-            if ~isempty(r)
-                out{end+1} = r; %#ok<AGROW>
+            v = readings{t}{1};
+            if ~isempty(v)
+                out{end+1} = v; %#ok<AGROW>
             end
         end
     end
@@ -427,8 +609,8 @@ report.rows = totalX;
     end
 
     function c = passChildren()
-        % parent id -> {child id, passes} for every directed relation whose
-        % `passes` carries something to its child
+        % parent id -> {child id, passes, relation id} for every directed
+        % relation whose `passes` carries something to its child
         c = containers.Map('KeyType', 'char', 'ValueType', 'any');
         for i = find(strcmp(kinds, 'relation'))
             p = passesOf(docs(i).relation);
@@ -440,19 +622,20 @@ report.rows = totalX;
             for a = 1:numel(pa)
                 for b = 1:numel(ch)
                     if isKey(c, pa{a})
-                        c(pa{a}) = [c(pa{a}); {ch{b}, p}];
+                        c(pa{a}) = [c(pa{a}); {ch{b}, p, ids{i}}];
                     else
-                        c(pa{a}) = {ch{b}, p};
+                        c(pa{a}) = {ch{b}, p, ids{i}};
                     end
                 end
             end
         end
     end
 
-    function out = reach(id, distributive)
-        % the entities an assertion about ID is true of, through relations
+    function out = reach(r, id, distributive)
+        % the entities an assertion R about ID is true of, through relations
         % that pass assertions (and, for a distributive assertion, through
-        % relations that pass distributive statements), transitively
+        % relations that pass distributive statements), transitively; R
+        % reads the relations from every entity it visits
         out = {};
         seen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
         seen(char(id)) = true;
@@ -460,11 +643,13 @@ report.rows = totalX;
         while ~isempty(todo)
             cur = todo{1};
             todo(1) = [];
+            read(r, ['in:' cur]);
             if ~isKey(children, cur)
                 continue;
             end
             c = children(cur);
             for i = 1:size(c, 1)
+                read(r, c{i, 3});
                 if strcmp(c{i, 2}, 'distributive') && ~distributive
                     continue;
                 end
@@ -520,8 +705,49 @@ elseif any(strcmp(chain, 'assertion'))
     kind = 'assertion';
 elseif any(strcmp(chain, 'data_body'))
     kind = 'data_body';
+elseif any(strcmp(chain, 'method'))
+    kind = 'method';
+elseif any(strcmp(chain, 'coordinate_system'))
+    kind = 'coordinate_system';
+elseif any(strcmp(chain, 'purpose'))
+    kind = 'purpose';
+elseif any(strcmp(chain, 'migration'))
+    kind = 'migration';
+elseif any(strcmp(chain, 'value')) && ~any(strcmp(chain, 'statement'))
+    kind = 'value';
 else
     kind = 'other';
+end
+end
+
+function s = stepOf(kind)
+% the step a kind is derived in (THE ORDER OF THE STEPS); 0 for a kind that
+% never has a session (the dataset, a migration, any other)
+switch kind
+    case 'session'
+        s = 1;
+    case 'epoch'
+        s = 2;
+    case 'time_reference'
+        s = 3;
+    case 'interaction'
+        s = 4;
+    case 'entity'
+        s = 5;
+    case 'relation'
+        s = 6;
+    case 'assertion'
+        s = 7;
+    case 'value'
+        s = 8;
+    case 'data_body'
+        s = 9;
+    case {'method', 'coordinate_system', 'purpose'}
+        s = 10;
+    case 'v1'
+        s = 11;
+    otherwise
+        s = 0;
 end
 end
 

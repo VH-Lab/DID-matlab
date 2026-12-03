@@ -142,6 +142,22 @@ verifyEmpty(testCase, report.derivation);
 verifyEqual(testCase, db.sessionMembership(), before);
 end
 
+function testTheVerifyMatchesARebuild(testCase)
+% verifySessionMembership (report only) compares the stored index with a
+% full rebuild; in 'session_id' mode nothing records what a derivation read
+db = testCase.TestData.db;
+db.add({demoA('alice', 'sess-1'), demoA('bob', 'sess-2')});
+before = db.sessionMembership();
+v = db.verifySessionMembership();
+verifyEqual(testCase, v.documents, 2);
+verifyEqual(testCase, v.mode, 'session_id');
+verifyEqual(testCase, v.rows_stored, 2);
+verifyEqual(testCase, v.rows_rebuilt, 2);
+verifyEqual(testCase, v.deps_stored, 0);
+verifyTrue(testCase, v.same);
+verifyEqual(testCase, db.sessionMembership(), before, 'the check writes nothing');
+end
+
 function testAFailedAddWritesNoRow(testCase)
 db = testCase.TestData.db;
 a = demoA('alice', 'sess-1');
