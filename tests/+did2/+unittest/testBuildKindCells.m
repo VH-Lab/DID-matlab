@@ -318,8 +318,10 @@ assertNotEmpty(testCase, w, 'no writer built on both schemas: nothing to measure
 end
 
 function c = defsOf(raw)
-% a schema `fields` list as a cell of definitions
-if isstruct(raw)
+% a schema `fields` list as a cell of definitions ({} when it declares none)
+if isempty(raw)
+    c = {};
+elseif isstruct(raw)
     c = num2cell(reshape(raw, 1, []));
 else
     c = reshape(raw, 1, []);
