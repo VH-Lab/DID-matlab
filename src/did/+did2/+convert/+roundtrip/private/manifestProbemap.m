@@ -161,6 +161,16 @@ for a = ctxReferrers(ctx, epochId)
         found(end+1) = s; %#ok<AGROW>
     end
 end
+% THE TIME MODEL ([a wiring names its epoch group through its time], Jess
+% Haley, 2026-12-02; DID-matlab #484): a wiring recorded once for several
+% epochs is timed by a time framed by their standing group
+for t = epochGroupTimes(ctx, epochId)
+    for s = ctxReferrers(ctx, t{1})
+        if isWiring(ctx.docs{s}, t{1}, wiredTo) && ~any(wirings == s)
+            wirings(end+1) = s; %#ok<AGROW>
+        end
+    end
+end
 found = unique(found);   % sorted: batch order
 
 rowLines = {};
@@ -436,19 +446,35 @@ anchorId = firstEdge(st, 'time_reference_id');
 if isempty(instrumentId) || isempty(anchorId)
     return;
 end
-hits = {};
-for k = ctxReferrers(ctx, anchorId)
-    b = ctx.docs{k};
-    if ~strcmp(classNameOf(b), 'directed_relation'); continue; end
-    blk = getIn(b, 'directed_relation');
-    [node, ~] = termParts(getIn(blk, 'relation'));
-    if ~strcmp(curieKeyOf(node), curieKeyOf('RO:0002170')); continue; end
-    if ~any(strcmp(edgeIds(b, 'child_id'), instrumentId)) ...
-            || ~any(ismember(edgeIds(b, 'parent_id'), sysId)) ...
-            || ~any(strcmp(edgeIds(b, 'time_reference_id'), anchorId))
-        continue;
+% the anchor, and on the time model the times framed by a standing group of
+% the anchor's epoch ([a wiring names its epoch group through its time],
+% Jess Haley, 2026-12-02; DID-matlab #484)
+times = {anchorId};
+anchor = ctxDoc(ctx, anchorId);
+if ~isempty(anchor)
+    epochOf = [edgeIds(anchor, 'frame_id'), edgeIds(anchor, 'referent_id')];
+    for e = reshape(unique(epochOf(~cellfun(@isempty, epochOf)), 'stable'), 1, [])
+        times = [times, epochGroupTimes(ctx, e{1})]; %#ok<AGROW>
     end
-    hits{end+1} = blk; %#ok<AGROW>
+end
+hits = {};
+seen = [];
+for tt = times
+    for k = ctxReferrers(ctx, tt{1})
+        if any(seen == k); continue; end
+        b = ctx.docs{k};
+        if ~strcmp(classNameOf(b), 'directed_relation'); continue; end
+        blk = getIn(b, 'directed_relation');
+        [node, ~] = termParts(getIn(blk, 'relation'));
+        if ~strcmp(curieKeyOf(node), curieKeyOf('RO:0002170')); continue; end
+        if ~any(strcmp(edgeIds(b, 'child_id'), instrumentId)) ...
+                || ~any(ismember(edgeIds(b, 'parent_id'), sysId)) ...
+                || ~any(ismember(edgeIds(b, 'time_reference_id'), times))
+            continue;
+        end
+        seen(end+1) = k; %#ok<AGROW>
+        hits{end+1} = blk; %#ok<AGROW>
+    end
 end
 if isempty(hits)
     return;

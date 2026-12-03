@@ -50,6 +50,15 @@ function doc = timeReference(options)
 %     'ClockTolerance'  seconds (the timeline's stated precision)
 %     'OriginRelation'  a term: how the time stands to its origin or frame
 %                       (did2.convert.originRelation: within, after, before)
+%     'Repeat'          a struct {count, period, gap}: a regular repeat of the
+%                       time ([repeat is a schema field and a build option],
+%                       Jess Haley, 2026-12-02; [repeat on a time]). `period`
+%                       (start to start) and `gap` (end to next start) are
+%                       seconds or `time` value cells; at least one is given;
+%                       `count` (occurrences, the first included) is optional,
+%                       at least 1. It needs a start; with both and a seconds
+%                       reading, period = (end - start) + gap. No migrator
+%                       writes it (v1 holds no repeat); a new import does.
 %     'Fields', 'Edges', 'SessionId' (required), 'Id', 'CreationTimestamp',
 %     'Validate', 'SchemaCache' -- as did2.build.document.
 %   The five per-time rules of the class are checked by did2.build.document
@@ -86,6 +95,7 @@ arguments
     options.ClockOwner = ''
     options.ClockTolerance = []
     options.OriginRelation = []
+    options.Repeat (1,1) struct = struct()
     options.Fields (1,1) struct = struct()
     options.Edges = struct()
     options.SessionId (1,:) char = ''
@@ -128,6 +138,9 @@ if ~isempty(options.OriginRelation)
     % did2.convert.originRelation
     fields.origin_relation = options.OriginRelation;
 end
+if ~isempty(fieldnames(options.Repeat))
+    fields.repeat = repeatBlock(options.Repeat, value);
+end
 frame = options.Frame;
 if ischar(frame) || isstring(frame)
     frame = cellstr(frame);
@@ -142,3 +155,55 @@ if ~isempty(options.ClockOwner); named.clock_owner_id = char(options.ClockOwner)
 options.Files = {};
 doc = forward('time_reference', fields, named, options);
 end
+
+function r = repeatBlock(given, value)
+% the `repeat` block of [repeat is a schema field and a build option] (Jess
+% Haley, 2026-12-02) from the 'Repeat' option GIVEN, checked against the
+% time's VALUE
+extra = setdiff(fieldnames(given), {'count', 'period', 'gap'});
+if ~isempty(extra)
+    error('did2:build:badOption', '''Repeat'' holds count, period and gap; got %s.', ...
+        strjoin(extra, ', '));
+end
+if ~isfield(value, 'start')
+    error('did2:build:ruleViolated', 'A repeat needs a start (the first occurrence''s).');
+end
+hasPeriod = isfield(given, 'period') && ~isempty(given.period);
+hasGap = isfield(given, 'gap') && ~isempty(given.gap);
+if ~hasPeriod && ~hasGap
+    error('did2:build:ruleViolated', 'A repeat gives its period, its gap, or both.');
+end
+r = struct();
+if isfield(given, 'count') && ~isempty(given.count)
+    n = given.count;
+    if ~(isnumeric(n) && isscalar(n) && n >= 1 && n == round(n))
+        error('did2:build:badOption', 'A repeat''s count is a whole number, at least 1.');
+    end
+    r.count = double(n);
+end
+if hasPeriod; r.period = timeCell(given.period, 'period'); end
+if hasGap; r.gap = timeCell(given.gap, 'gap'); end
+if hasPeriod && hasGap && isfield(value, 'end') && isfield(value.start, 'seconds') ...
+        && isfield(value.('end'), 'seconds') && isfield(r.period, 'seconds') ...
+        && isfield(r.gap, 'seconds')
+    want = (value.('end').seconds - value.start.seconds) + r.gap.seconds;
+    if abs(r.period.seconds - want) > 1e-9 * max(1, abs(want))
+        error('did2:build:ruleViolated', ...
+            'A repeat with both: period = (end - start) + gap, so %g, not %g.', ...
+            want, r.period.seconds);
+    end
+end
+end
+
+function c = timeCell(v, what)
+% a repeat's period or gap: seconds, or a `time` value cell as given
+if isnumeric(v) && isscalar(v) && isfinite(v) && v >= 0
+    c = struct('seconds', double(v));
+elseif isstruct(v) && isscalar(v) && isfield(v, 'seconds')
+    c = v;
+else
+    error('did2:build:badOption', ...
+        'A repeat''s %s is non-negative seconds or a time cell {seconds, ...}.', what);
+end
+end
+

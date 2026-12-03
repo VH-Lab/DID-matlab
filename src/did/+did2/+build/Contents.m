@@ -111,7 +111,9 @@
 %     fit_metric_unit, and the time-model rules absolute_reading_no_origin,
 %     reading_one_epoch_frame, reading_end_not_before_start, origin_acyclic,
 %     time_shared_or_inline, assertion_no_time, relative_reading_owner (its
-%     origin is another document, see checkTimeOrigins); the `dimensions` / `covariates` rules are checked by
+%     origin is another document, see checkTimeOrigins), and one_kind_cell
+%     (one value cell, the kind's own: [a quantity cell is named for its
+%     kind]); the `dimensions` / `covariates` rules are checked by
 %     the builder's own dimension and covariate checks whether or not the
 %     schema names them; ingredient_in_formulation is known but needs the
 %     formulation, see checkDoseIngredients) -- an UNKNOWN rule is an error,
