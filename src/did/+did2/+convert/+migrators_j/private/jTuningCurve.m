@@ -164,6 +164,10 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %   Haley, 2026-11-17): F1 and F2 are NCIT:C94900 Fourier Analysis with
 %   `value.harmonic` 1 and 2, once the loaded schema declares
 %   tuning_curve.value.harmonic; until then they stay labels, as before.
+%   [a tuning curve from mean+F1 names its calculation] (Decided by Jess
+%   Haley, 2026-12-02): `mean+F1` writes no response type and sets
+%   EXTRA.meanPlusF1; jCalculation names the mean+F1 calculation as the
+%   curve's last input instead (no bare 'mean+F1' label, no new term).
 %
 %   OPTS.HalfHeight (family 'oridir'; [oridir half-height values], Jess
 %   Haley, 2026-11-09, did-schema did_v2_tuning_model_plan.md): the four
@@ -214,7 +218,8 @@ valueAxes = [];
 leafFields = struct();
 dropped = {};
 extra = struct('abs', struct('present', false, 'value', struct(), 'leafFields', struct()), ...
-    'notes', '', 'labelNote', [], 'axisNaming', '', 'carryReasons', {{}});
+    'notes', '', 'labelNote', [], 'axisNaming', '', 'carryReasons', {{}}, ...
+    'meanPlusF1', false);
 [v0, ~, o0] = jResponseVariable([]);   % no block: the source does not say
 response = struct('variable', v0, 'outcome', o0);
 if ~isstruct(srcBlk) || ~isscalar(srcBlk)
@@ -239,8 +244,16 @@ if ischar(rt) && ~isempty(rt)
     % [harmonic is a field beside the response type] (Jess Haley, 2026-11-17):
     % F1 / F2 are Fourier Analysis with `harmonic` 1 / 2, once the schema in
     % use declares tuning_curve.value.harmonic (siblings first)
-    [value.response_type, h] = jResponseType(rt, ...
-        jSchemaHasPath('tuning_curve', {'value', 'harmonic'}));
+    % [a tuning curve from mean+F1 names its calculation] (Decided by Jess
+    % Haley, 2026-12-02): a 'mean+F1' curve writes no response type; the
+    % caller (jCalculation) names the mean+F1 calculation as an input
+    [t, h, fromSource] = jResponseType(rt, ...
+        jSchemaHasPath('tuning_curve', {'value', 'harmonic'}), true);
+    if fromSource
+        extra.meanPlusF1 = true;
+    else
+        value.response_type = t;
+    end
     if ~isempty(h); value.harmonic = h; end
 end
 co = getf(props, {'coordinates'});
@@ -378,8 +391,15 @@ if any(strcmp(family, {'sf', 'tf'}))
     [ab, abName] = getfn(srcBlk, {'abs'});
     if ~isempty(abName) && isstruct(ab) && isscalar(ab)
         absHandled = true;
-        [av, ~, alf, ad, aresp] = jTuningCurve(ab, family);
+        [av, ~, alf, ad, aresp, aextra] = jTuningCurve(ab, family);
         dropped = [dropped, prefixed('abs.', ad)];
+        % [a tuning curve from mean+F1 names its calculation]: an abs block's
+        % response type has no home beside the absolute-value fits
+        % (jCalculation absPlacement carries any other abs value, carry-056);
+        % a mean+F1 one writes none, so it is listed here and still carries
+        if aextra.meanPlusF1
+            dropped{end+1} = 'abs.properties.response_type';
+        end
         % the second calculation states the main block's variable: an abs
         % block whose recognised spelling names ANOTHER response (dF/F beside
         % spikes/s) would not come back, so it stays unplaced ([spelling is

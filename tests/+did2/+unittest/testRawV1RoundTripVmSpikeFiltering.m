@@ -19,6 +19,11 @@ function tests = testRawV1RoundTripVmSpikeFiltering
 %   The fold to a `method` is unchanged: the raw block's `rm60Hz` lands in the
 %   bag as `filter.rm60_hz`, the spelling the renamed path gave it. A non-empty
 %   `spiketimes` is carried (carry-143), as before. No known findings.
+%
+%   [vmspike keeps its input sample interval] (Decided by Jess Haley,
+%   2026-12-03): `new_sampling_rate` is the parameter wikidata:Q137925352
+%   "sampling period", and round trips exactly
+%   (testTheInputSampleIntervalRoundTripsExactly).
 tests = functiontests(localfunctions);
 end
 
@@ -50,6 +55,28 @@ for v1 = {writerFilter('vfp_1', ''), namedFilter('vfp_n', '')}
     verifyFalse(testCase, r.carried);
     did2.unittest.helpers.verifyRoundTrip(testCase, r, ...
         sprintf('vmspikefilteringparameters (name "%s")', v1{1}.base.name), {});
+end
+end
+
+function testTheInputSampleIntervalRoundTripsExactly(testCase)
+% [vmspike keeps its input sample interval] (Decided by Jess Haley,
+% 2026-12-03, did-schema did_v2_go_forward_class_audit.md): v1
+% `new_sampling_rate` is the parameter wikidata:Q137925352 "sampling period",
+% not a resampling target, and the round trip restates it exactly: the
+% writer's interval (newsi = t_raw(2)-t_raw(1), here a 10 kHz recording's,
+% and one with no short decimal form) and the template's 0. None is carried.
+for value = {1e-4, 0, 1/30000}
+    v1 = namedFilter('vfp_si', '');
+    v1.vmspikefilteringparameters.new_sampling_rate = value{1};
+    v1 = jsondecode(jsonencode(v1));
+    out = runRaw(v1);
+    verifyEmpty(testCase, out.quarantine);
+    verifyEmpty(testCase, out.passthrough, 'folded, not carried');
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyFalse(testCase, r.carried);
+    label = sprintf('vmspikefilteringparameters (new_sampling_rate %s)', jsonencode(value{1}));
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {});
+    verifyTrue(testCase, any(strcmp(r.matched, 'vmspikefilteringparameters.new_sampling_rate')), label);
 end
 end
 
