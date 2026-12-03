@@ -952,8 +952,17 @@ for k = 1:n
                 arcStamp = baseField(arcB, 'creation_timestamp');
                 if isempty(arcStamp); arcStamp = baseField(arcB, 'datestamp'); end
                 if isempty(arcStamp); arcStamp = datestamp; end
+                % [every epoch clock time names its system's device] (T7, Jess
+                % Haley, 2026-12-03): the archive's clocks are its rig's
+                % (the system whose file navigator read it), owned by that
+                % rig's device
+                arcOwner = '';
+                if did2.convert.timeModel(options.SchemaCache) && isKey(systemIdByNavId, fnId) ...
+                        && isKey(deviceOfSystem, systemIdByNavId(fnId))
+                    arcOwner = deviceOfSystem(systemIdByNavId(fnId));
+                end
                 [crefs, cstats] = did2.convert.epochClockReferences( ...
-                    archiveEpochTable(arcB), char(epochDocId), char(sid), char(arcStamp));
+                    archiveEpochTable(arcB), char(epochDocId), char(sid), char(arcStamp), arcOwner);
                 if did2.convert.timeModel(options.SchemaCache)
                     % THE TIME MODEL: an archive's clock is the epoch's time on
                     % that clock; where epochMint wrote it for one device (the
@@ -2391,6 +2400,11 @@ for k = 1:n
     if strcmp(classOf{k}, 'relative_time_reference') && ~isempty(docIds{k})
         r = depValueOf(bodies{k}, 'referent_id');
         if ~isempty(r); anchorReferent(docIds{k}) = r; end
+    elseif strcmp(classOf{k}, 'time_reference') && ~isempty(docIds{k})
+        % the time model: a time is framed by its epoch ([times are linked
+        % from the time, not the epoch], Jess Haley, 2026-12-02)
+        r = depValueOf(bodies{k}, 'frame_id');
+        if ~isempty(r); anchorReferent(docIds{k}) = r; end
     end
 end
 for i = 1:numel(spikeCalcIdx)
@@ -3700,6 +3714,10 @@ for k = 1:numel(bodies)
     if strcmp(classOf{k}, 'relative_time_reference')
         r = depValueOf(b, 'referent_id');
         if ~isempty(r); referentOf(docIds{k}) = r; end
+    elseif strcmp(classOf{k}, 'time_reference')
+        % the time model: the epoch a time is onto is its frame
+        r = depValueOf(b, 'frame_id');
+        if ~isempty(r); referentOf(docIds{k}) = r; end
     elseif strcmp(classOf{k}, 'epoch') && isfield(b, 'entity') && isstruct(b.entity)
         lid = charField(b.entity, {'local_identifier'});
         if ~isempty(lid); epochLidOf(docIds{k}) = lid; end
@@ -4528,6 +4546,12 @@ for i = 1:numel(sampledIdx)
     if ~isempty(aid) && isKey(idxById, aid)
         ab = bodies{idxById(aid)};
         rid = depValueOf(ab, 'referent_id');
+        if isempty(rid)
+            % the time model (did-schema #306; [times are linked from the
+            % time, not the epoch], Jess Haley, 2026-12-02): pyraview's time is
+            % the epoch's time (did2.convert.epochTime), framed by the epoch
+            rid = depValueOf(ab, 'frame_id');
+        end
         if ~isempty(rid) && isKey(idxById, rid) && strcmp(classOf{idxById(rid)}, 'epoch')
             epochDocId = rid;
         end
@@ -4568,6 +4592,32 @@ end
 if ~isKey(idxById, pv.epochDocId); return; end
 eb = bodies{idxById(pv.epochDocId)};
 refIds = depValuesOf(eb, 'time_reference_id');
+if isempty(refIds)
+    % the time model ([times are linked from the time, not the epoch], Jess
+    % Haley, 2026-12-02): the epoch names no time; its extents are the
+    % time_reference documents framed by it (did2.convert.epochTime), other
+    % than the anchor itself
+    anchorId = '';
+    if isfield(bodies{pv.anchorIdx}, 'base'); anchorId = char(bodies{pv.anchorIdx}.base.id); end
+    ab = bodies{pv.anchorIdx};
+    if strcmp(classNameOf(ab), 'time_reference') && ~isempty(depValueOf(ab, 'clock_owner_id')) ...
+            && strcmp(depValueOf(ab, 'frame_id'), pv.epochDocId)
+        % [every epoch clock time names its system's device] (T7, Jess
+        % Haley, 2026-12-03): the anchor IS a device's time on the epoch
+        % (epochMint>ownPyraviewTimes names it only when it states that
+        % time's reading), so it is the epoch's own extent
+        state = 'equal';
+        return;
+    end
+    ids = idxById.keys;
+    for q = 1:numel(ids)
+        tb = bodies{idxById(ids{q})};
+        if strcmp(ids{q}, anchorId) || ~isstruct(tb) || ~strcmp(classNameOf(tb), 'time_reference')
+            continue;
+        end
+        if strcmp(depValueOf(tb, 'frame_id'), pv.epochDocId); refIds{end+1} = ids{q}; end %#ok<AGROW>
+    end
+end
 for r = 1:numel(refIds)
     if ~isKey(idxById, refIds{r}); continue; end
     [c2, s2, d2] = refValue(bodies{idxById(refIds{r})});
@@ -4589,6 +4639,10 @@ function [clk, startSec, dur] = refValue(b)
 % it still compare equal (Decided by Jess Haley, 2026-10-26 [clock terms get
 % nodes]: code compares clock nodes first, then the stored name changes).
 clk = ''; startSec = []; dur = [];
+if isstruct(b) && strcmp(classNameOf(b), 'time_reference')
+    [clk, startSec, dur] = timeModelRefValue(b);
+    return;
+end
 if ~isstruct(b) || ~isfield(b, 'relative_time_reference'); return; end
 v = b.relative_time_reference;
 if ~isstruct(v) || ~isfield(v, 'value') || ~isstruct(v.value); return; end
@@ -4606,6 +4660,42 @@ end
 if isfield(v, 'duration') && isstruct(v.duration) && isfield(v.duration, 'seconds') ...
         && ~isempty(v.duration.seconds)
     dur = double(v.duration.seconds);
+end
+end
+
+function [clk, startSec, dur] = timeModelRefValue(b)
+% the time model's time (did-schema #306): its v1 clock read from its reading,
+% origin and frame ([time readings have no clock term]: readers derive the
+% clock), start and extent in seconds. A seconds reading from the epoch (its
+% origin, else its one frame) is dev_local_time; a date-time is
+% exp_global_time, or utc with `Z` (did2.convert.epochTime). A time with no
+% reading states no clock (clk ''), as today's "during" anchor.
+clk = ''; startSec = []; dur = [];
+if ~isfield(b, 'time_reference') || ~isstruct(b.time_reference) ...
+        || ~isfield(b.time_reference, 'value') || ~isstruct(b.time_reference.value)
+    return;
+end
+v = b.time_reference.value;
+if ~isfield(v, 'start') || ~isstruct(v.start) || isempty(v.start); return; end
+s0 = v.start;
+if isfield(s0, 'seconds') && ~isempty(s0.seconds)
+    o = depValueOf(b, 'origin_id');
+    if ~isempty(o) && ~strcmp(o, depValueOf(b, 'frame_id')); return; end
+    clk = 'dev_local_time';
+    startSec = double(s0.seconds);
+    if isfield(v, 'end') && isstruct(v.end) && isfield(v.end, 'seconds') && ~isempty(v.end.seconds)
+        dur = double(v.end.seconds) - startSec;
+    end
+elseif isfield(s0, 'datetime') && ~isempty(s0.datetime)
+    r0 = did2.build.datetimeReading(s0);
+    if ~r0.ok; return; end
+    clk = 'exp_global_time';
+    if r0.instant; clk = 'utc'; end
+    startSec = r0.datenum;   % v1 stores a date clock's t0 as a datenum
+    if isfield(v, 'end') && isstruct(v.end) && isfield(v.end, 'datetime') && ~isempty(v.end.datetime)
+        r1 = did2.build.datetimeReading(v.end);
+        if r1.ok; dur = r1.datenum - r0.datenum; end
+    end
 end
 end
 

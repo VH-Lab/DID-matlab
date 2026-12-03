@@ -72,6 +72,59 @@ out = runJ(v1);
     'Validate', false, 'TargetVersion', 'did_v2');
 end
 
+function c = refClass()
+% the class of an epoch's extent: relative_time_reference today, time_reference
+% on the time model's schema (did-schema #306; [old time classes retire as the
+% new value lands], Jess Haley, 2026-12-02)
+c = did2.unittest.helpers.timeClassName();
+end
+
+function id = referentOf(out, ref)
+%REFERENTOF Whose clock an extent is on, in either shape.
+%   Today: its referent_id (the rig's device; the session document for an
+%   untied extent). The time model: its clock_owner_id, and with no owner (an
+%   untied extent) the session document of the epoch that frames it, as
+%   did2.convert.roundtrip.timeReferenceView reads it.
+if ~did2.convert.timeModel()
+    id = depValueOf(ref, 'referent_id');
+    return;
+end
+id = depValueOf(ref, 'clock_owner_id');
+if ~isempty(id); return; end
+frame = depValueOf(ref, 'frame_id');
+for k = 1:numel(out.migrated)
+    if strcmp(char(out.migrated{k}.get('base.id')), frame)
+        id = depValueOf(out.migrated{k}, 'session_id');
+        return;
+    end
+end
+end
+
+function id = anchorOf(ref)
+% what an extent is placed on: today its referent_id, on the time model its
+% frame_id (the epoch)
+if did2.convert.timeModel()
+    id = depValue(ref.toStruct(), 'frame_id');
+else
+    id = depValue(ref.toStruct(), 'referent_id');
+end
+end
+
+function verifyEpochAndItsTime(testCase, epoch, ref)
+%VERIFYEPOCHANDITSTIME The link between an epoch and its extent.
+%   Today: the epoch HOLDS the reference (its time_reference_id). The time
+%   model ([times are linked from the time, not the epoch], Jess Haley,
+%   2026-12-02): the epoch names no time; the time names the epoch by frame_id.
+eid = char(epoch.get('base.id'));
+if did2.convert.timeModel()
+    verifyEqual(testCase, depValueOf(ref, 'frame_id'), eid, 'the time is not framed by the epoch');
+    verifyEmpty(testCase, depValueOf(epoch, 'time_reference_id'), 'the epoch names a time');
+else
+    verifyEqual(testCase, depValueOf(epoch, 'time_reference_id'), ...
+        char(ref.get('base.id')), 'the epoch HOLDS the reference');
+end
+end
+
 function names = classNames(out)
 names = cell(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
@@ -135,7 +188,7 @@ function testEpochGainsATimeReferencePerClock(testCase)
     rigBodies('sess_1', 't00001', {'elem_1'}, 'rig1')]);
 epochs = ofClass(out, 'epoch');
 verifyEqual(testCase, numel(epochs), 1, 'one epoch for one epoch-id string');
-refs = ofClass(out, 'relative_time_reference');
+refs = ofClass(out, refClass());
 verifyEqual(testCase, numel(refs), 1, 'one reference for the one clock');
 
 % THE EDGE DIRECTION IS THE DECISION, so it is asserted in both directions
@@ -145,30 +198,40 @@ verifyEqual(testCase, numel(refs), 1, 'one reference for the one clock');
 % helper handles both. The first draft here read
 % `epochs{1}.get('depends_on')(1).name`, which MATLAB cannot evaluate at all --
 % you cannot index into the result of a function call.
-verifyEqual(testCase, depValueOf(epochs{1}, 'time_reference_id'), ...   % #88 edge name
-    char(refs{1}.get('base.id')), 'the epoch HOLDS the reference');
+verifyEpochAndItsTime(testCase, epochs{1}, refs{1});   % #88 edge name today
 % INVERTED 2026-10-26 (it read: anchored to the SESSION). Decided by Jess
 % Haley, 2026-10-26 [device clocks on one epoch]: the extent's referent is THAT
 % ACQUISITION SYSTEM (the v1 daqsystem's id, preserved), not the session.
 % Since [a rig's clock belongs to its device] (Jess Haley, 2026-11-19,
 % did-schema docs/plans/did_v2_standing_wiring_plan.md) the referent is the
 % rig's DEVICE entity, the one the acquisition system names by `device_id`.
-verifyEqual(testCase, depValueOf(refs{1}, 'referent_id'), rigDeviceOf(out, 'daq_rig1'), ...
+verifyEqual(testCase, referentOf(out, refs{1}), rigDeviceOf(out, 'daq_rig1'), ...
     'the reference is anchored to its rig''s device');
 verifyNotEmpty(testCase, rigDeviceOf(out, 'daq_rig1'), 'the rig names no device');
 verifyEqual(testCase, rep.epoch_extent_referent_device, 1);
 verifyEqual(testCase, rep.epoch_extent_refused_no_device, 0);
-verifyNotEqual(testCase, depValueOf(refs{1}, 'referent_id'), ...
+verifyNotEqual(testCase, referentOf(out, refs{1}), ...
     did2.unittest.helpers.sessionDocumentId('sess_doc_1', 'sess_1'));
-verifyNotEqual(testCase, depValueOf(refs{1}, 'referent_id'), ...
+verifyNotEqual(testCase, referentOf(out, refs{1}), ...
     char(epochs{1}.get('base.id')), 'anchoring to the epoch would be circular');
 
 % the clock and the extent, carried from the v1 block
-v = refs{1}.get('relative_time_reference.value');
-did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');   % by node [clock terms get nodes]
-verifyEqual(testCase, v.start.seconds, 0);
-% CHANGE 1 of the time model: the EXTENT is t1 - t0, not the raw t1.
-verifyEqual(testCase, v.duration.seconds, 452.709856, 'AbsTol', 1e-9);
+if did2.convert.timeModel()
+    % the time model (did-schema #306): dev_local_time is a seconds reading
+    % whose origin is the epoch ([time readings have no clock term]: readers
+    % derive the clock from origin and owner); the extent is end - start
+    v = refs{1}.get('time_reference.value');
+    verifyEqual(testCase, depValueOf(refs{1}, 'origin_id'), char(epochs{1}.get('base.id')), ...
+        'a dev_local_time reading has the epoch as its origin');
+    verifyEqual(testCase, v.start.seconds, 0);
+    verifyEqual(testCase, v.end.seconds - v.start.seconds, 452.709856, 'AbsTol', 1e-9);
+else
+    v = refs{1}.get('relative_time_reference.value');
+    did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');   % by node [clock terms get nodes]
+    verifyEqual(testCase, v.start.seconds, 0);
+    % CHANGE 1 of the time model: the EXTENT is t1 - t0, not the raw t1.
+    verifyEqual(testCase, v.duration.seconds, 452.709856, 'AbsTol', 1e-9);
+end
 end
 
 function testARigWhoseSystemNamesNoDeviceIsNotTheReferent(testCase)
@@ -187,9 +250,9 @@ v1 = [{sessionBody('sess_doc_1', 'sess_1', 'ref'), ...
 [outC, repC] = mintFrom(v1);
 assertEqual(testCase, repC.epoch_extent_referent_device, 1, 'premise: the control is tied');
 assertEqual(testCase, repC.epoch_extent_refused_no_device, 0);
-refsC = ofClass(outC, 'relative_time_reference');
+refsC = ofClass(outC, refClass());
 assertNumElements(testCase, refsC, 1);
-assertEqual(testCase, depValueOf(refsC{1}, 'referent_id'), rigDeviceOf(outC, 'daq_rig1'));
+assertEqual(testCase, referentOf(outC, refsC{1}), rigDeviceOf(outC, 'daq_rig1'));
 
 out = runJ(v1);
 removed = false;
@@ -208,8 +271,8 @@ verifyEqual(testCase, rep.epoch_extent_sources_seen, 1, 'the DENOMINATOR');
 verifyEqual(testCase, rep.epoch_extent_refused_no_system, 0, 'the system is found');
 verifyEqual(testCase, rep.epoch_extent_refused_no_device, 1);
 verifyEqual(testCase, rep.epoch_extent_referent_device, 0);
-for r = ofClass(out, 'relative_time_reference')
-    verifyNotEqual(testCase, depValueOf(r{1}, 'referent_id'), 'daq_rig1', ...
+for r = ofClass(out, refClass())
+    verifyNotEqual(testCase, referentOf(out, r{1}), 'daq_rig1', ...
         'a reference names the acquisition_configuration');
 end
 verifyTrue(testCase, any(strcmp(rep.epoch_extent_carried_source_ids, 'ee_1')), ...
@@ -246,7 +309,7 @@ out = mintFrom([{sessionBody('sess_doc_1', 'sess_1', 'ref'), ...
     elementEpochBody('ee_3', 'sess_1', 't00001', 'elem_3')}, ...
     rigBodies('sess_1', 't00001', {'elem_1', 'elem_2', 'elem_3'}, 'rig1')]);
 verifyEqual(testCase, numel(ofClass(out, 'epoch')), 1);
-verifyEqual(testCase, numel(ofClass(out, 'relative_time_reference')), 1, ...
+verifyEqual(testCase, numel(ofClass(out, refClass())), 1, ...
     'three documents, one epoch, one clock -> ONE reference');
 [~, rep] = mintFrom([{sessionBody('sess_doc_1', 'sess_1', 'ref'), ...
     elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1'), ...
@@ -287,7 +350,7 @@ v1 = elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1');
 v1.element_epoch.epoch_clock = 'no_time';
 [out, rep] = mintFrom([{sessionBody('sess_doc_1', 'sess_1', 'ref'), v1}, ...
     rigBodies('sess_1', 't00001', {'elem_1'}, 'rig1')]);
-verifyEmpty(testCase, ofClass(out, 'relative_time_reference'));
+verifyEmpty(testCase, ofClass(out, refClass()));
 verifyEqual(testCase, rep.epoch_extent_skipped_no_time, 1);
 verifyEqual(testCase, rep.epoch_extent_sources_seen, 1, ...
     'it was SEEN and refused -- not invisible');
@@ -317,10 +380,10 @@ function testAnUntiedEpochFromOneSourceKeepsTheSessionAnchor(testCase)
 [out, rep] = mintFrom({sessionBody('sess_doc_1', 'sess_1', 'ref'), ...
     elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1')});
 verifyEqual(testCase, numel(ofClass(out, 'epoch')), 1, 'the epoch is still minted');
-refs = ofClass(out, 'relative_time_reference');
+refs = ofClass(out, refClass());
 assertEqual(testCase, numel(refs), 1, 'one session-anchored reference');
 ep = ofClass(out, 'epoch');
-verifyEqual(testCase, depValueOf(refs{1}, 'referent_id'), depValueOf(ep{1}, 'session_id'), ...
+verifyEqual(testCase, referentOf(out, refs{1}), depValueOf(ep{1}, 'session_id'), ...
     'anchored on the session the epoch belongs to');
 verifyEqual(testCase, rep.epoch_extent_sources_seen, 1, 'the DENOMINATOR');
 verifyEqual(testCase, rep.epoch_extent_refused_no_system, 1);
@@ -344,10 +407,10 @@ b = elementEpochBody('ee_2', 'sess_1', 't00001', 'elem_2');
 c = elementEpochBody('ee_3', 'sess_1', 't00001', 'elem_3');
 [out, rep] = mintFrom({sessionBody('sess_doc_1', 'sess_1', 'ref'), a, b, c});
 verifyEqual(testCase, numel(ofClass(out, 'epoch')), 1, 'one epoch');
-refs = ofClass(out, 'relative_time_reference');
+refs = ofClass(out, refClass());
 assertEqual(testCase, numel(refs), 1, 'ONE session-anchored reference, not three');
 ep = ofClass(out, 'epoch');
-verifyEqual(testCase, depValueOf(refs{1}, 'referent_id'), depValueOf(ep{1}, 'session_id'), ...
+verifyEqual(testCase, referentOf(out, refs{1}), depValueOf(ep{1}, 'session_id'), ...
     'anchored on the session the epoch belongs to');
 verifyEqual(testCase, rep.epoch_extent_sources_seen, 3, 'the DENOMINATOR');
 verifyEqual(testCase, rep.epoch_extent_refused_no_system, 3);
@@ -368,7 +431,7 @@ b = elementEpochBody('ee_2', 'sess_1', 't00001', 'elem_2');
 c = elementEpochBody('ee_3', 'sess_1', 't00001', 'elem_3');
 c.element_epoch.t0_t1 = [0, 452.709857];
 [out, rep] = mintFrom({sessionBody('sess_doc_1', 'sess_1', 'ref'), a, b, c});
-verifyEmpty(testCase, ofClass(out, 'relative_time_reference'));
+verifyEmpty(testCase, ofClass(out, refClass()));
 verifyEqual(testCase, rep.epoch_extent_untied_epochs, 1);
 verifyEqual(testCase, rep.epoch_extent_untied_session_anchored, 0);
 verifyEqual(testCase, rep.epoch_extent_untied_several_sources_anchored, 0);
@@ -390,7 +453,7 @@ b.element_epoch.t0_t1 = [10, 0; 110, 100];
 [out, rep] = mintFrom({sessionBody('sess_doc_1', 'sess_1', 'ref'), a, b});
 verifyEqual(testCase, rep.epoch_extent_clocks_read, 4, ...
     'both sources were read, two clocks each');
-verifyEmpty(testCase, ofClass(out, 'relative_time_reference'));
+verifyEmpty(testCase, ofClass(out, refClass()));
 verifyEqual(testCase, rep.epoch_extent_untied_session_anchored, 0);
 verifyEqual(testCase, rep.epoch_extent_untied_epochs_carried, 1);
 verifyEqual(testCase, sort(rep.epoch_extent_carried_source_ids), {'ee_1', 'ee_2'});
@@ -407,14 +470,143 @@ b.element_epoch.t0_t1 = [0, 120.5];
 out = mintFrom([{sessionBody('sess_doc_1', 'sess_1', 'ref'), a, b}, ...
     rigBodies('sess_1', 't00001', {'elem_1'}, 'rig1'), ...
     rigBodies('sess_1', 't00001', {'elem_2'}, 'rig2')]);
-refs = ofClass(out, 'relative_time_reference');
+refs = ofClass(out, refClass());
 assertEqual(testCase, numel(refs), 2, 'one reference per system');
-referents = sort(cellfun(@(r) depValueOf(r, 'referent_id'), refs, 'UniformOutput', false));
+referents = sort(cellfun(@(r) referentOf(out, r), refs, 'UniformOutput', false));
 % each rig's device ([a rig's clock belongs to its device], Jess Haley 2026-11-19)
 verifyEqual(testCase, referents, sort({rigDeviceOf(out, 'daq_rig1'), rigDeviceOf(out, 'daq_rig2')}));
 verifyNotEqual(testCase, rigDeviceOf(out, 'daq_rig1'), rigDeviceOf(out, 'daq_rig2'));
 epochs = ofClass(out, 'epoch');
 verifyEqual(testCase, numel(epochs), 1, 'ONE epoch for the one recording');
+end
+
+function testTwoSystemsOnOneClockStayTwoTimesAndBothRoundTrip(testCase)
+% THE TIME MODEL ONLY (today's shape: testTwoSystemsOnOneEpochGiveTwoReferencesOfOneClock).
+% [every epoch clock time names its system's device] (Decided by Jess Haley,
+% 2026-12-03, T7): two systems read one epoch on one clock with different
+% t0_t1; each reading is its system's device's time, its id derived from
+% (epoch, clock, owner), so the two stay two times (did2.convert.keepTimesOnce
+% never drops a differing reading), and both element_epochs round trip.
+did2.unittest.helpers.assumeTimeModel(testCase, ...
+    'today''s two references per system are checked by testTwoSystemsOnOneEpochGiveTwoReferencesOfOneClock');
+a = elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1');
+b = elementEpochBody('ee_2', 'sess_1', 't00001', 'elem_2');
+b.element_epoch.t0_t1 = [0, 120.5];
+v1 = [{sessionBody('sess_doc_1', 'sess_1', 'ref'), a, b}, ...
+    rigBodies('sess_1', 't00001', {'elem_1'}, 'rig1'), ...
+    rigBodies('sess_1', 't00001', {'elem_2'}, 'rig2')];
+out = mintFrom(v1);
+times = ofClass(out, 'time_reference');
+owned = {};
+ends = [];
+for k = 1:numel(times)
+    t = times{k}.toStruct();
+    o = depValueOf(times{k}, 'clock_owner_id');
+    if isempty(o) || ~isfield(t.time_reference.value, 'start') || ~isfield(t.time_reference.value.start, 'seconds')
+        continue;
+    end
+    owned{end+1} = o; %#ok<AGROW>
+    ends(end+1) = t.time_reference.value.end.seconds; %#ok<AGROW>
+end
+verifyEqual(testCase, sort(owned), sort({rigDeviceOf(out, 'daq_rig1'), rigDeviceOf(out, 'daq_rig2')}), ...
+    'each system''s reading is its device''s time');
+verifyEqual(testCase, numel(unique(ends)), 2, 'the two differing readings are both kept');
+ids = cellfun(@(d) char(d.get('base.id')), times, 'UniformOutput', false);
+verifyEqual(testCase, numel(unique(ids)), numel(ids), 'no two times share an id');
+r = did2.convert.roundtrip.wholeBatch(v1, out);
+for id = {'ee_1', 'ee_2'}
+    bad = ~isempty(r.failures) && any(arrayfun(@(f) strcmp(f.source_id, id{1}), r.failures));
+    verifyFalse(testCase, bad, sprintf('%s does not round trip', id{1}));
+end
+end
+
+function testAPyraviewsEpochTimeIsItsSystemsDevicesTime(testCase)
+% THE TIME MODEL ONLY. [every epoch clock time names its system's device]
+% (Decided by Jess Haley, 2026-12-03, T7): a deferred pyraview's epoch time
+% that states the same reading on the epoch as one device's time is that
+% device's time: the pyraview names it (clock_owner_id the rig's device), no
+% owner-less copy is left, and the pyraview round trips. With no rig the
+% epoch is untied and its time names no owner (R3).
+did2.unittest.helpers.assumeTimeModel(testCase, 'pyraview''s epoch time has no owner today');
+span = [0, 452.709856];   % elementEpochBody's dev_local_time t0_t1
+for withRig = [true, false]
+    what = 'with its rig';
+    if ~withRig; what = 'untied'; end
+    v1 = {sessionBody('sess_doc_1', 'sess_1', 'ref'), ...
+        elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1'), ...
+        pyraviewBody('pv_1', 'sess_1', 't00001', 'elem_1', span)};
+    if withRig
+        v1 = [v1, rigBodies('sess_1', 't00001', {'elem_1'}, 'rig1')]; %#ok<AGROW>
+    end
+    [out, rep] = mintFrom(v1);
+    assertEqual(testCase, rep.pyraview_deferred_resolved, 1, what);
+    obs = [];
+    for k = 1:numel(out.migrated)
+        if strcmp(char(out.migrated{k}.get('base.id')), 'pv_1'); obs = out.migrated{k}; end
+    end
+    assertNotEmpty(testCase, obs, [what ': the pyraview''s observation keeps its v1 id']);
+    tid = depValueOf(obs, 'time_reference_id');
+    t = [];
+    for k = 1:numel(out.migrated)
+        if strcmp(char(out.migrated{k}.get('base.id')), tid); t = out.migrated{k}; end
+    end
+    assertNotEmpty(testCase, t, [what ': the pyraview names a time in the batch']);
+    if withRig
+        verifyEqual(testCase, depValueOf(t, 'clock_owner_id'), rigDeviceOf(out, 'daq_rig1'), ...
+            [what ': the time is the rig''s device''s']);
+        verifyEqual(testCase, rep.pyraview_times_owned, 1, what);
+    else
+        verifyEmpty(testCase, depValueOf(t, 'clock_owner_id'), [what ': no owner (R3)']);
+        verifyEqual(testCase, rep.pyraview_times_owned, 0, what);
+    end
+    % one time per reading on the epoch: no owner-less copy beside the owned one
+    readings = {};
+    for k = 1:numel(out.migrated)
+        b = out.migrated{k}.toStruct();
+        if ~strcmp(char(did2.unittest.helpers.classKey(out.migrated{k})), 'time_reference') ...
+                || ~strcmp(depValueOf(out.migrated{k}, 'frame_id'), depValueOf(t, 'frame_id')) ...
+                || ~isfield(b.time_reference.value, 'start') || ~isfield(b.time_reference.value.start, 'seconds')
+            continue;
+        end
+        readings{end+1} = sprintf('%.17g|%.17g', b.time_reference.value.start.seconds, ...
+            b.time_reference.value.end.seconds); %#ok<AGROW>
+    end
+    verifyEqual(testCase, numel(unique(readings)), numel(readings), ...
+        [what ': two times state one reading on the epoch']);
+    r = did2.convert.roundtrip.wholeBatch(v1, out);
+    bad = ~isempty(r.failures) && any(arrayfun(@(f) strcmp(f.source_id, 'pv_1'), r.failures));
+    verifyFalse(testCase, bad, [what ': the pyraview does not round trip']);
+end
+end
+
+function v1 = pyraviewBody(docId, sessionId, epochId, elementId, span)
+%PYRAVIEWBODY A did_v1 `pyraview` as makePyraviewDoc writes it (NDI-matlab
+%   +ndi/+gui/+app/+pyraview/makePyraviewDoc.m; the high-pass shape of
+%   testRawV1RoundTripPyraview's writerShape), on EPOCHID with
+%   epochclocktimes dev_local_time t0_t1 SPAN.
+sr = 20000;
+steps = [100 10 10];
+v1 = did2.unittest.helpers.ndiDocument('pyraview', 'Id', docId, ...
+    'SessionId', sessionId, 'Datestamp', '2024-03-23T13:47:40.237Z');
+v1.epochid = struct('epochid', epochId);
+v1.pyraview = struct('label', 'high', 'nativeRate', sr, 'nativeStartTime', span(1), ...
+    'channels', 4, 'dataType', 'double', 'decimationLevels', steps, ...
+    'decimationSamplingRates', sr ./ cumprod(steps), ...
+    'decimationStartTimes', span(1) * ones(numel(steps), 1));
+v1.filter = struct('label', 'high', 'type', 'high', 'algorithm', 'chebyshev_1', ...
+    'parameters', struct('sampleFrequency', sr, 'order', 4, 'filterFrequency', 300, ...
+    'passBandRipple', 0.8, 'stopbandAttentuation', NaN));
+v1.epochclocktimes = struct('clocktype', 'dev_local_time', 't0_t1', span(:));
+v1 = did2.unittest.helpers.setDependency(v1, 'element_id', elementId);
+info = struct('name', {}, 'locations', {});
+for i = 1:numel(steps)
+    info(i) = struct('name', sprintf('level%d.bin', i), 'locations', struct( ...
+        'delete_original', 1, 'uid', sprintf('%s_L%d', docId, i), ...
+        'location', sprintf('/tmp/pyraview_%s_L%d.bin', docId, i), ...
+        'parameters', '', 'location_type', 'file', 'ingest', 1));
+end
+v1.files.file_info = info;
+v1 = jsondecode(jsonencode(v1, 'ConvertInfAndNaN', false));
 end
 
 function c = rigBodies(sessionId, epochId, elementIds, rigName)
@@ -1069,12 +1261,22 @@ verifyFalse(testCase, hasDep(s, 'instrument_id'), ...
 % `extraBodies` without an arming entry, so they were validated and then dropped
 % while the epoch kept pointing at them. Asserting the edge EXISTS is not
 % enough; the document it names has to be in the batch.
-verifyTrue(testCase, hasDep(s, 'time_reference_id'));   % #88 edge name
-target = depValueOf(epochs{1}, 'time_reference_id');
-refIds = cellfun(@(d) char(d.get('base.id')), ofClass(out, 'relative_time_reference'), ...
-    'UniformOutput', false);
-verifyTrue(testCase, any(strcmp(refIds, target)), ...
-    'the epoch names a relative_reference that is NOT in the batch -- a dangling edge');
+if did2.convert.timeModel()
+    % [times are linked from the time, not the epoch] (Jess Haley,
+    % 2026-12-02): the epoch names no time; a time in the batch names it
+    verifyFalse(testCase, hasDep(s, 'time_reference_id'), 'the epoch names a time');
+    frames = cellfun(@(d) depValueOf(d, 'frame_id'), ofClass(out, refClass()), ...
+        'UniformOutput', false);
+    verifyTrue(testCase, any(strcmp(frames, char(s.base.id))), ...
+        'no time in the batch is framed by the epoch');
+else
+    verifyTrue(testCase, hasDep(s, 'time_reference_id'));   % #88 edge name
+    target = depValueOf(epochs{1}, 'time_reference_id');
+    refIds = cellfun(@(d) char(d.get('base.id')), ofClass(out, refClass()), ...
+        'UniformOutput', false);
+    verifyTrue(testCase, any(strcmp(refIds, target)), ...
+        'the epoch names a relative_reference that is NOT in the batch -- a dangling edge');
+end
 end
 
 function testPassOneBehaviourIsUnchangedByTheMint(testCase)
@@ -1453,6 +1655,17 @@ for k = 1:nClocks
     clocks{k}  = sprintf('dev_local_time_%d', k);
     t0t1(:, k) = [0; 10 * k];
 end
+if did2.convert.timeModel()
+    % the time model places only the clocks it decides (did2.convert.epochTime:
+    % dev_local_time, exp_global_time, utc; a suffixed name is not placed), and
+    % one time per (epoch, clock): N distinct real bodies need N decided clocks
+    placed = {'dev_local_time', 'exp_global_time', 'utc'};
+    assert(nClocks <= numel(placed), 'at most %d decided clocks', numel(placed));
+    clocks = placed(1:nClocks);
+    for k = 1:nClocks
+        if k == 1; t0t1(:, k) = [0; 10]; else; t0t1(:, k) = [738000; 738000.5]; end
+    end
+end
 v1 = struct();
 v1.document_class = struct('class_name', 'daqreader_epochdata_ingested', ...
     'class_version', '1.0.0', ...
@@ -1566,7 +1779,7 @@ verifyNumElements(testCase, ofClass(out, 'acquisition_metadata_file'), 1, ...
     'body 1 still takes the source document''s slot');
 verifyEmpty(testCase, ofClass(out, 'daqmetadatareader_epochdata_ingested'), ...
     'the source class must not survive alongside the fold');
-verifyNumElements(testCase, ofClass(out, 'relative_time_reference'), 2, ...
+verifyNumElements(testCase, ofClass(out, refClass()), 2, ...
     'bodies 2..N must be APPENDED -- the half that did not exist before');
 end
 
@@ -1575,12 +1788,12 @@ function testTheMintedReferencesAreTheEmittersOwnAndKeepTheirIds(testCase)
 % built must be the bodies that landed, id for id, or the batch holds something
 % nobody minted.
 [out, ~] = mintWithArming(oneMetadataBatch(), foldPlusNReferences(2));
-landed = ofClass(out, 'relative_time_reference');
+landed = ofClass(out, refClass());
 ids = sort(cellfun(@(d) char(d.get('base.id')), landed, 'UniformOutput', false));
 verifyNumElements(testCase, unique(ids), 2, ...
     'two distinct reference documents, not one document counted twice');
 for k = 1:numel(landed)
-    verifyNotEmpty(testCase, depValue(landed{k}.toStruct(), 'referent_id'), ...
+    verifyNotEmpty(testCase, anchorOf(landed{k}), ...
         'a reference with no referent is the empty-required-edge pattern');
 end
 end
@@ -1652,7 +1865,7 @@ verifyEqual(testCase, rep.metadata_ingested_folds_withheld, 1);
 verifyEqual(testCase, rep.metadata_refused_unsafe_output, 1);
 verifyNumElements(testCase, ofClass(out, 'daqmetadatareader_epochdata_ingested'), 1, ...
     'the ORIGINAL passthrough stays in the batch; nothing is lost');
-verifyEmpty(testCase, ofClass(out, 'relative_time_reference'), ...
+verifyEmpty(testCase, ofClass(out, refClass()), ...
     'and the extras minted for it do not land');
 end
 
@@ -1691,10 +1904,12 @@ did2.unittest.helpers.installSchemaPath(testCase, ...
 try
     % `relative_reference` until did-schema #88, which renamed it
     % `relative_time_reference` (the referent edge is `referent_id`).
-    did2.schema.cache.shared().getClass('relative_time_reference');
+    % on the time model's schema (did-schema #306) the extents are
+    % time_reference: probing today's class there would filter every test
+    did2.schema.cache.shared().getClass(refClass());
 catch err
     assumeFail(testCase, ...
-        ['DID_SCHEMA_PATH does not resolve relative_time_reference (' ...
+        ['DID_SCHEMA_PATH does not resolve ' refClass() ' (' ...
          err.message ').']);
 end
 out = runJ(oneMetadataBatch());
@@ -1713,7 +1928,7 @@ verifyGreaterThan(testCase, rep.mint_quarantined, 0, ...
     'the bad extra is quarantined loudly, on a 0-quarantine gate');
 verifyNumElements(testCase, ofClass(out, 'daqmetadatareader_epochdata_ingested'), 1, ...
     'the ORIGINAL passthrough stays -- the untouched did_v1 carry');
-verifyEmpty(testCase, ofClass(out, 'relative_time_reference'));
+verifyEmpty(testCase, ofClass(out, refClass()));
 end
 
 function bodies = foldPlusUnreferencedExtent(b)
@@ -1729,7 +1944,10 @@ refs = realEpochExtentReferences(1);
 bad = refs{1};
 blanked = false;
 for k = 1:numel(bad.depends_on)
-    if any(strcmp(char(bad.depends_on(k).name), {'referent_id', 'relative_to'}))
+    % on the time model's schema (did-schema #306) the epoch time's required
+    % anchor is its frame (rule reading_one_epoch_frame: a seconds reading
+    % has one epoch frame), so that edge is the one blanked there
+    if any(strcmp(char(bad.depends_on(k).name), {'referent_id', 'relative_to', 'frame_id'}))
         if isfield(bad.depends_on, 'value'); bad.depends_on(k).value = ''; end
         if isfield(bad.depends_on, 'document_id'); bad.depends_on(k).document_id = ''; end
         blanked = true;

@@ -85,6 +85,7 @@ end
 % ===================== writers, on today's schema ==========================
 
 function testTheBuilderWritesTheNodeWithTheSchemasName(testCase)
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 c = did2.schema.cache.shared();
 names = boundClockNames(c, 'relative_time_reference');
 if isempty(names)
@@ -108,6 +109,7 @@ function testTheWrittenNodePassesTheBindingCheckOnTodaysSchema(testCase)
 % The binding check admits a value whose node is in no member when its name
 % is (did2.schema.cache, bindingValueNotInSet), so writing the node cannot be
 % refused while the schema still lists empty nodes.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 prev = did2.schema.cache.strictMode('BindingConformance', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('BindingConformance', prev));
 for c = {'utc', 'dev_local_time', 'dev_global_time', 'exp_global_time'}
@@ -133,6 +135,7 @@ end
 % ===================== writers and readers, after the flip =================
 
 function testAfterTheFlipTheBuilderWritesTheLabel(testCase)
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 flipClocks(testCase);
 ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
     'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', false);
@@ -148,6 +151,7 @@ verifyEqual(testCase, ref.relative_time_reference.value.clock.name, 'UTC');
 end
 
 function testAfterTheFlipBothShapesPassTheBindingCheck(testCase)
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 flipClocks(testCase);
 prev = did2.schema.cache.strictMode('BindingConformance', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('BindingConformance', prev));
@@ -162,6 +166,7 @@ end
 function testANodeAndANodelessMemberAreOneClock(testCase)
 % The mixed family silentLoss's header warned about: one member written with
 % the node, one without. They are the same clock and must collide.
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 docs = epochWithClocks({struct('node', 'EMPTY:0000403', 'name', 'dev_local_time'), ...
     struct('node', '', 'name', 'dev_local_time')});
 rep = did2.validate.silentLoss(docs);
@@ -172,6 +177,7 @@ verifyEqual(testCase, rep.family_uniqueness_violation_count, 1);
 end
 
 function testALabelAndAHandleAreOneClock(testCase)
+did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
 docs = epochWithClocks({struct('node', '', 'name', 'device global time'), ...
     struct('node', '', 'name', 'dev_global_time')});
 rep = did2.validate.silentLoss(docs);

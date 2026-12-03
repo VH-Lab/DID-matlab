@@ -181,6 +181,9 @@ classdef cache < handle
         % Per field type name: does it name a value class (namesValueClass)?
         % Pure in the loaded schemas, as above.
         valueClassMemo
+        % Per (class, value kind): the field holding the value cell
+        % (valueCellField). Pure in the loaded schemas, as above.
+        cellFieldMemo
         % Class name -> its schema file, found recursively under schemaPath
         % (did2.schema.cache.classFilesIn; [schema folders by family]).
         classFiles
@@ -199,6 +202,7 @@ classdef cache < handle
             obj.rehydrateMemo = containers.Map('KeyType', 'char', 'ValueType', 'any');
             obj.matrixPathMemo = containers.Map('KeyType', 'char', 'ValueType', 'any');
             obj.valueClassMemo = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+            obj.cellFieldMemo = containers.Map('KeyType', 'char', 'ValueType', 'any');
             obj.classFiles = did2.schema.cache.classFilesIn(schemaPath);
             obj.loadRegistry();
         end
@@ -240,6 +244,17 @@ classdef cache < handle
                     s.fields = expanded;
                     obj.loadedClasses(className) = s;
                 end
+            end
+            % A value kind's own cell, named for the kind ([a quantity cell
+            % is named for its kind], Jess Haley, 2026-12-02), is the
+            % statement's cell and holds a series, as `value` did: its slots
+            % are marked `kind_cell_slot` for did2.schema.numericShapeFields.
+            % A copy embedded elsewhere (a dose's `mass`) is not
+            % (valueCellDef drops the mark).
+            [tagged, changed] = did2.schema.cache.markKindCell(s, className);
+            if changed
+                s = tagged;
+                obj.loadedClasses(className) = s;
             end
         end
 
@@ -830,6 +845,141 @@ classdef cache < handle
                 obj
             end
             tf = strcmp(obj.layout, 'flat');
+        end
+
+        function [name, def, owner] = valueCellField(obj, className, kind)
+            % valueCellField - the field that holds the value cell of a
+            %   document of CLASSNAME with value kind KIND: its NAME, its
+            %   field definition DEF, and the class that declares it, OWNER
+            %   (the block it sits in on a nested schema). '' / [] / '' when
+            %   the document holds no value cell.
+            %
+            %   ASKED OF THE SCHEMA, as isFlat is. The cell is declared by
+            %   the value kind in the document's chain (a descendant of
+            %   `value`: the kind a direction lists, or the kind a named
+            %   calculator or clock_alignment carries in its own chain). It is
+            %   that class's own field named for the kind (did-schema
+            %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+            %   Haley, 2026-12-02 [a quantity cell is named for its kind]:
+            %   `mass`, `ph`, `voltage`, ...), else its own field `value`
+            %   (today's role field, did-schema `main`). The most derived
+            %   kind in the chain wins.
+            arguments
+                obj
+                className (1,:) char
+                kind (1,:) char = ''
+            end
+            key = [className '|' kind];
+            if isKey(obj.cellFieldMemo, key)
+                hit = obj.cellFieldMemo(key);
+                [name, def, owner] = hit{:};
+                return;
+            end
+            name = '';
+            def = [];
+            owner = '';
+            chain = obj.documentChain(className, kind);
+            for k = 1:numel(chain)
+                c = chain{k};
+                if ~strcmp(c, 'value') && ~any(strcmp(obj.superclasses(c), 'value'))
+                    continue;
+                end
+                own = obj.ownFields(c);
+                byKind = [];
+                byRole = [];
+                for j = 1:numel(own)
+                    if ~isstruct(own{j}) || ~isfield(own{j}, 'name')
+                        continue;
+                    end
+                    if strcmp(char(own{j}.name), c)
+                        byKind = own{j};
+                    elseif strcmp(char(own{j}.name), 'value')
+                        byRole = own{j};
+                    end
+                end
+                if ~isempty(byKind)
+                    name = c;
+                    def = byKind;
+                    owner = c;
+                elseif ~isempty(byRole)
+                    name = 'value';
+                    def = byRole;
+                    owner = c;
+                end
+            end
+            obj.cellFieldMemo(key) = {name, def, owner};
+        end
+
+        function [v, external, name] = valueCellIn(obj, s)
+            % valueCellIn - a document's value cell, read in either layout.
+            %
+            %   [V, EXTERNAL, NAME] = obj.valueCellIn(S): V is the cell S
+            %   holds (in the field valueCellField names; at the top level of
+            %   a flat document, in its kind's block of a nested one), or []
+            %   when S holds none; EXTERNAL is true when the value's bytes are
+            %   in data bodies: `external` true (did-schema [data_body flag is
+            %   external], Jess Haley, 2026-12-01), declared by `value` and so
+            %   at the top level of a flat document beside the cell, never in
+            %   it ([external is declared on value, not in the kind cell],
+            %   2026-12-03), or today's `data_body` true; NAME is
+            %   the cell's field name. A document stamped did_v1, or of a class
+            %   this schema does not hold, has none.
+            arguments
+                obj
+                s (1,1) struct
+            end
+            v = [];
+            external = false;
+            name = '';
+            if ~isfield(s, 'document_class') || ~isstruct(s.document_class) ...
+                    || ~isfield(s.document_class, 'class_name') ...
+                    || did2.schema.isV1Stamp(s, 'Explicit', true)
+                return;
+            end
+            className = char(s.document_class.class_name);
+            if ~obj.hasClass(className)
+                return;
+            end
+            kind = '';
+            if isfield(s.document_class, 'superclasses')
+                try
+                    kind = obj.documentValueKind(className, ...
+                        obj.superclassClassNames(s.document_class.superclasses));
+                catch
+                    kind = '';
+                end
+            end
+            [name, ~, owner] = obj.valueCellField(className, kind);
+            flatDoc = ~isfield(s, 'base') && isfield(s, 'id');
+            holders = {};
+            cellHolder = [];
+            if flatDoc
+                holders = {s};
+                cellHolder = s;
+            else
+                names = setdiff(fieldnames(s), {'document_class', 'depends_on', 'file', 'files'}, 'stable');
+                for k = 1:numel(names)
+                    if isstruct(s.(names{k})) && isscalar(s.(names{k}))
+                        holders{end+1} = s.(names{k}); %#ok<AGROW>
+                    end
+                end
+                if ~isempty(owner) && isfield(s, owner) && isstruct(s.(owner)) && isscalar(s.(owner))
+                    cellHolder = s.(owner);
+                end
+            end
+            if ~isempty(name) && isstruct(cellHolder) && isfield(cellHolder, name)
+                v = cellHolder.(name);
+            end
+            for k = 1:numel(holders)
+                for flag = {'external', 'data_body'}
+                    if isfield(holders{k}, flag{1})
+                        d = holders{k}.(flag{1});
+                        if (islogical(d) || isnumeric(d)) && ~isempty(d) && all(d(:))
+                            external = true;
+                        end
+                    end
+                end
+            end
         end
 
         function tf = hasTimeModel(obj)
@@ -1625,6 +1775,41 @@ classdef cache < handle
     end
 
     methods (Static)
+        function [s, changed] = markKindCell(s, className)
+            % markKindCell - S (a parsed class) with the slots of its own
+            %   cell named for CLASSNAME marked `kind_cell_slot`, when the
+            %   class descends directly from `value` (see getClass).
+            changed = false;
+            if ~isfield(s, 'document_class') || ~isfield(s.document_class, 'superclasses') ...
+                    || isempty(s.document_class.superclasses) || ~isfield(s, 'fields') ...
+                    || isempty(s.fields)
+                return;
+            end
+            sc = s.document_class.superclasses;
+            if iscell(sc); sc = [sc{:}]; end
+            if ~isstruct(sc) || ~isfield(sc, 'class_name') || ~any(strcmp({sc.class_name}, 'value'))
+                return;
+            end
+            defs = did2.schema.cache.asCellOfDefs(s.fields);
+            for k = 1:numel(defs)
+                d = defs{k};
+                if ~isstruct(d) || ~isfield(d, 'name') || ~strcmp(char(d.name), className) ...
+                        || ~isfield(d, 'fields') || isempty(d.fields)
+                    continue;
+                end
+                subs = did2.schema.cache.asCellOfDefs(d.fields);
+                for j = 1:numel(subs)
+                    subs{j}.kind_cell_slot = true;
+                end
+                d.fields = subs;
+                defs{k} = d;
+                changed = true;
+            end
+            if changed
+                s.fields = defs;
+            end
+        end
+
         function tf = declaresLogicalBlock(fieldDef)
             % declaresLogicalBlock - true when FIELDDEF (a `value` field
             %   definition) declares the block {logical: boolean} and nothing
@@ -2884,6 +3069,14 @@ classdef cache < handle
             %   expanded, so a schema with no reference reads exactly as
             %   before. A class's own reference to itself (voltage.value is
             %   type `voltage`) is never expanded.
+            %
+            %   A CHOICE OF LEAVES ([a field may be typed as one of two value
+            %   leaves], Jess Haley, 2026-12-03; did-schema #306): a `type`
+            %   that is a LIST of value classes (["time", "datetime"], JSON
+            %   Schema's own spelling of a union) takes every listed class's
+            %   `value` cell, told apart by which leaf's tag slot is present
+            %   (expandLeafChoice). A `type` that is one name reads exactly as
+            %   before.
             out = raw;
             changed = false;
             defs = obj.toCellArray(raw);
@@ -2899,6 +3092,11 @@ classdef cache < handle
                         defs{k} = d;
                         changed = true;
                     end
+                    continue;
+                end
+                if iscell(d.type) || (isstring(d.type) && ~isscalar(d.type))
+                    defs{k} = obj.expandLeafChoice(d, ownerClass);
+                    changed = true;
                     continue;
                 end
                 typeName = char(d.type);
@@ -2918,16 +3116,222 @@ classdef cache < handle
             end
         end
 
+        function d = expandLeafChoice(obj, d, ownerClass)
+            % expandLeafChoice - a field whose `type` is a list of value
+            %   classes, given the union of their `value` cells ([a field may
+            %   be typed as one of two value leaves], Jess Haley, 2026-12-03).
+            %
+            %   D.fields becomes every listed leaf's cell fields, in list
+            %   order, each name once: a name two leaves both declare must be
+            %   declared identically but for its `documentation` (approximate,
+            %   tolerance: each leaf words them for itself), or the schema is
+            %   refused (did2:schema:leafChoice). The first leaf's wording is
+            %   kept. D.leaf_choice records,
+            %   per leaf, its `leaf` name, its `tag` (the slot that says a
+            %   cell is that leaf: its first `canonical` field, else the
+            %   first field its cell requires, else its first field) and the
+            %   `fields` it declares. D.type becomes `structure`, so every
+            %   reader that does not know the choice sees an ordinary
+            %   composite; validateQuantityCells and did2.build (fillField)
+            %   judge a cell as the one leaf whose tag it carries.
+            leaves = reshape(cellstr(d.type), 1, []);
+            fieldName = '';
+            if isfield(d, 'name'); fieldName = char(d.name); end
+            where = sprintf('%s.%s', ownerClass, fieldName);
+            if numel(leaves) < 2 || numel(unique(leaves)) ~= numel(leaves)
+                error('did2:schema:leafChoice', ...
+                    '%s: a list `type` names two or more different value classes; got [%s].', ...
+                    where, strjoin(leaves, ', '));
+            end
+            merged = {};
+            mergedNames = {};
+            choice = struct('leaf', {}, 'tag', {}, 'fields', {});
+            for j = 1:numel(leaves)
+                leaf = leaves{j};
+                if ~obj.namesValueClass(leaf)
+                    error('did2:schema:leafChoice', ...
+                        '%s: "%s" in its `type` is not a value class.', where, leaf);
+                end
+                cellDef = obj.valueCellDef(leaf);
+                subs = {};
+                if ~isempty(cellDef) && isfield(cellDef, 'fields')
+                    subs = obj.toCellArray(cellDef.fields);
+                end
+                if isempty(subs)
+                    error('did2:schema:leafChoice', ...
+                        '%s: "%s" has no value cell, so no slot tells it apart.', where, leaf);
+                end
+                names = cell(1, numel(subs));
+                for i = 1:numel(subs)
+                    names{i} = char(subs{i}.name);
+                    at = find(strcmp(mergedNames, names{i}), 1);
+                    if isempty(at)
+                        merged{end+1} = subs{i}; %#ok<AGROW>
+                        mergedNames{end+1} = names{i}; %#ok<AGROW>
+                    elseif ~isequaln(obj.withoutDocumentation(merged{at}), ...
+                            obj.withoutDocumentation(subs{i}))
+                        error('did2:schema:leafChoice', ...
+                            ['%s: "%s" is declared differently by the leaves it ' ...
+                             'chooses between, so the cell has no one shape.'], ...
+                            where, names{i});
+                    end
+                end
+                choice(end+1) = struct('leaf', leaf, 'tag', obj.leafTag(leaf, subs), ...
+                    'fields', {names}); %#ok<AGROW>
+            end
+            tags = {choice.tag};
+            if numel(unique(tags)) ~= numel(tags) ...
+                    || any(arrayfun(@(c) any(ismember(setdiff(tags, {c.tag}), c.fields)), choice))
+                error('did2:schema:leafChoice', ...
+                    ['%s: the leaves [%s] cannot be told apart: a tag slot (%s) is ' ...
+                     'declared by more than one of them.'], where, strjoin(leaves, ', '), ...
+                    strjoin(tags, ', '));
+            end
+            d.fields = merged;
+            d.leaf_choice = choice;
+            d.type = 'structure';
+        end
+
+        function d = withoutDocumentation(obj, d)
+            % withoutDocumentation - field declaration D with every
+            %   `documentation` removed, at every depth of its `fields`
+            if isfield(d, 'documentation'); d = rmfield(d, 'documentation'); end
+            if isfield(d, 'fields') && ~isempty(d.fields)
+                subs = obj.toCellArray(d.fields);
+                for i = 1:numel(subs)
+                    subs{i} = obj.withoutDocumentation(subs{i});
+                end
+                d.fields = subs;
+            end
+        end
+
+        function tf = holdsOnlyBlanks(obj, el, subs)
+            % holdsOnlyBlanks - true when every field of the struct EL is
+            %   empty or its declaration's blank_value (a sub-struct judged
+            %   the same way against its own sub-fields)
+            tf = true;
+            for f = reshape(fieldnames(el), 1, [])
+                v = el.(f{1});
+                if isempty(v); continue; end
+                d = [];
+                for i = 1:numel(subs)
+                    if strcmp(char(subs{i}.name), f{1}); d = subs{i}; break; end
+                end
+                if isempty(d); tf = false; return; end
+                if isstruct(v) && isscalar(v) && isfield(d, 'fields') && ~isempty(d.fields)
+                    if ~obj.holdsOnlyBlanks(v, obj.toCellArray(d.fields)); tf = false; return; end
+                elseif ~(isfield(d, 'blank_value') && isequaln(v, d.blank_value))
+                    tf = false;
+                    return;
+                end
+            end
+        end
+
+        function tag = leafTag(obj, leaf, subs)
+            % leafTag - the slot that says a cell is LEAF: its first
+            %   `canonical` field (time: seconds), else the first field its
+            %   cell requires (datetime: datetime), else its first field.
+            canon = did2.schema.classCanonical(leaf, obj);
+            if ~isempty(canon)
+                tag = char(canon{1});
+                return;
+            end
+            for i = 1:numel(subs)
+                if isfield(subs{i}, 'mustBeNonEmpty') && isequal(subs{i}.mustBeNonEmpty, true)
+                    tag = char(subs{i}.name);
+                    return;
+                end
+            end
+            tag = char(subs{1}.name);
+        end
+
+        function validateLeafChoice(obj, value, fieldDef, path, excused)
+            % validateLeafChoice - raise did2:validation:leafChoice unless
+            %   every element of VALUE carries exactly one leaf's tag slot
+            %   and only fields that leaf declares; then judge it as that
+            %   leaf's value cell (validateQuantityCells, strict) ([a field
+            %   may be typed as one of two value leaves], Jess Haley,
+            %   2026-12-03).
+            if isstruct(value)
+                elems = num2cell(reshape(value, 1, []));
+            elseif iscell(value)
+                elems = reshape(value, 1, []);
+            else
+                error('did2:validation:leafChoice', ...
+                    '"%s" is one of [%s] and must be a struct, got %s.', path, ...
+                    strjoin({fieldDef.leaf_choice.leaf}, ', '), class(value));
+            end
+            choice = fieldDef.leaf_choice;
+            subs = obj.toCellArray(fieldDef.fields);
+            subNames = cellfun(@(x) char(x.name), subs, 'UniformOutput', false);
+            for e = 1:numel(elems)
+                el = elems{e};
+                elPath = path;
+                if numel(elems) > 1; elPath = sprintf('%s(%d)', path, e); end
+                if ~isstruct(el) || ~isscalar(el)
+                    error('did2:validation:leafChoice', ...
+                        '"%s" is one of [%s] and must be a struct, got %s.', elPath, ...
+                        strjoin({choice.leaf}, ', '), class(el));
+                end
+                if isempty(fieldnames(el)); continue; end
+                has = arrayfun(@(c) isfield(el, c.tag) && ~isempty(el.(c.tag)), choice);
+                if ~any(has) && obj.holdsOnlyBlanks(el, subs)
+                    continue;   % an absent value (buildBlankDocument's blanks): not judged
+                end
+                if nnz(has) ~= 1
+                    error('did2:validation:leafChoice', ...
+                        ['"%s" must carry exactly one of the slots [%s] (one per ' ...
+                         'leaf: [%s]); it carries %d.'], elPath, strjoin({choice.tag}, ', '), ...
+                        strjoin({choice.leaf}, ', '), nnz(has));
+                end
+                c = choice(has);
+                extra = setdiff(fieldnames(el), c.fields, 'stable');
+                if ~isempty(extra)
+                    error('did2:validation:leafChoice', ...
+                        ['"%s" is a %s (its `%s` is present) and carries field(s) %s ' ...
+                         'a %s does not declare.'], elPath, c.leaf, c.tag, ...
+                        strjoin(strcat('"', reshape(extra, 1, []), '"'), ', '), c.leaf);
+                end
+                leafDef = struct('name', fieldDef.name, 'type', c.leaf, ...
+                    'fields', {subs(ismember(subNames, c.fields))});
+                obj.validateQuantityCells(el, leafDef, elPath, true, excused);
+            end
+        end
+
         function def = valueCellDef(obj, className)
             % valueCellDef - the `value` field CLASSNAME declares itself (its
             %   value cell), or [] when it declares none.
             def = [];
             own = obj.ownFields(className);
             for k = 1:numel(own)
+                % the cell named for its kind ([a quantity cell is named for
+                % its kind], Jess Haley, 2026-12-02), else the role field
                 if isstruct(own{k}) && isfield(own{k}, 'name') ...
-                        && strcmp(char(own{k}.name), 'value')
+                        && strcmp(char(own{k}.name), className)
                     def = own{k};
-                    return;
+                    break;
+                end
+            end
+            if isempty(def)
+                for k = 1:numel(own)
+                    if isstruct(own{k}) && isfield(own{k}, 'name') ...
+                            && strcmp(char(own{k}.name), 'value')
+                        def = own{k};
+                        break;
+                    end
+                end
+            end
+            % a copy embedded elsewhere (a dose's `mass`) is one reading, not
+            % the statement's series: its slots lose the kind-cell mark
+            % (getClass, markKindCell)
+            if ~isempty(def) && isfield(def, 'fields') && ~isempty(def.fields)
+                subs = did2.schema.cache.asCellOfDefs(def.fields);
+                marked = cellfun(@(d) isstruct(d) && isfield(d, 'kind_cell_slot'), subs);
+                if any(marked)
+                    for j = find(marked)
+                        subs{j} = rmfield(subs{j}, 'kind_cell_slot');
+                    end
+                    def.fields = subs;
                 end
             end
         end
@@ -3002,6 +3406,12 @@ classdef cache < handle
             end
             if isempty(subs) || isempty(value) ...
                     || (isstruct(value) && isempty(fieldnames(value)))
+                return;
+            end
+            if isfield(fieldDef, 'leaf_choice') && ~isempty(fieldDef.leaf_choice)
+                % [a field may be typed as one of two value leaves] (Jess
+                % Haley, 2026-12-03): judged as the leaf whose tag it carries
+                obj.validateLeafChoice(value, fieldDef, path, excused);
                 return;
             end
             typeName = '';
@@ -3207,7 +3617,8 @@ classdef cache < handle
                 if ~isstruct(d) || ~isfield(d, 'type')
                     continue;
                 end
-                if obj.namesValueClass(char(d.type))
+                if obj.namesValueClass(char(d.type)) ...
+                        || (isfield(d, 'leaf_choice') && ~isempty(d.leaf_choice))
                     tf = true;
                     return;
                 end
@@ -3660,33 +4071,11 @@ classdef cache < handle
             if ~any(strcmp(names, 'value_inline_or_body'))
                 return;
             end
-            value = [];
-            dataBody = [];
-            if obj.isFlat()
-                % a flat document: `value` and `data_body` are top-level
-                if isfield(s, 'value')
-                    value = s.value;
-                end
-                if isfield(s, 'data_body')
-                    dataBody = s.data_body;
-                end
-            else
-                for k = 1:numel(info.blocksContributed)
-                    b = info.blocksContributed{k};
-                    if ~isfield(s, b) || ~isstruct(s.(b)) || ~isscalar(s.(b))
-                        continue;
-                    end
-                    if isempty(value) && isfield(s.(b), 'value') ...
-                            && (strcmp(b, 'value') || any(strcmp(obj.superclasses(b), 'value')))
-                        value = s.(b).value;
-                    end
-                    if isfield(s.(b), 'data_body')
-                        dataBody = s.(b).data_body;
-                    end
-                end
-            end
-            if ~isempty(dataBody) && (islogical(dataBody) || isnumeric(dataBody)) ...
-                    && all(dataBody(:))
+            % the value cell and its data-body flag, in either layout and
+            % under either name (valueCellIn: `value` and `data_body` today,
+            % the kind cell and `external` once did-schema declares them)
+            [value, external] = obj.valueCellIn(s);
+            if external
                 return;
             end
             if isfield(s, 'depends_on') && ~isempty(s.depends_on)

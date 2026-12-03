@@ -37,7 +37,7 @@ docs = structs(out.migrated);
 names = cellfun(@(d) char(d.document_class.class_name), docs, 'UniformOutput', false);
 verifyEqual(testCase, sum(strcmp(names, 'calculation')), 2, strjoin(names, ', '));
 verifyEqual(testCase, sum(strcmp(names, 'sampled_body')), 2, strjoin(names, ', '));
-verifyEqual(testCase, sum(strcmp(names, 'relative_time_reference')), 1, strjoin(names, ', '));
+verifyEqual(testCase, sum(strcmp(names, did2.unittest.helpers.timeClassName())), 1, strjoin(names, ', '));
 
 % (1) the spike times keep the v1 id (D2)
 times = byId(docs, f.id);
@@ -73,7 +73,7 @@ verifyEqual(testCase, char(wb.data.datum_order), 'C');
 verifyEqual(testCase, dep(wb, 'key_id'), {f.id});
 % the epoch anchor (D3)
 a = byId(docs, dep(times, 'time_reference_id'));
-verifyEqual(testCase, dep(a, 'referent_id'), {f.epochId});
+verifyEqual(testCase, dep(a, anchorEdge()), {f.epochId});
 % the waveform body holds the samples spike x sample x channel (C order)
 bytes = readFile(wb.files.file_info.locations.location);
 got = reshape(typecast(bytes, 'single'), f.nChannels, f.nSamples, 7);
@@ -181,7 +181,7 @@ docs = structs(out.migrated);
 times = byId(docs, f.id);
 assertNotEmpty(testCase, times);
 a = byId(docs, dep(times, 'time_reference_id'));
-verifyEqual(testCase, dep(a, 'referent_id'), {f.epochId});
+verifyEqual(testCase, dep(a, anchorEdge()), {f.epochId});
 end
 
 function testADeferredSpikewavesOfACarriedElementCarries(testCase)
@@ -440,4 +440,11 @@ s = '';
 if isempty(out.quarantine); return; end
 s = strjoin(arrayfun(@(q) sprintf('%s|%s|%s', q.class_name, q.identifier, q.reason), ...
     out.quarantine, 'UniformOutput', false), '; ');
+end
+
+function e = anchorEdge()
+% the time's anchor: referent_id today; on the time model's schema (did-schema
+% #306) the epoch frames its time (frame_id; [times are linked from the time,
+% not the epoch], Jess Haley, 2026-12-02)
+if did2.convert.timeModel(); e = 'frame_id'; else; e = 'referent_id'; end
 end

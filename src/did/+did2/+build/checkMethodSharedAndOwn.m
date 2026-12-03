@@ -39,20 +39,28 @@ end
 
 statement = asStruct(statement);
 method = asStruct(method);
-mid = char(method.base.id);
+mid = did2.document.idOf(method);
 named = edgeIds(statement, 'method_id');
 if ~isequal(named, {mid})
     error('did2:build:ruleViolated', ...
         ['method_shared_and_own (statement %s): its method_id names %s, not the ' ...
-         'method given (%s).'], char(statement.base.id), strjoin(named, ', '), mid);
+         'method given (%s).'], did2.document.idOf(statement), strjoin(named, ', '), mid);
 end
 inline = [];
-for b = reshape(fieldnames(statement), 1, [])
-    blk = statement.(b{1});
-    if isstruct(blk) && isscalar(blk) && isfield(blk, 'method') && isstruct(blk.method) ...
-            && isscalar(blk.method)
-        inline = blk.method;
-        break;
+if isFlatDoc(statement)
+    % a flat statement: its inline method is its top-level `method`
+    if isfield(statement, 'method') && isstruct(statement.method) ...
+            && isscalar(statement.method)
+        inline = statement.method;
+    end
+else
+    for b = reshape(fieldnames(statement), 1, [])
+        blk = statement.(b{1});
+        if isstruct(blk) && isscalar(blk) && isfield(blk, 'method') && isstruct(blk.method) ...
+                && isscalar(blk.method)
+            inline = blk.method;
+            break;
+        end
     end
 end
 if isempty(inline)
@@ -61,12 +69,13 @@ end
 if isfield(inline, 'term') && ~blankTerm(inline.term)
     error('did2:build:ruleViolated', ...
         ['method_shared_and_own (statement %s): beside method_id %s the inline ' ...
-         'method only adds settings; its term must be empty.'], char(statement.base.id), mid);
+         'method only adds settings; its term must be empty.'], did2.document.idOf(statement), mid);
 end
 own = variableKeys(inline);
 shared = {};
-if isfield(method, 'method') && isstruct(method.method)
-    shared = variableKeys(method.method);
+mb = blockView(method, 'method');   % a method document's own fields, either layout
+if isstruct(mb)
+    shared = variableKeys(mb);
 end
 if isGroupEntity(method)
     shared = pipelineVariables(method, docs);
@@ -76,7 +85,7 @@ if ~isempty(both)
     error('did2:build:ruleViolated', ...
         ['method_shared_and_own (statement %s): parameter variable(s) %s are ' ...
          'both inline and on the shared method %s; a changed shared setting is a ' ...
-         'variant method document with parent_id.'], char(statement.base.id), ...
+         'variant method document with parent_id.'], did2.document.idOf(statement), ...
         strjoin(both, ', '), mid);
 end
 end
@@ -88,30 +97,31 @@ if ~iscell(docs)
 end
 bodies = cellfun(@asStruct, docs, 'UniformOutput', false);
 did2.build.checkPipelineMembers(pipeline, bodies);
-pid = char(pipeline.base.id);
+pid = did2.document.idOf(pipeline);
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
     b = bodies{k};
-    if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
-        byId(char(b.base.id)) = k;
+    if isstruct(b) && ~isempty(did2.document.idOf(b))
+        byId(did2.document.idOf(b)) = k;
     end
 end
 shared = {};
 nSteps = 0;
 for k = 1:numel(bodies)
     b = bodies{k};
-    if ~isstruct(b) || ~isfield(b, 'directed_relation') || ~isequal(edgeIds(b, 'parent_id'), {pid})
+    r = blockView(b, 'directed_relation');   % either layout
+    if ~isstruct(r) || ~isfield(r, 'relation') || ~isequal(edgeIds(b, 'parent_id'), {pid})
         continue;
     end
-    if ~strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), 'member_of')
+    if ~strcmp(did2.build.vocabularyHandle('relation', r.relation), 'member_of')
         continue;
     end
     child = edgeIds(b, 'child_id');
     if ~isscalar(child) || ~isKey(byId, child{1}); continue; end
-    m = bodies{byId(child{1})};
-    if ~isfield(m, 'method') || ~isstruct(m.method); continue; end
+    m = blockView(bodies{byId(child{1})}, 'method');   % a method step, either layout
+    if ~isstruct(m); continue; end
     nSteps = nSteps + 1;
-    shared = [shared, variableKeys(m.method)]; %#ok<AGROW>
+    shared = [shared, variableKeys(m)]; %#ok<AGROW>
 end
 if nSteps == 0
     error('did2:build:badOption', ...
@@ -121,8 +131,9 @@ end
 end
 
 function tf = isGroupEntity(b)
-tf = isstruct(b) && isfield(b, 'entity') && isstruct(b.entity) && isfield(b.entity, 'type') ...
-    && strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), 'group');
+e = blockView(b, 'entity');   % either layout
+tf = isstruct(e) && isfield(e, 'type') ...
+    && strcmp(did2.build.vocabularyHandle('entity_type', e.type), 'group');
 end
 
 function keys = variableKeys(block)

@@ -122,7 +122,7 @@ verifyEqual(testCase, numel(out), 10, ...
     sprintf('expected 10 bodies, got %d: %s', numel(out), strjoin(names, ', ')));
 verifyEqual(testCase, sum(strcmp(names, 'cell')), 0, 'no entity of its own');
 verifyEqual(testCase, sum(strcmp(names, 'directed_relation')), 0, 'no derived_from of its own');
-verifyEqual(testCase, sum(strcmp(names, 'relative_time_reference')), 1);
+verifyEqual(testCase, sum(strcmp(names, did2.unittest.helpers.timeClassName())), 1);
 verifyEqual(testCase, sum(strcmp(names, 'calculation+label')), 2);
 verifyEqual(testCase, sum(strcmp(names, 'calculation+voltage')), 1);
 verifyEqual(testCase, sum(strcmp(names, 'calculation+score')), 1);
@@ -695,6 +695,12 @@ error('testMigratorsJNeuronExtracellular:noSuchBody', ...
 end
 
 function b = pick(out, className)
+% the session anchor is a relative_time_reference today and a time_reference
+% on the time model's schema (did-schema #306); either way its id is what the
+% statements name by time_reference_id
+if strcmp(className, 'relative_time_reference')
+    className = did2.unittest.helpers.timeClassName();
+end
 names = classNames(out);
 idx = find(strcmp(names, className), 1);
 if isempty(idx)
