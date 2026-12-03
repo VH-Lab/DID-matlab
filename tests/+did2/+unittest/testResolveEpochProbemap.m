@@ -563,15 +563,21 @@ if did2.convert.timeModel() && isscalar(trs) && isempty(clocked)
     % ([epoch device-clock reading]), start 0 and end 10
     r = docById(out, trs{1});
     assertNotEmpty(testCase, r, 'the time is in the batch');
-    assertTrue(testCase, isfield(r, 'time_reference'), 'the time is neither placed nor a time_reference');
+    cls = char(r.document_class.class_name);
+    assertTrue(testCase, any(strcmp(cls, {'time_reference', 'relative_time_reference'})), cls);
+    v = r.(cls).value;
     ep = docById(out, depVal(r, 'frame_id'));
     assertNotEmpty(testCase, ep, 'the time is framed by the epoch');
     verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
     o = depVal(r, 'origin_id');
     verifyTrue(testCase, isempty(o) || strcmp(o, depVal(r, 'frame_id')), ...
         'seconds from the epoch (its origin, else its one frame)');
-    verifyEqual(testCase, r.time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
-    verifyEqual(testCase, r.time_reference.value.end.seconds, 10, 'AbsTol', 1e-12);
+    verifyEqual(testCase, v.start.seconds, 0, 'AbsTol', 1e-12);
+    if isfield(v, 'end')
+        verifyEqual(testCase, v.end.seconds, 10, 'AbsTol', 1e-12);
+    else
+        verifyEqual(testCase, v.duration.seconds, 10, 'AbsTol', 1e-12);
+    end
     verifyEmpty(testCase, out.quarantine);
     return;
 end
