@@ -240,6 +240,40 @@ verifyEqual(testCase, {r.counts.carried_by_register_row.row}, {'carry-022', 'car
 verifyEqual(testCase, [r.counts.carried_by_register_row.count], [2 1]);
 verifyEqual(testCase, r.counts.carried_citing_a_row, 2);
 verifyEqual(testCase, r.counts.carried_citing_no_row, 1);
+% [kept epoch-file documents cite carry rows] (Jess Haley, 2026-12-02): the
+% carries citing no row, by class, summing to carried_citing_no_row
+verifyEqual(testCase, {r.counts.carried_citing_no_row_by_class.class}, {'stimulus_response'});
+verifyEqual(testCase, [r.counts.carried_citing_no_row_by_class.count], 1);
+did2.convert.reportNote('reset');
+end
+
+function testUncitedCarriesAreCountedByEveryClass(testCase)
+% [kept epoch-file documents cite carry rows] (Jess Haley, 2026-12-02;
+% VH-Lab/NDI-matlab#1352): every class with a carry citing no row is listed,
+% with no cap (the log line that hid Dab's ninth class capped at 8), and the
+% counts sum to carried_citing_no_row. CONTROL: a class whose every carry
+% cites a row is not listed.
+did2.convert.reportNote('reset');
+docs = {};
+for k = 1:10
+    cls = sprintf('class_%02d', k);
+    id = sprintf('u%02d', k);
+    docs{end+1} = struct('document_class', struct('class_name', cls, ...
+        'schema_version', 'did_v1'), 'base', struct('id', id)); %#ok<AGROW>
+end
+docs{end+1} = struct('document_class', struct('class_name', 'class_01', ...
+    'schema_version', 'did_v1'), 'base', struct('id', 'u01b'));
+docs{end+1} = struct('document_class', struct('class_name', 'cited_class', ...
+    'schema_version', 'did_v1'), 'base', struct('id', 'c1'));
+did2.convert.reportNote('carried_as_v1', 'cited_class', 'c1', '[carry-022] needs_mapping: x');
+r = did2.convert.migrationReport('collect', docs);
+t = r.counts.carried_citing_no_row_by_class;
+verifyEqual(testCase, numel(t), 10, 'every class, no cap');
+verifyEqual(testCase, t(1).class, 'class_01');
+verifyEqual(testCase, t(1).count, 2);
+verifyFalse(testCase, any(strcmp({t.class}, 'cited_class')), 'CONTROL: a cited class');
+verifyEqual(testCase, sum([t.count]), r.counts.carried_citing_no_row);
+verifyEqual(testCase, r.counts.carried_citing_no_row, 11);
 did2.convert.reportNote('reset');
 end
 

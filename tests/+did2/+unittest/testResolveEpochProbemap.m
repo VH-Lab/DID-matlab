@@ -528,6 +528,13 @@ verifyEqual(testCase, rep.archive_docs_retired, 1);
 verifyEqual(testCase, rep.archive_docs_kept_unowned_files, 0);
 verifyEqual(testCase, rep.archive_dangling_references, 0);
 verifyEmpty(testCase, docById(out, 'arc_i'), 'the fully-owned archive is retired');
+% CONTROL for [kept epoch-file documents cite carry rows] (Jess Haley,
+% 2026-12-02): a retired archive is not carried, so it has no carry note
+verifyEqual(testCase, rep.archives_kept_carry_noted, 0);
+verifyEqual(testCase, carryNoteOf(out, 'arc_i'), '');
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, ...
+    rep.epochfiles_ingested_seen - rep.manifests_renamed, ...
+    'every epochfiles_ingested not renamed has a carry note');
 % [clock only on the time reference] (Jess Haley, 2026-11-01): the archive
 % was the only record of the epoch's clock and t0_t1, so before it retires
 % they go on the recording observation's time references: one
@@ -2646,6 +2653,152 @@ verifyEqual(testCase, rep.epochfiles_ingested_seen, 1);
 verifyEqual(testCase, rep.refused_no_epoch, 1);
 verifyEqual(testCase, rep.observations_emitted, 0);
 verifyEmpty(testCase, bodiesNamed(out, 'migrated_probemap_observation'));
+end
+
+% ============ kept epoch-file documents cite carry rows ===============
+% Decided by Jess Haley, 2026-12-02 [kept epoch-file documents cite carry
+% rows] (did-schema docs/plans/did_v2_go_forward_class_audit.md;
+% VH-Lab/NDI-matlab#1352): an epochfiles_ingested this pass keeps whole (not
+% renamed to ingestion_manifest) carries a `carried_as_v1` note citing
+% carry-190, and an ingested archive it keeps whole one citing carry-191, each
+% saying which keep path held. Before, both were kept with no note, and the
+% migration report counted them as citing no row (Dab: 25 + 1 of them). The
+% counters partition: every epochfiles_ingested seen is renamed or noted.
+% CONTROL: testAnIngestedEpochTakesItsArchiveAsAttached (a retired archive
+% has no note).
+
+function testAnEpochFileWithNoEpochCitesCarry190(testCase)
+% no session document, so no epoch is minted: refused_no_epoch, and this
+% pass emits nothing (its early return), yet the kept document is noted
+subj = subjectBody('spec_cn', 'sess_cn', 'L');
+el   = elementBody('el_cn', 'sess_cn', 'tet', '1', 'n-trode', 1, 'spec_cn');
+ing  = ingestedWithRows('ing_cn', 'sess_cn', 't0cn', {{'tet', '1', 'n-trode', 'L'}});
+[out, rep] = decompose({subj, el, ing});
+verifyEqual(testCase, rep.refused_no_epoch, 1, 'premise');
+verifyEqual(testCase, numel(bodiesOfClass(out, 'epochfiles_ingested')), 1, 'premise: kept whole');
+d = carryNoteOf(out, 'ing_cn');
+verifyTrue(testCase, startsWith(d, ['[carry-190] needs_mapping: not renamed to ' ...
+    'ingestion_manifest, so kept whole: ']), d);
+verifyTrue(testCase, contains(d, ['its epoch string "t0cn" names no epoch of its ' ...
+    'session (refused_no_epoch)']), d);
+verifyTrue(testCase, contains(d, '[kept epoch-file documents cite carry rows]'), d);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 1);
+verifyEqual(testCase, rep.archives_kept_carry_noted, 0);
+end
+
+function testAnEpochFileWithNoFilenavigatorCitesCarry190(testCase)
+ing = ingestedRaw('ing_cg', 'sess_cg', 't0cg', '');
+ing.depends_on = struct('name', {}, 'value', {});   % NO filenavigator_id
+[out, rep] = decompose({sessionBody('sd_cg', 'sess_cg', 'ref'), ing});
+verifyEqual(testCase, rep.rename_skipped_no_filenavigator, 1, 'premise');
+d = carryNoteOf(out, 'ing_cg');
+verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: '), d);
+verifyTrue(testCase, contains(d, ['epoch "t0cg" has no filenavigator_id ' ...
+    '(rename_skipped_no_filenavigator)']), d);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 1);
+end
+
+function testAnEpochFileWithARowWithoutAHomeCitesCarry190(testCase)
+% the headline fixture: two rows decompose, the third names a subject not in
+% the batch, so the document is kept whole; this pass also emits
+% observations, so the note is written on its last step, not the early return
+subj = subjectBody('specimen_cr', 'sess_cr', 'L');
+el   = elementBody('el_cr', 'sess_cr', 'tet', '1', 'n-trode', 1, 'specimen_cr');
+ing  = ingestedWithRows('ing_cr', 'sess_cr', 't0cr', { ...
+    {'tet', '1', 'n-trode', 'L'}, ...
+    {'tet', '2', 'n-trode', 'L'}, ...
+    {'tet', '3', 'n-trode', 'x@lab'}});
+[out, rep] = decompose({sessionBody('sd_cr', 'sess_cr', 'ref'), subj, el, ing});
+verifyEqual(testCase, rep.rename_skipped_rows_without_home, 1, 'premise');
+verifyGreaterThan(testCase, rep.observations_emitted, 0, 'premise: not the early return');
+d = carryNoteOf(out, 'ing_cr');
+verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: '), d);
+% the two decomposed rows are unwirable too (their devicestring names no
+% acquisition system of the batch: rows_unwirable 2, as in the headline
+% test), and the third names no subject, so all 3 have no home
+verifyEqual(testCase, rep.refused_no_subject + rep.rows_unwirable, 3, 'premise');
+verifyTrue(testCase, contains(d, ['3 of the 3 probe-map row(s) of epoch "t0cr" have ' ...
+    'no home (rename_skipped_rows_without_home)']), d);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, ...
+    rep.epochfiles_ingested_seen - rep.manifests_renamed);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 1);
+end
+
+function testAnArchiveWithAnUnownedFileCitesCarry191(testCase)
+% the fixture of testAnArchiveWithAFileNoBodyCarriesIsKept: `stray.bin` has
+% no new owner, so the archive is kept whole and noted
+subj = subjectBody('spec_ck', 'sess_ck', 'L');
+daq  = struct();
+daq.document_class = struct('class_name', 'daqsystem', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+daq.base = struct('id', 'acqsys_ck', 'session_id', 'sess_ck', ...
+    'name', 'intan1', 'datestamp', '2024-05-01T00:00:00.000Z');
+daq.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
+daq.depends_on = struct('name', {'filenavigator_id', 'daqreader_id'}, ...
+    'value', {'nav_1', 'rdr_ck'});
+arc = struct();
+arc.document_class = struct('class_name', 'daqreader_mfdaq_epochdata_ingested', ...
+    'class_version', 1, 'superclasses', struct('definition', '$NDIDOCUMENTPATH/base.json'));
+arc.base = struct('id', 'arc_ck', 'session_id', 'sess_ck', 'name', '', ...
+    'datestamp', '2024-05-01T00:00:00.000Z');
+arc.depends_on = struct('name', 'daqreader_id', 'value', 'rdr_ck');
+arc.epochid = struct('epochid', 't0ck');
+arc.daqreader_epochdata_ingested = struct('epochtable', ...
+    struct('epochclock', {{'dev_local_time'}}, 't0_t1', [0 10]));
+loc = @(u) struct('delete_original', 0, 'uid', u, 'location', ['ndic://ds/' u], ...
+    'parameters', '', 'location_type', 'ndicloud', 'ingest', 0);
+arc.files = struct('file_list', {{'ai_group1_seg.nbf_#'}}, ...
+    'file_info', struct('name', {'ai_group1_seg.nbf_1', 'stray.bin'}, ...
+        'locations', {loc('u1'), loc('us')}));
+ing  = ingestedWithDeviceRows('ing_ck', 'sess_ck', 't0ck', { ...
+    {'p', '', 'n-trode', 'intan1:ai1-4', 'L'}}, {'/raw/t0ck/t0ck.rhd'});
+[out, rep] = decompose({sessionBody('sd_ck', 'sess_ck', 'ref'), subj, daq, arc, ing});
+verifyEqual(testCase, rep.archive_docs_kept_unowned_files, 1, 'premise');
+verifyNotEmpty(testCase, docById(out, 'arc_ck'), 'premise: the archive is kept');
+d = carryNoteOf(out, 'arc_ck');
+verifyTrue(testCase, startsWith(d, ['[carry-191] needs_mapping: ingested archive not ' ...
+    'retired, so kept whole: ']), d);
+verifyTrue(testCase, contains(d, ['1 of the 2 file(s) it holds are carried by no ' ...
+    'surviving data body (stray.bin) (archive_docs_kept_unowned_files)']), d);
+verifyEqual(testCase, rep.archives_kept_carry_noted, 1);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, ...
+    rep.epochfiles_ingested_seen - rep.manifests_renamed);
+end
+
+function testAnArchiveWithAClockNotCarriedCitesCarry191(testCase)
+% the fixture of testAnArchiveWhoseClockCannotBeCarriedIsKept: a `utc` clock
+% with no t0_t1 column becomes no time reference, so the archive is kept
+subj = subjectBody('spec_cc', 'sess_cc', 'L');
+daq  = struct();
+daq.document_class = struct('class_name', 'daqsystem', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+daq.base = struct('id', 'acqsys_cc', 'session_id', 'sess_cc', ...
+    'name', 'intan1', 'datestamp', '2024-05-01T00:00:00.000Z');
+daq.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
+daq.depends_on = struct('name', {'filenavigator_id', 'daqreader_id'}, ...
+    'value', {'nav_1', 'rdr_cc'});
+arc = struct();
+arc.document_class = struct('class_name', 'daqreader_mfdaq_epochdata_ingested', ...
+    'class_version', 1, 'superclasses', struct('definition', '$NDIDOCUMENTPATH/base.json'));
+arc.base = struct('id', 'arc_cc', 'session_id', 'sess_cc', 'name', '', ...
+    'datestamp', '2024-05-01T00:00:00.000Z');
+arc.depends_on = struct('name', 'daqreader_id', 'value', 'rdr_cc');
+arc.epochid = struct('epochid', 't0cc');
+arc.daqreader_epochdata_ingested = struct('epochtable', ...
+    struct('epochclock', {{'dev_local_time', 'utc'}}, 't0_t1', [0 10]));
+loc = @(u) struct('delete_original', 0, 'uid', u, 'location', ['ndic://ds/' u], ...
+    'parameters', '', 'location_type', 'ndicloud', 'ingest', 0);
+arc.files = struct('file_list', {{'ai_group1_seg.nbf_#'}}, ...
+    'file_info', struct('name', {'ai_group1_seg.nbf_1'}, 'locations', {loc('u1')}));
+ing  = ingestedWithDeviceRows('ing_cc', 'sess_cc', 't0cc', { ...
+    {'p', '', 'n-trode', 'intan1:ai1-4', 'L'}}, {'/raw/t0cc/t0cc.rhd'});
+[out, rep] = decompose({sessionBody('sd_cc', 'sess_cc', 'ref'), subj, daq, arc, ing});
+verifyEqual(testCase, rep.archive_kept_clock_not_carried, 1, 'premise');
+d = carryNoteOf(out, 'arc_cc');
+verifyTrue(testCase, startsWith(d, '[carry-191] needs_mapping: '), d);
+verifyTrue(testCase, contains(d, ['a clock its epoch table states with times is on ' ...
+    'no emitted time reference (archive_kept_clock_not_carried)']), d);
+verifyEqual(testCase, rep.archives_kept_carry_noted, 1);
 end
 
 % ===================== fixtures, from the NDI writer ===================
