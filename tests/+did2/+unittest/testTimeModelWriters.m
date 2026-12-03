@@ -248,9 +248,10 @@ et = struct('epochclock', {{'dev_local_time', 'exp_global_time', 'dev_global_tim
 end
 
 function tf = hasReading(t)
-tf = isfield(t, 'time_reference') && isfield(t.time_reference, 'value') ...
-    && isstruct(t.time_reference.value) && isfield(t.time_reference.value, 'start') ...
-    && isstruct(t.time_reference.value.start) && ~isempty(fieldnames(t.time_reference.value.start));
+tr = did2.document.blockOf(t, 'time_reference');
+tf = isfield(tr, 'value') ...
+    && isstruct(tr.value) && isfield(tr.value, 'start') ...
+    && isstruct(tr.value.start) && ~isempty(fieldnames(tr.value.start));
 end
 
 function e = entity(sid, type)

@@ -163,7 +163,7 @@ unitId = v1.base.id;
 keep = true(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
     d = out.migrated{k}.toStruct();
-    if isfield(d, 'base') && strcmp(char(d.base.id), probeId)
+    if strcmp(char(did2.document.idOf(d)), probeId)
         keep(k) = false;
         continue;
     end
@@ -6852,7 +6852,7 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 verifyEqual(testCase, numel(out), 8, 'no second (absolute-value) calculation');
 nCalcs = 0;
 for k = 1:numel(out)
-    if isfield(out{k}, 'temporal_frequency_tuning_calculation')
+    if ~isempty(did2.document.blockOf(out{k}, 'temporal_frequency_tuning_calculation'))
         nCalcs = nCalcs + 1;
     end
 end

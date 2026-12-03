@@ -139,7 +139,7 @@ frames = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k};
     if isa(b, 'did2.document'); b = b.toStruct(); end
-    if isfield(b, 'base') && isfield(b.base, 'id'); have{end+1} = char(b.base.id); end %#ok<AGROW>
+    if ~isempty(did2.document.idOf(b)); have{end+1} = char(did2.document.idOf(b)); end %#ok<AGROW>
     if ~isfield(b, 'depends_on') || isempty(b.depends_on); continue; end
     deps = b.depends_on;
     if iscell(deps); deps = [deps{:}]; end

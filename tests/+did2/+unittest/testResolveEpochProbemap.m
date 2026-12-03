@@ -731,7 +731,7 @@ ids = cell(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
     ids{k} = '';
-    if isfield(s, 'base') && isfield(s.base, 'id'); ids{k} = char(s.base.id); end
+    if ~isempty(did2.document.idOf(s)); ids{k} = char(did2.document.idOf(s)); end
 end
 end
 
@@ -3345,8 +3345,9 @@ function t = entityTypeOf(byId, id)
 t = '';
 if isempty(id) || ~isKey(byId, id); return; end
 d = byId(id);
-if isfield(d, 'entity') && isfield(d.entity, 'type') && isfield(d.entity.type, 'name')
-    t = did2.build.vocabularyHandle('entity_type', d.entity.type);
+ent = did2.document.blockOf(d, 'entity');
+if isfield(ent, 'type') && isfield(ent.type, 'name')
+    t = did2.build.vocabularyHandle('entity_type', ent.type);
 end
 end
 

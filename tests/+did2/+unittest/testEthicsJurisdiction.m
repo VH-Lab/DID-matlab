@@ -48,11 +48,11 @@ pre = struct('base', struct('id', 'src_1', 'session_id', 'sess_1', ...
 docs = did2.convert.entities.entityDoc(pre, 'dataset', did.ido.unique_id(), ...
     struct('full_name', 'a dataset', 'ethics_assessment', ...
     struct('node', '', 'name', 'EU compliant +')), {}, false);
-stmts = docs(cellfun(@(d) isfield(d, 'statement'), docs));
+stmts = docs(cellfun(@(d) ~isempty(did2.document.blockOf(d, 'statement')), docs));
 verifyEqual(testCase, numel(stmts), 1);
 s = stmts{1};
-verifyEqual(testCase, s.statement.variable.node, 'EMPTY:0000359');
-verifyEqual(testCase, s.term.value.node, 'wikidata:Q458');
+verifyEqual(testCase, did2.document.blockOf(s, 'statement').variable.node, 'EMPTY:0000359');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(s).node, 'wikidata:Q458');
 verifySubstring(testCase, s.statement.notes, 'additional ethics assessment');
 txt = jsonencode(docs);
 verifyFalse(testCase, contains(txt, 'EMPTY:0000355'), 'the obsolete term is not written');

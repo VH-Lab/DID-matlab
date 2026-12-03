@@ -125,7 +125,7 @@ v1 = writerShape('high');
 out = runRaw(stamped(v1));
 assertEmpty(testCase, out.quarantine);
 docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
-isObs = cellfun(@(d) isfield(d, 'statement') && strcmp(char(d.document_class.class_name), 'observation'), docs);
+isObs = cellfun(@(d) ~isempty(did2.document.blockOf(d, 'statement')) && strcmp(char(d.document_class.class_name), 'observation'), docs);
 assertEqual(testCase, nnz(isObs), 1);
 obs = docs{isObs};
 verifyEqual(testCase, char(obs.statement.variable.node), 'AFO:AFR_0001916');

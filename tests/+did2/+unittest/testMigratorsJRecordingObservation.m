@@ -466,8 +466,9 @@ for k = 1:size(cases, 1)
     assertNotEmpty(testCase, obs, ty);
     s = obs.toStruct();
     m = [];
-    if isfield(s, 'interaction') && isstruct(s.interaction) && isfield(s.interaction, 'method')
-        m = s.interaction.method;
+    ib = did2.document.blockOf(s, 'interaction');
+    if isstruct(ib) && isfield(ib, 'method')
+        m = ib.method;
     end
     if isempty(node)
         verifyTrue(testCase, isempty(m) || ~isfield(m, 'term') || isempty(m.term), ...

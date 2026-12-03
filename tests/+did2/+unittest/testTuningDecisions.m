@@ -173,11 +173,11 @@ bodies = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 changed = 0;
 for k = 1:numel(bodies)
     b = bodies{k};
-    if ~isfield(b, 'tuning_curve') || ~isfield(b.tuning_curve, 'value') ...
-            || ~isfield(b.tuning_curve.value, 'model_fit')
+    [tcv, ~, cellName] = did2.schema.cache.shared().valueCellIn(b);   % either layout
+    if ~isfield(b, 'tuning_curve') || ~isfield(tcv, 'model_fit')
         continue;
     end
-    mf = b.tuning_curve.value.model_fit;
+    mf = tcv.model_fit;
     wasStruct = isstruct(mf);
     mf = asCell(mf);
     for j = 1:numel(mf)
@@ -187,7 +187,12 @@ for k = 1:numel(bodies)
         end
     end
     if wasStruct; mf = [mf{:}]; end
-    b.tuning_curve.value.model_fit = mf;
+    tcv.model_fit = mf;
+    if isfield(b.tuning_curve, cellName)   % nested: tuning_curve.value
+        b.tuning_curve.(cellName) = tcv;
+    else                                   % flat: the cell tuning_curve
+        b.(cellName) = tcv;
+    end
     bodies{k} = b;
 end
 verifyEqual(testCase, changed, 3, 'the three Naka-Rushton fits were relabelled');
@@ -663,23 +668,27 @@ end
 
 function leaf = withParameter(leaf, likeName, name, text)
 % LEAF with one more method parameter NAME = TEXT, shaped like its LIKENAME one
-p = asCell(leaf.interaction.method.parameters);
+p = asCell(did2.document.blockOf(leaf, 'interaction').method.parameters);
 k = find(cellfun(@(e) strcmp(char(e.variable.name), likeName), p), 1);
 e = p{k};
 e.variable.name = name;
 if isfield(e.variable, 'node'); e.variable.node = ''; end
 e.text = text;
 p{end+1} = e;
-leaf.interaction.method.parameters = p;
+if isfield(leaf, 'interaction')   % nested: the interaction block
+    leaf.interaction.method.parameters = p;
+else                              % flat (did-schema #414): method is top level
+    leaf.method.parameters = p;
+end
 end
 
 function n = parameterNames(leaf)
 n = {};
-if ~isfield(leaf, 'interaction') || ~isfield(leaf.interaction, 'method') ...
-        || ~isfield(leaf.interaction.method, 'parameters')
+ib = did2.document.blockOf(leaf, 'interaction');
+if ~isfield(ib, 'method') || ~isfield(ib.method, 'parameters')
     return;
 end
-n = cellfun(@(e) char(e.variable.name), asCell(leaf.interaction.method.parameters), ...
+n = cellfun(@(e) char(e.variable.name), asCell(ib.method.parameters), ...
     'UniformOutput', false);
 end
 
@@ -1907,7 +1916,7 @@ function c = outputsOf(out, id)
 c = {};
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
-    if isfield(s, 'base') && isfield(s.base, 'id') && strcmp(char(s.base.id), id)
+    if strcmp(char(did2.document.idOf(s)), id)
         c{end+1} = s; %#ok<AGROW>
     end
 end
@@ -1921,7 +1930,7 @@ function c = outputsExcept(out, ids)
 c = {};
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
-    if ~(isfield(s, 'base') && isfield(s.base, 'id') && any(strcmp(char(s.base.id), ids)))
+    if ~(any(strcmp(char(did2.document.idOf(s)), ids)))
         c{end+1} = s; %#ok<AGROW>
     end
 end
@@ -1944,11 +1953,11 @@ end
 
 function t = parameterText(leaf, name)
 t = '';
-if ~isfield(leaf, 'interaction') || ~isfield(leaf.interaction, 'method') ...
-        || ~isfield(leaf.interaction.method, 'parameters')
+ib = did2.document.blockOf(leaf, 'interaction');
+if ~isfield(ib, 'method') || ~isfield(ib.method, 'parameters')
     return;
 end
-p = asCell(leaf.interaction.method.parameters);
+p = asCell(ib.method.parameters);
 for k = 1:numel(p)
     if strcmp(char(p{k}.variable.name), name)
         t = char(p{k}.text);
@@ -1959,11 +1968,11 @@ end
 
 function n = parameterCount(leaf, name)
 n = 0;
-if ~isfield(leaf, 'interaction') || ~isfield(leaf.interaction, 'method') ...
-        || ~isfield(leaf.interaction.method, 'parameters')
+ib = did2.document.blockOf(leaf, 'interaction');
+if ~isfield(ib, 'method') || ~isfield(ib.method, 'parameters')
     return;
 end
-p = asCell(leaf.interaction.method.parameters);
+p = asCell(ib.method.parameters);
 for k = 1:numel(p)
     n = n + strcmp(char(p{k}.variable.name), name);
 end

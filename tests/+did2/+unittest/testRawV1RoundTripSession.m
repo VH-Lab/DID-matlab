@@ -370,9 +370,9 @@ docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 v1 = writerEditor('me_C', 'ds_C', sophForm());
 mine = {};
 for k = 1:numel(docs)
-    if isfield(docs{k}, 'entity') && strcmp(char(docs{k}.base.id), 'ds_C')
+    if ~isempty(did2.document.blockOf(docs{k}, 'entity')) && strcmp(char(did2.document.idOf(docs{k})), 'ds_C')
         mine{end+1} = docs{k}; %#ok<AGROW>
-    elseif ~isfield(docs{k}, 'entity') && isfield(docs{k}, 'statement') ...
+    elseif isempty(did2.document.blockOf(docs{k}, 'entity')) && ~isempty(did2.document.blockOf(docs{k}, 'statement')) ...
             && any(strcmp(entityIds(docs{k}), 'ds_C'))
         mine{end+1} = docs{k}; %#ok<AGROW>
     end

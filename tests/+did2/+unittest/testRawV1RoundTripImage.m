@@ -1178,7 +1178,7 @@ for k = 1:size(cases, 1)
     inline = false;
     for d = 1:numel(out.migrated)
         b = out.migrated{d}.toStruct();
-        inline = inline || (isfield(b, 'interaction') && isfield(b.interaction, 'time_reference'));
+        inline = inline || isfield(did2.document.blockOf(b, 'interaction'), 'time_reference');
     end
     verifyTrue(testCase, any(strcmp(classes, 'time_reference')) || inline, ...
         [label ': no time_reference and no inline time']);

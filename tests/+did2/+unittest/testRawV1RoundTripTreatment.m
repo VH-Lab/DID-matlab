@@ -738,7 +738,7 @@ for k = 1:numel(out.migrated)
     end
     if strcmp(b.document_class.class_name, 'assertion') && isfield(b, 'term') ...
             && strcmpi(did2.document.blockOf(b, 'statement').variable.node, 'UBERON:0000061')
-        sites{end+1} = char(b.term.value.node); %#ok<AGROW>
+        sites{end+1} = char(did2.unittest.helpers.valueCell(b).node); %#ok<AGROW>
     end
 end
 verifyEqual(testCase, numel(sites), 1, 'one region part kind assertion');
@@ -843,7 +843,7 @@ for k = 1:size(cases, 1)
     inline = false;
     for d = 1:numel(out.migrated)
         b = out.migrated{d}.toStruct();
-        inline = inline || (isfield(b, 'interaction') && isfield(b.interaction, 'time_reference'));
+        inline = inline || isfield(did2.document.blockOf(b, 'interaction'), 'time_reference');
     end
     verifyTrue(testCase, any(strcmp(classes, 'time_reference')) || inline, ...
         [label ': no time_reference and no inline time']);

@@ -82,8 +82,9 @@ s = doc.toStruct();
 % #88: the session is an `entity` of type session; its block is `entity`.
 % `entity.type` is #88's own KIND field (always 'session' here), not the V_zeta
 % `session.type` invention the test hunts, so it is set aside before the check.
-if isfield(s, 'entity')
-    s.session = s.entity;
+ent = did2.document.blockOf(s, 'entity');   % its block (nested), the document (flat)
+if ~isempty(ent)
+    s.session = ent;
     if isfield(s.session, 'type') && isstruct(s.session.type) ...
             && did2.build.isVocabulary(s.session.type, 'entity_type', 'session')   % by node
         s.session = rmfield(s.session, 'type');

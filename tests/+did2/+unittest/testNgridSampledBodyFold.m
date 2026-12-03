@@ -409,7 +409,7 @@ function testEveryEmittedStatementCarriesANonEmptySubject(testCase)
 out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 statements = {};
 for k = 1:numel(out)
-    if isfield(out{k}, 'statement')    % #88: `statement` (was subject_statement)
+    if ~isempty(did2.document.blockOf(out{k}, 'statement'))    % #88: `statement` (was subject_statement)
         statements{end+1} = out{k}; %#ok<AGROW>
     end
 end
