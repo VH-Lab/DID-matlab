@@ -68,6 +68,20 @@ end
 % ===================== today's shape, unchanged =============================
 
 function testTodaysRelativeReferenceBuildsUnchanged(testCase)
+if ~todaysClassesLoaded()
+    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02):
+    % the loaded schema (did-schema #449) holds the time model's class and has
+    % retired relative_time_reference / absolute_time_reference, so there is
+    % no today's shape to build beside it: the old builders refuse, and the
+    % new shape is checked by this file's tests on the real class
+    % (testANewTimeBuilds, testTheRulesReadTheRealClass, the view tests).
+    verifyError(testCase, @() did2.build.relativeTimeReference(did.ido.unique_id(), ...
+        'Clock', 'dev_local_time', 'Start', 0, 'Duration', 1, ...
+        'SessionId', testCase.TestData.sid), 'did2:schema:missingClass');
+    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
+        'SessionId', testCase.TestData.sid), 'did2:schema:missingClass');
+    return;
+end
 sid = testCase.TestData.sid;
 ep = did.ido.unique_id();
 ref = did2.build.relativeTimeReference(ep, 'Clock', 'dev_local_time', ...
@@ -85,6 +99,20 @@ verifyEqual(testCase, during.relative_time_reference.value.relation.node, 'time:
 end
 
 function testTodaysAbsoluteReferenceBuildsUnchanged(testCase)
+if ~todaysClassesLoaded()
+    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02):
+    % the loaded schema (did-schema #449) holds the time model's class and has
+    % retired relative_time_reference / absolute_time_reference, so there is
+    % no today's shape to build beside it: the old builders refuse, and the
+    % new shape is checked by this file's tests on the real class
+    % (testANewTimeBuilds, testTheRulesReadTheRealClass, the view tests).
+    verifyError(testCase, @() did2.build.relativeTimeReference(did.ido.unique_id(), ...
+        'Clock', 'dev_local_time', 'Start', 0, 'Duration', 1, ...
+        'SessionId', testCase.TestData.sid), 'did2:schema:missingClass');
+    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
+        'SessionId', testCase.TestData.sid), 'did2:schema:missingClass');
+    return;
+end
 ref = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
     'SessionId', testCase.TestData.sid);
 verifyEqual(testCase, ref.absolute_time_reference.value.start.utc, '2024-03-01T09:00:00.000Z');
@@ -95,6 +123,23 @@ function testInheritedRulesReadTodaysOffsets(testCase)
 % the rules time_reference declares reach today's subclasses; today's
 % offsets are `value.start` / `value.end` in seconds too, so an end before
 % its start is refused under the time model's rule name as well
+if ~todaysClassesLoaded()
+    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02):
+    % the loaded schema (did-schema #449) holds the time model's class and has
+    % retired relative_time_reference / absolute_time_reference, so there is
+    % no today's shape to build beside it: the old builders refuse, and the
+    % new shape is checked by this file's tests on the real class
+    % (testANewTimeBuilds, testTheRulesReadTheRealClass, the view tests).
+    verifyError(testCase, @() did2.build.relativeTimeReference(did.ido.unique_id(), ...
+        'Clock', 'dev_local_time', 'Start', 0, 'Duration', 1, ...
+        'SessionId', testCase.TestData.sid), 'did2:schema:missingClass');
+    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
+        'SessionId', testCase.TestData.sid), 'did2:schema:missingClass');
+    % the inherited rule reads the one class's offsets: an end before its start
+    verifyRule(testCase, @() newTime(testCase, struct('start', secs(10), 'end', secs(9)), ...
+        {'frame_id', did.ido.unique_id()}), 'reading_end_not_before_start');
+    return;
+end
 verifyRule(testCase, @() did2.build.relativeTimeReference(did.ido.unique_id(), ...
     'Clock', 'dev_local_time', 'Start', 10, 'End', 9, 'SessionId', testCase.TestData.sid, ...
     'Validate', false), {'reading_end_not_before_start', 'end_consistent'});
@@ -209,6 +254,28 @@ verifyEqual(testCase, v{1}, t);
 end
 
 function testTodaysShapePassesThroughTheView(testCase)
+if ~todaysClassesLoaded()
+    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02):
+    % the loaded schema (did-schema #449) holds the time model's class and has
+    % retired relative_time_reference / absolute_time_reference, so there is
+    % no today's shape to build beside it: the old builders refuse, and the
+    % new shape is checked by this file's tests on the real class
+    % (testANewTimeBuilds, testTheRulesReadTheRealClass, the view tests).
+    verifyError(testCase, @() did2.build.relativeTimeReference(did.ido.unique_id(), ...
+        'Clock', 'dev_local_time', 'Start', 0, 'Duration', 1, ...
+        'SessionId', testCase.TestData.sid), 'did2:schema:missingClass');
+    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
+        'SessionId', testCase.TestData.sid), 'did2:schema:missingClass');
+    % what passes through the view untouched on this schema: a document of
+    % another class, and a time it cannot place on a v1 clock
+    ses = entity(testCase, 'session');
+    t = newTime(testCase, struct('start', secs(12)), {'frame_id', ses.base.id});
+    in = {ses, t};
+    [out, n] = did2.convert.roundtrip.timeReferenceView(in, in);
+    verifyEqual(testCase, n, 0);
+    verifyEqual(testCase, out, in);
+    return;
+end
 sid = testCase.TestData.sid;
 ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
     'Start', 0, 'Duration', 85.94, 'SessionId', sid);
@@ -249,6 +316,13 @@ if declaresOriginRelation() && any(ismember(edges(:, 1), {'frame_id', 'origin_id
 end
 doc = did2.build.document('time_reference', fields, 'Edges', edges, ...
     'SessionId', testCase.TestData.sid, 'Validate', false);
+end
+
+function tf = todaysClassesLoaded()
+% today's two time classes are in the loaded schema (did-schema main), which
+% retires them once it declares the time model (did-schema #449)
+c = did2.schema.cache.shared();
+tf = c.hasClass('relative_time_reference') && c.hasClass('absolute_time_reference');
 end
 
 function tf = declaresOriginRelation()

@@ -95,9 +95,13 @@ roundTripCases(testCase, { ...
 end
 
 function testTreatmentDrugWriterShapesRoundTrip(testCase)
+% [durations and text offsets carried as v1 until their import] (carry-192,
+% Jess Haley, 2026-12-02): on the time model's schema both writer shapes state
+% a duration, so both are carried whole as v1; today's schema converts them
+tm = did2.convert.timeModel();
 roundTripCases(testCase, { ...
-    'Birren CNO in the bath', birrenCno(), false; ...
-    'treatmentMaker drug at an UBERON site', drugAtSite(), false});
+    'Birren CNO in the bath', birrenCno(), tm; ...
+    'treatmentMaker drug at an UBERON site', drugAtSite(), tm});
 end
 
 function testVirusInjectionWriterShapesRoundTrip(testCase)
@@ -126,6 +130,34 @@ timeModelCases(testCase, { ...
     'Birren DREADD virus by its Addgene number', birrenVirusById(); ...
     'virus at V1', virusAtV1(); ...
     'Babu pick transfer', babuTransfer(-72000)});
+end
+
+function testADrugWithoutADurationIsAReadingOnTheTimeModel(testCase)
+% THE TIME MODEL ONLY (did-schema #306; today's schema is covered by
+% testADrugsOffsetAndDurationAreItsAnchorsEndAndDuration and
+% testADrugsUtcEndIsNormalisedWithItsStart). [old time classes retire as the
+% new value lands]: a drug whose onset and offset are ISO date-times and which
+% states no duration is converted; its time is one `time_reference` (no
+% absolute_time_reference), and the round trip rebuilds the onset and offset
+% as written and invents nothing.
+did2.unittest.helpers.assumeTimeModel(testCase, ...
+    'today''s anchor end and duration are checked by testADrugsOffsetAndDurationAreItsAnchorsEndAndDuration');
+for c = {birrenCno(), drugAtSite()}
+    v1 = statesNoDuration(c{1});
+    v1 = jsondecode(jsonencode(v1));
+    out = runRaw(v1);
+    verifyEmpty(testCase, out.quarantine);
+    verifyEmpty(testCase, out.passthrough, 'converted, not carried');
+    classes = cellfun(@(d) d.className(), out.migrated, 'UniformOutput', false);
+    verifyTrue(testCase, any(strcmp(classes, 'time_reference')), strjoin(classes, ', '));
+    verifyFalse(testCase, any(ismember(classes, {'absolute_time_reference', 'relative_time_reference'})));
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyTrue(testCase, any(strcmp('treatment_drug.administration_onset_time', r.matched)), ...
+        'the onset round trips as written');
+    verifyTrue(testCase, any(strcmp('treatment_drug.administration_offset_time', r.matched)), ...
+        'the offset round trips as written');
+    verifyEmpty(testCase, r.invented, strjoin(r.invented, ', '));
+end
 end
 
 function testABirrenConstructNameIsCarriedForMapping(testCase)
@@ -270,7 +302,7 @@ end
 function testEveryTemplateFieldOfAConvertedDrugIsAccountedFor(testCase)
 % the Birren row: each field the writer sets is matched, restated,
 % equivalent, not set, exempt, or a listed finding
-v1 = birrenCno();
+v1 = statesNoDuration(birrenCno());
 r = did2.convert.roundtrip.check(v1, runRaw(v1).migrated);
 accounted = [r.matched, r.restated, r.equivalent, r.not_set, {r.lost.path}];
 for p = {'base.id', 'base.session_id', 'base.name', 'base.datestamp', ...
@@ -297,6 +329,9 @@ function testADrugsOffsetAndDurationAreItsAnchorsEndAndDuration(testCase)
 % `absolute_time_reference.value.duration`". The Birren row writes local times
 % (no Z) and the duration in days (NDI-matlab main +birren/TreatmentCreator.m
 % "newRow{12} = 2; % duration in days").
+if carriedForItsDuration(testCase, birrenCno())
+    return;
+end
 out = runRaw(birrenCno());
 verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'converted, not carried');
@@ -331,6 +366,9 @@ v1.treatment_drug.administration_onset_time = '2024-06-01T09:15:00Z';
 v1.treatment_drug.administration_offset_time = '2024-06-01T09:16:00Z';
 v1.treatment_drug.administration_duration = 1/1440;
 v1 = jsondecode(jsonencode(v1));
+if carriedForItsDuration(testCase, v1)
+    return;
+end
 out = runRaw(v1);
 verifyEmpty(testCase, out.quarantine);
 v = anchorValue(testCase, out);
@@ -387,6 +425,9 @@ end
 ok = base;
 ok.treatment_drug.administration_duration = (60 + 5e-4) / 86400;
 ok = jsondecode(jsonencode(ok));
+if carriedForItsDuration(testCase, ok)
+    return;
+end
 out = runRaw(ok);
 verifyEmpty(testCase, out.passthrough, 'within 1 ms: converted');
 v = anchorValue(testCase, out);
@@ -460,7 +501,7 @@ verifyTrue(testCase, any(strcmp('treatment_drug.mixture_table', {r.lost.path})))
 end
 
 function testADroppedChemicalIsReported(testCase)
-v1 = birrenCno();
+v1 = statesNoDuration(birrenCno());
 out = runRaw(v1);
 kept = out.migrated;
 for k = numel(kept):-1:1
@@ -496,7 +537,7 @@ function testATreatmentMolarUnitIsCorrectedAndReversed(testCase)
 % written nowhere, and the round trip rebuilds v1's unit exactly.
 sites = {'NCIm:C0179246', 'bath'; 'UBERON:0001179', 'peritoneal cavity'};
 for s = 1:size(sites, 1)
-    v1 = birrenCno();
+    v1 = statesNoDuration(birrenCno());
     v1.treatment_drug.location_ontologyName = sites{s, 1};
     v1.treatment_drug.location_name = sites{s, 2};
     label = sites{s, 2};
@@ -518,7 +559,7 @@ for s = 1:size(sites, 1)
     verifyEmpty(testCase, r.lost, sprintf('%s: lost %s', label, describeLost(r)));
 end
 % a row matches ignoring case: OM:MolarVolumeUnit "molar" is corrected too
-v1 = birrenCno();
+v1 = statesNoDuration(birrenCno());
 v1.treatment_drug.mixture_table = strrep(v1.treatment_drug.mixture_table, ',Molar', ',molar');
 out = runRaw(v1);
 conc = concentrationOf(testCase, out);
@@ -549,7 +590,7 @@ function testATreatmentMolarVolumeUnitUnderAnotherNameIsAsGiven(testCase)
 u = did2.convert.bathTermCorrections('unit', 'OM:MolarVolumeUnit', 'mM');
 verifyEqual(testCase, u.node, 'OM:MolarVolumeUnit');
 verifyEqual(testCase, u.name, 'mM');
-v1 = birrenCno();
+v1 = statesNoDuration(birrenCno());
 v1.treatment_drug.mixture_table = strrep(v1.treatment_drug.mixture_table, ...
     'OM:MolarVolumeUnit,Molar', 'OM:MolarVolumeUnit,mM');
 out = runRaw(v1);
@@ -568,7 +609,7 @@ function testATreatmentNonMolarUnitIsUnchanged(testCase)
 % ingredient's concentration, and the treatmentMaker drug's mg/kg as the
 % dose's amount per body mass. Babu's isoamylol (CHEBI:15837) is registered
 % ([fixture diluent and odorant terms registered], Jess Haley, 2026-12-02)
-v1 = birrenCno();
+v1 = statesNoDuration(birrenCno());
 v1.treatment_drug.location_ontologyName = 'UBERON:0001179';
 v1.treatment_drug.location_name = 'peritoneal cavity';
 v1.treatment_drug.mixture_table = sprintf(['ontologyName,name,value,ontologyUnit,unitName\n' ...
@@ -587,7 +628,7 @@ verifyEqual(testCase, rows(1).uname, given.name);
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyEmpty(testCase, r.lost, describeLost(r));
 % the mg/kg dose amount
-v2 = drugAtSite();
+v2 = statesNoDuration(drugAtSite());
 out2 = runRaw(v2);
 assertEmpty(testCase, out2.quarantine);
 back2 = did2.convert.roundtrip.treatment_drug(structsOf(out2.migrated));
@@ -655,6 +696,14 @@ legacy = struct('id', v1.base.id, 'session_id', v1.base.session_id, ...
     'name', '', 'type', '', 'datestamp', v1.base.datestamp, 'database_version', 1);
 v1 = rmfield(v1, 'base');
 v1.ndi_document = legacy;
+% both runs share one run time: a document with no source datestamp of its own
+% (the time model's shared session time) carries the run's time ([no invented
+% values], Jess Haley, 2026-10-25; did2.convert.migrationTime), and the
+% subject here is the minted ids, not the clock
+if isempty(did2.convert.migrationTime('get'))
+    did2.convert.migrationTime('pin');
+    unpin = onCleanup(@() did2.convert.migrationTime('unpin')); %#ok<NASGU>
+end
 raw = runRaw(v1);
 again = runRaw(v1);
 verifyEmpty(testCase, raw.quarantine);
@@ -674,7 +723,7 @@ function testAWriterShapedDrugAtABodySiteIsADoseAtThatSite(testCase)
 % line 163), the template as `location_ontologyNode`; they are one field, so the
 % writer's UBERON site is read and the drug is a dose at that site (it was
 % carried, carry-028, because only the template spelling was read)
-out = runRaw(drugAtSite());
+out = runRaw(statesNoDuration(drugAtSite()));
 verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'converted, not carried');
 % the dose is about the site's region part ([region part ids computed],
@@ -700,7 +749,7 @@ end
 function testBothLocationSpellingsDifferingCarryTheDrugAsMalformed(testCase)
 % [treatment location name is the node]: "a document holding both with
 % different values is carried whole as v1, kind `malformed`" (carry-110)
-v1 = drugAtSite();
+v1 = statesNoDuration(drugAtSite());
 v1.treatment_drug.location_ontologyNode = 'UBERON:0002436';
 v1 = jsondecode(jsonencode(v1));
 out = runRaw(v1);
@@ -855,6 +904,40 @@ for k = 1:numel(out.migrated)
     end
 end
 assertEqual(testCase, n, 1, 'one absolute anchor');
+end
+
+function v1 = statesNoDuration(v1)
+%STATESNODURATION The fixture as the time model's schema converts it.
+%   [durations and text offsets carried as v1 until their import] (carry-192,
+%   Jess Haley, 2026-12-02): on the time model's schema a treatment_drug that
+%   states a duration is carried whole as v1. A test whose subject is not the
+%   time (units, chemicals, locations) states no duration there, so its subject
+%   is still converted and checked; the onset and offset (ISO date-times that
+%   agree) stay. On today's schema the fixture is unchanged.
+if did2.convert.timeModel()
+    v1.treatment_drug.administration_duration = [];
+end
+end
+
+function carried = carriedForItsDuration(testCase, v1)
+%CARRIEDFORITSDURATION On the time model's schema: V1 states a duration, so
+%   it is carried whole as v1 under carry-192 ([durations and text offsets
+%   carried as v1 until their import], Jess Haley, 2026-12-02); this checks
+%   that and returns true (the caller's checks of today's anchor end, duration
+%   and UTC normalisation have no time-model shape: the time model stores no
+%   duration). The time model's conversion of the drugs it decides is checked
+%   by testWriterShapesOnTheTimeModel and testADrugWithoutADurationIsAReadingOnTheTimeModel.
+%   On today's schema it returns false and checks nothing here.
+carried = did2.convert.timeModel();
+if ~carried
+    return;
+end
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine, 'time model: quarantined');
+verifyEqual(testCase, numel(out.passthrough), 1, 'time model: carried whole as v1 (carry-192)');
+n = out.summary.migration_notes.carried_as_v1;
+verifyTrue(testCase, startsWith(n.distinct_details{1}, '[carry-192] needs_mapping: a duration of '), ...
+    n.distinct_details{1});
 end
 
 function out = runRaw(v1)

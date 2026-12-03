@@ -174,6 +174,14 @@ for k = 1:numel(inputs)
         isSpikeIn(k) = did2.convert.isSpikeTimesObservation(bodies{hit}, subjectOf);
         if isSpikeIn(k)
             used(hit) = true;   % read for the response, placed by its own source
+            % and so is the time the train names: on the time model's schema
+            % that is the epoch's shared time ([shared times have
+            % content-derived ids], Jess Haley, 2026-12-02), which the batch
+            % holds once and may list with this source
+            for t = edgeIds(bodies{hit}, 'time_reference_id')
+                th = find(strcmp(cellfun(@idOf, bodies, 'UniformOutput', false), t{1}), 1);
+                if ~isempty(th); used(th) = true; end
+            end
         end
     else
         isSpikeIn(k) = did2.convert.isSpikeTimesObservation(ctxDoc(ctx, inputs{k}), subjectOf);

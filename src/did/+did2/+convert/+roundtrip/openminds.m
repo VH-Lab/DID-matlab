@@ -79,11 +79,11 @@ spec = emptySpec();
 base = rebuildBase(st);
 [kind, value] = statementValue(st);
 year = [];
-if ~strcmp(kind, 'date')
-    spec.unplaced{end+1} = sprintf('the assertion''s value kind is "%s", not date', kind);
+if ~any(strcmp(kind, {'datetime', 'date'}))
+    spec.unplaced{end+1} = sprintf('the assertion''s value kind is "%s", not datetime', kind);
 else
-    instant = getIn(value, 'instant');
-    year = str2double(char(string(firstOf(instant))));
+    % either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
+    year = str2double(did2.convert.dateText(value));
     if isnan(year); year = []; end
 end
 dataset = edgeIds(st, 'entity_id');

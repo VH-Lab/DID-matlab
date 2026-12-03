@@ -1,4 +1,4 @@
-function [refs, stats] = epochClockReferences(epochTable, epochDocId, sessionId, datestamp)
+function [refs, stats] = epochClockReferences(epochTable, epochDocId, sessionId, datestamp, owner)
 %EPOCHCLOCKREFERENCES did_v1 `epochtable` -> one V_eta relative_reference per clock.
 %
 %   [REFS, STATS] = did2.convert.epochClockReferences(EPOCHTABLE, EPOCHDOCID,
@@ -121,6 +121,13 @@ function [refs, stats] = epochClockReferences(epochTable, epochDocId, sessionId,
 % No `arguments` size validation on epochDocId: the guarded callers pass '' (a
 % 0-by-0 char) on the every-real-document-today path, and `(1,:) char` rejects
 % that. The emptiness check below is the contract.
+% OWNER (optional, the time model only): the device entity of the
+% acquisition system whose epoch table this is, written as each time's
+% clock_owner_id ([every epoch clock time names its system's device], T7,
+% Decided by Jess Haley, 2026-12-03); '' for a table no system is known for
+if nargin < 5 || isempty(owner)
+    owner = '';
+end
 refs = {};
 stats = struct('stated', 0, 'emitted', 0, 'no_time', 0, 'refused', 0);
 % the time model's schema (did2.convert.timeModel): its shape, and the
@@ -182,7 +189,7 @@ for k = 1:n
         % refused, so the caller keeps its source as v1.
         [ref, why] = did2.convert.epochTime(epochDocId, bareClock, t(1), t(2), ...
             'ClockTolerance', toleranceSeconds, 'SessionId', sessionId, ...
-            'CreationTimestamp', datestamp);
+            'CreationTimestamp', datestamp, 'Owner', char(owner));
         if isempty(ref)
             stats.refused = stats.refused + 1;
             if strcmp(why, 'dev_global_time')

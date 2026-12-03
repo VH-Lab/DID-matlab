@@ -103,6 +103,46 @@ function out = runJ(v1)
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
+function out = viewedJ(testCase, out)
+%VIEWEDJ OUT with its times read in today's shape, on either schema.
+%   On the time model's schema (did-schema #306) it first checks that the
+%   migration wrote `time_reference` and no retired time class ([old time
+%   classes retire as the new value lands], Jess Haley, 2026-12-02), then
+%   reads each time through did2.convert.roundtrip.timeReferenceView, so the
+%   caller's checks of the anchor (its start as written, the edge naming it,
+%   "during the session") run on the new shape too. On today's schema it
+%   checks that today's time classes were written and returns OUT unchanged.
+did2.unittest.helpers.verifyTimesWritten(testCase, out.migrated);
+out = did2.unittest.helpers.viewResultTimes(out);
+end
+
+function verifyImageStackTimeJ(testCase, out, obs)
+%VERIFYIMAGESTACKTIMEJ An image stack's time, in the loaded schema's shape.
+%   Today's schema: one relative_time_reference anchor, named by
+%   time_reference_id (3 documents: observation, sampled_body, anchor).
+%   The time model (did-schema #306, rule time_shared_or_inline; [an
+%   interaction has one time], Jess Haley, 2026-12-02): the stack's own time
+%   is inline on the observation, its frame named by frame_id, and no anchor
+%   document is written (2 documents).
+edges = sort(did2.unittest.helpers.dropSessionEdge(depNamesOf(obs)));
+if did2.convert.timeModel()
+    verifyEqual(testCase, numel(out.migrated), 2, ...
+        'the fold arm is 1 -> intensity_observation + sampled_body (time inline)');
+    verifyEqual(testCase, nLeafJ(out.migrated, 'time_reference'), 0);
+    b = obs.toStruct();
+    verifyTrue(testCase, isfield(b, 'interaction') && isfield(b.interaction, 'time_reference') ...
+        && ~isempty(b.interaction.time_reference), 'the stack''s time is inline');
+    verifyEqual(testCase, edges, {'entity_id', 'frame_id'});
+    verifyNotEmpty(testCase, depVal(obs, 'frame_id'));
+else
+    verifyEqual(testCase, numel(out.migrated), 3, ...
+        'the fold arm is 1 -> intensity_observation + sampled_body + anchor');
+    verifyEqual(testCase, nLeafJ(out.migrated, 'relative_time_reference'), 1);
+    verifyEqual(testCase, edges, {'entity_id', 'time_reference_id'});
+    verifyNotEmpty(testCase, depVal(obs, 'time_reference_id'));
+end
+end
+
 function out = runJUnit(v1)
 % a sorted unit (element el_1) whose sorting run labels it a single unit:
 % [sorted units are cells or groups] (Jess Haley, 2026-10-26); without a label
@@ -963,18 +1003,28 @@ v1.treatment_drug.administration_onset_time = '10:32:00';
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 m = out.migrated{1};
-verifyEqual(testCase, did2.unittest.helpers.classKey(m), 'manipulation+dose');
-a = firstOfClassJ(out.migrated, 'absolute_time_reference');
-verifyEqual(testCase, a.get('document_class.class_name'), 'absolute_time_reference');
-verifyEqual(testCase, a.get('absolute_time_reference.value.start.source_value'), '10:32:00');
-verifyEqual(testCase, depVal(m, 'time_reference_id'), a.get('base.id'));
+if did2.convert.timeModel()
+    % [durations and text offsets carried as v1 until their import]
+    % (carry-192, Jess Haley, 2026-12-02): on the time model's schema a
+    % time of day is not an ISO 8601 date or date-time, so the drug is
+    % carried whole as v1 until its dataset's import states the origin
+    verifyEqual(testCase, numel(out.passthrough), 1, 'a time of day: carried (carry-192)');
+    d = out.summary.migration_notes.carried_as_v1.distinct_details{1};
+    verifyTrue(testCase, startsWith(d, '[carry-192] needs_mapping: the onset "10:32:00"'), d);
+else
+    verifyEqual(testCase, did2.unittest.helpers.classKey(m), 'manipulation+dose');
+    a = firstOfClassJ(out.migrated, 'absolute_time_reference');
+    verifyEqual(testCase, a.get('document_class.class_name'), 'absolute_time_reference');
+    verifyEqual(testCase, a.get('absolute_time_reference.value.start.source_value'), '10:32:00');
+    verifyEqual(testCase, depVal(m, 'time_reference_id'), a.get('base.id'));
+end
 % an ISO-8601 UTC onset on a dose: the instant is normalised; the dose is
 % about its site's region part ([region parts], [region part ids computed])
 v1 = treatmentDrugDoc('td_onset_iso', ...
     sprintf('ontologyName,name,value,ontologyUnit,unitName\nNCIT:C227,alprazolam,0.25,SNOMED:396163008,mg/kg'), ...
     'UBERON:0001179', 'peritoneal cavity');
 v1.treatment_drug.administration_onset_time = '2024-06-01T09:15:00Z';
-out = runJ(v1);
+out = viewedJ(testCase, runJ(v1));
 verifyEmpty(testCase, out.quarantine);
 d = out.migrated{1};
 a = firstOfClassJ(out.migrated, 'absolute_time_reference');
@@ -992,7 +1042,7 @@ v1 = treatmentDrugDoc('td_no_onset', ...
     sprintf('ontologyName,name,value,ontologyUnit,unitName\nNCIT:C227,alprazolam,0.25,SNOMED:396163008,mg/kg'), ...
     'UBERON:0001179', 'peritoneal cavity');
 v1.treatment_drug.administration_onset_time = [];
-out = runJ(v1);
+out = viewedJ(testCase, runJ(v1));
 verifyEmpty(testCase, out.quarantine);
 d = out.migrated{1};
 a = firstOfClassJ(out.migrated, 'relative_time_reference');
@@ -1151,7 +1201,7 @@ function testVirusInjectionAnchoredAtItsAdministrationDate(testCase)
 % Jess Haley, 2026-10-21 ("a") [virus injection onset]: virus_AdministrationDate
 % is the onset, so the dose is anchored there; it is about its site's region
 % part ([region part ids computed]).
-out = runJ(virusInjectionV1('vi_date', '2024-05-02'));
+out = viewedJ(testCase, runJ(virusInjectionV1('vi_date', '2024-05-02')));
 verifyEmpty(testCase, out.quarantine);
 d = out.migrated{1};
 a = firstOfClassJ(out.migrated, 'absolute_time_reference');
@@ -1168,7 +1218,7 @@ end
 
 function testVirusInjectionWithNoAdministrationDateIsDuringTheSession(testCase)
 % The date blank (the template's ""): "during the session", as before.
-out = runJ(virusInjectionV1('vi_nodate', ''));
+out = viewedJ(testCase, runJ(virusInjectionV1('vi_nodate', '')));
 verifyEmpty(testCase, out.quarantine);
 d = out.migrated{1};
 verifyEmpty(testCase, firstOfClassJ(out.migrated, 'absolute_time_reference'));
@@ -1182,7 +1232,7 @@ function testVirusInjectionAdministrationDateCamelCaseIsRead(testCase)
 v1 = virusInjectionV1('vi_camel', '');
 v1.virus_injection = rmfield(v1.virus_injection, 'virus_AdministrationDate');
 v1.virus_injection.virusAdministrationDate = '2024-05-03';
-out = runJ(v1);
+out = viewedJ(testCase, runJ(v1));
 a = firstOfClassJ(out.migrated, 'absolute_time_reference');
 assertNotEmpty(testCase, a);
 verifyEqual(testCase, a.get('absolute_time_reference.value.start.source_value'), '2024-05-03');
@@ -2325,11 +2375,10 @@ v1.imageStack_parameters = struct('data_type', 'uint16', ...
     'dimension_order', 'YXCZT', 'dimension_size', [512 512 1 1 10], ...
     'dimension_scale', [0.5 0.5 1 1 1], 'clocktype', 'dev_local_time', 'timestamp', 0);
 out = runJ(v1);
-verifyEqual(testCase, numel(out.migrated), 3);
 verifyEqual(testCase, nLeafJ(out.migrated, 'observation+intensity'), 1);
 verifyEqual(testCase, nLeafJ(out.migrated, 'sampled_body'), 1);
-verifyEqual(testCase, nLeafJ(out.migrated, 'relative_time_reference'), 1);
 obs = out.migrated{1};
+verifyImageStackTimeJ(testCase, out, obs);
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
 verifyEqual(testCase, obs.get('statement.variable').node, 'NCIT:C221750');
 verifyEqual(testCase, obs.get('statement.notes'), 'a two-photon stack');
@@ -2877,12 +2926,9 @@ function testImageStackFoldWithNoTableRowStillPlacesTheStack(testCase)
 % set is exactly entity_id + time_reference_id, the bytes land on the body
 out = runJ(foldableBehaviourImageStack());
 verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, numel(out.migrated), 3, ...
-    'the fold arm is 1 -> intensity_observation + sampled_body + anchor');
 obs = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
-verifyEqual(testCase, sort(did2.unittest.helpers.dropSessionEdge(depNamesOf(obs))), ...
-    {'entity_id', 'time_reference_id'});
+verifyImageStackTimeJ(testCase, out, obs);
 verifyEqual(testCase, depVal(obs, 'entity_id'), 'subjgrp_7');
 verifyEqual(testCase, obs.get('base.id'), 'is_beh_01');
 verifyEqual(testCase, did2.unittest.helpers.classKey(out.migrated{2}), 'sampled_body');
@@ -2942,13 +2988,10 @@ function testImageStackBabuShapeOmitsTheSlotRatherThanEmittingItBlank(testCase)
 % #88: leaf intensity_observation; edges exactly entity_id + time_reference_id.
 out = runJ(babuImageStack());
 verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, numel(out.migrated), 3);
 obs = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
 verifyEqual(testCase, depVal(obs, 'entity_id'), 'subjgrp_babu_3');
-verifyNotEmpty(testCase, depVal(obs, 'time_reference_id'));
-verifyEqual(testCase, sort(did2.unittest.helpers.dropSessionEdge(depNamesOf(obs))), ...
-    {'entity_id', 'time_reference_id'});
+verifyImageStackTimeJ(testCase, out, obs);
 end
 
 
@@ -2961,8 +3004,7 @@ out = runJ(v1);
 obs = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
 verifyEqual(testCase, depVal(obs, 'entity_id'), 'subjgrp_babu_3');
-verifyEqual(testCase, sort(did2.unittest.helpers.dropSessionEdge(depNamesOf(obs))), ...
-    {'entity_id', 'time_reference_id'});
+verifyImageStackTimeJ(testCase, out, obs);
 end
 
 % ===== ontology_table_row: the JH encounter table is not mapped here ====
@@ -3371,7 +3413,8 @@ if ~isempty(chem)
 end
 % the anchor is an ordinal relative_time_reference (#88; it was a
 % session_relative_reference with relation 'during')
-anchor = firstOfClassJ(out.migrated, 'relative_time_reference');
+did2.unittest.helpers.verifyTimesWritten(testCase, out.migrated);
+anchor = firstOfClassJ(did2.unittest.helpers.viewResultTimes(out).migrated, 'relative_time_reference');
 verifyNotEmpty(testCase, anchor);
 rel = anchor.get('relative_time_reference.value').relation;
 verifyEqual(testCase, rel.name, 'intervalDuring');
@@ -3590,6 +3633,36 @@ e = did2.build.document('entity', ...
     'Id', epochId, 'SessionId', sessId, ...
     'CreationTimestamp', '2024-06-01T12:00:00.000Z', 'Validate', false);
 out.migrated{end+1} = did2.document(e);
+if did2.convert.timeModel()
+    % THE TIME MODEL: [a bath on an epoch names the epoch's time on its clock]
+    % (Decided by Jess Haley, 2026-12-02, R4): the epoch holds its time on
+    % dev_local_time (seconds from the epoch, did2.convert.epochTime), and
+    % the bath names that time in place of the session's; no anchor is
+    % re-pointed (today's relative_time_reference with referent_id the
+    % epoch is retired, [old time classes retire as the new value lands])
+    et = did2.convert.epochTime(epochId, 'dev_local_time', 0, 10, 'SessionId', sessId, ...
+        'CreationTimestamp', '2024-06-01T12:00:00.000Z');
+    if isa(et, 'did2.document'); et = et.toStruct(); end
+    out.migrated{end+1} = did2.document(et);
+    out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
+    verifyEqual(testCase, out.epoch_mint.bath_anchors_handed_over, 1);
+    verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1);
+    verifyEqual(testCase, out.epoch_mint.bath_anchors_repointed, 0);
+    m = firstOfClassJ(out.migrated, 'manipulation+formulation');
+    assertNotEmpty(testCase, m, 'the bath left the batch');
+    verifyEqual(testCase, depVal(m, 'time_reference_id'), char(et.base.id), ...
+        'the bath does not name the epoch''s time');
+    viewed = did2.unittest.helpers.viewResultTimes(out).migrated;
+    anchor = [];
+    for k = 1:numel(viewed)
+        if strcmp(viewed{k}.get('base.id'), char(et.base.id)); anchor = viewed{k}; end
+    end
+    assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
+    verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
+    v = anchor.get('relative_time_reference.value');
+    did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');
+    return;
+end
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, out.epoch_mint.bath_anchors_handed_over, 1);
 verifyEqual(testCase, out.epoch_mint.bath_anchors_repointed, 1);
@@ -3748,7 +3821,8 @@ else
     verifyEqual(testCase, lic.get('term.value').name, reg.name);
 end
 rd = assertionAboutJ(out.migrated, id, 'release date');
-verifyEqual(testCase, rd.get('date.value').instant, '2024-01-15');
+% either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
+verifyEqual(testCase, did2.convert.dateText(rd.get([did2.convert.dateLeaf() '.value'])), '2024-01-15');
 kw = textAboutJ(out.migrated, id, 'Keyword');
 verifyEqual(testCase, sort(kw), {'calcium imaging', 'worm'});
 % INVERTED 2026-10-26 (they were dropped as projections): [dataset form terms]
@@ -4981,7 +5055,7 @@ out = did2.convert.migrators_j.pyraview(body);
 verifyClass(testCase, out, 'cell');
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 verifyTrue(testCase, any(strcmp(names, 'observation+voltage')));
-verifyTrue(testCase, any(strcmp(names, 'relative_time_reference')));
+verifyTrue(testCase, any(strcmp(names, did2.unittest.helpers.timeClassName())));
 % ONE sampled_body per stored level (2 here) -> 1 obs + 2 bodies + 1 anchor
 sbods = out(strcmp(names, 'sampled_body'));
 verifyEqual(testCase, numel(sbods), 2);
@@ -6012,7 +6086,7 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 verifyTrue(testCase, any(strcmp(names, 'calculation+label')));
 % #88: the .mat is an OPAQUE body (format EDAM:format_2333), not a sampled one
 verifyTrue(testCase, any(strcmp(names, 'opaque_body')));
-verifyTrue(testCase, any(strcmp(names, 'relative_time_reference')));
+verifyTrue(testCase, any(strcmp(names, did2.unittest.helpers.timeClassName())));
 
 obs = out{find(strcmp(names, 'calculation+label'), 1)};
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'sub_8');
@@ -6065,7 +6139,7 @@ verifyTrue(testCase, any(strcmp(names, 'calculation+label')));
 verifyTrue(testCase, any(strcmp(names, 'opaque_body')));
 verifyTrue(testCase, any(strcmp(names, 'software')), ...
     'the app block must become a software entity, not vanish');
-verifyTrue(testCase, any(strcmp(names, 'relative_time_reference')));
+verifyTrue(testCase, any(strcmp(names, did2.unittest.helpers.timeClassName())));
 
 obs = out{find(strcmp(names, 'calculation+label'), 1)};
 verifyEqual(testCase, obs.base.id, 'ks_1');                            % id preserved

@@ -404,7 +404,16 @@ verifyEmpty(testCase, out.quarantine);
 % folds to calculation + epoch anchor + the calculator's software entity
 % (jCalculation's pattern; did2.convert.resolveSoftwareDedup merges the three
 % software copies in a later batch pass, which this pass-1 count precedes).
-verifyEqual(testCase, numel(out.migrated), 12);
+if did2.convert.timeModel()
+    % the time model: the three responses on one epoch name that epoch's ONE
+    % time ([shared times have content-derived ids], Jess Haley, 2026-12-02:
+    % every writer writes the same document and the batch holds it once), so
+    % 6 in, TEN out: three calculations, one time, three software, three
+    % parameters
+    verifyEqual(testCase, numel(out.migrated), 10);
+else
+    verifyEqual(testCase, numel(out.migrated), 12);
+end
 
 counts = classCounts(out);
 nCalc = 0;
@@ -413,7 +422,12 @@ for k = 1:numel(out.migrated)
 end
 verifyEqual(testCase, nCalc, 3);
 verifyEqual(testCase, counts('calculation'), 3);
-verifyEqual(testCase, counts('relative_time_reference'), 3);
+if did2.convert.timeModel()
+    verifyEqual(testCase, counts('time_reference'), 1, 'one shared epoch time');
+    verifyFalse(testCase, counts.isKey('relative_time_reference'), 'a retired time class was written');
+else
+    verifyEqual(testCase, counts('relative_time_reference'), 3);
+end
 verifyEqual(testCase, counts('entity'), 3);
 verifyEqual(testCase, counts('stimulus_response_scalar_parameters_basic'), 3);
 % the parameters documents are UNCONVERTED, and that count is the standing
@@ -668,6 +682,15 @@ end
 
 function doc = findClass(testCase, out, className)
 doc = [];
+% relative_time_reference on the time model's schema (did-schema #306, where
+% it is retired: [old time classes retire as the new value lands], Jess Haley,
+% 2026-12-02): the migration's time_reference read in today's shape
+% (helpers.viewResultTimes, through did2.convert.roundtrip.timeReferenceView;
+% it fails if a retired class was written), so the anchor's checks run on
+% both schemas
+if strcmp(className, 'relative_time_reference')
+    out = did2.unittest.helpers.viewResultTimes(out);
+end
 for k = 1:numel(out.migrated)
     if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), className)
         doc = out.migrated{k};

@@ -420,14 +420,21 @@ if isempty(align); return; end
 docs = align(1);
 refIds = [edgesOf(align{1}, 'input_id'), edgesOf(align{1}, 'output_id')];
 sysIds = {};
+frames = {};
 for k = 1:numel(refIds)
     ref = docWithId(out, refIds{k});
     if isempty(ref); continue; end
     docs{end+1} = ref; %#ok<AGROW>
-    sysIds = [sysIds, edgesOf(ref, 'referent_id')]; %#ok<AGROW>
+    % today the referent; on the time model's schema the clock's owner, the
+    % rig's device ([every epoch clock time names its system's device], T7)
+    sysIds = [sysIds, edgesOf(ref, 'referent_id'), edgesOf(ref, 'clock_owner_id')]; %#ok<AGROW>
+    frames = [frames, edgesOf(ref, 'frame_id')]; %#ok<AGROW>
 end
 for e = ofClass(out, 'epoch')
-    if any(ismember(edgesOf(e{1}, 'time_reference_id'), refIds))
+    % today the epoch holds its references; on the time model the time names
+    % its epoch by frame_id ([times are linked from the time, not the epoch])
+    if any(ismember(edgesOf(e{1}, 'time_reference_id'), refIds)) ...
+            || any(strcmp(frames, char(e{1}.get('base.id'))))
         docs{end+1} = e{1}; %#ok<AGROW>
     end
 end

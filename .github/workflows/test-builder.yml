@@ -139,6 +139,9 @@ jobs:
             import matlab.unittest.TestSuite;
             runner = TestRunner.withTextOutput;
             suite = TestSuite.fromPackage("did2.unittest", "IncludingSubpackages", true);
+            % A test file that does not parse is EXCLUDED by the loader with only a
+            % warning (#573). Gate on the suite as loaded, before any filter.
+            did2.unittest.helpers.assertTestFilesLoaded(suite, fullfile("tests", "+did2", "+unittest"), "did2.unittest (builder job)");
             names = string({suite.Name});
             % + the V2 database's tests (its file store is what the V2
             % imports write through; testSqliteDb* load their own fixture

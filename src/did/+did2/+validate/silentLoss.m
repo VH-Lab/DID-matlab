@@ -1169,8 +1169,16 @@ for k = 1:numel(chain)
         % the older spelling is `name_#`, numbered. Both are families.
         isMultiple = isfield(dep, 'multiple') && ~isempty(dep.multiple) && ...
             islogical(dep.multiple) && dep.multiple;
-        if ~contains(n, '#') && ~isMultiple; continue; end
+        % The time model (did-schema #306, #449) makes a statement's time ONE
+        % edge (Jess Haley, 2026-12-02, [an interaction has one time], [a
+        % directed relation has one time]): `time_reference_id` is then not
+        % `multiple`, and is counted here as a family of at most one, so the
+        % census still measures it (rule_min below) and still walks it to its
+        % epoch. On today's schema it is `multiple` and nothing changes.
+        singleTime = ~isMultiple && strcmp(n, 'time_reference_id');
+        if ~contains(n, '#') && ~isMultiple && ~singleTime; continue; end
         lo = 0; hi = NaN; uq = ''; rt = '';
+        if singleTime; hi = 1; end
         if isfield(dep, 'min_count') && ~isempty(dep.min_count); lo = double(dep.min_count); end
         if isfield(dep, 'max_count') && ~isempty(dep.max_count); hi = double(dep.max_count); end
         if isfield(dep, 'referent_unique_by') && ~isempty(dep.referent_unique_by)
@@ -2240,6 +2248,23 @@ end
 %     (required), ingestion_manifest (required), directed_relation (optional),
 %     method_parameters (optional).
 
+function names = eaAnchorEdges()
+%EAANCHOREDGES The edges a time reference is anchored by: today's
+%   `referent_id`, or the time model's `origin_id` and `frame_id` (did-schema
+%   #306, #449; Decided by Jess Haley, 2026-11-30 [frame lives on the time],
+%   [what a time is measured from]: with no origin a reading is measured from
+%   its frame). A class declares whichever its schema has.
+names = {eaAnchorEdge(), 'origin_id', 'frame_id'};
+end
+
+function vals = eaAnchorValues(body)
+%EAANCHORVALUES The anchor ids a time reference carries, over eaAnchorEdges.
+vals = {};
+for e = eaAnchorEdges()
+    vals = [vals, edgeValues(body, e{1})]; %#ok<AGROW>
+end
+end
+
 function s = eaAnchorEdge()
 %EAANCHOREDGE The edge a time reference uses to name what it is measured
 %   against. `relative_time_reference.referent_id` on #88 (it was
@@ -2417,7 +2442,8 @@ if ~isempty(chain)
     info.is_terminal  = any(strcmp(chain, eaTerminalClass()));
     info.is_entity    = any(strcmp(chain, eaEntityClass()));
     info.is_reference = any(strcmp(chain, eaReferenceRoot()));
-    info.declares_anchor   = eaChainDeclaresEdge(cache, chain, eaAnchorEdge());
+    info.declares_anchor   = any(cellfun(@(e) eaChainDeclaresEdge(cache, chain, e), ...
+        eaAnchorEdges()));
     info.declares_epoch_id = eaChainDeclaresEdge(cache, chain, eaEpochEdge());
     fams = declaredFamilies(cache, className);
     for f = 1:numel(fams)
@@ -2525,7 +2551,7 @@ end
 if ~refInfo.declares_anchor
     state = 'anchor_absent'; terminus = refClass; return;
 end
-anchors = edgeValues(refBody, eaAnchorEdge());
+anchors = eaAnchorValues(refBody);
 live = anchors(~cellfun(@isempty, anchors));
 if isempty(live)
     state = 'anchor_empty'; terminus = refClass; return;
@@ -2621,7 +2647,7 @@ function ids = eaOutgoingIds(body, info)
 %   are dropped here -- an edge naming nothing continues nothing -- and the
 %   emptiness itself is already counted, per document, by the family block.
 ids = {};
-anchors = edgeValues(body, eaAnchorEdge());
+anchors = eaAnchorValues(body);
 for k = 1:numel(anchors)
     if ~isempty(anchors{k}); ids{end+1} = anchors{k}; end %#ok<AGROW>
 end

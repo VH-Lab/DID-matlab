@@ -35,9 +35,13 @@ did2.unittest.helpers.installSchemaPath(testCase, 'skipping numeric shape writer
 prevTermRegistry = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prevTermRegistry));
 cache = did2.schema.cache.shared();
-if ~cache.hasClass('data') || ~cache.hasClass('voltage') || ~cache.hasClass('relative_time_reference')
+% the time class is today's relative_time_reference, or the time model's
+% time_reference (did-schema #306, #449), so the builder job runs every test
+% here on both schemas (it fails on a filtered test)
+timeClass = did2.unittest.helpers.timeClassName();
+if ~cache.hasClass('data') || ~cache.hasClass('voltage') || ~cache.hasClass(timeClass)
     assumeFail(testCase, sprintf(['the loaded schema (%s) has no data, voltage or ' ...
-        'relative_time_reference class.'], cache.schemaPath));
+        '%s class.'], cache.schemaPath, timeClass));
 end
 testCase.TestData.sid = did.ido.unique_id();
 prevShape = did2.build.numericShape('');
@@ -143,6 +147,21 @@ end
 
 function testRelativeTimeReferenceWritesSourceNumeric(testCase)
 sid = testCase.TestData.sid;
+if did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #449): today's time classes are retired
+    % ([old time classes retire as the new value lands], Jess Haley,
+    % 2026-12-02), so their builder is refused; a reading's cell holds
+    % `seconds`, `datetime` (+ `zone`) only ([time fields are value start and
+    % end]), so it has no source number or text to write: a cell naming one
+    % is refused, never dropped, and the reading is written as given
+    verifyError(testCase, @() did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', 'Start', 12.5, 'SessionId', sid), 'did2:schema:missingClass');
+    verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+        struct('start', struct('seconds', 12.5, 'source_numeric', 12500))), ...
+        'SessionId', sid), 'did2:build:unknownField');
+    t = did2.build.timeReference('Frame', did.ido.unique_id(), 'StartSeconds', 12.5, 'EndSeconds', 14.5, 'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
+    verifyEqual(testCase, t.time_reference.value.start.seconds, 12.5);
+    return;
+end
 ms = did2.build.term('om:millisecond-Time', 'millisecond');
 ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
     'Start', 12.5, 'StartSourceValue', 12500, 'StartSourceUnit', ms, ...
@@ -174,6 +193,21 @@ end
 
 function testAbsoluteDurationWritesSourceNumericAndTheTimestampKeepsItsText(testCase)
 sid = testCase.TestData.sid;
+if did2.convert.timeModel()
+    % THE TIME MODEL (did-schema #449): today's time classes are retired
+    % ([old time classes retire as the new value lands], Jess Haley,
+    % 2026-12-02), so their builder is refused; a reading's cell holds
+    % `seconds`, `datetime` (+ `zone`) only ([time fields are value start and
+    % end]), so it has no source number or text to write: a cell naming one
+    % is refused, never dropped, and the reading is written as given
+    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', 'SessionId', sid), 'did2:schema:missingClass');
+    verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+        struct('start', struct('seconds', 12.5, 'source_value', '1 Mar 2024 10:00'))), ...
+        'SessionId', sid), 'did2:build:unknownField');
+    t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00Z', 'SessionId', sid);
+    verifyEqual(testCase, t.time_reference.value.start.datetime, '2024-03-01T09:00:00Z');
+    return;
+end
 ref = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
     'SourceValue', '1 Mar 2024 10:00', 'Duration', 7200, 'DurationSourceValue', 2, ...
     'DurationSourceUnit', did2.build.term('om:hour', 'hour'), ...

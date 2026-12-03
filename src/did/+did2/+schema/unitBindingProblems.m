@@ -47,10 +47,21 @@ if isfield(s, 'statement') && isstruct(s.statement) && isscalar(s.statement) ...
         && isfield(s.statement, 'variable')
     stmtVar = s.statement.variable;
 end
+% the value cell's name: `value`, or the kind's own name where the schema
+% names the cell for its kind ([a quantity cell is named for its kind],
+% Jess Haley, 2026-12-02; did2.schema.cache/valueCellField)
+cellName = 'value';
+try
+    [~, ~, n] = did2.schema.cache.shared().valueCellIn(s);
+    if ~isempty(n)
+        cellName = n;
+    end
+catch
+end
 if ~isfield(s, 'base') && isfield(s, 'id')
     % a FLAT document (did2.document.idOf): its fields are its top level,
-    % so the statement's `variable` and the value kind's `value` are too
-    problems = flatProblems(s, registry);
+    % so the statement's `variable` and the value kind's cell are too
+    problems = flatProblems(s, registry, cellName);
     return;
 end
 skip = {'document_class', 'depends_on', 'base', 'file', 'files'};
@@ -62,15 +73,15 @@ for k = 1:numel(blocks)
     end
     problems = [problems, entries(s.(b), b, registry)]; %#ok<AGROW>
     if ~strcmp(b, 'statement') && ~isempty(stmtVar) && isstruct(s.(b)) ...
-            && isscalar(s.(b)) && isfield(s.(b), 'value')
-        problems = [problems, valueCells(s.(b).value, [b '.value'], stmtVar, registry)]; %#ok<AGROW>
+            && isscalar(s.(b)) && isfield(s.(b), cellName)
+        problems = [problems, valueCells(s.(b).(cellName), [b '.' cellName], stmtVar, registry)]; %#ok<AGROW>
     end
 end
 end
 
 % ===================== walkers =============================================
 
-function problems = flatProblems(s, registry)
+function problems = flatProblems(s, registry, cellName)
 % unitBindingProblems for a flat document: each top-level field is read as
 % a block's field is, and the statement's `value` against its `variable`.
 problems = {};
@@ -83,8 +94,8 @@ for k = 1:numel(names)
     end
     problems = [problems, entries(s.(f), f, registry)]; %#ok<AGROW>
 end
-if isfield(s, 'variable') && ~isempty(s.variable) && isfield(s, 'value')
-    problems = [problems, valueCells(s.value, 'value', s.variable, registry)];
+if isfield(s, 'variable') && ~isempty(s.variable) && isfield(s, cellName)
+    problems = [problems, valueCells(s.(cellName), cellName, s.variable, registry)];
 end
 end
 

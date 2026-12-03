@@ -337,6 +337,14 @@ if isempty(clockRefs) && ~isempty(epochId) && isstruct(ctx) && isfield(ctx, 'doc
         end
         clockRefs{end+1} = d; %#ok<AGROW>
     end
+    if ~isempty(clockRefs)
+        % no position is recorded: v1's order is rebuilt as
+        % did2.convert.epochClockOrder ([an epoch's main clock is its seconds
+        % clock], T6, Jess Haley, 2026-12-03)
+        cn = cellfun(@(r) clockText(getIn(r, 'relative_time_reference', 'value', 'clock')), ...
+            clockRefs, 'UniformOutput', false);
+        clockRefs = clockRefs(did2.convert.epochClockOrder(cn));
+    end
 end
 
 % [stimulus log owned by its presentation] (Jess Haley, 2026-11-19): a

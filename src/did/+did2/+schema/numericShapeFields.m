@@ -123,7 +123,15 @@ elseif ~has('variable') && has('source_unit') ...
         && (numericDecl(defs, names, 'source_value') || numericDecl(defs, names, 'source_numeric') ...
             || (~isempty(canonicalNames) && all(ismember(canonicalNames, names))))
     kind = 'cell';
-    defs = cellFields(defs, names, strcmp(char(parentName), 'value'), canonicalNames);
+    % a statement's own cell holds a series: today the role field `value`;
+    % once did-schema names the cell for its kind ([a quantity cell is named
+    % for its kind], Jess Haley, 2026-12-02) it is the value kind's own cell,
+    % whose slots the schema cache marks `kind_cell_slot` (cache/getClass,
+    % markKindCell); a copy embedded elsewhere (a dose's `mass`) has the same
+    % fields but no mark (cache/valueCellDef)
+    isSeries = strcmp(char(parentName), 'value') ...
+        || any(cellfun(@(d) isstruct(d) && isfield(d, 'kind_cell_slot'), defs));
+    defs = cellFields(defs, names, isSeries, canonicalNames);
 end
 end
 

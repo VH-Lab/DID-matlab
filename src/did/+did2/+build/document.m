@@ -10,6 +10,23 @@ function doc = document(className, fields, options)
 %                        in the chain's root-first order (base first)
 %       files            {file_list} -- only when 'Files' is given
 %
+%   FLAT OR NESTED, AS THE SCHEMA SAYS. On a schema whose did_schema_meta.json
+%   says `"layout": "flat"` (did2.schema.cache/isFlat) the document has no
+%   class blocks: the root class's fields (`id`, the creation timestamp) and
+%   every other class's fields sit at the top level in one namespace, beside
+%   the envelope (document_class, depends_on, files). With no key (did-schema
+%   `main` today) it is the nested shape above, unchanged. Step 7 of the
+%   flat-layout plan (did-schema #414; did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+%   2026-11-30 [flat document layout is the target]; 2026-12-01 [no nested
+%   v2; layout switch is temporary], [one meaning per name, per-class
+%   constraints]). The blocks are filled class by class as before, the
+%   builder's rules (checkRules) are checked on them, and on a flat schema
+%   they are then merged into the top level; a name two classes of the
+%   document declare is one field there, given once and checked against
+%   each declaration (two different values for it are refused). Read a built
+%   document's id with did2.document.idOf, which reads either shape.
+%
 %   Everything is read from the schema that did2.schema.cache has loaded
 %   (DID_SCHEMA_PATH): no field list, block layout, edge name or version is
 %   written into this function.
@@ -27,9 +44,14 @@ function doc = document(className, fields, options)
 %   2026-10-25) renamed the `description` of `entity` and `data_body` to
 %   `notes`; the old name is an undeclared field.
 %
-%   The base block is not set through FIELDS. `id`, `session_id` and
-%   `creation_timestamp` come from the options below, and the did_v1-only
-%   `base.name` is refused: V_eta documents never write it (#73 item 54).
+%   The root block (the root class of the chain: `base` today) is not set
+%   through FIELDS. `id`, `session_id` and the creation timestamp come from
+%   the options below, and the did_v1-only `base.name` is refused: V_eta
+%   documents never write it (#73 item 54). The timestamp is written under
+%   the name the root declares: `creation_timestamp`, or
+%   `document_creation_timestamp` (did-schema [document_creation_timestamp],
+%   Jess Haley, 2026-12-01), so a caller is unchanged when the schema
+%   renames it.
 %
 %   SESSION ID: A FIELD OR AN EDGE, AS THE SCHEMA SAYS. did-schema
 %   V_eta_relation_inheritance_plan.md (2026-10-20) moved `base.session_id`
@@ -71,7 +93,10 @@ function doc = document(className, fields, options)
 %                          nested field) may be left out only when a gap names
 %                          its path, as the errors name it:
 %                          'coordinate_system.reference_point',
-%                          'coordinate_system.axes(2).positive_direction'.
+%                          'coordinate_system.axes(2).positive_direction';
+%                          on a flat schema the path has no block, as
+%                          the flat validator names it: 'reference_point',
+%                          'axes(2).positive_direction'.
 %                          The document itself says nothing about it: Decided
 %                          by Jess Haley, 2026-11-01 (did-schema
 %                          did_v2_go_forward_class_audit.md) [migration record]
@@ -163,6 +188,11 @@ if ~isempty(kind) && isempty(rule)
         'Class "%s" takes no value kind, so ''ValueKind'' "%s" cannot be given.', className, kind);
 end
 chain = cache.documentChain(className, kind);
+root = rootOf(cache, chain);   % the root class (`base` today): id, timestamp, session id
+flat = cache.isFlat();    % "layout": "flat" in did_schema_meta.json
+% the value cell under the name the schema gives it: `value` today, the
+% kind's name once did-schema names the cell for its kind
+[fields, cellName, cellOwner] = kindCell(cache, className, kind, chain, fields);
 
 % ---- document_class --------------------------------------------------------
 sc = did2.build.superclasses(className, 'ValueKind', kind, 'SchemaCache', cache);
@@ -185,17 +215,17 @@ doc.depends_on = buildEdges(cache, className, edges, chain);
 
 % ---- blocks ------------------------------------------------------------------
 info = cache.resolvePlacementFor(className, kind);
-givenByBlock = routeFields(info, fields, className);
+givenByBlock = routeFields(info, fields, className, root, flat);
 gaps = gapEntries(options.Gaps);
 gapScope('-set', {gaps.field});
 clearScope = onCleanup(@() gapScope('-clear'));
 for k = 1:numel(info.blocksContributed)
     blockName = info.blocksContributed{k};
-    if strcmp(blockName, 'base')
-        doc.base = baseBlock(info, options, sessionEdge, className);
+    if strcmp(blockName, root)
+        doc.(root) = rootBlock(info, root, options, sessionEdge, className);
         continue;
     end
-    doc.(blockName) = fillBlock(info, blockName, givenByBlock);
+    doc.(blockName) = fillBlock(info, blockName, givenByBlock, flat);
 end
 
 % ---- files -------------------------------------------------------------------
@@ -204,11 +234,17 @@ if ~isempty(options.Files)
 end
 
 clear clearScope
+% the builder's rules read the blocks as filled; on a flat schema the
+% document is then those blocks merged into its top level
+blocks = doc;
+if flat
+    doc = flattenBlocks(blocks, info.blocksContributed);
+end
 % [gap accepted when the report lists it]: the gaps go in the run's migration
 % report, under this document's id; a gap for a field the document gives says
 % something false
 for k = 1:numel(gaps)
-    did2.convert.migrationReport('gap', doc.base.id, className, ...
+    did2.convert.migrationReport('gap', did2.document.idOf(doc), className, ...
         gaps(k).field, gaps(k).reason);
 end
 [~, problems] = did2.schema.reportedGaps(doc);
@@ -216,7 +252,7 @@ if ~isempty(problems)
     error('did2:build:badGap', '%s.', strjoin(problems, '; '));
 end
 
-checkRules(cache, className, doc, chain);
+checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain);
 if options.Validate
     cache.validateDocument(doc);
 end
@@ -224,12 +260,91 @@ end
 
 % =============================================================================
 
-function givenByBlock = routeFields(info, fields, className)
-% Map each given field onto the block that declares it.
+function [fields, name, owner] = kindCell(cache, className, kind, chain, fields)
+% FIELDS with the value cell and its data-body flag under the names the
+% schema gives them, and the cell's name and declaring class. did-schema
+% docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley:
+% 2026-12-02 [a quantity cell is named for its kind] (the cell is a field
+% named for the statement's value kind, `mass`, `ph`, not the role field
+% `value`); 2026-12-01 [data_body flag is external]; 2026-12-03 [external is
+% declared on value, not in the kind cell] (`value` declares `external`, so a
+% flat document holds it at the top level beside the cell). A caller may
+% name either way: FIELDS.value is written as the kind's cell when the schema
+% names the cell so and no class of the chain declares `value`, and
+% FIELDS.data_body as `external` when the chain declares `external` and not
+% `data_body`. On a schema with today's `value` and `data_body` nothing moves.
+[name, ~, owner] = cache.valueCellField(className, kind);
+if ~isempty(name) && ~strcmp(name, 'value') && isfield(fields, 'value') ...
+        && ~chainDeclares(cache, chain, 'value')
+    if isfield(fields, name) && ~isAbsent(fields.(name))
+        error('did2:build:ambiguousField', ...
+            ['The value of "%s" was given both as `value` and as `%s`, the name ' ...
+             'the schema gives its cell; give one.'], className, name);
+    end
+    fields.(name) = fields.value;
+    fields = rmfield(fields, 'value');
+end
+if isfield(fields, 'data_body') && chainDeclares(cache, chain, 'external') ...
+        && ~chainDeclares(cache, chain, 'data_body')
+    if isfield(fields, 'external') && ~isAbsent(fields.external)
+        error('did2:build:ambiguousField', ...
+            ['The data-body flag of "%s" was given both as `data_body` and as ' ...
+             '`external`, the name the schema gives it; give one.'], className);
+    end
+    fields.external = fields.data_body;
+    fields = rmfield(fields, 'data_body');
+end
+end
+
+function tf = chainDeclares(cache, chain, fieldName)
+% does any class of CHAIN declare a field FIELDNAME itself
+tf = false;
+for k = 1:numel(chain)
+    own = cache.ownFields(chain{k});
+    for j = 1:numel(own)
+        if isstruct(own{j}) && isfield(own{j}, 'name') && strcmp(char(own{j}.name), fieldName)
+            tf = true;
+            return;
+        end
+    end
+end
+end
+
+function v = ruleView(doc, owner, name)
+% The blocks as the builder's rules (checkRules) read them: the value cell
+% as `value` in its block, and the data-body flag `external` as `data_body`
+% in the block that holds it. On a schema with today's names DOC is returned
+% as it is.
+v = doc;
+blocks = setdiff(fieldnames(v), {'document_class', 'depends_on', 'file', 'files'}, 'stable');
+for k = 1:numel(blocks)
+    b = v.(blocks{k});
+    if isstruct(b) && isscalar(b) && isfield(b, 'external') && ~isfield(b, 'data_body')
+        b.data_body = b.external;
+        b = rmfield(b, 'external');
+        v.(blocks{k}) = b;
+    end
+end
+if isempty(name) || strcmp(name, 'value') || isempty(owner) || ~isfield(v, owner) ...
+        || ~isstruct(v.(owner)) || ~isfield(v.(owner), name)
+    return;
+end
+b = v.(owner);
+c = b.(name);
+b = rmfield(b, name);
+b.value = c;
+v.(owner) = b;
+end
+
+function givenByBlock = routeFields(info, fields, className, root, flat)
+% Map each given field onto the block that declares it. On a flat schema a
+% name two blocks declare is one field ([one meaning per name, per-class
+% constraints]): it goes to each of them, and flattenBlocks keeps the one
+% value.
 blockNames = info.blocksContributed;
 owner = containers.Map();          % field name -> cellstr of blocks
 for b = 1:numel(blockNames)
-    if strcmp(blockNames{b}, 'base') || ~isKey(info.fieldsByBlock, blockNames{b})
+    if strcmp(blockNames{b}, root) || ~isKey(info.fieldsByBlock, blockNames{b})
         continue;
     end
     entries = info.fieldsByBlock(blockNames{b});
@@ -248,18 +363,20 @@ names = fieldnames(fields);
 for k = 1:numel(names)
     name = names{k};
     value = fields.(name);
-    if strcmp(name, 'base')
+    if strcmp(name, 'base') || strcmp(name, root)
         error('did2:build:unknownField', ...
-            ['The base block is set through the ''SessionId'', ''Id'' and ' ...
-             '''CreationTimestamp'' options, not through FIELDS.']);
+            ['The %s block is set through the ''SessionId'', ''Id'' and ' ...
+             '''CreationTimestamp'' options, not through FIELDS.'], root);
     elseif isKey(owner, name)
         blocks = owner(name);
-        if numel(blocks) > 1
+        if numel(blocks) > 1 && ~flat
             error('did2:build:ambiguousField', ...
                 ['Field "%s" is declared by blocks %s of "%s"; pass it as ' ...
                  'FIELDS.<block>.%s.'], name, strjoin(blocks, ' and '), className, name);
         end
-        givenByBlock = put(givenByBlock, blocks{1}, name, value);
+        for b = 1:numel(blocks)
+            givenByBlock = put(givenByBlock, blocks{b}, name, value);
+        end
     elseif any(strcmp(name, blockNames)) && isstruct(value) && isscalar(value)
         inner = fieldnames(value);
         for j = 1:numel(inner)
@@ -292,7 +409,7 @@ s.(fieldName) = value;
 m(blockName) = s;
 end
 
-function block = fillBlock(info, blockName, givenByBlock)
+function block = fillBlock(info, blockName, givenByBlock, flat)
 block = struct();
 if isKey(givenByBlock, blockName)
     given = givenByBlock(blockName);
@@ -307,6 +424,9 @@ for f = 1:numel(entries)
     def = entries(f).fieldDef;
     name = char(def.name);
     path = [blockName '.' name];
+    if flat
+        path = name;   % a flat document's field is named without a block
+    end
     if isfield(given, name) && ~isAbsent(given.(name))
         block.(name) = fillField(def, given.(name), path);
     elseif isfield(def, 'mustBeNonEmpty') && logical(def.mustBeNonEmpty) ...
@@ -316,7 +436,25 @@ for f = 1:numel(entries)
 end
 end
 
-function base = baseBlock(info, options, sessionEdge, className)
+function root = rootOf(cache, chain)
+% The chain's root class: the one with no superclass (`base` today,
+% `document` after the switch). Not chain{1}: a class with two parents
+% (clock_alignment: data and relation) lists a parent before the root.
+for k = 1:numel(chain)
+    if isempty(cache.superclasses(chain{k}))
+        root = chain{k};
+        return;
+    end
+end
+error('did2:build:badSchema', ...
+    'No class in the chain (%s) is a root (a class with no superclass).', ...
+    strjoin(chain, ', '));
+end
+
+function blk = rootBlock(info, root, options, sessionEdge, className)
+% The root class's block: the id, the creation timestamp under the name the
+% root declares (creation_timestamp, or document_creation_timestamp), and
+% the session id when the root declares it as a field.
 id = options.Id;
 if isempty(id)
     % random outside a migration; inside one, derived from the v1 source and
@@ -330,24 +468,73 @@ if isempty(ts)
     dt.Format = 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z''';
     ts = char(string(dt));
 end
-supplied = struct('id', id, 'session_id', options.SessionId, 'creation_timestamp', ts);
+stamps = {'creation_timestamp', 'document_creation_timestamp'};
+supplied = struct('id', id, 'session_id', options.SessionId, ...
+    stamps{1}, ts, stamps{2}, ts);
+need = {'id', 'session_id'};
 if sessionEdge
-    supplied = rmfield(supplied, 'session_id');   % written as base's edge instead
+    supplied = rmfield(supplied, 'session_id');   % written as the root's edge instead
+    need = {'id'};
 end
-base = struct();
-entries = info.fieldsByBlock('base');
+blk = struct();
+entries = struct('fieldDef', {});
+if isKey(info.fieldsByBlock, root)
+    entries = info.fieldsByBlock(root);
+end
 for f = 1:numel(entries)
     name = char(entries(f).fieldDef.name);
     if isfield(supplied, name)
-        base.(name) = supplied.(name);
+        blk.(name) = supplied.(name);
     end
 end
-missing = reshape(setdiff(fieldnames(supplied), fieldnames(base)), 1, []);
+missing = reshape(setdiff(need, fieldnames(blk)), 1, []);
+if ~any(isfield(blk, stamps))
+    missing{end+1} = strjoin(stamps, ' or ');
+end
 if ~isempty(missing)
     error('did2:build:badSchema', ...
-        ['The loaded base schema does not declare %s. did2.build targets ' ...
+        ['The loaded root class "%s" does not declare %s. did2.build targets ' ...
          'V_eta (base.creation_timestamp, renamed from datestamp 2026-08-13); ' ...
-         'check DID_SCHEMA_PATH.'], strjoin(missing, ', '));
+         'check DID_SCHEMA_PATH.'], root, strjoin(missing, ', '));
+end
+end
+
+function flat = flattenBlocks(doc, blockNames)
+% The flat document: the envelope, then every block's fields at the top
+% level, root first, in the chain's order; then files. A name two blocks
+% hold is one field: the same value, or did2:build:ambiguousField.
+flat = struct();
+flat.document_class = doc.document_class;
+flat.depends_on = doc.depends_on;
+from = struct();
+for b = 1:numel(blockNames)
+    name = blockNames{b};
+    if ~isfield(doc, name)
+        continue;
+    end
+    blk = doc.(name);
+    fns = fieldnames(blk);
+    for j = 1:numel(fns)
+        fn = fns{j};
+        if any(strcmp(fn, {'document_class', 'depends_on', 'file', 'files'}))
+            error('did2:build:ambiguousField', ...
+                ['Field "%s" of block "%s" is named like an envelope key; a flat ' ...
+                 'document cannot hold it.'], fn, name);
+        end
+        if isfield(flat, fn)
+            if ~isequal(flat.(fn), blk.(fn))
+                error('did2:build:ambiguousField', ...
+                    ['Field "%s" is declared by blocks %s and %s with different ' ...
+                     'values; a flat document holds one.'], fn, from.(fn), name);
+            end
+            continue;
+        end
+        flat.(fn) = blk.(fn);
+        from.(fn) = name;
+    end
+end
+if isfield(doc, 'files')
+    flat.files = doc.files;
 end
 end
 

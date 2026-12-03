@@ -121,10 +121,11 @@ for k = 1:numel(names)
                 tv(j), o{:}, 'ValueKind', 'term'); %#ok<AGROW>
         end
     elseif any(strcmp(f, dates))
-        d = cellstr(string(v));
+        % on the date leaf the schema declares ([the date leaf becomes
+        % datetime], Jess Haley, 2026-12-03): did2.convert.dateValue
+        [cells, kind] = did2.convert.dateValue(cellstr(string(v)), '');
         docs{end+1} = did2.build.statement('assertion', docId, variable, ...
-            did2.build.valueCell('date', d, 'Fields', struct('precision', precisionOf(d{1}))), ...
-            o{:}, 'ValueKind', 'date'); %#ok<AGROW>
+            cells, o{:}, 'ValueKind', kind); %#ok<AGROW>
     elseif any(strcmp(f, texts))
         docs{end+1} = did2.build.statement('assertion', docId, variable, ...
             did2.build.valueCell('text', cellstr(string(v))), o{:}, 'ValueKind', 'text'); %#ok<AGROW>
@@ -235,10 +236,3 @@ for k = 2:numel(c)
 end
 end
 
-function p = precisionOf(s)
-switch numel(regexp(s, '\d+', 'match'))
-    case 1, p = 'year';
-    case 2, p = 'month';
-    otherwise, p = 'day';
-end
-end

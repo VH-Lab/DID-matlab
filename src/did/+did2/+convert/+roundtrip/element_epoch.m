@@ -268,6 +268,17 @@ for id = edgeIds(ep, 'time_reference_id')
         refs{end+1} = d; %#ok<AGROW>
     end
 end
+if isempty(refs) && isstruct(ctx) && isfield(ctx, 'docs')
+    % THE TIME MODEL (did-schema #306; [times are linked from the time, not
+    % the epoch]): the epoch names no time; its clocks are the times framed
+    % by it that hold a reading, the observation's device's ([every epoch
+    % clock time names its system's device], T7) or, for an untied epoch,
+    % those with no owner (R3). No position is recorded: they are rebuilt
+    % in the order of did2.convert.epochClockOrder ([an epoch's main clock
+    % is its seconds clock], T6; Jess Haley, 2026-12-03)
+    [names, t0t1] = framedClocks(ref, ep, ctx, devName, devT);
+    return;
+end
 if isempty(refs)
     return;
 end
@@ -304,6 +315,14 @@ if ~any(own)
 end
 clocks = clocks(own);
 refs = refs(own);
+if ~isempty(edgeIds(ref, 'frame_id'))
+    % the time model: no clock position is recorded; v1's order is rebuilt as
+    % did2.convert.epochClockOrder ([an epoch's main clock is its seconds
+    % clock], T6, Jess Haley, 2026-12-03)
+    order = did2.convert.epochClockOrder(clocks);
+    clocks = clocks(order);
+    refs = refs(order);
+end
 if nnz(strcmp(clocks, devName)) ~= 1
     return;   % the position of dev_local_time is not recorded
 end
@@ -316,6 +335,50 @@ for r = 1:numel(refs)
         t0 = readValue(refs{r}, 'start');
         t0t1(:, r) = [t0; t0 + readValue(refs{r}, 'duration')];
     end
+end
+end
+
+function [names, t0t1] = framedClocks(ref, ep, ctx, devName, devT)
+% the epoch EP's clock times in CTX (read as today's shape), for the owner of
+% the observation's time REF (none: an untied epoch), in epochClockOrder
+names = {devName};
+t0t1 = devT;
+epId = char(ep.base.id);
+owner = edgeIds(ref, 'clock_owner_id');
+found = {};
+for k = 1:numel(ctx.docs)
+    d = ctx.docs{k};
+    if ~strcmp(classNameOf(d), 'relative_time_reference') ...
+            || ~any(strcmp(edgeIds(d, 'frame_id'), epId)) ...
+            || isempty(clockText(getIn(d, 'relative_time_reference', 'value', 'clock'))) ...
+            || ~isequal(edgeIds(d, 'clock_owner_id'), owner)
+        continue;
+    end
+    found{end+1} = d; %#ok<AGROW>
+end
+if isempty(found); return; end
+clocks = cellfun(@(r) clockText(getIn(r, 'relative_time_reference', 'value', 'clock')), ...
+    found, 'UniformOutput', false);
+if numel(unique(clocks)) ~= numel(clocks) || ~any(strcmp(clocks, devName))
+    return;   % two times on one clock for one owner, or not the observation's
+end
+order = did2.convert.epochClockOrder(clocks);
+names = clocks(order);
+found = found(order);
+t0t1 = zeros(2, numel(found));
+for r = 1:numel(found)
+    if strcmp(names{r}, devName)
+        t0t1(:, r) = devT;
+        continue;
+    end
+    v = getIn(found{r}, 'relative_time_reference', 'value');
+    t0 = readValue(found{r}, 'start');
+    if isstruct(v) && isfield(v, 'end') && ~isempty(v.end)
+        t1 = readValue(found{r}, 'end');
+    else
+        t1 = t0 + readValue(found{r}, 'duration');
+    end
+    t0t1(:, r) = [t0; t1];
 end
 end
 
