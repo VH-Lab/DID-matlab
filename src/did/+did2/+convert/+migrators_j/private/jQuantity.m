@@ -90,12 +90,12 @@ if all(missing)
         why = sprintf(['the source gives no finite number (%s), so no ' ...
             'canonical %s is computed'], mat2str(vals), slot);
     end
-    gaps(1).field = [base '.' slot];
+    gaps(1).field = did2.build.gapPath([base '.' slot], kind);
     gaps(1).reason = why;
     return;
 end
 for k = find(missing)
-    gaps(end+1).field = sprintf('%s(%d).%s', base, k, slot); %#ok<AGROW>
+    gaps(end+1).field = did2.build.gapPath(sprintf('%s(%d).%s', base, k, slot), kind); %#ok<AGROW>
     gaps(end).reason = sprintf(['the source''s number is %s, not a finite ' ...
         'number, so no canonical %s is computed'], num2str(vals(k)), slot);
 end
@@ -146,12 +146,12 @@ if all(missing)
         why = sprintf(['the source gives no finite number (%s), so no ' ...
             'canonical %s is computed'], mat2str(vals), slot);
     end
-    gaps(1).field = base;
+    gaps(1).field = did2.build.gapPath(base, kind);
     gaps(1).reason = why;
     return;
 end
 for k = find(missing)
-    gaps(end+1).field = sprintf('%s(%d)', base, k); %#ok<AGROW>
+    gaps(end+1).field = did2.build.gapPath(sprintf('%s(%d)', base, k), kind); %#ok<AGROW>
     gaps(end).reason = sprintf(['the source''s number is %s, not a finite ' ...
         'number, so no canonical %s is computed'], num2str(vals(k)), slot);
 end

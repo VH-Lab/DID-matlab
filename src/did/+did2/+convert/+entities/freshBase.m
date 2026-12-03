@@ -29,8 +29,8 @@ if isfield(preBody, 'base') && isstruct(preBody.base)
     end
 end
 srcId = '';
-if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-    srcId = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    srcId = char(did2.document.idOf(preBody));
 end
 % derived from the source id and NAME (practice (b) of [migration reliability
 % practices], Jess Haley, 2026-10-26); random when the source has no id

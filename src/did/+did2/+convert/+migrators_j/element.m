@@ -869,8 +869,8 @@ end
 
 function id = baseId(preBody)
 id = '';
-if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-    id = preBody.base.id;
+if ~isempty(did2.document.idOf(preBody))
+    id = did2.document.idOf(preBody);
 end
 end
 

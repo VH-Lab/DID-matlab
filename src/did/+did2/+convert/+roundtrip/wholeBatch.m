@@ -564,9 +564,9 @@ end
 function id = v1Id(v1)
 % the base.id a v1 body states ('' when none)
 id = '';
-if isstruct(v1) && isfield(v1, 'base') && isstruct(v1.base) && isfield(v1.base, 'id') ...
-        && (ischar(v1.base.id) || (isstring(v1.base.id) && isscalar(v1.base.id)))
-    id = char(v1.base.id);
+if isstruct(v1) && ~isempty(did2.document.idOf(v1)) ...
+        && (ischar(did2.document.idOf(v1)) || (isstring(did2.document.idOf(v1)) && isscalar(did2.document.idOf(v1))))
+    id = char(did2.document.idOf(v1));
 end
 end
 
@@ -915,11 +915,10 @@ function tf = unlinkedDevice(v1, docs, ctx)
 % no "ndi element class" assertion (one that is kept wins: [assertion wins
 % while written])
 tf = false;
-if isempty(ctx) || ~isstruct(v1) || ~isfield(v1, 'base') || ~isstruct(v1.base) ...
-        || ~isfield(v1.base, 'id')
+if isempty(ctx) || ~isstruct(v1) || isempty(did2.document.idOf(v1))
     return;
 end
-id = char(v1.base.id);
+id = char(did2.document.idOf(v1));
 isDevice = false;
 for k = 1:numel(docs)
     b = docs{k};
@@ -952,8 +951,8 @@ function tf = unrecordedModeDropped(v1, docs, ctx)
 % dropped ([recording mode terms]) rebuilds its word from its observations'
 % modes, so a difference there is a failure, not this accepted loss.
 tf = false;
-if ~isempty(ctx) && isfield(v1, 'base') && isstruct(v1.base) && isfield(v1.base, 'id')
-    id = char(v1.base.id);
+if ~isempty(ctx) && ~isempty(did2.document.idOf(v1))
+    id = char(did2.document.idOf(v1));
     for k = ctxReferrers(ctx, id)
         b = ctx.docs{k};
         if strcmp(classNameOf(b), 'observation') && any(strcmp(edgeIds(b, 'instrument_id'), id))
@@ -1221,9 +1220,8 @@ end
 
 function id = idOf(b)
 id = '';
-if isstruct(b) && isscalar(b) && isfield(b, 'base') && isstruct(b.base) ...
-        && isfield(b.base, 'id')
-    id = char(b.base.id);
+if isstruct(b) && isscalar(b) && ~isempty(did2.document.idOf(b))
+    id = char(did2.document.idOf(b));
 end
 end
 

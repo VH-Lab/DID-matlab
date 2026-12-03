@@ -411,8 +411,8 @@ end
 
 function id = baseId(s)
 id = '';
-if isfield(s, 'base') && isstruct(s.base) && isfield(s.base, 'id') && ~isempty(s.base.id)
-    id = char(s.base.id);
+if ~isempty(did2.document.idOf(s))
+    id = char(did2.document.idOf(s));
 end
 end
 

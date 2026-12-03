@@ -118,7 +118,7 @@ valueTerm = jOntologyTerm(node, jGetChar(flds, 'name'));
 % An `assertion` with value kind `term`: timeless (no method/interaction).
 % did-schema #88: an `assertion` (value kind `term`) built through did2.build, id preserved.
 body = jStatement(preBody, 'assertion', jSubjectOf(preBody, {'element_id', 'subject_id'}), ...
-    variable, valueTerm, 'Id', char(preBody.base.id), 'ValueKind', 'term', noteOpts{:});
+    variable, valueTerm, 'Id', char(did2.document.idOf(preBody)), 'ValueKind', 'term', noteOpts{:});
 v2Body = {body};
 end
 

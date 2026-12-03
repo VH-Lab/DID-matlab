@@ -250,8 +250,7 @@ end
 
 function id = idOf(b)
 id = '';
-if isstruct(b) && isscalar(b) && isfield(b, 'base') && isstruct(b.base) ...
-        && isfield(b.base, 'id')
-    id = char(b.base.id);
+if isstruct(b) && isscalar(b) && ~isempty(did2.document.idOf(b))
+    id = char(did2.document.idOf(b));
 end
 end

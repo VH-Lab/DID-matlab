@@ -57,7 +57,7 @@ switch action
                 end
             end
             if ~isPresentation(b); continue; end
-            id = char(b.base.id);
+            id = char(did2.document.idOf(b));
             if isempty(id); continue; end
             index(id) = generatorSpec(b);
         end
@@ -74,7 +74,7 @@ function tf = isPresentation(b)
 tf = isstruct(b) && isscalar(b) && isfield(b, 'document_class') ...
     && isstruct(b.document_class) && isfield(b.document_class, 'class_name') ...
     && strcmp(char(b.document_class.class_name), 'stimulus_presentation') ...
-    && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id');
+    && ~isempty(did2.document.idOf(b));
 end
 
 function spec = generatorSpec(b)

@@ -12,7 +12,7 @@ if nargin >= 1 && ~isempty(candidate)
     li = char(candidate);
 end
 if isempty(li) && nargin >= 2 && isstruct(body) ...
-        && isfield(body, 'base') && isstruct(body.base) && isfield(body.base, 'id')
-    li = char(body.base.id);
+        && ~isempty(did2.document.idOf(body))
+    li = char(did2.document.idOf(body));
 end
 end

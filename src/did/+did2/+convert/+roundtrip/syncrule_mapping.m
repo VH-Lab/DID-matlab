@@ -248,7 +248,7 @@ for k = 1:numel(bodies)
                 break;
             end
         case 'ingestion_manifest'
-            if ~isempty(epoch) && any(strcmp(edgeIds(b, 'epoch_id'), char(epoch.base.id))) ...
+            if ~isempty(epoch) && any(strcmp(edgeIds(b, 'epoch_id'), char(did2.document.idOf(epoch)))) ...
                     && any(strcmp(edgeIds(b, 'epoch_file_pattern_id'), navIds{1}))
                 [pm, bad, ~, deferredRows] = manifestProbemap(b, ctx);
                 node.epochprobemap = pm;
@@ -288,9 +288,9 @@ for r = 1:numel(refIds)
     end
     for k = 1:numel(holders)
         h = holders{k};
-        if ~isempty(h) && isEntityOfType(h, 'epoch') && ~any(strcmp(epochIds, char(h.base.id)))
+        if ~isempty(h) && isEntityOfType(h, 'epoch') && ~any(strcmp(epochIds, char(did2.document.idOf(h))))
             [docs, seen] = addDoc(docs, seen, h);
-            epochIds{end+1} = char(h.base.id); %#ok<AGROW>
+            epochIds{end+1} = char(did2.document.idOf(h)); %#ok<AGROW>
             epochStrings{end+1} = fieldText(h.entity, 'local_identifier'); %#ok<AGROW>
         end
     end
@@ -335,10 +335,10 @@ end
 end
 
 function [docs, seen] = addDoc(docs, seen, b)
-if isempty(b) || ~isfield(b, 'base') || ~isfield(b.base, 'id')
+if isempty(b) || isempty(did2.document.idOf(b))
     return;
 end
-id = char(b.base.id);
+id = char(did2.document.idOf(b));
 if isKey(seen, id)
     return;
 end
@@ -350,8 +350,8 @@ function [b, idx] = withId(bodies, id)
 b = [];
 idx = 0;
 for k = 1:numel(bodies)
-    if isfield(bodies{k}, 'base') && isfield(bodies{k}.base, 'id') ...
-            && strcmp(char(bodies{k}.base.id), char(id))
+    if ~isempty(did2.document.idOf(bodies{k})) ...
+            && strcmp(char(did2.document.idOf(bodies{k})), char(id))
         b = bodies{k};
         idx = k;
         return;

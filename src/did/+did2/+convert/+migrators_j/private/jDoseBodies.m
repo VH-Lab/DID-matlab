@@ -76,7 +76,7 @@ for k = 1:numel(chemicals)
     chem = did2.build.document('chemical', ...
         struct('value', struct('substance', c.substance)), o{:});
     docs{end+1} = chem; %#ok<AGROW>
-    ids{k} = chem.base.id;
+    ids{k} = did2.document.idOf(chem);
     e = struct();
     path = sprintf('formulation.value.ingredients(%d).concentration', k);
     if isfield(c, 'source_value') && ~isempty(c.source_value) ...
@@ -105,17 +105,17 @@ for k = 1:numel(chemicals)
 end
 extra = {};
 if ~isempty(gaps)
-    extra = {'Gaps', gaps};
+    extra = {'Gaps', did2.build.gapPath(gaps, 'formulation')};   % either layout
 end
 o = jOpts(preBody, 'Edges', struct('ingredient_id', {ids}), extra{:});
 f = did2.build.document('formulation', ...
     struct('value', struct('ingredients', {entries})), o{:});
 docs{end+1} = f;
-formulationId = f.base.id;
+formulationId = did2.document.idOf(f);
 % counted, as probe_geometry counts its coordinate system's
 for k = 1:numel(gaps)
     did2.convert.reportNote('gap', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), gaps(k).field);
+        char(did2.document.idOf(preBody)), gaps(k).field);
 end
 end
 

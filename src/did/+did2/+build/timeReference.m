@@ -33,12 +33,32 @@ function doc = timeReference(options)
 %     'StartDatetime', 'EndDatetime'   ISO 8601 text as the source had it
 %                                      (never padded); 'Zone' a named zone
 %                                      for both
+%     'StartApproximate', 'EndApproximate', 'StartTolerance', 'EndTolerance'
+%     ([minus plus] seconds), 'StartSourceValue', 'EndSourceValue' (a
+%     datetime end's source text, ISO or not), 'StartSourceUnit',
+%     'EndSourceUnit', 'StartSourceNumeric', 'EndSourceNumeric' (a seconds
+%     end's source record)
+%                       each end's own slots ([a time's start and end are
+%                       time or datetime cells], Jess Haley, 2026-12-03),
+%                       written only where the loaded schema declares them
+%                       (did2.build.timeSlots) and refused where it does not
+%                       (did2:build:undeclaredTimeSlot); see
+%                       did2.build.timeValue, which builds the value
 %     'Frame'           an id or a cell of ids (frame_id)
 %     'Origin'          an id (origin_id)
 %     'ClockOwner'      an id (clock_owner_id)
 %     'ClockTolerance'  seconds (the timeline's stated precision)
 %     'OriginRelation'  a term: how the time stands to its origin or frame
 %                       (did2.convert.originRelation: within, after, before)
+%     'Repeat'          a struct {count, period, gap}: a regular repeat of the
+%                       time ([repeat is a schema field and a build option],
+%                       Jess Haley, 2026-12-02; [repeat on a time]). `period`
+%                       (start to start) and `gap` (end to next start) are
+%                       seconds or `time` value cells; at least one is given;
+%                       `count` (occurrences, the first included) is optional,
+%                       at least 1. It needs a start; with both and a seconds
+%                       reading, period = (end - start) + gap. No migrator
+%                       writes it (v1 holds no repeat); a new import does.
 %     'Fields', 'Edges', 'SessionId' (required), 'Id', 'CreationTimestamp',
 %     'Validate', 'SchemaCache' -- as did2.build.document.
 %   The five per-time rules of the class are checked by did2.build.document
@@ -60,11 +80,22 @@ arguments
     options.StartDatetime = ''
     options.EndDatetime = ''
     options.Zone = ''
+    options.StartApproximate = []
+    options.EndApproximate = []
+    options.StartTolerance = []
+    options.EndTolerance = []
+    options.StartSourceValue = ''
+    options.EndSourceValue = ''
+    options.StartSourceUnit = []
+    options.EndSourceUnit = []
+    options.StartSourceNumeric = []
+    options.EndSourceNumeric = []
     options.Frame = {}
     options.Origin = ''
     options.ClockOwner = ''
     options.ClockTolerance = []
     options.OriginRelation = []
+    options.Repeat (1,1) struct = struct()
     options.Fields (1,1) struct = struct()
     options.Edges = struct()
     options.SessionId (1,:) char = ''
@@ -84,32 +115,17 @@ if ~cache.hasTimeModel()
          'is abstract or declares no `value`); build today''s shape with ' ...
          'did2.build.relativeTimeReference or did2.build.absoluteTimeReference.']);
 end
-hasSec = ~isempty(options.StartSeconds) || ~isempty(options.EndSeconds);
-hasDate = ~isempty(options.StartDatetime) || ~isempty(options.EndDatetime);
-if hasSec && hasDate
-    error('did2:build:ruleViolated', ...
-        'One reading per time: give seconds or a datetime, not both ([one reading per time]).');
+% the reading and each end's own slots ([a time's start and end are time or
+% datetime cells]); one reading per time, an end needs a start
+reading = {'StartSeconds', 'EndSeconds', 'StartDatetime', 'EndDatetime', 'Zone', ...
+    'StartApproximate', 'EndApproximate', 'StartTolerance', 'EndTolerance', ...
+    'StartSourceValue', 'EndSourceValue', 'StartSourceUnit', 'EndSourceUnit', ...
+    'StartSourceNumeric', 'EndSourceNumeric'};
+args = cell(1, 2 * numel(reading));
+for r = 1:numel(reading)
+    args(2 * r - 1:2 * r) = {reading{r}, options.(reading{r})};
 end
-if (~isempty(options.EndSeconds) && isempty(options.StartSeconds)) ...
-        || (~isempty(options.EndDatetime) && isempty(options.StartDatetime))
-    error('did2:build:ruleViolated', 'An end needs a start; give it too.');
-end
-if ~isempty(options.Zone) && ~hasDate
-    error('did2:build:ruleViolated', '''Zone'' belongs to a datetime reading.');
-end
-
-value = struct();
-if hasSec
-    value.start = struct('seconds', double(options.StartSeconds));
-    if ~isempty(options.EndSeconds)
-        value.('end') = struct('seconds', double(options.EndSeconds));
-    end
-elseif hasDate
-    value.start = dateCell(options.StartDatetime, options.Zone);
-    if ~isempty(options.EndDatetime)
-        value.('end') = dateCell(options.EndDatetime, options.Zone);
-    end
-end
+value = did2.build.timeValue(args{:}, 'For', 'time_reference', 'SchemaCache', cache);
 fields = struct();
 if ~isempty(fieldnames(value))
     fields.value = value;
@@ -121,6 +137,9 @@ if ~isempty(options.OriginRelation)
     % how the time stands to its origin or frame (within, after, before);
     % did2.convert.originRelation
     fields.origin_relation = options.OriginRelation;
+end
+if ~isempty(fieldnames(options.Repeat))
+    fields.repeat = repeatBlock(options.Repeat, value);
 end
 frame = options.Frame;
 if ischar(frame) || isstring(frame)
@@ -137,9 +156,54 @@ options.Files = {};
 doc = forward('time_reference', fields, named, options);
 end
 
-function c = dateCell(txt, zone)
-c = struct('datetime', char(txt));
-if ~isempty(zone)
-    c.zone = char(zone);
+function r = repeatBlock(given, value)
+% the `repeat` block of [repeat is a schema field and a build option] (Jess
+% Haley, 2026-12-02) from the 'Repeat' option GIVEN, checked against the
+% time's VALUE
+extra = setdiff(fieldnames(given), {'count', 'period', 'gap'});
+if ~isempty(extra)
+    error('did2:build:badOption', '''Repeat'' holds count, period and gap; got %s.', ...
+        strjoin(extra, ', '));
+end
+if ~isfield(value, 'start')
+    error('did2:build:ruleViolated', 'A repeat needs a start (the first occurrence''s).');
+end
+hasPeriod = isfield(given, 'period') && ~isempty(given.period);
+hasGap = isfield(given, 'gap') && ~isempty(given.gap);
+if ~hasPeriod && ~hasGap
+    error('did2:build:ruleViolated', 'A repeat gives its period, its gap, or both.');
+end
+r = struct();
+if isfield(given, 'count') && ~isempty(given.count)
+    n = given.count;
+    if ~(isnumeric(n) && isscalar(n) && n >= 1 && n == round(n))
+        error('did2:build:badOption', 'A repeat''s count is a whole number, at least 1.');
+    end
+    r.count = double(n);
+end
+if hasPeriod; r.period = timeCell(given.period, 'period'); end
+if hasGap; r.gap = timeCell(given.gap, 'gap'); end
+if hasPeriod && hasGap && isfield(value, 'end') && isfield(value.start, 'seconds') ...
+        && isfield(value.('end'), 'seconds') && isfield(r.period, 'seconds') ...
+        && isfield(r.gap, 'seconds')
+    want = (value.('end').seconds - value.start.seconds) + r.gap.seconds;
+    if abs(r.period.seconds - want) > 1e-9 * max(1, abs(want))
+        error('did2:build:ruleViolated', ...
+            'A repeat with both: period = (end - start) + gap, so %g, not %g.', ...
+            want, r.period.seconds);
+    end
 end
 end
+
+function c = timeCell(v, what)
+% a repeat's period or gap: seconds, or a `time` value cell as given
+if isnumeric(v) && isscalar(v) && isfinite(v) && v >= 0
+    c = struct('seconds', double(v));
+elseif isstruct(v) && isscalar(v) && isfield(v, 'seconds')
+    c = v;
+else
+    error('did2:build:badOption', ...
+        'A repeat''s %s is non-negative seconds or a time cell {seconds, ...}.', what);
+end
+end
+

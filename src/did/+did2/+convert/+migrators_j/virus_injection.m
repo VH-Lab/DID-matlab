@@ -95,7 +95,7 @@ virusNode = jGetCharAny(block, {'virus_ontology_name', 'virus_OntologyName'});
 if ~isempty(regexpi(strtrim(virusNode), '^addgene:', 'once')) ...
         && isempty(regexpi(strtrim(virusNode), '^addgene:\d+$', 'once'))
     % carry-register: carry-184
-    did2.convert.reportNote('carried_as_v1', 'virus_injection', char(preBody.base.id), ...
+    did2.convert.reportNote('carried_as_v1', 'virus_injection', char(did2.document.idOf(preBody)), ...
         sprintf(['[carry-184] needs_mapping: virus_injection.virus_OntologyName "%s" ' ...
         '(an Addgene slot holding a construct name, not a number)'], strtrim(virusNode)));
     v2Body = {preBody};
@@ -137,7 +137,7 @@ if ~isempty(anchorWhy)
     % sets no reason here
     % carry-register: carry-194 ([durations and text offsets carried as v1 until their import], Jess Haley 2026-12-02; on the time model's schema only)
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), regexprep(anchorWhy, '^\[time model\]', '[carry-194]'));
+        char(did2.document.idOf(preBody)), regexprep(anchorWhy, '^\[time model\]', '[carry-194]'));
     v2Body = {preBody};
     return;
 end
@@ -145,14 +145,14 @@ end
 % (subject, region) ([region parts], [region part ids computed]; jRegionSite)
 [partBodies, partId] = jRegionSite(preBody, siteTerm);
 [bodies, route, unplaced] = jTreatmentBodies(preBody, virusTerm, chemicals, siteTerm, ...
-    anchor.base.id, 'EntityId', partId);
+    did2.document.idOf(anchor), 'EntityId', partId);
 if ~isempty(unplaced)
     % [generic stage is lossless] / [partly placed is carried as v1] (Jess
     % Haley, 2026-10-25): an amount the dose cannot place carries the document
     % carry-register: carry-029 carry-030 carry-072 carry-073 via
     % private/jTreatmentBodies.m
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), jCarryWhy(unplaced));
+        char(did2.document.idOf(preBody)), jCarryWhy(unplaced));
     v2Body = {preBody};
     return;
 end
@@ -164,10 +164,10 @@ elseif strcmp(route, 'dose')
     % to no part ([side said about its region], Jess Haley, 2026-11-25)
     obs = jStatement(preBody, 'observation', jSubjectOf(preBody), ...
         did2.convert.registeredTerm('NCIT:C13717', 'Anatomic Site'), siteTerm, ...
-        'TimeReferenceIds', {anchor.base.id}, 'ValueKind', 'term');
+        'TimeReferenceIds', {did2.document.idOf(anchor)}, 'ValueKind', 'term');
     bodies{end+1} = obs;
 end
-age = ageObservation(preBody, block, anchor.base.id);
+age = ageObservation(preBody, block, did2.document.idOf(anchor));
 if ~isempty(age)
     bodies{end+1} = age;
 end
@@ -210,7 +210,7 @@ end
 days = double(pnd);
 if days == 0
     % [postnatal day 0 not stated]: the template default, not an age
-    gaps = struct('field', 'time.value', 'reason', ...
+    gaps = struct('field', did2.build.gapPath('time.value', 'observation', 'ValueKind', 'time'), 'reason', ...
         ['v1 states postnatal day 0, the NDI template''s default for ' ...
          'virus_AdministrationPND, which is read as not stated ' ...
          '([postnatal day 0 not stated])']);
@@ -218,7 +218,7 @@ if days == 0
         did2.convert.registeredTerm('NCIT:C25150', 'Age'), [], ...
         'TimeReferenceIds', {anchorId}, 'ValueKind', 'time', 'Gaps', gaps);
     did2.convert.reportNote('gap', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), gaps.field);
+        char(did2.document.idOf(preBody)), gaps.field);
     return;
 end
 value = did2.build.composite('time', 'value', {struct('seconds', days * 86400, ...

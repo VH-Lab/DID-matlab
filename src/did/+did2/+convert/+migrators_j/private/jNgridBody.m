@@ -579,6 +579,10 @@ if isnumeric(x); v = double(x(:)'); end
 end
 
 function v = baseField(bodyStruct, nm, dflt)
+if strcmp(nm, 'id') && ~isempty(did2.document.idOf(bodyStruct))
+    v = did2.document.idOf(bodyStruct);   % either layout: `id` flat, `base.id` nested
+    return;
+end
 v = dflt;
 if isfield(bodyStruct, 'base') && isstruct(bodyStruct.base) ...
         && isfield(bodyStruct.base, nm) && ~isempty(bodyStruct.base.(nm))
@@ -588,8 +592,7 @@ end
 
 function id = sourceId(preBody)
 id = '<no base.id>';
-if isfield(preBody, 'base') && isstruct(preBody.base) ...
-        && isfield(preBody.base, 'id') && ~isempty(preBody.base.id)
-    id = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    id = char(did2.document.idOf(preBody));
 end
 end

@@ -259,6 +259,10 @@ if ischar(v) || (isstring(v) && isscalar(v)); t = char(v); end
 end
 
 function t = baseText(b, name)
+if strcmp(name, 'id') && ~isempty(did2.document.idOf(b))
+    t = did2.document.idOf(b);   % either layout: `id` flat, `base.id` nested
+    return;
+end
 t = textOf(fieldOf(blockOf(b, 'base'), name));
 end
 

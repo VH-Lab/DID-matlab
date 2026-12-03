@@ -20,7 +20,7 @@ if ~isempty(collision)
     % what universalRenames would have discarded: the renamed path carried such
     % a document before any migrator ran ([renames carry is temporary])
     % carry-register: carry-100 (a rename-era clash: [rename clashes are malformed])
-    did2.convert.reportNote('carried_as_v1', classNameOf(preBody), char(body.base.id), ...
+    did2.convert.reportNote('carried_as_v1', classNameOf(preBody), char(did2.document.idOf(body)), ...
         ['[carry-100] malformed: outside the NDI template, unplaced: ' strjoin(collision, ', ')]);
     bodies = {preBody};
     return;
@@ -46,7 +46,7 @@ end
 dup = duplicateFitModels(bodies{1});
 if ~isempty(dup)
     % carry-register: carry-056 (the fit block names have no home)
-    did2.convert.reportNote('carried_as_v1', classNameOf(preBody), char(body.base.id), ...
+    did2.convert.reportNote('carried_as_v1', classNameOf(preBody), char(did2.document.idOf(body)), ...
         sprintf('unplaced: [carry-056] %s (%d fit blocks become model_fit entries all named ''%s'')', ...
         strjoin(fitBlocksOf(body), ', '), dup{2}, dup{1}));
     bodies = {preBody};

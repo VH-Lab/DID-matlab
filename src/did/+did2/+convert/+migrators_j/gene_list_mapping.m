@@ -183,7 +183,7 @@ if hasScore
 end
 value = did2.build.document(valueClass, struct('data_body', true, ...
     'dimensions', {did2.build.dimension(pairTerm, rows.n)}, 'covariates', {covs}), ...
-    o{:}, 'Edges', struct('key_id', {{listA, listB}}), 'Id', valueId, 'Gaps', gaps);
+    o{:}, 'Edges', struct('key_id', {{listA, listB}}), 'Id', valueId, 'Gaps', did2.build.gapPath(gaps, valueClass));
 file = did2.build.opaqueBody(valueId, did2.build.formatTerm('EDAM:format_3475'), o{:});
 file.files = body.files;   % mapping.tsv as written, so the bytes NDI stores stay reachable
 

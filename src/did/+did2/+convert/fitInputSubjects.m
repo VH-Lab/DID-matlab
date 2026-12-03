@@ -138,8 +138,7 @@ end
 function [id, entry] = entryOf(b)
 id = '';
 entry = struct();
-if ~(isstruct(b) && isscalar(b) && isfield(b, 'base') && isstruct(b.base) ...
-        && isfield(b.base, 'id') && ~isempty(b.base.id))
+if ~(isstruct(b) && isscalar(b) && ~isempty(did2.document.idOf(b)))
     return;
 end
 cls = '';
@@ -147,7 +146,7 @@ if isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     cls = char(b.document_class.class_name);
 end
-id = char(b.base.id);
+id = char(did2.document.idOf(b));
 entry.class_name = cls;
 entry.is_entity = any(strcmp(cls, {'element', 'subject'}));
 entry.is_session = any(strcmp(cls, {'session', 'session_in_a_dataset'}));

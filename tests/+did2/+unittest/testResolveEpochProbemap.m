@@ -3002,6 +3002,157 @@ v1.depends_on = struct('name', {'filenavigator_id', 'daqreader_id'}, ...
     'id', {['nav_' docId], ['rdr_' docId]});
 end
 
+function testIdenticalWiringsInTwoEpochsAreOneWiringOfAnEpochGroup(testCase)
+% DID-matlab #484 W1, W2 (Decided by Jess Haley, 2026-12-02, did-schema
+% did_v2_go_forward_class_audit.md): [a wiring names its epoch group through
+% its time], [one epoch group per distinct epoch set]. One probe wired alike in
+% two epochs of one session. THE TIME MODEL: one `connected to` relation, its
+% time framed by the standing group of the two epochs (origin_relation
+% RO:0002092, no reading); the group is an entity of type Group (NCIT:C43359);
+% each epoch is member_of it; the group's id is a content id of the sorted
+% epoch ids, so a re-run gives the same id; both manifests round trip.
+% TODAY'S SCHEMA: one relation per epoch, each timed by its epoch's anchor.
+v1 = twoEpochWiring({'p'});
+[out, rep] = decompose(v1);
+if ~did2.convert.timeModel()
+    verifyEqual(testCase, rep.wiring_relations_minted, 2, 'today: one wiring per epoch');
+    verifyEqual(testCase, rep.wiring_relations_grouped, 0);
+    verifyEqual(testCase, rep.wiring_epoch_groups_minted, 0);
+    verifyEqual(testCase, rep.wiring_group_memberships, 0);
+    verifyEmpty(testCase, groupEntities(out));
+    r = did2.convert.roundtrip.wholeBatch(v1, out);
+    for id = {'ing_w1', 'ing_w2'}
+        verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
+    end
+    return;
+end
+verifyEqual(testCase, rep.wiring_relations_minted, 1, '[wiring recorded once]');
+verifyEqual(testCase, rep.wiring_relations_grouped, 1);
+verifyEqual(testCase, rep.wiring_epoch_groups_minted, 1);
+verifyEqual(testCase, rep.wiring_group_memberships, 2);
+g = groupEntities(out);
+assertNumElements(testCase, g, 1);
+verifyEqual(testCase, char(g{1}.entity.type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(g{1}.entity.name), 'epochs t0w1, t0w2');
+members = membersOf(out, char(g{1}.base.id));
+verifyEqual(testCase, numel(members), 2, 'each epoch is member_of the group');
+w = rawWirings(out);
+assertNumElements(testCase, w, 1);
+t = rawDoc(out, depVal(w{1}, 'time_reference_id'));
+assertNotEmpty(testCase, t, 'the wiring names a time in the batch');
+verifyEqual(testCase, depVal(t, 'frame_id'), char(g{1}.base.id), 'the time is framed by the group');
+verifyEqual(testCase, char(t.time_reference.origin_relation.node), 'RO:0002092');
+verifyFalse(testCase, isfield(t.time_reference, 'value') && isstruct(t.time_reference.value) ...
+    && isfield(t.time_reference.value, 'start'), 'no reading');
+[out2, ~] = decompose(v1);
+g2 = groupEntities(out2);
+verifyEqual(testCase, char(g2{1}.base.id), char(g{1}.base.id), 'a re-run gives the same group id');
+r = did2.convert.roundtrip.wholeBatch(v1, out);
+for id = {'ing_w1', 'ing_w2'}
+    verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
+end
+end
+
+function testTwoProbesOnOneEpochSetShareOneGroup(testCase)
+% #484 W2: one standing group per DISTINCT set of epochs, per session: two
+% probes wired in the same two epochs are two wirings of one group
+did2.unittest.helpers.assumeTimeModel(testCase, ...
+    'today''s wirings are per epoch (testIdenticalWiringsInTwoEpochsAreOneWiringOfAnEpochGroup)');
+v1 = twoEpochWiring({'p', 'q'});
+[out, rep] = decompose(v1);
+verifyEqual(testCase, rep.wiring_relations_minted, 2);
+verifyEqual(testCase, rep.wiring_relations_grouped, 2);
+verifyEqual(testCase, rep.wiring_epoch_groups_minted, 1);
+verifyEqual(testCase, rep.wiring_group_memberships, 2);
+w = rawWirings(out);
+assertNumElements(testCase, w, 2);
+verifyEqual(testCase, depVal(w{1}, 'time_reference_id'), depVal(w{2}, 'time_reference_id'), ...
+    'both wirings name the group''s one time');
+r = did2.convert.roundtrip.wholeBatch(v1, out);
+for id = {'ing_w1', 'ing_w2'}
+    verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
+end
+end
+
+function testAWiringOfOneEpochKeepsItsEpochAnchor(testCase)
+% #484 W1 applies to a wiring recorded for a GROUP of epochs; a wiring held
+% for one epoch keeps that epoch's anchor as its time and makes no group
+did2.unittest.helpers.assumeTimeModel(testCase, 'today every wiring is per epoch');
+v1 = twoEpochWiring({'p'});
+v1 = v1(1:end-1);   % drop the second epoch's manifest
+[out, rep] = decompose(v1);
+verifyEqual(testCase, rep.wiring_relations_minted, 1);
+verifyEqual(testCase, rep.wiring_relations_grouped, 0);
+verifyEqual(testCase, rep.wiring_epoch_groups_minted, 0);
+verifyEmpty(testCase, groupEntities(out));
+end
+
+function v1 = twoEpochWiring(probes)
+% a session with one rig (intan1) and the probes PROBES (n-trodes of subject
+% L), each wired alike ('intan1:ai1-4') in two epochs, t0w1 and t0w2
+v1 = {sessionBody('sd_w', 'sess_w', 'ref'), subjectBody('spec_w', 'sess_w', 'L'), ...
+    daqsystemBody('acqsys_w', 'sess_w', 'intan1')};
+rows = {};
+for k = 1:numel(probes)
+    v1{end+1} = elementBody(['el_w_' probes{k}], 'sess_w', probes{k}, '1', 'n-trode', 1, 'spec_w'); %#ok<AGROW>
+    rows{end+1} = {probes{k}, '1', 'n-trode', 'intan1:ai1-4', 'L'}; %#ok<AGROW>
+end
+v1{end+1} = ingestedWithDeviceRows('ing_w1', 'sess_w', 't0w1', rows);
+v1{end+1} = ingestedWithDeviceRows('ing_w2', 'sess_w', 't0w2', rows);
+% the rig reads the manifests' files (daqsystemBody's navigator), so the round
+% trip finds the rows' statements through the rig
+for k = numel(v1) - 1:numel(v1)
+    v1{k}.depends_on.value = 'nav_acqsys_w';
+end
+end
+
+function g = groupEntities(result)
+% the entities of type Group (NCIT:C43359) in the batch, as written
+g = {};
+for k = 1:numel(result.migrated)
+    d = result.migrated{k}.toStruct();
+    if strcmp(char(d.document_class.class_name), 'entity') && isfield(d.entity, 'type') ...
+            && isstruct(d.entity.type) && strcmp(char(d.entity.type.node), 'NCIT:C43359')
+        g{end+1} = d; %#ok<AGROW>
+    end
+end
+end
+
+function m = membersOf(result, groupId)
+% the member_of (RO:0002350) relations whose parent is GROUPID
+m = {};
+for k = 1:numel(result.migrated)
+    d = result.migrated{k}.toStruct();
+    if strcmp(char(d.document_class.class_name), 'directed_relation') ...
+            && strcmp(char(d.directed_relation.relation.node), 'RO:0002350') ...
+            && strcmp(depVal(d, 'parent_id'), groupId)
+        m{end+1} = d; %#ok<AGROW>
+    end
+end
+end
+
+function w = rawWirings(result)
+% the `connected to` (RO:0002170) relations, as written
+w = {};
+for k = 1:numel(result.migrated)
+    d = result.migrated{k}.toStruct();
+    if ~strcmp(char(d.document_class.class_name), 'directed_relation'); continue; end
+    rel = d.directed_relation.relation;
+    if isstruct(rel) && isfield(rel, 'node') && strcmp(char(rel.node), 'RO:0002170')
+        w{end+1} = d; %#ok<AGROW>
+    end
+end
+end
+
+function d = rawDoc(result, id)
+% the document with base.id ID, as written (no time view)
+d = [];
+for k = 1:numel(result.migrated)
+    s = result.migrated{k}.toStruct();
+    if strcmp(char(s.base.id), id); d = s; return; end
+end
+end
+
 function v1 = ingestedWithDeviceRows(docId, sessionId, epochId, rows, files)
 if nargin < 5; files = {}; end
 %INGESTEDWITHDEVICEROWS Like ingestedWithRows, but each row is the FULL 5-tuple

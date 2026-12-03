@@ -37,6 +37,30 @@ for k = 1:numel(tagged)
         matches{end+1} = tagged(k).fieldDef; %#ok<AGROW>
     end
 end
+if isempty(matches) && strcmp(parts{1}, 'value')
+    % the value cell under the name the schema gives it: a field named for
+    % the value kind where the schema names it so (did-schema
+    % docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+    % 2026-12-02 [a quantity cell is named for its kind]), so a caller that
+    % names the cell `value`, as on did-schema `main`, reads it in either
+    % (did2.schema.cache/valueCellField; the builder's kindCell does the
+    % same for the fields of a document)
+    if isempty(owner)
+        cellName = cache.valueCellField(cls, kind);
+    else
+        cellName = cache.valueCellField(owner);
+    end
+    if ~isempty(cellName) && ~strcmp(cellName, 'value')
+        for k = 1:numel(tagged)
+            if ~isempty(owner) && ~strcmp(tagged(k).declaringClass, owner)
+                continue;
+            end
+            if strcmp(char(tagged(k).fieldDef.name), cellName)
+                matches{end+1} = tagged(k).fieldDef; %#ok<AGROW>
+            end
+        end
+    end
+end
 if isempty(matches)
     error('did2:build:unknownField', ...
         'Class "%s" declares no field "%s".', className, fieldPath);
