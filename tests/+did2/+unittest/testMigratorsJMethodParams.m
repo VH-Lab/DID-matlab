@@ -89,7 +89,7 @@ function steps = pipelineSteps(testCase, out, v1Id)
 %   [the pipeline carries the v1 id] (Jess Haley, 2026-12-02): the pipeline
 %   group keeps the v1 document's id; its steps' ids are minted.
 docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
-ids = cellfun(@(b) char(b.base.id), docs, 'UniformOutput', false);
+ids = cellfun(@(b) char(did2.document.idOf(b)), docs, 'UniformOutput', false);
 hit = strcmp(ids, v1Id);
 assertEqual(testCase, nnz(hit), 1, sprintf('one document has the v1 id %s', v1Id));
 g = docs{hit};

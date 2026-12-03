@@ -254,16 +254,16 @@ function testHarmonicComponentValueCarriesBothComplexPairs(testCase)
 out  = runJ(withEpochEdge(responseFixture('F1')));
 leaf = findHarmonicCalc(testCase, out);
 
-verifyEqual(testCase, leaf.get('harmonic_component.value.harmonic'), 1);
-verifyEqual(testCase, leaf.get('harmonic_component.value.real'), ...
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 1);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).real, ...
     [2.10 5.44 1.02 2.31 5.61 0.94], 'AbsTol', 1e-12);
-verifyEqual(testCase, leaf.get('harmonic_component.value.imaginary'), ...
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).imaginary, ...
     [0.31 -1.20 0.08 0.29 -1.11 0.05], 'AbsTol', 1e-12);
 % The CONTROL pair is the half V_eta had no home for at all. It is not
 % decoration: control_response_* is what response_* is measured against.
-verifyEqual(testCase, leaf.get('harmonic_component.value.control.real'), ...
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).control.real, ...
     [0.42 0.42 0.42 0.39 0.39 0.39], 'AbsTol', 1e-12);
-verifyEqual(testCase, leaf.get('harmonic_component.value.control.imaginary'), ...
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).control.imaginary, ...
     [0.01 0.01 0.01 0.02 0.02 0.02], 'AbsTol', 1e-12);
 end
 
@@ -290,7 +290,7 @@ leaf = findHarmonicCalc(testCase, out);
 s = leaf.toStruct();
 verifyFalse(testCase, isfield(s, 'value') && isfield(s.value, 'data_body') ...
     && isequal(s.value.data_body, true));
-verifyFalse(testCase, isfield(s.interaction, 'method'));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'method'));
 % OPEN 1/OPEN 2 of the plan are not closed: the quantity actually measured is not
 % recorded anywhere in this family, so `variable` is the v1-level label.
 % [term picks batch 1] (1) (Decided by Jess Haley, 2026-11-03): the registered
@@ -316,7 +316,7 @@ function testInlineMethodParametersStaysEmptyBesideTheEdge(testCase)
 % document), so it never carries an inline method.
 out  = runJ(withEpochEdge(responseFixture('F1')));
 leaf = findHarmonicCalc(testCase, out);
-verifyFalse(testCase, isfield(leaf.toStruct().interaction, 'method'));
+verifyFalse(testCase, isfield(did2.document.blockOf(leaf.toStruct(), 'interaction'), 'method'));
 verifyEqual(testCase, depValue(leaf.toStruct(), 'method_id'), 'param_77c19b');
 end
 
@@ -338,7 +338,7 @@ verifyEqual(testCase, numel(k), 1);
 verifyEqual(testCase, k.term.name, 'Stimulus');
 verifyEqual(testCase, k.term.node, 'NCIT:C41210');
 verifyEqual(testCase, k.n, 6);
-verifyEqual(testCase, numel(s.harmonic_component.value.real), 6);
+verifyEqual(testCase, numel(did2.unittest.helpers.valueCell(s).real), 6);
 verifyEqual(testCase, k.cov.variable.name, 'Stimulus');
 verifyEqual(testCase, k.cov.numeric(:)', [1 2 3 1 2 3]);   % the new numeric shape
 verifyFalse(testCase, isfield(s.data, 'conditions') && ~isempty(s.data.conditions));
@@ -684,7 +684,7 @@ end
 verifyEqual(testCase, numel(out.migrated), 4);
 leaf = findHarmonicCalc(testCase, out);
 verifyEqual(testCase, leaf.get('base.id'), 'resp_412fa1');
-verifyEqual(testCase, leaf.get('harmonic_component.value.harmonic'), 2);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 2);
 
 % ...and no silent loss: no empty required edge, no vacuous required field on
 % anything this fold emitted. Those two counters are the reason the husks of
@@ -711,7 +711,7 @@ end
 function h = harmonicOf(testCase, responseType)
 out  = runJ(withEpochEdge(responseFixture(responseType)));
 leaf = findHarmonicCalc(testCase, out);
-h    = leaf.get('harmonic_component.value.harmonic');
+h    = did2.unittest.helpers.valueCell(leaf).harmonic;
 end
 
 function tf = anyClass(out, className)

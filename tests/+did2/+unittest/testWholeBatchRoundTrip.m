@@ -188,7 +188,7 @@ function testADocumentABatchPassChangedIsReported(testCase)
 [bodies, result] = cleanBatch();
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
-    if strcmp(char(s.base.id), 'wb_subj_1')
+    if strcmp(char(did2.document.idOf(s)), 'wb_subj_1')
         s.entity.local_identifier = 'someone else';
         result.migrated{k} = did2.document(s);
     end
@@ -335,7 +335,7 @@ bodies{end+1} = tableRow('wb_row_1');
 result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
-    if strcmp(char(s.base.id), 'wb_row_1')
+    if strcmp(char(did2.document.idOf(s)), 'wb_row_1')
         s.base.name = 'changed by a later step';
         result.migrated{k} = did2.document(s);
     end
@@ -356,7 +356,7 @@ function testAFailureSampleNamesTheLostValues(testCase)
 [bodies, result] = cleanBatch();
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
-    if strcmp(char(s.base.id), 'wb_subj_1')
+    if strcmp(char(did2.document.idOf(s)), 'wb_subj_1')
         s.entity.local_identifier = 'someone else';
         result.migrated{k} = did2.document(s);
     end
@@ -558,7 +558,7 @@ result = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 % premise: the idle stimulator is still a device entity under its v1 id
 finalBodies = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
-ix = find(cellfun(@(b) strcmp(char(b.base.id), 'wb_u_idle'), finalBodies), 1);
+ix = find(cellfun(@(b) strcmp(char(did2.document.idOf(b)), 'wb_u_idle'), finalBodies), 1);
 assertNotEmpty(testCase, ix, 'premise: the stimulator''s entity is in the batch');
 verifyEqual(testCase, did2.unittest.helpers.classKey(finalBodies{ix}), 'device', ...
     'the unlinked stimulator keeps its device entity');
@@ -624,7 +624,7 @@ result = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
 % with no statement naming them, both are the accepted loss
 finalBodies = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
 for id = {'wb_n_syr', 'wb_n_idle'}
-    ix = find(cellfun(@(b) strcmp(char(b.base.id), id{1}), finalBodies), 1);
+    ix = find(cellfun(@(b) strcmp(char(did2.document.idOf(b)), id{1}), finalBodies), 1);
     assertNotEmpty(testCase, ix, ['premise: the entity of ' id{1} ' is in the batch']);
     verifyEqual(testCase, did2.unittest.helpers.classKey(finalBodies{ix}), 'device', id{1});
 end
@@ -949,7 +949,7 @@ verifyEqual(testCase, rep.stimulus_log_quarantined, 0);
 verifyEqual(testCase, rep.stimulus_log_clock_references_emitted, 1);
 verifyEqual(testCase, rep.archive_docs_retired, 1, 'the archive goes');
 docs = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
-ids = cellfun(@(d) char(d.base.id), docs, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
 verifyFalse(testCase, any(strcmp(ids, 'wb_sl_arc')), 'the archive is retired');
 logs = stimLogBodies(docs);
 assertNumElements(testCase, logs, 2);
@@ -1020,7 +1020,7 @@ verifyEqual(testCase, rep.stimulus_log_kept_no_subject, 1);
 verifyEqual(testCase, rep.stimulus_log_to_fallback, 0);
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
 docs = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
-ids = cellfun(@(d) char(d.base.id), docs, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
 k = find(strcmp(ids, 'wb_sn_arc'), 1);
 assertNotEmpty(testCase, k, 'the archive is kept');
 verifyEqual(testCase, char(docs{k}.document_class.schema_version), 'did_v1', ...
@@ -1036,7 +1036,7 @@ verifyEqual(testCase, rep.stimulus_log_kept_several_presentations, 1);
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
 verifyEqual(testCase, rep.archive_docs_retired, 0);
 docs = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
-ids = cellfun(@(d) char(d.base.id), docs, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
 verifyTrue(testCase, any(strcmp(ids, 'wb_s2_arc')), 'the archive is kept');
 verifyEmpty(testCase, stimLogBodies(docs));
 end
@@ -1181,7 +1181,7 @@ end
 
 function verifyStimLogArchiveKeptAsV1(testCase, result, arcId)
 docs = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
-ids = cellfun(@(d) char(d.base.id), docs, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
 k = find(strcmp(ids, arcId), 1);
 assertNotEmpty(testCase, k, 'the archive is kept');
 verifyEqual(testCase, char(docs{k}.document_class.schema_version), 'did_v1', ...

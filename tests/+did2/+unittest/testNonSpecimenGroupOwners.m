@@ -256,7 +256,7 @@ result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did
 if ~withDevice
     for k = 1:numel(result.migrated)
         d = result.migrated{k}.toStruct();
-        if strcmp(char(d.base.id), [stem '_daq'])
+        if strcmp(char(did2.document.idOf(d)), [stem '_daq'])
             keep = ~strcmp({d.depends_on.name}, 'device_id');
             assert(any(~keep), 'premise: the system names its device');
             d.depends_on = d.depends_on(keep);

@@ -338,7 +338,7 @@ function id = entityOf(out, docId)
 id = '';
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
-    if ~strcmp(char(s.base.id), docId); continue; end
+    if ~strcmp(char(did2.document.idOf(s)), docId); continue; end
     deps = did2.convert.v1read.readDependsOn(s, 'Name', '^entity_id$');
     if ~isempty(deps); id = char(deps(1).document_id); end
     return;

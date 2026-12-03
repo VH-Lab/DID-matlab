@@ -65,7 +65,7 @@ side = struct('node', 'UBERON:0002812', 'name', 'left cerebral hemisphere');
     'SessionId', 'sess_09', 'CreationTimestamp', '2024-06-01T12:00:00.000Z');
 verifyEqual(testCase, numel(b), 4);
 verifyEqual(testCase, b{1}.document_class.class_name, 'entity');
-verifyEqual(testCase, b{1}.base.id, ids.part);
+verifyEqual(testCase, did2.document.idOf(b{1}), ids.part);
 verifyEqual(testCase, b{1}.entity.local_identifier, ids.local_identifier);
 verifyEqual(testCase, b{2}.base.id, ids.kind);
 verifyEqual(testCase, b{2}.statement.variable.node, 'UBERON:0000061');

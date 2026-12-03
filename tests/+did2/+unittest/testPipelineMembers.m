@@ -103,7 +103,7 @@ end
 function testNonSoftwareMemberIsRefused(testCase)
 pipe = entity(testCase, 'software', 'sort pipeline', 'sort pipeline');
 worm = entity(testCase, 'organism', 'worm 1', 'worm 1');
-rels = did2.build.pipelineMembership(pipe.base.id, {worm.base.id}, ...
+rels = did2.build.pipelineMembership(did2.document.idOf(pipe), {did2.document.idOf(worm)}, ...
     'SessionId', testCase.TestData.sid);
 verifyError(testCase, @() did2.build.checkPipelineMembers(pipe, [{worm}, rels]), ...
     'did2:build:ruleViolated');
@@ -140,8 +140,8 @@ grp = entity(testCase, 'Group', '', 'cohort A');
 a = entity(testCase, 'organism', '', 'worm a');
 b = entity(testCase, 'organism', '', 'worm b');
 member = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member of');
-r1 = did2.build.directedRelation(a.base.id, grp.base.id, member, 'SessionId', testCase.TestData.sid);
-r2 = did2.build.directedRelation(b.base.id, grp.base.id, member, 'SessionId', testCase.TestData.sid);
+r1 = did2.build.directedRelation(did2.document.idOf(a), did2.document.idOf(grp), member, 'SessionId', testCase.TestData.sid);
+r2 = did2.build.directedRelation(b.base.id, did2.document.idOf(grp), member, 'SessionId', testCase.TestData.sid);
 rep = did2.validate.pipelineMembers({grp, a, b, r1, r2});
 verifyEqual(testCase, rep.member_of_relations, 2);
 verifyEqual(testCase, rep.other_parent_relations, 2);
@@ -235,10 +235,10 @@ for k = 1:numel(orders)
     p = did2.build.list(did2.build.parameter(stepTerm(k), 'Count', k));
     steps{k} = did2.build.method([], p, 'SessionId', sid, 'Validate', false);
     if orders(k) >= 0
-        rels{k} = did2.build.directedRelation(steps{k}.base.id, grp.base.id, member, ...
+        rels{k} = did2.build.directedRelation(did2.document.idOf(steps{k}), did2.document.idOf(grp), member, ...
             'Order', orders(k), 'SessionId', sid);
     else
-        rels{k} = did2.build.directedRelation(steps{k}.base.id, grp.base.id, member, ...
+        rels{k} = did2.build.directedRelation(did2.document.idOf(steps{k}), did2.document.idOf(grp), member, ...
             'SessionId', sid);
     end
 end
@@ -249,7 +249,7 @@ pipe = entity(testCase, 'software', 'Kilosort to Phy to NDI', '');
 progs = {entity(testCase, 'software', 'Kilosort', 'Kilosort@2.5'), ...
          entity(testCase, 'software', 'Phy', 'Phy'), ...
          entity(testCase, 'software', 'ndi.fun.probe.import.kilosort', 'ndi.fun.probe.import.kilosort')};
-rels = did2.build.pipelineMembership(pipe.base.id, ...
+rels = did2.build.pipelineMembership(did2.document.idOf(pipe), ...
     cellfun(@(e) e.base.id, progs, 'UniformOutput', false), ...
     'SessionId', testCase.TestData.sid);
 end
@@ -268,10 +268,10 @@ member = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member
 rels = cell(1, numel(progs));
 for k = 1:numel(progs)
     if isnan(orders(k))
-        rels{k} = did2.build.directedRelation(progs{k}.base.id, pipe.base.id, member, ...
+        rels{k} = did2.build.directedRelation(did2.document.idOf(progs{k}), did2.document.idOf(pipe), member, ...
             'SessionId', testCase.TestData.sid);
     else
-        rels{k} = did2.build.directedRelation(progs{k}.base.id, pipe.base.id, member, ...
+        rels{k} = did2.build.directedRelation(did2.document.idOf(progs{k}), did2.document.idOf(pipe), member, ...
             'Order', orders(k), 'SessionId', testCase.TestData.sid);
     end
 end

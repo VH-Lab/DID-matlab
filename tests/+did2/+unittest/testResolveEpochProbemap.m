@@ -2694,7 +2694,7 @@ for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if ~strcmp(char(d.document_class.class_name), 'assertion'); continue; end
     if ~strcmp(depVal(d, 'entity_id'), entityId); continue; end
-    if ~strcmpi(char(d.statement.variable.name), variableName); continue; end
+    if ~strcmpi(char(did2.document.blockOf(d, 'statement').variable.name), variableName); continue; end
     node = '';
     if isstruct(d.term.value) && isfield(d.term.value, 'node'); node = char(d.term.value.node); end
     vals{end+1} = node; %#ok<AGROW>
@@ -3111,8 +3111,8 @@ function g = groupEntities(result)
 g = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
-    if strcmp(char(d.document_class.class_name), 'entity') && isfield(d.entity, 'type') ...
-            && isstruct(d.entity.type) && strcmp(char(d.entity.type.node), 'NCIT:C43359')
+    if strcmp(char(d.document_class.class_name), 'entity') && isfield(did2.document.blockOf(d, 'entity'), 'type') ...
+            && isstruct(did2.document.blockOf(d, 'entity').type) && strcmp(char(did2.document.blockOf(d, 'entity').type.node), 'NCIT:C43359')
         g{end+1} = d; %#ok<AGROW>
     end
 end
@@ -3220,7 +3220,7 @@ docs = cell(1, numel(result.migrated));
 byId = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(result.migrated)
     docs{k} = result.migrated{k}.toStruct();
-    byId(char(docs{k}.base.id)) = docs{k};
+    byId(char(did2.document.idOf(docs{k}))) = docs{k};
 end
 out = {};
 for k = 1:numel(docs)
@@ -3395,7 +3395,7 @@ result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (di
 d = [];
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
-    if strcmp(char(s.base.id), id); d = s; return; end
+    if strcmp(char(did2.document.idOf(s)), id); d = s; return; end
 end
 end
 

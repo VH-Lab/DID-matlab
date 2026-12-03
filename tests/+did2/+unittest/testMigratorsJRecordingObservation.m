@@ -575,7 +575,7 @@ kind = assertionWithVariable(out, 'Equipment Type');
 verifyNotEmpty(testCase, kind, 'no Equipment Type assertion');
 if ~isempty(kind)
     verifyEqual(testCase, char(kind.get('statement.variable').node), 'NCIT:C178920');
-    value = kind.get('term.value');
+    value = did2.unittest.helpers.valueCell(kind);
     verifyEqual(testCase, char(value.node), 'SNOMEDCT:36645008');
     verifyEqual(testCase, char(value.name), 'Stimulator');
 end

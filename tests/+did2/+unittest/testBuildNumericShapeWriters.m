@@ -182,7 +182,7 @@ ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_
     'Start', 12.5, 'StartSourceValue', 12500, 'StartSourceUnit', ms, ...
     'End', 14.5, 'EndSourceValue', 14500, 'EndSourceUnit', ms, ...
     'SessionId', sid, 'Validate', false);
-v = ref.relative_time_reference.value;
+v = did2.document.blockOf(ref, 'relative_time_reference').value;
 verifyEqual(testCase, v.start.source_numeric, 12500);
 verifyEqual(testCase, v.end.source_numeric, 14500);
 verifyFalse(testCase, isfield(v.start, 'source_value') || isfield(v.end, 'source_value'));
@@ -227,7 +227,7 @@ ref = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
     'SourceValue', '1 Mar 2024 10:00', 'Duration', 7200, 'DurationSourceValue', 2, ...
     'DurationSourceUnit', did2.build.term('om:hour', 'hour'), ...
     'EndSourceValue', '1 Mar 2024 12:00', 'SessionId', sid, 'Validate', false);
-v = ref.absolute_time_reference.value;
+v = did2.document.blockOf(ref, 'absolute_time_reference').value;
 verifyEqual(testCase, v.start.source_value, '1 Mar 2024 10:00', ...
     'a timestamp''s text keeps source_value ([numeric shape details] (2))');
 verifyEqual(testCase, v.end.source_value, '1 Mar 2024 12:00');
@@ -258,7 +258,7 @@ verifyNotEmpty(testCase, strfind(txt, '[[1,2],[3,4]]'), 'an array keeps its dime
 verifyNotEmpty(testCase, strfind(txt, '[[0.2,0.3,0.5]]'), 'a row keeps its dimensions');
 back = did2.document.fromJSON(txt, 'SchemaCache', cache);
 s = back.toStruct();
-verifyEqual(testCase, s.statement.conditions.numeric, 37);
+verifyEqual(testCase, did2.document.blockOf(s, 'statement').conditions.numeric, 37);
 params = s.interaction.method.parameters;
 if iscell(params); params = [params{:}]; end
 verifyEqual(testCase, params(1).numeric, 4.5);

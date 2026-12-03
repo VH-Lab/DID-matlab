@@ -279,7 +279,7 @@ verifyTrue(testCase, r.ok, describeLost(r));
 % base.name '' (the writer's) converts, and the entity's name is element.name
 v0 = probeDoc('el_unnamed', 'leftcortex', 2, 'n-trode', 'ndi.probe.timeseries.mfdaq');
 e0 = runRaw(v0).migrated{1}.toStruct();
-verifyEqual(testCase, char(e0.entity.name), 'leftcortex');
+verifyEqual(testCase, char(did2.document.blockOf(e0, 'entity').name), 'leftcortex');
 r0 = did2.convert.roundtrip.check(v0, elementOutputs(runRaw(v0), 'el_unnamed'));
 verifyEmpty(testCase, r0.lost, describeLost(r0));
 verifyTrue(testCase, any(strcmp('base.name', [r0.matched, r0.not_set])), 'base.name '''' not rebuilt');
@@ -1018,7 +1018,7 @@ docs = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     cn = char(b.document_class.class_name);
-    if strcmp(char(b.base.id), elementId)
+    if strcmp(char(did2.document.idOf(b)), elementId)
         docs = [{b}, docs]; %#ok<AGROW>
     elseif strcmp(cn, 'assertion') && strcmp(edgeOf(b, 'entity_id'), elementId)
         v = b.statement.variable;
@@ -1039,7 +1039,7 @@ docs = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     if strcmp(char(b.document_class.class_name), 'assertion') && strcmp(edgeOf(b, 'entity_id'), elementId) ...
-            && isClassVariable(b.statement.variable)
+            && isClassVariable(did2.document.blockOf(b, 'statement').variable)
         docs{end+1} = b; %#ok<AGROW>
     end
 end
@@ -1063,7 +1063,7 @@ docs = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     if strcmp(char(b.document_class.class_name), 'assertion') && strcmp(edgeOf(b, 'entity_id'), elementId) ...
-            && (isempty(variableName) || strcmp(char(b.statement.variable.name), variableName))
+            && (isempty(variableName) || strcmp(char(did2.document.blockOf(b, 'statement').variable.name), variableName))
         docs{end+1} = b; %#ok<AGROW>
     end
 end

@@ -200,7 +200,7 @@ v1 = writerOffset(0.012, 21.5);
 docs = structs(runRaw(v1).migrated);
 for k = 1:numel(docs)
     if strcmp(docs{k}.document_class.class_name, 'observation')
-        val = docs{k}.voltage.value;
+        val = did2.unittest.helpers.valueCell(docs{k});
         % the new numeric shape: what the source wrote is source_numeric
         if iscell(val)
             val{1}.source_numeric = 0.5;
@@ -245,9 +245,9 @@ if sum(strcmp(cls, 'coordinate_system')) ~= 1; return; end
 cs = docs{strcmp(cls, 'coordinate_system')};
 probe = '41268b6f5c6a3d4e_9e00000000000001';
 verifyEqual(testCase, edgeOf(cs, 'referent_id'), probe);
-verifyFalse(testCase, isfield(cs.base, 'needs_info'));
+verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'base'), 'needs_info'));
 gaps = out.migration_report.gaps;
-mine = gaps(strcmp({gaps.document_id}, char(cs.base.id)));
+mine = gaps(strcmp({gaps.document_id}, char(did2.document.idOf(cs))));
 verifyEqual(testCase, sort({mine.field}), sort({ ...
     'coordinate_system.reference_point', 'coordinate_system.axes(3).positive_direction'}));
 notes = out.summary.migration_notes;
@@ -258,7 +258,7 @@ end
 nObs = 0;
 for k = find(strcmp(cls, 'observation'))
     nObs = nObs + 1;
-    verifyEqual(testCase, edgeOf(docs{k}, 'coordinate_system_id'), char(cs.base.id));
+    verifyEqual(testCase, edgeOf(docs{k}, 'coordinate_system_id'), char(did2.document.idOf(cs)));
 end
 verifyEqual(testCase, nObs, 3, 'X-, Y- and Z-Coordinate');
 end

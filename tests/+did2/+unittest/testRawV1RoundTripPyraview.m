@@ -248,10 +248,10 @@ docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 isMethod = cellfun(@(d) strcmp(d.document_class.class_name, 'method'), docs);
 assertEqual(testCase, sum(isMethod), 1, 'one filter method');
 m = docs{isMethod};
-nodes = arrayfun(@(x) char(x.variable.node), m.method.parameters, 'UniformOutput', false);
+nodes = arrayfun(@(x) char(x.variable.node), did2.document.blockOf(m, 'method').parameters, 'UniformOutput', false);
 k = find(strcmp(nodes, 'NCIT:C142234'));
 assertNumElements(testCase, k, 1, 'one Digital Sampling Rate parameter');
-verifyEqual(testCase, char(m.method.parameters(k).variable.name), 'Digital Sampling Rate');
+verifyEqual(testCase, char(did2.document.blockOf(m, 'method').parameters(k).variable.name), 'Digital Sampling Rate');
 r = did2.convert.roundtrip.check(v1, [docs, {epochEntity(v1)}]);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'by node', {});
 verifyTrue(testCase, any(strcmp(r.matched, 'filter.parameters.sampleFrequency')), ...

@@ -561,7 +561,7 @@ docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
 classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), docs, 'UniformOutput', false);
 verifyEqual(testCase, classes, {'acquisition_configuration', 'software', 'device'});
 cfg = docs{1};
-verifyEqual(testCase, char(cfg.acquisition_configuration.name), 'vhvis_spike2');
+verifyEqual(testCase, char(did2.document.blockOf(cfg, 'acquisition_configuration').name), 'vhvis_spike2');
 verifyFalse(testCase, isfield(cfg, 'acquisition_system'));
 validated = did2.convert.v1_to_v2(v1, 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, validated.summary.quarantine_count, 0, 'quarantined under the renamed schema');

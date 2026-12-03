@@ -316,7 +316,7 @@ verifyEqual(testCase, sw.get('entity.name'), 'ndi.app.spikesorter');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.app.spikesorter@1.4.2');
 ver = versionOf(testCase, out, sw.get('base.id'));
 verifyEqual(testCase, ver.get('statement.variable').name, 'version number');
-verifyEqual(testCase, ver.get('text.value').text, '1.4.2');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(ver).text, '1.4.2');
 verifyEqual(testCase, depValue(sw, 'session_id'), 'sess_09');
 obs = onlyClass(testCase, out, 'calculation+label');
 verifyEqual(testCase, depValue(obs, 'software_id'), sw.get('base.id'));
@@ -498,7 +498,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 8);   % calc + anchor + 3 software + 3 versions
 calc = onlyClass(testCase, out, 'calculation+model_fit');
 verifyEqual(testCase, calc.get('base.id'), 'vf_1');
-v = calc.get('model_fit.value');
+v = did2.unittest.helpers.valueCell(calc);
 verifyEqual(testCase, v.equation, 'exp2');
 verifyEqual(testCase, v.goodness.sse, 3.25, 'AbsTol', 1e-9);
 ids = cellfun(@(d) d.get('base.id'), out.migrated, 'UniformOutput', false);
@@ -516,7 +516,7 @@ function testVmspikefitWithoutSseStillHasNowhereToPutItsSoftware(testCase)
 out = runJ(vmspikefitBody(true, false));
 verifyEmpty(testCase, out.quarantine);
 calc = onlyClass(testCase, out, 'calculation+model_fit');
-v = calc.get('model_fit.value');
+v = did2.unittest.helpers.valueCell(calc);
 verifyEqual(testCase, v.equation, 'exp2');
 verifyFalse(testCase, isfield(v, 'goodness') && ~isempty(v.goodness));
 verifyFalse(testCase, hasClass(out, 'observation+score'));

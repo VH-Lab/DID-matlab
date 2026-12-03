@@ -166,7 +166,7 @@ out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 wobs   = pick(out, 'calculation+voltage');
 verifyEqual(testCase, depValueOf(wobs, 'entity_id'), 'rec_sub_1');
 verifyEqual(testCase, depValueOf(wobs, 'time_reference_id'), ...
-    pick(out, 'relative_time_reference').base.id, ...
+    did2.document.idOf(pick(out, 'relative_time_reference')), ...
     'the waveform shares the one session anchor, it does not mint a second');
 end
 
@@ -176,7 +176,7 @@ function testTheWaveformCalculationKeepsTheSourceId(testCase)
 % `neuron_extracellular`'s id becomes its waveform calculation's id". INVERTS
 % testTheSourceIdIsNotReusedByAnyEmittedBody. Exactly one body holds it.
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
-ids = cellfun(@(b) char(b.base.id), out, 'UniformOutput', false);
+ids = cellfun(@(b) char(did2.document.idOf(b)), out, 'UniformOutput', false);
 verifyEqual(testCase, sum(strcmp(ids, 'ne_1')), 1);
 verifyEqual(testCase, pick(out, 'calculation+voltage').base.id, 'ne_1');
 % with no waveform, the first calculation (the cluster index) keeps it
@@ -294,7 +294,7 @@ end
 
 function testAllSixHundredAndSeventyTwoValuesReachTheDocumentInColumnMajorOrder(testCase)
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
-value = pick(out, 'calculation+voltage').voltage.value;
+value = did2.unittest.helpers.valueCell(pick(out, 'calculation+voltage'));
 % the new numeric shape: the series is ONE cell whose source_numeric is the
 % array (plan section 8, answer 4)
 verifyEqual(testCase, numel(value), 1, 'one value cell');
@@ -309,7 +309,7 @@ end
 
 function testTheValueStatesNoUnitAndInventsNoCanonicalNumber(testCase)
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
-value = pick(out, 'calculation+voltage').voltage.value;
+value = did2.unittest.helpers.valueCell(pick(out, 'calculation+voltage'));
 verifyFalse(testCase, isfield(value, 'source_unit') && ...
     any(arrayfun(@(v) ~isempty(v.source_unit), value)));
 verifyFalse(testCase, isfield(value, 'volts'), ...
@@ -327,7 +327,7 @@ did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 w = pick(out, 'calculation+voltage');
-g = did2.convert.migrationReport('gaps', char(w.base.id));
+g = did2.convert.migrationReport('gaps', char(did2.document.idOf(w)));
 verifyNumElements(testCase, g, 1, 'one gap for the waveform, not one per sample');
 verifyEqual(testCase, g(1).field, 'voltage.value.volts');
 verifyTrue(testCase, contains(g(1).reason, 'unit not stated'), g(1).reason);
@@ -360,9 +360,9 @@ function testTheSpikeUnitTermsAndTheMeanAsMethod(testCase)
 % Arithmetic Mean, and no other calculation gets that method.
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 w = pick(out, 'calculation+voltage');
-verifyEqual(testCase, char(w.interaction.method.term.node), 'NCIT:C53319');
-verifyFalse(testCase, isfield(w.interaction.method, 'parameters') ...
-    && ~isempty(w.interaction.method.parameters), 'the mean has no settings');
+verifyEqual(testCase, char(did2.document.blockOf(w, 'interaction').method.term.node), 'NCIT:C53319');
+verifyFalse(testCase, isfield(did2.document.blockOf(w, 'interaction').method, 'parameters') ...
+    && ~isempty(did2.document.blockOf(w, 'interaction').method.parameters), 'the mean has no settings');
 q = labelCalc(out, 'unit isolation quality');
 verifyEqual(testCase, char(q.statement.variable.node), 'EMPTY:0000446');
 s = pick(out, 'calculation+score');
@@ -380,7 +380,7 @@ function testTheWaveformStatementHasNoSampleTimeBlock(testCase)
 % 2026-10-22, data_body AMENDMENT 6); neither statement carries the retired
 % sample_time block (the interaction block has none to carry).
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
-verifyFalse(testCase, isfield(pick(out, 'calculation+voltage').interaction, 'sample_time'));
+verifyFalse(testCase, isfield(did2.document.blockOf(pick(out, 'calculation+voltage'), 'interaction'), 'sample_time'));
 verifyFalse(testCase, isfield(pick(out, 'calculation+score').interaction, 'sample_time'));
 end
 
@@ -521,7 +521,7 @@ for k = idx
     verifyTrue(testCase, any(strcmp(depValueOf(c, 'operating_system_id'), swIds)));
     verifyTrue(testCase, any(strcmp(depValueOf(c, 'interpreter_id'), swIds)));
     verifyEqual(testCase, depValueOf(c, 'time_reference_id'), ...
-        pick(out, 'relative_time_reference').base.id);
+        did2.document.idOf(pick(out, 'relative_time_reference')));
 end
 end
 
@@ -688,7 +688,7 @@ function b = labelCalc(out, variableName)
 names = classNames(out);
 idx = find(strcmp(names, 'calculation+label'));
 for k = idx
-    if strcmpi(out{k}.statement.variable.name, variableName); b = out{k}; return; end
+    if strcmpi(did2.document.blockOf(out{k}, 'statement').variable.name, variableName); b = out{k}; return; end
 end
 error('testMigratorsJNeuronExtracellular:noSuchBody', ...
     'no calculation+label with variable `%s`', variableName);

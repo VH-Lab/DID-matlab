@@ -545,9 +545,9 @@ end
 function testPolynomialKeepsTheSourceOrderAndChecksItsDegree(testCase)
 out = runJ(mappingFixture(true));
 align = findClass(testCase, out, 'clock_alignment');
-coeffs = align.get('polynomial.value.coefficients');
+coeffs = did2.unittest.helpers.valueCell(align).coefficients;
 verifyEqual(testCase, coeffs, [1.0002 -0.5]);
-verifyEqual(testCase, align.get('polynomial.value.degree'), numel(coeffs) - 1);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(align).degree, numel(coeffs) - 1);
 verifyEqual(testCase, align.get('clock_alignment.cost'), 1);
 rel = align.get('clock_alignment.relation');
 verifyEqual(testCase, rel.name, 'temporally aligned with');

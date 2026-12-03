@@ -97,7 +97,7 @@ verifyEqual(testCase, sw.get('entity.name'), 'ndi.app.spikeextractor');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.app.spikeextractor@2.1');
 ver = firstOfClass(testCase, out, 'assertion+text');
 verifyEqual(testCase, depValue(ver.toStruct(), 'entity_id'), sw.get('base.id'));
-verifyEqual(testCase, ver.get('text.value').text, '2.1');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(ver).text, '2.1');
 mp = firstOfClass(testCase, out, 'method');
 verifyEqual(testCase, depValue(mp.toStruct(), 'software_id'), sw.get('base.id'));
 % [the pipeline carries the v1 id] (Jess Haley, 2026-12-02): the filter makes

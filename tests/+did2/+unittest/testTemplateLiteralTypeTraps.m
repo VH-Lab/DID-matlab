@@ -421,7 +421,7 @@ function testAUtcTimestampIsTheObservationsTimeReference(testCase)
 % (start = datenum x 86400 s on clock utc) until then.
 [obs, anchor] = builtStack(testCase, 739038.5, 'utc');
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.statement, 'conditions') && ~isempty(s.statement.conditions));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'conditions') && ~isempty(did2.document.blockOf(s, 'statement').conditions));
 verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(s.base.id)));
 verifyEqual(testCase, anchor.get('document_class.class_name'), 'absolute_time_reference');
 st = anchor.get('absolute_time_reference.value.start');
@@ -491,7 +491,7 @@ names = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), out.migrated, ...
     'UniformOutput', false);
 obs = out.migrated{find(strcmp(names, 'observation+intensity'), 1)};
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.statement, 'conditions') && ~isempty(s.statement.conditions), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'conditions') && ~isempty(did2.document.blockOf(s, 'statement').conditions), ...
     'an absent timestamp must not become a condition (a 0 would read as a real datenum)');
 verifyTrue(testCase, any(strcmp(names, 'sampled_body')));
 end

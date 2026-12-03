@@ -122,7 +122,7 @@ function verifyGapHoldsOneValue(testCase, cond, gapPattern)
 % another condition, it holds no value and is refused
 g = struct('field', sprintf(gapPattern, 1), 'reason', 'a datenum on a clock that is not UTC');
 doc = buildObs(testCase, cond, g);
-listed = did2.convert.migrationReport('gaps', doc.base.id);
+listed = did2.convert.migrationReport('gaps', did2.document.idOf(doc));
 verifyEqual(testCase, listed(1).field, g.field);
 verifyError(testCase, @() buildObs(testCase, cond, []), 'did2:build:ruleViolated', ...
     'a condition with no value and no gap listed holds none');
@@ -165,7 +165,7 @@ sid = testCase.TestData.sid;
 chem = did2.build.document('chemical', struct('value', struct('substance', ...
     did2.build.term('CHEBI:7035', 'muscimol'))), 'SessionId', sid);
 value = struct('ingredients', {{struct()}});
-edges = struct('ingredient_id', {{chem.base.id}});
+edges = struct('ingredient_id', {{did2.document.idOf(chem)}});
 g = struct('field', 'formulation.value.ingredients(1).concentration', ...
     'reason', 'the source lists this ingredient but states no amount');
 doc = did2.build.document('formulation', struct('value', value), ...
@@ -352,7 +352,7 @@ r2 = did2.convert.migrationReport('collect', {doc});
 verifyEqual(testCase, r2.counts.known_v1_defects, 1, 'kept through load');
 verifyEqual(testCase, r2.known_v1_defects(1).document_id, 'gone_1');
 % a document of that id that IS written after all is not listed
-did2.convert.migrationReport('notMigrated', char(doc.base.id), 'coordinate_system', why);
+did2.convert.migrationReport('notMigrated', char(did2.document.idOf(doc)), 'coordinate_system', why);
 r3 = did2.convert.migrationReport('collect', {doc});
 verifyEqual(testCase, {r3.known_v1_defects.document_id}, {'gone_1'});
 verifyError(testCase, @() did2.convert.migrationReport('notMigrated', 'gone_2', ...

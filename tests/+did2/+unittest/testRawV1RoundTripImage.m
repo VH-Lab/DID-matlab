@@ -111,7 +111,7 @@ for k = 1:numel(out.migrated)
     end
 end
 assertNotEmpty(testCase, b);
-verifyEqual(testCase, did2.unittest.helpers.notesOf(b.data_body), 'plate 3, 10x');
+verifyEqual(testCase, did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'plate 3, 10x');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyTrue(testCase, any(strcmp('base.name', r.matched)));
 verifyRoundTrip(testCase, r, 'named stack', {});
@@ -170,7 +170,7 @@ for k = 1:numel(out.migrated)
 end
 assertNotEmpty(testCase, obs);
 assertNotEmpty(testCase, body);
-verifyEqual(testCase, char(obs.statement.notes), v1.image.label, 'the label is the notes');
+verifyEqual(testCase, char(did2.document.blockOf(obs, 'statement').notes), v1.image.label, 'the label is the notes');
 verifyEqual(testCase, char(body.data_body.format.node), 'EDAM:format_3591');
 % either shape: the char, or the {term, parameters} block ([compression block
 % and empty levels] (1))
@@ -387,7 +387,7 @@ for k = 1:size(cases, 1)
         verifyFail(testCase, [label ': no observation']);
         continue;
     end
-    tr = obs.interaction.time_reference;
+    tr = did2.document.blockOf(obs, 'interaction').time_reference;
     verifyTrue(testCase, isfield(tr.value.start, cases{k, 2}) && ~isempty(tr.value.start.(cases{k, 2})), label);
     verifyEqual(testCase, char(tr.origin_relation.node), 'RO:0002092', label);
     frames = {obs.depends_on(strcmp({obs.depends_on.name}, 'frame_id')).document_id};
@@ -515,7 +515,7 @@ for k = 1:size(cases, 1)
             ids{end+1} = char(dep.value); %#ok<AGROW>
         end
     end
-    verifyTrue(testCase, any(strcmp(ids, a.base.id)), ...
+    verifyTrue(testCase, any(strcmp(ids, did2.document.idOf(a))), ...
         [label ': the observation''s time reference']);
     verifyEqual(testCase, char(a.absolute_time_reference.value.start.utc), ...
         '2024-03-10T10:00:00.000Z', label);

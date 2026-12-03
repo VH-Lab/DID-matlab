@@ -148,7 +148,7 @@ verifyEqual(testCase, sort(names), ...
 term = docs{strcmp(names, 'term')};
 body = docs{strcmp(names, 'opaque_body')};
 % the term keeps the v1 id; its value is in its body
-verifyEqual(testCase, term.base.id, v1.base.id);
+verifyEqual(testCase, did2.document.idOf(term), v1.base.id);
 verifyTrue(testCase, logical(term.value.data_body));
 % the body: owned by the term, genes.tsv unchanged, TSV, one Gene dimension
 % of n_genes, the label as notes
@@ -167,7 +167,7 @@ function testGeneListNamespacesAreBodyConditions(testCase)
 % namespace kept]: the two namespaces say how to read genes.tsv
 docs = migratedStructs(geneList());
 body = docs{strcmp(classNames(docs), 'opaque_body')};
-conds = body.data_body.conditions;
+conds = did2.document.blockOf(body, 'data_body').conditions;
 if ~iscell(conds); conds = num2cell(conds); end
 verifyEqual(testCase, numel(conds), 2);
 verifyEqual(testCase, conds{1}.variable.node, 'EMPTY:0000436');
@@ -185,7 +185,7 @@ docs = migratedStructs(v1);
 names = classNames(docs);
 ents = docs(strcmp(names, 'entity'));
 rels = docs(strcmp(names, 'directed_relation'));
-entNames = cellfun(@(e) e.entity.name, ents, 'UniformOutput', false);
+entNames = cellfun(@(e) did2.document.blockOf(e, 'entity').name, ents, 'UniformOutput', false);
 verifyEqual(testCase, sort(entNames), {'GRCm39', 'Xenium panel v1'});
 for k = 1:2
     verifyEqual(testCase, ents{k}.entity.type.node, 'NCIT:C47824');
@@ -215,7 +215,7 @@ verifyEqual(testCase, sort(classNames(docs)), ...
     {'directed_relation', 'entity', 'opaque_body', 'term'});
 rel = docs{strcmp(classNames(docs), 'directed_relation')};
 verifyEqual(testCase, edge(rel, 'child_id'), {v1.base.id});
-verifyEqual(testCase, rel.relation.method.parameters.variable.node, 'NCIT:C164815');
+verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.parameters.variable.node, 'NCIT:C164815');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'geneList, assembly only', ...
     {'geneList.gene_name_completeness', 'geneList.n_duplicate_gene_names'});
@@ -231,7 +231,7 @@ out = runRaw(v1);
 docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 verifyEqual(testCase, sort(classNames(docs)), {'opaque_body', 'term'});
 body = docs{strcmp(classNames(docs), 'opaque_body')};
-verifyTrue(testCase, ~isfield(body.data_body, 'conditions') || isempty(body.data_body.conditions));
+verifyTrue(testCase, ~isfield(did2.document.blockOf(body, 'data_body'), 'conditions') || isempty(did2.document.blockOf(body, 'data_body').conditions));
 r = did2.convert.roundtrip.check(v1, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'geneList, no facts', ...
     {'geneList.gene_name_completeness', 'geneList.n_duplicate_gene_names'});
@@ -316,7 +316,7 @@ verifyEmpty(testCase, out.passthrough);
 listA = '41268b6f5c6a3d4e_6e0000000000000a';
 listB = '41268b6f5c6a3d4e_6e00000000000011';
 % the relation: list A -> list B, the v1 id, the label as notes
-verifyEqual(testCase, rel.base.id, v1.base.id);
+verifyEqual(testCase, did2.document.idOf(rel), v1.base.id);
 verifyEqual(testCase, edge(rel, 'child_id'), {listA});
 verifyEqual(testCase, edge(rel, 'parent_id'), {listB});
 verifyEqual(testCase, rel.directed_relation.relation.node, 'EMPTY:0000386');
@@ -360,7 +360,7 @@ verifyEmpty(testCase, out.quarantine);
 [rel, val, ~] = mappingDocs(testCase, out, 'undirected_relation', 'logical');
 verifyEqual(testCase, did2.build.relatumIds(rel), ...
     {'41268b6f5c6a3d4e_6e0000000000000a', '41268b6f5c6a3d4e_6e00000000000011'});
-verifyEqual(testCase, rel.undirected_relation.relation.node, 'EMPTY:0000381');
+verifyEqual(testCase, did2.document.blockOf(rel, 'undirected_relation').relation.node, 'EMPTY:0000381');
 % an alias mapping's method term is ID mapping, the v1 text its parameter
 verifyEqual(testCase, rel.relation.method.term.node, 'EDAM:operation_3282');
 verifyEqual(testCase, rel.relation.method.parameters.text, 'GEF geneID/geneName pairing');

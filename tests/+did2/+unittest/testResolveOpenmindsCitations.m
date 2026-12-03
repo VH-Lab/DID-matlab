@@ -144,9 +144,9 @@ n = 0;
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     if strcmp(b.document_class.class_name, 'directed_relation') ...
-            && did2.build.isVocabulary(b.directed_relation.relation, 'relation', 'has_author')
+            && did2.build.isVocabulary(did2.document.blockOf(b, 'directed_relation').relation, 'relation', 'has_author')
         n = n + 1;
-        verifyEqual(testCase, double(b.directed_relation.order), 0);
+        verifyEqual(testCase, double(did2.document.blockOf(b, 'directed_relation').order), 0);
     end
 end
 verifyEqual(testCase, n, 1, 'DENOMINATOR: one has_author relation');
@@ -173,7 +173,7 @@ function testTheDatasetEntityIsKeyedOnTheDatasetIdNotTheDocumentId(testCase)
 verifyEqual(testCase, idsOfClass(out, 'dataset'), {'ds_01'}, ...
     'the dataset entity must carry the DATASET id, not `om_dsv`');
 b = bodyOfClass(out, 'dataset');
-verifyEqual(testCase, b.entity.name, 'A Real Dataset');
+verifyEqual(testCase, did2.document.blockOf(b, 'entity').name, 'A Real Dataset');
 verifyEqual(testCase, textAbout(out, 'ds_01', 'Abbreviation'), 'ARD');
 verifyEqual(testCase, textAbout(out, 'ds_01', 'version number'), '1.0.1');
 rd = assertionAbout(out, 'ds_01', 'release date');
@@ -193,7 +193,7 @@ out = did2.convert.resolveDatasetEntities(out, ...
     'Validate', false, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, numel(classesOf(out, 'dataset')), 1);
 b = bodyOfClass(out, 'dataset');
-verifyEqual(testCase, b.base.id, 'ds_01');
+verifyEqual(testCase, did2.document.idOf(b), 'ds_01');
 verifyEqual(testCase, b.entity.name, 'A Real Dataset', ...
     'the bare dataset_remote stub won the richness ranking');
 end
@@ -205,9 +205,9 @@ function testThePublicationCarriesADoiAndNoTitle(testCase)
 % UPDATED for #88: a global identifier is a CURIE string; no name is invented.
 [out, ~] = runPass(testCase, citationGraph());
 b = bodyOfClass(out, 'publication');
-verifyFalse(testCase, isfield(b.entity, 'name') && ~isempty(b.entity.name), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'entity'), 'name') && ~isempty(did2.document.blockOf(b, 'entity').name), ...
     'a title was invented for a graph that does not carry one');
-verifyEqual(testCase, cellstr(b.entity.global_identifier), {'doi:10.1234/example.2024'}, ...
+verifyEqual(testCase, cellstr(did2.document.blockOf(b, 'entity').global_identifier), {'doi:10.1234/example.2024'}, ...
     'only the DOI is knowable here -- no PMID, no PMCID');
 end
 
@@ -218,7 +218,7 @@ function testTheOrcidPrefixIsStrippedTheWayTheReaderStripsIt(testCase)
 % person.
 [out, ~] = runPass(testCase, citationGraph());
 b = bodyOfClass(out, 'person');
-verifyEqual(testCase, cellstr(b.entity.global_identifier), {'ORCID:0000-0002-1825-0097'});
+verifyEqual(testCase, cellstr(did2.document.blockOf(b, 'entity').global_identifier), {'ORCID:0000-0002-1825-0097'});
 verifyEqual(testCase, textAbout(out, 'om_person', 'given name'), 'Ada');
 verifyEqual(testCase, textAbout(out, 'om_person', 'family name'), 'Lovelace');
 verifyEqual(testCase, textAbout(out, 'om_person', 'E-mail Address'), 'ada@example.org', ...
@@ -232,7 +232,7 @@ function testFullDocumentationIsReadInBothOfItsTwoShapes(testCase)
 [outA, repA] = runPass(testCase, citationGraph());          % WebResource / IRI
 verifyEqual(testCase, repA.web_resources_from_iri, 1);
 verifyEqual(testCase, repA.web_resources_from_doi, 0);
-gA = cellstr(bodyOfClass(outA, 'protocol').entity.global_identifier);
+gA = cellstr(did2.document.blockOf(bodyOfClass(outA, 'protocol'), 'entity').global_identifier);
 verifyEqual(testCase, gA, {'https://example.org/docs'});
 [outB, repB] = runPass(testCase, citationGraphDocumentedByDoi());
 verifyEqual(testCase, repB.web_resources_from_iri, 0);
@@ -518,7 +518,7 @@ verifyEqual(testCase, rep.copyright_unplaced, 0);
 a = docWithIdIn(out, 'om_copyright');
 assertNotEmpty(testCase, a, 'no document keeps the Copyright''s id');
 verifyEqual(testCase, a.document_class.class_name, 'assertion');
-verifyEqual(testCase, char(a.statement.variable.node), 'schema:copyrightYear');
+verifyEqual(testCase, char(did2.document.blockOf(a, 'statement').variable.node), 'schema:copyrightYear');
 verifyEqual(testCase, depOf(a, 'entity_id'), 'ds_01', 'about the dataset entity');
 leaf = did2.convert.dateLeaf();
 verifyEqual(testCase, did2.convert.dateText(a.(leaf).value), '2021');
@@ -616,11 +616,11 @@ for holders = {{'ndi://om_person', 'ndi://om_holder_org'}, {'ndi://om_holder_org
     for k = 1:numel(out.migrated)
         b = out.migrated{k}.toStruct();
         if ~strcmp(b.document_class.class_name, 'directed_relation') || ...
-                ~strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), ...
+                ~strcmp(did2.build.vocabularyHandle('relation', did2.document.blockOf(b, 'directed_relation').relation), ...
                 'copyright_holder')
             continue;
         end
-        verifyEqual(testCase, double(b.directed_relation.order), ...
+        verifyEqual(testCase, double(did2.document.blockOf(b, 'directed_relation').order), ...
             find(strcmp(want, depOf(b, 'parent_id'))) - 1, ...
             'the holder relation states its position in the Copyright, from 0');
     end
@@ -788,7 +788,7 @@ p = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     if ~strcmp(b.document_class.class_name, 'directed_relation'); continue; end
-    if ~strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), ...
+    if ~strcmp(did2.build.vocabularyHandle('relation', did2.document.blockOf(b, 'directed_relation').relation), ...
             'copyright_holder')
         continue;
     end
@@ -804,7 +804,7 @@ ctx = struct('docs', {docs}, ...
     'byId', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
     'referrers', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 for k = 1:numel(docs)
-    id = char(docs{k}.base.id);
+    id = char(did2.document.idOf(docs{k}));
     if ~isempty(id) && ~isKey(ctx.byId, id); ctx.byId(id) = k; end
     if ~isfield(docs{k}, 'depends_on'); continue; end
     dd = docs{k}.depends_on;
@@ -861,7 +861,7 @@ verifyEqual(testCase, numel(classesOf(out, 'person')), 1, ...
 verifyEqual(testCase, numel(classesOf(out, 'funding')), 1);
 verifyEqual(testCase, numel(classesOf(out, 'publication')), 1);
 b = bodyOfClass(out, 'dataset');
-verifyEqual(testCase, b.entity.name, 'A Real Dataset', 'the form''s dataset entity');
+verifyEqual(testCase, did2.document.blockOf(b, 'entity').name, 'A Real Dataset', 'the form''s dataset entity');
 % listed as not migrated, each naming the form
 verifyEqual(testCase, numel(out.not_migrated), 12);
 verifyEqual(testCase, sort({out.not_migrated.id}), sort(graphIds));
@@ -1031,7 +1031,7 @@ verifyEqual(testCase, rep.components_compared_with_form, 0);
 verifyEqual(testCase, rep.components_dropped_as_derived, 0);
 verifyEqual(testCase, numel(classesOf(out, 'person')), 1, 'the form''s person');
 b = bodyOfClass(out, 'dataset');
-verifyEqual(testCase, b.entity.name, 'A Real Dataset');
+verifyEqual(testCase, did2.document.blockOf(b, 'entity').name, 'A Real Dataset');
 end
 
 function testAGraphWithNoFormConvertsAsBefore(testCase)

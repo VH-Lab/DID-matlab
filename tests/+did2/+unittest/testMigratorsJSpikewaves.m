@@ -99,7 +99,7 @@ docs = structs(out.migrated);
 names = cellfun(@(d) char(d.document_class.class_name), docs, 'UniformOutput', false);
 verifyEqual(testCase, sum(strcmp(names, 'calculation')), 2);
 tb = ownedBy(docs, f.id);
-verifyEqual(testCase, double(tb.data.dimensions.n), 0);
+verifyEqual(testCase, double(did2.document.blockOf(tb, 'data').dimensions.n), 0);
 r = roundTrip(f, out);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'zero spikes', vswRecordPaths());
 [vsw, tbin, problem] = did2.convert.roundtrip.spikewavesFiles(out.migrated, f.epoch);
@@ -366,7 +366,7 @@ ctx = struct('docs', {docs}, ...
     'byId', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
     'referrers', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 for k = 1:numel(docs)
-    id = char(docs{k}.base.id);
+    id = char(did2.document.idOf(docs{k}));
     if ~isKey(ctx.byId, id); ctx.byId(id) = k; end
     if ~isfield(docs{k}, 'depends_on'); continue; end
     dd = docs{k}.depends_on;
@@ -405,7 +405,7 @@ function d = byId(docs, id)
 d = [];
 if iscell(id); id = id{1}; end
 for k = 1:numel(docs)
-    if strcmp(char(docs{k}.base.id), id); d = docs{k}; return; end
+    if strcmp(char(did2.document.idOf(docs{k})), id); d = docs{k}; return; end
 end
 end
 

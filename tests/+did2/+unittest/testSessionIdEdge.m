@@ -126,7 +126,7 @@ function testTheSessionIsReIdOnlyOnTheEdgeShape(testCase)
 % because #88 has no field shape for the builders to read (see
 % testMembershipIsPartOfOnTheFieldShape).
 s = runJ(sessionV1()).migrated{1}.toStruct();
-verifyEqual(testCase, s.base.id, 'sess_09');
+verifyEqual(testCase, did2.document.idOf(s), 'sess_09');
 verifyEqual(testCase, edgeTargets(s, 'session_id'), {'sess_09'}, ...
     'the session entity points at itself');
 verifyEqual(testCase, char(did2.unittest.helpers.classKey(s)), 'session');
@@ -139,8 +139,8 @@ function testMembershipIsIncludedInOnTheEdgeShape(testCase)
 % UPDATED for #88: run on the real schema (the builder needs the entity and
 % relation classes the base-only stub does not have).
 rel = membershipRelation(runJ(sessionInADatasetV1()));
-verifyEqual(testCase, did2.build.vocabularyHandle('relation', rel.directed_relation.relation), 'included_in');
-verifyEqual(testCase, rel.directed_relation.relation.node, 'schema:isPartOf');
+verifyEqual(testCase, did2.build.vocabularyHandle('relation', did2.document.blockOf(rel, 'directed_relation').relation), 'included_in');
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.node, 'schema:isPartOf');
 verifyEqual(testCase, edgeTargets(rel, 'session_id'), {'dsid_1'});
 end
 

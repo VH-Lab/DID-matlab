@@ -68,7 +68,7 @@ out = runRaw(batch);
 verifyEmpty(testCase, out.quarantine);
 calc = bodyWithId(out, 'resp_mf1');
 assertEqual(testCase, classNameOfBody(calc), 'calculation', 'mean+F1 converts');
-value = calc.harmonic_component.value;
+value = did2.unittest.helpers.valueCell(calc);
 verifyFalse(testCase, isfield(value, 'harmonic'), 'mean+F1 is not one harmonic');
 verifyEqual(testCase, reshape(double(value.real), 1, []), MEAN_F1_REAL(), 'AbsTol', 0);
 verifyEqual(testCase, reshape(double(value.imaginary), 1, []), MEAN_F1_IMAG(), 'AbsTol', 0);
