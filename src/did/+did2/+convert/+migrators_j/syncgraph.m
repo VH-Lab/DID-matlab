@@ -214,8 +214,8 @@ end
 
 function id = carryId(preBody)
 id = '';
-if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-    id = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    id = char(did2.document.idOf(preBody));
 end
 end
 

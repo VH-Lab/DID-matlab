@@ -435,8 +435,8 @@ f.name = srcName;   % never empty here: a rig with no name was carried above
 device = {jEntity(preBody, 'device', ...
     struct('name', srcName), ...
     'Id', did2.convert.mintId('rig device'))};
-edges.device_id = device{1}.base.id;
-o = jOpts(preBody, 'Edges', edges, 'Id', char(preBody.base.id));
+edges.device_id = did2.document.idOf(device{1});
+o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 % THE CLASS. Decided by Jess Haley, 2026-11-19 [acquisition configuration
 % renamed] (did-schema docs/plans/did_v2_standing_wiring_plan.md):
 % `acquisition_system` is renamed `acquisition_configuration`, how a device's

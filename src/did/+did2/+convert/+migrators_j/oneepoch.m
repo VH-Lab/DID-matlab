@@ -177,8 +177,8 @@ end
 % (none of its clocks global) is carried whole as v1, needs_mapping. Its
 % times exist in no input.
 id = '';
-if isfield(src, 'base') && isstruct(src.base) && isfield(src.base, 'id')
-    id = char(src.base.id);
+if ~isempty(did2.document.idOf(src))
+    id = char(did2.document.idOf(src));
 end
 if isStitchedOnLocalTime(v2Body.element_epoch.clocks)
     % carry-register: carry-126

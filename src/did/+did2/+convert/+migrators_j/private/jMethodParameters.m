@@ -119,7 +119,7 @@ end
 if ~isempty(envNamed)
     % carry-register: carry-002 carry-003 carry-004 carry-005 (by class: carryRowOf)
     did2.convert.reportNote('carried_as_v1', classNameOf(preBody), ...
-        char(preBody.base.id), [carryRowOf(classNameOf(preBody)) 'unplaced: ' ...
+        char(did2.document.idOf(preBody)), [carryRowOf(classNameOf(preBody)) 'unplaced: ' ...
         strjoin(envNamed, ', ')]);
     bodies = {preBody};
     return;
@@ -169,7 +169,7 @@ if isempty(epochDocId) && ~isempty(epochString)
     error('did2:convert:needsEpochContext', ...
         ['%s "%s" names epoch "%s"; its epoch link is to the epoch entity ' ...
          'epochMint mints, so it is deferred to that pass.'], ...
-        classNameOf(preBody), char(preBody.base.id), epochString);
+        classNameOf(preBody), char(did2.document.idOf(preBody)), epochString);
 end
 f = struct();
 nm = baseName(preBody);
@@ -190,7 +190,7 @@ if ~isempty(opts.DerivedFromSrc)
     end
 end
 if ~isempty(softwareId); edges.software_id = softwareId; end
-o = jOpts(preBody, 'Edges', edges, 'Id', char(preBody.base.id));
+o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 mp = did2.build.document('method', f, o{:});
 bodies = [{mp}, software];
 end

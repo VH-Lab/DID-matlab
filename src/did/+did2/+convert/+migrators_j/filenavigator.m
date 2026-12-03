@@ -185,7 +185,7 @@ efp = struct();
 if ~isempty(dataList); efp.file_pattern = dataList; end
 if ~isempty(mapList);  efp.epoch_map_pattern = mapList;  end
 if ~isempty(mapFormat); efp.epoch_map_format = mapFormat; end
-o = jOpts(preBody, 'Edges', edges, 'Id', char(preBody.base.id));
+o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 pattern = did2.build.document('epoch_file_pattern', efp, o{:});
 bodies = [{pattern}, software];
 end

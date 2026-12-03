@@ -47,8 +47,10 @@ report.docs_unreadable = unreadable;
 byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
     b = bodies{k};
-    if isstruct(b) && isfield(b, 'base') && isfield(b.base, 'id')
-        byId(char(b.base.id)) = k;
+    % the id in either layout (did2.document.idOf: `id` flat, `base.id`
+    % nested; did-schema #414 [flat document layout is the target])
+    if ~isempty(did2.document.idOf(b))
+        byId(char(did2.document.idOf(b))) = k;
     end
 end
 
@@ -106,9 +108,9 @@ end
 function tf = isMethodPipelineRelation(rel, parent, byId, bodies)
 % a Group parent and a `method` child ([multi-step methods are pipelines])
 tf = false;
-if ~isstruct(parent) || ~isfield(parent, 'entity') || ~isstruct(parent.entity) ...
-        || ~isfield(parent.entity, 'type') ...
-        || ~strcmp(did2.build.vocabularyHandle('entity_type', parent.entity.type), 'group')
+ent = did2.document.blockOf(parent, 'entity');   % either layout
+if ~isstruct(ent) || ~isfield(ent, 'type') ...
+        || ~strcmp(did2.build.vocabularyHandle('entity_type', ent.type), 'group')
     return;
 end
 child = edgeValues(rel, 'child_id');
@@ -123,19 +125,20 @@ end
 
 function tf = isSoftwareEntity(b)
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'entity') || ~isstruct(b.entity) || ~isfield(b.entity, 'type')
+ent = did2.document.blockOf(b, 'entity');   % either layout
+if ~isstruct(ent) || ~isfield(ent, 'type')
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), 'software');
+tf = strcmp(did2.build.vocabularyHandle('entity_type', ent.type), 'software');
 end
 
 function tf = isMemberOf(b)
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'directed_relation') || ~isstruct(b.directed_relation) ...
-        || ~isfield(b.directed_relation, 'relation')
+rel = did2.document.blockOf(b, 'directed_relation');   % either layout
+if ~isstruct(rel) || ~isfield(rel, 'relation')
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), 'member_of');
+tf = strcmp(did2.build.vocabularyHandle('relation', rel.relation), 'member_of');
 end
 
 function v = edgeValues(b, name)

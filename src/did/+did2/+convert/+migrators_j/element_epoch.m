@@ -188,7 +188,7 @@ body = jRawBody(preBody, 'element_epoch');
 [~, collision] = renamedDependsOn(body);
 if ~isempty(collision)
     % carry-register: carry-100 (a rename-era clash: [rename clashes are malformed])
-    did2.convert.reportNote('carried_as_v1', 'element_epoch', char(body.base.id), ...
+    did2.convert.reportNote('carried_as_v1', 'element_epoch', char(did2.document.idOf(body)), ...
         ['[carry-100] malformed: outside the NDI template, unplaced: ' strjoin(collision, ', ')]);
     v2Body = {preBody};
     return;

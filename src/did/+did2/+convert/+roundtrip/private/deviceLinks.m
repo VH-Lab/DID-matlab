@@ -85,7 +85,7 @@ end
 
 function id = idOfDoc(b)
 id = '';
-if isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id')
-    id = char(b.base.id);
+if ~isempty(did2.document.idOf(b))
+    id = char(did2.document.idOf(b));
 end
 end

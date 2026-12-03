@@ -1205,6 +1205,9 @@ end
 
 function id = baseId(b)
 id = textOf(getPath(getPath(b, 'base'), 'id'));
+if isempty(id)
+    id = did2.document.idOf(b);   % a flat document's `id`
+end
 end
 
 function ids = edgeList(b, name)

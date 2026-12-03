@@ -149,7 +149,7 @@ for k = 1:size(steps, 1)
     end
     [ent, rel] = historyStep(o, child, v, steps{k, 2:4});
     bodies = [bodies, {ent, rel}]; %#ok<AGROW>
-    child = ent.base.id;
+    child = did2.document.idOf(ent);
 end
 end
 
@@ -160,7 +160,7 @@ ent = did2.build.document('entity', struct( ...
     'type', did2.convert.registeredTerm('NCIT:C47824', 'Data Set'), 'name', text), ...
     o{:}, 'Id', did2.convert.mintId(role));
 param = did2.build.parameter(did2.convert.registeredTerm(varNode, varName), 'Text', text);
-rel = did2.build.directedRelation(childId, ent.base.id, ...
+rel = did2.build.directedRelation(childId, did2.document.idOf(ent), ...
     did2.convert.registeredTerm('prov:wasDerivedFrom', 'wasDerivedFrom'), ...
     'MethodParameters', param, o{:}, 'Id', did2.convert.mintId([role ' derived_from']));
 end

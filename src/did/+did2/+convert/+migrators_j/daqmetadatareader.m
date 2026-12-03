@@ -159,7 +159,7 @@ edges = struct();
 if ~isempty(swId); edges.software_id = swId; end
 f = struct();
 if ~isempty(filePattern); f.file_regex = filePattern; end
-o = jOpts(preBody, 'Edges', edges, 'Id', char(preBody.base.id));
+o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 reader = did2.build.document('epoch_parameter_reader', f, o{:});
 bodies = [{reader}, software];
 end

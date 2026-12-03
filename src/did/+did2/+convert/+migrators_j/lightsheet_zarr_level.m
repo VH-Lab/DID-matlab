@@ -616,8 +616,8 @@ arguments
 end
 
 id = '';
-if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, 'id')
-    id = char(body.base.id);
+if ~isempty(did2.document.idOf(body))
+    id = char(did2.document.idOf(body));
 end
 end
 
@@ -626,7 +626,8 @@ arguments
     body (1,1) struct
 end
 
-id = ''; sessionId = ''; created = '';
+sessionId = ''; created = '';
+id = char(did2.document.idOf(body));   % either layout: `id` flat, `base.id` nested
 if isfield(body, 'base') && isstruct(body.base)
     b = body.base;
     if isfield(b, 'id'); id = char(b.id); end

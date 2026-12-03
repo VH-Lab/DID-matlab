@@ -331,9 +331,8 @@ end
 
 function id = idOf(b)
 id = '';
-if isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id') ...
-        && ~isempty(b.base.id)
-    id = char(b.base.id);
+if isstruct(b) && ~isempty(did2.document.idOf(b))
+    id = char(did2.document.idOf(b));
 end
 end
 

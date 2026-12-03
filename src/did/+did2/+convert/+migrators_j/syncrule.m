@@ -309,7 +309,7 @@ function tf = carryUnwritable(preBody, params, nameKeys)
 tf = ~isempty(unwritable);
 if tf
     % carry-register: carry-008
-    did2.convert.reportNote('carried_as_v1', 'syncrule', char(preBody.base.id), ...
+    did2.convert.reportNote('carried_as_v1', 'syncrule', char(did2.document.idOf(preBody)), ...
         ['[carry-008] unplaced: ' strjoin(strcat('syncrule.parameters.', unwritable), ', ')]);
 end
 end
@@ -528,7 +528,7 @@ if ~isempty(systemIds)
     edges.(inName)  = systemIds{1};
     edges.(outName) = systemIds{2};
 end
-o = jOpts(preBody, 'Edges', edges, 'Id', char(preBody.base.id));
+o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 cfg = did2.build.document('clock_alignment_configuration', f, o{:});
 end
 

@@ -115,7 +115,7 @@ if ~isempty(strtrim(nodeOfTemplate)) && ~isempty(strtrim(nodeOfWriter)) ...
         && ~sameNode(nodeOfTemplate, nodeOfWriter)
     % carry-register: carry-110
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), sprintf(['[carry-110] malformed: location_ontologyNode "%s" ' ...
+        char(did2.document.idOf(preBody)), sprintf(['[carry-110] malformed: location_ontologyNode "%s" ' ...
         'and location_ontologyName "%s" differ ([treatment location name is the ' ...
         'node])'], strtrim(nodeOfTemplate), strtrim(nodeOfWriter)));
     v2Body = {preBody};
@@ -134,7 +134,7 @@ if ~isempty(anchorWhy)
     % carry-register: carry-127 via private/jTreatmentAnchor.m; carry-192 ([durations and text offsets carried as v1 until their import],
     %   Jess Haley 2026-12-02; on the time model's schema only)
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), regexprep(anchorWhy, '^\[time model\]', '[carry-192]'));
+        char(did2.document.idOf(preBody)), regexprep(anchorWhy, '^\[time model\]', '[carry-192]'));
     v2Body = {preBody};
     return;
 end
@@ -142,14 +142,14 @@ end
 % (subject, region) ([region parts], [region part ids computed]; jRegionSite)
 [partBodies, partId] = jRegionSite(preBody, siteTerm);
 [bodies, route, unplaced] = jTreatmentBodies(preBody, variable, chemicals, siteTerm, ...
-    anchor.base.id, 'EntityId', partId);
+    did2.document.idOf(anchor), 'EntityId', partId);
 if ~isempty(unplaced)
     % [generic stage is lossless] / [partly placed is carried as v1] (Jess
     % Haley, 2026-10-25): an amount the dose cannot place carries the document
     % carry-register: carry-027 carry-028 carry-031 carry-057 carry-155 via
     % private/jTreatmentBodies.m
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), jCarryWhy(unplaced));
+        char(did2.document.idOf(preBody)), jCarryWhy(unplaced));
     v2Body = {preBody};
     return;
 end
@@ -161,7 +161,7 @@ elseif strcmp(route, 'dose')
     % to no part ([side said about its region], Jess Haley, 2026-11-25)
     obs = jStatement(preBody, 'observation', jSubjectOf(preBody), ...
         did2.convert.registeredTerm('NCIT:C13717', 'Anatomic Site'), siteTerm, ...
-        'TimeReferenceIds', {anchor.base.id}, 'ValueKind', 'term');
+        'TimeReferenceIds', {did2.document.idOf(anchor)}, 'ValueKind', 'term');
     bodies{end+1} = obs;
 end
 bodies{end+1} = anchor;
