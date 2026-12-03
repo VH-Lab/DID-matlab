@@ -1250,6 +1250,10 @@ end
 end
 
 function v = baseField(body, name, default)
+if strcmp(name, 'id') && ~isempty(did2.document.idOf(body))
+    v = did2.document.idOf(body);   % either layout: `id` flat, `base.id` nested
+    return;
+end
 v = default;
 if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, name)
     v = body.base.(name);

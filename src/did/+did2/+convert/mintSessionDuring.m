@@ -182,6 +182,10 @@ arguments
     b % a body; anything that is not a struct yields ''
     name {mustBeText}
 end
+if strcmp(name, 'id') && ~isempty(did2.document.idOf(b))
+    v = did2.document.idOf(b);   % either layout: `id` flat, `base.id` nested
+    return;
+end
 
 v = '';
 if isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name) ...
