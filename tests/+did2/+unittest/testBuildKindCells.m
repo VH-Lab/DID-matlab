@@ -68,7 +68,7 @@ for k = 1:numel(kinds)
     [name, def, owner] = c.valueCellField(kinds{k});
     verifyEqual(testCase, name, kinds{k});
     verifyEqual(testCase, owner, kinds{k});
-    subs = cellfun(@(d) char(d.name), did2.schema.cache.asCellOfDefs(def.fields), ...
+    subs = cellfun(@(d) char(d.name), defsOf(def.fields), ...
         'UniformOutput', false);
     verifyTrue(testCase, any(strcmp(subs, 'external')), kinds{k});
     [nName, ~, nOwner] = testCase.TestData.nested.valueCellField(kinds{k});
@@ -86,11 +86,11 @@ function testAnEmbeddedCellCarriesNoFlag(testCase)
 % a dose's `mass` is a mass cell, but the data-body flag is the statement's
 c = testCase.TestData.flat;
 d = c.getClass('dose');
-f = did2.schema.cache.asCellOfDefs(d.fields);
+f = defsOf(d.fields);
 cellDef = f{cellfun(@(x) strcmp(char(x.name), 'dose'), f)};
-subs = did2.schema.cache.asCellOfDefs(cellDef.fields);
+subs = defsOf(cellDef.fields);
 massDef = subs{cellfun(@(x) strcmp(char(x.name), 'mass'), subs)};
-inner = cellfun(@(x) char(x.name), did2.schema.cache.asCellOfDefs(massDef.fields), ...
+inner = cellfun(@(x) char(x.name), defsOf(massDef.fields), ...
     'UniformOutput', false);
 verifyTrue(testCase, any(strcmp(inner, 'grams')), 'the embedded mass cell is expanded');
 verifyFalse(testCase, any(strcmp(inner, 'external')), 'and carries no `external`');
@@ -117,13 +117,14 @@ for k = 1:numel(w)
     verifyTrue(testCase, isfield(f, w(k).cell), [what ': the cell is named for its kind']);
     verifyFalse(testCase, isfield(f, 'value'), [what ': no `value`']);
     verifyFalse(testCase, isfield(f, 'data_body'), [what ': no `data_body`']);
-    nv = n.(w(k).owner).value;
     fv = f.(w(k).cell);
     if w(k).external
         verifyEqual(testCase, fv, struct('external', true), [what ': only the flag']);
-        verifyTrue(testCase, n.(w(k).owner).data_body, what);
+        verifyTrue(testCase, n.value.data_body, [what ': nested, `data_body` on the value block']);
+        verifyFalse(testCase, isfield(n.(w(k).owner), 'value'), what);
         continue;
     end
+    nv = n.(w(k).owner).value;
     verifyEqual(testCase, fv, nv, [what ': the cell holds what `value` holds']);
 end
 end
@@ -279,6 +280,15 @@ w = w(ok);
 nd = nd(ok);
 fd = fd(ok);
 assertNotEmpty(testCase, w, 'no writer built on both schemas: nothing to measure');
+end
+
+function c = defsOf(raw)
+% a schema `fields` list as a cell of definitions
+if isstruct(raw)
+    c = num2cell(reshape(raw, 1, []));
+else
+    c = reshape(raw, 1, []);
+end
 end
 
 function m = messageOf(x)

@@ -3834,6 +3834,10 @@ classdef cache < handle
             if external
                 return;
             end
+            if isstruct(value) && isfield(value, 'external')
+                % the flag alone (false) states no value
+                value = rmfield(value, 'external');
+            end
             if isfield(s, 'depends_on') && ~isempty(s.depends_on)
                 d = s.depends_on;
                 for k = 1:numel(d)
