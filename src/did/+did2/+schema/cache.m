@@ -3069,6 +3069,14 @@ classdef cache < handle
             %   expanded, so a schema with no reference reads exactly as
             %   before. A class's own reference to itself (voltage.value is
             %   type `voltage`) is never expanded.
+            %
+            %   A CHOICE OF LEAVES ([a field may be typed as one of two value
+            %   leaves], Jess Haley, 2026-12-03; did-schema #306): a `type`
+            %   that is a LIST of value classes (["time", "datetime"], JSON
+            %   Schema's own spelling of a union) takes every listed class's
+            %   `value` cell, told apart by which leaf's tag slot is present
+            %   (expandLeafChoice). A `type` that is one name reads exactly as
+            %   before.
             out = raw;
             changed = false;
             defs = obj.toCellArray(raw);
@@ -3086,6 +3094,11 @@ classdef cache < handle
                     end
                     continue;
                 end
+                if iscell(d.type) || (isstring(d.type) && ~isscalar(d.type))
+                    defs{k} = obj.expandLeafChoice(d, ownerClass);
+                    changed = true;
+                    continue;
+                end
                 typeName = char(d.type);
                 if strcmp(typeName, ownerClass) || ~obj.namesValueClass(typeName)
                     continue;
@@ -3100,6 +3113,188 @@ classdef cache < handle
             end
             if changed
                 out = defs;
+            end
+        end
+
+        function d = expandLeafChoice(obj, d, ownerClass)
+            % expandLeafChoice - a field whose `type` is a list of value
+            %   classes, given the union of their `value` cells ([a field may
+            %   be typed as one of two value leaves], Jess Haley, 2026-12-03).
+            %
+            %   D.fields becomes every listed leaf's cell fields, in list
+            %   order, each name once: a name two leaves both declare must be
+            %   declared identically but for its `documentation` (approximate,
+            %   tolerance: each leaf words them for itself), or the schema is
+            %   refused (did2:schema:leafChoice). The first leaf's wording is
+            %   kept. D.leaf_choice records,
+            %   per leaf, its `leaf` name, its `tag` (the slot that says a
+            %   cell is that leaf: its first `canonical` field, else the
+            %   first field its cell requires, else its first field) and the
+            %   `fields` it declares. D.type becomes `structure`, so every
+            %   reader that does not know the choice sees an ordinary
+            %   composite; validateQuantityCells and did2.build (fillField)
+            %   judge a cell as the one leaf whose tag it carries.
+            leaves = reshape(cellstr(d.type), 1, []);
+            fieldName = '';
+            if isfield(d, 'name'); fieldName = char(d.name); end
+            where = sprintf('%s.%s', ownerClass, fieldName);
+            if numel(leaves) < 2 || numel(unique(leaves)) ~= numel(leaves)
+                error('did2:schema:leafChoice', ...
+                    '%s: a list `type` names two or more different value classes; got [%s].', ...
+                    where, strjoin(leaves, ', '));
+            end
+            merged = {};
+            mergedNames = {};
+            choice = struct('leaf', {}, 'tag', {}, 'fields', {});
+            for j = 1:numel(leaves)
+                leaf = leaves{j};
+                if ~obj.namesValueClass(leaf)
+                    error('did2:schema:leafChoice', ...
+                        '%s: "%s" in its `type` is not a value class.', where, leaf);
+                end
+                cellDef = obj.valueCellDef(leaf);
+                subs = {};
+                if ~isempty(cellDef) && isfield(cellDef, 'fields')
+                    subs = obj.toCellArray(cellDef.fields);
+                end
+                if isempty(subs)
+                    error('did2:schema:leafChoice', ...
+                        '%s: "%s" has no value cell, so no slot tells it apart.', where, leaf);
+                end
+                names = cell(1, numel(subs));
+                for i = 1:numel(subs)
+                    names{i} = char(subs{i}.name);
+                    at = find(strcmp(mergedNames, names{i}), 1);
+                    if isempty(at)
+                        merged{end+1} = subs{i}; %#ok<AGROW>
+                        mergedNames{end+1} = names{i}; %#ok<AGROW>
+                    elseif ~isequaln(obj.withoutDocumentation(merged{at}), ...
+                            obj.withoutDocumentation(subs{i}))
+                        error('did2:schema:leafChoice', ...
+                            ['%s: "%s" is declared differently by the leaves it ' ...
+                             'chooses between, so the cell has no one shape.'], ...
+                            where, names{i});
+                    end
+                end
+                choice(end+1) = struct('leaf', leaf, 'tag', obj.leafTag(leaf, subs), ...
+                    'fields', {names}); %#ok<AGROW>
+            end
+            tags = {choice.tag};
+            if numel(unique(tags)) ~= numel(tags) ...
+                    || any(arrayfun(@(c) any(ismember(setdiff(tags, {c.tag}), c.fields)), choice))
+                error('did2:schema:leafChoice', ...
+                    ['%s: the leaves [%s] cannot be told apart: a tag slot (%s) is ' ...
+                     'declared by more than one of them.'], where, strjoin(leaves, ', '), ...
+                    strjoin(tags, ', '));
+            end
+            d.fields = merged;
+            d.leaf_choice = choice;
+            d.type = 'structure';
+        end
+
+        function d = withoutDocumentation(obj, d)
+            % withoutDocumentation - field declaration D with every
+            %   `documentation` removed, at every depth of its `fields`
+            if isfield(d, 'documentation'); d = rmfield(d, 'documentation'); end
+            if isfield(d, 'fields') && ~isempty(d.fields)
+                subs = obj.toCellArray(d.fields);
+                for i = 1:numel(subs)
+                    subs{i} = obj.withoutDocumentation(subs{i});
+                end
+                d.fields = subs;
+            end
+        end
+
+        function tf = holdsOnlyBlanks(obj, el, subs)
+            % holdsOnlyBlanks - true when every field of the struct EL is
+            %   empty or its declaration's blank_value (a sub-struct judged
+            %   the same way against its own sub-fields)
+            tf = true;
+            for f = reshape(fieldnames(el), 1, [])
+                v = el.(f{1});
+                if isempty(v); continue; end
+                d = [];
+                for i = 1:numel(subs)
+                    if strcmp(char(subs{i}.name), f{1}); d = subs{i}; break; end
+                end
+                if isempty(d); tf = false; return; end
+                if isstruct(v) && isscalar(v) && isfield(d, 'fields') && ~isempty(d.fields)
+                    if ~obj.holdsOnlyBlanks(v, obj.toCellArray(d.fields)); tf = false; return; end
+                elseif ~(isfield(d, 'blank_value') && isequaln(v, d.blank_value))
+                    tf = false;
+                    return;
+                end
+            end
+        end
+
+        function tag = leafTag(obj, leaf, subs)
+            % leafTag - the slot that says a cell is LEAF: its first
+            %   `canonical` field (time: seconds), else the first field its
+            %   cell requires (datetime: datetime), else its first field.
+            canon = did2.schema.classCanonical(leaf, obj);
+            if ~isempty(canon)
+                tag = char(canon{1});
+                return;
+            end
+            for i = 1:numel(subs)
+                if isfield(subs{i}, 'mustBeNonEmpty') && isequal(subs{i}.mustBeNonEmpty, true)
+                    tag = char(subs{i}.name);
+                    return;
+                end
+            end
+            tag = char(subs{1}.name);
+        end
+
+        function validateLeafChoice(obj, value, fieldDef, path, excused)
+            % validateLeafChoice - raise did2:validation:leafChoice unless
+            %   every element of VALUE carries exactly one leaf's tag slot
+            %   and only fields that leaf declares; then judge it as that
+            %   leaf's value cell (validateQuantityCells, strict) ([a field
+            %   may be typed as one of two value leaves], Jess Haley,
+            %   2026-12-03).
+            if isstruct(value)
+                elems = num2cell(reshape(value, 1, []));
+            elseif iscell(value)
+                elems = reshape(value, 1, []);
+            else
+                error('did2:validation:leafChoice', ...
+                    '"%s" is one of [%s] and must be a struct, got %s.', path, ...
+                    strjoin({fieldDef.leaf_choice.leaf}, ', '), class(value));
+            end
+            choice = fieldDef.leaf_choice;
+            subs = obj.toCellArray(fieldDef.fields);
+            subNames = cellfun(@(x) char(x.name), subs, 'UniformOutput', false);
+            for e = 1:numel(elems)
+                el = elems{e};
+                elPath = path;
+                if numel(elems) > 1; elPath = sprintf('%s(%d)', path, e); end
+                if ~isstruct(el) || ~isscalar(el)
+                    error('did2:validation:leafChoice', ...
+                        '"%s" is one of [%s] and must be a struct, got %s.', elPath, ...
+                        strjoin({choice.leaf}, ', '), class(el));
+                end
+                if isempty(fieldnames(el)); continue; end
+                has = arrayfun(@(c) isfield(el, c.tag) && ~isempty(el.(c.tag)), choice);
+                if ~any(has) && obj.holdsOnlyBlanks(el, subs)
+                    continue;   % an absent value (buildBlankDocument's blanks): not judged
+                end
+                if nnz(has) ~= 1
+                    error('did2:validation:leafChoice', ...
+                        ['"%s" must carry exactly one of the slots [%s] (one per ' ...
+                         'leaf: [%s]); it carries %d.'], elPath, strjoin({choice.tag}, ', '), ...
+                        strjoin({choice.leaf}, ', '), nnz(has));
+                end
+                c = choice(has);
+                extra = setdiff(fieldnames(el), c.fields, 'stable');
+                if ~isempty(extra)
+                    error('did2:validation:leafChoice', ...
+                        ['"%s" is a %s (its `%s` is present) and carries field(s) %s ' ...
+                         'a %s does not declare.'], elPath, c.leaf, c.tag, ...
+                        strjoin(strcat('"', reshape(extra, 1, []), '"'), ', '), c.leaf);
+                end
+                leafDef = struct('name', fieldDef.name, 'type', c.leaf, ...
+                    'fields', {subs(ismember(subNames, c.fields))});
+                obj.validateQuantityCells(el, leafDef, elPath, true, excused);
             end
         end
 
@@ -3211,6 +3406,12 @@ classdef cache < handle
             end
             if isempty(subs) || isempty(value) ...
                     || (isstruct(value) && isempty(fieldnames(value)))
+                return;
+            end
+            if isfield(fieldDef, 'leaf_choice') && ~isempty(fieldDef.leaf_choice)
+                % [a field may be typed as one of two value leaves] (Jess
+                % Haley, 2026-12-03): judged as the leaf whose tag it carries
+                obj.validateLeafChoice(value, fieldDef, path, excused);
                 return;
             end
             typeName = '';
@@ -3416,7 +3617,8 @@ classdef cache < handle
                 if ~isstruct(d) || ~isfield(d, 'type')
                     continue;
                 end
-                if obj.namesValueClass(char(d.type))
+                if obj.namesValueClass(char(d.type)) ...
+                        || (isfield(d, 'leaf_choice') && ~isempty(d.leaf_choice))
                     tf = true;
                     return;
                 end
