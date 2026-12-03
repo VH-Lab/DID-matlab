@@ -1152,16 +1152,21 @@ for i = 1:numel(la)
     name = la{i}.name;
     j = find(strcmp(pNames, name), 1);
     if ~isempty(j) && strcmp(name, 'channel') && isempty(la{i}.cov) ...
-            && ~isempty(pa{j}.cov) && isfield(pa{j}.cov, 'term') && ~isempty(pa{j}.cov.term) ...
-            && numel(labelList(pa{j}.cov.term)) == double(la{i}.n)
+            && ~isempty(pa{j}.cov)
         % The level's channel axis is a bare dimension: its positions were
         % only 0..n-1, which is not written (Jess Haley 2026-10-22
         % [covariate rules named], 6.2a). The pyramid's channel names become
-        % its covariate, along this dimension.
-        lc{end+1} = struct('variable', pa{j}.cov.variable, 'along', i - 1, ...
-            'term', pa{j}.cov.term); %#ok<AGROW>
-        changed = true;
-        continue;
+        % its covariate, along this dimension: a `text` covariate, variable
+        % NCIT:C25364 "Identifier" ([lightsheet channel names are
+        % identifiers], Jess Haley, 2026-12-03), or, from a pyramid migrated
+        % before that, name-only `term`s.
+        [form, names] = channelNamesOf(pa{j}.cov);
+        if ~isempty(form) && numel(labelList(names)) == double(la{i}.n)
+            lc{end+1} = struct('variable', pa{j}.cov.variable, 'along', i - 1, ...
+                form, {names}); %#ok<AGROW>
+            changed = true;
+            continue;
+        end
     end
     if isempty(j) || isempty(la{i}.cov) || isempty(pa{j}.cov); continue; end
     P = pa{j}.cov;
@@ -1191,13 +1196,18 @@ for i = 1:numel(la)
                 changed = true;
             end
         case 'channel'
-            if isfield(P, 'term') && ~isempty(P.term) ...
-                    && (~isfield(L, 'term') || isempty(L.term)) ...
-                    && numel(labelList(P.term)) == double(la{i}.n)
+            [form, names] = channelNamesOf(P);
+            [own, ~] = channelNamesOf(L);
+            if ~isempty(form) && isempty(own) ...
+                    && numel(labelList(names)) == double(la{i}.n)
                 % the numeric shape's number ([one shape for measured numbers])
                 if isfield(L, 'numeric'); L.numeric = []; end
                 if isfield(L, 'source_numeric'); L.source_numeric = []; end
-                L.term = P.term;
+                % the names in the pyramid's form and under its variable
+                % (text, NCIT:C25364 "Identifier", since [lightsheet channel
+                % names are identifiers], 2026-12-03)
+                L.variable = P.variable;
+                L.(form) = names;
                 lc{la{i}.covIdx} = L;
                 changed = true;
             end
@@ -1213,6 +1223,28 @@ for i = 1:numel(la)
 end
 if changed
     lvl.(blockName).covariates = packKeys(lc);
+end
+end
+
+function [form, names] = channelNamesOf(K)
+%CHANNELNAMESOF A channel covariate's names: FORM 'text' with NAMES its
+%   strings ([lightsheet channel names are identifiers], Jess Haley,
+%   2026-12-03: variable NCIT:C25364 "Identifier"), else FORM 'term' with
+%   NAMES its terms (a pyramid migrated before that decision), else FORM ''.
+arguments
+    K % a covariate struct, or [] for none
+end
+
+form = '';
+names = {};
+if ~isstruct(K); return; end
+if isfield(K, 'text') && ~isempty(K.text)
+    form = 'text';
+    names = K.text;
+    if ischar(names) || isstring(names); names = cellstr(names); end
+elseif isfield(K, 'term') && ~isempty(K.term)
+    form = 'term';
+    names = K.term;
 end
 end
 
