@@ -533,8 +533,9 @@ result.epoch_instrument_census = did2.unittest.helpers.epochInstrumentCensus(cor
 % REPORT-ONLY, AND DELIBERATELY SO. It raises nothing, gates nothing, and is not
 % in the fatal post-pass list below. Nothing has measured how big the drop is,
 % so arming anything on it would be the mistake
-% did2.schema.cache.strictMode('BindingConformance') is deliberately not making:
-% you do not gate on a number before you have the number.
+% did2.schema.cache.strictMode('BindingConformance') did not make (it was armed
+% only after a corpus count): you do not gate on a number before you have the
+% number.
 %
 % ---------------------------------------------------------------------------
 % WHERE IT RUNS, AND WHY HERE RATHER THAN BESIDE silentLoss

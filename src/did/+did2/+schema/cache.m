@@ -61,23 +61,23 @@ classdef cache < handle
     %          MEMBERSHIP is still out of scope (NDIC.txt lives in
     %          VH-Lab/ndi-ontology-matlab).
     %
-    %   TWO ARE ARMED BY DEFAULT (2026-08-10, team's call) AND THE THIRD IS
-    %   NOT. This header read "BOTH DEFAULT TO OFF" for as long as that was
-    %   true and for a while after it was not -- the same header-vs-state
-    %   staleness the schema repo documents. The authority for the defaults
-    %   is `strictMode` below, and it is where the reasoning lives:
+    %   ALL THREE ARE ARMED BY DEFAULT. #37 and #38 since 2026-08-10 (team's
+    %   call); #32 since 2026-12-03 ([binding check armed after a corpus
+    %   count] and [binding check reaches nested fields], Decided by Jess
+    %   Haley, did-schema did_v2_go_forward_class_audit.md). The authority
+    %   for the defaults is `strictMode` below, and it is where the
+    %   reasoning lives:
     %
     %     #38 NonVacuousFields      ARMED    -- 0 measured cost
     %     #37 RequiredDependencies  ARMED    -- 7,233 measured cost, ON PURPOSE
-    %     #32 BindingConformance    DISARMED -- cost NEVER MEASURED
+    %     #32 BindingConformance    ARMED    -- 0 measured cost (B1 count,
+    %                                           six corpora, nested bound
+    %                                           fields included)
     %
-    %   The third default is the odd one out on purpose. #37 and #38 were
-    %   armed knowing what they would cost; nobody knows what #32 costs,
-    %   because no census has ever counted a binding violation -- nothing
-    %   read `binding` until now. A corpus that is green on 627,526
-    %   documents is green on a rule that was not being checked, which is
-    %   not evidence about the rule. Arm it on a discovery run and read the
-    %   rollup before changing that default.
+    %   #32 was the odd one out until its cost was counted: it stayed off
+    %   until a census counted binding refusals on every corpus, and it was
+    %   extended to bound fields at any depth (method.parameters(k).variable,
+    %   statement.conditions(k).variable, ...) before it was armed.
     %
     %   THE TWO ARMED ONES WERE ARMED ON OPPOSITE EVIDENCE, and that
     %   distinction must not be flattened back out. #38 costs nothing
@@ -100,9 +100,8 @@ classdef cache < handle
     %   Set them per-process with did2.schema.cache.strictMode, or per-CI-
     %   job with the environment variables DID_ENFORCE_REQUIRED_DEPENDENCIES,
     %   DID_ENFORCE_NONVACUOUS_FIELDS and DID_ENFORCE_BINDING_CONFORMANCE.
-    %   The first two are armed, so an explicit 0/false/no/off DISARMS them;
-    %   the third is disarmed, so an explicit 1/true/yes/on ARMS it. In both
-    %   directions an unset or misspelled value leaves the switch as it was.
+    %   All three are armed, so an explicit 0/false/no/off DISARMS them; an
+    %   unset or misspelled value leaves the switch armed.
     %
     %   did2.schema.cache Static Methods:
     %       shared          - return the process-wide singleton cache.
@@ -2017,16 +2016,11 @@ classdef cache < handle
             %     DID_ENFORCE_REQUIRED_DEPENDENCIES
             %     DID_ENFORCE_NONVACUOUS_FIELDS
             %     DID_ENFORCE_BINDING_CONFORMANCE
-            %   For the first two -- which are ARMED by default -- '0',
-            %   'false', 'no' or 'off' (any case) DISARM, and anything
-            %   else, including unset and a typo, leaves them armed.
-            %   BindingConformance is the other way round because it is
-            %   DISARMED by default: '1', 'true', 'yes' or 'on' arm it,
-            %   anything else including unset leaves it off. The two
-            %   readers are envFlagIsOff and envFlag respectively, and
-            %   each is written so that the SAFE reading survives a typo:
-            %   a default-on switch stays on, a default-off switch stays
-            %   off.
+            %   All three are ARMED by default: '0', 'false', 'no' or 'off'
+            %   (any case) DISARM, and anything else, including unset and a
+            %   typo, leaves them armed. The reader is envFlagIsOff, written
+            %   so that the SAFE reading survives a typo: a default-on switch
+            %   stays on.
             %
             %     BindingConformance   #32 (T8). A `constraints.binding`
             %                          that states BOTH strength:required
@@ -2034,30 +2028,20 @@ classdef cache < handle
             %                          value that does not conform, with
             %                          did2:validation:bindingValueMissing,
             %                          :bindingNodeMalformed or
-            %                          :bindingValueNotInSet.
+            %                          :bindingValueNotInSet. It reaches a
+            %                          block's own fields and every bound
+            %                          field nested inside them, at any
+            %                          depth (validateNestedBindings).
             %
-            %                          DISARMED BY DEFAULT, and unlike the
-            %                          two above this is NOT a cost that has
-            %                          been measured -- it is a cost that is
-            %                          KNOWN to be non-zero in at least one
-            %                          direction. `epoch_clock` and the two
-            %                          clock/relation fields carry
-            %                          strength:required inline value sets,
-            %                          and no census has ever counted how
-            %                          many migrated documents hold a value
-            %                          outside them. Arming it blind would be
-            %                          the 2,484-quarantine mistake again.
-            %                          Arm it on a DISCOVERY run, read the
-            %                          per-class/per-reason quarantine
-            %                          rollup, then decide.
-            %
-            %                          NOTHING HERE HAS BEEN EXECUTED. There
-            %                          is no MATLAB in the environment this
-            %                          switch was written in, so the
-            %                          behaviour described above is the
-            %                          intended design and is UNVERIFIED;
-            %                          tests/+did2/+unittest/testBindingConformance.m
-            %                          is its written-but-unrun specification.
+            %                          ARMED BY DEFAULT since 2026-12-03
+            %                          ([binding check armed after a corpus
+            %                          count], [binding check reaches nested
+            %                          fields], Decided by Jess Haley,
+            %                          did-schema
+            %                          did_v2_go_forward_class_audit.md):
+            %                          counted on every corpus first, with
+            %                          0 refused; the count is quoted at the
+            %                          switch below.
             persistent state
             if isempty(state) || (nargin == 1 && isequal(varargin{1}, '-reset'))
                 state = struct( ...
@@ -2112,40 +2096,32 @@ classdef cache < handle
                     ... than a document that validates while saying nothing.
                     'NonVacuousFields', ...
                         ~did2.schema.cache.envFlagIsOff('DID_ENFORCE_NONVACUOUS_FIELDS'), ...
-                    ... #32 (T8). DISARMED BY DEFAULT, and deliberately the
-                    ... OPPOSITE of the two switches above -- envFlag, not
-                    ... ~envFlagIsOff -- so that unset and a typo both leave it
-                    ... OFF.
+                    ... #32 (T8). ARMED BY DEFAULT since [binding check armed
+                    ... after a corpus count] (B1) and [binding check reaches
+                    ... nested fields] (B2 A), Decided by Jess Haley, 2026-12-03,
+                    ... did-schema did_v2_go_forward_class_audit.md: "counted on
+                    ... every corpus and armed by default if it refuses nothing",
+                    ... after the check was extended to every bound field at any
+                    ... depth. Same envFlagIsOff shape as NonVacuousFields, so
+                    ... only an explicit 0/false/no/off disarms it and a typo
+                    ... leaves it ARMED.
                     ...
-                    ... THE JUSTIFICATION IS EVIDENCE, NOT CAUTION. The two
-                    ... switches above were armed on a MEASURED cost (0 vacuous
-                    ... fields) or on an explicit team instruction to accept a
-                    ... measured one (7,233 empty edges). This one has neither:
-                    ... NO census has ever counted a binding violation, because
-                    ... nothing has ever read `binding`. The corpus is green on
-                    ... 627,526 documents across six corpora -- corpus run
-                    ... 31441923369 (`caf710b`), the rollup quoted in
-                    ... +did2/+convert/resolveSessionAnchors.m:14-15 -- and that
-                    ... green says nothing whatever about this rule: it was not
-                    ... being checked. Arming an unmeasured gate on a
-                    ... 600k-document corpus is precisely the mistake the
-                    ... RequiredDependencies comment above records.
+                    ... THE COUNT (scratch branch claude/b1-scratch, 927c1306;
+                    ... Test code run 47174724428, Soph run 47174728919): every
+                    ... final document of the six corpora validated with the
+                    ... switch off and then on -- 20211116 5,950, B 29,571, Dab
+                    ... 65,998, JH 82,845, PRED 40, Soph six shards 642,885 --
+                    ... and 0 refused on; and every present value at the 17
+                    ... strength:required bound paths, nested ones included
+                    ... (1,061,864 values), passed checkBinding, 0 refused.
+                    ... The corpora are a sample: a dataset not yet migrated can
+                    ... still trip it, and the intended outcome then is a loud
+                    ... refusal. DID_ENFORCE_BINDING_CONFORMANCE=0 turns it off.
                     ...
-                    ... AND THE COST IS KNOWN TO BE NON-ZERO SOMEWHERE. Seven
-                    ... V_eta fields declare strength:required WITH an inline
-                    ... admissible set (the four did_clocktype carriers, the two
-                    ... frequency_filter fields, relative_reference's OWL-Time
-                    ... relation). Whether a migrated document ever holds a value
-                    ... outside those sets is UNKNOWN, which is exactly the state
-                    ... in which a gate must not be armed.
-                    ...
-                    ... The three fields #32 increment 2 bound -- variable,
-                    ... method, purpose -- are `preferred`, and checkBinding
-                    ... rejects only on `required`. So even armed, they do not
-                    ... reject today: the strength on the field and this switch
-                    ... are two independent brakes.
+                    ... `preferred` and `suggested` bindings still refuse nothing:
+                    ... checkBinding rejects only on `required`.
                     'BindingConformance', ...
-                        did2.schema.cache.envFlag('DID_ENFORCE_BINDING_CONFORMANCE'), ...
+                        ~did2.schema.cache.envFlagIsOff('DID_ENFORCE_BINDING_CONFORMANCE'), ...
                     ... Tenet T19 (DID-schema V_eta_term_registry_plan.md,
                     ... Jess Haley 2026-10-20: "error until the term is
                     ... registered"). ARMED BY DEFAULT: did2.build refuses an
@@ -2762,10 +2738,10 @@ classdef cache < handle
             %
             %   THREE GATES, ALL OF WHICH MUST OPEN, so that a binding that
             %   says nothing checkable cannot reject anything:
-            %     1. strictMode('BindingConformance') -- DISARMED by
-            %        default. See strictMode for why: no census has ever
-            %        measured a binding violation, so the cost is unknown,
-            %        and seven fields carry strength:required inline sets.
+            %     1. strictMode('BindingConformance') -- ARMED by default
+            %        since 2026-12-03, after a corpus count refused nothing
+            %        (see strictMode); DID_ENFORCE_BINDING_CONFORMANCE=0
+            %        disarms it.
             %     2. strength == 'required'. `preferred` and `suggested`
             %        are advisory BY DEFINITION; a validator that rejected
             %        them would make the word meaningless. This is why the
@@ -2793,8 +2769,9 @@ classdef cache < handle
             %                                            resolvable)
             %     did2:validation:bindingValueNotInSet   not in `values`
             %
-            %   NEVER EXECUTED. There is no MATLAB in the environment this
-            %   was written in. See testBindingConformance.m.
+            %   Called for a block's own field (validateConstraints) and for
+            %   every bound field nested inside one (validateNestedBindings).
+            %   See testBindingConformance.m.
             if nargin < 4
                 registry = [];
             end
@@ -3630,6 +3607,104 @@ classdef cache < handle
             end
         end
 
+        function validateNestedBindings(obj, value, fieldDef, path)
+            % validateNestedBindings - apply checkBinding to every sub-field
+            %   of FIELDDEF, at any depth, that declares a
+            %   `constraints.binding`, for each element of VALUE (a struct,
+            %   a struct array, or a cell of structs, as jsondecode gives a
+            %   list). PATH is FIELDDEF's path in the document; an element of
+            %   a list of several is named PATH(k).
+            %
+            %   ([binding check reaches nested fields], Decided by Jess
+            %   Haley, 2026-12-03, did-schema did_v2_go_forward_class_audit.md,
+            %   B2 option A.) One check: the gates (the switch, strength
+            %   required, something checkable) and the error ids are
+            %   checkBinding's own. A sub-field the element does not carry, or
+            %   carries empty ([] / '' / a struct with no fields), is ABSENT
+            %   and not judged, as validateField skips an absent field
+            %   (whether it may be absent is mustBeNonEmpty's question). Empty
+            %   counts as absent here because a list element cannot omit a
+            %   key: in a struct array every element has every field, and
+            %   coerceStructArray fills a key a ragged JSON list leaves out
+            %   with []. An element every field of which is empty or its
+            %   blank_value (holdsOnlyBlanks: the placeholder
+            %   buildBlankDocument writes for a sub-block or list) is an
+            %   absent entry, as validateLeafChoice reads it. Any other
+            %   present value, an all-blank {node:'', name:''} in an entry
+            %   that says something else included, is passed to checkBinding
+            %   as a block's own field is.
+            if ~did2.schema.cache.strictMode('BindingConformance')
+                return;
+            end
+            if ~isfield(fieldDef, 'fields') || isempty(fieldDef.fields)
+                return;
+            end
+            subs = obj.toCellArray(fieldDef.fields);
+            if ~obj.holdsBinding(subs)
+                return;   % nothing below this field is bound
+            end
+            if isstruct(value)
+                elems = num2cell(reshape(value, 1, []));
+            elseif iscell(value)
+                elems = reshape(value, 1, []);
+            else
+                return;   % not a shape with sub-fields; validateTypeShape's question
+            end
+            for e = 1:numel(elems)
+                el = elems{e};
+                if ~isstruct(el) || ~isscalar(el) || obj.holdsOnlyBlanks(el, subs)
+                    continue;   % an element holding only blanks (buildBlankDocument's
+                                % placeholder) is an absent entry: not judged
+                end
+                elPath = path;
+                if numel(elems) > 1
+                    elPath = sprintf('%s(%d)', path, e);
+                end
+                for j = 1:numel(subs)
+                    subDef = subs{j};
+                    if ~isstruct(subDef) || ~isfield(subDef, 'name')
+                        continue;
+                    end
+                    name = char(subDef.name);
+                    if ~isfield(el, name) || obj.isEmptyValue(el.(name))
+                        continue;   % absent: not judged
+                    end
+                    v = el.(name);
+                    subPath = [elPath '.' name];
+                    if isfield(subDef, 'constraints') && isstruct(subDef.constraints) ...
+                            && isfield(subDef.constraints, 'binding')
+                        did2.schema.cache.checkBinding(v, ...
+                            subDef.constraints.binding, subPath, obj.curieRegistry);
+                    end
+                    obj.validateNestedBindings(v, subDef, subPath);
+                end
+            end
+        end
+
+        function tf = holdsBinding(obj, defs)
+            % holdsBinding - does any field in DEFS, at any depth, declare a
+            %   `constraints.binding`? Lets validateNestedBindings skip a
+            %   structure (and every element of a long list of them) with
+            %   no bound field in it.
+            tf = false;
+            for k = 1:numel(defs)
+                d = defs{k};
+                if ~isstruct(d)
+                    continue;
+                end
+                if isfield(d, 'constraints') && isstruct(d.constraints) ...
+                        && isfield(d.constraints, 'binding')
+                    tf = true;
+                    return;
+                end
+                if isfield(d, 'fields') && ~isempty(d.fields) ...
+                        && obj.holdsBinding(obj.toCellArray(d.fields))
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
         function p = classFile(obj, className)
             % classFile - the schema file of className: the one found under
             %   schemaPath (any depth) when the cache was made, else
@@ -3962,6 +4037,15 @@ classdef cache < handle
             if isstruct(constraints) && ~isempty(fieldnames(constraints))
                 obj.validateConstraints(value, constraints, fieldType, qualifiedName);
             end
+            % ---- [binding check reaches nested fields] -------------------
+            % (Decided by Jess Haley, 2026-12-03, did-schema
+            % did_v2_go_forward_class_audit.md, B2 option A.) A bound field
+            % inside this field's value, at any depth (method.parameters(k)
+            % .variable, statement.conditions(k).variable, data.dimensions(k)
+            % .term, relative_time_reference.value.clock, ...), is checked by
+            % the same checkBinding as a block's own field. Before this, only
+            % the block's own fields reached it.
+            obj.validateNestedBindings(value, fieldDef, qualifiedName);
             % ---- [quantity reference type]: a wrongly shaped quantity ------
             % Jess Haley, 2026-10-27 (did-schema V_eta_go_forward_class_audit.md;
             % #66 "is done when ... a wrongly shaped quantity fails
@@ -4290,12 +4374,11 @@ classdef cache < handle
                     case 'binding'
                         % #32 (T8). The SIXTH constraint keyword, and the
                         % first one that is gated: see checkBinding, and
-                        % strictMode('BindingConformance') which is
-                        % DISARMED by default. With the switch off this
-                        % call returns before it looks at the value, so
-                        % the added cost on a corpus run is one function
-                        % call per bound field per document -- 14 bound
-                        % fields exist in the whole of V_eta.
+                        % strictMode('BindingConformance'), ARMED by
+                        % default since 2026-12-03. Bound fields nested
+                        % inside this one are checked by
+                        % validateNestedBindings, through the same
+                        % checkBinding.
                         did2.schema.cache.checkBinding(value, cval, qualifiedName, ...
                             obj.curieRegistry);
                     otherwise

@@ -133,7 +133,8 @@
 %   without that file refuses nothing.
 %
 %   Not checked here: the binding constraint (T8) -- that is
-%   did2.schema.cache's strictMode('BindingConformance'), off by default -- and
+%   did2.schema.cache's strictMode('BindingConformance'), armed by default
+%   since 2026-12-03 ([binding check armed after a corpus count]) -- and
 %   batch checks that need other documents (an edge's referent existing, family
 %   uniqueness by clock, `standalone_value`).
 %

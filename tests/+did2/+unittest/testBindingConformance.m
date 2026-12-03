@@ -2,13 +2,6 @@ function tests = testBindingConformance
 %TESTBINDINGCONFORMANCE Open item #32 (T8): make `constraints.binding` a rule
 %   the validator READS, instead of a comment written in JSON.
 %
-%   STATUS: NEVER EXECUTED. There is no MATLAB in the environment these tests
-%   were written in, so every assertion below is UNVERIFIED. Read them as a
-%   specification of intended behaviour, not as a passing suite. Run
-%       results = runtests('did2.unittest.testBindingConformance');
-%   before trusting any of it. The same sentence heads
-%   testEnforceNonVacuousFields, and it was true there too.
-%
 %   WHAT WAS BROKEN
 %   ---------------
 %   did2.schema.cache/validateConstraints handled maxLength, minLength,
@@ -31,11 +24,14 @@ function tests = testBindingConformance
 %   and testABindingWithNothingBehindItRejectsNothing pins that so it cannot
 %   quietly start rejecting on a half-built lookup.
 %
-%   DISARMED BY DEFAULT, and the first test asserts the default rather than
-%   assuming it. That is the opposite of the two switches next door, on
-%   purpose: #37 and #38 were armed against MEASURED costs (7,233 and 0), and
-%   this one has no measurement at all -- nothing has ever read `binding`, so
-%   the corpus being green on 627,526 documents says nothing about this rule.
+%   ARMED BY DEFAULT since 2026-12-03, and the first test asserts the default
+%   rather than assuming it ([binding check armed after a corpus count] and
+%   [binding check reaches nested fields], Decided by Jess Haley, did-schema
+%   did_v2_go_forward_class_audit.md): the check was counted on every corpus,
+%   with 0 refused, and extended to bound fields at ANY depth before it was
+%   armed. The "nested bound fields" section pins the second decision: a bound
+%   field inside a list or sub-block (method.parameters(k).variable) is checked
+%   by the same checkBinding as a block's own field.
 %
 %   Run with:
 %       results = runtests('did2.unittest.testBindingConformance');
@@ -69,20 +65,40 @@ end
 
 % ===================== the default ==========================================
 
-function testBindingConformanceIsDISARMEDByDefault(testCase)
-% The most important test in the file. A new gate arriving silently on a
-% 600,000-document corpus is the failure this project has already paid for
-% (2,484 corpus-B quarantines from a schema half that landed ahead of its
-% migrator). If someone flips the default, this fails and says so.
+function testBindingConformanceIsARMEDByDefault(testCase)
+% The most important test in the file: the default, after a reset with the
+% environment variable unset. It was DISARMED until the team decided to arm
+% it after a corpus count ([binding check armed after a corpus count], Jess
+% Haley, 2026-12-03); if someone flips the default back, this fails and says
+% so.
+clearBindingEnv(testCase);
 did2.schema.cache.strictMode('-reset');
-verifyFalse(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
-    'BindingConformance must be DISARMED after a reset -- the default is off');
+verifyTrue(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
+    'BindingConformance must be ARMED after a reset -- the default is on');
 
 doc = blankOf(testCase, 'demoBoundSet');
 doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'not_a_member'));
+verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
+    'did2:validation:bindingValueNotInSet', ...
+    'with the default, an out-of-set value must be refused');
+end
+
+function testTheEnvironmentCanDisarmIt(testCase)
+% DID_ENFORCE_BINDING_CONFORMANCE=0 disarms it, as the other armed switches'
+% variables do; a typo leaves it armed.
+clearBindingEnv(testCase);
+setenv('DID_ENFORCE_BINDING_CONFORMANCE', '0');
+did2.schema.cache.strictMode('-reset');
+verifyFalse(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
+    'an explicit 0 must disarm it');
+doc = blankOf(testCase, 'demoBoundSet');
+doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'not_a_member'));
 doc.validate('SchemaCache', testCase.TestData.cache);
-verifyTrue(testCase, true, ...
-    'with the default default, an out-of-set value must still pass');
+
+setenv('DID_ENFORCE_BINDING_CONFORMANCE', 'of');
+did2.schema.cache.strictMode('-reset');
+verifyTrue(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
+    'a typo must leave it armed');
 end
 
 function testTheSwitchCanBeArmedDeliberately(testCase)
@@ -322,7 +338,163 @@ verifyEqual(testCase, ids, {'did2:validation:bindingValueMissing', ...
 verifyEqual(testCase, numel(unique(ids)), 3, 'the three ids must be distinct');
 end
 
+% ===================== nested bound fields ==================================
+% [binding check reaches nested fields] (Decided by Jess Haley, 2026-12-03,
+% did-schema did_v2_go_forward_class_audit.md, B2 option A). demoNested
+% carries the V_eta shapes the decision names: a sub-block with a list of
+% entries whose `variable` is bound (method.parameters(k).variable), and a
+% sub-block whose term is bound to an inline set (relative_time_reference
+% .value.clock).
+
+function testANestedNameOnlyVariableIsMalformed(testCase)
+% The defect the decision repairs: a name-only {name} variable inside
+% method.parameters was never read by the check.
+did2.schema.cache.strictMode('BindingConformance', true);
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct( ...
+    'variable', {struct('node', 'UBERON:0000955', 'name', 'brain'), ...
+                 struct('node', '', 'name', 'age')}, ...
+    'numeric', {1, 2})));
+try
+    doc.validate('SchemaCache', testCase.TestData.cache);
+    verifyFail(testCase, 'expected a binding error');
+catch err
+    verifyEqual(testCase, err.identifier, 'did2:validation:bindingNodeMalformed');
+    verifySubstring(testCase, err.message, 'demoNested.method.parameters(2).variable');
+end
+end
+
+function testANestedNameOnlyVariableWithNoNodeKeyIsMalformed(testCase)
+% `{name}` alone, the shape a writer that gives no node produces.
+did2.schema.cache.strictMode('BindingConformance', true);
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct( ...
+    'variable', struct('name', 'age'), 'numeric', 3)));
+verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
+    'did2:validation:bindingNodeMalformed');
+end
+
+function testANestedListGivenAsACellIsCheckedToo(testCase)
+% jsondecode gives a ragged JSON list as a cell of structs.
+did2.schema.cache.strictMode('BindingConformance', true);
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', {{ ...
+    struct('variable', struct('node', 'UBERON:0000955', 'name', 'brain')), ...
+    struct('variable', struct('node', '', 'name', 'age'), 'numeric', 2)}}));
+verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
+    'did2:validation:bindingNodeMalformed');
+end
+
+function testConformingNestedValuesPass(testCase)
+did2.schema.cache.strictMode('BindingConformance', true);
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct( ...
+    'variable', {struct('node', 'UBERON:0000955', 'name', 'brain'), ...
+                 struct('node', 'time:intervalDuring', 'name', 'during')}, ...
+    'numeric', {1, 2})));
+doc = doc.set('demoNested.when', struct('clock', struct('node', '', 'name', 'utc')));
+doc.validate('SchemaCache', testCase.TestData.cache);
+verifyTrue(testCase, true, 'conforming nested values must pass');
+end
+
+function testAbsentNestedValuesPass(testCase)
+% Absent is not refused, at any depth: a blank document (buildBlankDocument
+% writes method and when as placeholders holding only blanks), a sub-block
+% with no list, an entry with no variable, and an entry
+% whose variable is [] (in a struct array every element has every field, so
+% [] is how a list element leaves a key out).
+did2.schema.cache.strictMode('BindingConformance', true);
+cache = testCase.TestData.cache;
+blankOf(testCase, 'demoNested').validate('SchemaCache', cache);
+
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('term', 'x'));
+doc.validate('SchemaCache', cache);
+
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct('numeric', 1)));
+doc.validate('SchemaCache', cache);
+
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct( ...
+    'variable', {struct('node', 'UBERON:0000955', 'name', 'brain'), []}, ...
+    'numeric', {1, 2})));
+doc.validate('SchemaCache', cache);
+
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct([])));
+doc.validate('SchemaCache', cache);
+verifyTrue(testCase, true, 'absent nested values must pass');
+end
+
+function testANestedAllBlankTermIsMissing(testCase)
+% Present but saying nothing, in an entry that says something else (its
+% numeric): the same id a block's own field gets.
+did2.schema.cache.strictMode('BindingConformance', true);
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct( ...
+    'variable', struct('node', '', 'name', ''), 'numeric', 1)));
+verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
+    'did2:validation:bindingValueMissing');
+end
+
+function testANestedSetIsChecked(testCase)
+did2.schema.cache.strictMode('BindingConformance', true);
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.when', struct('clock', struct('node', '', 'name', 'martian_time')));
+verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
+    'did2:validation:bindingValueNotInSet');
+end
+
+function testANestedPreferredBindingNeverRejects(testCase)
+% strength gates nested fields exactly as it gates a block's own.
+did2.schema.cache.strictMode('BindingConformance', true);
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct( ...
+    'variable', struct('node', 'UBERON:0000955', 'name', 'brain'), ...
+    'unit', struct('node', '', 'name', 'mm'), 'numeric', 1)));
+doc.validate('SchemaCache', testCase.TestData.cache);
+verifyTrue(testCase, true, 'a nested `preferred` binding is advisory');
+end
+
+function testNestedFieldsAreNotCheckedWithTheSwitchOff(testCase)
+did2.schema.cache.strictMode('BindingConformance', false);
+doc = blankOf(testCase, 'demoNested');
+doc = doc.set('demoNested.method', struct('parameters', struct( ...
+    'variable', struct('name', 'age'), 'numeric', 3)));
+doc.validate('SchemaCache', testCase.TestData.cache);
+verifyTrue(testCase, true, 'disarmed, the nested check refuses nothing');
+end
+
+function testABlocksOwnFieldIsStillCheckedAndNamedAsBefore(testCase)
+% Top-level behaviour unchanged: the block's own field is checked, and the
+% error names it '<block>.<field>' as before.
+did2.schema.cache.strictMode('BindingConformance', true);
+doc = blankOf(testCase, 'demoBoundCurie');
+doc = doc.set('demoBoundCurie.variable', struct('node', '', 'name', 'age'));
+try
+    doc.validate('SchemaCache', testCase.TestData.cache);
+    verifyFail(testCase, 'expected a binding error');
+catch err
+    verifyEqual(testCase, err.identifier, 'did2:validation:bindingNodeMalformed');
+    verifySubstring(testCase, err.message, 'Field "demoBoundCurie.variable"');
+end
+end
+
 % ===================== helpers =============================================
+
+function clearBindingEnv(testCase)
+% Unset DID_ENFORCE_BINDING_CONFORMANCE for this test and put back what was
+% there, then re-read the switches.
+prior = getenv('DID_ENFORCE_BINDING_CONFORMANCE');
+setenv('DID_ENFORCE_BINDING_CONFORMANCE', '');
+testCase.addTeardown(@() restoreBindingEnv(prior));
+end
+
+function restoreBindingEnv(prior)
+setenv('DID_ENFORCE_BINDING_CONFORMANCE', prior);
+did2.schema.cache.strictMode('-reset');
+end
 
 function doc = blankOf(testCase, className)
 doc = did2.document.blank(className, 'SchemaCache', testCase.TestData.cache);
@@ -390,6 +562,22 @@ writeJSON(fullfile(dirPath, 'demoUnknownForm.json'), classJSON('demoUnknownForm'
     termField('variable', false, ...
         '{"strength":"required","node_form":"iri"}', nodeRefSubs)));
 
+% nested bound fields ([binding check reaches nested fields]): a sub-block
+% holding a list whose `variable` is bound
+% (required, curie) and whose `unit` is bound (preferred), and a sub-block
+% whose `clock` is bound to an inline set
+curieBinding = '{"strength":"required","node_form":"curie"}';
+paramSubs = [termField('variable', false, curieBinding, nodeRefSubs) ',' ...
+    termField('unit', false, '{"strength":"preferred","node_form":"curie"}', nodeRefSubs) ',' ...
+    sub('numeric', 'double', '[]')];
+methodSubs = [sub('term', 'char', '""') ',' structField('parameters', false, paramSubs)];
+whenSubs = termField('clock', false, ...
+    ['{"strength":"required","root":"did_clocktype","values":[' ...
+     '{"node":"","name":"dev_local_time"},{"node":"","name":"utc"}]}'], nodeRefSubs);
+writeJSON(fullfile(dirPath, 'demoNested.json'), classJSON('demoNested', ...
+    [structField('method', true, methodSubs) ',' ...
+     structField('when', true, whenSubs)]));
+
 % required + bound: #38 must win
 writeJSON(fullfile(dirPath, 'demoRequiredBound.json'), ...
     classJSON('demoRequiredBound', termField('variable', true, ...
@@ -410,6 +598,21 @@ s = sprintf(['{"name":"%s","type":"ontology_term","mustBeScalar":true,' ...
     '"default_value":{"node":"","name":""},' ...
     '"constraints":{"binding":%s},"fields":[%s]}'], ...
     name, boolStr(required), bindingJSON, subsJSON);
+end
+
+function s = structField(name, scalar, subsJSON)
+% a `structure` field: a sub-block (SCALAR) or a list of entries
+if scalar
+    blank = '{}';
+else
+    blank = '[]';
+end
+s = sprintf(['{"name":"%s","type":"structure","mustBeScalar":%s,' ...
+    '"mustBeNonEmpty":false,"mustNotHaveNaN":false,"queryable":false,' ...
+    '"documentation":"a sub-block used by the nested binding tests",' ...
+    '"blank_value":%s,"default_value":%s,' ...
+    '"constraints":{},"fields":[%s]}'], ...
+    name, boolStr(scalar), blank, blank, subsJSON);
 end
 
 function s = charField(name, bindingJSON)
