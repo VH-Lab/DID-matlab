@@ -103,8 +103,16 @@ end
 isNew = strcmp(shape, 'new');
 
 cache = schemaCache(options.SchemaCache);
-def = fieldDef(cache, typeName, 'value');
+% the cell is the kind's own field: `value` today, or named for the kind
+% ([a quantity cell is named for its kind], Jess Haley, 2026-12-02)
+[cellName, ~, cellOwner] = cache.valueCellField(typeName);
+if isempty(cellName) || ~strcmp(cellOwner, typeName)
+    cellName = 'value';
+end
+def = fieldDef(cache, typeName, cellName);
 subDefs = asDefs(getSub(def));
+% the data-body flag is set by the statement ('DataBody'), not from numbers
+subDefs = subDefs(~cellfun(@(d) strcmp(char(d.name), 'external'), subDefs));
 logicalBlock = did2.schema.cache.declaresLogicalBlock(def);
 if logicalBlock && ~isNew
     % did-schema declares logical's value as the block (#346): its old

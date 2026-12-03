@@ -190,6 +190,9 @@ end
 chain = cache.documentChain(className, kind);
 root = rootOf(cache, chain);   % the root class (`base` today): id, timestamp, session id
 flat = cache.isFlat();    % "layout": "flat" in did_schema_meta.json
+% the value cell under the name the schema gives it: `value` today, the
+% kind's name once did-schema names the cell for its kind
+[fields, cellName, cellOwner] = kindCell(cache, className, kind, chain, fields);
 
 % ---- document_class --------------------------------------------------------
 sc = did2.build.superclasses(className, 'ValueKind', kind, 'SchemaCache', cache);
@@ -249,13 +252,119 @@ if ~isempty(problems)
     error('did2:build:badGap', '%s.', strjoin(problems, '; '));
 end
 
-checkRules(cache, className, blocks, chain);
+checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain);
 if options.Validate
     cache.validateDocument(doc);
 end
 end
 
 % =============================================================================
+
+function [fields, name, owner] = kindCell(cache, className, kind, chain, fields)
+% FIELDS with the value cell under the name the schema gives it, and the
+% cell's name and declaring class. did-schema
+% docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+% 2026-12-02 [a quantity cell is named for its kind]: a statement's cell is a
+% field named for its value kind (`mass`, `ph`), not the role field `value`,
+% and the data-body flag sits in the cell as `external` (2026-12-01 [data_body
+% flag is external]). A caller may name the cell either way: FIELDS.value is
+% written under the kind's name when the schema names the cell so and no
+% class of the chain declares a field `value`, and FIELDS.data_body is
+% written as the cell's `external` when the cell declares it and no class of
+% the chain declares `data_body`. On a schema with today's `value` and
+% `data_body` nothing moves.
+[name, def, owner] = cache.valueCellField(className, kind);
+if isempty(name)
+    return;
+end
+if ~strcmp(name, 'value') && isfield(fields, 'value') && ~chainDeclares(cache, chain, 'value')
+    if isfield(fields, name) && ~isAbsent(fields.(name))
+        error('did2:build:ambiguousField', ...
+            ['The value of "%s" was given both as `value` and as `%s`, the name ' ...
+             'the schema gives its cell; give one.'], className, name);
+    end
+    fields.(name) = fields.value;
+    fields = rmfield(fields, 'value');
+end
+subs = {};
+if isstruct(def) && isfield(def, 'fields') && ~isempty(def.fields)
+    subs = cellfun(@(d) char(d.name), asDefs(def.fields), 'UniformOutput', false);
+end
+if ~any(strcmp(subs, 'external')) || ~isfield(fields, 'data_body') ...
+        || chainDeclares(cache, chain, 'data_body')
+    return;
+end
+ext = fields.data_body;
+fields = rmfield(fields, 'data_body');
+if isAbsent(ext)
+    return;
+end
+if ~(islogical(ext) || isnumeric(ext)) || ~isscalar(ext)
+    error('did2:build:typeMismatch', '`data_body` (the cell''s `external`) is true or false.');
+end
+ext = logical(ext);
+if ~isfield(fields, name) || isAbsent(fields.(name))
+    if ext
+        fields.(name) = struct('external', true);   % the bytes are in data bodies
+    end
+    return;
+end
+c = fields.(name);
+if ~isstruct(c)
+    error('did2:build:typeMismatch', ...
+        ['The cell `%s` is a struct (its fields, and `external`); a value given ' ...
+         'some other way cannot carry the data-body flag.'], name);
+end
+for e = 1:numel(c)
+    c(e).external = ext;
+end
+fields.(name) = c;
+end
+
+function tf = chainDeclares(cache, chain, fieldName)
+% does any class of CHAIN declare a field FIELDNAME itself
+tf = false;
+for k = 1:numel(chain)
+    own = cache.ownFields(chain{k});
+    for j = 1:numel(own)
+        if isstruct(own{j}) && isfield(own{j}, 'name') && strcmp(char(own{j}.name), fieldName)
+            tf = true;
+            return;
+        end
+    end
+end
+end
+
+function v = ruleView(doc, owner, name)
+% The blocks as the builder's rules (checkRules) read them: the value cell
+% as `value` and its `external` flag as `data_body`, in the cell's block. On
+% a schema with today's names DOC is returned as it is.
+v = doc;
+if isempty(name) || isempty(owner) || ~isfield(v, owner) || ~isstruct(v.(owner))
+    return;
+end
+b = v.(owner);
+if ~isfield(b, name)
+    return;
+end
+c = b.(name);
+if strcmp(name, 'value') && ~(isstruct(c) && isfield(c, 'external'))
+    return;
+end
+b = rmfield(b, name);
+if isstruct(c) && isfield(c, 'external')
+    flags = {c.external};
+    b.data_body = all(cellfun(@(x) isequal(logical(x), true), flags));
+    c = rmfield(c, 'external');
+    if isempty(fieldnames(c))
+        c = [];
+    end
+end
+if ~isempty(c)
+    b.value = c;
+end
+v.(owner) = b;
+end
 
 function givenByBlock = routeFields(info, fields, className, root, flat)
 % Map each given field onto the block that declares it. On a flat schema a

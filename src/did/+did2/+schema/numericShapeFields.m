@@ -123,7 +123,13 @@ elseif ~has('variable') && has('source_unit') ...
         && (numericDecl(defs, names, 'source_value') || numericDecl(defs, names, 'source_numeric') ...
             || (~isempty(canonicalNames) && all(ismember(canonicalNames, names))))
     kind = 'cell';
-    defs = cellFields(defs, names, strcmp(char(parentName), 'value'), canonicalNames);
+    % a statement's own cell holds a series: today the role field `value`;
+    % once did-schema names the cell for its kind ([a quantity cell is named
+    % for its kind], Jess Haley, 2026-12-02) it is the cell that carries the
+    % data-body flag `external` ([data_body flag is external]), which an
+    % embedded cell (a dose's `mass`) does not (cache/valueCellDef)
+    isSeries = strcmp(char(parentName), 'value') || has('external');
+    defs = cellFields(defs, names, isSeries, canonicalNames);
 end
 end
 

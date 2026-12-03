@@ -181,6 +181,9 @@ classdef cache < handle
         % Per field type name: does it name a value class (namesValueClass)?
         % Pure in the loaded schemas, as above.
         valueClassMemo
+        % Per (class, value kind): the field holding the value cell
+        % (valueCellField). Pure in the loaded schemas, as above.
+        cellFieldMemo
         % Class name -> its schema file, found recursively under schemaPath
         % (did2.schema.cache.classFilesIn; [schema folders by family]).
         classFiles
@@ -199,6 +202,7 @@ classdef cache < handle
             obj.rehydrateMemo = containers.Map('KeyType', 'char', 'ValueType', 'any');
             obj.matrixPathMemo = containers.Map('KeyType', 'char', 'ValueType', 'any');
             obj.valueClassMemo = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+            obj.cellFieldMemo = containers.Map('KeyType', 'char', 'ValueType', 'any');
             obj.classFiles = did2.schema.cache.classFilesIn(schemaPath);
             obj.loadRegistry();
         end
@@ -830,6 +834,143 @@ classdef cache < handle
                 obj
             end
             tf = strcmp(obj.layout, 'flat');
+        end
+
+        function [name, def, owner] = valueCellField(obj, className, kind)
+            % valueCellField - the field that holds the value cell of a
+            %   document of CLASSNAME with value kind KIND: its NAME, its
+            %   field definition DEF, and the class that declares it, OWNER
+            %   (the block it sits in on a nested schema). '' / [] / '' when
+            %   the document holds no value cell.
+            %
+            %   ASKED OF THE SCHEMA, as isFlat is. The cell is declared by
+            %   the value kind in the document's chain (a descendant of
+            %   `value`: the kind a direction lists, or the kind a named
+            %   calculator or clock_alignment carries in its own chain). It is
+            %   that class's own field named for the kind (did-schema
+            %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+            %   Haley, 2026-12-02 [a quantity cell is named for its kind]:
+            %   `mass`, `ph`, `voltage`, ...), else its own field `value`
+            %   (today's role field, did-schema `main`). The most derived
+            %   kind in the chain wins.
+            arguments
+                obj
+                className (1,:) char
+                kind (1,:) char = ''
+            end
+            key = [className '|' kind];
+            if isKey(obj.cellFieldMemo, key)
+                hit = obj.cellFieldMemo(key);
+                [name, def, owner] = hit{:};
+                return;
+            end
+            name = '';
+            def = [];
+            owner = '';
+            chain = obj.documentChain(className, kind);
+            for k = 1:numel(chain)
+                c = chain{k};
+                if ~strcmp(c, 'value') && ~any(strcmp(obj.superclasses(c), 'value'))
+                    continue;
+                end
+                own = obj.ownFields(c);
+                byKind = [];
+                byRole = [];
+                for j = 1:numel(own)
+                    if ~isstruct(own{j}) || ~isfield(own{j}, 'name')
+                        continue;
+                    end
+                    if strcmp(char(own{j}.name), c)
+                        byKind = own{j};
+                    elseif strcmp(char(own{j}.name), 'value')
+                        byRole = own{j};
+                    end
+                end
+                if ~isempty(byKind)
+                    name = c;
+                    def = byKind;
+                    owner = c;
+                elseif ~isempty(byRole)
+                    name = 'value';
+                    def = byRole;
+                    owner = c;
+                end
+            end
+            obj.cellFieldMemo(key) = {name, def, owner};
+        end
+
+        function [v, external, name] = valueCellIn(obj, s)
+            % valueCellIn - a document's value cell, read in either layout.
+            %
+            %   [V, EXTERNAL, NAME] = obj.valueCellIn(S): V is the cell S
+            %   holds (in the field valueCellField names; at the top level of
+            %   a flat document, in its kind's block of a nested one), or []
+            %   when S holds none; EXTERNAL is true when the value's bytes are
+            %   in data bodies: `external` true inside the cell (did-schema
+            %   [data_body flag is external], Jess Haley, 2026-12-01; [a
+            %   quantity cell is named for its kind], 2026-12-02: the flag
+            %   sits in the kind cell), or today's `data_body` true; NAME is
+            %   the cell's field name. A document stamped did_v1, or of a class
+            %   this schema does not hold, has none.
+            arguments
+                obj
+                s (1,1) struct
+            end
+            v = [];
+            external = false;
+            name = '';
+            if ~isfield(s, 'document_class') || ~isstruct(s.document_class) ...
+                    || ~isfield(s.document_class, 'class_name') ...
+                    || did2.schema.isV1Stamp(s, 'Explicit', true)
+                return;
+            end
+            className = char(s.document_class.class_name);
+            if ~obj.hasClass(className)
+                return;
+            end
+            kind = '';
+            if isfield(s.document_class, 'superclasses')
+                try
+                    kind = obj.documentValueKind(className, ...
+                        obj.superclassClassNames(s.document_class.superclasses));
+                catch
+                    kind = '';
+                end
+            end
+            [name, ~, owner] = obj.valueCellField(className, kind);
+            flatDoc = ~isfield(s, 'base') && isfield(s, 'id');
+            holders = {};
+            cellHolder = [];
+            if flatDoc
+                holders = {s};
+                cellHolder = s;
+            else
+                names = setdiff(fieldnames(s), {'document_class', 'depends_on', 'file', 'files'}, 'stable');
+                for k = 1:numel(names)
+                    if isstruct(s.(names{k})) && isscalar(s.(names{k}))
+                        holders{end+1} = s.(names{k}); %#ok<AGROW>
+                    end
+                end
+                if ~isempty(owner) && isfield(s, owner) && isstruct(s.(owner)) && isscalar(s.(owner))
+                    cellHolder = s.(owner);
+                end
+            end
+            if ~isempty(name) && isstruct(cellHolder) && isfield(cellHolder, name)
+                v = cellHolder.(name);
+            end
+            for k = 1:numel(holders)
+                if isfield(holders{k}, 'data_body')
+                    d = holders{k}.data_body;
+                    if (islogical(d) || isnumeric(d)) && ~isempty(d) && all(d(:))
+                        external = true;
+                    end
+                end
+            end
+            if isstruct(v) && ~isempty(v) && isfield(v, 'external')
+                flags = {v.external};
+                external = external || all(cellfun(@(x) (islogical(x) || isnumeric(x)) ...
+                    && ~isempty(x) && all(x(:)), flags));
+            end
         end
 
         function tf = hasTimeModel(obj)
@@ -1641,6 +1782,10 @@ classdef cache < handle
             if isstruct(subs)
                 subs = num2cell(reshape(subs, 1, []));
             end
+            % the data-body flag a kind cell carries ([data_body flag is
+            % external], Jess Haley, 2026-12-01) is not a value field
+            subs = subs(~cellfun(@(d) isstruct(d) && isfield(d, 'name') ...
+                && strcmp(char(d.name), 'external'), subs));
             tf = numel(subs) == 1 && isstruct(subs{1}) && isfield(subs{1}, 'name') ...
                 && strcmp(char(subs{1}.name), 'logical') && isfield(subs{1}, 'type') ...
                 && strcmp(char(subs{1}.type), 'boolean');
@@ -2924,10 +3069,32 @@ classdef cache < handle
             def = [];
             own = obj.ownFields(className);
             for k = 1:numel(own)
+                % the cell named for its kind ([a quantity cell is named for
+                % its kind], Jess Haley, 2026-12-02), else the role field
                 if isstruct(own{k}) && isfield(own{k}, 'name') ...
-                        && strcmp(char(own{k}.name), 'value')
+                        && strcmp(char(own{k}.name), className)
                     def = own{k};
-                    return;
+                    break;
+                end
+            end
+            if isempty(def)
+                for k = 1:numel(own)
+                    if isstruct(own{k}) && isfield(own{k}, 'name') ...
+                            && strcmp(char(own{k}.name), 'value')
+                        def = own{k};
+                        break;
+                    end
+                end
+            end
+            % an embedded cell (a dose's `mass`) carries no data-body flag:
+            % `external` is the statement's own cell's ([data_body flag is
+            % external], Jess Haley, 2026-12-01)
+            if ~isempty(def) && isfield(def, 'fields') && ~isempty(def.fields)
+                subs = did2.schema.cache.asCellOfDefs(def.fields);
+                keep = ~cellfun(@(d) isstruct(d) && isfield(d, 'name') ...
+                    && strcmp(char(d.name), 'external'), subs);
+                if ~all(keep)
+                    def.fields = subs(keep);
                 end
             end
         end
@@ -3660,33 +3827,11 @@ classdef cache < handle
             if ~any(strcmp(names, 'value_inline_or_body'))
                 return;
             end
-            value = [];
-            dataBody = [];
-            if obj.isFlat()
-                % a flat document: `value` and `data_body` are top-level
-                if isfield(s, 'value')
-                    value = s.value;
-                end
-                if isfield(s, 'data_body')
-                    dataBody = s.data_body;
-                end
-            else
-                for k = 1:numel(info.blocksContributed)
-                    b = info.blocksContributed{k};
-                    if ~isfield(s, b) || ~isstruct(s.(b)) || ~isscalar(s.(b))
-                        continue;
-                    end
-                    if isempty(value) && isfield(s.(b), 'value') ...
-                            && (strcmp(b, 'value') || any(strcmp(obj.superclasses(b), 'value')))
-                        value = s.(b).value;
-                    end
-                    if isfield(s.(b), 'data_body')
-                        dataBody = s.(b).data_body;
-                    end
-                end
-            end
-            if ~isempty(dataBody) && (islogical(dataBody) || isnumeric(dataBody)) ...
-                    && all(dataBody(:))
+            % the value cell and its data-body flag, in either layout and
+            % under either name (valueCellIn: `value` and `data_body` today,
+            % the kind cell with `external` in it once did-schema declares it)
+            [value, external] = obj.valueCellIn(s);
+            if external
                 return;
             end
             if isfield(s, 'depends_on') && ~isempty(s.depends_on)

@@ -154,6 +154,18 @@ try
         end
     end
     kind = cache.documentValueKind(className, ancestors);
+    % the cell under the name the schema gives it, in either layout
+    % (did2.schema.cache/valueCellIn: `value`, or the kind's own name, [a
+    % quantity cell is named for its kind], Jess Haley, 2026-12-02)
+    [v, ~, cellName] = cache.valueCellIn(s);
+    if ~isempty(cellName)
+        [~, ~, owner] = cache.valueCellField(className, kind);
+        if ~isempty(v)
+            value = v;
+            kind = owner;
+            return;
+        end
+    end
 catch
     kind = '';
 end
@@ -199,7 +211,7 @@ try
     if isstruct(own); own = num2cell(reshape(own, 1, [])); end
     def = [];
     for k = 1:numel(own)
-        if strcmp(char(own{k}.name), 'value')
+        if strcmp(char(own{k}.name), 'value') || strcmp(char(own{k}.name), className)
             def = own{k};
         end
     end
@@ -235,7 +247,7 @@ if ~isempty(canonNames)
     end
     return;
 end
-skip = {'source_value', 'source_numeric', 'source_unit', 'approximate', 'tolerance'};
+skip = {'source_value', 'source_numeric', 'source_unit', 'approximate', 'tolerance', 'external'};
 fn = fieldnames(e);
 for k = 1:numel(fn)
     if any(strcmp(fn{k}, skip))
@@ -259,7 +271,8 @@ if ~isempty(className)
         own = cache.getClass(className).fields;
         if isstruct(own); own = num2cell(reshape(own, 1, [])); end
         for k = 1:numel(own)
-            if strcmp(char(own{k}.name), 'value') && isfield(own{k}, 'fields') ...
+            if (strcmp(char(own{k}.name), 'value') || strcmp(char(own{k}.name), className)) ...
+                    && isfield(own{k}, 'fields') ...
                     && ~isempty(own{k}.fields)
                 sub = own{k}.fields;
                 if isstruct(sub); sub = num2cell(reshape(sub, 1, [])); end
