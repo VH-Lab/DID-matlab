@@ -126,6 +126,21 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %               and held at 1): model 'Priebe fit' each, `fit_no_speed`
 %               constrained {'Priebe fit parameter 3', 0} and `fit_fullspeed`
 %               {'Priebe fit parameter 3', 1}.
+%               AMENDED 2026-12-04 by [Priebe speed fit terms] and [Priebe
+%               speed fit definitions] (Decided by Jess Haley, did-schema
+%               docs/plans/did_v2_go_forward_class_audit.md; tracked in
+%               Waltham-Data-Science/did-schema#477): the speed fits have
+%               did2.convert.tuningFitModels rows (Priebe_fit,
+%               Priebe_fit_no_speed, Priebe_fit_fullspeed; the row is the
+%               prefix followed by the block name without 'fit'), so they are
+%               written by NAMED BY SYMBOL above: model EMPTY:0000462, the
+%               writer's equation, each of A zeta xi sigma_sf sigma_tf sf0
+%               tf0 its registered term with its `symbol`, xi held as the
+%               constraint {xi, 0} / {xi, 1}, and the two independent
+%               variables Spatial Frequency `SF` and Temporal Frequency `TF`.
+%               A fit block of any other name has no row and is written by
+%               position, as before (and carried, carry-056, by
+%               jSpeedTuning when it cannot be told apart).
 %
 %   CONTRAST METRICS ([contrast metrics added], 2026-10-27): a contrast fit's
 %   relative_max_gain, saturation_index and sensitivity (10 entries) go in the
@@ -781,20 +796,27 @@ function [model, constraints, spec] = oneFunction(model, blockName, family)
 %   see ONE FUNCTION and NAMED BY SYMBOL in the header. SPEC is the fit's row
 %   of did2.convert.tuningFitModels (its term, symbols, equation and
 %   constraints) when it has one, else [] and CONSTRAINTS are {coefficient
-%   number, value} rows (the speed fits); MODEL stays the label of a fit with
-%   no row.
+%   number, value} rows (a speed fit block with no row); MODEL stays the
+%   label of a fit with no row.
 constraints = zeros(0, 2);
 spec = [];
-if any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf'}))
-    row = did2.convert.tuningFitModels(family, model);
+stem = model;
+if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit') && startsWith(blockName, 'fit')
+    % [Priebe speed fit terms] (Jess Haley, 2026-12-04; did-schema #477): the
+    % row of a speed block is the prefix followed by the block name without
+    % 'fit' (fit -> Priebe_fit, fit_no_speed -> Priebe_fit_no_speed)
+    stem = [model blockName(4:end)];
+end
+if any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf', 'speed'}))
+    row = did2.convert.tuningFitModels(family, stem);
     if isscalar(row)
         spec = row;
         return;
     end
 end
 if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit')
-    % [Priebe fits are one function]; not covered by [tuning fit coefficients
-    % named by symbol] (no model term yet): named by position, as before
+    % [Priebe fits are one function]: a block with no row is named by
+    % position, as before
     switch blockName
         case 'fit_no_speed'
             constraints = [3 0];        % xi = 0
@@ -866,17 +888,21 @@ if nargin >= 5 && isstruct(spec) && isscalar(spec)
         % every symbol] S2, [fit symbol terms batch 1] U5: the family's
         % independent variable and the curve's response, each with its
         % symbol in `equation` (none for the spline)
+        % (the speed rows have two: Spatial and Temporal Frequency)
         [~, independent] = did2.convert.tuningFitModels(family);
-        e = jFitVariables(e, spec, independent, ctx.response, ...
-            covariateUnit(ctx.axes, independent));
+        units = cell(1, numel(independent));
+        for j = 1:numel(independent)
+            units{j} = covariateUnit(ctx.axes, independent(j));
+        end
+        e = jFitVariables(e, spec, independent, ctx.response, units);
     end
 else
     % [fixture terms F2 and F13-F16] (Decided by Jess Haley, 2026-12-01,
     % did-schema did_v2_go_forward_class_audit.md), F14: the speed fits'
     % model is the EMPTY term "Priebe speed tuning function" ([Priebe fits
-    % are one function]; registered `staged` until minted). Its coefficients
-    % keep their positional names ('Priebe fit parameter <n>'), which no
-    % binding checks.
+    % are one function]). A speed fit block with no did2.convert.
+    % tuningFitModels row (not fit, fit_no_speed or fit_fullspeed) keeps
+    % positional names ('Priebe fit parameter <n>'), which no binding checks.
     modelLabel = label;
     if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit')
         modelLabel = 'Priebe speed tuning function';

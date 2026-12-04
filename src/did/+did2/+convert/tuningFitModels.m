@@ -3,10 +3,12 @@ function [models, independent] = tuningFitModels(family, stem)
 %   and constraints, one row per v1 fit the NDIcalc-vis-matlab writers store.
 %
 %   MODELS = did2.convert.tuningFitModels() returns every row; with FAMILY
-%   ('oridir', 'contrast', 'sf', 'tf'), the rows of that family; with STEM too
-%   (the v1 field prefix or block name without 'fit_', any case:
-%   'double_gaussian', 'naka_rushton_RBN', 'dog', 'movshon_c', ...), the one row
-%   for that fit, or an empty struct when there is none. The migrator
+%   ('oridir', 'contrast', 'sf', 'tf', 'speed'), the rows of that family; with
+%   STEM too (the v1 field prefix or block name without 'fit_', any case:
+%   'double_gaussian', 'naka_rushton_RBN', 'dog', 'movshon_c', ...; for the
+%   speed fits the prefix and the block, 'Priebe_fit', 'Priebe_fit_no_speed',
+%   'Priebe_fit_fullspeed'), the one row for that fit, or an empty struct when
+%   there is none. The migrator
 %   (+migrators_j/private/jTuningCurve.m, jContrastSensitivityValue.m) and the
 %   round trip (+roundtrip/private/fitBlocks.m, csfBlock.m) both read this
 %   table, so a fit is named and read back by one rule.
@@ -47,8 +49,19 @@ function [models, independent] = tuningFitModels(family, stem)
 %               gausslog: EMPTY:0000444 "log-Gaussian function", [a b c d].
 %               spline: EMPTY:0000445 "cubic spline interpolation", no
 %               coefficients and no equation.
-%   The speed (Priebe) fits have no model term yet and are not here
-%   ([tuning fit coefficients named by symbol], "Not covered").
+%     speed     Priebe_fit, Priebe_fit_no_speed, Priebe_fit_fullspeed:
+%               EMPTY:0000462 "Priebe speed tuning function",
+%               [A zeta xi sigma_sf sigma_tf sf0 tf0] (NDIcalc-vis-matlab
+%               8d95413 +vis/+speed/tuningfunc.m, P = [A zeta xi sigma_sf
+%               sigma_tf sf0 tf0]; the equation is its lines 70-73 with
+%               logtfpsf written out, so every symbol in it is named). The
+%               writer's three blocks `fit`, `fit_no_speed` and
+%               `fit_fullspeed` are one function ([Priebe fits are one
+%               function], Jess Haley, 2026-10-27): three rows of one model,
+%               as Naka-Rushton's, told apart by their constraints: none, xi
+%               = 0 (vis.speed.fit_nospeed) and xi = 1 (fit_fullspeed). Their
+%               stems are the v1 prefix `Priebe_fit` followed by the block
+%               name without 'fit'.
 %
 %   TERMS FOR THE SYMBOLS (did-schema docs/plans/did_v2_go_forward_class_audit.md,
 %   all Decided by Jess Haley, 2026-12-03; tracked in
@@ -60,19 +73,32 @@ function [models, independent] = tuningFitModels(family, stem)
 %   cubic spline, which has no equation, writes no symbol), [fit symbol terms
 %   batch 2] (Z1: log-Gaussian b is EMPTY:0000349 "peak amplitude"), [fit
 %   symbol terms list 1], [fit symbol terms list 2] (A4: fh is "low-frequency
-%   cutoff frequency"), [fit symbol scope] (these five models only). Each row
+%   cutoff frequency"), [fit symbol scope] (these five models only). The speed
+%   rows: [Priebe speed fit terms] and [Priebe speed fit definitions] (Decided
+%   by Jess Haley, 2026-12-04, the same document; tracked in
+%   Waltham-Data-Science/did-schema#477): A is EMPTY:0000469 "response
+%   scale" (in this equation A is not the peak response), sf0 and tf0
+%   EMPTY:0000483 / 0000484 "preferred spatial / temporal frequency",
+%   sigma_sf and sigma_tf EMPTY:0000485 / 0000486 "log spatial / temporal
+%   frequency tuning width", xi EMPTY:0000487 "speed tuning exponent", zeta
+%   EMPTY:0000488 "temporal frequency tuning skew" (empty-ontology #58;
+%   did-schema #492). Each row
 %   also has
 %     terms              1 x numel(symbols) struct {node, name}: the
 %                        registered term of each symbol, in the same order
 %                        (empty-ontology V2 391f53af, EMPTY:0000465-0000482;
 %                        did-schema #487)
 %     independentSymbol  the independent variable's symbol in `equation`
-%                        ('c', 'theta', 'x', 'f'; '' for the spline)
+%                        ('c', 'theta', 'x', 'f'; '' for the spline); for
+%                        the speed rows, which have two independent
+%                        variables, a cellstr {'SF', 'TF'}, in the order of
+%                        INDEPENDENT
 %     responseSymbol     'R', the dependent variable's symbol ('' for the spline)
 %   INDEPENDENT (second output, with FAMILY) is the family's independent
 %   variable term: Contrast NCIT:C70754, Direction NCIT:C42677, Spatial
-%   Frequency NCIT:C75389, Temporal Frequency NCIT:C25515 (an empty term for
-%   any other family). The response's term is the curve's own response
+%   Frequency NCIT:C75389, Temporal Frequency NCIT:C25515; for 'speed' both
+%   of the last two, a 1 x 2 struct in that order (an empty term for any
+%   other family). The response's term is the curve's own response
 %   variable (jResponseVariable), not a row field.
 
 persistent cached
@@ -129,6 +155,20 @@ LG = {'EMPTY:0000444', 'log-Gaussian function', { ...
     'd', {'EMPTY:0000475', 'log-frequency tuning width'}}, ...
     'R(x) = a + b exp(-(log10 x - log10 c)^2 / (2 d^2))', 'x'};
 SP = {'EMPTY:0000445', 'cubic spline interpolation', cell(0, 2), '', ''};
+% [Priebe speed fit terms], [Priebe speed fit definitions] (Jess Haley,
+% 2026-12-04; did-schema #477); the equation is tuningfunc.m's
+PR = {'EMPTY:0000462', 'Priebe speed tuning function', { ...
+    'A',        {'EMPTY:0000469', 'response scale'}; ...
+    'zeta',     {'EMPTY:0000488', 'temporal frequency tuning skew'}; ...
+    'xi',       {'EMPTY:0000487', 'speed tuning exponent'}; ...
+    'sigma_sf', {'EMPTY:0000485', 'log spatial frequency tuning width'}; ...
+    'sigma_tf', {'EMPTY:0000486', 'log temporal frequency tuning width'}; ...
+    'sf0',      {'EMPTY:0000483', 'preferred spatial frequency'}; ...
+    'tf0',      {'EMPTY:0000484', 'preferred temporal frequency'}}, ...
+    ['R(SF,TF) = A exp(-(log10 SF - log10 sf0)^2 / (2 sigma_sf^2)) ' ...
+     '(exp(-(log10 TF - xi (log10 SF - log10 sf0) - log10 tf0)^2 ' ...
+     '/ (2 (sigma_tf + zeta (log10 TF - xi (log10 SF - log10 sf0) - log10 tf0))^2)) ' ...
+     '- exp(-1/zeta^2))'], {'SF', 'TF'}};
 none = cell(0, 2);
 spec = { ...
     {'contrast'}, 'naka_rushton_RB',   NR,  {'n', 1; 's', 1}, false; ...
@@ -140,7 +180,10 @@ spec = { ...
     {'sf', 'tf'}, 'movshon',           MV,  {'C', 0},         false; ...
     {'sf', 'tf'}, 'movshon_c',         MV,  none,             false; ...
     {'sf', 'tf'}, 'gausslog',          LG,  none,             false; ...
-    {'sf', 'tf'}, 'spline',            SP,  none,             false};
+    {'sf', 'tf'}, 'spline',            SP,  none,             false; ...
+    {'speed'},    'Priebe_fit',           PR, none,           false; ...
+    {'speed'},    'Priebe_fit_no_speed',  PR, {'xi', 0},      false; ...
+    {'speed'},    'Priebe_fit_fullspeed', PR, {'xi', 1},      false};
 rows = struct('family', {}, 'stem', {}, 'node', {}, 'name', {}, 'symbols', {}, ...
     'equation', {}, 'constraints', {}, 'leadingZero', {}, 'terms', {}, ...
     'independentSymbol', {}, 'responseSymbol', {});
@@ -158,7 +201,7 @@ for k = 1:size(spec, 1)
     rows(end+1) = struct('family', {spec{k, 1}}, 'stem', spec{k, 2}, ...
         'node', m{1}, 'name', m{2}, 'symbols', {reshape(named(:, 1), 1, [])}, ...
         'equation', m{4}, 'constraints', {spec{k, 4}}, 'leadingZero', spec{k, 5}, ...
-        'terms', terms, 'independentSymbol', m{5}, ...
+        'terms', terms, 'independentSymbol', {m{5}}, ...
         'responseSymbol', responseSymbol); %#ok<AGROW>
 end
 end
@@ -175,6 +218,11 @@ switch char(family)
         t = struct('node', 'NCIT:C75389', 'name', 'Spatial Frequency');
     case 'tf'
         t = struct('node', 'NCIT:C25515', 'name', 'Temporal Frequency');
+    case 'speed'
+        % two independent variables, in the order of the speed rows'
+        % independentSymbol {'SF', 'TF'} ([Priebe speed fit terms])
+        t = struct('node', {'NCIT:C75389', 'NCIT:C25515'}, ...
+            'name', {'Spatial Frequency', 'Temporal Frequency'});
     otherwise
         t = struct('node', '', 'name', '');
 end

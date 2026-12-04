@@ -8,9 +8,10 @@ function bad = fitVariablesBad(e, row, family, where)
 %   2026-12-03, did-schema docs/plans/did_v2_go_forward_class_audit.md;
 %   Waltham-Data-Science/did-schema#474): a migrated tuning fit's constraints
 %   hold their symbol's registered term; its `independent_variables` is one
-%   entry, the family's variable (tuningFitModels' second output) with the
-%   row's `independentSymbol`; its `dependent_variable` has the row's
-%   `responseSymbol` ('R'; none for the spline). These are restated from the
+%   entry per family variable (tuningFitModels' second output; two for the
+%   speed rows) with the row's `independentSymbol`; its
+%   `dependent_variable` has the row's `responseSymbol` ('R'; none for the
+%   spline). These are restated from the
 %   row and the curve, not stored in v1, so the round trip reads nothing back
 %   from them; anything else is listed, never dropped silently.
 bad = {};
@@ -27,18 +28,36 @@ for k = 1:numel(c)
     bad = [bad, fitTermBad(c{k}, row, j, sprintf('%s: constraint %d (%s)', where, k, sym))]; %#ok<AGROW>
 end
 [~, independent] = did2.convert.tuningFitModels(family);
+% one entry per family variable (two for 'speed': Spatial and Temporal
+% Frequency, symbols SF and TF; [Priebe speed fit terms], Decided by Jess
+% Haley, 2026-12-04; did-schema #477), in the row's order
+symbols = row.independentSymbol;
+if ~iscell(symbols)
+    symbols = {symbols};
+end
 iv = asCell(getIn(e, 'independent_variables'));
 if isfield(e, 'independent_variables') && ~isempty(e.independent_variables)
-    if numel(iv) ~= 1
-        bad{end+1} = sprintf('%s.independent_variables: %d entries, not 1', where, numel(iv));
+    if numel(iv) ~= numel(independent)
+        bad{end+1} = sprintf('%s.independent_variables: %d entries, not %d', ...
+            where, numel(iv), numel(independent));
     else
-        [node, name] = termParts(getIn(iv{1}, 'variable'));
-        if ~strcmpi(strtrim(node), independent.node)
-            bad{end+1} = sprintf('%s.independent_variables: "%s" (%s), not %s', ...
-                where, name, node, independent.node);
+        for k = 1:numel(iv)
+            w = [where '.independent_variables'];
+            if numel(iv) > 1
+                w = sprintf('%s %d', w, k);
+            end
+            [node, name] = termParts(getIn(iv{k}, 'variable'));
+            if ~strcmpi(strtrim(node), independent(k).node)
+                bad{end+1} = sprintf('%s: "%s" (%s), not %s', ...
+                    w, name, node, independent(k).node); %#ok<AGROW>
+            end
+            want = '';
+            if k <= numel(symbols)
+                want = symbols{k};
+            end
+            bad = [bad, symbolBad(iv{k}, want, w)]; %#ok<AGROW>
+            bad = [bad, others(firstOf(iv{k}), {'variable', 'symbol', 'unit'}, w)]; %#ok<AGROW>
         end
-        bad = [bad, symbolBad(iv{1}, row.independentSymbol, [where '.independent_variables'])];
-        bad = [bad, others(firstOf(iv{1}), {'variable', 'symbol', 'unit'}, [where '.independent_variables'])];
     end
 end
 if isfield(e, 'dependent_variable') && ~isempty(e.dependent_variable)

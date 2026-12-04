@@ -623,10 +623,12 @@ end
 % [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03; did-schema
 % #474): one 'tuning_fit_model' note per fit written with a
 % did2.convert.tuningFitModels row, DETAIL '<stem> | <how>' (the row:
-% naka_rushton_RB, double_gaussian, dog, movshon, gausslog, spline, ...; how:
+% naka_rushton_RB, double_gaussian, dog, movshon, gausslog, spline,
+% Priebe_fit, Priebe_fit_no_speed, ... (the speed rows, [Priebe speed fit
+% terms], Jess Haley, 2026-12-04; did-schema #477); how:
 % 'term and symbol', 'symbol label' on a schema before `symbol`, or 'no
 % coefficients'), so a corpus report counts the fits of each model exactly
-if any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf', 'csf'})) ...
+if any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf', 'csf', 'speed'})) ...
         && isstruct(value) && isfield(value, 'model_fit')
     fitNotes(value.model_fit, family, className, char(preBody.base.id));
 end
@@ -656,10 +658,16 @@ for k = 1:numel(items)
         continue;
     end
     cand = rows(strcmpi({rows.node}, char(e.model.node)));
-    held = reshape(cellfun(@symbolOf, fitList(e, 'constraints'), 'UniformOutput', false), 1, []);
+    % each constraint as 'symbol=value', so rows of one model that hold the
+    % same symbol at different values (the speed rows: xi = 0, xi = 1) are
+    % told apart
+    held = reshape(cellfun(@heldKey, fitList(e, 'constraints'), 'UniformOutput', false), 1, []);
     stem = '';
     for r = 1:numel(cand)
-        want = reshape(cand(r).constraints(:, 1), 1, []);
+        want = cell(1, size(cand(r).constraints, 1));
+        for j = 1:numel(want)
+            want{j} = sprintf('%s=%.17g', cand(r).constraints{j, 1}, double(cand(r).constraints{j, 2}));
+        end
         if numel(want) == numel(held) && all(ismember(want, held))
             stem = cand(r).stem;
             break;
@@ -688,13 +696,23 @@ if isfield(e, name) && ~isempty(e.(name))
 end
 end
 
-function s = symbolOf(c)
-% a constraint's symbol: its `symbol`, or its variable's name before
+function s = heldKey(c)
+% a constraint as 'symbol=value': its `symbol`, or its variable's name
+% before, and its number in either numeric shape
 s = '';
 if isfield(c, 'symbol') && ~isempty(c.symbol)
     s = char(c.symbol);
 elseif isfield(c, 'variable') && isstruct(c.variable) && isfield(c.variable, 'name')
     s = char(c.variable.name);
+end
+x = [];
+if isfield(c, 'numeric'); x = c.numeric; elseif isfield(c, 'value'); x = c.value; end
+if isstruct(x)
+    x = did2.read.numeric(c);
+    x = x.numbers;
+end
+if isnumeric(x) && isscalar(x)
+    s = sprintf('%s=%.17g', s, double(x));
 end
 end
 
