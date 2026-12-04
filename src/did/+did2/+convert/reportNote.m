@@ -213,12 +213,15 @@ function out = reportNote(action, arg2, arg3, arg4)
 %                     ([tuning label choices confirmed], Jess Haley,
 %                     2026-11-17: such curves are counted and reported).
 %                     The count is the denominator; v1_to_v2 prints it first.
-%     non_area_ontology_node  a migrated ontologyImage raster whose ontology
-%                     node is not an anatomical (UBERON) area: kept as a
-%                     condition with the label variable 'ontology node';
-%                     DETAIL is the node. Counted so the real values can be
-%                     seen (Jess Haley, 2026-10-22 [non-area image node,
-%                     revisited], not decided).
+%     (non_area_ontology_node is no longer written. It counted an
+%                     ontologyImage raster whose ontology node is not an
+%                     anatomical area, kept as a condition with the label
+%                     variable 'ontology node' ([non-area image node,
+%                     revisited], 2026-10-22). Since [non-area image node
+%                     carried] (Jess Haley, 2026-12-03) such a document is
+%                     carried whole as v1 and counted as carried_as_v1,
+%                     '[carry-197] needs_mapping: ...', DETAIL naming the
+%                     node.)
 
 persistent st
 if isempty(st)
