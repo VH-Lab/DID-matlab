@@ -462,7 +462,11 @@ leaf = firstOfClass(out, 'speed_tuning_calculation');
 mf = asCell(leaf.tuning_curve.value.model_fit);
 verifyEqual(testCase, numel(mf), 3);
 held = cellfun(@constraintText, mf, 'UniformOutput', false);
-verifyEqual(testCase, sort(held), sort({'', 'Priebe fit parameter 3=0', 'Priebe fit parameter 3=1'}));
+% UPDATED 2026-12-04 ([Priebe speed fit terms], Decided by Jess Haley,
+% did-schema did_v2_go_forward_class_audit.md; did-schema #477): xi is held
+% by its symbol (the label 'xi' on a schema before `symbol`, else `symbol`
+% with the term "speed tuning exponent"), no longer 'Priebe fit parameter 3'
+verifyEqual(testCase, sort(held), sort({'', 'xi=0', 'xi=1'}));
 r = did2.convert.roundtrip.check(v1, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'speed writer output', {});
 % a fourth fit block no constraint tells apart is still carried

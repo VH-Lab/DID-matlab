@@ -38,8 +38,9 @@ end
 % V_eta_go_forward_class_audit.md; NDIcalc-vis-matlab 00e3e0f: vis.speed.fit,
 % fit_nospeed and fit_fullspeed all fit vis.speed.tuningfunc), so each is a
 % model_fit entry of model 'Priebe fit', told apart by its constraints
-% (jTuningCurve: `fit_no_speed` holds parameter 3, the speed index xi, at 0;
-% `fit_fullspeed` at 1; `fit` holds none). Two entries of one model AND the
+% (jTuningCurve: `fit_no_speed` holds the speed tuning exponent xi at 0;
+% `fit_fullspeed` at 1; `fit` holds none; named by symbol since [Priebe speed
+% fit terms], Jess Haley, 2026-12-04, did-schema #477). Two entries of one model AND the
 % same constraints (a fit block of another name) still cannot be told apart,
 % and the document is carried whole as v1 (carry-056: the block names have no
 % home).

@@ -18,6 +18,17 @@ function tests = testFitSymbolTerms
 %     the cubic spline writes no symbol), [fit symbol terms batch 2] (Z1),
 %     [fit symbol terms list 1], [fit symbol terms list 2] (A4), [fit symbol
 %     scope] (the five models below only).
+%   Decided by Jess Haley, 2026-12-04, the same document; tracked in
+%   Waltham-Data-Science/did-schema#477:
+%     [Priebe speed fit terms], [Priebe speed fit definitions]  the Priebe
+%                                    speed fit's seven coefficients: A
+%                                    EMPTY:0000469, zeta 0000488, xi 0000487,
+%                                    sigma_sf 0000485, sigma_tf 0000486, sf0
+%                                    0000483, tf0 0000484 (empty-ontology
+%                                    #58); two independent variables, SF
+%                                    (NCIT:C75389) and TF (NCIT:C25515); xi
+%                                    held at 0 and 1 by the no-speed and
+%                                    full-speed fits.
 %
 %   EXPECTED below is the decided symbol -> term table, written out here from
 %   the decision lines (and the registered nodes, did-schema #487;
@@ -30,7 +41,8 @@ function tests = testFitSymbolTerms
 %   contrastsensitivity_calc (Naka-Rushton RB / RBN / RBNS), and
 %   spatial_frequency_tuning_calc and temporal_frequency_tuning_calc
 %   (difference of Gaussians, Movshon 2005 with and without C = 0,
-%   log-Gaussian, cubic spline). The migrated fits are written by term only
+%   log-Gaussian, cubic spline), and speedtuning_calc (the Priebe speed
+%   fit, three blocks). The migrated fits are written by term only
 %   once the loaded schema declares `symbol` (siblings first); on a schema
 %   without it those tests are FILTERED (assumeFail) with a message, never
 %   passed silently. The denominator (fits inspected, per model) is printed.
@@ -76,18 +88,39 @@ for r = 1:numel(rows)
     else
         verifyEqual(testCase, row.responseSymbol, 'R', [row.stem ': U5']);
         verifyTrue(testCase, isToken(row.equation, 'R'), [row.stem ': R in the equation']);
-        verifyTrue(testCase, isToken(row.equation, row.independentSymbol), ...
-            sprintf('%s: independent symbol %s in "%s"', row.stem, row.independentSymbol, row.equation));
+        isym = cellstr(row.independentSymbol);
+        verifyEqual(testCase, isym, cellstr(X.independentSymbol(row.node)), [row.stem ': independent symbols']);
+        for j = 1:numel(isym)
+            verifyTrue(testCase, isToken(row.equation, isym{j}), ...
+                sprintf('%s: independent symbol %s in "%s"', row.stem, isym{j}, row.equation));
+        end
     end
     for c = 1:size(row.constraints, 1)
         verifyTrue(testCase, any(strcmp(row.symbols, row.constraints{c, 1})), ...
             sprintf('%s: constraint %s is a symbol of the model', row.stem, row.constraints{c, 1}));
     end
 end
-fams = {'contrast', 'oridir', 'sf', 'tf'};
+fams = {'contrast', 'oridir', 'sf', 'tf', 'speed'};
 for f = 1:numel(fams)
     [~, iv] = did2.convert.tuningFitModels(fams{f});
-    verifyEqual(testCase, iv.node, X.independent.(fams{f}), fams{f});
+    verifyEqual(testCase, {iv.node}, cellstr(X.independent.(fams{f})), fams{f});
+end
+% [Priebe speed fit terms]: the three speed blocks are one model, told apart
+% by xi held at nothing, 0 and 1
+sp = did2.convert.tuningFitModels('speed');
+verifyEqual(testCase, sort({sp.stem}), sort({'Priebe_fit', 'Priebe_fit_no_speed', 'Priebe_fit_fullspeed'}));
+verifyTrue(testCase, all(strcmp({sp.node}, 'EMPTY:0000462')), 'speed: one model');
+for r = 1:numel(sp)
+    verifyEqual(testCase, sp(r).symbols, {'A', 'zeta', 'xi', 'sigma_sf', 'sigma_tf', 'sf0', 'tf0'}, ...
+        [sp(r).stem ': the writer''s stored order (tuningfunc.m P)']);
+    switch sp(r).stem
+        case 'Priebe_fit'
+            verifyEmpty(testCase, sp(r).constraints, sp(r).stem);
+        case 'Priebe_fit_no_speed'
+            verifyEqual(testCase, sp(r).constraints, {'xi', 0}, sp(r).stem);
+        case 'Priebe_fit_fullspeed'
+            verifyEqual(testCase, sp(r).constraints, {'xi', 1}, sp(r).stem);
+    end
 end
 end
 
@@ -104,11 +137,13 @@ for r = 1:numel(rows)
         n = n + 1;
     end
 end
-for fam = {'contrast', 'oridir', 'sf', 'tf'}
-    [~, iv] = did2.convert.tuningFitModels(fam{1});
-    [tf, why] = did2.schema.termRegistered(iv, ix);
-    verifyTrue(testCase, tf, sprintf('%s independent %s: %s', fam{1}, iv.node, why));
-    n = n + 1;
+for fam = {'contrast', 'oridir', 'sf', 'tf', 'speed'}
+    [~, ivs] = did2.convert.tuningFitModels(fam{1});
+    for j = 1:numel(ivs)
+        [tf, why] = did2.schema.termRegistered(ivs(j), ix);
+        verifyTrue(testCase, tf, sprintf('%s independent %s: %s', fam{1}, ivs(j).node, why));
+        n = n + 1;
+    end
 end
 fprintf('testFitSymbolTerms: %d table term(s) checked against the registry\n', n);
 verifyGreaterThan(testCase, n, 0);
@@ -158,18 +193,21 @@ for cls = writerClasses()
             did2.build.checkFitSymbolsNamed(e, where);   % S1 holds
         end
         iv = asItems(field(e, 'independent_variables'));
-        verifyEqual(testCase, numel(iv), 1, [where ': one independent variable']);
-        if numel(iv) == 1
-            verifyEqual(testCase, iv{1}.variable.node, X.independent.(fam), [where ': independent']);
+        wantIv = cellstr(X.independent.(fam));   % two for speed: SF, TF
+        verifyEqual(testCase, numel(iv), numel(wantIv), [where ': independent variables']);
+        if numel(iv) == numel(wantIv)
+            verifyEqual(testCase, cellfun(@(x) char(x.variable.node), iv, 'UniformOutput', false), ...
+                reshape(wantIv, 1, []), [where ': independent']);
         end
         dv = field(e, 'dependent_variable');
         verifyTrue(testCase, isstruct(dv) && isfield(dv, 'variable') && ~isempty(dv.variable.node), ...
             [where ': dependent variable term']);
-        if numel(iv) ~= 1 || ~isstruct(dv)
+        if numel(iv) ~= numel(wantIv) || ~isstruct(dv)
             continue;
         end
         if hasEq
-            verifyEqual(testCase, char(field(iv{1}, 'symbol')), X.independentSymbol(e.model.node), [where ': independent symbol']);
+            verifyEqual(testCase, cellfun(@(x) char(field(x, 'symbol')), iv, 'UniformOutput', false), ...
+                reshape(cellstr(X.independentSymbol(e.model.node)), 1, []), [where ': independent symbol']);
             verifyEqual(testCase, char(field(dv, 'symbol')), 'R', [where ': U5']);
         else
             verifyEmpty(testCase, field(iv{1}, 'symbol'), [where ': spline, no symbol']);
@@ -184,9 +222,69 @@ for i = 1:numel(k)
 end
 for m = {'Naka-Rushton function', 'double Gaussian direction tuning function', ...
         'difference of Gaussians function', 'Movshon 2005 frequency tuning function', ...
-        'log-Gaussian function'}
+        'log-Gaussian function', 'Priebe speed tuning function'}
     verifyTrue(testCase, counts.isKey(m{1}), ['no writer fixture fit of ' m{1}]);
 end
+end
+
+function testPriebeBlocksAreNamedBySymbol(testCase)
+% [Priebe speed fit terms] (Jess Haley, 2026-12-04; did-schema #477): the
+% speed writer's three blocks become three fits of EMPTY:0000462, each
+% coefficient its decided term and symbol with the v1 value in stored order,
+% xi held as a named constraint at 0 (fit_no_speed) and 1 (fit_fullspeed).
+% The writer's vector stores the held xi too (vis.speed.fit_nospeed: "xi is
+% always 0"); it is written only as the constraint, not also as a
+% coefficient, because S1 makes a symbol unique across the two lists, and
+% the round trip puts it back (testWriterFitsRoundTripFromTheirSymbols)
+requireSymbolField(testCase);
+X = expected();
+v1 = writerOutput('speedtuning_calc');
+out = did2.convert.v1_to_v2(v1, 'Validate', true, 'TargetVersion', 'did_v2');
+verifyEmpty(testCase, out.quarantine, 'speed: quarantined');
+fits = {};
+for d = 1:numel(out.migrated)
+    fits = [fits, fitsIn(out.migrated{d}.toStruct())]; %#ok<AGROW>
+end
+fprintf('testFitSymbolTerms: %d speed fit(s) written from 3 v1 blocks\n', numel(fits));
+verifyEqual(testCase, numel(fits), 3, 'speed: one fit per v1 block');
+symbols = {'A', 'zeta', 'xi', 'sigma_sf', 'sigma_tf', 'sf0', 'tf0'};
+seen = {};
+for f = 1:numel(fits)
+    e = fits{f};
+    verifyEqual(testCase, char(e.model.node), 'EMPTY:0000462', 'speed: model');
+    con = asItems(field(e, 'constraints'));
+    if isempty(con)
+        block = 'fit';
+    else
+        verifyEqual(testCase, numel(con), 1, 'speed: one constraint');
+        verifyEqual(testCase, char(con{1}.symbol), 'xi');
+        verifyEqual(testCase, char(con{1}.variable.node), 'EMPTY:0000487', 'xi: speed tuning exponent');
+        if double(con{1}.numeric) == 0
+            block = 'fit_no_speed';
+        else
+            verifyEqual(testCase, double(con{1}.numeric), 1);
+            block = 'fit_fullspeed';
+        end
+    end
+    seen{end+1} = block; %#ok<AGROW>
+    stored = reshape(double(v1.speed_tuning.(block).Priebe_fit_parameters), 1, []);
+    want = symbols;
+    if ~isempty(con)
+        verifyEqual(testCase, double(con{1}.numeric), stored(3), [block ': the stored xi is the held value']);
+        want(3) = [];
+        stored(3) = [];
+    end
+    coef = asItems(field(e, 'coefficients'));
+    verifyEqual(testCase, cellfun(@(x) char(x.symbol), coef, 'UniformOutput', false), want, block);
+    verifyEqual(testCase, cellfun(@(x) char(x.variable.node), coef, 'UniformOutput', false), ...
+        cellfun(@(s) X.coef(s), want, 'UniformOutput', false), [block ': terms']);
+    verifyEqual(testCase, cellfun(@(x) double(x.numeric), coef), stored, [block ': values']);
+    did2.build.checkFitSymbolsNamed(e, block);   % S1 holds
+    for s = [symbols, {'SF', 'TF', 'R'}]
+        verifyTrue(testCase, isToken(e.equation, s{1}), sprintf('%s: %s in the equation', block, s{1}));
+    end
+end
+verifyEqual(testCase, sort(seen), sort({'fit', 'fit_no_speed', 'fit_fullspeed'}));
 end
 
 function testWriterFitsRoundTripFromTheirSymbols(testCase)
@@ -202,6 +300,18 @@ for cls = writerClasses()
     verifyEmpty(testCase, r.invented, [cls{1} ': invented']);
     verifyEmpty(testCase, r.unplaced, sprintf('%s: unplaced: %s', cls{1}, strjoin(r.unplaced, '; ')));
 end
+end
+
+function testAStoredXiThatIsNotTheHeldValueIsNotPlaced(testCase)
+% the held xi is written only as its constraint, so the migrator accepts the
+% writer's stored xi only when it IS the held value; any other value has no
+% faithful naming and the document is carried whole (carry-056), not
+% rewritten to the held value
+v1 = writerOutput('speedtuning_calc');
+v1.speed_tuning.fit_no_speed.Priebe_fit_parameters(3) = 0.25;
+[carried, notes] = did2.unittest.helpers.carryNote({v1});
+verifyTrue(testCase, carried, 'a fit_no_speed whose stored xi is not 0 is carried');
+verifySubstring(testCase, notes, 'fit_no_speed.Priebe_fit_parameters');
 end
 
 % ===================== the rule (S1) ======================================
@@ -262,19 +372,23 @@ X.coef = containers.Map({ ...
     'Rsp', 'Rp', 'Op', 'sig', 'Rn', ...              % double Gaussian
     'a1', 'b1', 'a2', 'b2', ...                      % difference of Gaussians
     'k', 'fc', 'fh', 'B', 'C', ...                   % Movshon 2005
-    'a', 'b', 'c', 'd'}, { ...                       % log-Gaussian
+    'a', 'b', 'c', 'd', ...                          % log-Gaussian
+    'A', 'zeta', 'xi', 'sigma_sf', 'sigma_tf', 'sf0', 'tf0'}, { ...   % Priebe speed
     'EMPTY:0000469', 'EMPTY:0000465', 'EMPTY:0000470', 'EMPTY:0000471', ...
     'EMPTY:0000466', 'EMPTY:0000472', 'EMPTY:0000467', 'EMPTY:0000474', 'EMPTY:0000473', ...
     'EMPTY:0000476', 'EMPTY:0000477', 'EMPTY:0000478', 'EMPTY:0000479', ...
     'EMPTY:0000469', 'EMPTY:0000480', 'EMPTY:0000482', 'EMPTY:0000481', 'EMPTY:0000466', ...
-    'EMPTY:0000466', 'EMPTY:0000349', 'EMPTY:0000468', 'EMPTY:0000475'});
+    'EMPTY:0000466', 'EMPTY:0000349', 'EMPTY:0000468', 'EMPTY:0000475', ...
+    'EMPTY:0000469', 'EMPTY:0000488', 'EMPTY:0000487', 'EMPTY:0000485', 'EMPTY:0000486', ...
+    'EMPTY:0000483', 'EMPTY:0000484'});
 X.logGaussian = containers.Map({'a', 'b', 'c', 'd'}, ...
     {'EMPTY:0000466', 'EMPTY:0000349', 'EMPTY:0000468', 'EMPTY:0000475'});
 X.independent = struct('contrast', 'NCIT:C70754', 'oridir', 'NCIT:C42677', ...
-    'sf', 'NCIT:C75389', 'tf', 'NCIT:C25515');
+    'sf', 'NCIT:C75389', 'tf', 'NCIT:C25515', 'speed', {{'NCIT:C75389', 'NCIT:C25515'}});
 X.independentSymbol = containers.Map( ...
-    {'EMPTY:0000416', 'EMPTY:0000441', 'EMPTY:0000442', 'EMPTY:0000443', 'EMPTY:0000444'}, ...
-    {'c', 'theta', 'x', 'f', 'x'});
+    {'EMPTY:0000416', 'EMPTY:0000441', 'EMPTY:0000442', 'EMPTY:0000443', 'EMPTY:0000444', ...
+    'EMPTY:0000462'}, ...
+    {'c', 'theta', 'x', 'f', 'x', {'SF', 'TF'}});
 end
 
 function requireSymbolField(testCase)
@@ -292,7 +406,7 @@ end
 
 function names = writerClasses()
 names = {'oridirtuning_calc', 'contrastsensitivity_calc', 'spatial_frequency_tuning_calc', ...
-    'temporal_frequency_tuning_calc'};
+    'temporal_frequency_tuning_calc', 'speedtuning_calc'};
 if did2.unittest.helpers.schemaDeclares('tuning_curve', ...
         {'value', 'model_fit', 'metrics', 'relative_max_gain'})
     names{end+1} = 'contrasttuning_calc';   % carried (carry-056) until then
@@ -307,6 +421,8 @@ switch cls
         fam = 'contrast';
     case 'spatial_frequency_tuning_calc'
         fam = 'sf';
+    case 'speedtuning_calc'
+        fam = 'speed';
     otherwise
         fam = 'tf';
 end
@@ -317,7 +433,8 @@ files = struct('contrasttuning_calc', 'contrasttuning_calc.mock.1.json', ...
     'oridirtuning_calc', 'oridirtuning_calc.mock.1.json', ...
     'spatial_frequency_tuning_calc', 'spatial_frequency_tuning_calc.mock.6.json', ...
     'temporal_frequency_tuning_calc', 'temporal_frequency_tuning_calc.mock.4.json', ...
-    'contrastsensitivity_calc', 'contrastsensitivity_calc.mock.1.json');
+    'contrastsensitivity_calc', 'contrastsensitivity_calc.mock.1.json', ...
+    'speedtuning_calc', 'speedtuning_calc.mock.1.json');
 thisDir = fileparts(mfilename('fullpath'));
 f = fullfile(fileparts(thisDir), 'fixtures', 'ndi_writer_outputs', files.(cls));
 v1 = jsondecode(fileread(f));

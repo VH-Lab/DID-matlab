@@ -14,16 +14,41 @@ function e = jFitVariables(e, row, independent, response, unit)
 %   names every symbol] (S2), [fit symbol terms batch 1] (U5); tracked in
 %   Waltham-Data-Science/did-schema#474. Written only when the schema in use
 %   declares `symbol` (jFitSymbolsDeclared; the caller checks).
+%
+%   INDEPENDENT may hold several terms (the speed rows: Spatial and Temporal
+%   Frequency, [Priebe speed fit terms], Decided by Jess Haley, 2026-12-04;
+%   did-schema #477): one entry each, in order, the symbol the matching
+%   element of ROW.independentSymbol (then a cellstr) and the unit UNIT{k}
+%   (UNIT is then a cell of units, one per term).
 
-if isstruct(independent) && isfield(independent, 'node') && ~isempty(independent.node)
-    iv = struct('variable', did2.convert.registeredTerm(independent.node, independent.name));
-    if ~isempty(row.independentSymbol)
-        iv.symbol = row.independentSymbol;
+symbols = row.independentSymbol;
+if ~iscell(symbols)
+    symbols = {symbols};
+end
+if ~iscell(unit)
+    unit = {unit};
+end
+ivs = {};
+for k = 1:numel(independent)
+    t = independent(k);
+    if ~isstruct(t) || ~isfield(t, 'node') || isempty(t.node)
+        continue;
     end
-    if isstruct(unit) && ~isempty(unit) && ~all(cellfun(@isempty, struct2cell(unit)))
-        iv.unit = unit;
+    iv = struct('variable', did2.convert.registeredTerm(t.node, t.name));
+    if k <= numel(symbols) && ~isempty(symbols{k})
+        iv.symbol = symbols{k};
     end
-    e.independent_variables = did2.build.list(iv);
+    u = [];
+    if k <= numel(unit)
+        u = unit{k};
+    end
+    if isstruct(u) && ~isempty(u) && ~all(cellfun(@isempty, struct2cell(u)))
+        iv.unit = u;
+    end
+    ivs{end+1} = iv; %#ok<AGROW>
+end
+if ~isempty(ivs)
+    e.independent_variables = did2.build.list(ivs{:});
 end
 if isstruct(response) && isfield(response, 'node')
     dv = struct('variable', response);
