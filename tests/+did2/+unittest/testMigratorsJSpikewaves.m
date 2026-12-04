@@ -43,14 +43,14 @@ verifyEqual(testCase, sum(strcmp(names, did2.unittest.helpers.timeClassName())),
 times = byId(docs, f.id);
 assertNotEmpty(testCase, times, 'the v1 id is not on the spike-times calculation');
 verifyEqual(testCase, char(times.document_class.class_name), 'calculation');
-verifyEqual(testCase, char(times.statement.variable.node), 'GO:0001508');
+verifyEqual(testCase, char(did2.document.blockOf(times, 'statement').variable.node), 'GO:0001508');
 verifyEqual(testCase, dep(times, 'entity_id'), {f.element});
 verifyEqual(testCase, dep(times, 'method_id'), {f.params});
 [~, kind] = did2.convert.statementKind(times);
 verifyEqual(testCase, kind, 'time');
 % (2) the waveforms: input (1), the same method and element
 calcs = docs(strcmp(names, 'calculation'));
-waves = calcs{~strcmp(cellfun(@(d) char(d.base.id), calcs, 'UniformOutput', false), f.id)};
+waves = calcs{~strcmp(cellfun(@(d) char(did2.document.idOf(d)), calcs, 'UniformOutput', false), f.id)};
 [~, kind] = did2.convert.statementKind(waves);
 verifyEqual(testCase, kind, 'voltage');
 verifyEqual(testCase, dep(waves, 'input_id'), {f.id});
@@ -60,16 +60,16 @@ verifyEqual(testCase, dep(waves, 'time_reference_id'), dep(times, 'time_referenc
 
 % the bodies
 tb = ownedBy(docs, f.id);
-wb = ownedBy(docs, char(waves.base.id));
+wb = ownedBy(docs, char(did2.document.idOf(waves)));
 assertNotEmpty(testCase, tb);
 assertNotEmpty(testCase, wb);
-verifyEqual(testCase, double(tb.data.dimensions.n), 7);
-verifyEqual(testCase, char(tb.data.dimensions.term.node), 'GO:0001508');
-d = wb.data.dimensions;
+verifyEqual(testCase, double(did2.document.blockOf(tb, 'data').dimensions.n), 7);
+verifyEqual(testCase, char(did2.document.blockOf(tb, 'data').dimensions.term.node), 'GO:0001508');
+d = did2.document.blockOf(wb, 'data').dimensions;
 verifyEqual(testCase, double([d.n]), [7, f.nSamples, f.nChannels]);
 verifyEqual(testCase, reshape(arrayfun(@(x) char(x.term.node), d, 'UniformOutput', false), 1, []), ...
     {'GO:0001508', 'om:Time', 'NCIT:C44170'});
-verifyEqual(testCase, char(wb.data.datum_order), 'C');
+verifyEqual(testCase, char(did2.document.blockOf(wb, 'data').datum_order), 'C');
 verifyEqual(testCase, dep(wb, 'key_id'), {f.id});
 % the epoch anchor (D3)
 a = byId(docs, dep(times, 'time_reference_id'));
@@ -99,7 +99,7 @@ docs = structs(out.migrated);
 names = cellfun(@(d) char(d.document_class.class_name), docs, 'UniformOutput', false);
 verifyEqual(testCase, sum(strcmp(names, 'calculation')), 2);
 tb = ownedBy(docs, f.id);
-verifyEqual(testCase, double(tb.data.dimensions.n), 0);
+verifyEqual(testCase, double(did2.document.blockOf(tb, 'data').dimensions.n), 0);
 r = roundTrip(f, out);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'zero spikes', vswRecordPaths());
 [vsw, tbin, problem] = did2.convert.roundtrip.spikewavesFiles(out.migrated, f.epoch);
@@ -366,7 +366,7 @@ ctx = struct('docs', {docs}, ...
     'byId', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
     'referrers', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 for k = 1:numel(docs)
-    id = char(docs{k}.base.id);
+    id = char(did2.document.idOf(docs{k}));
     if ~isKey(ctx.byId, id); ctx.byId(id) = k; end
     if ~isfield(docs{k}, 'depends_on'); continue; end
     dd = docs{k}.depends_on;
@@ -405,7 +405,7 @@ function d = byId(docs, id)
 d = [];
 if iscell(id); id = id{1}; end
 for k = 1:numel(docs)
-    if strcmp(char(docs{k}.base.id), id); d = docs{k}; return; end
+    if strcmp(char(did2.document.idOf(docs{k})), id); d = docs{k}; return; end
 end
 end
 

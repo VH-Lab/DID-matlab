@@ -137,7 +137,7 @@ verifyNotEmpty(testCase, obs, 'no voltage_observation was emitted for an n-trode
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'specimen_1');   % the SPECIMEN
 verifyEqual(testCase, depValue(obs, 'instrument_id'), 'el_1');      % the electrode (T7)
 verifyEqual(testCase, obs.get('statement.variable').name, 'voltage');
-verifyTrue(testCase, logical(obs.get('value.data_body')), ...
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs), ...
     'the recording''s value is its epoch files: data_body must be true');
 % timing: the EPOCH, not the session (one observation per element per epoch)
 anchor = docById(out, depValue(obs, 'time_reference_id'));
@@ -466,8 +466,9 @@ for k = 1:size(cases, 1)
     assertNotEmpty(testCase, obs, ty);
     s = obs.toStruct();
     m = [];
-    if isfield(s, 'interaction') && isstruct(s.interaction) && isfield(s.interaction, 'method')
-        m = s.interaction.method;
+    ib = did2.document.blockOf(s, 'interaction');
+    if isstruct(ib) && isfield(ib, 'method')
+        m = ib.method;
     end
     if isempty(node)
         verifyTrue(testCase, isempty(m) || ~isfield(m, 'term') || isempty(m.term), ...
@@ -575,7 +576,7 @@ kind = assertionWithVariable(out, 'Equipment Type');
 verifyNotEmpty(testCase, kind, 'no Equipment Type assertion');
 if ~isempty(kind)
     verifyEqual(testCase, char(kind.get('statement.variable').node), 'NCIT:C178920');
-    value = kind.get('term.value');
+    value = did2.unittest.helpers.valueCell(kind);
     verifyEqual(testCase, char(value.node), 'SNOMEDCT:36645008');
     verifyEqual(testCase, char(value.name), 'Stimulator');
 end

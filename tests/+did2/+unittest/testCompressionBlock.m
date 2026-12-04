@@ -220,13 +220,13 @@ did2.unittest.helpers.compressionBlockSchema(testCase);
 sid = testCase.TestData.sid;
 body = did2.build.opaqueBody(did.ido.unique_id(), 'EDAM:format_2333', ...
     'Compression', 'gzip', 'SessionId', sid);   % validated by the builder
-verifyTrue(testCase, isstruct(body.data_body.compression));
-verifyEqual(testCase, did2.build.compressionCodec(body.data_body.compression), 'gzip');
+verifyTrue(testCase, isstruct(did2.document.blockOf(body, 'data_body').compression));
+verifyEqual(testCase, did2.build.compressionCodec(did2.document.blockOf(body, 'data_body').compression), 'gzip');
 % a char where the schema declares the block is refused by the validator
 bad = body;
 bad.data_body.compression = 'gzip';
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(bad), ?MException);
 % a body with no compression has none
 plain = did2.build.opaqueBody(did.ido.unique_id(), 'EDAM:format_2333', 'SessionId', sid);
-verifyFalse(testCase, isfield(plain.data_body, 'compression') && ~isempty(plain.data_body.compression));
+verifyFalse(testCase, isfield(did2.document.blockOf(plain, 'data_body'), 'compression') && ~isempty(did2.document.blockOf(plain, 'data_body').compression));
 end

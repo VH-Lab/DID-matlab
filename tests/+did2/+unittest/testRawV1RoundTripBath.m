@@ -481,8 +481,8 @@ for k = 1:numel(ing)
     verifyEqual(testCase, ing{k}.concentration.source_unit.node, 'om:molar', sprintf('ingredient %d', k));
     verifyEqual(testCase, ing{k}.concentration.source_unit.name, 'molar', sprintf('ingredient %d', k));
 end
-verifyEqual(testCase, f.formulation.value.ph.source_unit.node, 'UO:0000196');
-verifyEqual(testCase, f.formulation.value.ph.source_unit.name, 'pH');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(f).ph.source_unit.node, 'UO:0000196');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(f).ph.source_unit.name, 'pH');
 txt = strjoin(cellfun(@(d) jsonencode(d.toStruct()), mine, 'UniformOutput', false), ' ');
 verifyEmpty(testCase, strfind(txt, 'OM:MolarVolumeUnit'), 'OM:MolarVolumeUnit was written');
 verifyEmpty(testCase, strfind(txt, 'OM:Acidity'), 'OM:Acidity was written');
@@ -570,7 +570,7 @@ subs = {};
 for j = 1:numel(ids)
     for k = 1:numel(docs)
         if strcmp(char(docs{k}.get('base.id')), char(ids(j).document_id))
-            subs{end+1} = docs{k}.get('chemical.value').substance; %#ok<AGROW>
+            subs{end+1} = did2.unittest.helpers.valueCell(docs{k}).substance; %#ok<AGROW>
         end
     end
 end
@@ -623,7 +623,7 @@ for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
     ids = cellfun(@(d) char(d.get('base.id')), mine, 'UniformOutput', false);
     e = epochEntity(v1);
     out.migrated{end+1} = did2.document(e);
-    keep = {e.base.id};
+    keep = {did2.document.idOf(e)};
     if did2.convert.timeModel()
         % THE TIME MODEL: [a bath on an epoch names the epoch's time on its
         % clock] (Decided by Jess Haley, 2026-12-02, R4): the epoch holds its
@@ -632,7 +632,7 @@ for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
         clk = char(out.deferred_bath_anchors(1).epoch_clock);
         span = [0 10];
         if ~contains(clk, 'dev_local_time'); span = [739321.5 739322]; end
-        et = did2.convert.epochTime(char(e.base.id), clk, span(1), span(2), ...
+        et = did2.convert.epochTime(char(did2.document.idOf(e)), clk, span(1), span(2), ...
             'SessionId', char(v1.base.session_id), 'CreationTimestamp', char(v1.base.datestamp));
         assertNotEmpty(testCase, et, [label ': premise: the epoch''s time builds']);
         out.migrated{end+1} = did2.document(et);
@@ -772,7 +772,7 @@ for k = 1:size(rows, 1)
     assertTrue(testCase, isfield(c, 'molar') && ~isempty(c.molar), [label ': no molar']);
     verifyEqual(testCase, c.molar, rows{k, 3}, 'RelTol', 1e-12, label);
 end
-verifyEmpty(testCase, did2.convert.migrationReport('gaps', f.base.id), 'no gap');
+verifyEmpty(testCase, did2.convert.migrationReport('gaps', did2.document.idOf(f)), 'no gap');
 r = did2.convert.roundtrip.check(v1, mine);
 verifyFalse(testCase, r.carried);
 verifyFalse(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), describeLost(r));
@@ -810,7 +810,7 @@ ing = ingredientsOf(f);
 verifyEqual(testCase, ing{2}.concentration.source_numeric, 3);
 verifyFalse(testCase, isfield(ing{2}.concentration, 'molar') ...
     && ~isempty(ing{2}.concentration.molar), 'a molar for a number with no unit');
-g = did2.convert.migrationReport('gaps', f.base.id);
+g = did2.convert.migrationReport('gaps', did2.document.idOf(f));
 verifyEqual(testCase, {g.field}, {'formulation.value.ingredients(2).concentration.canonical'});
 end
 
@@ -825,11 +825,11 @@ for c = {{'mOsm/L', 290, 0.29}, {'Osm/L', 0.3, 0.3}, {'mOsM', 300, 0.3}, ...
     [mine, out] = bathOutputs(v1);
     verifyEqual(testCase, out.deferred_bath_resolution.baths_carried_unread_unit, 0, [u ': carried']);
     f = formulationOf(mine);
-    o = f.formulation.value.osmolarity;
+    o = did2.unittest.helpers.valueCell(f).osmolarity;
     verifyEqual(testCase, o.source_numeric, value, u);
     assertTrue(testCase, isfield(o, 'osmolar') && ~isempty(o.osmolar), [u ': no osmolar']);
     verifyEqual(testCase, o.osmolar, expected, 'RelTol', 1e-12, u);
-    verifyEmpty(testCase, did2.convert.migrationReport('gaps', f.base.id), [u ': a gap']);
+    verifyEmpty(testCase, did2.convert.migrationReport('gaps', did2.document.idOf(f)), [u ': a gap']);
     did2.convert.migrationReport('end');
 end
 end
@@ -847,10 +847,10 @@ for u = {'mOsm', 'mOsm/kg', ''}
     label = ['"' u{1} '"'];
     verifyEqual(testCase, out.deferred_bath_resolution.baths_carried_unread_unit, 0, [label ': carried']);
     f = formulationOf(mine);
-    o = f.formulation.value.osmolarity;
+    o = did2.unittest.helpers.valueCell(f).osmolarity;
     verifyEqual(testCase, o.source_numeric, 290, label);
     verifyFalse(testCase, isfield(o, 'osmolar') && ~isempty(o.osmolar), [label ': an osmolar']);
-    g = did2.convert.migrationReport('gaps', f.base.id);
+    g = did2.convert.migrationReport('gaps', did2.document.idOf(f));
     verifyEqual(testCase, {g.field}, {'formulation.value.osmolarity.osmolar'}, label);
     did2.convert.migrationReport('end');
 end
@@ -880,7 +880,7 @@ end
 end
 
 function c = ingredientsOf(f)
-c = f.formulation.value.ingredients;
+c = did2.unittest.helpers.valueCell(f).ingredients;
 if isstruct(c)
     c = num2cell(c);
 end
@@ -1013,7 +1013,7 @@ v1 = dabBath(oneDrug());
 [mine, out] = bathOutputs(v1);
 verifyEmpty(testCase, quarantinedBaths(out), 'left quarantined');
 e = epochEntity(v1);
-t = did2.convert.epochTime(e.base.id, 'dev_local_time', 0, 100, 'Owner', 'stim_1', ...
+t = did2.convert.epochTime(did2.document.idOf(e), 'dev_local_time', 0, 100, 'Owner', 'stim_1', ...
     'SessionId', v1.base.session_id);
 assertNotEmpty(testCase, t, 'no epoch time on dev_local_time');
 out.migrated{end+1} = did2.document(e);
@@ -1024,12 +1024,12 @@ verifyEqual(testCase, out.epoch_mint.bath_anchors_carried_no_epoch_time, 0, 'car
 manip = docById(out.migrated, v1.base.id);
 assertNotEmpty(testCase, manip, 'the bath''s manipulation is gone');
 verifyEqual(testCase, manip.document_class.class_name, 'manipulation');
-verifyEqual(testCase, edgeOf(manip, 'time_reference_id'), {t.base.id}, ...
+verifyEqual(testCase, edgeOf(manip, 'time_reference_id'), {did2.document.idOf(t)}, ...
     'the bath does not name the epoch''s time on its clock');
-named = docById(out.migrated, t.base.id);
+named = docById(out.migrated, did2.document.idOf(t));
 assertNotEmpty(testCase, named, 'the epoch''s time is not in the batch');
-verifyEqual(testCase, edgeOf(named, 'frame_id'), {e.base.id}, 'the time is not framed by the epoch');
-verifyEqual(testCase, edgeOf(named, 'origin_id'), {e.base.id}, 'the time does not count from the epoch');
+verifyEqual(testCase, edgeOf(named, 'frame_id'), {did2.document.idOf(e)}, 'the time is not framed by the epoch');
+verifyEqual(testCase, edgeOf(named, 'origin_id'), {did2.document.idOf(e)}, 'the time does not count from the epoch');
 % the bath's documents, less the session time it no longer names, with its
 % epoch and the epoch's time
 ids = cellfun(@(d) char(d.get('base.id')), mine, 'UniformOutput', false);
@@ -1037,9 +1037,9 @@ docs = {};
 seen = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
-    id = char(b.base.id);
+    id = char(did2.document.idOf(b));
     if any(strcmp(seen, id)); continue; end
-    keep = any(strcmp(id, {e.base.id, t.base.id})) ...
+    keep = any(strcmp(id, {did2.document.idOf(e), did2.document.idOf(t)})) ...
         || (any(strcmp(id, ids)) && ~strcmp(b.document_class.class_name, 'time_reference'));
     if keep
         docs{end+1} = out.migrated{k}; %#ok<AGROW>
@@ -1100,7 +1100,7 @@ v1 = dabBath(oneDrug());
 docs = structs(bathOutputs(v1));
 for k = 1:numel(docs)
     if strcmp(docs{k}.document_class.class_name, 'formulation')
-        ing = docs{k}.formulation.value.ingredients;
+        ing = did2.unittest.helpers.valueCell(docs{k}).ingredients;
         % the new numeric shape: what the source wrote is source_numeric
         if iscell(ing)
             ing{1}.concentration.source_numeric = 1e-6;

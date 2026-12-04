@@ -130,8 +130,8 @@ if did2.convert.timeModel()
         'the fold arm is 1 -> intensity_observation + sampled_body (time inline)');
     verifyEqual(testCase, nLeafJ(out.migrated, 'time_reference'), 0);
     b = obs.toStruct();
-    verifyTrue(testCase, isfield(b, 'interaction') && isfield(b.interaction, 'time_reference') ...
-        && ~isempty(b.interaction.time_reference), 'the stack''s time is inline');
+    verifyTrue(testCase, isfield(did2.document.blockOf(b, 'interaction'), 'time_reference') ...
+        && ~isempty(did2.document.blockOf(b, 'interaction').time_reference), 'the stack''s time is inline');
     verifyEqual(testCase, edges, {'entity_id', 'frame_id'});
     verifyNotEmpty(testCase, depVal(obs, 'frame_id'));
 else
@@ -163,7 +163,7 @@ unitId = v1.base.id;
 keep = true(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
     d = out.migrated{k}.toStruct();
-    if isfield(d, 'base') && strcmp(char(d.base.id), probeId)
+    if strcmp(char(did2.document.idOf(d)), probeId)
         keep(k) = false;
         continue;
     end
@@ -260,7 +260,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'group');
 verifyEqual(testCase, doc.get('document_class.schema_version'), 'did_v2');
 verifyEqual(testCase, doc.get('entity.local_identifier'), 'cohortA');
 % bare identity: is_group / is_biological must NOT be present in V_eta
-sub = doc.get('entity');
+sub = did2.document.blockOf(doc, 'entity');
 verifyFalse(testCase, isfield(sub, 'is_group'));
 verifyFalse(testCase, isfield(sub, 'is_biological'));
 end
@@ -367,8 +367,8 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(a), 'assertion+term');
 % the entity type -> the asserted variable; the ontology id + label -> the value
 % the registry label for NCIT:C45293 is 'Species' (#88 writes registry labels)
 verifyEqual(testCase, a.get('statement.variable').name, 'Species');
-verifyEqual(testCase, a.get('term.value').node, 'NCBITaxon:6239');
-verifyEqual(testCase, a.get('term.value').name, 'Caenorhabditis elegans');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(a).node, 'NCBITaxon:6239');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(a).name, 'Caenorhabditis elegans');
 verifyEqual(testCase, depVal(a, 'entity_id'), 'subj_007');
 % an assertion is timeless: #88 class `assertion`, not an interaction
 verifyEqual(testCase, a.get('document_class.class_name'), 'assertion');
@@ -386,7 +386,7 @@ v1.openminds = struct('openminds_type', 'https://openminds.om-i.org/types/Geneti
 out = runJ(v1);
 a = out.migrated{1};
 verifyEqual(testCase, a.get('statement.variable').name, 'genetic strain type');
-verifyEqual(testCase, a.get('term.value').node, 'X:1');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(a).node, 'X:1');
 end
 
 function testAnOpenmindsIdThatDoesNotRebuildIsCarried(testCase)
@@ -431,7 +431,7 @@ a = out.migrated{1};
 % NCIT:C14419 "Organism Strain" (Jess Haley, 2026-11-03), not the label 'strain'
 verifyEqual(testCase, a.get('statement.variable').name, 'Organism Strain');
 verifyEqual(testCase, a.get('statement.variable').node, 'NCIT:C14419');
-verifyEqual(testCase, a.get('term.value').name, 'OP50-GFP');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(a).name, 'OP50-GFP');
 end
 
 function testAnOpenmindsIdRebuildsThroughTheEquivalentList(testCase)
@@ -698,7 +698,7 @@ end
 end
 
 function c = countValue(doc)
-v = doc.get('count.value');
+v = did2.unittest.helpers.valueCell(doc);
 if iscell(v); v = v{1}; end
 c = v(1).count;
 end
@@ -981,7 +981,7 @@ m = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(m), 'manipulation+time');
 verifyEqual(testCase, m.get('base.id'), 'tr_01');
 verifyEqual(testCase, m.get('statement.variable').node, 'EMPTY:0000199');
-t = m.get('time.value');
+t = did2.unittest.helpers.valueCell(m);
 verifyEqual(testCase, t(1).source_numeric, 6.5);   % the new numeric shape
 verifyEqual(testCase, t(1).seconds, 6.5 * 3600, 'AbsTol', 1e-9);
 verifyEqual(testCase, t(1).source_unit.name, 'hour');
@@ -1033,7 +1033,7 @@ verifyEqual(testCase, a.get('absolute_time_reference.value.start.source_value'),
 verifyNotEmpty(testCase, a.get('absolute_time_reference.value.start.utc'));
 verifyEqual(testCase, depVal(d, 'time_reference_id'), a.get('base.id'));
 site = regionKindJ(testCase, out.migrated, 'subj_007');
-verifyEqual(testCase, site.get('term.value').node, 'UBERON:0001179');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(site).node, 'UBERON:0001179');
 end
 
 function testTreatmentDrugWithNoOnsetIsAnchoredDuringTheSession(testCase)
@@ -1089,8 +1089,8 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'manipulation+dose');
 % #88 dose chain: dose -> formulation_id -> formulation (ingredient entry carries
 % the amount) -> ingredient_id -> chemical (the substance)
 [f, c] = doseChainJ(out.migrated, d);
-verifyEqual(testCase, c.get('chemical.value').substance.name, 'haloperidol');
-verifyEqual(testCase, f.get('formulation.value').ingredients(1).concentration.source_numeric, 5);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(c).substance.name, 'haloperidol');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(f).ingredients(1).concentration.source_numeric, 5);
 % [canonical absent only as needs info] (Jess Haley, 2026-10-30): a number with
 % no unit keeps its source_value, has no canonical, and the canonical is
 % listed as a gap in the migration report
@@ -1098,7 +1098,7 @@ fs = f.toStruct();
 assertNotEmpty(testCase, gapFieldsJ(fs), 'the missing canonical is not listed as a gap');
 verifyEqual(testCase, gapFieldsJ(fs), ...
     {'formulation.value.ingredients(1).concentration.canonical'});
-verifyFalse(testCase, isfield(fs.base, 'needs_info'), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(fs, 'base'), 'needs_info'), ...
     'the document no longer says what its source left out ([migration record])');
 verifyEqual(testCase, d.get('statement.variable').name, 'haloperidol');
 % a body site (a brain area) -> a dose; the row gives no amount unit -> no
@@ -1108,7 +1108,7 @@ verifyEqual(testCase, routeUnknownCount(out, 'treatment_drug'), 0);
 % the site node survives the universalRenames snake-casing (location_ontologyNode
 % -> location_ontology_node), on the region part's kind assertion
 site = regionKindJ(testCase, out.migrated, 'subj_007');
-verifyEqual(testCase, site.get('term.value').node, regNode('uberon:0002436'));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(site).node, regNode('uberon:0002436'));
 end
 
 function testAnIngredientWithNoAmountIsListedWithNoValue(testCase)
@@ -1126,7 +1126,7 @@ d = out.migrated{1};
 assertEqual(testCase, did2.unittest.helpers.classKey(d), 'manipulation+dose');
 f = doseChainJ(out.migrated, d);
 fs = f.toStruct();
-ing = fs.formulation.value.ingredients;
+ing = did2.unittest.helpers.valueCell(fs).ingredients;
 assertEqual(testCase, numel(ing), 2, 'both ingredients are listed');
 verifyEqual(testCase, numel(dependencyIds(fs, 'ingredient_id')), 2);
 verifyEqual(testCase, ing(1).concentration.source_numeric, 5);
@@ -1148,7 +1148,7 @@ assertTrue(testCase, isfield(n, 'gap'), 'the gaps are counted');
 verifyEqual(testCase, n.gap.count, 3);
 % and the call's migration report lists them, by document
 r = out.migration_report;
-verifyEqual(testCase, sum(strcmp({r.gaps.document_id}, fs.base.id)), 2);
+verifyEqual(testCase, sum(strcmp({r.gaps.document_id}, did2.document.idOf(fs))), 2);
 verifyEqual(testCase, sum(strcmp({r.gaps.document_id}, d.get('base.id'))), 1);
 % the formulation validates as written
 did2.schema.cache.shared().validateDocument(fs);
@@ -1255,8 +1255,8 @@ verifyEqual(testCase, numel(out.migrated), 7);
 d = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'manipulation+dose');
 [f, c] = doseChainJ(out.migrated, d);
-verifyEqual(testCase, c.get('chemical.value').substance.name, 'pAAV-hSyn-hChR2(H134R)-EYFP');
-conc = f.get('formulation.value').ingredients(1).concentration;
+verifyEqual(testCase, did2.unittest.helpers.valueCell(c).substance.name, 'pAAV-hSyn-hChR2(H134R)-EYFP');
+conc = did2.unittest.helpers.valueCell(f).ingredients(1).concentration;
 verifyEqual(testCase, conc.source_numeric, 1000);
 % [virus dilution needs info] (Decided by Jess Haley, 2026-10-31, did-schema
 % did_v2_go_forward_class_audit.md; docs/V2_PLAN.md G71): a dilution is a
@@ -1284,7 +1284,7 @@ verifyEqual(testCase, routeUnknownCount(out, 'virus_injection'), 0);
 % site node survives snake-casing (virusLocation_OntologyName -> virus_location_ontology_name),
 % on the region part's kind assertion
 site = regionKindJ(testCase, out.migrated, 'subj_007');
-verifyEqual(testCase, site.get('term.value').node, regNode('uberon:0002436'));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(site).node, regNode('uberon:0002436'));
 end
 
 function testTreatmentDrugInTheBathIsAnImmersion(testCase)
@@ -1317,7 +1317,7 @@ end
 verifyNotEmpty(testCase, form);
 if ~isempty(form)
     verifyEqual(testCase, form.get('document_class.class_name'), 'formulation');
-    conc = form.get('formulation.value').ingredients(1).concentration;
+    conc = did2.unittest.helpers.valueCell(form).ingredients(1).concentration;
     verifyEqual(testCase, conc.source_numeric, 1e-5, 'AbsTol', 1e-12);
     % [canonical absent only as needs info] (Jess Haley, 2026-10-30): the
     % unit table knows Molar (om:molar), so the canonical is filled.
@@ -1375,7 +1375,7 @@ for c = 1:size(cases, 1)
             [label ': a known concentration unit does not carry']);
         form = firstOfClassJ(out.migrated, 'formulation');
         assertNotEmpty(testCase, form, label);
-        conc = form.get('formulation.value').ingredients(1).concentration;
+        conc = did2.unittest.helpers.valueCell(form).ingredients(1).concentration;
         verifyEqual(testCase, conc.source_numeric, 2.5e-6, 'AbsTol', 1e-15, label);
         verifyTrue(testCase, isfield(conc, 'molar'), [label ': molar filled']);
         if isfield(conc, 'molar')
@@ -1419,7 +1419,7 @@ for L = 1:size(locs, 1)
         [label ': a known concentration unit does not carry']);
     form = firstOfClassJ(out.migrated, 'formulation');
     assertNotEmpty(testCase, form, label);
-    conc = form.get('formulation.value').ingredients(1).concentration;
+    conc = did2.unittest.helpers.valueCell(form).ingredients(1).concentration;
     verifyEqual(testCase, conc.source_numeric, 10, label);
     verifyTrue(testCase, isfield(conc, 'liters_per_liter'), [label ': liters_per_liter filled']);
     if isfield(conc, 'liters_per_liter')
@@ -1496,7 +1496,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 7);
 d = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'manipulation+dose');
-dv = d.get('dose.value');
+dv = did2.unittest.helpers.valueCell(d);
 verifyDoseVolumeGapJ(testCase, d, dv);   % the solution's volume is unrecorded
 assertEqual(testCase, numel(dv.ingredients), 1, 'one per-ingredient amount');
 a = dv.ingredients(1).amount_per_body_mass;
@@ -1508,7 +1508,7 @@ verifyEqual(testCase, a.grams_per_gram, 0.25e-6, 'AbsTol', 1e-15);
 verifyEqual(testCase, a.source_unit.node, ...
     did2.convert.registeredTerm('SNOMED:396163008', '').node);
 [f, c] = doseChainJ(out.migrated, d);
-verifyEqual(testCase, c.get('chemical.value').substance.name, 'alprazolam');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(c).substance.name, 'alprazolam');
 verifyEqual(testCase, depVal(d, 'ingredient_id'), c.get('base.id'), ...
     'the ingredient_id edge names the alprazolam chemical');
 % the per-body-mass amount is the dose's, not the ingredient's concentration:
@@ -1516,7 +1516,7 @@ verifyEqual(testCase, depVal(d, 'ingredient_id'), c.get('base.id'), ...
 % ([formulation amount needs info], Jess Haley, 2026-10-31; NaN until then)
 verifyIngredientNoAmountJ(testCase, f, 1);
 site = regionKindJ(testCase, out.migrated, 'subj_007');
-verifyEqual(testCase, site.get('term.value').node, 'UBERON:0001179');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(site).node, 'UBERON:0001179');
 verifyEqual(testCase, routeUnknownCount(out, 'treatment_drug'), 0);
 end
 
@@ -1560,7 +1560,7 @@ out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 d = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'manipulation+dose');
-v = d.get('dose.value');
+v = did2.unittest.helpers.valueCell(d);
 verifyFalse(testCase, isfield(v, 'mass') && isstruct(v.mass) && ~isempty(v.mass) ...
     && isfield(v.mass, 'grams') && ~isempty(v.mass.grams), ...
     'a mass row naming a chemical is not the top-level mass');
@@ -1572,7 +1572,7 @@ verifyEqual(testCase, v.volume.source_numeric, 0.5);
 [f, c] = doseChainJ(out.migrated, d);
 verifyEqual(testCase, depVal(d, 'ingredient_id'), c.get('base.id'), ...
     'the entry is paired with the alprazolam chemical');
-ing = f.get('formulation.value').ingredients;
+ing = did2.unittest.helpers.valueCell(f).ingredients;
 if iscell(ing); ing = [ing{:}]; end
 verifyEqual(testCase, numel(ing), 2);
 % an amount taken by the dose is not also an ingredient concentration: each
@@ -1592,7 +1592,7 @@ v1 = treatmentDrugDoc('td_mol', sprintf(['ontologyName,name,value,ontologyUnit,u
     'UBERON:0001179', 'peritoneal cavity');
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
-v = out.migrated{1}.get('dose.value');
+v = did2.unittest.helpers.valueCell(out.migrated{1});
 assertEqual(testCase, numel(v.ingredients), 1);
 verifyEqual(testCase, v.ingredients(1).substance_amount.moles, 3e-3, 'AbsTol', 1e-15);
 verifyEqual(testCase, v.ingredients(1).substance_amount.source_numeric, 3);
@@ -1637,11 +1637,11 @@ v1 = treatmentDrugDoc('td_named_mass', sprintf(['ontologyName,name,value,ontolog
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 d = out.migrated{1};
-v = d.get('dose.value');
+v = did2.unittest.helpers.valueCell(d);
 assertEqual(testCase, numel(v.ingredients), 1);
 verifyEqual(testCase, v.ingredients(1).mass.grams, 0.5e-3, 'AbsTol', 1e-15);
 [~, c] = doseChainJ(out.migrated, d);
-verifyEqual(testCase, c.get('chemical.value').substance.name, 'alprazolam');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(c).substance.name, 'alprazolam');
 verifyEqual(testCase, depVal(d, 'ingredient_id'), c.get('base.id'));
 verifyDoseVolumeGapJ(testCase, d, v);
 end
@@ -1675,7 +1675,7 @@ v1 = treatmentDrugDoc('td_same_vols', sprintf(['ontologyName,name,value,ontology
     'UBERON:0001179', 'peritoneal cavity');
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
-v = out.migrated{1}.get('dose.value');
+v = did2.unittest.helpers.valueCell(out.migrated{1});
 verifyEqual(testCase, v.volume.source_numeric, 1);
 verifyFalse(testCase, isfield(out.summary.migration_notes, 'dose_amount_conflict'));
 end
@@ -1705,8 +1705,9 @@ for k = 1:size(cases, 1)
     txt = jsonencode(ds);
     verifyFalse(testCase, contains(txt, 'NaN') || contains(txt, 'null'), ...
         [label ': an amount was written: ' txt]);
-    verifyTrue(testCase, ~isfield(ds.dose, 'value') || isempty(ds.dose.value) ...
-        || ~isfield(ds.dose.value, 'ingredients') || isempty(ds.dose.value.ingredients), ...
+    dv = did2.unittest.helpers.valueCell(ds);
+    verifyTrue(testCase, isempty(dv) ...
+        || ~isfield(dv, 'ingredients') || isempty(dv.ingredients), ...
         [label ': an ingredient entry with no amount']);
     [fields, reasons] = gapFieldsJ(ds);
     hit = find(strcmp(fields, field), 1);
@@ -1769,7 +1770,7 @@ if ~isempty(form)
     % ingredient states one, so each entry has no amount and is listed as a
     % gap; the blank value is accepted ([formulation amount needs info],
     % Decided by Jess Haley, 2026-10-31; docs/V2_PLAN.md G67 (a)), not NaN
-    ing = form.get('formulation.value').ingredients;
+    ing = did2.unittest.helpers.valueCell(form).ingredients;
     if iscell(ing); ing = [ing{:}]; end
     verifyEqual(testCase, numel(ing), 2, 'the virus and the diluent are listed');
     verifyFalse(testCase, isfield(ing, 'concentration') ...
@@ -1881,7 +1882,7 @@ out = runJ(v1);
 verifyEqual(testCase, numel(out.migrated), 2);   % obs + anchor
 o = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(o), 'observation+term');
-verifyEqual(testCase, o.get('term.value').node, regNode('uberon:0002436'));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(o).node, regNode('uberon:0002436'));
 % variable "anatomical location" is NCIT:C13717 "Anatomic Site" (Jess Haley,
 % 2026-10-21 [anatomy variable terms])
 verifyEqual(testCase, o.get('statement.variable').node, 'NCIT:C13717');
@@ -2032,7 +2033,7 @@ obs = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
 verifyEqual(testCase, obs.get('base.id'), 'img_01');     % id PRESERVED
 verifyEqual(testCase, depVal(obs, 'entity_id'), 'subj_007');
-verifyTrue(testCase, logical(obs.get('value.data_body')));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 % dtype comes from the parameters block, never guessed from the pixels
 verifyEqual(testCase, obs.get('value.data_type'), 'uint8');
 names = cellfun(@(d) did2.unittest.helpers.classKey(d), out.migrated, ...
@@ -2114,7 +2115,7 @@ names = cellfun(@(d) did2.unittest.helpers.classKey(d), out.migrated, ...
 obs = out.migrated{strcmp(names, 'observation+intensity')};
 % An empty field is left out of the document, so "no notes" is the field
 % being absent, or present and empty.
-stmt = obs.documentProperties.statement;
+stmt = did2.document.blockOf(obs.documentProperties, 'statement');
 verifyTrue(testCase, ~isfield(stmt, 'notes') || isempty(stmt.notes), ...
     'an image with no label writes no notes');
 end
@@ -2186,13 +2187,13 @@ out = runJ(v1);
 b = firstOfClassJ(out.migrated, 'sampled_body');
 assertNotEmpty(testCase, b, 'the type''s range folds');
 bs = b.toStruct();
-verifyFalse(testCase, isfield(bs.data_body, 'conditions') && ~isempty(bs.data_body.conditions), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(bs, 'data_body'), 'conditions') && ~isempty(did2.document.blockOf(bs, 'data_body').conditions), ...
     'the type''s range is not written');
 v1.imageStack_parameters.data_limits = [10 200];
 out = runJ(v1);
 b = firstOfClassJ(out.migrated, 'sampled_body');
 assertNotEmpty(testCase, b, 'another range folds too');
-c = b.toStruct().data_body.conditions;
+c = did2.document.blockOf(b.toStruct(), 'data_body').conditions;
 if iscell(c); c = c{1}; end
 verifyEqual(testCase, char(c(1).variable.node), 'EMPTY:0000402');
 verifyEqual(testCase, double(c(1).numeric(:)'), [10 200]);   % the new numeric shape
@@ -2384,7 +2385,7 @@ verifyEqual(testCase, obs.get('statement.variable').node, 'NCIT:C221750');
 verifyEqual(testCase, obs.get('statement.notes'), 'a two-photon stack');
 verifyEqual(testCase, depVal(obs, 'entity_id'), 'subj_007');
 verifyEqual(testCase, obs.get('value.data_type'), 'uint16');
-verifyTrue(testCase, logical(obs.get('value.data_body')));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 sb = out.migrated{2};
 verifyEqual(testCase, did2.unittest.helpers.classKey(sb), 'sampled_body');
 verifyEqual(testCase, depVal(sb, 'owner_id'), obs.get('base.id'));
@@ -2489,7 +2490,7 @@ verifyEqual(testCase, nLeafJ(out.migrated, 'observation+intensity'), 1);
 obs = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
 s = obs.toStruct();   % not stated: the field is absent or empty
-verifyTrue(testCase, ~isfield(s.value, 'data_type') || isempty(s.value.data_type));
+verifyTrue(testCase, ~isfield(did2.document.blockOf(s, 'value'), 'data_type') || isempty(did2.document.blockOf(s, 'value').data_type));
 end
 
 function testSourceDatestampIsKept(testCase)
@@ -3078,7 +3079,7 @@ assertNotEmpty(testCase, rel, 'the region part has no part_of relation');
 verifyEqual(testCase, depVal(rel, 'parent_id'), subjectId);
 % the relation term as the schema stores it: BFO:0000050, named "part of"
 verifyEqual(testCase, rel.get('directed_relation.relation').node, 'BFO:0000050');
-ids = did2.convert.regionPartIds(subjectId, kind.get('term.value'), []);
+ids = did2.convert.regionPartIds(subjectId, did2.unittest.helpers.valueCell(kind), []);
 verifyEqual(testCase, partId, ids.part, 'the part id is not the computed one');
 verifyEqual(testCase, kind.get('base.id'), ids.kind);
 verifyEqual(testCase, rel.get('base.id'), ids.relation);
@@ -3405,11 +3406,11 @@ if ~isempty(form)
         if strcmp(out.migrated{k}.get('base.id'), chemId); chem = out.migrated{k}; end
     end
     % the mixture row's amount rides on the formulation's ingredient entry
-    verifyEqual(testCase, form.get('formulation.value').ingredients(1).concentration.source_numeric, 5);
+    verifyEqual(testCase, did2.unittest.helpers.valueCell(form).ingredients(1).concentration.source_numeric, 5);
 end
 verifyNotEmpty(testCase, chem, 'the formulation must name its chemical');
 if ~isempty(chem)
-    verifyEqual(testCase, chem.get('chemical.value').substance.name, 'muscimol');
+    verifyEqual(testCase, did2.unittest.helpers.valueCell(chem).substance.name, 'muscimol');
 end
 % the anchor is an ordinal relative_time_reference (#88; it was a
 % session_relative_reference with relation 'during')
@@ -3423,7 +3424,7 @@ verifyEqual(testCase, rel.name, 'intervalDuring');
 % about that location's region part, written in its final shape (not dropped,
 % and no longer a site observation for NDI's second pass to promote)
 kind = regionKindJ(testCase, out.migrated, subjId, m);
-verifyEqual(testCase, kind.get('term.value').name, 'CNS');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(kind).name, 'CNS');
 end
 
 function testDeferredGenericBathHasNoLocationObservation(testCase)
@@ -3804,7 +3805,7 @@ ds = firstOfClassJ(out.migrated, 'dataset');
 id = ds.get('base.id');
 verifyEqual(testCase, id, 'sess_09');
 verifyEqual(testCase, ds.get('entity.name'), 'The Big Worm Dataset');
-verifyEqual(testCase, did2.unittest.helpers.notesOf(ds.documentProperties.entity), ...
+verifyEqual(testCase, did2.unittest.helpers.notesOf(did2.document.blockOf(ds.documentProperties, 'entity')), ...
     'A dataset of worms.');   % `notes` ([one free-text field: notes])
 verifyEqual(testCase, textAboutJ(out.migrated, id, 'Abbreviation'), {'BigWorm'});
 verifyEqual(testCase, textAboutJ(out.migrated, id, 'version number'), {'1.0.0'});
@@ -3812,17 +3813,17 @@ verifyEqual(testCase, textAboutJ(out.migrated, id, 'version innovation'), {'firs
 lic = assertionAboutJ(out.migrated, id, 'License');
 % [migrator writes the registry spelling] (Jess Haley, 2026-10-26): the SPDX id
 % is the node, and a licence the registry holds carries the registry's label
-verifyEqual(testCase, lic.get('term.value').node, 'spdx:CC-BY-4.0');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(lic).node, 'spdx:CC-BY-4.0');
 reg = did2.convert.registeredTerm('spdx:CC-BY-4.0', '');
 if isempty(reg.name)
-    verifyEqual(testCase, lic.get('term.value').name, 'CC-BY-4.0');
+    verifyEqual(testCase, did2.unittest.helpers.valueCell(lic).name, 'CC-BY-4.0');
 else
     verifyEqual(testCase, reg.name, 'Creative Commons Attribution 4.0 International');
-    verifyEqual(testCase, lic.get('term.value').name, reg.name);
+    verifyEqual(testCase, did2.unittest.helpers.valueCell(lic).name, reg.name);
 end
 rd = assertionAboutJ(out.migrated, id, 'release date');
 % either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
-verifyEqual(testCase, did2.convert.dateText(rd.get([did2.convert.dateLeaf() '.value'])), '2024-01-15');
+verifyEqual(testCase, did2.convert.dateText(did2.unittest.helpers.valueCell(rd)), '2024-01-15');
 kw = textAboutJ(out.migrated, id, 'Keyword');
 verifyEqual(testCase, sort(kw), {'calcium imaging', 'worm'});
 % INVERTED 2026-10-26 (they were dropped as projections): [dataset form terms]
@@ -3830,10 +3831,10 @@ verifyEqual(testCase, sort(kw), {'calcium imaging', 'worm'});
 % a term of the binding's closed list
 ea = assertionAboutJ(out.migrated, id, 'experimental approach');
 assertNotEmpty(testCase, ea);
-verifyTrue(testCase, startsWith(char(ea.get('term.value').node), 'ILX:'));
+verifyTrue(testCase, startsWith(char(did2.unittest.helpers.valueCell(ea).node), 'ILX:'));
 te = assertionAboutJ(out.migrated, id, 'Technique');
 assertNotEmpty(testCase, te);
-verifyEqual(testCase, char(te.get('term.value').node), 'openminds:technique/patchClamp');
+verifyEqual(testCase, char(did2.unittest.helpers.valueCell(te).node), 'openminds:technique/patchClamp');
 end
 
 function testADatasetFormValueOutsideTheClosedListCarriesTheForm(testCase)
@@ -3845,7 +3846,7 @@ v1.metadata_editor.metadata_structure.DataType = 'derivedData';
 out = runJ(v1);
 dt = assertionAboutJ(out.migrated, 'sess_09', 'Scientific Data Type');
 assertNotEmpty(testCase, dt);
-verifyEqual(testCase, char(dt.get('term.value').node), 'openminds:semanticDataType/derivedData');
+verifyEqual(testCase, char(did2.unittest.helpers.valueCell(dt).node), 'openminds:semanticDataType/derivedData');
 v1.metadata_editor.metadata_structure.TechniquesEmployed = 'interpretive dance';
 out = runJ(v1);
 verifyCarriedWholeAsV1(testCase, v1, out);
@@ -3956,7 +3957,7 @@ for k = 1:numel(values)
         end
     end
     assertEqual(testCase, numel(hits), 1, sprintf('%s: one jurisdiction', values{k}));
-    verifyEqual(testCase, hits{1}.get('term.value').node, nodes{k}, values{k});
+    verifyEqual(testCase, did2.unittest.helpers.valueCell(hits{1}).node, nodes{k}, values{k});
     if contains(values{k}, '+')
         verifySubstring(testCase, hits{1}.get('statement.notes'), ...
             'additional ethics assessment');
@@ -3989,7 +3990,7 @@ for k = 1:numel(out.migrated)
             && strcmp(did2.build.vocabularyHandle('relation', d.get('directed_relation.relation')), 'has_author')
         verifyEqual(testCase, depVal(d, 'child_id'), ds.get('base.id'));
         seqs(end+1) = d.get('directed_relation.order'); %#ok<AGROW>
-        verifyFalse(testCase, isfield(d.documentProperties.directed_relation, 'sequence'));
+        verifyFalse(testCase, isfield(did2.document.blockOf(d.documentProperties, 'directed_relation'), 'sequence'));
         if strcmp(depVal(d, 'parent_id'), ada.get('base.id'))
             adaOrder = d.get('directed_relation.order');
         end
@@ -4258,7 +4259,7 @@ ds = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(ds), 'dataset');
 verifyEqual(testCase, ds.get('base.id'), 'sess_09');
 s = ds.toStruct();    % not stated: the field is absent or empty
-verifyTrue(testCase, ~isfield(s.entity, 'name') || isempty(s.entity.name));
+verifyTrue(testCase, ~isfield(did2.document.blockOf(s, 'entity'), 'name') || isempty(did2.document.blockOf(s, 'entity').name));
 end
 
 
@@ -4319,7 +4320,7 @@ org = firstOfClassJ(m, 'organization');
 % is the organization's global_identifier `ndicloud:<org id>`, not its name; no
 % name (no v1 name states one) and no local_identifier
 verifyEqual(testCase, globalIdsJ(org), {'ndicloud:ndicloud-lab'});
-e = org.get('entity');
+e = did2.document.blockOf(org, 'entity');
 verifyFalse(testCase, isfield(e, 'name') && ~isempty(e.name), 'the id is not a name');
 verifyFalse(testCase, isfield(e, 'local_identifier') && ~isempty(e.local_identifier));
 verifyEqual(testCase, depVal(hosted, 'parent_id'), org.get('base.id'));
@@ -4360,7 +4361,7 @@ function testAnIngestedSessionsMembershipSaysSo(testCase)
 out = runJ(sessionInADatasetDoc('member_sess_9'));
 rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
-m = rel.get('relation.method');
+m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000399');
 end
 
@@ -4375,7 +4376,7 @@ v1.session_in_a_dataset = struct('session_id', 'member_sess_9', 'is_linked', 1, 
 out = runJ(v1);
 rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
-m = rel.get('relation.method');
+m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000400');
 p = m.parameters;
 if iscell(p); p = [p{:}]; end
@@ -4415,7 +4416,7 @@ verifyFalse(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), ...
     'the membership was carried');
 rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
-m = rel.get('relation.method');
+m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000400');
 p = m.parameters;
 if iscell(p); p = [p{:}]; end
@@ -4504,7 +4505,7 @@ verifyFalse(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), ...
     'the membership was carried');
 rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
-m = rel.get('relation.method');
+m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000399');
 p = m.parameters;
 if iscell(p); p = [p{:}]; end
@@ -4669,7 +4670,7 @@ dup = u(accumarray(j(:), 1) > 1);
 verifyEmpty(testCase, dup, sprintf('duplicate ids: %s', strjoin(dup, ', ')));
 hits = out.migrated(strcmp(ids, 'dsid_1'));
 assertEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', hits{1}.get('entity.type')), 'dataset');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(hits{1}, 'entity').type), 'dataset');
 verifyEqual(testCase, rep.session_entities_dropped_dataset_id, 1);
 % Decided by Jess Haley, 2026-10-22 [dataset session reference]: the dropped
 % session's reference becomes the dataset entity's local_identifier
@@ -4860,17 +4861,17 @@ software = out{2};
 % at `acquisition_reader`, and v1 daqsystem.daqreader_id names the v1 daqreader
 % document, so this is the body every reader_id edge still resolves to.
 verifyEqual(testCase, did2.unittest.helpers.classKey(reader), 'acquisition_reader');
-verifyEqual(testCase, reader.base.id, 'ndr_1', ...
+verifyEqual(testCase, did2.document.idOf(reader), 'ndr_1', ...
     'base.id must be preserved on the reader or reader_id edges dangle');
-verifyEqual(testCase, reader.acquisition_reader.reader_string, 'intan');
+verifyEqual(testCase, did2.document.blockOf(reader, 'acquisition_reader').reader_string, 'intan');
 % The implementation class became a `software` entity with its OWN id -- which
 % is what lets the deferred dedup pass merge rigs sharing one class (#25).
 verifyEqual(testCase, did2.unittest.helpers.classKey(software), 'software');
-verifyEqual(testCase, software.entity.name, 'ndi.daq.reader.mfdaq.ndr');
-verifyNotEqual(testCase, software.base.id, reader.base.id);
+verifyEqual(testCase, did2.document.blockOf(software, 'entity').name, 'ndi.daq.reader.mfdaq.ndr');
+verifyNotEqual(testCase, did2.document.idOf(software), did2.document.idOf(reader));
 % The edge is PRESENT and POPULATED, never present-and-blank.
 % #88 builders write {name, document_id}; read the edge by name
-verifyEqual(testCase, depValue(reader, 'software_id'), software.base.id);
+verifyEqual(testCase, depValue(reader, 'software_id'), did2.document.idOf(software));
 % INVERTED 2026-08-10. This asserted that `file_extension` is carried across.
 % It is an INVENTED field -- `git grep -l "file_extension" origin/main --
 % '*.m' '*.json'` returns ZERO files, so no NDI template declares it and no
@@ -4896,7 +4897,7 @@ for k = 1:numel(out)
 end
 % The implementation class is not LOST by dissolving -- it is the software
 % entity's name, which is where the signed decision puts it.
-verifyEqual(testCase, software.entity.name, ...   % #88: the one entity class
+verifyEqual(testCase, did2.document.blockOf(software, 'entity').name, ...   % #88: the one entity class
     'ndi.daq.reader.mfdaq.ndr');
 end
 
@@ -5061,13 +5062,13 @@ sbods = out(strcmp(names, 'sampled_body'));
 verifyEqual(testCase, numel(sbods), 2);
 
 obs = out{find(strcmp(names, 'observation+voltage'), 1)};
-verifyEqual(testCase, obs.base.id, 'pv_1');
-verifyTrue(testCase, logical(obs.value.data_body));   % #88: the value lives in bodies
-verifyEqual(testCase, obs.value.data_type, 'int16');
+verifyEqual(testCase, did2.document.idOf(obs), 'pv_1');
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));   % #88: the value lives in bodies
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').data_type, 'int16');
 % [variable terms batch 1] (Jess Haley, 2026-11-19): AFO:AFR_0001916 "voltage"
 % by node; the v1 label, exactly as written, in the observation's notes
-verifyEqual(testCase, obs.statement.variable.node, 'AFO:AFR_0001916');
-verifyEqual(testCase, obs.statement.notes, 'lfp');
+verifyEqual(testCase, did2.document.blockOf(obs, 'statement').variable.node, 'AFO:AFR_0001916');
+verifyEqual(testCase, did2.document.blockOf(obs, 'statement').notes, 'lfp');
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'sub_7');
 % every level body shares the statement (the observation) and owns one file;
 % levels are told apart by dt (native 1/1000 vs decimated 1/500)
@@ -5075,7 +5076,7 @@ for j = 1:numel(sbods)
     verifyEqual(testCase, depValue(sbods{j}, 'owner_id'), 'pv_1');   % #88: owner_id
     % `datum` collapsed (signed sec.5); the encoding is on the STATEMENT now,
     % normalised -- 'int16' is already canonical, so no source spelling is kept.
-    verifyFalse(testCase, isfield(sbods{j}.data, 'datum'));   % #88: the `data` block
+    verifyFalse(testCase, isfield(did2.document.blockOf(sbods{j}, 'data'), 'datum'));   % #88: the `data` block
     verifyEqual(testCase, numel(sbods{j}.files.file_list), 1);
 end
 % THE AXES ARE POSITIONAL, AND THIS IS THE ASSERTION THAT SAYS SO. The schema's
@@ -5105,12 +5106,12 @@ end
 % by the retired sample_time.dt -- that block is no longer written here (step 5
 % of the signed build order), and writing the cadence into both would store one
 % fact twice.
-dts = sort(arrayfun(@(k) sbods{k}.data.covariates(1).source_spacing, ...   % the new numeric shape
+dts = sort(arrayfun(@(k) did2.document.blockOf(sbods{k}, 'data').covariates(1).source_spacing, ...   % the new numeric shape
     1:numel(sbods)));
 verifyEqual(testCase, dts, [1e-3 2e-3], 'AbsTol', 1e-9);
 % and by extent: 10 s at 1000 Hz and at 500 Hz. `n` was hardcoded 0 on every
 % body until this change, on bodies with real bytes attached.
-ns = sort(arrayfun(@(k) sbods{k}.data.dimensions(1).n, 1:numel(sbods)));
+ns = sort(arrayfun(@(k) did2.document.blockOf(sbods{k}, 'data').dimensions(1).n, 1:numel(sbods)));
 verifyEqual(testCase, ns, [5000 10000]);
 verifyFalse(testCase, isfield(sbods{1}, 'sampled_body') ...
     && isfield(sbods{1}.sampled_body, 'sample_time'));
@@ -5815,9 +5816,9 @@ verifyEqual(testCase, numel(out), 2);
 o = out{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(o), 'observation+term');
 % [variable terms batch 1] (Jess Haley, 2026-11-19): NCIT:C13717 by node
-verifyEqual(testCase, o.statement.variable.node, 'NCIT:C13717');
-verifyEqual(testCase, o.term.value.node, regNode('uberon:0002436'));
-verifyEqual(testCase, o.term.value.name, 'primary visual cortex');
+verifyEqual(testCase, did2.document.blockOf(o, 'statement').variable.node, 'NCIT:C13717');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(o).node, regNode('uberon:0002436'));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(o).name, 'primary visual cortex');
 verifyEqual(testCase, depValue(o, 'entity_id'), 'elem_9');
 end
 
@@ -5900,7 +5901,7 @@ o = out{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(o), 'observation+voltage');
 verifyEqual(testCase, depValue(o, 'entity_id'), 'probe_7');
 % a single reading, expressed as a length-1 array
-vals = o.voltage.value;
+vals = did2.unittest.helpers.valueCell(o);
 verifyEqual(testCase, numel(vals), 1);
 verifyEqual(testCase, vals(1).source_numeric, 0.5, 'AbsTol', 1e-9);   % the new numeric shape
 % #88: a bound term; 'V' is the registry's om:volt 'volt' (jSourceUnit)
@@ -5908,7 +5909,7 @@ verifyEqual(testCase, vals(1).source_unit.node, 'om:volt');
 verifyEqual(testCase, vals(1).source_unit.name, 'volt');
 verifyEqual(testCase, vals(1).volts, 0.5, 'AbsTol', 1e-9);
 % temperature qualifies the SAME statement rather than becoming its own doc
-c = o.statement.conditions;   % #88: conditions live on `statement`
+c = did2.document.blockOf(o, 'statement').conditions;   % #88: conditions live on `statement`
 verifyEqual(testCase, c.variable.name, regName('temperature'));
 verifyEqual(testCase, c.numeric, 11, 'AbsTol', 1e-9);
 % [numeric shape details] (1), Jess Haley, 2026-11-17: v1 stored a number
@@ -5933,8 +5934,8 @@ v1.electrode_offset_voltage = struct('offset', -0.3, 'temperature', NaN);
 
 out = did2.convert.migrators_j.electrode_offset_voltage(v1);
 o = out{1};
-verifyEqual(testCase, o.voltage.value(1).source_numeric, -0.3, 'AbsTol', 1e-9);
-verifyFalse(testCase, isfield(o.statement, 'conditions'));
+verifyEqual(testCase, getfield(did2.unittest.helpers.valueCell(o), {1}, 'source_numeric'), -0.3, 'AbsTol', 1e-9);
+verifyFalse(testCase, isfield(did2.document.blockOf(o, 'statement'), 'conditions'));
 end
 
 function testElectrodeOffsetVoltageRejectsInventedShape(testCase)
@@ -5971,9 +5972,9 @@ out = did2.convert.migrators_j.openminds_element(body);
 verifyEqual(testCase, numel(out), 1);
 a = out{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(a), 'assertion+term');
-verifyEqual(testCase, a.statement.variable.name, 'Species');   % the registry label of NCIT:C45293
-verifyEqual(testCase, a.term.value.node, 'NCBITaxon:6239');
-verifyEqual(testCase, a.term.value.name, 'Caenorhabditis elegans');
+verifyEqual(testCase, did2.document.blockOf(a, 'statement').variable.name, 'Species');   % the registry label of NCIT:C45293
+verifyEqual(testCase, did2.unittest.helpers.valueCell(a).node, 'NCBITaxon:6239');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(a).name, 'Caenorhabditis elegans');
 verifyEqual(testCase, depValue(a, 'entity_id'), 'elem_9');
 verifyEqual(testCase, a.document_class.class_name, 'assertion');   % #88
 end
@@ -5999,7 +6000,7 @@ out = runJ(body);
 assertNotEmpty(testCase, out.migrated);
 a = out.migrated{1}.toStruct();
 verifyEqual(testCase, a.document_class.class_name, 'assertion');
-verifyEqual(testCase, char(a.statement.notes), 'A type of neuron.');
+verifyEqual(testCase, char(did2.document.blockOf(a, 'statement').notes), 'A type of neuron.');
 verifyFalse(testCase, contains(jsonencode(a), 'dc2f5dd6-5cea-477c-a035-ca2dd3e6649d'), ...
     'the openminds_id is not stored');
 notes = struct();
@@ -6092,18 +6093,18 @@ obs = out{find(strcmp(names, 'calculation+label'), 1)};
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'sub_8');
 % [data analysis is the general method] (Jess Haley, 2026-10-30, G29): JRCLUST's
 % method term is wikidata:Q2003571 "Spike sorting", as kilosort's is
-verifyEqual(testCase, char(obs.interaction.method.term.node), 'wikidata:Q2003571');
+verifyEqual(testCase, char(did2.document.blockOf(obs, 'interaction').method.term.node), 'wikidata:Q2003571');
 
 % #88: the .mat payload is an OPAQUE body owned by the observation; it states no
 % extent at all (the real spike count lives in the payload), so there is no key
 % to assert and none is invented.
 sbod = out{find(strcmp(names, 'opaque_body'), 1)};
-verifyEqual(testCase, depValue(sbod, 'owner_id'), obs.base.id);   % == 'jc_1'
+verifyEqual(testCase, depValue(sbod, 'owner_id'), did2.document.idOf(obs));   % == 'jc_1'
 % data_body AMENDMENT 5: the value is in the opaque body; no data_type (opaque)
-verifyTrue(testCase, logical(obs.value.data_body));
-verifyFalse(testCase, isfield(obs.value, 'data_type') && ~isempty(obs.value.data_type));
-verifyEqual(testCase, sbod.data_body.format.node, 'EDAM:format_2333');
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(sbod.data_body), 'd41d8cd9'));   % MD5 noted
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
+verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'value'), 'data_type') && ~isempty(did2.document.blockOf(obs, 'value').data_type));
+verifyEqual(testCase, did2.document.blockOf(sbod, 'data_body').format.node, 'EDAM:format_2333');
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(sbod, 'data_body')), 'd41d8cd9'));   % MD5 noted
 verifyEqual(testCase, sbod.files.file_list{1}, 'clusters.mat');
 end
 
@@ -6142,39 +6143,39 @@ verifyTrue(testCase, any(strcmp(names, 'software')), ...
 verifyTrue(testCase, any(strcmp(names, did2.unittest.helpers.timeClassName())));
 
 obs = out{find(strcmp(names, 'calculation+label'), 1)};
-verifyEqual(testCase, obs.base.id, 'ks_1');                            % id preserved
+verifyEqual(testCase, did2.document.idOf(obs), 'ks_1');                            % id preserved
 % INVERTED 2026-10-29 from "method = algorithm" ('kilosort'): [method terms are
 % general] (Jess Haley, 2026-10-26, did-schema V_eta_go_forward_class_audit.md)
 % -- the method term is wikidata:Q2003571 "Spike sorting"; Kilosort is the
 % software entity.
-verifyEqual(testCase, char(obs.interaction.method.term.node), 'wikidata:Q2003571');
-verifyNotEqual(testCase, lower(char(obs.interaction.method.term.name)), 'kilosort');
+verifyEqual(testCase, char(did2.document.blockOf(obs, 'interaction').method.term.node), 'wikidata:Q2003571');
+verifyNotEqual(testCase, lower(char(did2.document.blockOf(obs, 'interaction').method.term.name)), 'kilosort');
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'sub_ks');
 % data_body AMENDMENT 5: no inline value, so the value is in data bodies; and
 % no data_type, because the body is opaque (Jess Haley, 2026-10-21)
-verifyTrue(testCase, logical(obs.value.data_body));
-verifyFalse(testCase, isfield(obs.value, 'data_type') && ~isempty(obs.value.data_type));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
+verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'value'), 'data_type') && ~isempty(did2.document.blockOf(obs, 'value').data_type));
 
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
 verifyEqual(testCase, depValue(ob, 'owner_id'), 'ks_1');              % body -> the obs
-verifyEqual(testCase, ob.data_body.filename, 'ks_out/session1');    % directory preserved
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').filename, 'ks_out/session1');    % directory preserved
 % Jess Haley, 2026-10-21 ("a"): the directory BY LOCATION (body_data_0, not
 % ingested) and the curated MD5 as the body's checksum, not in the description
 verifyEqual(testCase, ob.files.file_info(1).name, 'body_data_0');
 verifyEqual(testCase, ob.files.file_info(1).locations.location, 'ks_out/session1');
 verifyEqual(testCase, double(ob.files.file_info(1).locations.ingest), 0);
-verifyEqual(testCase, ob.data_body.content_hash, 'd41d8cd98f00b204e9800998ecf8427e');
-verifyEqual(testCase, ob.data_body.hash_algorithm, 'MD5');
-verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(ob.data_body), 'd41d8cd9'), ...
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').content_hash, 'd41d8cd98f00b204e9800998ecf8427e');
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').hash_algorithm, 'MD5');
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(ob, 'data_body')), 'd41d8cd9'), ...
     'the MD5 is the checksum, not free text');
-verifyEqual(testCase, ob.data_body.format.node, 'EMPTY:0000315');   % "directory of files"
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').format.node, 'EMPTY:0000315');   % "directory of files"
 % Decided by Jess Haley, 2026-10-21 [sorter keys]: kilosort carries NO keys --
 % the output folder is the value as-is
-verifyFalse(testCase, isfield(obs, 'statement') && isfield(obs.statement, 'keys') ...
-    && ~isempty(obs.statement.keys));
+verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'statement'), 'keys') ...
+    && ~isempty(did2.document.blockOf(obs, 'statement').keys));
 % (keys became dimensions + covariates on `data`, data_body AMENDMENT 6)
-verifyFalse(testCase, isfield(obs, 'data') && isfield(obs.data, 'dimensions') && ~isempty(obs.data.dimensions));
-verifyFalse(testCase, isfield(ob, 'data') && isfield(ob.data, 'dimensions') && ~isempty(ob.data.dimensions));
+verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'data'), 'dimensions') && ~isempty(did2.document.blockOf(obs, 'data').dimensions));
+verifyFalse(testCase, isfield(did2.document.blockOf(ob, 'data'), 'dimensions') && ~isempty(did2.document.blockOf(ob, 'data').dimensions));
 end
 
 function testKiasortClustersFoldsToCountObservationPlusOpaqueBody(testCase)
@@ -6198,17 +6199,17 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 verifyTrue(testCase, any(strcmp(names, 'software')), ...
     'the app block must become a software entity, not vanish');
 obs = out{find(strcmp(names, 'calculation+label'), 1)};
-verifyEqual(testCase, obs.base.id, 'ka_1');
+verifyEqual(testCase, did2.document.idOf(obs), 'ka_1');
 % INVERTED 2026-10-29 from method 'kiasort': [method terms are general] (Jess
 % Haley, 2026-10-26) -- wikidata:Q2003571 "Spike sorting"; Kiasort is software.
-verifyEqual(testCase, char(obs.interaction.method.term.node), 'wikidata:Q2003571');
+verifyEqual(testCase, char(did2.document.blockOf(obs, 'interaction').method.term.node), 'wikidata:Q2003571');
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
-verifyEqual(testCase, ob.data_body.filename, 'ka_out/session1');
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').filename, 'ka_out/session1');
 % [sorter keys] (Jess Haley, 2026-10-21): no keys on kiasort either
-verifyFalse(testCase, isfield(obs, 'statement') && isfield(obs.statement, 'keys') ...
-    && ~isempty(obs.statement.keys));
+verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'statement'), 'keys') ...
+    && ~isempty(did2.document.blockOf(obs, 'statement').keys));
 % (keys became dimensions + covariates on `data`, data_body AMENDMENT 6)
-verifyFalse(testCase, isfield(obs, 'data') && isfield(obs.data, 'dimensions') && ~isempty(obs.data.dimensions));
+verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'data'), 'dimensions') && ~isempty(did2.document.blockOf(obs, 'data').dimensions));
 end
 
 function body = sortingOutputsBody()
@@ -6292,7 +6293,7 @@ verifyEqual(testCase, sum(strcmp(names, 'observation+length')), 2);
 vars = {};
 for k = 1:numel(out)
     if strcmp(names{k}, 'observation+length')
-        vars{end+1} = out{k}.statement.variable.node; %#ok<AGROW>
+        vars{end+1} = did2.document.blockOf(out{k}, 'statement').variable.node; %#ok<AGROW>
     end
 end
 verifyTrue(testCase, any(strcmp(vars, 'NCIT:C44477')), 'X-Coordinate (left-right)');
@@ -6302,19 +6303,19 @@ verifyFalse(testCase, any(strcmp(vars, 'NCIT:C44479')), 'Z-Coordinate (depth): n
 lr = out{find(strcmp(names, 'observation+length'), 1)};
 verifyEqual(testCase, depValue(lr, 'entity_id'), 'probe_5');
 % the new numeric shape: the series is ONE cell of arrays (plan section 8, answer 4)
-verifyEqual(testCase, numel(lr.length.value), 1);
-verifyEqual(testCase, numel(lr.length.value.source_numeric), 2);
-verifyEqual(testCase, lr.length.value.source_numeric(2), 20, 'AbsTol', 1e-9);
-verifyEqual(testCase, lr.length.value.source_unit.name, 'micrometre');   % registry label for 'um'
-verifyEqual(testCase, lr.length.value.meters(2), 2e-5, 'AbsTol', 1e-12);
+verifyEqual(testCase, numel(did2.unittest.helpers.valueCell(lr)), 1);
+verifyEqual(testCase, numel(did2.unittest.helpers.valueCell(lr).source_numeric), 2);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(lr).source_numeric(2), 20, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(lr).source_unit.name, 'micrometre');   % registry label for 'um'
+verifyEqual(testCase, did2.unittest.helpers.valueCell(lr).meters(2), 2e-5, 'AbsTol', 1e-12);
 
 % probe_model, not the invented probe_type
 % [fixture terms F21-F26] (Jess Haley, 2026-12-01), F21: the model name is
 % the assertion's text, not a term (it was assertion+term)
 assertion = out{find(strcmp(names, 'assertion+text'), 1)};
 % [variable terms batch 1] (Jess Haley, 2026-11-19): NCIT:C99285 by node
-verifyEqual(testCase, assertion.statement.variable.node, 'NCIT:C99285');
-verifyEqual(testCase, char(assertion.text.value(1).text), 'linear');
+verifyEqual(testCase, did2.document.blockOf(assertion, 'statement').variable.node, 'NCIT:C99285');
+verifyEqual(testCase, char(getfield(did2.unittest.helpers.valueCell(assertion), {1}, 'text')), 'linear');
 end
 
 function testProbeGeometryWritesOneCoordinateSystem(testCase)
@@ -6352,7 +6353,7 @@ cs = out{isCS};
 verifyEqual(testCase, depValue(cs, 'referent_id'), 'probe_7');
 
 % axes x, y, z in that order; x positive right, y positive back, z unstated
-ax = cs.coordinate_system.axes;
+ax = did2.document.blockOf(cs, 'coordinate_system').axes;
 verifyEqual(testCase, numel(ax), 3);
 verifyEqual(testCase, {ax(1).axis.node, ax(2).axis.node, ax(3).axis.node}, ...
     {'STATO:0000006', 'STATO:0000008', 'STATO:0000012'});
@@ -6360,12 +6361,12 @@ verifyEqual(testCase, ax(1).positive_direction.node, 'PATO:0000367');   % right
 verifyEqual(testCase, ax(2).positive_direction.node, 'PATO:0001901');   % back
 verifyTrue(testCase, ~isfield(ax, 'positive_direction') || isempty(ax(3).positive_direction), ...
     'depth''s positive direction is not stated in v1');
-verifyFalse(testCase, isfield(cs.coordinate_system, 'reference_point'), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'coordinate_system'), 'reference_point'), ...
     'the zero point is not stated in v1');
 
 % the two gaps in the run's migration report, and nothing else; the
 % document itself says nothing about them ([migration record])
-verifyFalse(testCase, isfield(cs.base, 'needs_info'));
+verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'base'), 'needs_info'));
 [fields, reasons] = gapFieldsJ(cs);
 verifyEqual(testCase, sort(fields), sort({'coordinate_system.reference_point', ...
     'coordinate_system.axes(3).positive_direction'}));
@@ -6383,10 +6384,10 @@ isObs = strcmp(names, 'observation+length');
 verifyEqual(testCase, sum(isObs), 3, 'three populated axes');
 vars = {};
 for k = find(isObs)
-    verifyEqual(testCase, depValue(out{k}, 'coordinate_system_id'), char(cs.base.id), ...
+    verifyEqual(testCase, depValue(out{k}, 'coordinate_system_id'), char(did2.document.idOf(cs)), ...
         sprintf('observation %d does not name the coordinate system', k));
     verifyEqual(testCase, depValue(out{k}, 'entity_id'), 'probe_7');
-    vars{end+1} = out{k}.statement.variable.node; %#ok<AGROW>
+    vars{end+1} = did2.document.blockOf(out{k}, 'statement').variable.node; %#ok<AGROW>
 end
 verifyEqual(testCase, vars, {'NCIT:C44477', 'NCIT:C44478', 'NCIT:C44479'}, ...
     'X-, Y- and Z-Coordinate, in NDI''s field order');
@@ -6424,8 +6425,8 @@ verifyEqual(testCase, numel(isObs), 2, 'two populated axes');
 for k = isObs
     obs = out{k};
     if isa(obs, 'did2.document'); obs = obs.toStruct(); end
-    verifyFalse(testCase, isfield(obs.length.value, 'meters') ...
-        && any(~cellfun(@isempty, {obs.length.value.meters})), ...
+    verifyFalse(testCase, isfield(did2.unittest.helpers.valueCell(obs), 'meters') ...
+        && any(~cellfun(@isempty, {did2.unittest.helpers.valueCell(obs).meters})), ...
         'no unit: no canonical is computed');
     fields = gapFieldsJ(obs);
     verifyEqual(testCase, fields, {'length.value.meters'}, ...
@@ -6851,7 +6852,7 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 verifyEqual(testCase, numel(out), 8, 'no second (absolute-value) calculation');
 nCalcs = 0;
 for k = 1:numel(out)
-    if isfield(out{k}, 'temporal_frequency_tuning_calculation')
+    if ~isempty(did2.document.blockOf(out{k}, 'temporal_frequency_tuning_calculation'))
         nCalcs = nCalcs + 1;
     end
 end
@@ -6999,10 +7000,10 @@ verifyFalse(testCase, any(strcmp(names, 'calculation+voltage')), ...
 % the quality calculation is about the sorted unit's entity, the element
 qobs = out{find(strcmp(names, 'calculation+score'), 1)};
 verifyEqual(testCase, depValue(qobs, 'entity_id'), 'rec_sub_1');
-verifyEqual(testCase, qobs.score.value.score, 3, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(qobs).score, 3, 'AbsTol', 1e-9);
 % [every v1 id survives]: the first calculation (the cluster index) keeps ne_1
 lab = out{find(strcmp(names, 'calculation+label'), 1)};
-verifyEqual(testCase, lab.base.id, 'ne_1');
+verifyEqual(testCase, did2.document.idOf(lab), 'ne_1');
 end
 
 function body = spikeClustersBody()
@@ -7082,14 +7083,14 @@ out = did2.convert.migrators_j.fitcurve(body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 verifyTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
 calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc.base.id, 'fc_1', 'id preserved');
+verifyEqual(testCase, did2.document.idOf(calc), 'fc_1', 'id preserved');
 verifyEqual(testCase, depValue(calc, 'entity_id'), 'sub_9');
 verifyNotEmpty(testCase, depValue(calc, 'operating_system_id'));
-verifyEqual(testCase, calc.model_fit.value.equation, 'gaussian');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 12.5, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).equation, 'gaussian');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 12.5, 'AbsTol', 1e-9);
 % [data analysis is the general method] (Jess Haley, 2026-10-30, G29): a generic
 % fit's method term is OBI:0200072 "curve fitting data transformation"
-verifyEqual(testCase, char(calc.interaction.method.term.node), 'OBI:0200072');
+verifyEqual(testCase, char(did2.document.blockOf(calc, 'interaction').method.term.node), 'OBI:0200072');
 end
 
 function testFitcurveWithNoOperatingSystemFoldsWithoutTheEdge(testCase)
@@ -7103,11 +7104,11 @@ out = did2.convert.migrators_j.fitcurve(fitcurveBody('fc_1', 'sub_9'));
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 assertTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
 calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc.base.id, 'fc_1', 'id preserved');
+verifyEqual(testCase, did2.document.idOf(calc), 'fc_1', 'id preserved');
 verifyEqual(testCase, depValue(calc, 'entity_id'), 'sub_9');
 verifyEmpty(testCase, depValue(calc, 'operating_system_id'), ...
     'no operating system was recorded, so none is named');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 12.5, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 12.5, 'AbsTol', 1e-9);
 end
 
 function body = fitcurveBody(id, elementId)
@@ -7212,15 +7213,15 @@ out = did2.convert.migrators_j.vmspikefit(body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 assertTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
 calc0 = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc0.base.id, 'vf_1');
+verifyEqual(testCase, did2.document.idOf(calc0), 'vf_1');
 verifyEmpty(testCase, depValue(calc0, 'operating_system_id'));
 body.app = struct('name', 'vm', 'version', '1', 'os', 'GLNXA64');
 out = did2.convert.migrators_j.vmspikefit(body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc.model_fit.value.equation, 'exp2');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 3.25, 'AbsTol', 1e-9);
-verifyEqual(testCase, char(calc.interaction.method.term.node), 'OBI:0200072', ...
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).equation, 'exp2');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 3.25, 'AbsTol', 1e-9);
+verifyEqual(testCase, char(did2.document.blockOf(calc, 'interaction').method.term.node), 'OBI:0200072', ...
     '[data analysis is the general method]: a generic fit is curve fitting');
 end
 
@@ -7658,8 +7659,8 @@ function verifyDoseNoAmountJ(testCase, d)
 % as a gap ([migration record], [gap accepted when the report lists it],
 % 2026-11-01; jDoseValue)
 ds = d.toStruct();
-verifyTrue(testCase, ~isfield(ds, 'dose') || ~isfield(ds.dose, 'value') ...
-    || isempty(ds.dose.value), 'the unrecorded amount is left out, not NaN');
+verifyTrue(testCase, ~isfield(ds, 'dose') ...
+    || isempty(did2.unittest.helpers.valueCell(ds)), 'the unrecorded amount is left out, not NaN');
 named = gapFieldsJ(ds);
 verifyTrue(testCase, any(strcmp(named, 'dose.value')), strjoin(named, ', '));
 end
@@ -7669,7 +7670,7 @@ function [fields, reasons] = gapFieldsJ(doc)
 % accepted when the report lists it], Jess Haley, 2026-11-01): the fields and
 % their reasons, as cellstrs
 if isa(doc, 'did2.document'); doc = doc.toStruct(); end
-g = did2.convert.migrationReport('gaps', char(doc.base.id));
+g = did2.convert.migrationReport('gaps', char(did2.document.idOf(doc)));
 fields = reshape({g.field}, 1, []);
 reasons = reshape({g.reason}, 1, []);
 end
@@ -7680,7 +7681,7 @@ function verifyIngredientNoAmountJ(testCase, f, k)
 % formulation's ingredient K states no amount (no NaN) and the migration
 % report lists 'formulation.value.ingredients(K).concentration' as a gap
 % (jDoseBodies).
-ing = f.get('formulation.value').ingredients;
+ing = did2.unittest.helpers.valueCell(f).ingredients;
 if iscell(ing); ing = [ing{:}]; end
 assertGreaterThanOrEqual(testCase, numel(ing), k);
 e = ing(k);
@@ -7787,7 +7788,7 @@ function t = textAboutJ(migrated, entityId, varName)
 t = {};
 a = assertionAboutJ(migrated, entityId, varName);
 if isempty(a); return; end
-v = a.get('text.value');
+v = did2.unittest.helpers.valueCell(a);
 if iscell(v); v = [v{:}]; end
 t = arrayfun(@(e) char(e.text), v, 'UniformOutput', false);
 t = reshape(t, 1, []);
@@ -7797,7 +7798,7 @@ end
 function g = globalIdsJ(e)
 % #88: an entity's global identifiers as a cell row ({} when none).
 g = {};
-s = e.get('entity');
+s = did2.document.blockOf(e, 'entity');
 if isfield(s, 'global_identifier') && ~isempty(s.global_identifier)
     g = reshape(cellstr(s.global_identifier), 1, []);
 end

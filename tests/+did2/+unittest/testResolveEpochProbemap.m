@@ -140,7 +140,7 @@ withInstrument = 0;
 for i = 1:numel(obs)
     b = obs{i};
     verifyEqual(testCase, char(did2.unittest.helpers.classKey(b)), 'observation+voltage');
-    verifyTrue(testCase, logical(b.value.data_body));   % its value is the epoch's files
+    verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(b));   % its value is the epoch's files
     verifyEqual(testCase, depVal(b, 'entity_id'), 'specimen_1');
     tr = depVal(b, 'time_reference_id');
     verifyNotEmpty(testCase, tr);
@@ -262,8 +262,8 @@ jc   = jrclustV1('jc_cd', 'sess_cd', 'el_cd');
 verifyEqual(testCase, rep.sorter_calculations_seen, 1);
 calc = docById(out, 'jc_cd');
 assertNotEmpty(testCase, calc);
-verifyEqual(testCase, char(calc.statement.variable.node), 'OBI:0000648');
-verifyEqual(testCase, char(calc.statement.variable.name), 'clustered data set');
+verifyEqual(testCase, char(did2.document.blockOf(calc, 'statement').variable.node), 'OBI:0000648');
+verifyEqual(testCase, char(did2.document.blockOf(calc, 'statement').variable.name), 'clustered data set');
 end
 
 function testASpikeSortedProbeGetsOnlyItsOwnEpochObservation(testCase)
@@ -731,7 +731,7 @@ ids = cell(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
     ids{k} = '';
-    if isfield(s, 'base') && isfield(s.base, 'id'); ids{k} = char(s.base.id); end
+    if ~isempty(did2.document.idOf(s)); ids{k} = char(did2.document.idOf(s)); end
 end
 end
 
@@ -2694,9 +2694,9 @@ for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if ~strcmp(char(d.document_class.class_name), 'assertion'); continue; end
     if ~strcmp(depVal(d, 'entity_id'), entityId); continue; end
-    if ~strcmpi(char(d.statement.variable.name), variableName); continue; end
+    if ~strcmpi(char(did2.document.blockOf(d, 'statement').variable.name), variableName); continue; end
     node = '';
-    if isstruct(d.term.value) && isfield(d.term.value, 'node'); node = char(d.term.value.node); end
+    if isstruct(did2.unittest.helpers.valueCell(d)) && isfield(did2.unittest.helpers.valueCell(d), 'node'); node = char(did2.unittest.helpers.valueCell(d).node); end
     vals{end+1} = node; %#ok<AGROW>
 end
 end
@@ -3111,8 +3111,8 @@ function g = groupEntities(result)
 g = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
-    if strcmp(char(d.document_class.class_name), 'entity') && isfield(d.entity, 'type') ...
-            && isstruct(d.entity.type) && strcmp(char(d.entity.type.node), 'NCIT:C43359')
+    if strcmp(char(d.document_class.class_name), 'entity') && isfield(did2.document.blockOf(d, 'entity'), 'type') ...
+            && isstruct(did2.document.blockOf(d, 'entity').type) && strcmp(char(did2.document.blockOf(d, 'entity').type.node), 'NCIT:C43359')
         g{end+1} = d; %#ok<AGROW>
     end
 end
@@ -3220,7 +3220,7 @@ docs = cell(1, numel(result.migrated));
 byId = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(result.migrated)
     docs{k} = result.migrated{k}.toStruct();
-    byId(char(docs{k}.base.id)) = docs{k};
+    byId(char(did2.document.idOf(docs{k}))) = docs{k};
 end
 out = {};
 for k = 1:numel(docs)
@@ -3345,8 +3345,9 @@ function t = entityTypeOf(byId, id)
 t = '';
 if isempty(id) || ~isKey(byId, id); return; end
 d = byId(id);
-if isfield(d, 'entity') && isfield(d.entity, 'type') && isfield(d.entity.type, 'name')
-    t = did2.build.vocabularyHandle('entity_type', d.entity.type);
+ent = did2.document.blockOf(d, 'entity');
+if isfield(ent, 'type') && isfield(ent.type, 'name')
+    t = did2.build.vocabularyHandle('entity_type', ent.type);
 end
 end
 
@@ -3395,7 +3396,7 @@ result = did2.unittest.helpers.viewResultTimes(result);   % both time shapes (di
 d = [];
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
-    if strcmp(char(s.base.id), id); d = s; return; end
+    if strcmp(char(did2.document.idOf(s)), id); d = s; return; end
 end
 end
 

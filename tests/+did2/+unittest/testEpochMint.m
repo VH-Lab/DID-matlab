@@ -1985,7 +1985,7 @@ function t = parkedEpochJ(doc)
 % #88: the epoch string parked on a `method` is its parameter entry named
 % 'epochid' (text); '' when there is none.
 t = '';
-m = doc.get('method');
+m = did2.document.blockOf(doc, 'method');
 if ~isstruct(m) || ~isfield(m, 'parameters'); return; end
 ps = m.parameters;
 for k = 1:numel(ps)

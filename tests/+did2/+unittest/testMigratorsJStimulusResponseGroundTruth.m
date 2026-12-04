@@ -240,11 +240,11 @@ s    = leaf.toStruct();
 % The leaf itself still carries no epoch STRING, under any spelling -- the fold
 % moves the fact onto the anchor rather than parking a string on the statement.
 verifyFalse(testCase, isfield(s, 'stimulus_response'));
-verifyFalse(testCase, isfield(s.statement, 'element_epochid'));
-verifyFalse(testCase, isfield(s.interaction, 'element_epochid'));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'element_epochid'));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'element_epochid'));
 % not smuggled into the parameters block either -- that block is reserved for
 % the resolver and must stay empty beside the edge
-verifyFalse(testCase, isfield(s.interaction, 'method'));   % never beside method_id
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'method'));   % never beside method_id
 
 % ...and the fact is on the ANCHOR, as an edge to the epoch document. The old
 % assertion here was that the anchor is ordinal ('during' the session) and so NOT
@@ -254,7 +254,7 @@ verifyFalse(testCase, isfield(s.interaction, 'method'));   % never beside method
 ref = findClass(testCase, out, 'relative_time_reference');
 a   = ref.toStruct();
 verifyEqual(testCase, depValue(a, 'referent_id'), epochDocId());
-verifyEqual(testCase, depValue(s, 'time_reference_id'), a.base.id);
+verifyEqual(testCase, depValue(s, 'time_reference_id'), did2.document.idOf(a));
 verifyFalse(testCase, isfield(a, 'stimulus_response'));
 
 % the string IS present on the input, so a drop would have been a real drop and
@@ -367,7 +367,7 @@ for k = 1:numel(keys_)
             rt, out.quarantine(1).reason));
     end
     leaf = findHarmonicCalc(testCase, out);
-    verifyEqual(testCase, leaf.get('harmonic_component.value.harmonic'), ...
+    verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, ...
         expected(rt), sprintf('response_type %s', rt));
 end
 end
@@ -572,7 +572,7 @@ function testAHarmonicAboveTwoFoldsInsteadOfFallingToTheGuard(testCase)
 % an `unconverted` count nobody has a baseline for.
 out  = runJ(withEpochEdge(responseFixture('F3')));
 leaf = findHarmonicCalc(testCase, out);
-verifyEqual(testCase, leaf.get('harmonic_component.value.harmonic'), 3);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 3);
 % ...and it is the FOLD, not a passthrough that happens to be present too.
 verifyFalse(testCase, anyClass(out, 'stimulus_response_scalar'));
 end
@@ -604,7 +604,7 @@ end
 % document (#88)
 verifyEqual(testCase, numel(out.migrated), 4);
 leaf = findHarmonicCalc(testCase, out);
-verifyEqual(testCase, leaf.get('harmonic_component.value.harmonic'), 3);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 3);
 verifyEqual(testCase, findClass(testCase, out, ...
     'stimulus_response_scalar_parameters_basic').get( ...
     'stimulus_response_scalar_parameters_basic.freq_response'), 3);

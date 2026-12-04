@@ -137,7 +137,7 @@ out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 imgObs = pickKind(out, 'observation', 'intensity');
 body   = pick(out, 'sampled_body');
 % #88: the body names its owner by `owner_id` (was `statement`)
-verifyEqual(testCase, depValueOf(body, 'owner_id'), imgObs.base.id);
+verifyEqual(testCase, depValueOf(body, 'owner_id'), did2.document.idOf(imgObs));
 % INVERTED 2026-10-21: there is no term sibling to point at by mistake any more
 % ([ontology image is an observation of its region]); the owner is the ONE
 % statement emitted.
@@ -156,9 +156,9 @@ function testTheSourceIdNowLandsOnTheImageObservation(testCase)
 % its region]), so the source id moves to the one observation that does. The
 % rule itself is unchanged: exactly one body carries it.
 out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
-verifyEqual(testCase, pickKind(out, 'observation', 'intensity').base.id, 'oi_fold');
-verifyNotEqual(testCase, pick(out, 'sampled_body').base.id, 'oi_fold');
-ids = cellfun(@(b) char(b.base.id), out, 'UniformOutput', false);
+verifyEqual(testCase, did2.document.idOf(pickKind(out, 'observation', 'intensity')), 'oi_fold');
+verifyNotEqual(testCase, did2.document.idOf(pick(out, 'sampled_body')), 'oi_fold');
+ids = cellfun(@(b) char(did2.document.idOf(b)), out, 'UniformOutput', false);
 verifyEqual(testCase, nnz(strcmp(ids, 'oi_fold')), 1, ...
     'exactly one emitted body carries the source id');
 end
@@ -238,10 +238,10 @@ body = pick(out, 'sampled_body');
 % spelling beside its canonical 'bool', which is more than the old block said.
 obs = pickKind(out, 'observation', 'intensity');
 % #88: the plain array's element type is the value's `data_type`
-verifyEqual(testCase, obs.value.data_type, 'bool');
-verifyEqual(testCase, obs.value.source_data_type, 'ubit1');
-verifyFalse(testCase, isfield(body.sampled_body, 'data_size'));
-verifyFalse(testCase, isfield(body.sampled_body, 'datum'));
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').data_type, 'bool');
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').source_data_type, 'ubit1');
+verifyFalse(testCase, isfield(did2.document.blockOf(body, 'sampled_body'), 'data_size'));
+verifyFalse(testCase, isfield(did2.document.blockOf(body, 'sampled_body'), 'datum'));
 % and the dtype is ALSO explicit on the composite -- R6 decision 4, because a
 % dtype is not recoverable from a raster
 % INVERTED 2026-10-21: the `image` value retired (#73 item 51), so the dtype is
@@ -263,11 +263,11 @@ function testAnNgridHasNoTimeAxisSoTheBodyIsOneDatum(testCase)
 % assertion becomes its ABSENCE plus the axes that do carry the extent.
 out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 body = pick(out, 'sampled_body');
-verifyFalse(testCase, isfield(body.sampled_body, 'sample_time') ...
-    && ~isempty(fieldnames(body.sampled_body.sample_time)));
-verifyTrue(testCase, isfield(body.data, 'dimensions'));   % AMENDMENT 6: dimensions, on `data`
-verifyTrue(testCase, numel(body.data.dimensions) >= 1);
-verifyFalse(testCase, isfield(body.data, 'keys'));
+verifyFalse(testCase, isfield(did2.document.blockOf(body, 'sampled_body'), 'sample_time') ...
+    && ~isempty(fieldnames(did2.document.blockOf(body, 'sampled_body').sample_time)));
+verifyTrue(testCase, isfield(did2.document.blockOf(body, 'data'), 'dimensions'));   % AMENDMENT 6: dimensions, on `data`
+verifyTrue(testCase, numel(did2.document.blockOf(body, 'data').dimensions) >= 1);
+verifyFalse(testCase, isfield(did2.document.blockOf(body, 'data'), 'keys'));
 end
 
 function testTheRasterBytesMoveToTheBodyUnderNDIsOwnFileName(testCase)
@@ -296,9 +296,9 @@ out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 imgObs = pickKind(out, 'observation', 'intensity');
 % #88: `storage_mode` 'body' is `value.data_body` true (rule
 % value_inline_or_body), and the inline value stays empty
-verifyEqual(testCase, imgObs.value.data_body, true);
-verifyEmpty(testCase, fieldnames(imgObs.intensity.value));
-verifyFalse(testCase, isfield(imgObs.interaction, 'sample_time'));
+verifyEqual(testCase, did2.unittest.helpers.valueIsExternal(imgObs), true);
+verifyEmpty(testCase, fieldnames(did2.unittest.helpers.valueCell(imgObs)));
+verifyFalse(testCase, isfield(did2.document.blockOf(imgObs, 'interaction'), 'sample_time'));
 end
 
 function testTheVariableIsImagingSignalIntensityAndTheAreaIsASiteCondition(testCase)
@@ -313,10 +313,10 @@ function testTheVariableIsImagingSignalIntensityAndTheAreaIsASiteCondition(testC
 % document, so it is carried, never a placeholder.
 out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 obs = pickKind(out, 'observation', 'intensity');
-v = obs.statement.variable;
+v = did2.document.blockOf(obs, 'statement').variable;
 verifyEqual(testCase, v.node, 'NCIT:C221750');
 verifyEqual(testCase, v.name, 'Imaging Signal Intensity');
-c = obs.statement.conditions;
+c = did2.document.blockOf(obs, 'statement').conditions;
 verifyEqual(testCase, numel(c), 1, 'one condition: the area');
 verifyEqual(testCase, c(1).variable.node, 'NCIT:C13717');
 verifyEqual(testCase, c(1).term.node, regNode('uberon:0002436'));
@@ -350,7 +350,7 @@ function testAnUpperCaseUberonNodeIsStillAnArea(testCase)
 v1 = foldableOntologyImage();
 v1.ontology_image.ontology_name = 'UBERON:0002436';
 obs = pickKind(did2.convert.migrators_j.ontology_image(v1), 'observation', 'intensity');
-verifyEqual(testCase, obs.statement.conditions(1).variable.node, 'NCIT:C13717');
+verifyEqual(testCase, did2.document.blockOf(obs, 'statement').conditions(1).variable.node, 'NCIT:C13717');
 end
 
 function testANonAreaNodeIsAConditionThatIsNotAnAnatomicSite(testCase)
@@ -365,8 +365,8 @@ out = did2.convert.migrators_j.ontology_image(v1);
 names = cellfun(@did2.unittest.helpers.classKey, out, 'UniformOutput', false);
 verifyEqual(testCase, numel(out), 3, strjoin(names, ', '));
 obs = pickKind(out, 'observation', 'intensity');
-verifyEqual(testCase, obs.statement.variable.node, 'NCIT:C221750');
-c = obs.statement.conditions;
+verifyEqual(testCase, did2.document.blockOf(obs, 'statement').variable.node, 'NCIT:C221750');
+c = did2.document.blockOf(obs, 'statement').conditions;
 verifyEqual(testCase, numel(c), 1);
 % UPDATED 2026-10-22, Decided by Jess Haley [non-area image node, revisited]:
 % NOT decided; NCIT:C211970 is not used. The node is a condition with the plain
@@ -409,7 +409,7 @@ function testEveryEmittedStatementCarriesANonEmptySubject(testCase)
 out = did2.convert.migrators_j.ontology_image(foldableOntologyImage());
 statements = {};
 for k = 1:numel(out)
-    if isfield(out{k}, 'statement')    % #88: `statement` (was subject_statement)
+    if ~isempty(did2.document.blockOf(out{k}, 'statement'))    % #88: `statement` (was subject_statement)
         statements{end+1} = out{k}; %#ok<AGROW>
     end
 end

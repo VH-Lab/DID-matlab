@@ -10,9 +10,17 @@ function x = tuningSummary(leaf, name)
 %   declares them, so a test reads them from the value when it holds NAME,
 %   else from the calculator's own block. [] when neither does.
 x = [];
-if isfield(leaf, 'tuning_curve') && isfield(leaf.tuning_curve, 'value') ...
-        && isstruct(leaf.tuning_curve.value) && isfield(leaf.tuning_curve.value, name)
-    x = leaf.tuning_curve.value.(name);
+v = [];
+if isfield(leaf, 'tuning_curve')   % its value cell, in either layout ([no kind value alias])
+    v = did2.unittest.helpers.valueCell(leaf);
+end
+if isstruct(v) && isscalar(v) && isfield(v, name)
+    x = v.(name);
+    return;
+end
+if ~isfield(leaf, 'base') && isfield(leaf, 'id') && isfield(leaf, name)
+    % a FLAT leaf (did-schema #414): the calculator's own fields are its top level
+    x = leaf.(name);
     return;
 end
 fns = fieldnames(leaf);

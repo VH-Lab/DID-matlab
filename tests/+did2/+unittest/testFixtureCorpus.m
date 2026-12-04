@@ -609,8 +609,8 @@ for k = 1:numel(migrated)
     if isa(d, 'did2.document'); d = d.toStruct(); end
     ids{k} = '';
     classes{k} = '';
-    if isstruct(d) && isfield(d, 'base') && isstruct(d.base) && isfield(d.base, 'id')
-        ids{k} = char(d.base.id);
+    if isstruct(d) && ~isempty(did2.document.idOf(d))
+        ids{k} = char(did2.document.idOf(d));
     elseif isstruct(d) && isfield(d, 'ndi_document') && isstruct(d.ndi_document) ...
             && isfield(d.ndi_document, 'id')
         ids{k} = char(d.ndi_document.id);

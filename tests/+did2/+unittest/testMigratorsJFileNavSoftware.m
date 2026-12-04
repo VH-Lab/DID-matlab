@@ -157,7 +157,7 @@ efp = firstOfClass(out, 'epoch_file_pattern');
 verifyEqual(testCase, efp.get('epoch_file_pattern.file_pattern'), {'.*\.rhd\>'});
 % nothing was declared for the probe-map file, so the field is ABSENT rather
 % than blank -- a blank required-ish field is what silentLoss counts as vacuous.
-verifyFalse(testCase, isfield(efp.get('epoch_file_pattern'), 'epoch_map_pattern'));
+verifyFalse(testCase, isfield(did2.document.blockOf(efp, 'epoch_file_pattern'), 'epoch_map_pattern'));
 end
 
 function testFilenavigatorUnbracedParameterIsOneLiteralPattern(testCase)
@@ -177,7 +177,7 @@ function testFilenavigatorEmptyListTextDeclaresNoPatterns(testCase)
 out = runJ(navBody('{}', 'ndi.epoch.epochprobemap_daqsystem', '{}'));
 verifyEmpty(testCase, out.quarantine);
 efp = firstOfClass(out, 'epoch_file_pattern');
-blk = efp.get('epoch_file_pattern');
+blk = did2.document.blockOf(efp, 'epoch_file_pattern');
 verifyFalse(testCase, isfield(blk, 'file_pattern'));
 verifyFalse(testCase, isfield(blk, 'epoch_map_pattern'));
 verifyEqual(testCase, blk.epoch_map_format, 'ndi.epoch.epochprobemap_daqsystem');
@@ -504,7 +504,7 @@ function n = entityName(out, id)
 n = '';
 for k = 1:numel(out.migrated)
     if strcmp(out.migrated{k}.get('base.id'), id)
-        e = out.migrated{k}.get('entity');
+        e = did2.document.blockOf(out.migrated{k}, 'entity');
         if isfield(e, 'name'); n = char(e.name); end
         return;
     end

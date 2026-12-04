@@ -103,16 +103,16 @@ function testTheBuilderWritesTheSchemasNodeAndName(testCase)
 sid = testCase.TestData.sid;
 rel = did2.build.directedRelation(did.ido.unique_id(), did.ido.unique_id(), 'member_of', ...
     'SessionId', sid);
-verifyEqual(testCase, rel.directed_relation.relation.node, 'RO:0002350');
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.node, 'RO:0002350');
 % a node alone takes the schema's name
 rel = did2.build.directedRelation(did.ido.unique_id(), did.ido.unique_id(), ...
     struct('node', 'RO:0002350', 'name', ''), 'SessionId', sid);
-verifyEqual(testCase, rel.directed_relation.relation.node, 'RO:0002350');
-verifyEqual(testCase, rel.directed_relation.relation.name, ...
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.node, 'RO:0002350');
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.name, ...
     boundName(did2.schema.cache.shared(), 'directed_relation', 'relation', 'RO:0002350'));
 ent = did2.build.document('entity', struct('type', did2.build.term('', 'epoch'), ...
     'local_identifier', 'e1'), 'SessionId', sid);
-verifyEqual(testCase, ent.entity.type.node, 'EMPTY:0000383');
+verifyEqual(testCase, did2.document.blockOf(ent, 'entity').type.node, 'EMPTY:0000383');
 end
 
 function testAHandleStillFindsItsRowWhenTheSchemaStoresTheLabel(testCase)
@@ -132,8 +132,8 @@ did2.schema.cache.setSchemaPath(tmp);
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
 rel = did2.build.directedRelation(did.ido.unique_id(), did.ido.unique_id(), 'member_of', ...
     'SessionId', testCase.TestData.sid);
-verifyEqual(testCase, rel.directed_relation.relation.node, 'RO:0002350');
-verifyEqual(testCase, rel.directed_relation.relation.name, 'member of');
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.node, 'RO:0002350');
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.name, 'member of');
 end
 
 function testANodeTheSchemaChangesIsFollowed(testCase)
@@ -145,9 +145,9 @@ flipDerivedFrom(testCase);
 verifyEqual(testCase, did2.build.vocabulary('relation', 'derived_from'), 'prov:wasDerivedFrom');
 rel = did2.build.directedRelation(did.ido.unique_id(), did.ido.unique_id(), 'derived_from', ...
     'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, rel.directed_relation.relation.node, 'prov:wasDerivedFrom');
-verifyEqual(testCase, rel.directed_relation.relation.name, 'wasDerivedFrom');
-verifyTrue(testCase, did2.build.isVocabulary(rel.directed_relation.relation, 'relation', 'derived_from'));
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.node, 'prov:wasDerivedFrom');
+verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.name, 'wasDerivedFrom');
+verifyTrue(testCase, did2.build.isVocabulary(did2.document.blockOf(rel, 'directed_relation').relation, 'relation', 'derived_from'));
 verifyFalse(testCase, did2.build.isVocabulary(struct('node', 'RO:0001000', 'name', 'derived_from'), ...
     'relation', 'derived_from'));
 end
@@ -216,7 +216,7 @@ verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ...
     struct('node', 'OBI:0001876', 'name', 'cell culture')), 'culture');
 ent = did2.build.document('entity', struct('type', did2.build.term('', 'culture'), ...
     'local_identifier', 'c1'), 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, ent.entity.type.node, 'OBI:0001876');
+verifyEqual(testCase, did2.document.blockOf(ent, 'entity').type.node, 'OBI:0001876');
 end
 
 function testCultureHasNoNodeWhileTheSchemaBindsNone(testCase)
@@ -261,8 +261,8 @@ verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ...
     struct('node', '', 'name', 'cell culture')), 'culture');
 ent = did2.build.document('entity', struct('type', did2.build.term('', 'culture'), ...
     'local_identifier', 'c1'), 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, ent.entity.type.node, 'OBI:0001876');
-verifyEqual(testCase, char(ent.entity.type.name), 'cell culture');
+verifyEqual(testCase, did2.document.blockOf(ent, 'entity').type.node, 'OBI:0001876');
+verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').type.name), 'cell culture');
 end
 
 function n = cultureRowNode(c)

@@ -111,7 +111,7 @@ for k = 1:numel(out.migrated)
     end
 end
 assertNotEmpty(testCase, b);
-verifyEqual(testCase, did2.unittest.helpers.notesOf(b.data_body), 'plate 3, 10x');
+verifyEqual(testCase, did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'plate 3, 10x');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyTrue(testCase, any(strcmp('base.name', r.matched)));
 verifyRoundTrip(testCase, r, 'named stack', {});
@@ -170,11 +170,11 @@ for k = 1:numel(out.migrated)
 end
 assertNotEmpty(testCase, obs);
 assertNotEmpty(testCase, body);
-verifyEqual(testCase, char(obs.statement.notes), v1.image.label, 'the label is the notes');
-verifyEqual(testCase, char(body.data_body.format.node), 'EDAM:format_3591');
+verifyEqual(testCase, char(did2.document.blockOf(obs, 'statement').notes), v1.image.label, 'the label is the notes');
+verifyEqual(testCase, char(did2.document.blockOf(body, 'data_body').format.node), 'EDAM:format_3591');
 % either shape: the char, or the {term, parameters} block ([compression block
 % and empty levels] (1))
-verifyEqual(testCase, did2.build.compressionCodec(body.data_body.compression), 'lzw');
+verifyEqual(testCase, did2.build.compressionCodec(did2.document.blockOf(body, 'data_body').compression), 'lzw');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
 verifyRoundTrip(testCase, r, 'image', {});
@@ -387,7 +387,7 @@ for k = 1:size(cases, 1)
         verifyFail(testCase, [label ': no observation']);
         continue;
     end
-    tr = obs.interaction.time_reference;
+    tr = did2.document.blockOf(obs, 'interaction').time_reference;
     verifyTrue(testCase, isfield(tr.value.start, cases{k, 2}) && ~isempty(tr.value.start.(cases{k, 2})), label);
     verifyEqual(testCase, char(tr.origin_relation.node), 'RO:0002092', label);
     frames = {obs.depends_on(strcmp({obs.depends_on.name}, 'frame_id')).document_id};
@@ -515,17 +515,17 @@ for k = 1:size(cases, 1)
             ids{end+1} = char(dep.value); %#ok<AGROW>
         end
     end
-    verifyTrue(testCase, any(strcmp(ids, a.base.id)), ...
+    verifyTrue(testCase, any(strcmp(ids, did2.document.idOf(a))), ...
         [label ': the observation''s time reference']);
-    verifyEqual(testCase, char(a.absolute_time_reference.value.start.utc), ...
+    verifyEqual(testCase, char(did2.document.blockOf(a, 'absolute_time_reference').value.start.utc), ...
         '2024-03-10T10:00:00.000Z', label);
-    verifyEqual(testCase, str2double(a.absolute_time_reference.value.start.source_value), ...
+    verifyEqual(testCase, str2double(did2.document.blockOf(a, 'absolute_time_reference').value.start.source_value), ...
         739321.4166666666, [label ': the datenum as v1 wrote it']);
     if isempty(cases{k, 2})
-        verifyFalse(testCase, isfield(a, 'time_reference') && isfield(a.time_reference, 'clock_tolerance') ...
-            && ~isempty(a.time_reference.clock_tolerance), label);
+        verifyFalse(testCase, isfield(did2.document.blockOf(a, 'time_reference'), 'clock_tolerance') ...
+            && ~isempty(did2.document.blockOf(a, 'time_reference').clock_tolerance), label);
     else
-        verifyEqual(testCase, a.time_reference.clock_tolerance.seconds, cases{k, 2}, label);
+        verifyEqual(testCase, did2.document.blockOf(a, 'time_reference').clock_tolerance.seconds, cases{k, 2}, label);
     end
     if did2.convert.timeModel()
         % the view's anchor is a reading, not a document of the time model's
@@ -1178,7 +1178,7 @@ for k = 1:size(cases, 1)
     inline = false;
     for d = 1:numel(out.migrated)
         b = out.migrated{d}.toStruct();
-        inline = inline || (isfield(b, 'interaction') && isfield(b.interaction, 'time_reference'));
+        inline = inline || isfield(did2.document.blockOf(b, 'interaction'), 'time_reference');
     end
     verifyTrue(testCase, any(strcmp(classes, 'time_reference')) || inline, ...
         [label ': no time_reference and no inline time']);

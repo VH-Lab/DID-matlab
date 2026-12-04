@@ -93,7 +93,7 @@ if isempty(names)
 end
 ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
     'Start', 0, 'SessionId', testCase.TestData.sid);
-clk = ref.relative_time_reference.value.clock;
+clk = did2.document.blockOf(ref, 'relative_time_reference').value.clock;
 verifyEqual(testCase, clk.node, 'EMPTY:0000403');
 % the name is the one the schema lists for that clock: 'dev_local_time'
 % while the binding's nodes are empty, the label once they are filled
@@ -102,7 +102,7 @@ verifyTrue(testCase, any(strcmp(clk.name, names)), ...
 verifyEqual(testCase, did2.build.vocabularyHandle('clock', clk), 'dev_local_time');
 utc = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'utc', ...
     'Start', 0, 'SessionId', testCase.TestData.sid);
-verifyEqual(testCase, utc.relative_time_reference.value.clock.node, 'wikidata:Q1536');
+verifyEqual(testCase, did2.document.blockOf(utc, 'relative_time_reference').value.clock.node, 'wikidata:Q1536');
 end
 
 function testTheWrittenNodePassesTheBindingCheckOnTodaysSchema(testCase)
@@ -116,7 +116,7 @@ for c = {'utc', 'dev_local_time', 'dev_global_time', 'exp_global_time'}
     ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', c{1}, ...
         'Relation', 'intervalDuring', ...   % value.relation is bound `required` too
         'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', true);
-    verifyNotEmpty(testCase, ref.relative_time_reference.value.clock.node, c{1});
+    verifyNotEmpty(testCase, did2.document.blockOf(ref, 'relative_time_reference').value.clock.node, c{1});
 end
 end
 
@@ -127,8 +127,8 @@ if ~c.hasClass('clock_alignment_configuration')
 end
 cfg = did2.build.document('clock_alignment_configuration', ...
     struct('clock', 'exp_global_time'), 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, cfg.clock_alignment_configuration.clock.node, 'EMPTY:0000405');
-verifyEqual(testCase, did2.build.vocabularyHandle('clock', cfg.clock_alignment_configuration.clock), ...
+verifyEqual(testCase, did2.document.blockOf(cfg, 'clock_alignment_configuration').clock.node, 'EMPTY:0000405');
+verifyEqual(testCase, did2.build.vocabularyHandle('clock', did2.document.blockOf(cfg, 'clock_alignment_configuration').clock), ...
     'exp_global_time');
 end
 
@@ -139,7 +139,7 @@ did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no cl
 flipClocks(testCase);
 ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
     'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', false);
-clk = ref.relative_time_reference.value.clock;
+clk = did2.document.blockOf(ref, 'relative_time_reference').value.clock;
 verifyEqual(testCase, clk.node, 'EMPTY:0000403');
 verifyEqual(testCase, clk.name, 'device local time');
 verifyEqual(testCase, did2.build.vocabularyHandle('clock', clk), 'dev_local_time');
@@ -147,7 +147,7 @@ verifyEqual(testCase, did2.build.vocabularyHandle('clock', clk), 'dev_local_time
 ref = did2.build.relativeTimeReference(did.ido.unique_id(), ...
     'Clock', struct('node', 'wikidata:Q1536', 'name', 'utc'), ...
     'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, ref.relative_time_reference.value.clock.name, 'UTC');
+verifyEqual(testCase, did2.document.blockOf(ref, 'relative_time_reference').value.clock.name, 'UTC');
 end
 
 function testAfterTheFlipBothShapesPassTheBindingCheck(testCase)
@@ -158,7 +158,7 @@ testCase.addTeardown(@() did2.schema.cache.strictMode('BindingConformance', prev
 ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'exp_global_time', ...
     'Relation', 'intervalDuring', ...   % value.relation is bound `required` too
     'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', true);
-verifyEqual(testCase, ref.relative_time_reference.value.clock.node, 'EMPTY:0000405');
+verifyEqual(testCase, did2.document.blockOf(ref, 'relative_time_reference').value.clock.node, 'EMPTY:0000405');
 end
 
 % ===================== the census: one clock, two shapes ===================

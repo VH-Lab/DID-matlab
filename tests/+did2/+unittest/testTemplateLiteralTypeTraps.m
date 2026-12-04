@@ -398,8 +398,8 @@ verifyFalse(testCase, isfield(c, 'numeric') && ~isempty(c.numeric), ...
 verifyEqual(testCase, char(c.source_unit.name), 'day');
 verifyEqual(testCase, char(c.source_unit.node), 'om:day', 'the day by its registered node');
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.base, 'needs_info'));
-g = did2.convert.migrationReport('gaps', char(s.base.id));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'base'), 'needs_info'));
+g = did2.convert.migrationReport('gaps', char(did2.document.idOf(s)));
 verifyEqual(testCase, numel(g), 1);
 if isempty(g); return; end
 verifyEqual(testCase, g(1).field, 'statement.conditions(1).numeric');
@@ -421,15 +421,15 @@ function testAUtcTimestampIsTheObservationsTimeReference(testCase)
 % (start = datenum x 86400 s on clock utc) until then.
 [obs, anchor] = builtStack(testCase, 739038.5, 'utc');
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.statement, 'conditions') && ~isempty(s.statement.conditions));
-verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(s.base.id)));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'conditions') && ~isempty(did2.document.blockOf(s, 'statement').conditions));
+verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(did2.document.idOf(s))));
 verifyEqual(testCase, anchor.get('document_class.class_name'), 'absolute_time_reference');
 st = anchor.get('absolute_time_reference.value.start');
 verifyEqual(testCase, char(st.utc), '2023-06-01T12:00:00.000Z');
 verifyEqual(testCase, str2double(st.source_value), 739038.5);
 a = anchor.toStruct();
-verifyFalse(testCase, isfield(a, 'time_reference') && isfield(a.time_reference, 'clock_tolerance') ...
-    && ~isempty(a.time_reference.clock_tolerance));
+verifyFalse(testCase, isfield(did2.document.blockOf(a, 'time_reference'), 'clock_tolerance') ...
+    && ~isempty(did2.document.blockOf(a, 'time_reference').clock_tolerance));
 end
 
 function testAnApproxUtcTimestampKeepsItsFiveSeconds(testCase)
@@ -491,7 +491,7 @@ names = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), out.migrated, ...
     'UniformOutput', false);
 obs = out.migrated{find(strcmp(names, 'observation+intensity'), 1)};
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.statement, 'conditions') && ~isempty(s.statement.conditions), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'conditions') && ~isempty(did2.document.blockOf(s, 'statement').conditions), ...
     'an absent timestamp must not become a condition (a 0 would read as a real datenum)');
 verifyTrue(testCase, any(strcmp(names, 'sampled_body')));
 end
