@@ -813,6 +813,25 @@ verifyEmpty(testCase, sourcesNotCarriedFailure, sprintf( ...
      'class under whole_batch_round_trip.<term>_by_class and ' ...
      '<term>_ids_by_class)'], corpusName, sourcesNotCarriedFailure, reportPath));
 
+% [corpus runs fail on an invalid document] (Decided by Jess Haley, 2026-12-04,
+% did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#600): every
+% FINAL document (after every batch post-pass) is validated with
+% did2.schema.cache validateDocument, and any that fails fails the run. Here,
+% after writeCorpusReport so the report still reaches the artifact, and while
+% the run's migration report (begun above) is still held, so a gap it lists is
+% read as excused. The counts print first, with their denominators.
+finalValidationFailure = '';
+try
+    did2.unittest.helpers.validateFinalDocuments(corpusName, result.migrated);
+catch fvErr
+    if ~strcmp(fvErr.identifier, 'did2:unittest:finalDocumentsInvalid')
+        rethrow(fvErr);
+    end
+    finalValidationFailure = fvErr.message;
+end
+verifyEmpty(testCase, finalValidationFailure, sprintf('%s (the corpus report is at %s)', ...
+    finalValidationFailure, reportPath));
+
 % Per-term routing inventory (best-effort): makes the heuristic
 % treatment / ontology_table_row routing auditable against real corpus
 % terms so the authoritative per-term tables can be curated. Never let it
