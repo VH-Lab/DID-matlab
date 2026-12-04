@@ -93,8 +93,8 @@ ids = cellfun(@(b) char(did2.document.idOf(b)), docs, 'UniformOutput', false);
 hit = strcmp(ids, v1Id);
 assertEqual(testCase, nnz(hit), 1, sprintf('one document has the v1 id %s', v1Id));
 g = docs{hit};
-assertTrue(testCase, isfield(g, 'entity'), sprintf('%s is not the pipeline entity', v1Id));
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', g.entity.type), 'group');
+assertTrue(testCase, ~isempty(did2.document.blockOf(g, 'entity')), sprintf('%s is not the pipeline entity', v1Id));
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(g, 'entity').type), 'group');
 orders = [];
 steps = {};
 for k = 1:numel(docs)

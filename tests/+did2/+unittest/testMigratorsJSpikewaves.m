@@ -60,7 +60,7 @@ verifyEqual(testCase, dep(waves, 'time_reference_id'), dep(times, 'time_referenc
 
 % the bodies
 tb = ownedBy(docs, f.id);
-wb = ownedBy(docs, char(waves.base.id));
+wb = ownedBy(docs, char(did2.document.idOf(waves)));
 assertNotEmpty(testCase, tb);
 assertNotEmpty(testCase, wb);
 verifyEqual(testCase, double(tb.data.dimensions.n), 7);

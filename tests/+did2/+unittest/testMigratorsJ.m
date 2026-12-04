@@ -4868,10 +4868,10 @@ verifyEqual(testCase, did2.document.blockOf(reader, 'acquisition_reader').reader
 % is what lets the deferred dedup pass merge rigs sharing one class (#25).
 verifyEqual(testCase, did2.unittest.helpers.classKey(software), 'software');
 verifyEqual(testCase, did2.document.blockOf(software, 'entity').name, 'ndi.daq.reader.mfdaq.ndr');
-verifyNotEqual(testCase, software.base.id, did2.document.idOf(reader));
+verifyNotEqual(testCase, did2.document.idOf(software), did2.document.idOf(reader));
 % The edge is PRESENT and POPULATED, never present-and-blank.
 % #88 builders write {name, document_id}; read the edge by name
-verifyEqual(testCase, depValue(reader, 'software_id'), software.base.id);
+verifyEqual(testCase, depValue(reader, 'software_id'), did2.document.idOf(software));
 % INVERTED 2026-08-10. This asserted that `file_extension` is carried across.
 % It is an INVENTED field -- `git grep -l "file_extension" origin/main --
 % '*.m' '*.json'` returns ZERO files, so no NDI template declares it and no
@@ -5076,7 +5076,7 @@ for j = 1:numel(sbods)
     verifyEqual(testCase, depValue(sbods{j}, 'owner_id'), 'pv_1');   % #88: owner_id
     % `datum` collapsed (signed sec.5); the encoding is on the STATEMENT now,
     % normalised -- 'int16' is already canonical, so no source spelling is kept.
-    verifyFalse(testCase, isfield(sbods{j}.data, 'datum'));   % #88: the `data` block
+    verifyFalse(testCase, isfield(did2.document.blockOf(sbods{j}, 'data'), 'datum'));   % #88: the `data` block
     verifyEqual(testCase, numel(sbods{j}.files.file_list), 1);
 end
 % THE AXES ARE POSITIONAL, AND THIS IS THE ASSERTION THAT SAYS SO. The schema's
@@ -5935,7 +5935,7 @@ v1.electrode_offset_voltage = struct('offset', -0.3, 'temperature', NaN);
 out = did2.convert.migrators_j.electrode_offset_voltage(v1);
 o = out{1};
 verifyEqual(testCase, getfield(did2.unittest.helpers.valueCell(o), {1}, 'source_numeric'), -0.3, 'AbsTol', 1e-9);
-verifyFalse(testCase, isfield(o.statement, 'conditions'));
+verifyFalse(testCase, isfield(did2.document.blockOf(o, 'statement'), 'conditions'));
 end
 
 function testElectrodeOffsetVoltageRejectsInventedShape(testCase)
@@ -6103,8 +6103,8 @@ verifyEqual(testCase, depValue(sbod, 'owner_id'), did2.document.idOf(obs));   % 
 % data_body AMENDMENT 5: the value is in the opaque body; no data_type (opaque)
 verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'value'), 'data_type') && ~isempty(did2.document.blockOf(obs, 'value').data_type));
-verifyEqual(testCase, sbod.data_body.format.node, 'EDAM:format_2333');
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(sbod.data_body), 'd41d8cd9'));   % MD5 noted
+verifyEqual(testCase, did2.document.blockOf(sbod, 'data_body').format.node, 'EDAM:format_2333');
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(sbod, 'data_body')), 'd41d8cd9'));   % MD5 noted
 verifyEqual(testCase, sbod.files.file_list{1}, 'clusters.mat');
 end
 
@@ -6158,17 +6158,17 @@ verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'value'), 'data_type') 
 
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
 verifyEqual(testCase, depValue(ob, 'owner_id'), 'ks_1');              % body -> the obs
-verifyEqual(testCase, ob.data_body.filename, 'ks_out/session1');    % directory preserved
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').filename, 'ks_out/session1');    % directory preserved
 % Jess Haley, 2026-10-21 ("a"): the directory BY LOCATION (body_data_0, not
 % ingested) and the curated MD5 as the body's checksum, not in the description
 verifyEqual(testCase, ob.files.file_info(1).name, 'body_data_0');
 verifyEqual(testCase, ob.files.file_info(1).locations.location, 'ks_out/session1');
 verifyEqual(testCase, double(ob.files.file_info(1).locations.ingest), 0);
-verifyEqual(testCase, ob.data_body.content_hash, 'd41d8cd98f00b204e9800998ecf8427e');
-verifyEqual(testCase, ob.data_body.hash_algorithm, 'MD5');
-verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(ob.data_body), 'd41d8cd9'), ...
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').content_hash, 'd41d8cd98f00b204e9800998ecf8427e');
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').hash_algorithm, 'MD5');
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(ob, 'data_body')), 'd41d8cd9'), ...
     'the MD5 is the checksum, not free text');
-verifyEqual(testCase, ob.data_body.format.node, 'EMPTY:0000315');   % "directory of files"
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').format.node, 'EMPTY:0000315');   % "directory of files"
 % Decided by Jess Haley, 2026-10-21 [sorter keys]: kilosort carries NO keys --
 % the output folder is the value as-is
 verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'statement'), 'keys') ...

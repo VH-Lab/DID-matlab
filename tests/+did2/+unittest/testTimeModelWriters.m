@@ -105,7 +105,7 @@ t2 = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, 930.347
     'SessionId', sid);
 verifyEqual(testCase, did2.document.idOf(t2), did2.document.idOf(t));
 t3 = did2.convert.epochTime(did2.document.idOf(ep), 'dev_local_time', 0, 930.34795, 'SessionId', sid);
-verifyNotEqual(testCase, t3.base.id, did2.document.idOf(t));
+verifyNotEqual(testCase, did2.document.idOf(t3), did2.document.idOf(t));
 % [a date reading is an ISO date-time, zone only when known]: v1's datenum
 d0 = 739312.668060123;
 d1 = 739312.669297891;
@@ -157,7 +157,7 @@ verifyEqual(testCase, did2.document.idOf(did2.convert.sessionTime(sid, 'Clock', 
 verifyEqual(testCase, edge(a, 'frame_id'), {sid});
 verifyFalse(testCase, hasReading(a));
 % "a frame alone is not a time": the session time is "within" the session
-verifyEqual(testCase, a.time_reference.origin_relation.node, 'RO:0002092');
+verifyEqual(testCase, did2.document.blockOf(a, 'time_reference').origin_relation.node, 'RO:0002092');
 verifyEqual(testCase, did2.convert.originRelation('after').node, 'BFO:0000062');
 verifyEqual(testCase, did2.convert.originRelation('before').node, 'BFO:0000063');
 r = did2.convert.migrationReport('collect', {});

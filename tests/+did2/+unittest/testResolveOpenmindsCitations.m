@@ -178,7 +178,7 @@ verifyEqual(testCase, textAbout(out, 'ds_01', 'Abbreviation'), 'ARD');
 verifyEqual(testCase, textAbout(out, 'ds_01', 'version number'), '1.0.1');
 rd = assertionAbout(out, 'ds_01', 'release date');
 % either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
-verifyEqual(testCase, did2.convert.dateText(rd.(did2.convert.dateLeaf()).value), '2024-05-05');
+verifyEqual(testCase, did2.convert.dateText(did2.unittest.helpers.valueCell(rd)), '2024-05-05');
 end
 
 

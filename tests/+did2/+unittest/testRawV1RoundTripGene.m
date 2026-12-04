@@ -155,8 +155,8 @@ verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(term));
 owner = body.depends_on(strcmp({body.depends_on.name}, 'owner_id'));
 verifyEqual(testCase, {owner.document_id}, {v1.base.id});
 verifyEqual(testCase, did2.document.blockOf(body, 'data_body').format.node, 'EDAM:format_3475');
-verifyEqual(testCase, body.data.dimensions.n, 377);
-verifyEqual(testCase, body.data.dimensions.term.node, 'NCIT:C16612');
+verifyEqual(testCase, did2.document.blockOf(body, 'data').dimensions.n, 377);
+verifyEqual(testCase, did2.document.blockOf(body, 'data').dimensions.term.node, 'NCIT:C16612');
 verifyEqual(testCase, did2.document.blockOf(body, 'data_body').notes, 'xenium_panel');
 verifyEqual(testCase, body.files.file_list, v1.files.file_list);
 verifyEqual(testCase, body.files.file_info.name, 'genes.tsv');
@@ -194,7 +194,7 @@ ann = ents{strcmp(entNames, 'Xenium panel v1')};
 asm = ents{strcmp(entNames, 'GRCm39')};
 fromTerm = rels{cellfun(@(r) isequal(edge(r, 'child_id'), {v1.base.id}), rels)};
 verifyEqual(testCase, edge(fromTerm, 'parent_id'), {did2.document.idOf(ann)});
-verifyEqual(testCase, fromTerm.directed_relation.relation.node, 'prov:wasDerivedFrom');
+verifyEqual(testCase, did2.document.blockOf(fromTerm, 'directed_relation').relation.node, 'prov:wasDerivedFrom');
 verifyEqual(testCase, fromTerm.relation.method.parameters.variable.node, 'GENEPIO:0000096');
 verifyEqual(testCase, fromTerm.relation.method.parameters.text, 'Xenium panel v1');
 fromAnn = rels{cellfun(@(r) isequal(edge(r, 'child_id'), {did2.document.idOf(ann)}), rels)};
@@ -322,11 +322,11 @@ verifyEqual(testCase, edge(rel, 'parent_id'), {listB});
 verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.node, 'EMPTY:0000386');
 verifyEqual(testCase, did2.document.blockOf(rel, 'relation').notes, 'mouse to human orthologs');
 % [orthology mapping has no method term]: only the tool text, as a parameter
-verifyFalse(testCase, isfield(rel.relation.method, 'term') && ~isempty(rel.relation.method.term) ...
-    && ~isempty(rel.relation.method.term.node));
-verifyEqual(testCase, rel.relation.method.parameters.text, 'OrthoFinder v2.5.5');
+verifyFalse(testCase, isfield(did2.document.blockOf(rel, 'relation').method, 'term') && ~isempty(did2.document.blockOf(rel, 'relation').method.term) ...
+    && ~isempty(did2.document.blockOf(rel, 'relation').method.term.node));
+verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.parameters.text, 'OrthoFinder v2.5.5');
 % [gene-list method text is a description]: the parameter's variable
-verifyEqual(testCase, rel.relation.method.parameters.variable.node, 'NCIT:C25365');
+verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.parameters.variable.node, 'NCIT:C25365');
 verifyEqual(testCase, edge(rel, 'value_id'), {val.base.id});
 % the value: one gene-pair dimension of 3 ([gene pair term is NCIT Pair]),
 % two gene covariates keyed to A and B

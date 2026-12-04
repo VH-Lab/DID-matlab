@@ -109,9 +109,9 @@ if isstruct(deps); deps = num2cell(deps); end
 names = cellfun(@(d) char(d.name), deps, 'UniformOutput', false);
 verifyFalse(testCase, any(startsWith(names, 'time_reference')));
 verifyEqual(testCase, edgeIds(f.timeBody, 'owner_id'), {did2.document.idOf(f.time)});
-verifyEqual(testCase, numel(f.timeBody.data.dimensions), 1);
-verifyEqual(testCase, f.timeBody.data.dimensions.term.node, 'om:Time');
-verifyEqual(testCase, f.timeBody.data.dimensions.n, f.n);
+verifyEqual(testCase, numel(did2.document.blockOf(f.timeBody, 'data').dimensions), 1);
+verifyEqual(testCase, did2.document.blockOf(f.timeBody, 'data').dimensions.term.node, 'om:Time');
+verifyEqual(testCase, did2.document.blockOf(f.timeBody, 'data').dimensions.n, f.n);
 end
 
 function testEveryGroupBodyKeysItsTimeToTheValue(testCase)
@@ -119,7 +119,7 @@ f = fixture(2);
 for g = 1:numel(f.groups)
     b = f.groups{g};
     verifyEqual(testCase, edgeIds(b, 'key_id'), {did2.document.idOf(f.time)});
-    verifyEqual(testCase, edgeIds(b, 'owner_id'), {f.obs.base.id});
+    verifyEqual(testCase, edgeIds(b, 'owner_id'), {did2.document.idOf(f.obs)});
     c = b.data.covariates(1);
     verifyEqual(testCase, c.variable.node, 'om:Time');
     verifyEqual(testCase, c.along, 0);

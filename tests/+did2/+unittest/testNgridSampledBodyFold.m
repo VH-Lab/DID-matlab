@@ -298,7 +298,7 @@ imgObs = pickKind(out, 'observation', 'intensity');
 % value_inline_or_body), and the inline value stays empty
 verifyEqual(testCase, did2.unittest.helpers.valueIsExternal(imgObs), true);
 verifyEmpty(testCase, fieldnames(did2.unittest.helpers.valueCell(imgObs)));
-verifyFalse(testCase, isfield(imgObs.interaction, 'sample_time'));
+verifyFalse(testCase, isfield(did2.document.blockOf(imgObs, 'interaction'), 'sample_time'));
 end
 
 function testTheVariableIsImagingSignalIntensityAndTheAreaIsASiteCondition(testCase)

@@ -820,7 +820,7 @@ ctx = struct('docs', {docs}, ...
     'byId', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
     'referrers', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 for k = 1:numel(docs)
-    id = char(docs{k}.base.id);
+    id = char(did2.document.idOf(docs{k}));
     if ~isKey(ctx.byId, id); ctx.byId(id) = k; end
 end
 end

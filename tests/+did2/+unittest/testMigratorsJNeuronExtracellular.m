@@ -601,7 +601,7 @@ sws = out(strcmp(names, 'software'));
 app = sws{cellfun(@(b) strcmp(did2.document.blockOf(b, 'entity').name, 'JRCLUST'), sws)};
 verifyEqual(testCase, depValueOf(wcalc, 'software_id'), did2.document.idOf(app));
 os = sws{cellfun(@(b) strcmp(did2.document.blockOf(b, 'entity').name, 'MACA64'), sws)};
-verifyEqual(testCase, depValueOf(wcalc, 'operating_system_id'), os.base.id);
+verifyEqual(testCase, depValueOf(wcalc, 'operating_system_id'), did2.document.idOf(os));
 end
 
 
