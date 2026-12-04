@@ -92,6 +92,18 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %   more values than its model has symbols, stays unplaced and carries the
 %   document (carry-056). `movshon` and `movshon c` are one model, the first
 %   with the constraint C = 0.
+%   AMENDED 2026-12-03 (Decided by Jess Haley, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md [fit symbols need term nodes],
+%   [a fit with an equation names every symbol], [fit terms name their
+%   meaning], [fit symbol terms batch 1] U5; Waltham-Data-Science/did-schema
+%   #474): once the schema in use declares `symbol` on the fit's lists
+%   (jFitSymbolsDeclared), each coefficient's and constraint's `variable` is
+%   the symbol's registered term (did2.convert.tuningFitModels `terms`) and
+%   its `symbol` the writer's symbol, and the fit names its independent
+%   variable (the family's: Direction, Contrast, Spatial or Temporal
+%   Frequency, with its symbol in `equation`) and its dependent variable (the
+%   curve's response variable, symbol `R`); the cubic spline writes the
+%   variables with no symbol. Until then a fit is written as before.
 %
 %   ONE FUNCTION, TOLD APART BY ITS CONSTRAINTS (Jess Haley, 2026-10-27, did-schema
 %   V_eta_go_forward_class_audit.md):
@@ -114,6 +126,21 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %               and held at 1): model 'Priebe fit' each, `fit_no_speed`
 %               constrained {'Priebe fit parameter 3', 0} and `fit_fullspeed`
 %               {'Priebe fit parameter 3', 1}.
+%               AMENDED 2026-12-04 by [Priebe speed fit terms] and [Priebe
+%               speed fit definitions] (Decided by Jess Haley, did-schema
+%               docs/plans/did_v2_go_forward_class_audit.md; tracked in
+%               Waltham-Data-Science/did-schema#477): the speed fits have
+%               did2.convert.tuningFitModels rows (Priebe_fit,
+%               Priebe_fit_no_speed, Priebe_fit_fullspeed; the row is the
+%               prefix followed by the block name without 'fit'), so they are
+%               written by NAMED BY SYMBOL above: model EMPTY:0000462, the
+%               writer's equation, each of A zeta xi sigma_sf sigma_tf sf0
+%               tf0 its registered term with its `symbol`, xi held as the
+%               constraint {xi, 0} / {xi, 1}, and the two independent
+%               variables Spatial Frequency `SF` and Temporal Frequency `TF`.
+%               A fit block of any other name has no row and is written by
+%               position, as before (and carried, carry-056, by
+%               jSpeedTuning when it cannot be told apart).
 %
 %   CONTRAST METRICS ([contrast metrics added], 2026-10-27): a contrast fit's
 %   relative_max_gain, saturation_index and sensitivity (10 entries) go in the
@@ -365,6 +392,10 @@ if ~isempty(fieldnames(fl))
 end
 
 % ---- model fits -------------------------------------------------------------
+% [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03; see NAMED
+% BY SYMBOL): what a fit of a model row needs to name its variables
+fitContext = struct('named', jFitSymbolsDeclared('tuning_curve'), ...
+    'response', response.variable, 'axes', valueAxes);
 fits = {};
 names = fieldnames(srcBlk);
 for k = 1:numel(names)
@@ -372,7 +403,7 @@ for k = 1:numel(names)
     if ~(strcmp(nm, 'fit') || startsWith(nm, 'fit_')) || ~isstruct(srcBlk.(nm))
         continue;
     end
-    [entries, d] = fitEntries(srcBlk.(nm), nm, family);
+    [entries, d] = fitEntries(srcBlk.(nm), nm, family, fitContext);
     fits = [fits, entries]; %#ok<AGROW>
     dropped = [dropped, d]; %#ok<AGROW>
 end
@@ -710,7 +741,7 @@ else
 end
 end
 
-function [entries, dropped] = fitEntries(blk, blockName, family)
+function [entries, dropped] = fitEntries(blk, blockName, family, ctx)
 % one v1 fit block -> one or more model_fit entries
 entries = {};
 dropped = {};
@@ -753,7 +784,7 @@ for g = 1:numel(prefixes)
         if startsWith(model, 'fit_'); model = model(5:end); end
     end
     [model, constraints, spec] = oneFunction(model, blockName, family);
-    [e, d] = oneFit(grp, model, constraints, family, spec);
+    [e, d] = oneFit(grp, model, constraints, family, spec, ctx);
     entries{end+1} = e; %#ok<AGROW>
     dropped = [dropped, prefixed([blockName '.' P], d)]; %#ok<AGROW>
 end
@@ -765,20 +796,27 @@ function [model, constraints, spec] = oneFunction(model, blockName, family)
 %   see ONE FUNCTION and NAMED BY SYMBOL in the header. SPEC is the fit's row
 %   of did2.convert.tuningFitModels (its term, symbols, equation and
 %   constraints) when it has one, else [] and CONSTRAINTS are {coefficient
-%   number, value} rows (the speed fits); MODEL stays the label of a fit with
-%   no row.
+%   number, value} rows (a speed fit block with no row); MODEL stays the
+%   label of a fit with no row.
 constraints = zeros(0, 2);
 spec = [];
-if any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf'}))
-    row = did2.convert.tuningFitModels(family, model);
+stem = model;
+if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit') && startsWith(blockName, 'fit')
+    % [Priebe speed fit terms] (Jess Haley, 2026-12-04; did-schema #477): the
+    % row of a speed block is the prefix followed by the block name without
+    % 'fit' (fit -> Priebe_fit, fit_no_speed -> Priebe_fit_no_speed)
+    stem = [model blockName(4:end)];
+end
+if any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf', 'speed'}))
+    row = did2.convert.tuningFitModels(family, stem);
     if isscalar(row)
         spec = row;
         return;
     end
 end
 if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit')
-    % [Priebe fits are one function]; not covered by [tuning fit coefficients
-    % named by symbol] (no model term yet): named by position, as before
+    % [Priebe fits are one function]: a block with no row is named by
+    % position, as before
     switch blockName
         case 'fit_no_speed'
             constraints = [3 0];        % xi = 0
@@ -788,19 +826,25 @@ if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit')
 end
 end
 
-function c = coefficient(variable, x)
+function c = coefficient(variable, x, symbol)
 % a fit's coefficient or constraint: in the new numeric shape the list item
 % {variable, numeric} ([one shape for measured numbers], plan section 8,
 % answer 5: "unit optional, empty for migrated fits since v1 states none"),
-% as did2.build.fitEntry writes it; in the old shape {variable, value}
+% as did2.build.fitEntry writes it; in the old shape {variable, value}.
+% SYMBOL, when given and not empty, is the writer's symbol ([fit symbols need
+% term nodes] G2; jFitNamed).
+c = struct('variable', variable);
+if nargin >= 3 && ~isempty(symbol)
+    c.symbol = symbol;
+end
 if strcmp(did2.build.numericShape(), 'new')
-    c = struct('variable', variable, 'numeric', x);
+    c.numeric = x;
 else
-    c = struct('variable', variable, 'value', x);
+    c.value = x;
 end
 end
 
-function [e, dropped] = oneFit(s, model, constraints, family, spec)
+function [e, dropped] = oneFit(s, model, constraints, family, spec, ctx)
 label = strrep(model, '_', ' ');
 used = {};
 dropped = {};
@@ -813,13 +857,14 @@ if nargin >= 5 && isstruct(spec) && isscalar(spec)
     if ~isempty(spec.equation)
         e.equation = spec.equation;
     end
-    [p, ok] = storedCoefficients(s, p, spec);
+    [p, ok, syms] = storedCoefficients(s, p, spec);
     if ok
         used{end+1} = 'parameters';
         if ~isempty(p)
             c = cell(1, numel(p));
             for k = 1:numel(p)
-                c{k} = coefficient(symbolLabel(spec.symbols{k}), double(p(k)));
+                [v, sym] = jFitNamed(spec, syms{k}, ctx.named);
+                c{k} = coefficient(v, double(p(k)), sym);
             end
             e.coefficients = did2.build.list(c{:});
         end
@@ -833,18 +878,31 @@ if nargin >= 5 && isstruct(spec) && isscalar(spec)
     if ~isempty(spec.constraints)
         c = cell(1, size(spec.constraints, 1));
         for k = 1:size(spec.constraints, 1)
-            c{k} = coefficient(symbolLabel(spec.constraints{k, 1}), ...
-                spec.constraints{k, 2});
+            [v, sym] = jFitNamed(spec, spec.constraints{k, 1}, ctx.named);
+            c{k} = coefficient(v, spec.constraints{k, 2}, sym);
         end
         e.constraints = did2.build.list(c{:});
+    end
+    if ctx.named
+        % [fit symbols need term nodes] G3, [a fit with an equation names
+        % every symbol] S2, [fit symbol terms batch 1] U5: the family's
+        % independent variable and the curve's response, each with its
+        % symbol in `equation` (none for the spline)
+        % (the speed rows have two: Spatial and Temporal Frequency)
+        [~, independent] = did2.convert.tuningFitModels(family);
+        units = cell(1, numel(independent));
+        for j = 1:numel(independent)
+            units{j} = covariateUnit(ctx.axes, independent(j));
+        end
+        e = jFitVariables(e, spec, independent, ctx.response, units);
     end
 else
     % [fixture terms F2 and F13-F16] (Decided by Jess Haley, 2026-12-01,
     % did-schema did_v2_go_forward_class_audit.md), F14: the speed fits'
     % model is the EMPTY term "Priebe speed tuning function" ([Priebe fits
-    % are one function]; registered `staged` until minted). Its coefficients
-    % keep their positional names ('Priebe fit parameter <n>'), which no
-    % binding checks.
+    % are one function]). A speed fit block with no did2.convert.
+    % tuningFitModels row (not fit, fit_no_speed or fit_fullspeed) keeps
+    % positional names ('Priebe fit parameter <n>'), which no binding checks.
     modelLabel = label;
     if strcmp(family, 'speed') && strcmpi(model, 'Priebe_fit')
         modelLabel = 'Priebe speed tuning function';
@@ -928,14 +986,21 @@ end
 dropped = [dropped, reshape(stated(s, setdiff(fieldnames(s), [used, dropped])), 1, [])];
 end
 
-function [p, ok] = storedCoefficients(s, p, spec)
+function [p, ok, syms] = storedCoefficients(s, p, spec)
 %STOREDCOEFFICIENTS The coefficient values of a fit with a model row, in stored
-%   order. OK is false when the v1 vector cannot be named by the row's
-%   symbols: more values than symbols, or (SPEC.leadingZero, the TF difference
-%   of Gaussians) a vector that is absent, empty or does not start with the
-%   writer's constant 0, which the round trip would restore. A fit with no
-%   `parameters` (the spline) is OK with no values.
+%   order, and SYMS their symbols. OK is false when the v1 vector cannot be
+%   named by the row's symbols: more values than symbols, or (SPEC.leadingZero,
+%   the TF difference of Gaussians) a vector that is absent, empty or does not
+%   start with the writer's constant 0, which the round trip would restore. A
+%   fit with no `parameters` (the spline) is OK with no values.
+%   SPEC.heldInVector (the speed fits): the vector also stores each held
+%   coefficient at its place. It must hold all the row's symbols and each held
+%   value must be exactly the constraint's (else OK is false and the vector
+%   stays unplaced); the held values are then left out of P and SYMS, since
+%   the constraint states them ([a fit with an equation names every symbol]
+%   S1: a symbol is unique across coefficients and constraints).
 ok = true;
+syms = spec.symbols;
 [~, nm] = getfn(s, {'parameters'});
 if spec.leadingZero
     if ~(isnumeric(p) && ~isempty(p) && double(p(1)) == 0)
@@ -953,13 +1018,52 @@ p = double(p(:));
 if numel(p) > numel(spec.symbols)
     ok = false;
     p = [];
+    return;
+end
+syms = spec.symbols(1:numel(p));
+if spec.heldInVector && ~isempty(spec.constraints)
+    if numel(p) ~= numel(spec.symbols)
+        ok = false;
+        p = [];
+        return;
+    end
+    keep = true(size(p));
+    for k = 1:size(spec.constraints, 1)
+        j = find(strcmp(spec.symbols, spec.constraints{k, 1}), 1);
+        if isempty(j) || ~isequal(p(j), double(spec.constraints{k, 2}))
+            ok = false;
+            p = [];
+            return;
+        end
+        keep(j) = false;
+    end
+    p = p(keep);
+    syms = syms(keep);
 end
 end
 
-function t = symbolLabel(symbol)
-% a coefficient's symbol as a label ({node '', name}): never looked up in the
-% term registry, where a one-letter symbol could match a registered name
-t = struct('node', '', 'name', symbol);
+function u = covariateUnit(valueAxes, term)
+% the `unit` of the curve's covariate whose variable is TERM (by node), or []
+% when there is none or it states no unit: a fit's independent variable takes
+% it so that the rule fit_metric_unit (the fit's metrics are in the
+% covariate's unit) holds
+u = [];
+if ~isstruct(valueAxes) || ~isfield(valueAxes, 'covariates') || isempty(term.node)
+    return;
+end
+covs = valueAxes.covariates;
+if iscell(covs); covs = [covs{:}]; end
+if ~isstruct(covs) || ~isfield(covs, 'variable') || ~isfield(covs, 'unit')
+    return;
+end
+for k = 1:numel(covs)
+    v = covs(k).variable;
+    if isstruct(v) && isfield(v, 'node') && strcmpi(strtrim(char(v.node)), term.node) ...
+            && isstruct(covs(k).unit) && ~isempty(covs(k).unit)
+        u = covs(k).unit;
+        return;
+    end
+end
 end
 
 function [out, used, notes, carryReasons] = halfHeightValues(vec)

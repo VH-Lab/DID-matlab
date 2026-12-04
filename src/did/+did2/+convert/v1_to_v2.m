@@ -2163,6 +2163,7 @@ printDimensionTerms(result);
 printStimulusControlEdges(result);
 printTuningResponseVariable(result);
 printTuningAxisNaming(result);
+printTuningFitModels(result);
 printMigrationNotes(result);
 printLegacyNdiDocument(result);
 printUnnamedRigs(result);
@@ -2316,6 +2317,24 @@ fprintf(['  tuning response variable: %d folded tuning document(s); set from ' .
     '"neural response": %d (source empty %d, spelling unrecognised %d)\n'], ...
     total, counts(1) + counts(2), counts(1), counts(2), counts(3) + other, ...
     counts(3), other);
+end
+
+function printTuningFitModels(result)
+%PRINTTUNINGFITMODELS [fit symbols need term nodes] (Decided by Jess Haley,
+%   2026-12-03, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+%   did-schema #474): the tuning fits written with a model row (jCalculation,
+%   one 'tuning_fit_model' note each), DENOMINATOR FIRST, then the count of
+%   each '<stem> | <how>'. No note at all reads "not measured", never 0.
+if ~isfield(result.summary, 'migration_notes') ...
+        || ~isfield(result.summary.migration_notes, 'tuning_fit_model')
+    fprintf('  tuning fits by model: not measured (no tuning fit with a model row written)\n');
+    return;
+end
+n = result.summary.migration_notes.tuning_fit_model;
+fprintf('  tuning fits by model: %d fit(s) written with a model row\n', n.count);
+for k = 1:numel(n.distinct_details)
+    fprintf('    %-45s %d\n', n.distinct_details{k}, n.distinct_detail_counts(k));
+end
 end
 
 function printTuningAxisNaming(result)

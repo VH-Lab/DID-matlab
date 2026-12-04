@@ -51,6 +51,14 @@ function checkRules(cache, className, doc, chain, raw)
 %                                     variable and the curve's covariate along
 %                                     it agree on the unit
 %
+%      fit_symbols_named (Decided by Jess Haley, 2026-12-03, did-schema
+%      did_v2_go_forward_class_audit.md [a fit with an equation names every
+%      symbol], S1; the rule NAME is Proposed (not decided)): a fit whose
+%      `equation` is filled in gives every coefficient and constraint a
+%      `symbol`, unique within the fit (did2.build.checkFitSymbolsNamed). It
+%      lands here before did-schema declares it on model_fit, tuning_curve and
+%      contrast_sensitivity (siblings first); no class declares it yet.
+%
 %      The time-model rules (Decided by Jess Haley, 2026-11-30 [time
 %      combinations refused by rule], did-schema
 %      did_v2_go_forward_class_audit.md; design in did-schema #306). They land
@@ -417,6 +425,11 @@ for c = 1:numel(chain)
                 continue;
             case 'fit_metric_unit'
                 fitMetricUnit(doc, blocks, ruleName, className);
+            case 'fit_symbols_named'
+                % [a fit with an equation names every symbol] (Decided by
+                % Jess Haley, 2026-12-03; the rule name is Proposed (not
+                % decided)): see did2.build.checkFitSymbolsNamed
+                fitSymbolsNamed(doc, blocks, className);
             case {'absolute_reading_no_origin', 'reading_one_epoch_frame', ...
                     'reading_end_not_before_start', 'origin_acyclic', ...
                     'time_shared_or_inline', 'assertion_no_time', ...
@@ -1224,6 +1237,34 @@ for b = 1:numel(blocks)
                 end
             end
         end
+    end
+end
+end
+
+function fitSymbolsNamed(doc, blocks, className)
+% fit_symbols_named (see the header): the fits of DOC's value cell, in either
+% layout. The value cell (renamed `value` by did2.build.document's ruleView)
+% is itself one fit on a model_fit document, and holds the fit list
+% `model_fit` on a tuning curve or a contrast sensitivity.
+values = {};
+if isfield(doc, 'value')
+    values{end+1} = doc.value;   % a flat document
+end
+for b = 1:numel(blocks)
+    block = doc.(blocks{b});
+    if isstruct(block) && isscalar(block) && isfield(block, 'value')
+        values{end+1} = block.value; %#ok<AGROW>
+    end
+end
+for k = 1:numel(values)
+    v = values{k};
+    if ~isstruct(v) || ~isscalar(v)
+        continue;
+    end
+    if isfield(v, 'model_fit')
+        did2.build.checkFitSymbolsNamed(v.model_fit, [className ' model_fit']);
+    elseif isfield(v, 'equation')
+        did2.build.checkFitSymbolsNamed(v, className);
     end
 end
 end
