@@ -152,6 +152,9 @@ for k = 1:numel(modelFit)
     known = {'model', 'coefficients', 'goodness', 'sampled_fit', 'metrics'};
     if hasRow
         known = [known, {'constraints', 'equation'}]; %#ok<AGROW> % read by fitModelRow
+        % [fit symbols need term nodes] (2026-12-03): restated, checked
+        known = [known, {'independent_variables', 'dependent_variable'}]; %#ok<AGROW>
+        bad = [bad, fitVariablesBad(e, row, family, where)]; %#ok<AGROW>
     end
     bad = [bad, others(e, known, where)]; %#ok<AGROW>
     blocks.(block) = b;

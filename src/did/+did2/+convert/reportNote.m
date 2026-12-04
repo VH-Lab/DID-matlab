@@ -192,6 +192,15 @@ function out = reportNote(action, arg2, arg3, arg4)
 %                     [response variable], [dF/F as variable]; 2026-10-23
 %                     [unstated response variable]).
 %                     The count is the denominator; v1_to_v2 prints it first.
+%     tuning_fit_model  ONE note per fit jCalculation writes with a
+%                     did2.convert.tuningFitModels row (the five models of
+%                     did-schema #474 and the cubic spline): DETAIL
+%                     '<stem> | <how>', how 'term and symbol' (each
+%                     coefficient its registered term and `symbol`, [fit
+%                     symbols need term nodes], Jess Haley, 2026-12-03),
+%                     'symbol label' (a schema before `symbol`) or 'no
+%                     coefficients'. The count is the denominator; v1_to_v2
+%                     prints it first, then each detail's count.
 %     tuning_axis_naming  ONE note per raw tuning curve (stimulus_tuningcurve
 %                     block) jCalculation folds: DETAIL 'varied parameter'
 %                     when its axis was named from v1 independent_parameter

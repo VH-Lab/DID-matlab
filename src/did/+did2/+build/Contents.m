@@ -102,13 +102,17 @@
 %                            (rules origin_acyclic, relative_reading_owner,
 %                            reading_one_epoch_frame; [time combinations
 %                            refused by rule])
+%     checkFitSymbolsNamed   a fit with an equation names every coefficient
+%                            and constraint by a symbol, unique within the fit
+%                            (rule fit_symbols_named, name Proposed; [a fit
+%                            with an equation names every symbol])
 %
 %   Checks beyond per-field types (the list lives in private/checkRules.m):
 %     the schema's own `rules` (data_type_when_bytes, clock_with_start,
 %     end_consistent, value_inline_or_body, ingredients_or_product,
 %     ingredients_match_edges, method_shared_and_own,
 %     assertion_no_time_dimension, datum_order_multidimensional,
-%     fit_metric_unit, and the time-model rules absolute_reading_no_origin,
+%     fit_metric_unit, fit_symbols_named, and the time-model rules absolute_reading_no_origin,
 %     reading_one_epoch_frame, reading_end_not_before_start, origin_acyclic,
 %     time_shared_or_inline, assertion_no_time, relative_reading_owner (its
 %     origin is another document, see checkTimeOrigins), and one_kind_cell

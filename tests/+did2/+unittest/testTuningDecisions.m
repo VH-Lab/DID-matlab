@@ -402,10 +402,18 @@ label = sprintf('%s [%s]', node, strjoin(symbols, ' '));
 verifyEqual(testCase, char(e.model.node), node, label);
 verifyNotEmpty(testCase, char(e.model.name), label);
 c = asCell(getFieldOr(e, 'coefficients'));
-names = reshape(cellfun(@(x) char(x.variable.name), c, 'UniformOutput', false), 1, []);
+names = reshape(cellfun(@fitSymbolT, c, 'UniformOutput', false), 1, []);
 verifyEqual(testCase, names, reshape(symbols, 1, []), [label ': coefficient symbols']);
-verifyTrue(testCase, all(cellfun(@(x) isempty(getFieldOr(x.variable, 'node')), c)), ...
-    [label ': a symbol is a label, not a term']);
+if fitSymbolsDeclaredT()
+    % UPDATED 2026-12-03 ([fit symbols need term nodes], Decided by Jess
+    % Haley): the symbol is in `symbol` and `variable` is its registered term
+    % (testFitSymbolTerms checks each node against the decided table)
+    verifyTrue(testCase, all(cellfun(@(x) ~isempty(getFieldOr(x.variable, 'node')), c)), ...
+        [label ': each coefficient is a registered term']);
+else
+    verifyTrue(testCase, all(cellfun(@(x) isempty(getFieldOr(x.variable, 'node')), c)), ...
+        [label ': a symbol is a label, not a term']);
+end
 if ~isempty(c)
     % the new numeric shape: a coefficient is {variable, numeric} (plan section 8, answer 5)
     verifyEqual(testCase, cellfun(@(x) double(x.numeric), c), reshape(double(values), 1, []), ...
@@ -422,7 +430,7 @@ function verifySymbolsInEquation(testCase, e)
 eq = char(e.equation);
 c = [asCell(getFieldOr(e, 'coefficients')), asCell(getFieldOr(e, 'constraints'))];
 for k = 1:numel(c)
-    sym = char(c{k}.variable.name);
+    sym = fitSymbolT(c{k});
     verifyTrue(testCase, ~isempty(regexp(eq, ['(?<![A-Za-z0-9])' sym '(?![A-Za-z0-9])'], 'once')), ...
         sprintf('symbol %s is in "%s"', sym, eq));
 end
@@ -1975,7 +1983,7 @@ if ~isfield(e, 'constraints') || isempty(e.constraints)
     return;
 end
 c = asCell(e.constraints);
-parts = cellfun(@(x) sprintf('%s=%g', char(x.variable.name), x.numeric), c, ...   % the new numeric shape
+parts = cellfun(@(x) sprintf('%s=%g', fitSymbolT(x), x.numeric), c, ...   % the new numeric shape
     'UniformOutput', false);
 s = strjoin(sort(parts), ';');
 end
@@ -2027,4 +2035,23 @@ for k = 1:numel(path)
     f = hit;
 end
 tf = true;
+end
+
+function s = fitSymbolT(x)
+% a tuning fit coefficient's or constraint's symbol: its `symbol` once the
+% schema declares it ([fit symbols need term nodes], Decided by Jess Haley,
+% 2026-12-03, did-schema did_v2_go_forward_class_audit.md: `variable` is then
+% the symbol's registered term), else its variable's name (the symbol as a
+% label, [tuning fit coefficients named by symbol])
+if isfield(x, 'symbol') && ~isempty(x.symbol)
+    s = char(x.symbol);
+else
+    s = char(x.variable.name);
+end
+end
+
+function tf = fitSymbolsDeclaredT()
+% does the loaded schema declare `symbol` on the tuning fit's coefficients
+tf = did2.unittest.helpers.schemaDeclares('tuning_curve', ...
+    {'value', 'model_fit', 'coefficients', 'symbol'});
 end

@@ -266,6 +266,22 @@ if isfield(result, 'summary') && isfield(result.summary, 'migration_notes') ...
         'unrecognised_spellings', {det(unrec)}, ...
         'by_class', n.by_class);
 end
+% THE TUNING FITS BY MODEL ([fit symbols need term nodes], Decided by Jess
+% Haley, 2026-12-03, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+% did-schema #474): the fits written with a did2.convert.tuningFitModels row
+% (the denominator, one 'tuning_fit_model' note each, jCalculation) and the
+% count of each '<stem> | <how>' (how: 'term and symbol', 'symbol label', 'no
+% coefficients'). Absent when no such fit was written: "not measured".
+if isfield(result, 'summary') && isfield(result.summary, 'migration_notes') ...
+        && isfield(result.summary.migration_notes, 'tuning_fit_model')
+    n = result.summary.migration_notes.tuning_fit_model;
+    report.tuning_fit_model = struct('fits_written', n.count, ...
+        'details', {cellstr(n.distinct_details)}, ...
+        'detail_counts', n.distinct_detail_counts, 'by_class', n.by_class);
+else
+    report.tuning_fit_model = struct('not_measured', ...
+        'no tuning fit with a model row was written');
+end
 % [tuning label choices confirmed] (Decided by Jess Haley, 2026-11-17,
 % did-schema docs/plans/did_v2_go_forward_class_audit.md): the folded raw
 % tuning curves (the denominator) and how many had their axis named from v1

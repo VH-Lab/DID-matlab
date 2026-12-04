@@ -51,6 +51,19 @@ function [value, valueAxes, dropped, meanPlusF1] = jContrastSensitivityValue(blo
 %   held the whole matrix, its coefficients named '<model> parameter k,
 %   spatial frequency j'.
 %
+%   NAMED BY TERM (Decided by Jess Haley, 2026-12-03, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md [fit symbols need term nodes],
+%   [a fit with an equation names every symbol], [fit terms name their
+%   meaning], [fit symbol terms batch 1] U5; Waltham-Data-Science/did-schema
+%   #474): once the schema in use declares `symbol` on the fit's lists
+%   (jFitSymbolsDeclared), each coefficient's and constraint's `variable` is
+%   the symbol's registered term (Rm "response scale", c50 "semisaturation
+%   contrast", n "contrast exponent", s "saturation exponent") with the
+%   symbol in `symbol`, and each fit names its independent variable Contrast
+%   NCIT:C70754 (`c`) and its dependent variable, the calculation's response
+%   variable (EMPTY:0000398 "neural response", as jCalculation states it for
+%   this family; `R`). Until then a fit is written as before.
+%
 %   THE HALF-MAXIMUM POINT: Decided by Jess Haley, 2026-11-10 [one spelling
 %   for the half-maximum point] (did-schema did_v2_go_forward_class_audit.md):
 %   `value.interpolated_values.c50` and `value.model_fit.c50` become
@@ -150,6 +163,11 @@ function [fits, dropped] = collectVariantFits(block, sf)
 fits = {};
 dropped = {};
 fitC50 = halfMaximumName('model_fit');
+% [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03): see
+% NAMED BY TERM in the header
+named = jFitSymbolsDeclared('contrast_sensitivity');
+[~, contrast] = did2.convert.tuningFitModels('contrast');
+response = jResponseVariable([]);   % as jCalculation states the variable
 variants = {'RB', 'RBN', 'RBNS'};
 metrics  = {'sensitivity', 'relative_max_gain', 'empirical_c50', 'saturation_index'};
 nSF = [];
@@ -211,18 +229,22 @@ for i = 1:numel(variants)
             p = coeffCols{j};
             c = cell(1, numel(p));
             for k = 1:numel(p)
-                c{k} = coefficient(struct('node', '', 'name', row.symbols{k}), ...
-                    double(p(k)));
+                [v, sym] = jFitNamed(row, row.symbols{k}, named);
+                c{k} = coefficient(v, double(p(k)), sym);
             end
             entry.coefficients = did2.build.list(c{:});
         end
         if ~isempty(row.constraints)
             c = cell(1, size(row.constraints, 1));
             for k = 1:size(row.constraints, 1)
-                c{k} = coefficient(struct('node', '', 'name', row.constraints{k, 1}), ...
-                    row.constraints{k, 2});
+                [v, sym] = jFitNamed(row, row.constraints{k, 1}, named);
+                c{k} = coefficient(v, row.constraints{k, 2}, sym);
             end
             entry.constraints = did2.build.list(c{:});
+        end
+        if named
+            % the fit's variables: contrast (`c`) and the response (`R`)
+            entry = jFitVariables(entry, row, contrast, response, []);
         end
         for m = 1:numel(metrics)
             if isempty(pieces{m}); continue; end
@@ -267,13 +289,18 @@ for i = 1:numel(names)
 end
 end
 
-function c = coefficient(variable, x)
+function c = coefficient(variable, x, symbol)
 % a fit's coefficient or constraint: in the new numeric shape the list item
 % {variable, numeric} ([one shape for measured numbers], plan section 8,
-% answer 5), as did2.build.fitEntry writes it; in the old shape {variable, value}
+% answer 5), as did2.build.fitEntry writes it; in the old shape {variable, value}.
+% SYMBOL, when not empty, is the writer's symbol (jFitNamed).
+c = struct('variable', variable);
+if ~isempty(symbol)
+    c.symbol = symbol;
+end
 if strcmp(did2.build.numericShape(), 'new')
-    c = struct('variable', variable, 'numeric', x);
+    c.numeric = x;
 else
-    c = struct('variable', variable, 'value', x);
+    c.value = x;
 end
 end
