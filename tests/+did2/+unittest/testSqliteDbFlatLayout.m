@@ -136,6 +136,18 @@ queries = {
     did2.query('', 'isa', 'demoArray')
     did2.query('demoA.value', 'exact_string', 'a1')
     did2.query('base.name', 'exact_string', 'v1 passthrough')
+    % [class-prefixed reads through the switch window] (Jess Haley,
+    % 2026-12-03; removed in step 10): '<class>.<field>' reads a flat
+    % document's top-level <field> when <class> is in its chain
+    did2.query('base.name', 'exact_string', 'alice')
+    did2.query('demoA.name', 'exact_string', 'bob')
+    did2.query('demoA.value', '~exact_string', 'a1')
+    did2.query('demoA.value', 'hasfield')
+    did2.query('demoA.value', '~hasfield')
+    did2.query('demoArray.axes[*].unit', 'exact_string', 'um')
+    did2.query('demoArray.value', 'exact_string', 'a1')
+    did2.query('demoB.value', 'exact_string', 'a1')
+    or(did2.query('demoA.value', 'exact_string', 'b2'), did2.query('name', 'exact_string', 'erin'))
     };
 docs = cellfun(@(id) db.get(id), db.allIds(), 'UniformOutput', false);
 fprintf('testSearchesAgreeWithTheEvaluator: %d queries over %d stored documents (%d flat, 1 did_v1)\n', ...
@@ -153,6 +165,21 @@ for k = 1:numel(queries)
     verifyEqual(testCase, sort(reshape(got, 1, [])), sort(reshape(expect, 1, [])), ...
         sprintf('query %d (%s %s)', k, q.searchstructure(1).field, q.searchstructure(1).operation));
 end
+end
+
+function testAClassPrefixedPathReadsFlatDocumentsOfThatClass(testCase)
+% [class-prefixed reads through the switch window] (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-03; removed in step
+% 10): demoA.value finds the flat demoA documents, not the demoArray one,
+% and is rechecked (inexact)
+db = testCase.TestData.db;
+flatIds = fill(db);
+q = did2.query('demoA.value', 'exact_string', 'b2');
+verifyEqual(testCase, db.searchIds(q), flatIds(2));
+verifyFalse(testCase, db.testHookIsExact(q));
+hits = db.searchIds(did2.query('demoA.value', 'hasfield'));
+verifyEqual(testCase, sort(reshape(hits, 1, [])), sort(flatIds(1:2)));
+verifyEmpty(testCase, db.searchIds(did2.query('demoArray.value', 'hasfield')));
 end
 
 function testASharedNameMatchesEveryClass(testCase)

@@ -102,7 +102,7 @@ preBody = jRawBody(reading, 'jrclust_clusters');
 collision = jResponseRenameCollisions(reading, cell(0, 3));
 if ~isempty(collision)
     % carry-register: carry-100 (a rename-era clash: [rename clashes are malformed])
-    did2.convert.reportNote('carried_as_v1', 'jrclust_clusters', char(preBody.base.id), ...
+    did2.convert.reportNote('carried_as_v1', 'jrclust_clusters', char(did2.document.idOf(preBody)), ...
         ['[carry-100] malformed: outside the NDI template, unplaced: ' strjoin(collision, ', ')]);
     bodies = {raw};
     return;
@@ -168,13 +168,13 @@ spikeSorting = jMethod(did2.convert.registeredTerm('wikidata:Q2003571', 'Spike s
 obs = jStatement(preBody, 'calculation', subjectId, ...
     did2.convert.registeredTerm('OBI:0000648', 'clustered data set'), [], 'DataBody', true, ...
     'Fields', struct('method', spikeSorting), ...
-    'TimeReferenceIds', {anchor.base.id}, swOpt{:}, 'Id', obsId, 'ValueKind', 'label');
+    'TimeReferenceIds', {did2.document.idOf(anchor)}, swOpt{:}, 'Id', obsId, 'ValueKind', 'label');
 md5 = jGetCharAny(blk, {'res_mat_md5_checksum', 'res_mat_MD5_checksum'});
 o = jOpts(preBody);
 if ~isempty(md5)
     o = jOpts(preBody, 'Notes', sprintf('JRCLUST results (res_mat_MD5_checksum: %s)', md5));
 end
-body = did2.build.opaqueBody(obs.base.id, did2.build.formatTerm('EDAM:format_2333'), o{:});
+body = did2.build.opaqueBody(did2.document.idOf(obs), did2.build.formatTerm('EDAM:format_2333'), o{:});
 if isfield(preBody, 'files'); body.files = preBody.files; end
 if isfield(preBody, 'file');  body.file  = preBody.file;  end
 bodies = [{obs, body, anchor}, software, runDocs];
@@ -298,6 +298,10 @@ end
 end
 
 function v = baseField(bodyStruct, name, default)
+if strcmp(name, 'id') && ~isempty(did2.document.idOf(bodyStruct))
+    v = did2.document.idOf(bodyStruct);   % either layout: `id` flat, `base.id` nested
+    return;
+end
 v = default;
 if isfield(bodyStruct, 'base') && isstruct(bodyStruct.base) ...
         && isfield(bodyStruct.base, name) && ~isempty(bodyStruct.base.(name))

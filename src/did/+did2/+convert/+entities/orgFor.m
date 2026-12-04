@@ -36,8 +36,8 @@ if isKey(orgIds, key)
 end
 if isempty(existingId)
     srcId = '';
-    if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-        srcId = char(preBody.base.id);
+    if ~isempty(did2.document.idOf(preBody))
+        srcId = char(did2.document.idOf(preBody));
     end
     orgId = did2.convert.mintId(['organization:' key], srcId);   % derived (practice (b))
 else

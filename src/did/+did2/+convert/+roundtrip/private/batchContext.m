@@ -44,8 +44,8 @@ for k = 1:n
     if ~isstruct(b) || ~isscalar(b)
         continue;
     end
-    if isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id')
-        id = char(b.base.id);
+    if ~isempty(did2.document.idOf(b))
+        id = char(did2.document.idOf(b));
         if ~isempty(id) && ~isKey(ctx.byId, id)
             ctx.byId(id) = k;
         end

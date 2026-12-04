@@ -43,7 +43,7 @@ if numel(calcIdx) ~= 2
 end
 a = s{calcIdx(1)};
 b = s{calcIdx(2)};
-if any(strcmp(edgeIds(b, 'input_id'), char(a.base.id)))
+if any(strcmp(edgeIds(b, 'input_id'), char(did2.document.idOf(a))))
     timesCalc = a; wavesCalc = b;
 else
     timesCalc = b; wavesCalc = a;
@@ -52,8 +52,8 @@ timesBody = [];
 wavesBody = [];
 for k = find(strcmp(names, 'sampled_body'))
     owner = edgeIds(s{k}, 'owner_id');
-    if isequal(owner, {char(timesCalc.base.id)}); timesBody = s{k}; end
-    if isequal(owner, {char(wavesCalc.base.id)}); wavesBody = s{k}; end
+    if isequal(owner, {char(did2.document.idOf(timesCalc))}); timesBody = s{k}; end
+    if isequal(owner, {char(did2.document.idOf(wavesCalc))}); wavesBody = s{k}; end
 end
 if isempty(timesBody) || isempty(wavesBody)
     problem = 'a body is missing';
@@ -97,7 +97,7 @@ end
 S0 = round(origin / spacing);
 S1 = S0 + nSamp - 1;
 rate = did2.convert.spikewavesHeader('rateBytes', 1 / spacing);
-h = did2.convert.spikewavesHeader('build', nCh, S0, S1, char(timesCalc.base.id), ...
+h = did2.convert.spikewavesHeader('build', nCh, S0, S1, char(did2.document.idOf(timesCalc)), ...
     epochString, rate);
 vsw = [h, did2.convert.spikewavesHeader('fromBody', wb, nSamp, nCh, nSp)];
 times = tb;
@@ -117,7 +117,7 @@ end
 fid = -1;
 if ~isempty(loc); fid = fopen(loc, 'r'); end
 if fid < 0
-    why = sprintf('body_data_0 of %s is not readable at "%s"', char(body.base.id), loc);
+    why = sprintf('body_data_0 of %s is not readable at "%s"', char(did2.document.idOf(body)), loc);
     return;
 end
 got = fread(fid, Inf, '*uint8');

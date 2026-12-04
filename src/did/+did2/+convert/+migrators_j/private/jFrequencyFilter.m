@@ -286,8 +286,8 @@ end
 
 function i = idOf(preBody)
 i = '';
-if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-    i = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    i = char(did2.document.idOf(preBody));
 end
 end
 

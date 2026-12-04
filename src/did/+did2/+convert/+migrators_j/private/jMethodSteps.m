@@ -58,8 +58,8 @@ make = @(st) did2.build.method(st.term, paramList(st.parameters), ...
     'CreationTimestamp', jStamp(preBody), 'Validate', false);
 pre = cellfun(make, reshape(before, 1, []), 'UniformOutput', false);
 post = cellfun(make, reshape(after, 1, []), 'UniformOutput', false);
-v1Id = char(main.base.id);
-main.base.id = did2.convert.mintId('pipeline settings method');
+v1Id = char(did2.document.idOf(main));
+main = did2.document.setIdOf(main, did2.convert.mintId('pipeline settings method'));
 bodies{1} = main;
 steps = [pre, {main}, post];
 bodies = [bodies, pre, post, jMethodPipeline(preBody, steps, name, v1Id)];

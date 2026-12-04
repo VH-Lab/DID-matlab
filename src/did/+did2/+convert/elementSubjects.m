@@ -81,7 +81,7 @@ switch action
                 end
             end
             if ~isElement(b); continue; end
-            id = char(b.base.id);
+            id = char(did2.document.idOf(b));
             subj = subjectOf(b);
             if isKey(index, id) && ~strcmp(index(id), subj)
                 conflicted(id) = true;
@@ -123,8 +123,7 @@ function tf = isElement(b)
 tf = isstruct(b) && isscalar(b) && isfield(b, 'document_class') ...
     && isstruct(b.document_class) && isfield(b.document_class, 'class_name') ...
     && strcmp(char(b.document_class.class_name), 'element') ...
-    && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, 'id') ...
-    && ~isempty(b.base.id);
+    && ~isempty(did2.document.idOf(b));
 end
 
 function s = subjectOf(b)

@@ -217,7 +217,7 @@ end
 % Scientific Data Type NCIT:C175886, valued by openMINDS terms). "A form value
 % that is not in the list carries the form whole as v1 rather than being
 % dropped."
-[formTerms, formUnplaced] = datasetFormTerms(ms, char(preBody.base.id));
+[formTerms, formUnplaced] = datasetFormTerms(ms, char(did2.document.idOf(preBody)));
 unplaced = [unplaced, formUnplaced];
 % [dataset form lists carried until homed] (Decided by Jess Haley, 2026-10-27,
 % did-schema V_eta_go_forward_class_audit.md): "a v1 dataset form whose
@@ -237,7 +237,7 @@ if ~isempty(unplaced)
     %   whose binding the loaded schema does not hold is not a carry: it
     %   errors in datasetFormTerms ([pipeline defects are not carries])
     did2.convert.reportNote('carried_as_v1', 'metadata_editor', ...
-        char(preBody.base.id), ['unplaced: ' strjoin(unplaced, '; ')]);
+        char(did2.document.idOf(preBody)), ['unplaced: ' strjoin(unplaced, '; ')]);
     v2Body = {src};     % a carry is the untouched v1 source
     return;
 end

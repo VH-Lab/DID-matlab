@@ -107,7 +107,7 @@ for i = 1:numel(kindOnly)
     if namesChemical(c.substance) && ~isempty(termName(c.substance))
         why = [why ' (' termName(c.substance) ')']; %#ok<AGROW>
     end
-    gaps(end+1) = struct('field', ['dose.value.' kindSlots{i, 1}], 'reason', why); %#ok<AGROW>
+    gaps(end+1) = struct('field', did2.build.gapPath(['dose.value.' kindSlots{i, 1}], 'dose'), 'reason', why); %#ok<AGROW>
     chemicals(k).source_value = [];
     chemicals(k).source_unit = [];
 end
@@ -178,7 +178,7 @@ if ~isempty(hits) || ~isempty(ingredientRows)
         % unrecorded. [canonical absent only as needs info] (Decided by Jess
         % Haley, 2026-10-30): left out and listed as a gap, not
         % `volume.liters = NaN`; `value` still states the ingredients
-        gaps(end+1) = struct('field', 'dose.value.volume', 'reason', ...
+        gaps(end+1) = struct('field', did2.build.gapPath('dose.value.volume', 'dose'), 'reason', ...
             ['the source states each ingredient''s amount but not the amount ' ...
              'of the whole formulation given']);
     elseif isempty(fieldnames(v)) && unitOnlyGaps == 0
@@ -216,7 +216,7 @@ end
 
 function g = noAmountGap()
 % the gap of a dose whose source states no amount, nor its kind
-g = struct('field', 'dose.value', 'reason', ...
+g = struct('field', did2.build.gapPath('dose.value', 'dose'), 'reason', ...
     'the source states no amount given, nor what kind of amount');
 end
 

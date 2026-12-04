@@ -135,8 +135,8 @@ if jRawCarry('session', src, collision, unplaced, 'carry-100')
 end
 
 id = '';
-if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-    id = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    id = char(did2.document.idOf(preBody));
 end
 sid = jSid(preBody);
 if ~isempty(sid)

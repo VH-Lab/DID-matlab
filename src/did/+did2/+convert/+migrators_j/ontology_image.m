@@ -413,7 +413,7 @@ if ~(isfield(preBody, 'ngrid') && isstruct(preBody.ngrid))
         ... % (Jess Haley, 2026-11-19; 'imaged region' before)
         did2.convert.registeredTerm('NCIT:C13717', 'Anatomic Site'), jOntologyTerm(node, regionName), ...
         'ValueKind', 'term', ...
-        'TimeReferenceIds', {anchor.base.id}, 'Id', char(preBody.base.id));
+        'TimeReferenceIds', {did2.document.idOf(anchor)}, 'Id', char(did2.document.idOf(preBody)));
     v2Body = {obs, anchor};
     return;
 end
@@ -450,7 +450,7 @@ end
 % the plain array's element type on the statement's `data_type`), the bytes a
 % `sampled_body` whose keys are the ngrid's dimensions (jNgridBody: data_dim ->
 % one key per dimension; coordinates carried or refused, never dropped).
-imgId = char(preBody.base.id);
+imgId = char(did2.document.idOf(preBody));
 % Keys per #73 review item 51: a raster is keyed [y, x, (channel)]. The ngrid's
 % data_dim is MATLAB's size(image) (mat2ngrid), so dimension 1 is rows (y),
 % 2 columns (x), 3 the channel.
@@ -469,7 +469,7 @@ if isAnatomicalArea(node)
 else
     cond = did2.build.condition(jLabel('ontology node'), 'Term', nodeTerm);
     did2.convert.reportNote('non_area_ontology_node', 'ontology_image', ...
-        char(preBody.base.id), char(node));
+        char(did2.document.idOf(preBody)), char(node));
 end
 imgObs = jStatement(preBody, 'observation', subjectId, ...
     did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity'), ...
@@ -477,7 +477,7 @@ imgObs = jStatement(preBody, 'observation', subjectId, ...
     'ValueKind', 'intensity', ...
     'DataBody', true, 'DatumType', dataType, 'SourceDatumType', sourceDataType, ...
     'Conditions', cond, ...
-    'TimeReferenceIds', {anchor.base.id}, 'Id', imgId);
+    'TimeReferenceIds', {did2.document.idOf(anchor)}, 'Id', imgId);
 v2Body = {imgObs, imgBody, anchor};
 end
 
@@ -561,9 +561,8 @@ function id = sourceId(preBody)
 %   spelled out rather than left blank so an unidentifiable document reads as
 %   unidentifiable instead of as an empty string someone forgot to fill.
 id = '<no base.id>';
-if isfield(preBody, 'base') && isstruct(preBody.base) ...
-        && isfield(preBody.base, 'id') && ~isempty(preBody.base.id)
-    id = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    id = char(did2.document.idOf(preBody));
 end
 end
 
