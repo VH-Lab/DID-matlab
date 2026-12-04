@@ -299,7 +299,7 @@ if ~isempty(collision)
     % the renamed path carried such a document before any migrator ran, and so
     % does this one ([renames carry is temporary])
     % carry-register: carry-100 (a rename-era clash: [rename clashes are malformed])
-    did2.convert.reportNote('carried_as_v1', 'hartley_calc', char(body.base.id), ...
+    did2.convert.reportNote('carried_as_v1', 'hartley_calc', char(did2.document.idOf(body)), ...
         ['[carry-100] malformed: outside the NDI template, unplaced: ' strjoin(collision, ', ')]);
     bodies = {preBody};
     return;
@@ -395,7 +395,7 @@ end
 % source id, so they can name their owner), then the leaf, carrying the
 % bodies' data type, `data_body` true, the stimulus sequence among its method
 % parameters, and the presentation among its inputs.
-leafId = char(preBody.base.id);
+leafId = char(did2.document.idOf(preBody));
 % [hartley planes are two statements] (Decided by Jess Haley, 2026-11-03): the
 % second plane's statement is a new document, its id derived from the source
 % (did2.convert.mintId), so two runs give the same id
@@ -731,7 +731,7 @@ o = jOpts(preBody, 'Notes', ...
      'complete train (TEAM-SIGN-OFF [receptive field fold]).']);
 % the neuron (the pre-#73 `derived_from_1` on this body) is the leaf's own
 % entity; a data_body declares no lineage edge
-body = did2.build.sampledBody(char(leaf.base.id), dims, 'Covariates', covs, o{:});
+body = did2.build.sampledBody(char(did2.document.idOf(leaf)), dims, 'Covariates', covs, o{:});
 end
 
 % ===================== the stimulus blocks =================================
@@ -1088,6 +1088,10 @@ if isnumeric(x); v = double(x(:)); end
 end
 
 function v = baseField(bodyStruct, nm, dflt)
+if strcmp(nm, 'id') && ~isempty(did2.document.idOf(bodyStruct))
+    v = did2.document.idOf(bodyStruct);   % either layout: `id` flat, `base.id` nested
+    return;
+end
 v = dflt;
 if isfield(bodyStruct, 'base') && isstruct(bodyStruct.base) ...
         && isfield(bodyStruct.base, nm) && ~isempty(bodyStruct.base.(nm))
@@ -1137,9 +1141,8 @@ end
 
 function id = sourceId(preBody)
 id = '<no base.id>';
-if isfield(preBody, 'base') && isstruct(preBody.base) ...
-        && isfield(preBody.base, 'id') && ~isempty(preBody.base.id)
-    id = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    id = char(did2.document.idOf(preBody));
 end
 end
 

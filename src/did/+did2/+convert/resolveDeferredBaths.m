@@ -453,8 +453,8 @@ for k = 1:numel(q)
         ids = {};
         for j = 1:numel(bathBodies)
             if isstruct(bathBodies{j}) && isfield(bathBodies{j}, 'base') ...
-                    && ~strcmp(char(bathBodies{j}.base.id), anchorInfo.anchor_id)
-                ids{end+1} = char(bathBodies{j}.base.id); %#ok<AGROW>
+                    && ~strcmp(char(did2.document.idOf(bathBodies{j})), anchorInfo.anchor_id)
+                ids{end+1} = char(did2.document.idOf(bathBodies{j})); %#ok<AGROW>
             end
         end
         tmBathDocs(anchorInfo.bath_id) = struct('ids', {ids}, 'v1', v1Body);
@@ -723,7 +723,7 @@ else
 anchorBody = did2.build.relativeTimeReference(char(sessionId), ...
     'Relation', 'intervalDuring', o{:});
 end
-anchorId = anchorBody.base.id;
+anchorId = did2.document.idOf(anchorBody);
 
 bodies = {anchorBody};
 ids = {};
@@ -784,7 +784,7 @@ for i = 1:numel(mixture)
     sub = did2.convert.bathTermCorrections('chemical', chem.node, chem.name);
     c = did2.build.document('chemical', struct('value', struct('substance', sub)), o{:});
     bodies{end+1} = c; %#ok<AGROW>
-    ids{end+1} = c.base.id; %#ok<AGROW>
+    ids{end+1} = did2.document.idOf(c); %#ok<AGROW>
     e = struct();
     if isfinite(a.source_value)
         conc = struct(did2.build.sourceNumericField(), a.source_value, 'approximate', false);
@@ -815,7 +815,7 @@ fv = props;
 fv.ingredients = entries;
 gapOpt = {};
 if ~isempty(gaps)
-    gapOpt = {'Gaps', gaps};
+    gapOpt = {'Gaps', did2.build.gapPath(gaps, 'formulation')};   % either layout
 end
 f = did2.build.document('formulation', struct('value', fv), ...
     o{:}, 'Edges', struct('ingredient_id', {ids}), gapOpt{:});
@@ -845,7 +845,7 @@ if located && ~isempty(bathEntity)
 end
 % [one bath shape]: the stimulator is the instrument, as NDI's vetaBath writes
 bath = did2.build.statement('manipulation', bathEntity, variable, [], ...
-    'TimeReferenceIds', {anchorId}, 'ValueId', f.base.id, ...
+    'TimeReferenceIds', {anchorId}, 'ValueId', did2.document.idOf(f), ...
     'InstrumentId', char(stimulatorId), ...
     'Id', char(bathId), o{:}, 'ValueKind', 'formulation');
 % and its epoch, handed on for epochMint to re-point the anchor at
@@ -1250,6 +1250,10 @@ end
 end
 
 function v = baseField(body, name, default)
+if strcmp(name, 'id') && ~isempty(did2.document.idOf(body))
+    v = did2.document.idOf(body);   % either layout: `id` flat, `base.id` nested
+    return;
+end
 v = default;
 if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, name)
     v = body.base.(name);

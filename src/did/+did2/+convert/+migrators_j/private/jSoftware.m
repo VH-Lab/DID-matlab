@@ -41,7 +41,7 @@ if ~isempty(url)
     f.global_identifier = {url};
 end
 ent = jEntity(pre, 'software', f);
-swId = ent.base.id;
+swId = did2.document.idOf(ent);
 software = {ent};
 if ~isempty(version)
     software{end+1} = jStatement(pre, 'assertion', swId, ...

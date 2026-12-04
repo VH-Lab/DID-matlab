@@ -1568,9 +1568,8 @@ id = '';
 v = [];
 if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
     v = body.id;
-elseif isstruct(body) && isscalar(body) && isfield(body, 'base') ...
-        && isstruct(body.base) && isscalar(body.base) && isfield(body.base, 'id')
-    v = body.base.id;
+elseif isstruct(body) && isscalar(body) && ~isempty(did2.document.idOf(body))
+    v = did2.document.idOf(body);
 end
 if ischar(v); id = v; elseif isstring(v) && isscalar(v); id = char(v); end
 end

@@ -236,10 +236,10 @@ for k = 1:n
         s = s.toStruct();
     end
     structs{k} = s;
-    if ~isstruct(s) || ~isfield(s, 'base') || ~isfield(s.base, 'id')
+    if ~isstruct(s) || isempty(did2.document.idOf(s))
         continue;
     end
-    ids{k} = char(s.base.id);
+    ids{k} = char(did2.document.idOf(s));
     kinds{k} = entityKind(s);
     if strcmp(kinds{k}, 'dataset')
         datasets{end+1} = ids{k}; %#ok<AGROW>

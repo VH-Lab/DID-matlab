@@ -84,7 +84,7 @@ end
 if isfield(b.base, 'session_id') && ~isempty(b.base.session_id)
     sid = char(b.base.session_id);
 elseif isfield(b.base, 'id')
-    sid = char(b.base.id);
+    sid = char(did2.document.idOf(b));
 end
 if isfield(b, 'session') && isstruct(b.session) && isscalar(b.session)
     for f = {'reference', 'local_identifier'}

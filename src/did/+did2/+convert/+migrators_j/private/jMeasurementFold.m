@@ -70,7 +70,7 @@ end
 % direction with the value kind as its mixin.
 entityId = jDependency(preBody, 'subject_id');
 obs = jStatement(preBody, 'observation', entityId, variable, ...
-    did2.build.term(strValue, ''), 'TimeReferenceIds', {anchor.base.id}, ...
+    did2.build.term(strValue, ''), 'TimeReferenceIds', {did2.document.idOf(anchor)}, ...
     'Id', sourceId(preBody), 'ValueKind', 'term');
 bodies = {obs, anchor};
 end
@@ -79,8 +79,8 @@ function id = sourceId(preBody)
 % The ONE observation a measurement folds to keeps the source id, as the pre-#88
 % fold did (jStartInteraction), so anything naming the measurement still resolves.
 id = '';
-if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-    id = char(preBody.base.id);
+if ~isempty(did2.document.idOf(preBody))
+    id = char(did2.document.idOf(preBody));
 end
 end
 

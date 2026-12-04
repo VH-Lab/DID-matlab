@@ -124,7 +124,7 @@ if isempty(node)
     % whole as v1, where NDI's last step put the renamed path's passthrough
     % carry-register: none (a position_metadata naming no measurement)
     did2.convert.reportNote('carried_as_v1', 'position_metadata', ...
-        char(preBody.base.id), 'unplaced: position_metadata (no ontologyNode: no measurement to observe)');
+        char(did2.document.idOf(preBody)), 'unplaced: position_metadata (no ontologyNode: no measurement to observe)');
     bodies = {src};
     return;
 end
@@ -144,7 +144,7 @@ end
 if ~isempty(unplaced)
     % carry-register: carry-053
     did2.convert.reportNote('carried_as_v1', 'position_metadata', ...
-        char(preBody.base.id), ['[carry-053] unplaced: ' strjoin(unplaced, ', ')]);
+        char(did2.document.idOf(preBody)), ['[carry-053] unplaced: ' strjoin(unplaced, ', ')]);
     bodies = {src};
     return;
 end
@@ -159,7 +159,7 @@ end
 % become the one position calculation), so it cites the same row.
 % carry-register: carry-053
 did2.convert.reportNote('carried_as_v1', 'position_metadata', ...
-    char(preBody.base.id), ['[carry-053] awaiting_home: position_metadata.ontologyNode ' ...
+    char(did2.document.idOf(preBody)), ['[carry-053] awaiting_home: position_metadata.ontologyNode ' ...
     '(one position calculation with its element''s values, [position and its ' ...
     'metadata are one statement])']);
 bodies = {src};

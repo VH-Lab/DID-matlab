@@ -102,8 +102,8 @@ if ~isempty(why)
         cn = char(preBody.document_class.class_name);
     end
     id = '';
-    if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'id')
-        id = char(preBody.base.id);
+    if ~isempty(did2.document.idOf(preBody))
+        id = char(did2.document.idOf(preBody));
     end
     % carry-register: carry-009 (t0_t1); carry-038 (a clocktype that differs
     % from epoch_clock, or a missing epoch_clock)

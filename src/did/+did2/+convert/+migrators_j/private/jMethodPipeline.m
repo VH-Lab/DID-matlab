@@ -45,7 +45,7 @@ relation = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'memb
 bodies = {group};
 for k = 1:numel(steps)
     o = jOpts(preBody, 'Order', k - 1);
-    bodies{end+1} = did2.build.directedRelation(char(steps{k}.base.id), ...
-        char(group.base.id), relation, o{:}); %#ok<AGROW>
+    bodies{end+1} = did2.build.directedRelation(char(did2.document.idOf(steps{k})), ...
+        char(did2.document.idOf(group)), relation, o{:}); %#ok<AGROW>
 end
 end

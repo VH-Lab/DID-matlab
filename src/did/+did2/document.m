@@ -34,6 +34,11 @@ classdef document < handle
     %       idOf         - a document's id in either layout: `id` (flat v2),
     %                      else `base.id` (nested: did_v1, and v2 until
     %                      did-schema switches to the flat layout).
+    %       setIdOf      - a document struct with its id replaced, where
+    %                      its layout keeps it (`id` or `base.id`).
+    %       blockOf      - the fields of one class of a document in either
+    %                      layout: its block (nested), or the document
+    %                      itself when flat and the class is in its chain.
     %       fromJSON     - construct from a JSON string.
     %       fromStruct   - construct from a struct.
     %       blank        - construct a blank instance of the named class.
@@ -91,6 +96,10 @@ classdef document < handle
             %   the document has no such field (see did2.schema.cache.sessionIdOf).
             %   'base.id' is read from the top-level `id` of a FLAT document
             %   (one with `id` and no `base` block; see idOf).
+            %   '<class>.<field>' is read from the top-level `<field>` of a
+            %   FLAT document whose class chain holds <class>, when the
+            %   document has no top-level field named <class> (see
+            %   classPrefixedRest; removed with the switch, step 10).
             arguments
                 obj
                 fieldPath (1,:) char
@@ -122,6 +131,15 @@ classdef document < handle
                         return;
                     end
                 end
+            end
+            % [class-prefixed reads through the switch window] (did-schema
+            % docs/plans/did_v2_go_forward_class_audit.md, Jess Haley,
+            % 2026-12-03; did-schema#414). REMOVED WITH THE SWITCH (step
+            % 10), with the base.id alias above. Only READ: set() still
+            % writes the literal path. A nested document reads as before.
+            rest = did2.document.classPrefixedRest(obj.documentProperties, fieldPath);
+            if ~isempty(rest)
+                fieldPath = rest;
             end
             value = did2.document.dotPathGet(obj.documentProperties, fieldPath);
         end
@@ -322,6 +340,64 @@ classdef document < handle
             end
         end
 
+        function doc = setIdOf(doc, id)
+            % setIdOf - DOC with its id set to ID, where DOC keeps it.
+            %
+            %   DOC = did2.document.setIdOf(DOC, ID): a FLAT document (the
+            %   shape idOf reads as flat) gets top-level `id`; any other
+            %   document struct gets `base.id`, as before. So a caller that
+            %   re-ids a document it built never adds a `base` block to a
+            %   flat one. DOC is a document struct.
+            arguments
+                doc (1,1) struct
+                id
+            end
+            if ~isfield(doc, 'base') && isfield(doc, 'id')
+                doc.id = id;
+            else
+                doc.base.id = id;
+            end
+        end
+
+        function b = blockOf(doc, block)
+            % blockOf - the fields of class BLOCK in a document, in either
+            %   layout.
+            %
+            %   B = did2.document.blockOf(DOC, BLOCK) is DOC.(BLOCK) for a
+            %   NESTED document that has the block (every did_v1 document,
+            %   and every v2 document until did-schema switches layout), and
+            %   DOC itself for a FLAT document (top-level `id` and
+            %   `document_class`, no `base` block: the shape idOf reads as
+            %   flat) whose class chain (document_class.class_name and its
+            %   superclasses) holds BLOCK, since a flat document's fields are
+            %   its top level (did-schema #414, [flat document layout is the
+            %   target], Jess Haley, 2026-11-30). [] otherwise. DOC is a
+            %   did2.document or a document struct. So a reader that took
+            %   DOC.(BLOCK).FIELD reads blockOf(DOC, BLOCK).FIELD the same way
+            %   in either layout. The public form of +build's private
+            %   blockView; the DID twin of NDI-matlab's ndi.v2.blockStruct.
+            %
+            %   WHY BY THE DOCUMENT'S SHAPE: as idOf. On a flat schema a
+            %   carried did_v1 document keeps its blocks ([no nested v2;
+            %   layout switch is temporary], Jess Haley, 2026-12-01).
+            if isa(doc, 'did2.document')
+                doc = doc.documentProperties;
+            end
+            b = [];
+            if ~isstruct(doc) || ~isscalar(doc)
+                return;
+            end
+            flat = isfield(doc, 'id') && isfield(doc, 'document_class') ...
+                && ~isfield(doc, 'base');
+            if flat
+                if any(strcmp(block, did2.document.chainNames(doc)))
+                    b = doc;
+                end
+            elseif isfield(doc, block) && isstruct(doc.(block)) && isscalar(doc.(block))
+                b = doc.(block);
+            end
+        end
+
         function obj = blank(className, opts)
             % blank - construct a blank v2 document of the named class.
             arguments
@@ -363,6 +439,91 @@ classdef document < handle
             end
             parts = strsplit(fieldPath, '.');
             s = did2.document.assignNested(s, parts, value);
+        end
+    end
+
+    methods (Static, Hidden)
+        function rest = classPrefixedRest(doc, fieldPath)
+            % classPrefixedRest - the flat path a class-prefixed read names.
+            %
+            %   REST = did2.document.classPrefixedRest(DOC, FIELDPATH) returns
+            %   FIELDPATH with its first segment removed ('entity.local_identifier'
+            %   -> 'local_identifier') when all of these hold, else '':
+            %     - DOC is a FLAT document (a struct or did2.document with a
+            %       top-level `id` and `document_class` and no `base` block,
+            %       the shape idOf reads as flat);
+            %     - FIELDPATH has a first segment <class>, without `[*]`, and
+            %       something after it;
+            %     - <class> is DOC's document_class.class_name or one of its
+            %       document_class.superclasses (the chain the document
+            %       carries; no schema is read);
+            %     - DOC has no top-level field named <class> (a flat field
+            %       that shares a class's name, such as a kind cell `term` or
+            %       `mass`, is read literally, as before).
+            %   did2.document/get and did2.query read REST instead of
+            %   FIELDPATH. A nested document (every did_v1 document, and
+            %   every v2 document while did-schema is nested) gives ''.
+            %
+            %   [class-prefixed reads through the switch window], Decided by
+            %   Jess Haley, 2026-12-03 (did-schema docs/plans/
+            %   did_v2_go_forward_class_audit.md; did-schema#414): during
+            %   the flat-layout switch window, get('<class>.<field>') and
+            %   did2.query also read a flat document's top-level <field>
+            %   when <class> is in its class chain, read-only, as
+            %   [base.id read through the switch window] does for base.id.
+            %   REMOVED WITH THE SWITCH (step 10). did2.database.compileQuery
+            %   ('Flat') compiles the same read (classPrefixOf there).
+            rest = '';
+            if isa(doc, 'did2.document')
+                doc = doc.documentProperties;
+            end
+            if ~isstruct(doc) || ~isscalar(doc) || isfield(doc, 'base') ...
+                    || ~isfield(doc, 'id') || ~isfield(doc, 'document_class')
+                return;
+            end
+            fieldPath = char(fieldPath);
+            dot = find(fieldPath == '.', 1);
+            if isempty(dot) || dot == 1 || dot == numel(fieldPath)
+                return;
+            end
+            cls = fieldPath(1:dot-1);
+            if any(cls == '[') || isfield(doc, cls)
+                return;
+            end
+            if did2.document.chainHolds(doc.document_class, cls)
+                rest = fieldPath(dot+1:end);
+            end
+        end
+
+        function tf = chainHolds(dc, className)
+            % chainHolds - is CLASSNAME the class_name of document_class DC
+            %   or of one of its superclasses? (as did2.query's `isa` reads)
+            tf = false;
+            if ~isstruct(dc) || ~isscalar(dc)
+                return;
+            end
+            if isfield(dc, 'class_name') && strcmp(char(dc.class_name), className)
+                tf = true;
+                return;
+            end
+            if ~isfield(dc, 'superclasses') || isempty(dc.superclasses)
+                return;
+            end
+            sc = dc.superclasses;
+            for k = 1:numel(sc)
+                if isstruct(sc)
+                    entry = sc(k);
+                elseif iscell(sc)
+                    entry = sc{k};
+                else
+                    return;
+                end
+                if isstruct(entry) && isfield(entry, 'class_name') ...
+                        && strcmp(char(entry.class_name), className)
+                    tf = true;
+                    return;
+                end
+            end
         end
     end
 
@@ -520,6 +681,33 @@ classdef document < handle
                     s.(name) = did2.document.mergeStruct(s.(name), overlay.(name));
                 else
                     s.(name) = overlay.(name);
+                end
+            end
+        end
+
+        function names = chainNames(s)
+            % the class and superclass names a document struct declares
+            names = {};
+            dc = s.document_class;
+            if ~isstruct(dc) || ~isscalar(dc)
+                return;
+            end
+            if isfield(dc, 'class_name')
+                names{end+1} = char(dc.class_name);
+            end
+            if ~isfield(dc, 'superclasses') || isempty(dc.superclasses)
+                return;
+            end
+            sc = dc.superclasses;
+            if iscell(sc)
+                items = sc(:)';
+            else
+                items = num2cell(sc(:)');
+            end
+            for k = 1:numel(items)
+                e = items{k};
+                if isstruct(e) && isfield(e, 'class_name')
+                    names{end+1} = char(e.class_name); %#ok<AGROW>
                 end
             end
         end

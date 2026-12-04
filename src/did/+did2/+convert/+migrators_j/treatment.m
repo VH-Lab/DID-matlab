@@ -147,7 +147,7 @@ if ~isempty(anchorWhy)
     % sets no reason here
     % carry-register: carry-193 ([durations and text offsets carried as v1 until their import], Jess Haley 2026-12-02; on the time model's schema only)
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-        char(preBody.base.id), regexprep(anchorWhy, '^\[time model\]', '[carry-193]'));
+        char(did2.document.idOf(preBody)), regexprep(anchorWhy, '^\[time model\]', '[carry-193]'));
     v2Body = {preBody};
     return;
 end
@@ -174,10 +174,10 @@ if ~isempty(kind)
         [v, gaps] = jQuantity(kind, double(numValue(1)), unit);
     end
     manip = {jStatement(preBody, 'manipulation', jSubjectOf(preBody), variable, ...
-        v, 'TimeReferenceIds', {anchor.base.id}, 'Notes', notesText, ...
-        'Id', char(preBody.base.id), 'ValueKind', kind, 'Gaps', gaps)};
+        v, 'TimeReferenceIds', {did2.document.idOf(anchor)}, 'Notes', notesText, ...
+        'Id', char(did2.document.idOf(preBody)), 'ValueKind', kind, 'Gaps', gaps)};
     for g = 1:numel(gaps)
-        did2.convert.reportNote('gap', 'treatment', char(preBody.base.id), ...
+        did2.convert.reportNote('gap', 'treatment', char(did2.document.idOf(preBody)), ...
             gaps(g).field);
     end
     v2Body = [manip, {anchor}];
@@ -205,7 +205,7 @@ if startsWith(lower(node), 'chebi:') && curieValue
     return;
 elseif startsWith(lower(node), 'chebi:')
     [manip, unplaced] = makeSubstanceManipulation(preBody, variable, notesText, ...
-        numberCondition, anchor.base.id);
+        numberCondition, did2.document.idOf(anchor));
     if ~isempty(unplaced)
         % carry-register: carry-023 carry-024 carry-070 carry-071 via
         % private/jTreatmentBodies.m
@@ -222,7 +222,7 @@ end
 
 if ~isempty(numberCondition)
     did2.convert.reportNote('treatment_number_unlabelled', ...
-        char(preBody.document_class.class_name), char(preBody.base.id), ...
+        char(preBody.document_class.class_name), char(did2.document.idOf(preBody)), ...
         sprintf('%s: %s', label, num2str(double(numValue(1)), 17)));
 end
 
@@ -302,7 +302,7 @@ function v2Body = carryAsV1(preBody, why)
 %   2026-10-25), noted with WHY.
 % carry-register: forwarded (each caller's marker names the row its WHY cites)
 did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
-    char(preBody.base.id), why);
+    char(did2.document.idOf(preBody)), why);
 v2Body = {preBody};
 end
 

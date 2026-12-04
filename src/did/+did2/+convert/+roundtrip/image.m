@@ -72,7 +72,7 @@ v1.depends_on = struct('name', {'document_id', 'imageCollection_id', 'subject_id
 body = [];
 for k = 1:numel(bodies)
     if strcmp(classNameOf(bodies{k}), 'sampled_body') ...
-            && any(strcmp(v1.base.id, edgeIds(bodies{k}, 'owner_id')))
+            && any(strcmp(did2.document.idOf(v1), edgeIds(bodies{k}, 'owner_id')))
         body = bodies{k};
         break;
     end

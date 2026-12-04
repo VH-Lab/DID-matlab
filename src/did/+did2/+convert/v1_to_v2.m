@@ -1326,9 +1326,8 @@ end
 function id = sourceIdOf(body)
 %SOURCEIDOF The v1 document's base.id, or '' when it carries none.
 id = '';
-if isstruct(body) && isscalar(body) && isfield(body, 'base') ...
-        && isstruct(body.base) && isscalar(body.base) && isfield(body.base, 'id')
-    v = body.base.id;
+if isstruct(body) && isscalar(body) && ~isempty(did2.document.idOf(body))
+    v = did2.document.idOf(body);
     if ischar(v); id = v; elseif isstring(v) && isscalar(v); id = char(v); end
 end
 end
@@ -1401,8 +1400,7 @@ tf = false;
 pick = [];
 for k = 1:numel(bodies)
     b = bodies{k};
-    if isstruct(b) && isscalar(b) && isfield(b, 'base') && isstruct(b.base) ...
-            && isfield(b.base, 'id') && strcmp(char(b.base.id), sourceId)
+    if isstruct(b) && isscalar(b) && ~isempty(did2.document.idOf(b)) && strcmp(char(did2.document.idOf(b)), sourceId)
         pick = b;
         break;
     end
