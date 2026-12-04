@@ -3823,7 +3823,7 @@ else
 end
 rd = assertionAboutJ(out.migrated, id, 'release date');
 % either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
-verifyEqual(testCase, did2.convert.dateText(rd.get([did2.convert.dateLeaf() '.value'])), '2024-01-15');
+verifyEqual(testCase, did2.convert.dateText(did2.unittest.helpers.valueCell(rd)), '2024-01-15');
 kw = textAboutJ(out.migrated, id, 'Keyword');
 verifyEqual(testCase, sort(kw), {'calcium imaging', 'worm'});
 % INVERTED 2026-10-26 (they were dropped as projections): [dataset form terms]
@@ -4670,7 +4670,7 @@ dup = u(accumarray(j(:), 1) > 1);
 verifyEmpty(testCase, dup, sprintf('duplicate ids: %s', strjoin(dup, ', ')));
 hits = out.migrated(strcmp(ids, 'dsid_1'));
 assertEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', hits{1}.get('entity.type')), 'dataset');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(hits{1}, 'entity').type), 'dataset');
 verifyEqual(testCase, rep.session_entities_dropped_dataset_id, 1);
 % Decided by Jess Haley, 2026-10-22 [dataset session reference]: the dropped
 % session's reference becomes the dataset entity's local_identifier
@@ -5106,12 +5106,12 @@ end
 % by the retired sample_time.dt -- that block is no longer written here (step 5
 % of the signed build order), and writing the cadence into both would store one
 % fact twice.
-dts = sort(arrayfun(@(k) sbods{k}.data.covariates(1).source_spacing, ...   % the new numeric shape
+dts = sort(arrayfun(@(k) did2.document.blockOf(sbods{k}, 'data').covariates(1).source_spacing, ...   % the new numeric shape
     1:numel(sbods)));
 verifyEqual(testCase, dts, [1e-3 2e-3], 'AbsTol', 1e-9);
 % and by extent: 10 s at 1000 Hz and at 500 Hz. `n` was hardcoded 0 on every
 % body until this change, on bodies with real bytes attached.
-ns = sort(arrayfun(@(k) sbods{k}.data.dimensions(1).n, 1:numel(sbods)));
+ns = sort(arrayfun(@(k) did2.document.blockOf(sbods{k}, 'data').dimensions(1).n, 1:numel(sbods)));
 verifyEqual(testCase, ns, [5000 10000]);
 verifyFalse(testCase, isfield(sbods{1}, 'sampled_body') ...
     && isfield(sbods{1}.sampled_body, 'sample_time'));

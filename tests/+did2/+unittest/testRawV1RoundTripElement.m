@@ -708,7 +708,7 @@ for k = 1:size(rows, 1)
         sprintf('%s: premise, converted (%s)', ty, carryNoteFor(out, id)));
     docs = elementOutputs(out, id);
     isType = cellfun(@(b) strcmp(char(b.document_class.class_name), 'assertion') ...
-        && strcmpi(char(b.statement.variable.name), 'element type'), docs);
+        && strcmpi(char(did2.document.blockOf(b, 'statement').variable.name), 'element type'), docs);
     assertEqual(testCase, nnz(isType), 0, [ty ': premise, no element type assertion']);
     [rebuilt, spec] = did2.convert.roundtrip.element(docs);
     verifyEqual(testCase, rebuilt.element.type, want, ty);

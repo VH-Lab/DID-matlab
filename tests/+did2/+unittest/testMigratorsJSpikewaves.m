@@ -63,8 +63,8 @@ tb = ownedBy(docs, f.id);
 wb = ownedBy(docs, char(did2.document.idOf(waves)));
 assertNotEmpty(testCase, tb);
 assertNotEmpty(testCase, wb);
-verifyEqual(testCase, double(tb.data.dimensions.n), 7);
-verifyEqual(testCase, char(tb.data.dimensions.term.node), 'GO:0001508');
+verifyEqual(testCase, double(did2.document.blockOf(tb, 'data').dimensions.n), 7);
+verifyEqual(testCase, char(did2.document.blockOf(tb, 'data').dimensions.term.node), 'GO:0001508');
 d = wb.data.dimensions;
 verifyEqual(testCase, double([d.n]), [7, f.nSamples, f.nChannels]);
 verifyEqual(testCase, reshape(arrayfun(@(x) char(x.term.node), d, 'UniformOutput', false), 1, []), ...

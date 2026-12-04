@@ -195,8 +195,8 @@ asm = ents{strcmp(entNames, 'GRCm39')};
 fromTerm = rels{cellfun(@(r) isequal(edge(r, 'child_id'), {v1.base.id}), rels)};
 verifyEqual(testCase, edge(fromTerm, 'parent_id'), {did2.document.idOf(ann)});
 verifyEqual(testCase, did2.document.blockOf(fromTerm, 'directed_relation').relation.node, 'prov:wasDerivedFrom');
-verifyEqual(testCase, fromTerm.relation.method.parameters.variable.node, 'GENEPIO:0000096');
-verifyEqual(testCase, fromTerm.relation.method.parameters.text, 'Xenium panel v1');
+verifyEqual(testCase, did2.document.blockOf(fromTerm, 'relation').method.parameters.variable.node, 'GENEPIO:0000096');
+verifyEqual(testCase, did2.document.blockOf(fromTerm, 'relation').method.parameters.text, 'Xenium panel v1');
 fromAnn = rels{cellfun(@(r) isequal(edge(r, 'child_id'), {did2.document.idOf(ann)}), rels)};
 verifyEqual(testCase, edge(fromAnn, 'parent_id'), {asm.base.id});
 verifyEqual(testCase, fromAnn.relation.method.parameters.variable.node, 'NCIT:C164815');
@@ -327,7 +327,7 @@ verifyFalse(testCase, isfield(did2.document.blockOf(rel, 'relation').method, 'te
 verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.parameters.text, 'OrthoFinder v2.5.5');
 % [gene-list method text is a description]: the parameter's variable
 verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.parameters.variable.node, 'NCIT:C25365');
-verifyEqual(testCase, edge(rel, 'value_id'), {val.base.id});
+verifyEqual(testCase, edge(rel, 'value_id'), {did2.document.idOf(val)});
 % the value: one gene-pair dimension of 3 ([gene pair term is NCIT Pair]),
 % two gene covariates keyed to A and B
 verifyEqual(testCase, val.data.dimensions.n, 3);
@@ -340,12 +340,12 @@ verifyEqual(testCase, covs(1).variable.node, 'NCIT:C16612');
 verifyEqual(testCase, edge(val, 'key_id'), {listA, listB});
 verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(val));
 % the body: mapping.tsv unchanged, TSV, owned by the value
-verifyEqual(testCase, edge(body, 'owner_id'), {val.base.id});
+verifyEqual(testCase, edge(body, 'owner_id'), {did2.document.idOf(val)});
 verifyEqual(testCase, body.data_body.format.node, 'EDAM:format_3475');
 verifyEqual(testCase, body.files.file_info.name, 'mapping.tsv');
 % [gene list mapping value kind]: the score's scale is a gap in the run's
 % migration report ([migration record]), not in the document
-gaps = did2.convert.migrationReport('gaps', val.base.id);
+gaps = did2.convert.migrationReport('gaps', did2.document.idOf(val));
 verifyEqual(testCase, {gaps.field}, {'value.scale'});
 % round trip: nothing lost (the three counts are recomputed from the file)
 r = did2.convert.roundtrip.check(v1, out.migrated);

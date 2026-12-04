@@ -110,10 +110,10 @@ verifyNotEqual(testCase, did2.document.idOf(t3), did2.document.idOf(t));
 d0 = 739312.668060123;
 d1 = 739312.669297891;
 y = did2.convert.epochTime(did2.document.idOf(ep), 'approx_exp_global_time', d0, d1, 'SessionId', sid);
-verifyEqual(testCase, y.time_reference.value.start.datetime, '2024-03-01T16:02:00.394626');
+verifyEqual(testCase, did2.document.blockOf(y, 'time_reference').value.start.datetime, '2024-03-01T16:02:00.394626');
 verifyEmpty(testCase, edge(y, 'origin_id'));
-verifyEqual(testCase, y.time_reference.clock_tolerance.seconds, 5);
-r = did2.build.datetimeReading(y.time_reference.value.('end'));
+verifyEqual(testCase, did2.document.blockOf(y, 'time_reference').clock_tolerance.seconds, 5);
+r = did2.build.datetimeReading(did2.document.blockOf(y, 'time_reference').value.('end'));
 verifyEqual(testCase, r.datenum, d1, 'the datenum does not read back exactly');
 % [a date reading keeps its clock owner] (Jess Haley, 2026-12-02)
 yo = did2.convert.epochTime(did2.document.idOf(ep), 'exp_global_time', d0, d1, 'Owner', did2.document.idOf(dev), ...

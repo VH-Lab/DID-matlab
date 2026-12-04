@@ -120,7 +120,7 @@ for g = 1:numel(f.groups)
     b = f.groups{g};
     verifyEqual(testCase, edgeIds(b, 'key_id'), {did2.document.idOf(f.time)});
     verifyEqual(testCase, edgeIds(b, 'owner_id'), {did2.document.idOf(f.obs)});
-    c = b.data.covariates(1);
+    c = did2.document.blockOf(b, 'data').covariates(1);
     verifyEqual(testCase, c.variable.node, 'om:Time');
     verifyEqual(testCase, c.along, 0);
     verifyEqual(testCase, c.key, 0);
@@ -128,7 +128,7 @@ for g = 1:numel(f.groups)
     verifyTrue(testCase, ~isfield(c, 'origin') || isempty(c.origin));
     verifyTrue(testCase, ~isfield(c, 'spacing') || isempty(c.spacing));
     % the keyed value has as many positions as the time dimension
-    verifyEqual(testCase, b.data.dimensions(1).n, f.timeBody.data.dimensions.n);
+    verifyEqual(testCase, did2.document.blockOf(b, 'data').dimensions(1).n, did2.document.blockOf(f.timeBody, 'data').dimensions.n);
 end
 end
 
