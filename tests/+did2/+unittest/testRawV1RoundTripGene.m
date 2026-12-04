@@ -198,7 +198,7 @@ verifyEqual(testCase, did2.document.blockOf(fromTerm, 'directed_relation').relat
 verifyEqual(testCase, did2.document.blockOf(fromTerm, 'relation').method.parameters.variable.node, 'GENEPIO:0000096');
 verifyEqual(testCase, did2.document.blockOf(fromTerm, 'relation').method.parameters.text, 'Xenium panel v1');
 fromAnn = rels{cellfun(@(r) isequal(edge(r, 'child_id'), {did2.document.idOf(ann)}), rels)};
-verifyEqual(testCase, edge(fromAnn, 'parent_id'), {asm.base.id});
+verifyEqual(testCase, edge(fromAnn, 'parent_id'), {did2.document.idOf(asm)});
 verifyEqual(testCase, fromAnn.relation.method.parameters.variable.node, 'NCIT:C164815');
 verifyEqual(testCase, fromAnn.relation.method.parameters.text, 'GRCm39');
 end
@@ -330,9 +330,9 @@ verifyEqual(testCase, did2.document.blockOf(rel, 'relation').method.parameters.v
 verifyEqual(testCase, edge(rel, 'value_id'), {did2.document.idOf(val)});
 % the value: one gene-pair dimension of 3 ([gene pair term is NCIT Pair]),
 % two gene covariates keyed to A and B
-verifyEqual(testCase, val.data.dimensions.n, 3);
-verifyEqual(testCase, val.data.dimensions.term.node, 'NCIT:C48046');
-covs = val.data.covariates;
+verifyEqual(testCase, did2.document.blockOf(val, 'data').dimensions.n, 3);
+verifyEqual(testCase, did2.document.blockOf(val, 'data').dimensions.term.node, 'NCIT:C48046');
+covs = did2.document.blockOf(val, 'data').covariates;
 verifyEqual(testCase, [covs.key], [0 1]);
 verifyEqual(testCase, double(covs(1).index(:)'), [417 418 418]);
 verifyEqual(testCase, double(covs(2).index(:)'), [1902 2044 2045]);

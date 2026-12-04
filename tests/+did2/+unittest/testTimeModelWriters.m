@@ -120,7 +120,7 @@ yo = did2.convert.epochTime(did2.document.idOf(ep), 'exp_global_time', d0, d1, '
     'SessionId', sid);
 verifyEqual(testCase, edge(yo, 'clock_owner_id'), {did2.document.idOf(dev)});
 u = did2.convert.epochTime(did2.document.idOf(ep), 'utc', d0, d1, 'SessionId', sid);
-verifyTrue(testCase, endsWith(u.time_reference.value.start.datetime, 'Z'));
+verifyTrue(testCase, endsWith(did2.document.blockOf(u, 'time_reference').value.start.datetime, 'Z'));
 % [dev_global_time unit is measured]: not migrated
 [g, why] = did2.convert.epochTime(did2.document.idOf(ep), 'dev_global_time', 738000.25, 738000.5, ...
     'SessionId', sid);

@@ -70,7 +70,7 @@ verifyEqual(testCase, did2.document.blockOf(b{1}, 'entity').local_identifier, id
 verifyEqual(testCase, did2.document.idOf(b{2}), ids.kind);
 verifyEqual(testCase, did2.document.blockOf(b{2}, 'statement').variable.node, 'UBERON:0000061');
 verifyEqual(testCase, did2.unittest.helpers.valueCell(b{2}).node, 'UBERON:0002436');
-verifyEqual(testCase, b{3}.base.id, ids.laterality);
+verifyEqual(testCase, did2.document.idOf(b{3}), ids.laterality);
 verifyEqual(testCase, b{3}.statement.variable.node, 'NCIT:C25185');
 verifyEqual(testCase, b{3}.term.value.node, 'UBERON:0002812');
 verifyEqual(testCase, b{4}.base.id, ids.relation);

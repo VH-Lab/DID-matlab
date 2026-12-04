@@ -65,11 +65,11 @@ assertNotEmpty(testCase, tb);
 assertNotEmpty(testCase, wb);
 verifyEqual(testCase, double(did2.document.blockOf(tb, 'data').dimensions.n), 7);
 verifyEqual(testCase, char(did2.document.blockOf(tb, 'data').dimensions.term.node), 'GO:0001508');
-d = wb.data.dimensions;
+d = did2.document.blockOf(wb, 'data').dimensions;
 verifyEqual(testCase, double([d.n]), [7, f.nSamples, f.nChannels]);
 verifyEqual(testCase, reshape(arrayfun(@(x) char(x.term.node), d, 'UniformOutput', false), 1, []), ...
     {'GO:0001508', 'om:Time', 'NCIT:C44170'});
-verifyEqual(testCase, char(wb.data.datum_order), 'C');
+verifyEqual(testCase, char(did2.document.blockOf(wb, 'data').datum_order), 'C');
 verifyEqual(testCase, dep(wb, 'key_id'), {f.id});
 % the epoch anchor (D3)
 a = byId(docs, dep(times, 'time_reference_id'));
