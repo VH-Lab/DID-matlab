@@ -863,10 +863,10 @@ verifyEqual(testCase, numel(classesOf(out, 'publication')), 1);
 b = bodyOfClass(out, 'dataset');
 verifyEqual(testCase, did2.document.blockOf(b, 'entity').name, 'A Real Dataset', 'the form''s dataset entity');
 % listed as not migrated, each naming the form
-verifyEqual(testCase, numel(did2.document.blockOf(out, 'not_migrated')), 12);
-verifyEqual(testCase, sort({did2.document.blockOf(out, 'not_migrated').id}), sort(graphIds));
-verifyTrue(testCase, all(strcmp({did2.document.blockOf(out, 'not_migrated').class_name}, 'openminds')));
-verifyTrue(testCase, all(strcmp({did2.document.blockOf(out, 'not_migrated').twin_id}, 'me_01')));
+verifyEqual(testCase, numel(out.not_migrated), 12);
+verifyEqual(testCase, sort({out.not_migrated.id}), sort(graphIds));
+verifyTrue(testCase, all(strcmp({out.not_migrated.class_name}, 'openminds')));
+verifyTrue(testCase, all(strcmp({out.not_migrated.twin_id}, 'me_01')));
 % the round trip lists every dropped id as the accepted loss, none as lost
 wb = did2.convert.roundtrip.wholeBatch(bodies, out);
 hits = wb.accepted_losses(strcmp({wb.accepted_losses.name}, ...

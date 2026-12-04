@@ -3661,7 +3661,7 @@ if did2.convert.timeModel()
     assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
     verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
     v = anchor.get('relative_time_reference.value');
-    did2.unittest.helpers.verifyClock(testCase, did2.document.blockOf(v, 'clock'), 'dev_local_time');
+    did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');
     return;
 end
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
