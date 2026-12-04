@@ -289,7 +289,10 @@ verifyTrue(testCase, did2.query('base.id', 'hasfield').matches(did2.document(f))
 verifyTrue(testCase, did2.query('id', 'exact_string', n.base.id).matches(did2.document(f)));
 % a field named like a block is a top-level field on a flat document
 verifyTrue(testCase, did2.query('local_identifier', 'exact_string', 'mouse 7').matches(did2.document(f)));
-verifyFalse(testCase, did2.query('entity.local_identifier', 'exact_string', 'mouse 7').matches(did2.document(f)));
+% and the block path reads it too through the switch window ([class-prefixed
+% reads through the switch window], Jess Haley, 2026-12-03; removed in step
+% 10): `entity` is in the flat document's chain (testClassPrefixedFlatReads)
+verifyTrue(testCase, did2.query('entity.local_identifier', 'exact_string', 'mouse 7').matches(did2.document(f)));
 end
 
 function testCompileQueryAnswersBaseIdFromTheColumnOnlyWhenFlat(testCase)

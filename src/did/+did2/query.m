@@ -796,6 +796,23 @@ classdef query
                 values = {s.id};
                 return;
             end
+            if isstruct(s) && isscalar(s) && ~isfield(s, 'base') ...
+                    && isfield(s, 'document_class') && any(char(fieldPath) == '.')
+                % [class-prefixed reads through the switch window] (did-schema
+                % docs/plans/did_v2_go_forward_class_audit.md, Jess Haley,
+                % 2026-12-03; did-schema#414): on a FLAT document whose class
+                % chain holds <class> and which has no top-level field named
+                % <class>, '<class>.<field>' reads the top-level <field>, as
+                % did2.document/get does (did2.document.classPrefixedRest).
+                % REMOVED WITH THE SWITCH (step 10), with the base.id alias
+                % above. A nested document (it has a `base` block) and a
+                % hasanyelement element (no document_class) read as before.
+                % did2.database.compileQuery ('Flat') compiles the same read.
+                rest = did2.document.classPrefixedRest(s, fieldPath);
+                if ~isempty(rest)
+                    fieldPath = rest;
+                end
+            end
             parts = did2.query.splitPath(fieldPath);
             current = {s};
             for k = 1:numel(parts)

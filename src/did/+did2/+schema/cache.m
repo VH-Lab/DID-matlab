@@ -71,13 +71,14 @@ classdef cache < handle
     %     #37 RequiredDependencies  ARMED    -- 7,233 measured cost, ON PURPOSE
     %     #32 BindingConformance    DISARMED -- cost NEVER MEASURED
     %
-    %   The third default is the odd one out on purpose. #37 and #38 were
-    %   armed knowing what they would cost; nobody knows what #32 costs,
-    %   because no census has ever counted a binding violation -- nothing
-    %   read `binding` until now. A corpus that is green on 627,526
-    %   documents is green on a rule that was not being checked, which is
-    %   not evidence about the rule. Arm it on a discovery run and read the
-    %   rollup before changing that default.
+    %   The third default is the odd one out on purpose. Its cost is now
+    %   counted: 0 refused on the six corpora (B1), but armed it refuses
+    %   name-only variables that NDI's writers, DID passes and the builder
+    %   tests write. It stays off until every such variable has a
+    %   registered term ([nested check lands before arming], Decided by
+    %   Jess Haley, 2026-12-03, did-schema did_v2_go_forward_class_audit.md;
+    %   see strictMode). It reaches nested bound fields too
+    %   (validateNestedBindings).
     %
     %   THE TWO ARMED ONES WERE ARMED ON OPPOSITE EVIDENCE, and that
     %   distinction must not be flattened back out. #38 costs nothing
@@ -2117,6 +2118,20 @@ classdef cache < handle
                     ... ~envFlagIsOff -- so that unset and a typo both leave it
                     ... OFF.
                     ...
+                    ... ARMING WAITS FOR [nested check lands before arming]
+                    ... (Decided by Jess Haley, 2026-12-03, did-schema
+                    ... did_v2_go_forward_class_audit.md): the check now reaches
+                    ... bound fields at any depth ([binding check reaches
+                    ... nested fields]) and lands OFF; it is armed only once
+                    ... every name-only variable production code writes has a
+                    ... registered term. Measured: on the six corpora it
+                    ... refuses nothing (B1 count, Test code 47174724428 and
+                    ... Soph 47174728919; armed again on DID-matlab#601 head
+                    ... 94ecf18e, 0 quarantined on every corpus), but armed it
+                    ... refused name-only variables in DID's builder tests,
+                    ... two DID passes and NDI's writers (DID-matlab#601).
+                    ... The paragraphs below predate that count.
+                    ...
                     ... THE JUSTIFICATION IS EVIDENCE, NOT CAUTION. The two
                     ... switches above were armed on a MEASURED cost (0 vacuous
                     ... fields) or on an explicit team instruction to accept a
@@ -2793,8 +2808,9 @@ classdef cache < handle
             %                                            resolvable)
             %     did2:validation:bindingValueNotInSet   not in `values`
             %
-            %   NEVER EXECUTED. There is no MATLAB in the environment this
-            %   was written in. See testBindingConformance.m.
+            %   Called for a block's own field (validateConstraints) and for
+            %   every bound field nested inside one (validateNestedBindings).
+            %   See testBindingConformance.m.
             if nargin < 4
                 registry = [];
             end
@@ -3630,6 +3646,104 @@ classdef cache < handle
             end
         end
 
+        function validateNestedBindings(obj, value, fieldDef, path)
+            % validateNestedBindings - apply checkBinding to every sub-field
+            %   of FIELDDEF, at any depth, that declares a
+            %   `constraints.binding`, for each element of VALUE (a struct,
+            %   a struct array, or a cell of structs, as jsondecode gives a
+            %   list). PATH is FIELDDEF's path in the document; an element of
+            %   a list of several is named PATH(k).
+            %
+            %   ([binding check reaches nested fields], Decided by Jess
+            %   Haley, 2026-12-03, did-schema did_v2_go_forward_class_audit.md,
+            %   B2 option A.) One check: the gates (the switch, strength
+            %   required, something checkable) and the error ids are
+            %   checkBinding's own. A sub-field the element does not carry, or
+            %   carries empty ([] / '' / a struct with no fields), is ABSENT
+            %   and not judged, as validateField skips an absent field
+            %   (whether it may be absent is mustBeNonEmpty's question). Empty
+            %   counts as absent here because a list element cannot omit a
+            %   key: in a struct array every element has every field, and
+            %   coerceStructArray fills a key a ragged JSON list leaves out
+            %   with []. An element every field of which is empty or its
+            %   blank_value (holdsOnlyBlanks: the placeholder
+            %   buildBlankDocument writes for a sub-block or list) is an
+            %   absent entry, as validateLeafChoice reads it. Any other
+            %   present value, an all-blank {node:'', name:''} in an entry
+            %   that says something else included, is passed to checkBinding
+            %   as a block's own field is.
+            if ~did2.schema.cache.strictMode('BindingConformance')
+                return;
+            end
+            if ~isfield(fieldDef, 'fields') || isempty(fieldDef.fields)
+                return;
+            end
+            subs = obj.toCellArray(fieldDef.fields);
+            if ~obj.holdsBinding(subs)
+                return;   % nothing below this field is bound
+            end
+            if isstruct(value)
+                elems = num2cell(reshape(value, 1, []));
+            elseif iscell(value)
+                elems = reshape(value, 1, []);
+            else
+                return;   % not a shape with sub-fields; validateTypeShape's question
+            end
+            for e = 1:numel(elems)
+                el = elems{e};
+                if ~isstruct(el) || ~isscalar(el) || obj.holdsOnlyBlanks(el, subs)
+                    continue;   % an element holding only blanks (buildBlankDocument's
+                                % placeholder) is an absent entry: not judged
+                end
+                elPath = path;
+                if numel(elems) > 1
+                    elPath = sprintf('%s(%d)', path, e);
+                end
+                for j = 1:numel(subs)
+                    subDef = subs{j};
+                    if ~isstruct(subDef) || ~isfield(subDef, 'name')
+                        continue;
+                    end
+                    name = char(subDef.name);
+                    if ~isfield(el, name) || obj.isEmptyValue(el.(name))
+                        continue;   % absent: not judged
+                    end
+                    v = el.(name);
+                    subPath = [elPath '.' name];
+                    if isfield(subDef, 'constraints') && isstruct(subDef.constraints) ...
+                            && isfield(subDef.constraints, 'binding')
+                        did2.schema.cache.checkBinding(v, ...
+                            subDef.constraints.binding, subPath, obj.curieRegistry);
+                    end
+                    obj.validateNestedBindings(v, subDef, subPath);
+                end
+            end
+        end
+
+        function tf = holdsBinding(obj, defs)
+            % holdsBinding - does any field in DEFS, at any depth, declare a
+            %   `constraints.binding`? Lets validateNestedBindings skip a
+            %   structure (and every element of a long list of them) with
+            %   no bound field in it.
+            tf = false;
+            for k = 1:numel(defs)
+                d = defs{k};
+                if ~isstruct(d)
+                    continue;
+                end
+                if isfield(d, 'constraints') && isstruct(d.constraints) ...
+                        && isfield(d.constraints, 'binding')
+                    tf = true;
+                    return;
+                end
+                if isfield(d, 'fields') && ~isempty(d.fields) ...
+                        && obj.holdsBinding(obj.toCellArray(d.fields))
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
         function p = classFile(obj, className)
             % classFile - the schema file of className: the one found under
             %   schemaPath (any depth) when the cache was made, else
@@ -3962,6 +4076,15 @@ classdef cache < handle
             if isstruct(constraints) && ~isempty(fieldnames(constraints))
                 obj.validateConstraints(value, constraints, fieldType, qualifiedName);
             end
+            % ---- [binding check reaches nested fields] -------------------
+            % (Decided by Jess Haley, 2026-12-03, did-schema
+            % did_v2_go_forward_class_audit.md, B2 option A.) A bound field
+            % inside this field's value, at any depth (method.parameters(k)
+            % .variable, statement.conditions(k).variable, data.dimensions(k)
+            % .term, relative_time_reference.value.clock, ...), is checked by
+            % the same checkBinding as a block's own field. Before this, only
+            % the block's own fields reached it.
+            obj.validateNestedBindings(value, fieldDef, qualifiedName);
             % ---- [quantity reference type]: a wrongly shaped quantity ------
             % Jess Haley, 2026-10-27 (did-schema V_eta_go_forward_class_audit.md;
             % #66 "is done when ... a wrongly shaped quantity fails
@@ -4292,10 +4415,10 @@ classdef cache < handle
                         % first one that is gated: see checkBinding, and
                         % strictMode('BindingConformance') which is
                         % DISARMED by default. With the switch off this
-                        % call returns before it looks at the value, so
-                        % the added cost on a corpus run is one function
-                        % call per bound field per document -- 14 bound
-                        % fields exist in the whole of V_eta.
+                        % call returns before it looks at the value.
+                        % Bound fields nested inside this one are checked
+                        % by validateNestedBindings, through the same
+                        % checkBinding.
                         did2.schema.cache.checkBinding(value, cval, qualifiedName, ...
                             obj.curieRegistry);
                     otherwise

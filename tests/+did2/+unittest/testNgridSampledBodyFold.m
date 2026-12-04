@@ -325,22 +325,41 @@ verifyEqual(testCase, depValueOf(obs, 'entity_id'), 'elem_9', ...
     'until the second pass promotes it, the observation is about the subject');
 end
 
-function testANonAreaNodeIsCountedThroughTheDispatcher(testCase)
-% [non-area image node, revisited]: "kept on the observation as a condition
-% with a plain label variable ... and counted". The count is the migration
-% note the dispatcher collects; an UBERON node is not counted.
-v1 = foldableOntologyImage();
-v1.ontology_image.ontology_name = 'CL:0000540';
-v1.ontology_image.ontology_region = 'neuron';
-v1 = writerSpelled(v1);
+function testANonAreaNodeIsCarriedAndCountedThroughTheDispatcher(testCase)
+% INVERTED 2026-12-03 (was testANonAreaNodeIsCountedThroughTheDispatcher, which
+% pinned a non_area_ontology_node note beside a condition with the label
+% variable 'ontology node'). Decided by Jess Haley, 2026-12-03 [non-area image
+% node carried] (did-schema did_v2_go_forward_class_audit.md): "until its real
+% values are seen, a v1 ontologyImage whose ontology node is not an anatomical
+% area is carried whole as v1 and counted under carry-197 (`needs_mapping`)".
+% Through the dispatcher: nothing quarantined, ONE document out, still v1, equal
+% to its source (nothing lost), and one carried_as_v1 note citing carry-197 and
+% naming the node. An UBERON node is not carried.
+v1 = writerSpelled(nonAreaOntologyImage());
+v1 = jsondecode(jsonencode(v1));
 out = did2.convert.v1_to_v2(v1, 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, out.summary.quarantine_count, 0);
+verifyEmpty(testCase, out.quarantine);
+assertEqual(testCase, numel(out.migrated), 1, 'carried whole: one document, not 1 -> 3');
+emitted = out.migrated{1}.toStruct();
+verifyEqual(testCase, emitted.document_class.schema_version, 'did_v1');
+emitted.document_class = rmfield(emitted.document_class, 'schema_version');
+verifyTrue(testCase, isequaln(jsondecode(jsonencode(emitted)), v1), ...
+    'the carry is not the v1 source');
 notes = out.summary.migration_notes;
-assertTrue(testCase, isfield(notes, 'non_area_ontology_node'));
-verifyEqual(testCase, notes.non_area_ontology_node.count, 1);
-verifyEqual(testCase, notes.non_area_ontology_node.details, {'CL:0000540'});
+assertTrue(testCase, isfield(notes, 'carried_as_v1'));
+verifyEqual(testCase, notes.carried_as_v1.count, 1);
+d = notes.carried_as_v1.distinct_details{1};
+verifyTrue(testCase, startsWith(d, '[carry-197] needs_mapping: '), d);
+verifyTrue(testCase, contains(d, 'CL:0000540'), d);
+verifyEqual(testCase, notes.carried_as_v1.register_rows, {'carry-197'});
+verifyFalse(testCase, isfield(notes, 'non_area_ontology_node'), ...
+    'the note of the placeholder condition is no longer written');
 area = did2.convert.v1_to_v2(writerSpelled(foldableOntologyImage()), 'Validate', true, 'TargetVersion', 'did_v2');
-verifyFalse(testCase, isfield(area.summary.migration_notes, 'non_area_ontology_node'));
+verifyEqual(testCase, area.summary.quarantine_count, 0);
+verifyEqual(testCase, numel(area.migrated), 3, 'an area keeps its path: 1 -> 3');
+verifyFalse(testCase, isfield(area.summary.migration_notes, 'carried_as_v1'), ...
+    'an area node is not carried');
 end
 
 function testAnUpperCaseUberonNodeIsStillAnArea(testCase)
@@ -353,27 +372,46 @@ obs = pickKind(did2.convert.migrators_j.ontology_image(v1), 'observation', 'inte
 verifyEqual(testCase, obs.statement.conditions(1).variable.node, 'NCIT:C13717');
 end
 
-function testANonAreaNodeIsAConditionThatIsNotAnAnatomicSite(testCase)
-% THE OTHER DIRECTION. "Any non-area node is a condition on the same
-% observation" ([ontology image is an observation of its region]). A guard that
-% labelled every node an Anatomic Site would pass the test above and hand
-% pathSPromotion a cell type to mint a region part for.
-v1 = foldableOntologyImage();
-v1.ontology_image.ontology_name = 'CL:0000540';
-v1.ontology_image.ontology_region = 'neuron';
+function testANonAreaNodeIsCarriedWholeByTheMigrator(testCase)
+% THE OTHER DIRECTION, at the migrator. REPLACED 2026-12-03 (was
+% testANonAreaNodeIsAConditionThatIsNotAnAnatomicSite, which pinned the
+% condition with the label variable 'ontology node'). A guard that labelled
+% every node an Anatomic Site would pass the area tests and hand pathSPromotion
+% a cell type to mint a region part for; [non-area image node carried] (Jess
+% Haley, 2026-12-03) carries such a document instead: the migrator returns the
+% source untouched and notes the carry under carry-197.
+v1 = nonAreaOntologyImage();
+did2.convert.reportNote('reset');
+cleanup = onCleanup(@() did2.convert.reportNote('reset'));
 out = did2.convert.migrators_j.ontology_image(v1);
 names = cellfun(@did2.unittest.helpers.classKey, out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 3, strjoin(names, ', '));
-obs = pickKind(out, 'observation', 'intensity');
-verifyEqual(testCase, obs.statement.variable.node, 'NCIT:C221750');
-c = obs.statement.conditions;
-verifyEqual(testCase, numel(c), 1);
-% UPDATED 2026-10-22, Decided by Jess Haley [non-area image node, revisited]:
-% NOT decided; NCIT:C211970 is not used. The node is a condition with the plain
-% label variable 'ontology node' (no node), and the case is counted.
-verifyFalse(testCase, isfield(c(1).variable, 'node') && ~isempty(c(1).variable.node));
-verifyEqual(testCase, c(1).variable.name, 'ontology node');
-verifyEqual(testCase, c(1).term.node, 'CL:0000540');
+assertEqual(testCase, numel(out), 1, strjoin(names, ', '));
+verifyTrue(testCase, isequaln(out{1}, v1), 'carried whole: the source, untouched');
+notes = did2.convert.reportNote('collect');
+assertTrue(testCase, isfield(notes, 'carried_as_v1'));
+verifyEqual(testCase, notes.carried_as_v1.count, 1);
+verifyTrue(testCase, startsWith(notes.carried_as_v1.details{1}, ...
+    '[carry-197] needs_mapping: '), notes.carried_as_v1.details{1});
+end
+
+function testNoOntologyNodeLabelVariableIsWritten(testCase)
+% [non-area image node carried]: "no term is given to the placeholder
+% variable", and none is written. For an area node and a non-area node alike,
+% no emitted document holds a variable named 'ontology node' anywhere (a
+% statement's variable, a condition's, a key's): the search is over the JSON
+% text of every output document, so a nested slot cannot hide one.
+fixtures = {foldableOntologyImage(), nonAreaOntologyImage()};
+seen = 0;
+for k = 1:numel(fixtures)
+    out = did2.convert.migrators_j.ontology_image(fixtures{k});
+    for j = 1:numel(out)
+        seen = seen + 1;
+        verifyFalse(testCase, contains(jsonencode(out{j}), '"ontology node"'), ...
+            sprintf('fixture %d, document %d writes the label variable', k, j));
+    end
+end
+% the denominator: 3 documents for the area, 1 carried for the non-area node
+verifyEqual(testCase, seen, 4, 'documents inspected');
 end
 
 function testTheImageObservationIsNeverEmittedWithAnEmptySubjectEdge(testCase)
@@ -713,6 +751,15 @@ v1.document_class.superclasses = struct('class_name', {'base', 'ngrid'}, ...
     'class_version', {'1.0.0', '1.0.0'});
 v1.ngrid = struct('data_size', 8, 'data_type', 'double', ...
     'data_dim', [4 4], 'coordinates', defaultCoords([4 4]));
+end
+
+function v1 = nonAreaOntologyImage()
+%NONAREAONTOLOGYIMAGE foldableOntologyImage with a node that is not an
+%   anatomical area (CL:0000540 "neuron", a cell type): the case [non-area image
+%   node carried] carries under carry-197. No corpus holds it.
+v1 = foldableOntologyImage();
+v1.ontology_image.ontology_name = 'CL:0000540';
+v1.ontology_image.ontology_region = 'neuron';
 end
 
 % ===================== small readers =======================================

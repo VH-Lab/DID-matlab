@@ -97,6 +97,19 @@ function [whereSQL, params, exact] = compileQuery(q, opts)
 %   segment as a block, and a flat document has none). Default false: the
 %   nested compile, unchanged.
 %
+%   CLASS-PREFIXED PATHS ON A FLAT DATABASE ([class-prefixed reads through
+%   the switch window], Jess Haley, 2026-12-03, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md; did-schema#414; REMOVED
+%   WITH THE SWITCH, step 10). did2.query reads '<class>.<field>' from a
+%   flat document's top-level <field> when <class> is in its chain and it
+%   has no top-level field named <class> (did2.document.classPrefixedRest).
+%   With 'Flat', a positive term whose path's first segment is a class some
+%   stored document's chain holds (PresentClasses; any first segment when
+%   it is not given) compiles to (the path as written) OR (the path without
+%   its first segment, on a document with no `base` block and no field
+%   named <class> that isa <class>); a negated one compiles to 1=1. Either
+%   is inexact, so the recheck decides.
+%
 %   QueryablePaths and QueryableArrayPaths may also be given already
 %   normalised, as the containers.Map (path -> affinity) this function
 %   builds from them: did2.database.sqlitedb builds the two maps once per
@@ -132,7 +145,8 @@ ctx = struct( ...
     'isaLead', isaLead, ...      % may an isa lead? 'auto' | 'force' | 'off' (isaLeadPlan)
     'classCount', {opts.ClassCount}, ...
     'sessionCount', {opts.SessionCount}, ...
-    'flat', opts.Flat);           % flat v2 documents (see 'Flat' above)
+    'flat', opts.Flat, ...        % flat v2 documents (see 'Flat' above)
+    'classPrefixDone', false);    % compiling a class-prefixed term's halves?
 [whereSQL, params] = compileSearchstructArray(q.searchstructure, ctx);
 if nargout > 2
     exact = arrayIsExact(q.searchstructure, ctx);
@@ -186,6 +200,9 @@ tf = false;
 op = char(ss.operation);
 if isempty(op)
     return;
+end
+if ~isempty(classPrefixOf(ss, ctx))
+    return;   % [class-prefixed reads through the switch window]: rechecked
 end
 isNeg = op(1) == '~';
 if isNeg
@@ -338,6 +355,9 @@ tf = false;
 op = char(ss.operation);
 if isempty(op) || op(1) == '~'
     return;
+end
+if ~isempty(classPrefixOf(ss, ctx))
+    return;   % compiled to an `or` with a correlated half (compileClassPrefixed)
 end
 switch op
     case 'depends_on'
@@ -510,6 +530,11 @@ if ctx.inElement && ~any(strcmp(op, {'or', 'hasanyelement'}))
         return;
     end
 end
+[cls, rest] = classPrefixOf(ss, ctx);
+if ~isempty(cls)
+    [sql, params] = compileClassPrefixed(ss, cls, rest, isNeg, ctx);
+    return;
+end
 switch op
     case 'hasanyelement'
         [sql, params] = compileHasAnyElement(ss.field, ss.param1, isNeg, ctx);
@@ -562,6 +587,75 @@ switch op
         error('did2:database:unknownOperator', ...
             'Unknown operator "%s".', ss.operation);
 end
+end
+
+% -----------------------------------------------------------------------
+% class-prefixed paths on a flat database
+% -----------------------------------------------------------------------
+
+function [cls, rest] = classPrefixOf(ss, ctx)
+% [class-prefixed reads through the switch window] (Jess Haley, 2026-12-03,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md; did-schema#414).
+% REMOVED WITH THE SWITCH (step 10). CLS is the first segment of SS's path
+% and REST the path after it when SS is a document-level term, on a flat
+% database ('Flat'), of an operator that reads a path, whose first segment
+% (no `[*]`) may be a class: one some stored chain holds (PresentClasses),
+% or any when that is not given. base.id and base.session_id keep their own
+% compile. Else both are ''.
+cls = '';
+rest = '';
+if ~isfield(ctx, 'flat') || ~ctx.flat || ctx.inElement ...
+        || (isfield(ctx, 'classPrefixDone') && ctx.classPrefixDone)
+    return;
+end
+op = char(ss.operation);
+if ~isempty(op) && op(1) == '~'
+    op = op(2:end);
+end
+if ~any(strcmp(op, {'hasfield', 'hasmember', 'hasanyelement', ...
+        'hasanysubfield_contains_string', 'hasanysubfield_exact_string', ...
+        'exact_string', 'exact_string_anycase', 'contains_string', 'wildcard', ...
+        'regexp', 'exact_number', 'lessthan', 'lessthaneq', 'greaterthan', ...
+        'greaterthaneq'}))
+    return;
+end
+f = char(ss.field);
+if strcmp(f, sessionIdPath()) || strcmp(f, flatIdPath())
+    return;
+end
+dot = find(f == '.', 1);
+if isempty(dot) || dot == 1 || dot == numel(f) || any(f(1:dot-1) == '[')
+    return;
+end
+c = f(1:dot-1);
+if isa(ctx.presentClasses, 'containers.Map') && ~isKey(ctx.presentClasses, c)
+    return;
+end
+cls = c;
+rest = f(dot+1:end);
+end
+
+function [sql, params] = compileClassPrefixed(ss, cls, rest, isNeg, ctx)
+% (the path as written) OR (REST on a flat document, with no field named
+% CLS, that isa CLS), as did2.query's walkPath reads it. A negated term is
+% left to the recheck (1=1): NOT of the over-approximation would drop true
+% matches. termIsExact counts neither exact.
+params = {};
+if isNeg
+    sql = '1=1';
+    return;
+end
+inner = ctx;
+inner.classPrefixDone = true;
+[a, pa] = compileSearchstruct(ss, inner);
+ss2 = ss;
+ss2.field = rest;
+[b, pb] = compileSearchstruct(ss2, inner);
+[isaSQL, pIsa] = compileIsa(cls, false);
+sql = sprintf(['((%s) OR ((%s) AND json_type(%s, ''$.base'') IS NULL ' ...
+    'AND json_type(%s, ''%s'') IS NULL AND %s))'], ...
+    a, b, ctx.root, ctx.root, jsonPath(cls), isaSQL);
+params = [pa, pb, pIsa];
 end
 
 % -----------------------------------------------------------------------
