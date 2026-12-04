@@ -857,13 +857,13 @@ if nargin >= 5 && isstruct(spec) && isscalar(spec)
     if ~isempty(spec.equation)
         e.equation = spec.equation;
     end
-    [p, ok] = storedCoefficients(s, p, spec);
+    [p, ok, syms] = storedCoefficients(s, p, spec);
     if ok
         used{end+1} = 'parameters';
         if ~isempty(p)
             c = cell(1, numel(p));
             for k = 1:numel(p)
-                [v, sym] = jFitNamed(spec, spec.symbols{k}, ctx.named);
+                [v, sym] = jFitNamed(spec, syms{k}, ctx.named);
                 c{k} = coefficient(v, double(p(k)), sym);
             end
             e.coefficients = did2.build.list(c{:});
@@ -986,14 +986,21 @@ end
 dropped = [dropped, reshape(stated(s, setdiff(fieldnames(s), [used, dropped])), 1, [])];
 end
 
-function [p, ok] = storedCoefficients(s, p, spec)
+function [p, ok, syms] = storedCoefficients(s, p, spec)
 %STOREDCOEFFICIENTS The coefficient values of a fit with a model row, in stored
-%   order. OK is false when the v1 vector cannot be named by the row's
-%   symbols: more values than symbols, or (SPEC.leadingZero, the TF difference
-%   of Gaussians) a vector that is absent, empty or does not start with the
-%   writer's constant 0, which the round trip would restore. A fit with no
-%   `parameters` (the spline) is OK with no values.
+%   order, and SYMS their symbols. OK is false when the v1 vector cannot be
+%   named by the row's symbols: more values than symbols, or (SPEC.leadingZero,
+%   the TF difference of Gaussians) a vector that is absent, empty or does not
+%   start with the writer's constant 0, which the round trip would restore. A
+%   fit with no `parameters` (the spline) is OK with no values.
+%   SPEC.heldInVector (the speed fits): the vector also stores each held
+%   coefficient at its place. It must hold all the row's symbols and each held
+%   value must be exactly the constraint's (else OK is false and the vector
+%   stays unplaced); the held values are then left out of P and SYMS, since
+%   the constraint states them ([a fit with an equation names every symbol]
+%   S1: a symbol is unique across coefficients and constraints).
 ok = true;
+syms = spec.symbols;
 [~, nm] = getfn(s, {'parameters'});
 if spec.leadingZero
     if ~(isnumeric(p) && ~isempty(p) && double(p(1)) == 0)
@@ -1011,6 +1018,27 @@ p = double(p(:));
 if numel(p) > numel(spec.symbols)
     ok = false;
     p = [];
+    return;
+end
+syms = spec.symbols(1:numel(p));
+if spec.heldInVector && ~isempty(spec.constraints)
+    if numel(p) ~= numel(spec.symbols)
+        ok = false;
+        p = [];
+        return;
+    end
+    keep = true(size(p));
+    for k = 1:size(spec.constraints, 1)
+        j = find(strcmp(spec.symbols, spec.constraints{k, 1}), 1);
+        if isempty(j) || ~isequal(p(j), double(spec.constraints{k, 2}))
+            ok = false;
+            p = [];
+            return;
+        end
+        keep(j) = false;
+    end
+    p = p(keep);
+    syms = syms(keep);
 end
 end
 

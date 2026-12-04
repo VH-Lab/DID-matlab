@@ -231,7 +231,11 @@ function testPriebeBlocksAreNamedBySymbol(testCase)
 % [Priebe speed fit terms] (Jess Haley, 2026-12-04; did-schema #477): the
 % speed writer's three blocks become three fits of EMPTY:0000462, each
 % coefficient its decided term and symbol with the v1 value in stored order,
-% xi held as a named constraint at 0 (fit_no_speed) and 1 (fit_fullspeed)
+% xi held as a named constraint at 0 (fit_no_speed) and 1 (fit_fullspeed).
+% The writer's vector stores the held xi too (vis.speed.fit_nospeed: "xi is
+% always 0"); it is written only as the constraint, not also as a
+% coefficient, because S1 makes a symbol unique across the two lists, and
+% the round trip puts it back (testWriterFitsRoundTripFromTheirSymbols)
 requireSymbolField(testCase);
 X = expected();
 v1 = writerOutput('speedtuning_calc');
@@ -263,12 +267,19 @@ for f = 1:numel(fits)
         end
     end
     seen{end+1} = block; %#ok<AGROW>
+    stored = reshape(double(v1.speed_tuning.(block).Priebe_fit_parameters), 1, []);
+    want = symbols;
+    if ~isempty(con)
+        verifyEqual(testCase, double(con{1}.numeric), stored(3), [block ': the stored xi is the held value']);
+        want(3) = [];
+        stored(3) = [];
+    end
     coef = asItems(field(e, 'coefficients'));
-    verifyEqual(testCase, cellfun(@(x) char(x.symbol), coef, 'UniformOutput', false), symbols, block);
+    verifyEqual(testCase, cellfun(@(x) char(x.symbol), coef, 'UniformOutput', false), want, block);
     verifyEqual(testCase, cellfun(@(x) char(x.variable.node), coef, 'UniformOutput', false), ...
-        cellfun(@(s) X.coef(s), symbols, 'UniformOutput', false), [block ': terms']);
-    verifyEqual(testCase, cellfun(@(x) double(x.numeric), coef), ...
-        reshape(double(v1.speed_tuning.(block).Priebe_fit_parameters), 1, []), [block ': values']);
+        cellfun(@(s) X.coef(s), want, 'UniformOutput', false), [block ': terms']);
+    verifyEqual(testCase, cellfun(@(x) double(x.numeric), coef), stored, [block ': values']);
+    did2.build.checkFitSymbolsNamed(e, block);   % S1 holds
     for s = [symbols, {'SF', 'TF', 'R'}]
         verifyTrue(testCase, isToken(e.equation, s{1}), sprintf('%s: %s in the equation', block, s{1}));
     end
@@ -289,6 +300,18 @@ for cls = writerClasses()
     verifyEmpty(testCase, r.invented, [cls{1} ': invented']);
     verifyEmpty(testCase, r.unplaced, sprintf('%s: unplaced: %s', cls{1}, strjoin(r.unplaced, '; ')));
 end
+end
+
+function testAStoredXiThatIsNotTheHeldValueIsNotPlaced(testCase)
+% the held xi is written only as its constraint, so the migrator accepts the
+% writer's stored xi only when it IS the held value; any other value has no
+% faithful naming and the document is carried whole (carry-056), not
+% rewritten to the held value
+v1 = writerOutput('speedtuning_calc');
+v1.speed_tuning.fit_no_speed.Priebe_fit_parameters(3) = 0.25;
+[carried, notes] = did2.unittest.helpers.carryNote({v1});
+verifyTrue(testCase, carried, 'a fit_no_speed whose stored xi is not 0 is carried');
+verifySubstring(testCase, notes, 'fit_no_speed.Priebe_fit_parameters');
 end
 
 % ===================== the rule (S1) ======================================
