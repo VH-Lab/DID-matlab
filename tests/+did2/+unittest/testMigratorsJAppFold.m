@@ -1,7 +1,8 @@
 function tests = testMigratorsJAppFold
 %TESTMIGRATORSJAPPFOLD The `app` -> `software` fold on the migrators that BUILD
 %   NEW BODIES: jrclust_clusters, kilosort_clusters, kiasort_clusters,
-%   neuron_extracellular, vmspikefit.
+%   neuron_extracellular, vmspikefit (carried whole as v1, app block and all,
+%   since 2026-12-05: [free-text fits by a table per fit], carry-200).
 %
 %   STATUS: NEVER EXECUTED. There is no MATLAB in the environment this file was
 %   written in, so every assertion below is UNVERIFIED. Read it as a
@@ -487,46 +488,61 @@ end
 
 % ===================== vmspikefit ==========================================
 
-function testVmspikefitHangsSoftwareOnTheResidualObservation(testCase)
-% INVERTED for #88 (the function name is kept for history). A vmspikefit is a
-% FIT, so on #88 it is a model_fit_calculation (#73 item 68), id preserved: the
-% equation and the SSE ride on its model_fit value, and as a calculation it
-% names its software, operating system and interpreter -- three software
-% entities, each with a version assertion.
-out = runJ(vmspikefitBody(true, true));
-verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, numel(out.migrated), 8);   % calc + anchor + 3 software + 3 versions
-calc = onlyClass(testCase, out, 'calculation+model_fit');
-verifyEqual(testCase, calc.get('base.id'), 'vf_1');
-v = calc.get('model_fit.value');
-verifyEqual(testCase, v.equation, 'exp2');
-verifyEqual(testCase, v.goodness.sse, 3.25, 'AbsTol', 1e-9);
-ids = cellfun(@(d) d.get('base.id'), out.migrated, 'UniformOutput', false);
-names = cellfun(@(d) entityNameOf(d), out.migrated, 'UniformOutput', false);
-verifyEqual(testCase, depValue(calc, 'software_id'), ids{strcmp(names, 'ndi.app.spikesorter')});
-verifyEqual(testCase, depValue(calc, 'operating_system_id'), ids{strcmp(names, 'GLNXA64')});
-verifyEqual(testCase, depValue(calc, 'interpreter_id'), ids{strcmp(names, 'MATLAB')});
+function testVmspikefitIsCarriedWithItsAppBlock(testCase)
+% INVERTED 2026-12-05 (was testVmspikefitHangsSoftwareOnTheResidualObservation,
+% which pinned the model_fit calculation and its three software entities).
+% Decided by Jess Haley, 2026-12-04 [free-text fits by a table per fit]
+% (did-schema did_v2_go_forward_class_audit.md, did-schema #478): "a fit
+% outside the table (every `vmspikefit` until a writer is found) is carried as
+% v1 and counted". The fit is carried whole as v1, so its `app` block is kept
+% on the carried document itself (nothing to fold, nothing lost): ONE
+% document, stamped did_v1, id kept, the app block as v1 wrote it, no software
+% entity minted, counted under carry-200.
+v1 = vmspikefitBody(true, true);
+out = runJ(v1);
+verifyCarriedUnderCarry200(testCase, v1, out);
 end
 
 
-function testVmspikefitWithoutSseStillHasNowhereToPutItsSoftware(testCase)
-% INVERTED for #88: with no SSE the fit is still a fit -- the equation is the
-% value -- so it folds to the model_fit_calculation without a goodness block,
-% rather than emitting nothing.
-out = runJ(vmspikefitBody(true, false));
-verifyEmpty(testCase, out.quarantine);
-calc = onlyClass(testCase, out, 'calculation+model_fit');
-v = calc.get('model_fit.value');
-verifyEqual(testCase, v.equation, 'exp2');
-verifyFalse(testCase, isfield(v, 'goodness') && ~isempty(v.goodness));
+function testVmspikefitWithoutSseIsCarriedToo(testCase)
+% INVERTED 2026-12-05 (was testVmspikefitWithoutSseStillHasNowhereToPutItsSoftware):
+% with no SSE the fit is carried the same way, carry-200.
+v1 = vmspikefitBody(true, false);
+out = runJ(v1);
+verifyCarriedUnderCarry200(testCase, v1, out);
 verifyFalse(testCase, hasClass(out, 'observation+score'));
 end
 
 
-function testVmspikefitFoldValidates(testCase)
-out = runJValidated(vmspikefitBody(true, true));
+function testVmspikefitCarryIsNotQuarantinedUnderValidation(testCase)
+% REPLACED 2026-12-05 (was testVmspikefitFoldValidates, 8 documents): with
+% validation on, the carried fit is counted, not quarantined.
+v1 = vmspikefitBody(true, true);
+out = runJValidated(v1);
+verifyCarriedUnderCarry200(testCase, v1, out);
+end
+
+
+function verifyCarriedUnderCarry200(testCase, v1, out)
 verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, numel(out.migrated), 8);
+assertEqual(testCase, numel(out.migrated), 1, strjoin(classNames(out), ', '));
+d = out.migrated{1};
+verifyEqual(testCase, char(d.get('document_class.schema_version')), 'did_v1');
+verifyEqual(testCase, char(d.get('document_class.class_name')), 'vmspikefit');
+verifyEqual(testCase, char(d.get('base.id')), char(v1.base.id), 'id kept');
+verifyEqual(testCase, jsonencode(d.get('app')), jsonencode(v1.app), ...
+    'the app block is carried as v1 wrote it');
+verifyEqual(testCase, jsonencode(d.get('vmspikefit')), jsonencode(v1.vmspikefit));
+verifyEqual(testCase, jsonencode(d.get('epochid')), jsonencode(v1.epochid), ...
+    'the epoch string is carried');
+verifyFalse(testCase, hasClass(out, 'calculation+model_fit'));
+verifyFalse(testCase, hasClass(out, 'entity'), 'no software entity is minted for a carry');
+notes = out.summary.migration_notes;
+assertTrue(testCase, isfield(notes, 'carried_as_v1'), 'the carry is noted');
+verifyEqual(testCase, notes.carried_as_v1.count, 1);
+verifyEqual(testCase, notes.carried_as_v1.register_rows, {'carry-200'});
+verifyTrue(testCase, startsWith(notes.carried_as_v1.details{1}, ...
+    '[carry-200] needs_mapping: '), notes.carried_as_v1.details{1});
 end
 
 
