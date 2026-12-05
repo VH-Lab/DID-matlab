@@ -97,11 +97,10 @@ end
 function testTreatmentDrugWriterShapesRoundTrip(testCase)
 % [durations and text offsets carried as v1 until their import] (carry-192,
 % Jess Haley, 2026-12-02): on the time model's schema both writer shapes state
-% a duration, so both are carried whole as v1; today's schema converts them
-tm = did2.convert.timeModel();
+% a duration, so both are carried whole as v1
 roundTripCases(testCase, { ...
-    'Birren CNO in the bath', birrenCno(), tm; ...
-    'treatmentMaker drug at an UBERON site', drugAtSite(), tm});
+    'Birren CNO in the bath', birrenCno(), true; ...
+    'treatmentMaker drug at an UBERON site', drugAtSite(), true});
 end
 
 function testVirusInjectionWriterShapesRoundTrip(testCase)
@@ -140,8 +139,6 @@ function testADrugWithoutADurationIsAReadingOnTheTimeModel(testCase)
 % states no duration is converted; its time is one `time_reference` (no
 % absolute_time_reference), and the round trip rebuilds the onset and offset
 % as written and invents nothing.
-did2.unittest.helpers.assumeTimeModel(testCase, ...
-    'today''s anchor end and duration are checked by testADrugsOffsetAndDurationAreItsAnchorsEndAndDuration');
 for c = {birrenCno(), drugAtSite()}
     v1 = statesNoDuration(c{1});
     v1 = jsondecode(jsonencode(v1));
@@ -329,32 +326,7 @@ function testADrugsOffsetAndDurationAreItsAnchorsEndAndDuration(testCase)
 % `absolute_time_reference.value.duration`". The Birren row writes local times
 % (no Z) and the duration in days (NDI-matlab main +birren/TreatmentCreator.m
 % "newRow{12} = 2; % duration in days").
-if carriedForItsDuration(testCase, birrenCno())
-    return;
-end
-out = runRaw(birrenCno());
-verifyEmpty(testCase, out.quarantine);
-verifyEmpty(testCase, out.passthrough, 'converted, not carried');
-v = anchorValue(testCase, out);
-verifyEqual(testCase, char(v.start.source_value), '2024-05-30T00:00:00');
-verifyEqual(testCase, char(v.end.source_value), '2024-06-01T00:00:00');
-verifyFalse(testCase, isfield(v.end, 'utc'), 'a local time is not normalised');
-% a duration is a `time` value: source_numeric ([numeric shape details] (2));
-% the start's and end's text keep source_value
-verifyEqual(testCase, double(v.duration.source_numeric), 2);
-verifyEqual(testCase, double(v.duration.seconds), 2 * 86400);
-verifyEqual(testCase, char(v.duration.source_unit.name), 'day');
-% INVERTED 2026-12-01: the term registry holds om:day ([om day registered],
-% Jess Haley, 2026-10-31, did-schema did_v2_go_forward_class_audit.md), so the
-% day is written by its registered node, as om:second-Time is elsewhere
-% (V_eta_source_unit_plan.md item 4: "a v1 unit spelling is mapped to a
-% registered term")
-su = v.duration.source_unit;
-verifyTrue(testCase, isfield(su, 'node'), 'the day is written with its node');
-verifyEqual(testCase, char(su.node), 'om:day');
-r = did2.convert.roundtrip.check(birrenCno(), out.migrated);
-verifyTrue(testCase, any(strcmp('treatment_drug.administration_offset_time', r.matched)));
-verifyTrue(testCase, any(strcmp('treatment_drug.administration_duration', r.matched)));
+verifyCarriedForItsDuration(testCase, birrenCno());
 end
 
 function testADrugsUtcEndIsNormalisedWithItsStart(testCase)
@@ -366,19 +338,7 @@ v1.treatment_drug.administration_onset_time = '2024-06-01T09:15:00Z';
 v1.treatment_drug.administration_offset_time = '2024-06-01T09:16:00Z';
 v1.treatment_drug.administration_duration = 1/1440;
 v1 = jsondecode(jsonencode(v1));
-if carriedForItsDuration(testCase, v1)
-    return;
-end
-out = runRaw(v1);
-verifyEmpty(testCase, out.quarantine);
-v = anchorValue(testCase, out);
-verifyEqual(testCase, char(v.start.utc), '2024-06-01T09:15:00Z');
-verifyEqual(testCase, char(v.end.utc), '2024-06-01T09:16:00Z');
-verifyEqual(testCase, char(v.end.source_value), '2024-06-01T09:16:00Z');
-verifyEqual(testCase, double(v.duration.seconds), 60, 'AbsTol', 1e-6);
-r = did2.convert.roundtrip.check(v1, out.migrated);
-verifyEmpty(testCase, r.lost, describeLost(r));
-verifyEmpty(testCase, r.invented, strjoin(r.invented, ', '));
+verifyCarriedForItsDuration(testCase, v1);
 end
 
 function testADrugsDisagreeingUtcTimesAreCarried(testCase)
@@ -425,13 +385,7 @@ end
 ok = base;
 ok.treatment_drug.administration_duration = (60 + 5e-4) / 86400;
 ok = jsondecode(jsonencode(ok));
-if carriedForItsDuration(testCase, ok)
-    return;
-end
-out = runRaw(ok);
-verifyEmpty(testCase, out.passthrough, 'within 1 ms: converted');
-v = anchorValue(testCase, out);
-verifyTrue(testCase, isfield(v, 'end') && isfield(v, 'duration'));
+verifyCarriedForItsDuration(testCase, ok);
 end
 
 function testADrugsEndWithoutStartIsCarried(testCase)
@@ -892,20 +846,6 @@ catch
 end
 end
 
-function v = anchorValue(testCase, out)
-% the `value` of the one absolute_time_reference the migration emitted
-v = [];
-n = 0;
-for k = 1:numel(out.migrated)
-    b = out.migrated{k}.toStruct();
-    if strcmp(b.document_class.class_name, 'absolute_time_reference')
-        v = b.absolute_time_reference.value;
-        n = n + 1;
-    end
-end
-assertEqual(testCase, n, 1, 'one absolute anchor');
-end
-
 function v1 = statesNoDuration(v1)
 %STATESNODURATION The fixture as the time model's schema converts it.
 %   [durations and text offsets carried as v1 until their import] (carry-192,
@@ -913,25 +853,18 @@ function v1 = statesNoDuration(v1)
 %   states a duration is carried whole as v1. A test whose subject is not the
 %   time (units, chemicals, locations) states no duration there, so its subject
 %   is still converted and checked; the onset and offset (ISO date-times that
-%   agree) stay. On today's schema the fixture is unchanged.
-if did2.convert.timeModel()
-    v1.treatment_drug.administration_duration = [];
-end
+%   agree) stay.
+v1.treatment_drug.administration_duration = [];
 end
 
-function carried = carriedForItsDuration(testCase, v1)
-%CARRIEDFORITSDURATION On the time model's schema: V1 states a duration, so
-%   it is carried whole as v1 under carry-192 ([durations and text offsets
-%   carried as v1 until their import], Jess Haley, 2026-12-02); this checks
-%   that and returns true (the caller's checks of today's anchor end, duration
-%   and UTC normalisation have no time-model shape: the time model stores no
-%   duration). The time model's conversion of the drugs it decides is checked
-%   by testWriterShapesOnTheTimeModel and testADrugWithoutADurationIsAReadingOnTheTimeModel.
-%   On today's schema it returns false and checks nothing here.
-carried = did2.convert.timeModel();
-if ~carried
-    return;
-end
+function verifyCarriedForItsDuration(testCase, v1)
+%VERIFYCARRIEDFORITSDURATION On the time model's schema: V1 states a
+%   duration, so it is carried whole as v1 under carry-192 ([durations and
+%   text offsets carried as v1 until their import], Jess Haley, 2026-12-02).
+%   Today's anchor end, duration and UTC normalisation have no time-model
+%   shape (the time model stores no duration); the time model's conversion
+%   of the drugs it decides is checked by testWriterShapesOnTheTimeModel and
+%   testADrugWithoutADurationIsAReadingOnTheTimeModel.
 out = runRaw(v1);
 verifyEmpty(testCase, out.quarantine, 'time model: quarantined');
 verifyEqual(testCase, numel(out.passthrough), 1, 'time model: carried whole as v1 (carry-192)');

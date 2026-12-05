@@ -932,11 +932,7 @@ end
 function e = anchorEdge()
 % what that time is anchored by: today's referent_id, or the time model's
 % frame_id ([frame lives on the time], Jess Haley, 2026-11-30)
-if did2.convert.timeModel()
-    e = 'frame_id';
-else
-    e = 'referent_id';
-end
+e = 'frame_id';
 end
 
 function b = bodyStruct(className, id)

@@ -11,14 +11,11 @@ function tests = testClockNodes
 %   V_eta_term_registry.json). "Build pending: DID-matlab and NDI-matlab
 %   (compare clock nodes first), then did-schema (the binding's value names)."
 %
-%   Both shapes are tested:
-%     * TODAY'S SCHEMA, whose binding lists the four with EMPTY nodes and the
-%       snake_case names: the builder writes the decided node and the
-%       schema's name, and the binding check still admits it (by name);
-%     * THE FLIPPED SCHEMA, a scratch copy whose binding lists the nodes and
-%       the labels, as did-schema will: the builder writes the node and the
-%       label, and every reader still answers the v1 handle.
-%   And documents written either way (node or no node) compare as one clock.
+%   On the time model's schema (did-schema #449) a time names no clock
+%   ([time readings have no clock term]), so the tests of the
+%   relative_time_reference clock writer and of a family of several clocked
+%   times are gone with that class (DID-matlab #608); the handles, the
+%   clock_alignment_configuration writer and the census remain.
 %
 %   NEVER EXECUTED: written without MATLAB. Run with
 %       results = runtests('did2.unittest.testClockNodes');
@@ -84,42 +81,6 @@ end
 
 % ===================== writers, on today's schema ==========================
 
-function testTheBuilderWritesTheNodeWithTheSchemasName(testCase)
-did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
-c = did2.schema.cache.shared();
-names = boundClockNames(c, 'relative_time_reference');
-if isempty(names)
-    assumeFail(testCase, 'the loaded schema binds relative_time_reference.value.clock to no values');
-end
-ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
-    'Start', 0, 'SessionId', testCase.TestData.sid);
-clk = ref.relative_time_reference.value.clock;
-verifyEqual(testCase, clk.node, 'EMPTY:0000403');
-% the name is the one the schema lists for that clock: 'dev_local_time'
-% while the binding's nodes are empty, the label once they are filled
-verifyTrue(testCase, any(strcmp(clk.name, names)), ...
-    sprintf('"%s" is not a name the schema binds', clk.name));
-verifyEqual(testCase, did2.build.vocabularyHandle('clock', clk), 'dev_local_time');
-utc = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'utc', ...
-    'Start', 0, 'SessionId', testCase.TestData.sid);
-verifyEqual(testCase, utc.relative_time_reference.value.clock.node, 'wikidata:Q1536');
-end
-
-function testTheWrittenNodePassesTheBindingCheckOnTodaysSchema(testCase)
-% The binding check admits a value whose node is in no member when its name
-% is (did2.schema.cache, bindingValueNotInSet), so writing the node cannot be
-% refused while the schema still lists empty nodes.
-did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
-prev = did2.schema.cache.strictMode('BindingConformance', true);
-testCase.addTeardown(@() did2.schema.cache.strictMode('BindingConformance', prev));
-for c = {'utc', 'dev_local_time', 'dev_global_time', 'exp_global_time'}
-    ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', c{1}, ...
-        'Relation', 'intervalDuring', ...   % value.relation is bound `required` too
-        'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', true);
-    verifyNotEmpty(testCase, ref.relative_time_reference.value.clock.node, c{1});
-end
-end
-
 function testAClockAlignmentConfigurationWritesTheNode(testCase)
 c = did2.schema.cache.shared();
 if ~c.hasClass('clock_alignment_configuration')
@@ -132,57 +93,7 @@ verifyEqual(testCase, did2.build.vocabularyHandle('clock', cfg.clock_alignment_c
     'exp_global_time');
 end
 
-% ===================== writers and readers, after the flip =================
-
-function testAfterTheFlipTheBuilderWritesTheLabel(testCase)
-did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
-flipClocks(testCase);
-ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
-    'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', false);
-clk = ref.relative_time_reference.value.clock;
-verifyEqual(testCase, clk.node, 'EMPTY:0000403');
-verifyEqual(testCase, clk.name, 'device local time');
-verifyEqual(testCase, did2.build.vocabularyHandle('clock', clk), 'dev_local_time');
-% a writer that already gives the node also gets the label
-ref = did2.build.relativeTimeReference(did.ido.unique_id(), ...
-    'Clock', struct('node', 'wikidata:Q1536', 'name', 'utc'), ...
-    'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, ref.relative_time_reference.value.clock.name, 'UTC');
-end
-
-function testAfterTheFlipBothShapesPassTheBindingCheck(testCase)
-did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
-flipClocks(testCase);
-prev = did2.schema.cache.strictMode('BindingConformance', true);
-testCase.addTeardown(@() did2.schema.cache.strictMode('BindingConformance', prev));
-ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'exp_global_time', ...
-    'Relation', 'intervalDuring', ...   % value.relation is bound `required` too
-    'Start', 0, 'SessionId', testCase.TestData.sid, 'Validate', true);
-verifyEqual(testCase, ref.relative_time_reference.value.clock.node, 'EMPTY:0000405');
-end
-
 % ===================== the census: one clock, two shapes ===================
-
-function testANodeAndANodelessMemberAreOneClock(testCase)
-% The mixed family silentLoss's header warned about: one member written with
-% the node, one without. They are the same clock and must collide.
-did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
-docs = epochWithClocks({struct('node', 'EMPTY:0000403', 'name', 'dev_local_time'), ...
-    struct('node', '', 'name', 'dev_local_time')});
-rep = did2.validate.silentLoss(docs);
-verifyEqual(testCase, rep.uniqueness_denominator.members_keyed_by_node, 1);
-verifyEqual(testCase, rep.uniqueness_denominator.members_keyed_by_name, 1, ...
-    'the denominator still says what the document stored');
-verifyEqual(testCase, rep.family_uniqueness_violation_count, 1);
-end
-
-function testALabelAndAHandleAreOneClock(testCase)
-did2.unittest.helpers.assumeTodaysTimeShape(testCase, '[time readings have no clock term]: a time names no clock; its v1 clock is derived from origin and owner, checked by did2.unittest.testTimeModelWriters/testTheViewReadsTheTimeModelAsTodaysShape and testBuildTimeModelReadBoth; the clock terms stay on clock_alignment_configuration');
-docs = epochWithClocks({struct('node', '', 'name', 'device global time'), ...
-    struct('node', '', 'name', 'dev_global_time')});
-rep = did2.validate.silentLoss(docs);
-verifyEqual(testCase, rep.family_uniqueness_violation_count, 1);
-end
 
 function testTwoClocksStayTwoInEitherShape(testCase)
 docs = epochWithClocks({struct('node', 'EMPTY:0000403', 'name', 'dev_local_time'), ...
@@ -192,53 +103,6 @@ verifyEqual(testCase, rep.family_uniqueness_violation_count, 0);
 end
 
 % ===================== helpers =============================================
-
-function flipClocks(testCase)
-% load a copy of the schema whose clock bindings list the decided nodes and
-% the registry's labels, as did-schema will after this repository
-src = testCase.TestData.schemaPath;
-tmp = tempname;
-mkdir(tmp);
-did2.schema.cache.copySchemaSet(src, tmp);   % any layout ([schema folders by family])
-testCase.addTeardown(@() rmdir(tmp, 's'));
-flip = {'utc', 'wikidata:Q1536', 'UTC'; ...
-    'dev_local_time', 'EMPTY:0000403', 'device local time'; ...
-    'dev_global_time', 'EMPTY:0000404', 'device global time'; ...
-    'exp_global_time', 'EMPTY:0000405', 'experiment global time'};
-for f = {'relative_time_reference.json', 'clock_alignment_configuration.json'}
-    p = fullfile(tmp, f{1});
-    if ~isfile(p); continue; end
-    txt = fileread(p);
-    for k = 1:size(flip, 1)
-        txt = regexprep(txt, ['"node"\s*:\s*""\s*,\s*"name"\s*:\s*"' flip{k, 1} '"'], ...
-            ['"node": "' flip{k, 2} '", "name": "' flip{k, 3} '"']);
-    end
-    fid = fopen(p, 'w'); fwrite(fid, txt); fclose(fid);
-end
-did2.schema.cache.setSchemaPath(tmp);
-testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
-names = boundClockNames(did2.schema.cache.shared(), 'relative_time_reference');
-if ~any(strcmp(names, 'device local time'))
-    assumeFail(testCase, 'the flipped copy lists no "device local time"; this test proves nothing');
-end
-end
-
-function names = boundClockNames(c, className)
-% the names relative_time_reference.value.clock's binding lists
-names = {};
-if ~c.hasClass(className); return; end
-f = c.getClass(className).fields;
-if isstruct(f); f = num2cell(f); end
-v = f(cellfun(@(d) strcmp(char(d.name), 'value'), f));
-if isempty(v) || ~isfield(v{1}, 'fields'); return; end
-s = v{1}.fields;
-if isstruct(s); s = num2cell(s); end
-k = s(cellfun(@(d) strcmp(char(d.name), 'clock'), s));
-if isempty(k); return; end
-vals = k{1}.constraints.binding.values;
-if isstruct(vals); vals = num2cell(vals); end
-names = cellfun(@(m) char(m.name), vals, 'UniformOutput', false);
-end
 
 function docs = epochWithClocks(clocks)
 % an epoch entity and one relative_time_reference per clock term, wired as

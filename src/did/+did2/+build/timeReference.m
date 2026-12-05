@@ -21,11 +21,11 @@ function doc = timeReference(options)
 %     clock_tolerance          the timeline's stated precision, unchanged
 %
 %   ONLY ON A SCHEMA THAT DECLARES THE TIME MODEL
-%   (did2.schema.cache/hasTimeModel): on did-schema `main` today the class is
-%   abstract and declares no `value`, and this refuses with
+%   (did2.schema.cache/hasTimeModel; did-schema `main` declares it, #449): on
+%   a schema where the class is abstract and declares no `value` this refuses with
 %   did2:build:noTimeModel rather than build a document no schema holds.
-%   Today's shape is did2.build.relativeTimeReference /
-%   did2.build.absoluteTimeReference.
+%   The old shape's builders (relativeTimeReference, absoluteTimeReference)
+%   are deleted (DID-matlab #608).
 %
 %   Options:
 %     'StartSeconds', 'EndSeconds'     seconds from the origin (else the one
@@ -71,7 +71,7 @@ function doc = timeReference(options)
 %         'ClockOwner', deviceId, 'StartSeconds', 0, 'EndSeconds', 930.34795, ...
 %         'SessionId', sessionId);
 %
-%   See also did2.build.relativeTimeReference, did2.convert.resolveTimeModel,
+%   See also did2.build.timeValue, did2.convert.resolveTimeModel,
 %            did2.schema.cache.
 
 arguments
@@ -112,8 +112,8 @@ end
 if ~cache.hasTimeModel()
     error('did2:build:noTimeModel', ...
         ['The loaded schema does not declare the time model (`time_reference` ' ...
-         'is abstract or declares no `value`); build today''s shape with ' ...
-         'did2.build.relativeTimeReference or did2.build.absoluteTimeReference.']);
+         'is abstract or declares no `value`); load a did-schema that declares ' ...
+         'it (did-schema main, #449 and later).']);
 end
 % the reading and each end's own slots ([a time's start and end are time or
 % datetime cells]); one reading per time, an end needs a start

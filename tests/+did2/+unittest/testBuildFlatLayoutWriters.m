@@ -289,9 +289,6 @@ function testCheckTimeOriginsReadsAFlatEntity(testCase)
 % relative_reading_owner: a relative reading counted from an epoch names
 % whose clock counted it. The epoch is a flat entity here.
 c = testCase.TestData.flat;
-if ~c.hasTimeModel()
-    return;   % the time model's time class is not in the loaded schema
-end
 sid = testCase.TestData.ids.sid;
 epoch = did2.build.document('entity', struct('type', did2.build.term( ...
     did2.build.vocabulary('entity_type', 'epoch'), 'epoch'), 'local_identifier', 't00001'), ...
@@ -316,14 +313,9 @@ w(end+1) = writer('directedRelation', 'directed_relation', '', ids.directed);
 w(end+1) = writer('undirectedRelation', 'undirected_relation', '', ids.undirected);
 w(end+1) = writer('sampledBody', 'sampled_body', '', ids.sampled);
 w(end+1) = writer('opaqueBody', 'opaque_body', '', ids.opaque);
-if did2.convert.timeModel()
-    % THE TIME MODEL (did-schema #306): [old time classes retire as the new
-    % value lands] (Jess Haley, 2026-12-02): the one time class's writer
-    w(end+1) = writer('timeReference', 'time_reference', '', ids.relative);
-else
-    w(end+1) = writer('absoluteTimeReference', 'absolute_time_reference', '', ids.absolute);
-    w(end+1) = writer('relativeTimeReference', 'relative_time_reference', '', ids.relative);
-end
+% THE TIME MODEL (did-schema #306): [old time classes retire as the new
+% value lands] (Jess Haley, 2026-12-02): the one time class's writer
+w(end+1) = writer('timeReference', 'time_reference', '', ids.relative);
 w(end+1) = writer('document (coordinate_system)', 'coordinate_system', '', ids.coordinates);
 % a class with two parents (relation and polynomial): its root is not first
 % in its chain
@@ -375,17 +367,10 @@ switch name
     case 'opaqueBody'
         doc = did2.build.opaqueBody(ids.owner, 'EDAM:format_3591', 'HashAlgorithm', 'MD5', ...
             'ContentHash', 'd41d8cd98f00b204e9800998ecf8427e', 'Id', ids.opaque, common{:});
-    case 'absoluteTimeReference'
-        doc = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-            'SourceValue', '1 Mar 2024 10:00', 'SourceTimezone', 'Europe/Berlin', ...
-            'Duration', 3600, 'Id', ids.absolute, common{:});
     case 'timeReference'
         doc = did2.build.timeReference('Frame', ids.referent, 'StartSeconds', 12.5, ...
             'EndSeconds', 14.5, 'OriginRelation', did2.convert.originRelation('within', c), ...
             'Id', ids.relative, common{:});
-    case 'relativeTimeReference'
-        doc = did2.build.relativeTimeReference(ids.referent, 'Clock', 'dev_local_time', ...
-            'Start', 12.5, 'Duration', 2, 'Id', ids.relative, common{:});
     case 'document (coordinate_system)'
         doc = did2.build.document('coordinate_system', csFields(), ...
             'Edges', struct('referent_id', ids.referent), 'Id', ids.coordinates, common{:});
