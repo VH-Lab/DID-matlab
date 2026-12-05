@@ -96,8 +96,8 @@
 %     bathTermCorrections (a v1 bath mixture table's chemical and unit
 %     terms through the decided correction tables, and back)
 %
-%   The time model (did-schema #306), on a schema that declares it
-%   (did2.schema.cache/hasTimeModel; today's shape otherwise)
+%   The time model (did-schema #306, #449; did2.schema.cache/hasTimeModel).
+%   The writers write only its shape
 %     timeModel        does the schema declare it?
 %     epochTime        an epoch's time on one v1 clock (shared by id)
 %     sessionTime      a session's one time ("during the session")

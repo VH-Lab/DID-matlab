@@ -1,6 +1,6 @@
 function onset = anchorOnset(anchor)
 %ANCHORONSET The instant an `absolute_time_reference` anchor states, as the
-%   v1 text it was read from (`value.start.source_value`, jAbsoluteReference);
+%   v1 text it was read from (`value.start.source_value`, as v1 wrote it);
 %   '' for any other anchor (a "during the session" reference states none).
 onset = '';
 if ~strcmp(classNameOf(anchor), 'absolute_time_reference')

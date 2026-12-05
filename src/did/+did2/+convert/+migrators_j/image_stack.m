@@ -580,6 +580,9 @@ function [anchor, conds, gaps] = acquisitionTime(src, params, noteClass)
 %       reason, so the round trip can read it back.
 %   With no finite scalar `timestamp` there is no acquisition time: the
 %   "during the session" anchor alone, as before.
+%   The shapes above (absolute_time_reference, a clocked "during the
+%   session" anchor) are the old time shape; only the time model's (below)
+%   is written now (VH-Lab/DID-matlab#608).
 conds = [];
 gaps = struct('field', {}, 'reason', {});
 ts = getField(params, 'timestamp');
@@ -591,93 +594,69 @@ ts = double(ts);
 raw = strtrim(getCharField(params, 'clocktype'));
 [clk, tol] = v2Clock(raw);
 day = struct('node', 'om:day', 'name', 'day');
-clockOpts = {};
-if ~isempty(clk)
-    clockOpts = {'Clock', clk};
-    if tol > 0
-        clockOpts = [clockOpts, {'ClockTolerance', tol}];
-    end
-end
 why = 'which is not a UTC clock: it cannot be converted without assuming UTC';
-if did2.convert.timeModel()
-    % THE TIME MODEL (did-schema #306, step 3): on a UTC clock the acquisition
-    % time is the observation's own moment, an inline time whose `datetime`
-    % is the datenum to the microsecond with `Z` (did2.convert.isoOfDatenum,
-    % exact: it reads back as the same datenum); approx_utc keeps its 5 s as
-    % the inline time's clock_tolerance where the schema declares it, else it
-    % is carried. On a device clock (dev_local_time, exp_global_time) it is a
-    % time on that clock framed by the session (W5, below). dev_global_time,
-    % whose unit is not measured ([dev_global_time unit is measured]), is
-    % carried: ANCHOR.carry says so, and the caller carries the stack whole
-    % as v1. With no clock the session time.
-    if strcmp(clk, 'utc')
-        [iso, ok] = did2.convert.isoOfDatenum(ts, 'Z');
-        if ok && (tol == 0 || inlineDeclares('clock_tolerance'))
-            % [inline times declare repeat and clock tolerance] (Jess Haley,
-            % 2026-12-02): approx_utc keeps its 5 s on the inline time
-            % R2 [a bare date-time has no frame and no origin relation]: a
-            % UTC instant with no frame states no origin_relation
-            anchor = struct('inline', struct('value', struct('start', struct('datetime', iso))));
-            if tol > 0
-                anchor.inline.clock_tolerance = struct('seconds', tol);
-            end
-            return;
-        end
-    end
-    if any(strcmp(clk, {'dev_local_time', 'exp_global_time'}))
-        % [an acquisition time on a device clock is an epoch-style time]
-        % (Decided by Jess Haley, 2026-12-02, W5): a time on that clock, the
-        % reading in the clock's units (dev_local_time: seconds as v1 states
-        % them; exp_global_time: v1's datenum as a zoneless datetime to the
-        % microsecond), framed by the session, "happens during", as an
-        % epoch's time on its device clock is (did2.convert.epochTime). The
-        % clock's owner would be the device: a v1 image stack names none
-        % (its edges are subject_id and document_id), so none is written.
-        % Inline: the observation's own moment.
-        reading = [];
-        if strcmp(clk, 'dev_local_time')
-            reading = struct('start', struct('seconds', ts));
-        else
-            [iso, ok] = did2.convert.isoOfDatenum(ts, '');
-            if ok
-                reading = struct('start', struct('datetime', iso));
-            end
-        end
-        if ~isempty(reading) && (tol == 0 || inlineDeclares('clock_tolerance'))
-            anchor = struct('inline', struct('value', reading), 'frame', jSid(src));
-            rel = did2.convert.originRelation('within');
-            if ~isempty(rel)
-                anchor.inline.origin_relation = rel;
-            end
-            if tol > 0
-                anchor.inline.clock_tolerance = struct('seconds', tol);
-            end
-            return;
-        end
-    end
-    if ~isempty(clk)
-        anchor = struct('carry', sprintf(['[time model] awaiting_home: the acquisition ' ...
-            'time %.17g on clock ''%s'' (no decided time-model shape for "during ' ...
-            'the session, on a clock")'], ts, raw));
-        return;
-    end
-    anchor = jSessionAnchor(src, 'during');
-else
+% THE TIME MODEL (did-schema #306, step 3): on a UTC clock the acquisition
+% time is the observation's own moment, an inline time whose `datetime`
+% is the datenum to the microsecond with `Z` (did2.convert.isoOfDatenum,
+% exact: it reads back as the same datenum); approx_utc keeps its 5 s as
+% the inline time's clock_tolerance where the schema declares it, else it
+% is carried. On a device clock (dev_local_time, exp_global_time) it is a
+% time on that clock framed by the session (W5, below). dev_global_time,
+% whose unit is not measured ([dev_global_time unit is measured]), is
+% carried: ANCHOR.carry says so, and the caller carries the stack whole
+% as v1. With no clock the session time.
 if strcmp(clk, 'utc')
-    utc = utcInstant(ts);
-    if ~isempty(utc)
-        extra = {};
+    [iso, ok] = did2.convert.isoOfDatenum(ts, 'Z');
+    if ok && (tol == 0 || inlineDeclares('clock_tolerance'))
+        % [inline times declare repeat and clock tolerance] (Jess Haley,
+        % 2026-12-02): approx_utc keeps its 5 s on the inline time
+        % R2 [a bare date-time has no frame and no origin relation]: a
+        % UTC instant with no frame states no origin_relation
+        anchor = struct('inline', struct('value', struct('start', struct('datetime', iso))));
         if tol > 0
-            extra = {'ClockTolerance', tol};
+            anchor.inline.clock_tolerance = struct('seconds', tol);
         end
-        o = jOpts(src, 'SourceValue', sprintf('%.17g', ts), 'Approximate', false, extra{:});
-        anchor = did2.build.absoluteTimeReference(utc, o{:});
         return;
     end
-    why = 'which no ISO-8601 UTC instant can hold (a year outside 0000-9999)';
 end
-anchor = jSessionAnchor(src, 'during', clockOpts{:});
+if any(strcmp(clk, {'dev_local_time', 'exp_global_time'}))
+    % [an acquisition time on a device clock is an epoch-style time]
+    % (Decided by Jess Haley, 2026-12-02, W5): a time on that clock, the
+    % reading in the clock's units (dev_local_time: seconds as v1 states
+    % them; exp_global_time: v1's datenum as a zoneless datetime to the
+    % microsecond), framed by the session, "happens during", as an
+    % epoch's time on its device clock is (did2.convert.epochTime). The
+    % clock's owner would be the device: a v1 image stack names none
+    % (its edges are subject_id and document_id), so none is written.
+    % Inline: the observation's own moment.
+    reading = [];
+    if strcmp(clk, 'dev_local_time')
+        reading = struct('start', struct('seconds', ts));
+    else
+        [iso, ok] = did2.convert.isoOfDatenum(ts, '');
+        if ok
+            reading = struct('start', struct('datetime', iso));
+        end
+    end
+    if ~isempty(reading) && (tol == 0 || inlineDeclares('clock_tolerance'))
+        anchor = struct('inline', struct('value', reading), 'frame', jSid(src));
+        rel = did2.convert.originRelation('within');
+        if ~isempty(rel)
+            anchor.inline.origin_relation = rel;
+        end
+        if tol > 0
+            anchor.inline.clock_tolerance = struct('seconds', tol);
+        end
+        return;
+    end
 end
+if ~isempty(clk)
+    anchor = struct('carry', sprintf(['[time model] awaiting_home: the acquisition ' ...
+        'time %.17g on clock ''%s'' (no decided time-model shape for "during ' ...
+        'the session, on a clock")'], ts, raw));
+    return;
+end
+anchor = jSessionAnchor(src, 'during');
 % the datenum as v1 stored it: a number in the new numeric shape's
 % source_numeric ([numeric shape details] (1), Jess Haley, 2026-11-17), its
 % canonical a gap; the old shape kept it as text in quantity.source_value
@@ -704,25 +683,6 @@ gaps = struct('field', did2.build.gapPath(gapField, 'observation', 'ValueKind', 
     '%s ([acquisition time on its clock])'], onClock, why));
 did2.convert.reportNote('gap', noteClass, baseField(src, 'id', ''), ...
     gaps.field);
-end
-
-function utc = utcInstant(days)
-%UTCINSTANT The ISO-8601 UTC instant ('yyyy-MM-ddTHH:mm:ss.SSSZ') of a MATLAB
-%   datenum read on a UTC clock, rounded to the millisecond (the datenum
-%   itself is kept as start.source_value); '' when no such instant has a
-%   four-digit year (datenum 1 is 0000-01-01, 3652060 is 10000-01-01).
-utc = '';
-if ~(days >= 1 && days < 3652060)
-    return;
-end
-whole = floor(days);
-d = datetime(whole, 'ConvertFrom', 'datenum', 'TimeZone', 'UTC') ...
-    + milliseconds(round((days - whole) * 86400000));
-d.Format = 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z''';
-utc = char(d);
-if isempty(regexp(utc, '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$', 'once'))
-    utc = '';
-end
 end
 
 function [clk, tol] = v2Clock(raw)

@@ -267,7 +267,7 @@ elseif kindOf(s) == "datetime" && (isempty(e) || kindOf(e) == "datetime") ...
         && (isempty(frames) || any(strcmp(frameKindOf(frames, pool, byId), {'session', 'dataset'})))
     % a date framed by the session (or by nothing): today's
     % absolute_time_reference (a treatment's onset and offset,
-    % +migrators_j/private/jAbsoluteReference.m): the text as v1 wrote it is
+    % +migrators_j/private/jTreatmentAnchor.m): the text as v1 wrote it is
     % `source_value`, and `utc` too when it is a UTC instant
     if ~isempty(e) && ~strcmp(char(e.datetime(end)), char(s.datetime(end)))
         return;

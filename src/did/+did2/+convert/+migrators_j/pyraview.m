@@ -260,7 +260,7 @@ if ~isempty(filterDoc)
     filterOpt = {'MethodId', did2.document.idOf(filterDoc)};
 end
 
-if ~isempty(epochDocId) && did2.convert.timeModel()
+if ~isempty(epochDocId)
     % THE TIME MODEL (did-schema #306): the epoch's time on that clock
     % (did2.convert.epochTime, shared), the span as v1 wrote it
     if isempty(epochClk); epochClk = 'dev_local_time'; end
@@ -273,16 +273,6 @@ if ~isempty(epochDocId) && did2.convert.timeModel()
             'pyraview "%s": its epoch clock %s has no time-model shape (%s).', ...
             char(did2.document.idOf(preBody)), epochClk, tmWhy);
     end
-elseif ~isempty(epochDocId)
-    if isempty(epochClk); epochClk = 'dev_local_time'; end
-    sec = struct('node', 'om:second-Time', 'name', 'second');
-    anchor = did2.build.relativeTimeReference(epochDocId, 'Clock', epochClk, ...
-        'Start', double(epochSpan(1)), 'StartSourceValue', double(epochSpan(1)), ...
-        'StartSourceUnit', sec, 'StartApproximate', false, ...
-        'Duration', epochDur, 'DurationSourceValue', epochDur, ...
-        'DurationSourceUnit', sec, 'DurationApproximate', false, ...
-        'SessionId', jSid(preBody), 'CreationTimestamp', jStamp(preBody), ...
-        'Validate', false);
 else
     anchor = jSessionAnchor(preBody, 'during');
 end

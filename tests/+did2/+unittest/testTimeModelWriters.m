@@ -1,6 +1,6 @@
 function tests = testTimeModelWriters
-%TESTTIMEMODELWRITERS Each time writer writes the time model's shape only on a
-%   schema that declares it (step 3 of the time-model pass; did-schema #306).
+%TESTTIMEMODELWRITERS Each time writer writes the time model's shape (step 3
+%   of the time-model pass; did-schema #306, #449).
 %
 %   Decided by Jess Haley (did-schema docs/plans/did_v2_go_forward_class_audit.md):
 %   2026-11-30 [one time reference class], [frame lives on the time], [what a
@@ -14,15 +14,14 @@ function tests = testTimeModelWriters
 %   Relayed to this build (2026-12-02): [each time writer writes the new
 %   shape], [old time classes retire as the new value lands].
 %
-%   Two schemas:
-%     TODAY'S (the loaded one, did-schema `main`): no time model; the writers
-%       write today's shape; the source census measures dev_global_time.
-%     THE TIME MODEL'S (did2.unittest.helpers.timeModelSchema): the loaded
-%       schema with did-schema #449's class JSON and the old time classes
-%       removed. The writers' shared pieces (did2.convert.epochTime,
-%       sessionTime, epochDuringTime, keepTimesOnce, the v1_to_v2 dedupe,
-%       epochClockReferences) write the new shape, and the round-trip view
-%       (did2.convert.roundtrip.timeReferenceView) reads it as today's.
+%   The loaded schema (did-schema `main`) declares the time model (#449;
+%   did2.unittest.helpers.timeModelSchema checks it). The writers' shared
+%   pieces (did2.convert.epochTime, sessionTime, epochDuringTime,
+%   keepTimesOnce, the v1_to_v2 dedupe, epochClockReferences) write the new
+%   shape, and the round-trip view (did2.convert.roundtrip.timeReferenceView)
+%   reads it as the old one for v1 compatibility. The writers of the old shape
+%   on a schema without the time model are removed (VH-Lab/DID-matlab#608),
+%   and so is this file's case for that schema.
 %   The per-migrator round trips on the time model's schema are in
 %   testRawV1RoundTripTreatment and testRawV1RoundTripImage
 %   (...OnTheTimeModel).
@@ -42,28 +41,10 @@ function teardownOnce(testCase)
 did2.unittest.helpers.restoreSchemaPath(testCase);
 end
 
-% ===================== today's schema: nothing changes ======================
-
-function testTodaysSchemaDoesNotDeclareTheTimeModel(testCase)
-% TODAY'S SCHEMA ONLY: on a did-schema that declares the time model (#449) the
-% premise does not hold, and the run reports the test filtered; the same
-% writers on that schema are checked by testEpochClockReferencesWriteTheEpochsTimes,
-% testAnEpochTimeOnEachClock and testTheSessionTimeIsOneDocumentAndFoldsTheAnchors.
-assumeFalse(testCase, did2.convert.timeModel(), ['the loaded did-schema declares ' ...
-    'the time model; its writers are checked by testEpochClockReferencesWriteTheEpochsTimes']);
-verifyError(testCase, @() did2.build.timeReference('Frame', did.ido.unique_id(), ...
-    'StartSeconds', 0, 'SessionId', did.ido.unique_id()), 'did2:build:noTimeModel');
-[refs, stats] = did2.convert.epochClockReferences(epochTable(), did.ido.unique_id(), ...
-    did.ido.unique_id(), '2024-03-01T12:00:00.000Z');
-verifyNumElements(testCase, refs, 3);
-verifyTrue(testCase, all(cellfun(@(r) strcmp(r.document_class.class_name, ...
-    'relative_time_reference'), refs)));
-verifyFalse(testCase, isfield(stats, 'dev_global_time'), 'today''s stats are unchanged');
-verifyEmpty(testCase, did2.convert.originRelation(), 'no origin_relation on today''s schema');
-end
+% ===================== the source census ====================================
 
 function testTheSourceCensusMeasuresDevGlobalTime(testCase)
-% [dev_global_time unit is measured]: count and value range, on either schema
+% [dev_global_time unit is measured]: count and value range
 v1 = struct('document_class', struct('class_name', 'element_epoch'), ...
     'base', struct('id', 'ee_dg', 'session_id', 's1'), ...
     'element_epoch', struct('epoch_clock', 'dev_local_time,dev_global_time', ...
