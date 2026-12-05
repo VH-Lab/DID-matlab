@@ -1134,9 +1134,8 @@ extraBodies = {};    % bodies 2..N of every armed call, awaiting the re-fold
 % the result was a dangling reference. CI caught all three tests; this list and
 % the append loop after the mint are the repair.
 extentRefIds = {};
-% the time model's schema (did2.convert.timeModel; did-schema #306): the
-% extents are the epoch's times, and the epoch names none of them
-timeModel = did2.convert.timeModel(options.SchemaCache);
+% the time model (did-schema #306, #449): the extents are the epoch's times,
+% and the epoch names none of them
 % (epoch document id | system id | clock) -> {reference id, t0, t1}: the
 % per-system references a syncrule_mapping's two ends become ([device clocks on
 % one epoch] (3)), and minted index by epoch id so an endpoint may add one
@@ -1183,9 +1182,6 @@ for m = 1:numel(minted)
         % [times are linked from the time, not the epoch] (Jess Haley,
         % 2026-12-02): on the time model's schema the epoch names no time;
         % its times name it by frame_id (did2.convert.epochTime)
-        if ~timeModel
-            epochBody = addDep(epochBody, 'time_reference_id', did2.document.idOf(refs{r}));
-        end
         % TWO LISTS, TWO JOBS. `extraBodies` gets the body VALIDATED (it joins
         % rebuildIn); `extentRefIds` gets it EMITTED (the append loop after the
         % mint). Using only the first is what dropped them in 68a1900.
@@ -1749,12 +1745,7 @@ for k = 1:n
             if strcmp(refB, did2.document.idOf(nr)); refB = prior{1}; end
             continue;
         end
-        holder = depValueOf(nr, 'epoch_holder');
         nr = rmEpochHolder(nr);
-        m = mintedIdxById(holder);
-        if ~timeModel
-            minted{m} = addDep(minted{m}, 'time_reference_id', did2.document.idOf(nr));
-        end
         extraBodies{end+1} = nr; %#ok<AGROW>
         extentRefIds{end+1} = did2.document.idOf(nr); %#ok<AGROW>
         extentByKey(ek) = {did2.document.idOf(nr), rs, rd};
@@ -2768,76 +2759,8 @@ for k = 1:numel(result.migrated)
     catch
     end
 end
-if did2.convert.timeModel(options.SchemaCache)
-    [result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options);
-    return;
-end
-rebuilt = {};
-targets = [];
-for k = 1:numel(anchors)
-    a = anchors(k);
-    if ~isKey(present, a.anchor_id)
-        report.bath_anchors_refused_not_in_batch = report.bath_anchors_refused_not_in_batch + 1;
-        continue;
-    end
-    report.bath_anchors_found = report.bath_anchors_found + 1;
-    key = pairKey(a.session_id, a.epoch_string);
-    if ~isKey(epochByPair, key)
-        report.bath_anchors_refused_no_epoch_document = ...
-            report.bath_anchors_refused_no_epoch_document + 1;
-        continue;
-    end
-    [clockName, tolerance, verdict] = bathClockTerm(a.epoch_clock);
-    switch verdict
-        case 'no_time'
-            report.bath_anchors_refused_clock_no_time = report.bath_anchors_refused_clock_no_time + 1;
-            continue;
-        case 'inherited'
-            report.bath_anchors_refused_clock_inherited = report.bath_anchors_refused_clock_inherited + 1;
-            continue;
-        case 'unknown'
-            report.bath_anchors_refused_clock_unknown = report.bath_anchors_refused_clock_unknown + 1;
-            continue;
-    end
-    old = result.migrated{present(a.anchor_id)}.toStruct();
-    ts = '';
-    if isfield(old, 'base') && isfield(old.base, 'creation_timestamp')
-        ts = char(old.base.creation_timestamp);
-    end
-    opts = {'Relation', 'intervalDuring', 'Clock', clockName, ...
-        'Id', a.anchor_id, 'SessionId', a.session_id, 'CreationTimestamp', ts, ...
-        'Validate', false};
-    if tolerance > 0
-        opts = [opts, {'ClockTolerance', tolerance}]; %#ok<AGROW>
-        report.bath_anchors_clock_tolerance_applied = ...
-            report.bath_anchors_clock_tolerance_applied + 1;
-    end
-    rebuilt{end+1} = did2.build.relativeTimeReference(epochByPair(key), opts{:}); %#ok<AGROW>
-    targets(end+1) = present(a.anchor_id); %#ok<AGROW>
-end
-if isempty(rebuilt)
-    return;
-end
-out = did2.convert.v1_to_v2(rebuilt, 'Validate', options.Validate, ...
-    'SchemaCache', options.SchemaCache, 'TargetVersion', options.TargetVersion);
-produced = containers.Map('KeyType', 'char', 'ValueType', 'any');
-for k = 1:numel(out.migrated)
-    try
-        produced(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
-    catch
-    end
-end
-for j = 1:numel(rebuilt)
-    id = char(did2.document.idOf(rebuilt{j}));
-    if ~isKey(produced, id)
-        % the re-pointed anchor did not validate: the session anchor stays,
-        % so the bath keeps a valid time reference; counted, never dropped
-        report.bath_anchors_refused_invalid = report.bath_anchors_refused_invalid + 1;
-        continue;
-    end
-    result.migrated{targets(j)} = produced(id);
-    report.bath_anchors_repointed = report.bath_anchors_repointed + 1;
-end
+% the time model (did-schema #306, #449): each bath names its epoch's time
+[result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options);
 end
 
 function [clockName, toleranceSeconds, verdict] = bathClockTerm(raw)
@@ -3676,28 +3599,15 @@ if isKey(extentByKey, ek)
     return;
 end
 if ~isKey(mintedIdxById, epochId); why = 'epoch not minted here'; return; end
-sec = struct('node', 'om:second-Time', 'name', 'second');
 try
     % its id derived from the (epoch, system, clock) it is the extent of
     % (did2.convert.mintId; practice (b) of [migration reliability practices])
-    if did2.convert.timeModel()
-        % the time model: the epoch's time on this clock of the device
-        % (did2.convert.epochTime), the same document its extent is
-        [ref, tmWhy] = did2.convert.epochTime(epochId, clk, t(1), t(2), 'Owner', owner, ...
-            'SessionId', sessionId, 'FoldedId', did2.convert.mintId('epoch extent time reference', ...
-                strrep(ek, char(0), '|')));
-        if isempty(ref); why = ['clock not placed in the time model: ' tmWhy]; return; end
-    else
-    ref = did2.build.relativeTimeReference(owner, 'Clock', clk, ...
-        'Start', t(1), 'StartSourceValue', t(1), 'StartSourceUnit', sec, ...
-        'StartApproximate', false, ...
-        'Duration', t(2) - t(1), 'DurationSourceValue', t(2) - t(1), ...
-        'DurationSourceUnit', sec, 'DurationApproximate', false, ...
-        'Id', did2.convert.mintId('epoch extent time reference', ...
-            strrep(ek, char(0), '|')), ...
-        'SessionId', sessionId, 'CreationTimestamp', did2.convert.migrationTime(), ...
-        'Validate', false);
-    end
+    % the time model: the epoch's time on this clock of the device
+    % (did2.convert.epochTime), the same document its extent is
+    [ref, tmWhy] = did2.convert.epochTime(epochId, clk, t(1), t(2), 'Owner', owner, ...
+        'SessionId', sessionId, 'FoldedId', did2.convert.mintId('epoch extent time reference', ...
+            strrep(ek, char(0), '|')));
+    if isempty(ref); why = ['clock not placed in the time model: ' tmWhy]; return; end
 catch
     why = 'clock not in the bound set'; return;
 end
@@ -4391,7 +4301,6 @@ function [refs, stats] = epochExtentReferences(entries, sessionDocumentId, ...
 refs = {};
 stats = struct('no_time', 0, 'duplicate', 0, 'conflicting', 0, 'carried', {{}}, ...
     'dev_global_time', 0);
-timeModel = did2.convert.timeModel();
 seen = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(entries)
     e = entries{k};
@@ -4412,46 +4321,22 @@ for k = 1:numel(entries)
         continue;
     end
     seen(sk) = e;
-    % did-schema #88: a relative_time_reference onto the acquisition system,
-    % built through did2.build. A clock name outside the bound set is refused
-    % by the builder and counted, never guessed.
-    sec = struct('node', 'om:second-Time', 'name', 'second');
-    if timeModel
-        % THE TIME MODEL (did-schema #306): the epoch's time on this clock,
-        % origin and frame the epoch, owner the device (none for an untied
-        % extent, whose referent today is the session document)
-        owner = e.system;
-        if strcmp(owner, sessionDocumentId); owner = ''; end
-        folded = did2.convert.mintId(['epoch clock ' e.name ' on ' char(e.system)], char(e.source));
-        [ref, why] = did2.convert.epochTime(epochId, e.name, e.t0, e.t1, 'Owner', owner, ...
-            'SessionId', sessionId, 'CreationTimestamp', datestamp, 'FoldedId', folded);
-        if strcmp(why, 'dev_global_time')
-            % [dev_global_time unit is measured]: the epoch's source is
-            % carried as v1 until the clock's unit is measured
-            stats.dev_global_time = stats.dev_global_time + 1;
-            stats.carried{end+1} = e.source;
-            continue;
-        end
-        if isempty(ref)
-            stats.no_time = stats.no_time + 1;
-            continue;
-        end
-        refs{end+1} = ref; %#ok<AGROW>
+    % THE TIME MODEL (did-schema #306): the epoch's time on this clock,
+    % origin and frame the epoch, owner the device (none for an untied
+    % extent, whose referent is the session document)
+    owner = e.system;
+    if strcmp(owner, sessionDocumentId); owner = ''; end
+    folded = did2.convert.mintId(['epoch clock ' e.name ' on ' char(e.system)], char(e.source));
+    [ref, why] = did2.convert.epochTime(epochId, e.name, e.t0, e.t1, 'Owner', owner, ...
+        'SessionId', sessionId, 'CreationTimestamp', datestamp, 'FoldedId', folded);
+    if strcmp(why, 'dev_global_time')
+        % [dev_global_time unit is measured]: the epoch's source is
+        % carried as v1 until the clock's unit is measured
+        stats.dev_global_time = stats.dev_global_time + 1;
+        stats.carried{end+1} = e.source;
         continue;
     end
-    try
-        % its id derived from the source that states the clock, and the
-        % clock and system (did2.convert.mintId; practice (b) of [migration
-        % reliability practices], Jess Haley, 2026-10-26)
-        ref = did2.build.relativeTimeReference(e.system, 'Clock', e.name, ...
-            'Start', e.t0, 'StartSourceValue', e.t0, 'StartSourceUnit', sec, ...
-            'StartApproximate', false, ...
-            'Duration', e.t1 - e.t0, 'DurationSourceValue', e.t1 - e.t0, ...
-            'DurationSourceUnit', sec, 'DurationApproximate', false, ...
-            'Id', did2.convert.mintId(['epoch clock ' e.name ' on ' char(e.system)], ...
-                char(e.source)), ...
-            'SessionId', sessionId, 'CreationTimestamp', datestamp, 'Validate', false);
-    catch
+    if isempty(ref)
         stats.no_time = stats.no_time + 1;
         continue;
     end

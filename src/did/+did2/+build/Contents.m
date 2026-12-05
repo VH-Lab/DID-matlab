@@ -19,10 +19,11 @@
 %                            `entity_id` edge
 %     sampledBody            the byte array holding a statement's value
 %     opaqueBody             bytes in a named container format
-%     relativeTimeReference  a time offset from another document, on a clock
-%     absoluteTimeReference  a wall-clock (UTC) instant or interval
-%     timeReference          the time model's one time (did-schema #306),
-%                            only on a schema that declares it
+%     relativeTimeReference  the old time shape (a schema without the time
+%     absoluteTimeReference  model); no DID-matlab writer calls them, and they
+%                            stay while NDI-matlab V2 still names them
+%     timeReference          the time model's one time (did-schema #306,
+%                            #449), only on a schema that declares it
 %     timeValue              a time's value {start, end}, each end a `time`
 %                            or `datetime` cell with its own approximate,
 %                            tolerance and source record where the schema
@@ -148,8 +149,7 @@
 %
 %   Example
 %     sid = session.id();
-%     ref = did2.build.relativeTimeReference(epochId, 'Clock', 'dev_local_time', ...
-%         'Start', 0, 'Duration', 60, 'SessionId', sid);
+%     ref = did2.convert.epochTime(epochId, 'dev_local_time', 0, 60, 'SessionId', sid);
 %     obs = did2.build.statement('observation', subjectId, 'voltage', [], ...
 %         'ValueKind', 'voltage', 'DataBody', true, 'DatumType', did2.build.datumType('int16'), ...
 %         'TimeReferenceIds', {ref.base.id}, 'SessionId', sid);

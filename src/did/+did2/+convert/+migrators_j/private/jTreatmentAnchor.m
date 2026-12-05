@@ -9,14 +9,14 @@ function [anchor, why] = jTreatmentAnchor(preBody, block)
 %   When the v1 property block
 %   BLOCK records an `administration_onset_time` (treatment_drug's template
 %   field; Babu writes it as a time of day, 'hh:mm:ss', NDIMaker documents it
-%   as ISO 8601), the manipulation is anchored at THAT instant
-%   (jAbsoluteReference: `start.source_value` is the string as written,
-%   `start.utc` only for a UTC ISO-8601 string). Only when none is recorded
-%   does it fall back to "during the session" (jSessionAnchor).
+%   as ISO 8601), the manipulation is anchored at THAT instant (onsetTime
+%   below: a `time_reference` whose reading is the date or date-time as v1
+%   wrote it). Only when none is recorded does it fall back to "during the
+%   session" (jSessionAnchor).
 %
 %   A v1 treatment_transfer's onset is its `timestamp` on its `clocktype`
-%   (Jess Haley, 2026-10-21 [transfer onset]): an instant on the session's
-%   clock, offset from the session (transferAnchor below).
+%   (Jess Haley, 2026-10-21 [transfer onset]): in the time model it is carried
+%   whole as v1 ([Babu treatment times wait for the Babu import]).
 %
 %   A v1 virus_injection's onset is its `virus_AdministrationDate` (snake-cased
 %   by universalRenames to `virus_administration_date`; both spellings read):
@@ -31,7 +31,7 @@ function [anchor, why] = jTreatmentAnchor(preBody, block)
 %   "`administration_offset_time` -> `absolute_time_reference.value.end`;
 %   `administration_duration` -> `absolute_time_reference.value.duration`. No
 %   new class or field" -- written on the anchor whose `start` is
-%   `administration_onset_time` (jAbsoluteReference). The duration is in DAYS:
+%   `administration_onset_time` (onsetTime). The duration is in DAYS:
 %   NDI-matlab main treatment_drug_schema.json documents it as "Duration of
 %   drug administration duration in days", and the writers write days
 %   (+setup/+conv/+birren/TreatmentCreator.m "newRow{12} = 2; % duration in
@@ -69,21 +69,18 @@ if isstruct(block) && isscalar(block)
     if ~isempty(why)
         return;     % the caller carries the document whole as v1
     end
-    [anchor, why] = jAbsoluteReference(preBody, onset, stopText, duration);
+    [anchor, why] = onsetTime(preBody, onset, stopText, duration);
     if ~isempty(why)
         anchor = [];
         return;     % the time model: the caller carries the document whole as v1
     end
-    if isempty(anchor)
-        if did2.convert.timeModel() && isfield(block, 'timestamp') && ~isempty(block.timestamp)
-            % the time model: a transfer time is Babu's, on a clock offset
-            % from the session ([Babu treatment times wait for the Babu
-            % import]); the caller carries the document whole as v1
-            why = ['[time model] needs_mapping: a treatment_transfer timestamp on ' ...
-                'its clocktype ([Babu treatment times wait for the Babu import])'];
-            return;
-        end
-        anchor = transferAnchor(preBody, block);
+    if isempty(anchor) && isfield(block, 'timestamp') && ~isempty(block.timestamp)
+        % the time model: a transfer time is Babu's, on a clock offset
+        % from the session ([Babu treatment times wait for the Babu
+        % import]); the caller carries the document whole as v1
+        why = ['[time model] needs_mapping: a treatment_transfer timestamp on ' ...
+            'its clocktype ([Babu treatment times wait for the Babu import])'];
+        return;
     end
 end
 if isempty(anchor)
@@ -166,8 +163,8 @@ end
 end
 
 function t = utcSeconds(s)
-% seconds on the UTC timeline of an ISO-8601 UTC string (a trailing Z, as
-% jAbsoluteReference reads one); NaN for anything else
+% seconds on the UTC timeline of an ISO-8601 UTC string (a trailing Z);
+% NaN for anything else
 t = NaN;
 tok = regexp(s, ['^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):' ...
     '(\d{2}(?:\.\d+)?)Z$'], 'tokens', 'once');
@@ -178,75 +175,70 @@ n = str2double(tok);
 t = posixtime(datetime(n(1), n(2), n(3), n(4), n(5), n(6), 'TimeZone', 'UTC'));
 end
 
-function anchor = transferAnchor(preBody, block)
-% v1 treatment_transfer: `timestamp` on clock `clocktype` (Babu writes
-% seconds(hours(-TransferTime)) on dev_local_time: a number of SECONDS, negative
-% for "hours before") is its onset -- an instant on the SESSION's clock, offset
-% from the session (Jess Haley, 2026-10-21 [transfer onset]). [] when there is
-% no finite number to anchor at.
-anchor = [];
-if ~isfield(block, 'timestamp'); return; end
-t = block.timestamp;
-if ischar(t) || isstring(t); t = str2double(t); end
-if ~isnumeric(t) || isempty(t) || ~isfinite(double(t(1))); return; end
-t = double(t(1));
-clk = jGetCharAny(block, {'clocktype', 'clockType'});
-if isempty(clk)
-    % [one-reading quick answers] (Q2): no clock type is not `dev_local_time`;
-    % treatment_transfer carries such a document before reaching here
+function [ref, why] = onsetTime(preBody, instant, stopText, duration)
+% The time a treatment's onset INSTANT (and offset STOPTEXT) names; [] when
+% INSTANT says nothing -- NO TIMES => NO REFERENCE, and the caller falls back
+% to jSessionAnchor. (Moved here from the removed jAbsoluteReference, which
+% also wrote the old absolute_time_reference shape; VH-Lab/DID-matlab#608.)
+%
+% THE TIME MODEL (did-schema #306, step 3): a `time_reference` whose reading
+% is the onset (and offset) as v1 wrote it, an ISO 8601 date or date-time at
+% the source's precision, never padded ([date-time written at source
+% precision], Jess Haley, 2026-12-02), `Z` kept as written ([a date reading is
+% an ISO date-time, zone only when known]); no frame and no origin.
+% It is a shared document: the treatment's statements (and a virus
+% injection's age observation) all name it. WHY (the caller carries the
+% document whole as v1): Decided by Jess Haley, 2026-12-02 (T3, "A"; and
+% [Babu treatment times wait for the Babu import]): a v1 document whose time
+% is a duration or a text that is not an ISO 8601 date or date-time (Babu's
+% date-less clock time), or an offset of another kind than the onset, is
+% carried whole as v1, for every dataset, until that dataset's import states
+% its origin; generic migration never guesses an origin.
+ref = [];
+why = '';
+if isstring(instant) && isscalar(instant)
+    instant = char(instant);
+end
+if ~ischar(instant) || isempty(strtrim(instant))
     return;
 end
-% (Q2) "a global-clock time is written in its true unit": NDI's
-% treatment_transfer schema states the timestamp is "a datenum (if global
-% clock) or in seconds (if local clock)", so a global clock's number is DAYS
-% (its source unit), a local clock's seconds.
-unit = struct('node', 'om:second-Time', 'name', 'second');
-startSec = t;
-if any(strcmp(regexprep(clk, '^approx_', ''), {'utc', 'dev_global_time', 'exp_global_time'}))
-    unit = struct('node', 'om:day', 'name', 'day');
-    startSec = t * 86400;
+instant = strtrim(instant);
+if isstring(stopText) && isscalar(stopText)
+    stopText = char(stopText);
 end
-% [UTC treatment time is absolute] (Decided by Jess Haley, 2026-11-01, did-schema
-% did_v2_go_forward_class_audit.md: "Yes", to "store treatment times on a UTC
-% clock as absolute too?"): on a UTC clock (utc, approx_utc) the onset is an
-% absolute_time_reference holding the UTC instant, start.source_value the
-% datenum as v1 wrote it (%.17g), as image_stack.m does for an acquisition time
-% ([UTC acquisition time is absolute]); approx_utc is the same instant with a
-% 5 s clock_tolerance (NDI +ndi/+time/clocktype.m: "within 5 seconds"). A
-% datenum no ISO-8601 instant can hold falls through to the relative reference
-% below.
-if any(strcmp(clk, {'utc', 'approx_utc'}))
-    utc = utcInstant(t);
-    if ~isempty(utc)
-        extra = {};
-        if strcmp(clk, 'approx_utc')
-            extra = {'ClockTolerance', 5};
-        end
-        o = jOpts(preBody, 'SourceValue', sprintf('%.17g', t), 'Approximate', false, extra{:});
-        anchor = did2.build.absoluteTimeReference(utc, o{:});
+if ~ischar(stopText)
+    stopText = '';
+end
+stopText = strtrim(stopText);
+iso = '^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?Z?$';
+if isempty(regexp(instant, iso, 'once'))
+    why = sprintf(['[time model] needs_mapping: the onset "%s" is not an ISO 8601 ' ...
+        'date or date-time; carried until the dataset''s import states its origin ' ...
+        '(generic migration never guesses one)'], instant);
+    return;
+end
+if ~isempty(duration)
+    why = sprintf(['[time model] needs_mapping: a duration of %g days (the time ' ...
+        'model stores no duration); carried until the dataset''s import states ' ...
+        'its origin (generic migration never guesses one)'], duration.source_value);
+    return;
+end
+args = {'StartDatetime', instant};
+if ~isempty(stopText)
+    if isempty(regexp(stopText, iso, 'once')) || endsWith(stopText, 'Z') ~= endsWith(instant, 'Z')
+        why = sprintf(['[time model] needs_mapping: the offset "%s" is not an ISO 8601 ' ...
+            'date or date-time of the onset''s kind; carried until the dataset''s ' ...
+            'import states its origin (generic migration never guesses one)'], stopText);
         return;
     end
+    args = [args, {'EndDatetime', stopText}];
 end
-o = jOpts(preBody);
-anchor = did2.build.relativeTimeReference(jSid(preBody), 'Clock', clk, ...
-    'Start', startSec, 'StartSourceValue', t, 'StartSourceUnit', unit, ...
-    'StartApproximate', false, o{:});
-end
-
-function utc = utcInstant(days)
-%UTCINSTANT The ISO-8601 UTC instant ('yyyy-MM-ddTHH:mm:ss.SSSZ') of a MATLAB
-%   datenum read on a UTC clock, rounded to the millisecond; '' when no such
-%   instant has a four-digit year (as image_stack.m's utcInstant).
-utc = '';
-if ~(days >= 1 && days < 3652060)
-    return;
-end
-whole = floor(days);
-d = datetime(whole, 'ConvertFrom', 'datenum', 'TimeZone', 'UTC') ...
-    + milliseconds(round((days - whole) * 86400000));
-d.Format = 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z''';
-utc = char(d);
-if isempty(regexp(utc, '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$', 'once'))
-    utc = '';
-end
+% [a bare date-time has no frame and no origin relation] (Decided by Jess
+% Haley, 2026-12-02, R2): a treatment or virus date-time with no stated
+% origin is written with no frame and no origin_relation (which is required
+% only on a time with a frame or an origin); the round trip reads it as
+% the v1-compatible absolute_time_reference (did2.convert.roundtrip.timeReferenceView)
+sid = jSid(preBody);
+ref = did2.build.timeReference(args{:}, 'SessionId', sid, ...
+    'CreationTimestamp', jStamp(preBody), 'Validate', false);
 end

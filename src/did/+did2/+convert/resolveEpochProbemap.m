@@ -867,9 +867,7 @@ acBodyById  = containers.Map('KeyType', 'char', 'ValueType', 'any');
 % its time] / [one epoch group per distinct epoch set] (Decided by Jess
 % Haley, 2026-12-02, did-schema did_v2_go_forward_class_audit.md): a wiring
 % held for two or more epochs is timed by a time framed by the standing
-% group of those epochs (groupWirings). Today's schema keeps one wiring per
-% epoch, timed by that epoch's anchor.
-tmWirings = did2.convert.timeModel(options.SchemaCache);
+% group of those epochs (groupWirings).
 acEpochsById = containers.Map('KeyType', 'char', 'ValueType', 'any');   % wiring -> epoch ids
 acSidById = containers.Map('KeyType', 'char', 'ValueType', 'char');     % wiring -> session id
 epochStringById = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -1193,10 +1191,7 @@ for k = 1:n
                 report.wiring_types_interleaved = report.wiring_types_interleaved + 1;
                 rowsWithoutHome = rowsWithoutHome + 1;
             else
-                wiringTime = anchorId;
-                if tmWirings
-                    wiringTime = '';   % [wiring recorded once]: not per epoch
-                end
+                wiringTime = '';   % [wiring recorded once]: not per epoch
                 ak = wiringKey(sid, instrumentId, acqSystemId, wiringTime, channels);
                 if isKey(acIdByKey, ak)
                     acId = acIdByKey(ak);
@@ -1218,16 +1213,14 @@ for k = 1:n
                     report.wiring_several_rows_merged = ...
                         report.wiring_several_rows_merged + 1;
                 end
-                if tmWirings
-                    held = {};
-                    if isKey(acEpochsById, acId); held = acEpochsById(acId); end
-                    if ~any(strcmp(held, char(epochDocId)))
-                        held{end+1} = char(epochDocId); %#ok<AGROW>
-                    end
-                    acEpochsById(acId) = held;
-                    acSidById(acId) = char(sid);
-                    epochStringById(char(epochDocId)) = char(es);
+                held = {};
+                if isKey(acEpochsById, acId); held = acEpochsById(acId); end
+                if ~any(strcmp(held, char(epochDocId)))
+                    held{end+1} = char(epochDocId); %#ok<AGROW>
                 end
+                acEpochsById(acId) = held;
+                acSidById(acId) = char(sid);
+                epochStringById(char(epochDocId)) = char(es);
             end
         end
 
@@ -1514,37 +1507,26 @@ for i = 1:numel(acqEpochIdx)
     datestamp = baseField(b, 'creation_timestamp');
     if isempty(datestamp); datestamp = baseField(b, 'datestamp'); end
     if isempty(datestamp); datestamp = did2.convert.migrationTime(); end
-    sec = struct('node', 'om:second-Time', 'name', 'second');
-    if did2.convert.timeModel(options.SchemaCache)
-        % THE TIME MODEL (did-schema #306): the epoch's time on its device
-        % clock ([epoch device-clock reading]), the SAME document as the
-        % device's extent epochMint wrote for that reading ([an epoch keeps a
-        % time per clock]), so the series names it; its owner is that
-        % extent's device, or none when no one extent states this reading
-        if ~tmOwnersRead; tmOwners = epochReadingOwners(bodies, classOf); tmOwnersRead = true; end
-        rk = readingKeyOf(char(epochDocId), struct('start', struct('seconds', t0), ...
-            'end', struct('seconds', t1)));
-        owner = '';
-        if isKey(tmOwners, rk) && isscalar(tmOwners(rk))
-            o = tmOwners(rk); owner = o{1};
-            report.element_epoch_anchors_owner_from_extent = ...
-                report.element_epoch_anchors_owner_from_extent + 1;
-        end
-        anchor = did2.convert.epochTime(char(epochDocId), clk, t0, t1, 'Owner', owner, ...
-            'SessionId', char(sid), 'CreationTimestamp', char(datestamp), ...
-            'FoldedId', did2.convert.mintId('build:relative_time_reference'));
-        if isempty(anchor)
-            report.acquisition_epoch_kept_clock = report.acquisition_epoch_kept_clock + 1;
-            continue;
-        end
-    else
-    anchor = did2.build.relativeTimeReference(char(epochDocId), 'Clock', clk, ...
-        'Start', t0, 'StartSourceValue', t0, 'StartSourceUnit', sec, ...
-        'StartApproximate', false, ...
-        'End', t1, 'EndSourceValue', t1, 'EndSourceUnit', sec, ...
-        'EndApproximate', false, ...
+    % THE TIME MODEL (did-schema #306): the epoch's time on its device
+    % clock ([epoch device-clock reading]), the SAME document as the
+    % device's extent epochMint wrote for that reading ([an epoch keeps a
+    % time per clock]), so the series names it; its owner is that
+    % extent's device, or none when no one extent states this reading
+    if ~tmOwnersRead; tmOwners = epochReadingOwners(bodies, classOf); tmOwnersRead = true; end
+    rk = readingKeyOf(char(epochDocId), struct('start', struct('seconds', t0), ...
+        'end', struct('seconds', t1)));
+    owner = '';
+    if isKey(tmOwners, rk) && isscalar(tmOwners(rk))
+        o = tmOwners(rk); owner = o{1};
+        report.element_epoch_anchors_owner_from_extent = ...
+            report.element_epoch_anchors_owner_from_extent + 1;
+    end
+    anchor = did2.convert.epochTime(char(epochDocId), clk, t0, t1, 'Owner', owner, ...
         'SessionId', char(sid), 'CreationTimestamp', char(datestamp), ...
-        'Validate', false);
+        'FoldedId', did2.convert.mintId('build:relative_time_reference'));
+    if isempty(anchor)
+        report.acquisition_epoch_kept_clock = report.acquisition_epoch_kept_clock + 1;
+        continue;
     end
     anchorId = anchor.base.id;
     % keyed per series (its own extent), so the group carry below treats it as
@@ -1682,7 +1664,7 @@ end
 groupBodies = {};
 groupTimeOfAc = containers.Map('KeyType', 'char', 'ValueType', 'char');
 groupDocsOfTime = containers.Map('KeyType', 'char', 'ValueType', 'any');
-if tmWirings && acEpochsById.Count > 0
+if acEpochsById.Count > 0
     % validated with the wirings below, and emitted with a wiring that
     % survives (not in newBodies, which is indexed alike with newGroupAnchor)
     [acBodyById, groupBodies, gStats, groupTimeOfAc, groupDocsOfTime] = groupWirings( ...
@@ -2905,26 +2887,19 @@ end
 tf = true;
 end
 
-function anchor = mkEpochAnchor(epochDocId, sessionId, datestamp)
-% "during the epoch": a relative_time_reference onto the epoch entity; on the
-% time model's schema (did-schema #306), the epoch's one time with no reading
-% (did2.convert.epochDuringTime), shared
-if did2.convert.timeModel()
-    anchor = did2.convert.epochDuringTime(char(epochDocId), char(sessionId), ...
-        'FoldedId', did2.convert.mintId('build:relative_time_reference'));
-    return;
-end
-anchor = did2.build.relativeTimeReference(char(epochDocId), 'Relation', 'intervalDuring', ...
-    'SessionId', char(sessionId), 'CreationTimestamp', char(datestamp), ...
-    'Validate', false);
+function anchor = mkEpochAnchor(epochDocId, sessionId, ~)
+% "during the epoch": the time model's (did-schema #306) epoch's one time with
+% no reading (did2.convert.epochDuringTime), shared
+anchor = did2.convert.epochDuringTime(char(epochDocId), char(sessionId), ...
+    'FoldedId', did2.convert.mintId('build:relative_time_reference'));
 end
 
 function ids = oneTime(ids)
 % [an interaction has one time] (Jess Haley, 2026-12-02): on the time model's
 % schema a statement names ONE time, its epoch's (the first); the epoch's
 % clock times are found by their frame_id, not named by the statement. They
-% are still emitted with it (newGroupClock). Today's schema: all of them.
-if did2.convert.timeModel() && numel(ids) > 1
+% are still emitted with it (newGroupClock).
+if numel(ids) > 1
     ids = ids(1);
 end
 end
