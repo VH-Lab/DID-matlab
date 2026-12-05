@@ -19,9 +19,6 @@
 %                            `entity_id` edge
 %     sampledBody            the byte array holding a statement's value
 %     opaqueBody             bytes in a named container format
-%     relativeTimeReference  the old time shape (a schema without the time
-%     absoluteTimeReference  model); no DID-matlab writer calls them, and they
-%                            stay while NDI-matlab V2 still names them
 %     timeReference          the time model's one time (did-schema #306,
 %                            #449), only on a schema that declares it
 %     timeValue              a time's value {start, end}, each end a `time`

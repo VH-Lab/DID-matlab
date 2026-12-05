@@ -631,21 +631,14 @@ report = struct( ...
     'methods_deferred_quarantined',        0, ...
     'methods_deferred_epochs_minted',      0, ...
     ... % [one bath shape] (Jess Haley, 2026-10-27): the bath anchors
-    ... % resolveDeferredBaths handed on, re-pointed at their epoch (see
-    ... % resolveBathAnchors). handed_over is the denominator.
+    ... % resolveDeferredBaths handed on (see resolveBathAnchors).
+    ... % handed_over is the denominator. [a bath on an epoch names the
+    ... % epoch's time on its clock] (R4): baths re-pointed at their epoch's
+    ... % time on v1's epoch_clock, baths carried (carry-157) because the
+    ... % epoch has no one such time, and re-pointed baths that did not
+    ... % validate. (The old shape's found / repointed / refused_* counters
+    ... % went with that shape, DID-matlab #608.)
     'bath_anchors_handed_over',            0, ...
-    'bath_anchors_found',                  0, ...
-    'bath_anchors_repointed',              0, ...
-    'bath_anchors_clock_tolerance_applied', 0, ...
-    'bath_anchors_refused_not_in_batch',   0, ...
-    'bath_anchors_refused_no_epoch_document', 0, ...
-    'bath_anchors_refused_clock_no_time',  0, ...
-    'bath_anchors_refused_clock_inherited', 0, ...
-    'bath_anchors_refused_clock_unknown',  0, ...
-    ... % the time model's schema only ([a bath on an epoch names the epoch's
-    ... % time on its clock], R4; 0 on today's schema): baths re-pointed at
-    ... % their epoch's time on v1's epoch_clock, and baths carried (carry-157)
-    ... % because the epoch has no one such time
     'bath_anchors_on_epoch_time',          0, ...
     'bath_anchors_carried_no_epoch_time',  0, ...
     'bath_anchors_refused_invalid',        0, ...
@@ -2711,15 +2704,12 @@ function [result, report] = resolveBathAnchors(result, report, options)
 %   session" and hands on {anchor_id, session_id, epoch_string, epoch_clock} in
 %   RESULT.deferred_bath_anchors, exactly as ndi.migrate.internal.
 %   stimulusBathToBath hands its anchorInfo to epochAnchorFold; this is the
-%   DID-side counterpart of that fold, and it writes what epochAnchorFold's
-%   `reanchor` writes (NDI-matlab V2 a2ab2d152): the same relative_time_reference
-%   (id PRESERVED), its referent_id the epoch entity for (session, epoch
-%   string), relation intervalDuring, the clock named, and for an approx_
-%   clock the clock_tolerance of 5 seconds. Its refusals are epochAnchorFold's:
-%   no epoch document for the pair, a 'no_time' or 'inherited' clock, an
-%   unknown clock -- the anchor then stays on its session, counted. The epochs
-%   read are the ones this pass leaves in the batch (REPORT.epoch_index, each
-%   checked present), so no anchor names an epoch that is not there.
+%   DID-side counterpart of that fold. On the time model (bathOnEpochTimes,
+%   [a bath on an epoch names the epoch's time on its clock], R4) each bath
+%   names its epoch's time on v1's epoch_clock, or is carried whole as v1
+%   (carry-157) when the epoch holds no one such time. The epochs read are
+%   the ones this pass leaves in the batch (REPORT.epoch_index, each checked
+%   present), so no bath names an epoch that is not there.
 if ~isfield(result, 'deferred_bath_anchors') || isempty(result.deferred_bath_anchors)
     return;
 end

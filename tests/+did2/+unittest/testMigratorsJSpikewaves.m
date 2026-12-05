@@ -446,5 +446,5 @@ function e = anchorEdge()
 % the time's anchor: referent_id today; on the time model's schema (did-schema
 % #306) the epoch frames its time (frame_id; [times are linked from the time,
 % not the epoch], Jess Haley, 2026-12-02)
-if did2.convert.timeModel(); e = 'frame_id'; else; e = 'referent_id'; end
+e = 'frame_id';
 end

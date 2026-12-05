@@ -8,17 +8,12 @@ function tests = testBuildTimeRepeat
 %   field ([repeat on a time], 2026-11-09): count, period (start to start) and
 %   gap (end to next start), at least one of period and gap; a repeat needs a
 %   start; with both, period = (end - start) + gap.
-%   On today's schema (no time model) timeReference refuses
-%   (did2:build:noTimeModel), the 'Repeat' option included; each test checks
-%   that refusal there (a builder test branches, never assumes).
+%   did-schema `main` declares the time model (DID-matlab #608 removed the
+%   branch for a schema without it).
 tests = functiontests(localfunctions);
 end
 
 function testARepeatIsWrittenOnTheTime(testCase)
-if ~did2.convert.timeModel()
-    verifyError(testCase, @() repeated(struct('count', 3, 'period', 5)), 'did2:build:noTimeModel');
-    return;
-end
 t = repeated(struct('count', 10, 'period', 5));
 if isa(t, 'did2.document'); t = t.toStruct(); end
 verifyEqual(testCase, t.time_reference.repeat.count, 10);
@@ -30,12 +25,6 @@ verifyEqual(testCase, t.time_reference.repeat.gap.seconds, 3);
 end
 
 function testARepeatIsChecked(testCase)
-% (a builder test branches rather than assume: the builder job fails on a
-% filtered test)
-if ~did2.convert.timeModel()
-    verifyError(testCase, @() repeated(struct('period', 6, 'gap', 3)), 'did2:build:noTimeModel');
-    return;
-end
 verifyError(testCase, @() repeated(struct('count', 3)), 'did2:build:ruleViolated');
 verifyError(testCase, @() repeated(struct('period', 6, 'gap', 3)), 'did2:build:ruleViolated');
 verifyError(testCase, @() repeated(struct('period', 5, 'count', 0)), 'did2:build:badOption');
