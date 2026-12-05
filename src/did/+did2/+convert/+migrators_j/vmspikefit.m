@@ -1,7 +1,18 @@
 function bodies = vmspikefit(preBody)
-%VMSPIKEFIT Brainstorm-J migrator: did_v1 vmspikefit -> a `calculation` with
-%   value kind `model_fit` (private/jModelFit) + the shared session anchor
-%   (+ software and run documents).
+%VMSPIKEFIT Brainstorm-J migrator: did_v1 vmspikefit -> carried whole as v1
+%   and counted (private/jModelFit): carry-200 until a table of [free-text fits
+%   by a table per fit] maps its fit type, carry-137 with no subject. A mapped
+%   fit type is to become a `calculation` with value kind `model_fit` + the
+%   shared session anchor (+ software and run documents); no table exists yet.
+%
+%   CARRIED UNTIL ITS TABLE (Decided by Jess Haley, 2026-12-04 [free-text fits
+%   by a table per fit], did-schema did_v2_go_forward_class_audit.md; carry
+%   register row carry-200, `needs_mapping`; did-schema #478): "a fit outside
+%   the table (every `vmspikefit` until a writer is found) is carried as v1 and
+%   counted". jModelFit writes the note after its no-subject check (carry-137,
+%   unchanged and first); the fold described below is kept in jModelFit,
+%   unreached, for the fit types a table will map. The raw-read carry
+%   (carry-100, below) is still checked before either.
 %
 %   ---------------------------------------------------------------------
 %   FIELD NAMES CORRECTED -- AND THE QUANTITY IS NOT WHAT IT CLAIMED

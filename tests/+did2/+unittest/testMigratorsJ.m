@@ -7068,46 +7068,53 @@ verifyError(testCase, @() did2.convert.migrators_j.hartley_calc(body), ...
     'did2:convert:hartleyNgridBlockMissing');
 end
 
-function testFitcurveFoldsToResidualScore(testCase)
-% did-schema #88 (#73 review item 68): a fit is a `model_fit_calculation`, its
-% value a `model_fit` composite {model, equation, coefficients, goodness}, NOT
-% a residual score_observation. A calculation REQUIRES an operating system, so
-% the fold happens only for a source whose `app` block names one; this fixture
-% (the NDI template's fields plus an element_id and an app block) folds, and
-% the one below without an app block passes through.
+function testFitcurveWithASubjectIsCarriedUntilItsTable(testCase)
+% INVERTED 2026-12-05 (was testFitcurveFoldsToResidualScore, which pinned the
+% `model_fit` calculation). Decided by Jess Haley, 2026-12-05 [fitcurve
+% carried until its table] (did-schema did_v2_go_forward_class_audit.md,
+% did-schema #478): "until [free-text fits by a table per fit]'s table maps a
+% fit type, a v1 `fitcurve` is carried whole as v1 and counted". No table
+% exists, so a fitcurve WITH a subject (and an app block naming the run) comes
+% back as its untouched source, id kept, with ONE carried_as_v1 note citing
+% carry-199 (`needs_mapping`) and naming its equation; no calculation is
+% written.
 body = fitcurveBody('fc_1', 'sub_9');
 body.app = struct('name', 'ndi.fit', 'version', '1.0', 'os', 'GLNXA64', ...
     'os_version', '6.1', 'interpreter', 'MATLAB', 'interpreter_version', '24.2');
-out = did2.convert.migrators_j.fitcurve(body);
-names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
-calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc.base.id, 'fc_1', 'id preserved');
-verifyEqual(testCase, depValue(calc, 'entity_id'), 'sub_9');
-verifyNotEmpty(testCase, depValue(calc, 'operating_system_id'));
-verifyEqual(testCase, calc.model_fit.value.equation, 'gaussian');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 12.5, 'AbsTol', 1e-9);
-% [data analysis is the general method] (Jess Haley, 2026-10-30, G29): a generic
-% fit's method term is OBI:0200072 "curve fitting data transformation"
-verifyEqual(testCase, char(calc.interaction.method.term.node), 'OBI:0200072');
+verifyFitCarriedUntilItsTable(testCase, @did2.convert.migrators_j.fitcurve, body, 'carry-199');
 end
 
-function testFitcurveWithNoOperatingSystemFoldsWithoutTheEdge(testCase)
-% INVERTED 2026-10-21 (was testFitcurveWithNoOperatingSystemPassesThrough).
-% A calculation's operating_system_id is OPTIONAL (Jess Haley, 2026-10-21
-% [calculation-os-optional], did-schema f8ab172): "required when the
-% operating system is known, absent when the source never recorded it". So the
-% same document with no `app` block now FOLDS, with the edge omitted --
-% never invented.
-out = did2.convert.migrators_j.fitcurve(fitcurveBody('fc_1', 'sub_9'));
+function testFitcurveWithNoOperatingSystemIsCarriedUntilItsTable(testCase)
+% INVERTED 2026-12-05 (was testFitcurveWithNoOperatingSystemFoldsWithoutTheEdge;
+% before 2026-10-21 testFitcurveWithNoOperatingSystemPassesThrough). The same
+% fitcurve with no `app` block: carried under carry-199 as above.
+verifyFitCarriedUntilItsTable(testCase, @did2.convert.migrators_j.fitcurve, ...
+    fitcurveBody('fc_1', 'sub_9'), 'carry-199');
+end
+
+function verifyFitCarriedUntilItsTable(testCase, migrator, body, row)
+% MIGRATOR on BODY (a fit WITH a subject) returns BODY untouched, one
+% document, and writes exactly one carried_as_v1 note: ROW, `needs_mapping`,
+% naming the fit's equation ([free-text fits by a table per fit] / [fitcurve
+% carried until its table])
+did2.convert.reportNote('reset');
+cleanup = onCleanup(@() did2.convert.reportNote('reset'));
+out = migrator(body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-assertTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
-calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc.base.id, 'fc_1', 'id preserved');
-verifyEqual(testCase, depValue(calc, 'entity_id'), 'sub_9');
-verifyEmpty(testCase, depValue(calc, 'operating_system_id'), ...
-    'no operating system was recorded, so none is named');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 12.5, 'AbsTol', 1e-9);
+assertEqual(testCase, numel(out), 1, strjoin(names, ', '));
+verifyTrue(testCase, isequaln(out{1}, body), 'carried whole: the source, untouched');
+verifyEqual(testCase, out{1}.base.id, body.base.id, 'id kept');
+verifyFalse(testCase, any(strcmp(names, 'calculation+model_fit')), ...
+    'no model_fit calculation is written until a table maps the fit type');
+notes = did2.convert.reportNote('collect');
+assertTrue(testCase, isfield(notes, 'carried_as_v1'), 'the carry is noted');
+verifyEqual(testCase, notes.carried_as_v1.count, 1);
+d = notes.carried_as_v1.details{1};
+verifyTrue(testCase, startsWith(d, ['[' row '] needs_mapping: ']), d);
+cls = body.document_class.class_name;
+verifyTrue(testCase, contains(d, body.(cls).fit_equation), d);
+verifyEqual(testCase, notes.carried_as_v1.register_rows, {row});
+verifyEqual(testCase, notes.carried_as_v1.ids, {body.base.id});
 end
 
 function body = fitcurveBody(id, elementId)
@@ -7196,11 +7203,14 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(out{1}), 'fitcurve');
 verifyEqual(testCase, out{1}.base.id, 'fc_3');
 end
 
-function testVmspikefitFoldsToResidualScore(testCase)
-% did-schema #88: as fitcurve -- a calculation with the model_fit value kind.
-% UPDATED 2026-10-21: operating_system_id is OPTIONAL (Jess Haley
-% [calculation-os-optional]), so with no app block (the NDI template ships
-% none) it FOLDS with no operating_system_id edge, instead of passing through.
+function testVmspikefitIsCarriedUntilItsTable(testCase)
+% INVERTED 2026-12-05 (was testVmspikefitFoldsToResidualScore, which pinned the
+% `model_fit` calculation). Decided by Jess Haley, 2026-12-04 [free-text fits
+% by a table per fit] (did-schema did_v2_go_forward_class_audit.md, did-schema
+% #478): "a fit outside the table (every `vmspikefit` until a writer is found)
+% is carried as v1 and counted". With a subject, with and without an app
+% block: the untouched source, id kept, one carried_as_v1 note citing
+% carry-200 (`needs_mapping`).
 body = struct();
 body.document_class = struct('class_name', 'vmspikefit', 'class_version', '1.0.0', ...
     'superclasses', struct('class_name', {'base'}, 'class_version', {'1.0.0'}));
@@ -7208,20 +7218,9 @@ body.depends_on = struct('name', {'element_id'}, 'value', {'sub_a'});
 body.base = struct('id', 'vf_1', 'session_id', 'sess_09', 'name', '', ...
     'datestamp', '2024-06-01T12:00:00.000Z');
 body.vmspikefit = struct('fit_equation', 'exp2', 'fit_sse', 3.25);
-out = did2.convert.migrators_j.vmspikefit(body);
-names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-assertTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
-calc0 = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc0.base.id, 'vf_1');
-verifyEmpty(testCase, depValue(calc0, 'operating_system_id'));
+verifyFitCarriedUntilItsTable(testCase, @did2.convert.migrators_j.vmspikefit, body, 'carry-200');
 body.app = struct('name', 'vm', 'version', '1', 'os', 'GLNXA64');
-out = did2.convert.migrators_j.vmspikefit(body);
-names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, calc.model_fit.value.equation, 'exp2');
-verifyEqual(testCase, calc.model_fit.value.goodness.sse, 3.25, 'AbsTol', 1e-9);
-verifyEqual(testCase, char(calc.interaction.method.term.node), 'OBI:0200072', ...
-    '[data analysis is the general method]: a generic fit is curve fitting');
+verifyFitCarriedUntilItsTable(testCase, @did2.convert.migrators_j.vmspikefit, body, 'carry-200');
 end
 
 function body = simpleCalcDoc()

@@ -1,7 +1,19 @@
 function bodies = fitcurve(preBody)
-%FITCURVE Brainstorm-J migrator: did_v1 fitcurve -> a `calculation` with
-%   value kind `model_fit` (private/jModelFit) + the shared session anchor
-%   (+ software and run documents).
+%FITCURVE Brainstorm-J migrator: did_v1 fitcurve -> carried whole as v1 and
+%   counted (private/jModelFit): carry-199 until a table of [free-text fits by
+%   a table per fit] maps its fit type, carry-136 with no subject. A mapped fit
+%   type is to become a `calculation` with value kind `model_fit` + the shared
+%   session anchor (+ software and run documents); no table exists yet.
+%
+%   CARRIED UNTIL ITS TABLE (Decided by Jess Haley, 2026-12-05 [fitcurve
+%   carried until its table], did-schema did_v2_go_forward_class_audit.md;
+%   carry register row carry-199, `needs_mapping`; did-schema #478): "until
+%   [free-text fits by a table per fit]'s table maps a fit type, a v1
+%   `fitcurve` is carried whole as v1 and counted". jModelFit writes the note
+%   after its no-subject check (carry-136, unchanged and first); the fold
+%   described below is kept in jModelFit, unreached, for the fit types a table
+%   will map. The raw-read carry (carry-100, below) is still checked before
+%   either.
 %
 %   Routed from did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %   fitcurve is a generic curve fit, tied to a subject via element_id. #9
