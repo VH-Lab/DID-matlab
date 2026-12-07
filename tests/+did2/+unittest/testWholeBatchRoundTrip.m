@@ -849,8 +849,10 @@ result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did
     'TargetVersion', 'did_v2');
 assertEqual(testCase, rep.archive_docs_retired, 2, 'premise: both archives retired');
 % premise: the batch holds the epoch's dev_local_time once per device, with
-% the same reading, and neither carries an archive's own stamp (the shape B
-% and Dab have under the time model)
+% the same reading, and intan1's is epochMint's (the probe's extent, written
+% first), not the archive's: no time carries the first archive's own stamp
+% (the shape B and Dab have under the time model). intan2's time is its
+% archive's own, which no other writer states
 final = cellfun(@(d) asStruct(d), result.migrated, 'UniformOutput', false);
 times = final(cellfun(@(b) strcmp(b.document_class.class_name, 'time_reference') ...
     && ~isempty(edgeOf(b, 'clock_owner_id')) && ~isempty(edgeOf(b, 'frame_id')) ...
@@ -860,8 +862,8 @@ times = final(cellfun(@(b) strcmp(b.document_class.class_name, 'time_reference')
 owners = cellfun(@(b) edgeOf(b, 'clock_owner_id'), times, 'UniformOutput', false);
 assertGreaterThanOrEqual(testCase, numel(unique(owners)), 2, ...
     'premise: the epoch''s device-clock time is held once per device');
-assertFalse(testCase, any(cellfun(@(b) any(strcmp(char(b.base.creation_timestamp), stamps)), times)), ...
-    'premise: no epoch time carries an archive''s own stamp');
+assertFalse(testCase, any(cellfun(@(b) strcmp(char(b.base.creation_timestamp), stamps{1}), times)), ...
+    'premise: no epoch time carries the first archive''s own stamp');
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
