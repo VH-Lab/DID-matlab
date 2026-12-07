@@ -693,6 +693,7 @@ function testIdsFromContentWhenV1StatesNone(testCase)
 % id. This pass finds what it renames, replaces and retires by source id, and
 % skips a source with none, so such an epoch is kept unchanged as v1;
 % mkIngestionManifest's content-derived id is not reached.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 [ids1, ~, rep1] = idlessRun('high');
 [ids2, ~, ~] = idlessRun('high');
 verifyEqual(testCase, rep1.epochfiles_ingested_seen, 1, 'DENOMINATOR: the ingested epoch');
@@ -1267,6 +1268,7 @@ function testPyraviewLevelsMoveToTheEpochsRecordingObservation(testCase)
 % Jess Haley, 2026-10-21 ("a"): each pyraview level is a data body owned by
 % that epoch's recording observation (the one emitted here for the same
 % element and epoch), and the separate pyraview observation is retired.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 subj = subjectBody('specimen_pv', 'sess_pv', 'L');
 el   = elementBody('el_pv', 'sess_pv', 'tet', '1', 'n-trode', 1, 'specimen_pv');
 ing  = ingestedWithRows('ing_pv', 'sess_pv', 't00pv', {{'tet', '1', 'n-trode', 'L'}});
@@ -1314,6 +1316,7 @@ end
 end
 
 function testThePyraviewDataTypeLandsOnTheRecordingObservationsValue(testCase)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 [out, rep] = pyraviewFold([0 10], 0, true);
 verifyEqual(testCase, rep.pyraview_observations_retired, 1);
 verifyEqual(testCase, rep.pyraview_data_type_moved, 1);
@@ -1335,6 +1338,7 @@ end
 function testAnAnchorEqualToTheEpochIsDroppedAndCounted(testCase)
 % pyraview t0_t1 [0 10] on dev_local_time == the epoch's own extent (NDI's
 % writer takes both from the epoch table, makePyraviewDoc.m).
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 [out, rep] = pyraviewFold([0 10], 0, true);
 verifyEqual(testCase, rep.pyraview_anchor_equal_epoch_dropped, 1);
 verifyEqual(testCase, rep.pyraview_anchor_to_time_key, 0);
@@ -1347,6 +1351,7 @@ function testAnAnchorThatDiffersFromTheEpochBecomesTheTimeKeyStart(testCase)
 % THE OTHER DIRECTION. The pyraview covers [2 10] of a [0 10] epoch: the anchor
 % is not the epoch. Its start (2 s on the epoch's clock) is what the levels'
 % time keys carry, so the move happens and is counted apart.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 [out, rep] = pyraviewFold([2 10], 2, true);
 verifyEqual(testCase, rep.pyraview_anchor_equal_epoch_dropped, 0);
 verifyEqual(testCase, rep.pyraview_anchor_to_time_key, 1);
@@ -1366,6 +1371,7 @@ end
 function testAStartTheLevelsDoNotCarryKeepsThePyraview(testCase)
 % A differing anchor whose start is NOT the levels' time origin: two facts
 % disagree, neither is picked. Kept as it was, and counted.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 [out, rep] = pyraviewFold([2 10], 0, true);
 verifyEqual(testCase, rep.pyraview_kept_start_conflict, 1);
 verifyEqual(testCase, rep.pyraview_observations_retired, 0);
@@ -1384,6 +1390,7 @@ function testAnEpochWithNoExtentIsNotComparableNeverEqual(testCase)
 % With no element_epoch the epoch states no extent: "not comparable" is its
 % own count, never read as equal. The start still sits on the levels' time
 % keys (0 == 0), so the move happens.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 [~, rep] = pyraviewFold([0 10], 0, false);
 verifyEqual(testCase, rep.pyraview_anchor_not_comparable_to_time_key, 1);
 verifyEqual(testCase, rep.pyraview_anchor_equal_epoch_dropped, 0);
@@ -1393,6 +1400,7 @@ end
 function testAPyraviewWithNoRecordingObservationIsKeptAndCounted(testCase)
 % No probemap row for the pyraview's element at that epoch: nothing to move
 % to, so the pyraview observation and its levels stay as they were; counted.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 subj = subjectBody('specimen_pw', 'sess_pw', 'L');
 el   = elementBody('el_pw', 'sess_pw', 'tet', '1', 'n-trode', 1, 'specimen_pw');
 elO  = elementBody('el_other', 'sess_pw', 'oth', '1', 'n-trode', 1, 'specimen_pw');
