@@ -96,9 +96,8 @@ function testAFieldOutsideTheFitcurveTemplateCarriesIt(testCase)
 v1 = writerFitcurve('fc_x');
 v1.fitcurve.fit_rsquared = 0.9;
 verifyCarried(testCase, v1, '[carry-100] malformed: outside the NDI template, unplaced: fitcurve.fit_rsquared');
-% an `app` block is read (jModelFit names the run's software from it,
-% testMigratorsJ testFitcurveFoldsToResidualScore); a field outside app.json
-% carries the document
+% an `app` block's app.json fields are accounted for (fitcurve's raw read
+% lists them); a field outside app.json carries the document
 v1 = writerFitcurve('fc_x', true);
 v1.app.license = 'MIT';
 verifyCarried(testCase, v1, 'app.license');
@@ -308,9 +307,10 @@ v1 = jsondecode(jsonencode(v1));
 end
 
 function v1 = writerFitcurve(id, withApp)
-% data/fitcurve.json, every field set; the subject edge a fit needs to convert
+% data/fitcurve.json, every field set; a subject edge (outside the template)
 % appended after the template's own (as set_dependency_value appends); with
-% WITHAPP, an app.json block (outside the template, read by jModelFit)
+% WITHAPP, an app.json block (outside the template, accounted for by the raw
+% read)
 if nargin < 2
     withApp = false;
 end

@@ -725,9 +725,8 @@
 %     fitcurve
 %         Brainstorm-J migrator: did_v1 fitcurve -> carried whole as v1 and counted
 %         (private/jModelFit): carry-199 until a table of [free-text fits by a table
-%         per fit] maps its fit type, carry-136 with no subject. A mapped fit type is
-%         to become a `calculation` with value kind `model_fit` + the shared session
-%         anchor (+ software and run documents); no table exists yet.
+%         per fit] maps its fit type, carry-136 with no subject. No table exists yet;
+%         when one arrives the conversion is written with terms.
 %     gene_expression
 %         Brainstorm-J migrator: did_v1 geneExpression -> V_eta gene_expression, an
 %         id-preserving 1:1 passthrough. ⊂ base in V_eta; a SHAPE MIXIN, not itself an
@@ -1045,9 +1044,8 @@
 %     vmspikefit
 %         Brainstorm-J migrator: did_v1 vmspikefit -> carried whole as v1 and counted
 %         (private/jModelFit): carry-200 until a table of [free-text fits by a table
-%         per fit] maps its fit type, carry-137 with no subject. A mapped fit type is
-%         to become a `calculation` with value kind `model_fit` + the shared session
-%         anchor (+ software and run documents); no table exists yet.
+%         per fit] maps its fit type, carry-137 with no subject. No table exists yet;
+%         when one arrives the conversion is written with terms.
 %     vmspikesummary
 %         Brainstorm-J migrator: did_v1 vmspikesummary -- DEFERRED to the NDI second
 %         pass; the document is passed through UNCHANGED.

@@ -1,18 +1,21 @@
 function bodies = vmspikefit(preBody)
 %VMSPIKEFIT Brainstorm-J migrator: did_v1 vmspikefit -> carried whole as v1
 %   and counted (private/jModelFit): carry-200 until a table of [free-text fits
-%   by a table per fit] maps its fit type, carry-137 with no subject. A mapped
-%   fit type is to become a `calculation` with value kind `model_fit` + the
-%   shared session anchor (+ software and run documents); no table exists yet.
+%   by a table per fit] maps its fit type, carry-137 with no subject. No table
+%   exists yet; when one arrives the conversion is written with terms.
 %
 %   CARRIED UNTIL ITS TABLE (Decided by Jess Haley, 2026-12-04 [free-text fits
 %   by a table per fit], did-schema did_v2_go_forward_class_audit.md; carry
 %   register row carry-200, `needs_mapping`; did-schema #478): "a fit outside
 %   the table (every `vmspikefit` until a writer is found) is carried as v1 and
 %   counted". jModelFit writes the note after its no-subject check (carry-137,
-%   unchanged and first); the fold described below is kept in jModelFit,
-%   unreached, for the fit types a table will map. The raw-read carry
-%   (carry-100, below) is still checked before either.
+%   unchanged and first). The raw-read carry (carry-100, below) is still
+%   checked before either.
+%
+%   THE CONVERSION IS DELETED (Decided by Jess Haley, 2026-12-07 [unused fit
+%   conversion deleted], did-schema did_v2_go_forward_class_audit.md): the
+%   `model_fit` calculation jModelFit used to write was unreached once every
+%   fit was carried; git keeps it. The fold notes below are its history.
 %
 %   ---------------------------------------------------------------------
 %   FIELD NAMES CORRECTED -- AND THE QUANTITY IS NOT WHAT IT CLAIMED
@@ -104,10 +107,9 @@ function bodies = vmspikefit(preBody)
 %   outside NDI's app.json (dropped without a word on the renamed path),
 %   carries the document whole as v1 (private/jRawAccount, jRawCarry; [fields
 %   outside the template are malformed], carry-100). A carry is the untouched
-%   v1 source. `epochid.epochid` is accounted for but not kept: the
-%   calculation is anchored to the session, as before (a known finding of the
-%   round trip). did2.convert.roundtrip.vmspikefit rebuilds the v1 document;
-%   testRawV1RoundTripFit compares the two.
+%   v1 source, `epochid.epochid` included. The round trip of a carry is the
+%   carry itself (did2.convert.roundtrip.check); testRawV1RoundTripFit
+%   compares the two.
 
 arguments
     preBody (1,1) struct
@@ -127,8 +129,7 @@ if jRawCarry('vmspikefit', src, collision, unplaced, 'carry-100')
     return;
 end
 
-% did-schema #88: a `calculation` with value kind `model_fit` (jModelFit; #73 review item 68).
-% The pre-#73 fold kept only the residual, as a score observation.
+% carried whole as v1 with a note (jModelFit; see CARRIED UNTIL ITS TABLE)
 bodies = jModelFit(preBody, getBlock(preBody, 'vmspikefit'), {'fit_input_id'});
 if isscalar(bodies) && isequaln(bodies{1}, preBody)
     bodies = {src};   % a carry is the untouched v1 source
