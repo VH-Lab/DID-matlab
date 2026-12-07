@@ -548,14 +548,10 @@ verifyEqual(testCase, rep.archive_kept_clock_not_carried, 0);
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 assertNumElements(testCase, obs, 1);
 trs = depVals(obs{1}, 'time_reference_id');
-if did2.convert.timeModel()
-    % [an interaction has one time] (Jess Haley, 2026-12-02; did-schema #449
-    % makes interaction.time_reference_id single): the epoch's one clock, no
-    % separate 'during' anchor beside it
-    verifyNumElements(testCase, trs, 1, 'the epoch''s one clock');
-else
-    verifyNumElements(testCase, trs, 2, 'the epoch''s ''during'' anchor and its one clock');
-end
+% [an interaction has one time] (Jess Haley, 2026-12-02; did-schema #449
+% makes interaction.time_reference_id single): the epoch's one clock, no
+% separate 'during' anchor beside it
+verifyNumElements(testCase, trs, 1, 'the epoch''s one clock');
 clocked = {};
 for i = 1:numel(trs)
     r = docById(out, trs{i});
@@ -563,7 +559,7 @@ for i = 1:numel(trs)
     v = r.relative_time_reference.value;
     if isfield(v, 'clock') && ~isempty(v.clock); clocked{end+1} = r; end %#ok<AGROW>
 end
-if did2.convert.timeModel() && isscalar(trs) && isempty(clocked)
+if isscalar(trs) && isempty(clocked)
     % the time model: [an interaction has one time] (Jess Haley, 2026-12-02):
     % the observation names its epoch's one time with no reading ("during the
     % epoch", did2.convert.epochDuringTime); the archive's clock is the
@@ -595,13 +591,9 @@ if did2.convert.timeModel() && isscalar(trs) && isempty(clocked)
 end
 assertNumElements(testCase, clocked, 1);
 ref = clocked{1};
-if did2.convert.timeModel()
-    % the time model: the epoch's time is framed by the epoch ([times are
-    % linked from the time, not the epoch], Jess Haley, 2026-12-02)
-    ep = docById(out, depVal(ref, 'frame_id'));
-else
-    ep = docById(out, depVal(ref, 'referent_id'));
-end
+% the time model: the epoch's time is framed by the epoch ([times are
+% linked from the time, not the epoch], Jess Haley, 2026-12-02)
+ep = docById(out, depVal(ref, 'frame_id'));
 assertNotEmpty(testCase, ep, 'the clock reference is onto the epoch');
 verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');
@@ -837,15 +829,11 @@ assertNotEmpty(testCase, o, 'the train observation carries the element_epoch id'
 ref = docById(out, depVal(o, 'time_reference_id'));
 assertNotEmpty(testCase, ref, 'its time reference is in the batch');
 verifyEqual(testCase, char(did2.unittest.helpers.classKey(ref)), 'relative_time_reference');
-if did2.convert.timeModel()
-    % the time model: the train names the epoch's time on its device's clock
-    % ([times are linked from the time, not the epoch], [shared times have
-    % content-derived ids], Jess Haley, 2026-12-02), FRAMED by the epoch; read
-    % in today's shape its referent is that clock's owner, the device
-    ep = docById(out, depVal(ref, 'frame_id'));
-else
-    ep = docById(out, depVal(ref, 'referent_id'));
-end
+% the time model: the train names the epoch's time on its device's clock
+% ([times are linked from the time, not the epoch], [shared times have
+% content-derived ids], Jess Haley, 2026-12-02), FRAMED by the epoch; read
+% in today's shape its referent is that clock's owner, the device
+ep = docById(out, depVal(ref, 'frame_id'));
 assertNotEmpty(testCase, ep, 'the referent is in the batch');
 verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ep.entity.type), 'epoch');
 verifyEqual(testCase, char(ep.entity.local_identifier), 't00sx');
@@ -1107,28 +1095,24 @@ function testADissolvedElementEpochKeepsItsClockOrder(testCase)
 for how = {'tied', 'untied'}
     [bodies, out, rep] = dissolvedBatch(how{1}, 'exp_global_time,dev_local_time', ...
         fliplr(TWO_CLOCK_T0T1()));
-    if did2.convert.timeModel()
-        % THE TIME MODEL: [an epoch's main clock is its seconds clock] (Decided
-        % by Jess Haley, 2026-12-03, T6): no clock position is written, and a
-        % reader rebuilds v1's epoch_clock with dev_local_time first, then the
-        % others in did2.convert.epochClockOrder. A v1 list that starts with
-        % another clock is therefore rebuilt in that order: its epoch_clock
-        % and t0_t1 are reported changed, and nothing else is. (Measured
-        % 2026-12-03 over the six test corpora: no v1 epoch lists another
-        % clock first, so no corpus epoch takes this path.)
-        assertEqual(testCase, rep.acquisition_epoch_dissolved, 1, how{1});
-        r = did2.convert.roundtrip.wholeBatch(bodies, out);
-        assertTrue(testCase, failedSource(r, 'ee_rt'), [how{1} ': the reorder is not reported']);
-        f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
-        lost = f(1).lost;
-        if isstruct(lost); lost = {lost.path}; end
-        verifyEqual(testCase, sort(reshape(cellstr(lost), 1, [])), ...
-            {'element_epoch.epoch_clock', 'element_epoch.t0_t1'}, failureText(r, 'ee_rt'));
-        verifyEmpty(testCase, f(1).invented, failureText(r, 'ee_rt'));
-        verifyEmpty(testCase, f(1).unplaced, failureText(r, 'ee_rt'));
-        continue;
-    end
-    verifyDissolvedRoundTrip(testCase, bodies, out, rep, 'ee_rt');
+    % THE TIME MODEL: [an epoch's main clock is its seconds clock] (Decided
+    % by Jess Haley, 2026-12-03, T6): no clock position is written, and a
+    % reader rebuilds v1's epoch_clock with dev_local_time first, then the
+    % others in did2.convert.epochClockOrder. A v1 list that starts with
+    % another clock is therefore rebuilt in that order: its epoch_clock
+    % and t0_t1 are reported changed, and nothing else is. (Measured
+    % 2026-12-03 over the six test corpora: no v1 epoch lists another
+    % clock first, so no corpus epoch takes this path.)
+    assertEqual(testCase, rep.acquisition_epoch_dissolved, 1, how{1});
+    r = did2.convert.roundtrip.wholeBatch(bodies, out);
+    assertTrue(testCase, failedSource(r, 'ee_rt'), [how{1} ': the reorder is not reported']);
+    f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
+    lost = f(1).lost;
+    if isstruct(lost); lost = {lost.path}; end
+    verifyEqual(testCase, sort(reshape(cellstr(lost), 1, [])), ...
+        {'element_epoch.epoch_clock', 'element_epoch.t0_t1'}, failureText(r, 'ee_rt'));
+    verifyEmpty(testCase, f(1).invented, failureText(r, 'ee_rt'));
+    verifyEmpty(testCase, f(1).unplaced, failureText(r, 'ee_rt'));
 end
 end
 
@@ -1155,18 +1139,12 @@ function testASecondTiedSourceRestatingTheFirstIsNotMatched(testCase)
 assertEqual(testCase, rep.acquisition_epoch_dissolved, 2, 'both element_epochs dissolve');
 r = did2.convert.roundtrip.wholeBatch(bodies, out);
 verifyFalse(testCase, failedSource(r, 'ee_rt'), failureText(r, 'ee_rt'));
-if did2.convert.timeModel()
-    % THE TIME MODEL: an epoch's clock times are its device's, one per (epoch,
-    % clock, device) ([every epoch clock time names its system's device], T7,
-    % and [shared times have content-derived ids], Jess Haley, 2026-12-02/03),
-    % not one per source: a second source on the same device that states the
-    % same clocks and t0_t1 reads them back whole, as the first does
-    verifyFalse(testCase, failedSource(r, 'ee_rt2'), failureText(r, 'ee_rt2'));
-    return;
-end
-f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt2'), r.failures));
-assertNotEmpty(testCase, f, 'the second element_epoch did not fail');
-verifyEqual(testCase, sort(f(1).lost(:))', {'element_epoch.epoch_clock', 'element_epoch.t0_t1'});
+% THE TIME MODEL: an epoch's clock times are its device's, one per (epoch,
+% clock, device) ([every epoch clock time names its system's device], T7,
+% and [shared times have content-derived ids], Jess Haley, 2026-12-02/03),
+% not one per source: a second source on the same device that states the
+% same clocks and t0_t1 reads them back whole, as the first does
+verifyFalse(testCase, failedSource(r, 'ee_rt2'), failureText(r, 'ee_rt2'));
 end
 
 function testAChangedSecondClockT1FailsOnT0T1(testCase)
@@ -3011,21 +2989,8 @@ function testIdenticalWiringsInTwoEpochsAreOneWiringOfAnEpochGroup(testCase)
 % RO:0002092, no reading); the group is an entity of type Group (NCIT:C43359);
 % each epoch is member_of it; the group's id is a content id of the sorted
 % epoch ids, so a re-run gives the same id; both manifests round trip.
-% TODAY'S SCHEMA: one relation per epoch, each timed by its epoch's anchor.
 v1 = twoEpochWiring({'p'});
 [out, rep] = decompose(v1);
-if ~did2.convert.timeModel()
-    verifyEqual(testCase, rep.wiring_relations_minted, 2, 'today: one wiring per epoch');
-    verifyEqual(testCase, rep.wiring_relations_grouped, 0);
-    verifyEqual(testCase, rep.wiring_epoch_groups_minted, 0);
-    verifyEqual(testCase, rep.wiring_group_memberships, 0);
-    verifyEmpty(testCase, groupEntities(out));
-    r = did2.convert.roundtrip.wholeBatch(v1, out);
-    for id = {'ing_w1', 'ing_w2'}
-        verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
-    end
-    return;
-end
 verifyEqual(testCase, rep.wiring_relations_minted, 1, '[wiring recorded once]');
 verifyEqual(testCase, rep.wiring_relations_grouped, 1);
 verifyEqual(testCase, rep.wiring_epoch_groups_minted, 1);
@@ -3056,8 +3021,6 @@ end
 function testTwoProbesOnOneEpochSetShareOneGroup(testCase)
 % #484 W2: one standing group per DISTINCT set of epochs, per session: two
 % probes wired in the same two epochs are two wirings of one group
-did2.unittest.helpers.assumeTimeModel(testCase, ...
-    'today''s wirings are per epoch (testIdenticalWiringsInTwoEpochsAreOneWiringOfAnEpochGroup)');
 v1 = twoEpochWiring({'p', 'q'});
 [out, rep] = decompose(v1);
 verifyEqual(testCase, rep.wiring_relations_minted, 2);
@@ -3077,7 +3040,6 @@ end
 function testAWiringOfOneEpochKeepsItsEpochAnchor(testCase)
 % #484 W1 applies to a wiring recorded for a GROUP of epochs; a wiring held
 % for one epoch keeps that epoch's anchor as its time and makes no group
-did2.unittest.helpers.assumeTimeModel(testCase, 'today every wiring is per epoch');
 v1 = twoEpochWiring({'p'});
 v1 = v1(1:end-1);   % drop the second epoch's manifest
 [out, rep] = decompose(v1);

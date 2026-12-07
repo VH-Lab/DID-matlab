@@ -1000,7 +1000,7 @@ function ref = makeReference(src, anchor, startSeconds, durationSeconds)
 %   did_v2_go_forward_class_audit.md; supersedes [dead durationCell removed]):
 %   the reference is the current class `relative_time_reference` (its
 %   referent edge `referent_id`, its clock tolerance a field of its own block,
-%   as did2.build.relativeTimeReference writes them), not the old class name
+%   as the deleted did2.build.relativeTimeReference wrote them), not the old class name
 %   `relative_reference`, and durationCell names the source unit by node.
 ref = struct();
 ref.document_class = struct('class_name', 'relative_time_reference', ...

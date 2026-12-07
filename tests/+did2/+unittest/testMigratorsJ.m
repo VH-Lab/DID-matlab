@@ -125,22 +125,14 @@ function verifyImageStackTimeJ(testCase, out, obs)
 %   is inline on the observation, its frame named by frame_id, and no anchor
 %   document is written (2 documents).
 edges = sort(did2.unittest.helpers.dropSessionEdge(depNamesOf(obs)));
-if did2.convert.timeModel()
-    verifyEqual(testCase, numel(out.migrated), 2, ...
-        'the fold arm is 1 -> intensity_observation + sampled_body (time inline)');
-    verifyEqual(testCase, nLeafJ(out.migrated, 'time_reference'), 0);
-    b = obs.toStruct();
-    verifyTrue(testCase, isfield(b, 'interaction') && isfield(b.interaction, 'time_reference') ...
-        && ~isempty(b.interaction.time_reference), 'the stack''s time is inline');
-    verifyEqual(testCase, edges, {'entity_id', 'frame_id'});
-    verifyNotEmpty(testCase, depVal(obs, 'frame_id'));
-else
-    verifyEqual(testCase, numel(out.migrated), 3, ...
-        'the fold arm is 1 -> intensity_observation + sampled_body + anchor');
-    verifyEqual(testCase, nLeafJ(out.migrated, 'relative_time_reference'), 1);
-    verifyEqual(testCase, edges, {'entity_id', 'time_reference_id'});
-    verifyNotEmpty(testCase, depVal(obs, 'time_reference_id'));
-end
+verifyEqual(testCase, numel(out.migrated), 2, ...
+    'the fold arm is 1 -> intensity_observation + sampled_body (time inline)');
+verifyEqual(testCase, nLeafJ(out.migrated, 'time_reference'), 0);
+b = obs.toStruct();
+verifyTrue(testCase, isfield(b, 'interaction') && isfield(b.interaction, 'time_reference') ...
+    && ~isempty(b.interaction.time_reference), 'the stack''s time is inline');
+verifyEqual(testCase, edges, {'entity_id', 'frame_id'});
+verifyNotEmpty(testCase, depVal(obs, 'frame_id'));
 end
 
 function out = runJUnit(v1)
@@ -1003,21 +995,13 @@ v1.treatment_drug.administration_onset_time = '10:32:00';
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 m = out.migrated{1};
-if did2.convert.timeModel()
-    % [durations and text offsets carried as v1 until their import]
-    % (carry-192, Jess Haley, 2026-12-02): on the time model's schema a
-    % time of day is not an ISO 8601 date or date-time, so the drug is
-    % carried whole as v1 until its dataset's import states the origin
-    verifyEqual(testCase, numel(out.passthrough), 1, 'a time of day: carried (carry-192)');
-    d = out.summary.migration_notes.carried_as_v1.distinct_details{1};
-    verifyTrue(testCase, startsWith(d, '[carry-192] needs_mapping: the onset "10:32:00"'), d);
-else
-    verifyEqual(testCase, did2.unittest.helpers.classKey(m), 'manipulation+dose');
-    a = firstOfClassJ(out.migrated, 'absolute_time_reference');
-    verifyEqual(testCase, a.get('document_class.class_name'), 'absolute_time_reference');
-    verifyEqual(testCase, a.get('absolute_time_reference.value.start.source_value'), '10:32:00');
-    verifyEqual(testCase, depVal(m, 'time_reference_id'), a.get('base.id'));
-end
+% [durations and text offsets carried as v1 until their import]
+% (carry-192, Jess Haley, 2026-12-02): on the time model's schema a
+% time of day is not an ISO 8601 date or date-time, so the drug is
+% carried whole as v1 until its dataset's import states the origin
+verifyEqual(testCase, numel(out.passthrough), 1, 'a time of day: carried (carry-192)');
+d = out.summary.migration_notes.carried_as_v1.distinct_details{1};
+verifyTrue(testCase, startsWith(d, '[carry-192] needs_mapping: the onset "10:32:00"'), d);
 % an ISO-8601 UTC onset on a dose: the instant is normalised; the dose is
 % about its site's region part ([region parts], [region part ids computed])
 v1 = treatmentDrugDoc('td_onset_iso', ...
@@ -3633,52 +3617,32 @@ e = did2.build.document('entity', ...
     'Id', epochId, 'SessionId', sessId, ...
     'CreationTimestamp', '2024-06-01T12:00:00.000Z', 'Validate', false);
 out.migrated{end+1} = did2.document(e);
-if did2.convert.timeModel()
-    % THE TIME MODEL: [a bath on an epoch names the epoch's time on its clock]
-    % (Decided by Jess Haley, 2026-12-02, R4): the epoch holds its time on
-    % dev_local_time (seconds from the epoch, did2.convert.epochTime), and
-    % the bath names that time in place of the session's; no anchor is
-    % re-pointed (today's relative_time_reference with referent_id the
-    % epoch is retired, [old time classes retire as the new value lands])
-    et = did2.convert.epochTime(epochId, 'dev_local_time', 0, 10, 'SessionId', sessId, ...
-        'CreationTimestamp', '2024-06-01T12:00:00.000Z');
-    if isa(et, 'did2.document'); et = et.toStruct(); end
-    out.migrated{end+1} = did2.document(et);
-    out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
-    verifyEqual(testCase, out.epoch_mint.bath_anchors_handed_over, 1);
-    verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1);
-    verifyEqual(testCase, out.epoch_mint.bath_anchors_repointed, 0);
-    m = firstOfClassJ(out.migrated, 'manipulation+formulation');
-    assertNotEmpty(testCase, m, 'the bath left the batch');
-    verifyEqual(testCase, depVal(m, 'time_reference_id'), char(et.base.id), ...
-        'the bath does not name the epoch''s time');
-    viewed = did2.unittest.helpers.viewResultTimes(out).migrated;
-    anchor = [];
-    for k = 1:numel(viewed)
-        if strcmp(viewed{k}.get('base.id'), char(et.base.id)); anchor = viewed{k}; end
-    end
-    assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
-    verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
-    v = anchor.get('relative_time_reference.value');
-    did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');
-    return;
-end
+% THE TIME MODEL: [a bath on an epoch names the epoch's time on its clock]
+% (Decided by Jess Haley, 2026-12-02, R4): the epoch holds its time on
+% dev_local_time (seconds from the epoch, did2.convert.epochTime), and
+% the bath names that time in place of the session's; no anchor is
+% re-pointed (today's relative_time_reference with referent_id the
+% epoch is retired, [old time classes retire as the new value lands])
+et = did2.convert.epochTime(epochId, 'dev_local_time', 0, 10, 'SessionId', sessId, ...
+    'CreationTimestamp', '2024-06-01T12:00:00.000Z');
+if isa(et, 'did2.document'); et = et.toStruct(); end
+out.migrated{end+1} = did2.document(et);
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, out.epoch_mint.bath_anchors_handed_over, 1);
-verifyEqual(testCase, out.epoch_mint.bath_anchors_repointed, 1);
-anchor = [];
-for k = 1:numel(out.migrated)
-    if strcmp(out.migrated{k}.get('base.id'), anchorId); anchor = out.migrated{k}; end
-end
-assertNotEmpty(testCase, anchor, 'the anchor left the batch');
-verifyEqual(testCase, anchor.get('document_class.class_name'), 'relative_time_reference');
-verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the anchor does not name the epoch');
-v = anchor.get('relative_time_reference.value');
-verifyEqual(testCase, v.relation.name, 'intervalDuring');
-did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');   % by node [clock terms get nodes]
-% the bath still names the same anchor (id preserved)
+verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1);
 m = firstOfClassJ(out.migrated, 'manipulation+formulation');
-verifyEqual(testCase, depVal(m, 'time_reference_id'), anchorId);
+assertNotEmpty(testCase, m, 'the bath left the batch');
+verifyEqual(testCase, depVal(m, 'time_reference_id'), char(et.base.id), ...
+    'the bath does not name the epoch''s time');
+viewed = did2.unittest.helpers.viewResultTimes(out).migrated;
+anchor = [];
+for k = 1:numel(viewed)
+    if strcmp(viewed{k}.get('base.id'), char(et.base.id)); anchor = viewed{k}; end
+end
+assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
+verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
+v = anchor.get('relative_time_reference.value');
+did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');
 end
 
 % ============ metadata_editor -> dataset + entities + relations =========
