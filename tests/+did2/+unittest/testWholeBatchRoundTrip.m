@@ -635,15 +635,10 @@ verifyEqual(testCase, sort({unlinked0.source_id}), {'wb_n_idle', 'wb_n_syr'}, ..
     ['premise: with no statement naming them, both stimulators are the accepted loss; ' ...
      describe(r0)]);
 % the session-level manipulation made with the syringe (a bath's shape)
-if did2.convert.timeModel()
-    % the time model's schema (did-schema #306): "during the session" is the
-    % session's one time, as the bath writers make it (did2.convert.sessionTime;
-    % [old time classes retire as the new value lands])
-    during = did2.convert.sessionTime('wb_n_sess', 'SessionId', sid);
-else
-    during = did2.build.relativeTimeReference('wb_n_sess', 'Relation', 'intervalDuring', ...
-        'SessionId', sid, 'Validate', false);
-end
+% the time model's schema (did-schema #306): "during the session" is the
+% session's one time, as the bath writers make it (did2.convert.sessionTime;
+% [old time classes retire as the new value lands])
+during = did2.convert.sessionTime('wb_n_sess', 'SessionId', sid);
 m = did2.build.statement('manipulation', 'wb_n_spec', 'bath solution', [], ...
     'ValueKind', 'formulation', 'ValueId', 'wb_n_formulation', ...
     'TimeReferenceIds', {during.base.id}, ...
@@ -1854,6 +1849,7 @@ function testADeferredPyraviewIsComparedOnEveryDocumentItsReRunMade(testCase)
 % it was handed only the observation that holds the v1 id, and PRED's one
 % pyraview read "no level body was emitted" (DID-matlab Test code run
 % 43169466173, PR #450) while its level bodies were in the batch.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 pv = pyraviewV1('high');

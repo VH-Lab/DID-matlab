@@ -133,7 +133,6 @@ function stubs = standInEpochs(out)
 %   frame IS, so each missing frame is given as a bare epoch entity, which is
 %   what the lift's epoch_id names. Only on the time model's schema.
 stubs = {};
-if ~did2.convert.timeModel(); return; end
 have = {};
 frames = {};
 for k = 1:numel(out.migrated)
@@ -461,16 +460,10 @@ verifyEqual(testCase, depVal(ref, 'referent_id'), 'epoch_doc_1');
 did2.unittest.helpers.verifyClock(testCase, ref.get('relative_time_reference.value.clock'), 'dev_local_time');   % by node [clock terms get nodes]
 verifyEqual(testCase, ref.get('relative_time_reference.value.start.seconds'), 0);
 val = ref.get('relative_time_reference.value');
-if did2.convert.timeModel()
-    % the time model: a reading is its start and end ([time fields are value
-    % start and end], Jess Haley, 2026-12-01), in seconds; it stores no
-    % duration and no source unit, and the view reads its end as written
-    verifyEqual(testCase, val.end.seconds, 10);
-else
-    verifyFalse(testCase, isfield(val, 'end'));
-    verifyEqual(testCase, val.duration.seconds, 10);
-    verifyEqual(testCase, val.duration.source_unit.name, 'second');   % #88: a registry term
-end
+% the time model: a reading is its start and end ([time fields are value
+% start and end], Jess Haley, 2026-12-01), in seconds; it stores no
+% duration and no source unit, and the view reads its end as written
+verifyEqual(testCase, val.end.seconds, 10);
 % dev_local_time is the precise tier (within 0.1 ms). It states NO tolerance, so
 % no clock_tolerance is written -- absence, not a fabricated zero.
 tr = ref.get('time_reference');
@@ -577,13 +570,11 @@ function testApproxClockDeEncodesToAClockToleranceNotABoolean(testCase)
 % the bare clock plus an explicit tolerance on the ROOT -- and the four-term
 % vocabulary has no `approx_utc` member for the clock term to have carried.
 t0t1 = [0; 10];
-if did2.convert.timeModel()
-    % the time model writes a date clock's reading as an ISO date-time from
-    % v1's datenum, only where the datenum reads exactly (did2.convert.epochTime,
-    % did2.convert.isoOfDatenum); a datenum of 0..10 (year 0) does not, so
-    % the fixture states real datenums there (2024-03-10 12:00 to 2024-03-11)
-    t0t1 = [739321.5; 739322];
-end
+% the time model writes a date clock's reading as an ISO date-time from
+% v1's datenum, only where the datenum reads exactly (did2.convert.epochTime,
+% did2.convert.isoOfDatenum); a datenum of 0..10 (year 0) does not, so
+% the fixture states real datenums there (2024-03-10 12:00 to 2024-03-11)
+t0t1 = [739321.5; 739322];
 out = runJ(withEpochEdge(readerIngestedV1({'approx_utc'}, t0t1), 'epoch_doc_1'));
 refs = docsOfClass(out, 'relative_time_reference');
 verifyEqual(testCase, numel(refs), 1);

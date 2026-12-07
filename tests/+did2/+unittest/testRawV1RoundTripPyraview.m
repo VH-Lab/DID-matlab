@@ -36,12 +36,67 @@ function tests = testRawV1RoundTripPyraview
 %   ingest, delete_original), and the round trip rebuilds file_info from the
 %   bodies (testEachLevelKeepsItsFileInfo). Nothing is lost, invented or
 %   unplaced.
+%
+%   THE CONVERSION IS BEHIND A SWITCH. Decided by Jess Haley, 2026-12-04
+%   [pyraview carried until a dataset has its recording] (carry-198) and
+%   2026-12-07 [pyraview conversion kept behind a switch] (did-schema
+%   did_v2_go_forward_class_audit.md): in a normal run every pyraview is
+%   carried whole as v1. This file is about the conversion, so setupOnce
+%   turns the switch (DID_CONVERT_PYRAVIEW) on for every test in it, except
+%   testAPyraviewIsCarriedAsV1ByDefault, which turns it off again.
 tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
+end
+
+% ===================== the default: carried =============================
+
+function testAPyraviewIsCarriedAsV1ByDefault(testCase)
+% Decided by Jess Haley, 2026-12-04 [pyraview carried until a dataset has its
+% recording] (did-schema did_v2_go_forward_class_audit.md, carry register row
+% carry-198, needs_mapping): with the switch OFF, as in a normal run, the
+% writer's pyraview is carried whole as v1: one document, the untouched source,
+% stamped did_v1 in pass 1, its id kept, never deferred to the epoch step, and
+% exactly one carried_as_v1 note citing [carry-198] and the decision, counted
+% in register_rows. No observation is minted.
+did2.unittest.helpers.pyraviewConversion(testCase, false);
+for b = bands()
+    v1 = writerShape(b{1});
+    out = runRaw(v1);
+    verifyEmpty(testCase, out.quarantine, [b{1} ': deferred or refused instead of carried']);
+    assertEqual(testCase, numel(out.migrated), 1, [b{1} ': one document, the v1 source']);
+    d = out.migrated{1};
+    verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'pyraview', b{1});
+    verifyEqual(testCase, char(d.get('document_class.schema_version')), 'did_v1', b{1});
+    verifyEqual(testCase, char(d.get('base.id')), v1.base.id, [b{1} ': id kept']);
+    notes = out.summary.migration_notes;
+    assertTrue(testCase, isfield(notes, 'carried_as_v1'), [b{1} ': the carry is not noted']);
+    verifyEqual(testCase, notes.carried_as_v1.count, 1, b{1});
+    verifyEqual(testCase, numel(notes.carried_as_v1.distinct_details), 1, b{1});
+    detail = notes.carried_as_v1.distinct_details{1};
+    verifyTrue(testCase, startsWith(detail, '[carry-198] needs_mapping: '), detail);
+    verifyTrue(testCase, contains(detail, ...
+        '[pyraview carried until a dataset has its recording]'), detail);
+    verifyEqual(testCase, notes.carried_as_v1.register_rows, {'carry-198'}, b{1});
+    verifyEqual(testCase, notes.carried_as_v1.ids, {v1.base.id}, b{1});
+    % nothing is lost: the carry is the v1 document
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyTrue(testCase, r.carried, [b{1} ': carried?']);
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, b{1}, {});
+end
+% ORDER (Proposed, not decided): the raw read's carry (carry-100) still runs
+% first, so a pyraview with a field outside its template is carried under
+% carry-100, not carry-198, with the switch off too
+v1 = writerShape('high');
+v1.pyraview.gain = 2;
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine);
+assertEqual(testCase, numel(out.migrated), 1);
+verifyEqual(testCase, out.summary.migration_notes.carried_as_v1.register_rows, {'carry-100'});
 end
 
 % ===================== the switch ======================================

@@ -327,7 +327,13 @@ function [names, migrators] = rawV1Classes(v1Name)
 %                         allows; the epoch step's in-batch re-run sees only a
 %                         carry (the untouched v1 source). Written by
 %                         +ndi/+gui/+app/+pyraview/makePyraviewDoc.m. Round
-%                         trips: testRawV1RoundTripPyraview.
+%                         trips: testRawV1RoundTripPyraview. In a normal run
+%                         every pyraview is carried whole as v1 in pass 1
+%                         (carry-198, [pyraview carried until a dataset has
+%                         its recording], Jess Haley, 2026-12-04) and nothing
+%                         defers; the conversion and its deferral run only
+%                         with DID_CONVERT_PYRAVIEW on ([pyraview conversion
+%                         kept behind a switch], 2026-12-07).
 %     fileReference          the external-file records and the lightsheet
 %     lightsheetZarrPyramid  pyramids: superclass `base` only, no `app` block,
 %     lightsheetZarrLevel    no superclass migrator; the table below joins each

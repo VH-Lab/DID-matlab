@@ -147,93 +147,47 @@ end
 
 function testRelativeTimeReferenceWritesSourceNumeric(testCase)
 sid = testCase.TestData.sid;
-if did2.convert.timeModel()
-    % THE TIME MODEL (did-schema #449): today's time classes are retired
-    % ([old time classes retire as the new value lands], Jess Haley,
-    % 2026-12-02), so their builder is refused; a reading's cell holds
-    % `seconds`, `datetime` (+ `zone`) only ([time fields are value start and
-    % end]), so it has no source number or text to write: a cell naming one
-    % is refused, never dropped, and the reading is written as given
-    verifyError(testCase, @() did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', 'Start', 12.5, 'SessionId', sid), 'did2:schema:missingClass');
-    if any(strcmp(did2.build.timeSlots('seconds'), 'source_numeric'))
-        % [a time's start and end are time or datetime cells] (Jess Haley,
-        % 2026-12-03; did-schema #449 at 0e44ba95 and later): a seconds end
-        % is a `time` cell, so its source number and unit are written, by
-        % did2.build.timeReference's per-end options
-        ms = did2.build.term('om:millisecond-Time', 'millisecond');
-        t = did2.build.timeReference('Frame', did.ido.unique_id(), ...
-            'StartSeconds', 12.5, 'StartSourceNumeric', 12500, 'StartSourceUnit', ms, ...
-            'EndSeconds', 14.5, 'EndSourceNumeric', 14500, 'EndSourceUnit', ms, ...
-            'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-        verifyEqual(testCase, t.time_reference.value.start.source_numeric, 12500);
-        verifyEqual(testCase, t.time_reference.value.end.source_numeric, 14500);
-        verifyEqual(testCase, t.time_reference.value.start.source_unit, ms);
-    else
-        verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
-            struct('start', struct('seconds', 12.5, 'source_numeric', 12500))), ...
-            'SessionId', sid), 'did2:build:unknownField');
-    end
-    t = did2.build.timeReference('Frame', did.ido.unique_id(), 'StartSeconds', 12.5, 'EndSeconds', 14.5, 'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-    verifyEqual(testCase, t.time_reference.value.start.seconds, 12.5);
-    return;
-end
-ms = did2.build.term('om:millisecond-Time', 'millisecond');
-ref = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
-    'Start', 12.5, 'StartSourceValue', 12500, 'StartSourceUnit', ms, ...
-    'End', 14.5, 'EndSourceValue', 14500, 'EndSourceUnit', ms, ...
-    'SessionId', sid, 'Validate', false);
-v = ref.relative_time_reference.value;
-verifyEqual(testCase, v.start.source_numeric, 12500);
-verifyEqual(testCase, v.end.source_numeric, 14500);
-verifyFalse(testCase, isfield(v.start, 'source_value') || isfield(v.end, 'source_value'));
-did2.schema.cache.shared().validateDocument(ref);
-old = did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
-    'Start', 12.5, 'StartSourceValue', 12500, 'StartSourceUnit', ms, 'SessionId', sid, ...
-    'Validate', false);
-verifyEqual(testCase, old.relative_time_reference.value.start.source_numeric, 12500);
-prev = did2.build.numericShape('old');
-testCase.addTeardown(@() did2.build.numericShape(prev));
-oldRef = @() did2.build.relativeTimeReference(did.ido.unique_id(), 'Clock', 'dev_local_time', ...
-    'Start', 12.5, 'StartSourceValue', 12500, 'StartSourceUnit', ms, 'SessionId', sid);
-if did2.unittest.helpers.oldValueCellShapeDeclared()
-    o = oldRef();
-    verifyEqual(testCase, o.relative_time_reference.value.start.source_value, 12500, ...
-        'the old shape keeps source_value');
+% THE TIME MODEL (did-schema #449): today's time classes are retired
+% ([old time classes retire as the new value lands], Jess Haley,
+% 2026-12-02; their builders are deleted, DID-matlab #608); a reading's cell holds
+% `seconds`, `datetime` (+ `zone`) only ([time fields are value start and
+% end]), so it has no source number or text to write: a cell naming one
+% is refused, never dropped, and the reading is written as given
+if any(strcmp(did2.build.timeSlots('seconds'), 'source_numeric'))
+    % [a time's start and end are time or datetime cells] (Jess Haley,
+    % 2026-12-03; did-schema #449 at 0e44ba95 and later): a seconds end
+    % is a `time` cell, so its source number and unit are written, by
+    % did2.build.timeReference's per-end options
+    ms = did2.build.term('om:millisecond-Time', 'millisecond');
+    t = did2.build.timeReference('Frame', did.ido.unique_id(), ...
+        'StartSeconds', 12.5, 'StartSourceNumeric', 12500, 'StartSourceUnit', ms, ...
+        'EndSeconds', 14.5, 'EndSourceNumeric', 14500, 'EndSourceUnit', ms, ...
+        'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
+    verifyEqual(testCase, t.time_reference.value.start.source_numeric, 12500);
+    verifyEqual(testCase, t.time_reference.value.end.source_numeric, 14500);
+    verifyEqual(testCase, t.time_reference.value.start.source_unit, ms);
 else
-    % did-schema without the old value-cell shape (#346): the builder
-    % writes only what the schema declares
-    verifyError(testCase, oldRef, 'did2:build:unknownField');
+    verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+        struct('start', struct('seconds', 12.5, 'source_numeric', 12500))), ...
+        'SessionId', sid), 'did2:build:unknownField');
 end
+t = did2.build.timeReference('Frame', did.ido.unique_id(), 'StartSeconds', 12.5, 'EndSeconds', 14.5, 'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
+verifyEqual(testCase, t.time_reference.value.start.seconds, 12.5);
 end
 
 function testAbsoluteDurationWritesSourceNumericAndTheTimestampKeepsItsText(testCase)
 sid = testCase.TestData.sid;
-if did2.convert.timeModel()
-    % THE TIME MODEL (did-schema #449): today's time classes are retired
-    % ([old time classes retire as the new value lands], Jess Haley,
-    % 2026-12-02), so their builder is refused; a reading's cell holds
-    % `seconds`, `datetime` (+ `zone`) only ([time fields are value start and
-    % end]), so it has no source number or text to write: a cell naming one
-    % is refused, never dropped, and the reading is written as given
-    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', 'SessionId', sid), 'did2:schema:missingClass');
-    verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
-        struct('start', struct('seconds', 12.5, 'source_value', '1 Mar 2024 10:00'))), ...
-        'SessionId', sid), 'did2:build:unknownField');
-    t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00Z', 'SessionId', sid);
-    verifyEqual(testCase, t.time_reference.value.start.datetime, '2024-03-01T09:00:00Z');
-    return;
-end
-ref = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-    'SourceValue', '1 Mar 2024 10:00', 'Duration', 7200, 'DurationSourceValue', 2, ...
-    'DurationSourceUnit', did2.build.term('om:hour', 'hour'), ...
-    'EndSourceValue', '1 Mar 2024 12:00', 'SessionId', sid, 'Validate', false);
-v = ref.absolute_time_reference.value;
-verifyEqual(testCase, v.start.source_value, '1 Mar 2024 10:00', ...
-    'a timestamp''s text keeps source_value ([numeric shape details] (2))');
-verifyEqual(testCase, v.end.source_value, '1 Mar 2024 12:00');
-verifyEqual(testCase, v.duration.source_numeric, 2, 'a duration is a time value');
-verifyFalse(testCase, isfield(v.duration, 'source_value'));
-did2.schema.cache.shared().validateDocument(ref);
+% THE TIME MODEL (did-schema #449): today's time classes are retired
+% ([old time classes retire as the new value lands], Jess Haley,
+% 2026-12-02; their builders are deleted, DID-matlab #608); a reading's cell holds
+% `seconds`, `datetime` (+ `zone`) only ([time fields are value start and
+% end]), so it has no source number or text to write: a cell naming one
+% is refused, never dropped, and the reading is written as given
+verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+    struct('start', struct('seconds', 12.5, 'source_value', '1 Mar 2024 10:00'))), ...
+    'SessionId', sid), 'did2:build:unknownField');
+t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00Z', 'SessionId', sid);
+verifyEqual(testCase, t.time_reference.value.start.datetime, '2024-03-01T09:00:00Z');
 end
 
 % ===================== [numeric shape details] (3) =========================

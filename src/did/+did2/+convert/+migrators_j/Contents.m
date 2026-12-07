@@ -321,6 +321,10 @@
 %                          reads raw v1; the +migrators/filter.m superclass
 %                          migrator that renamed it to `filter_type` is deleted,
 %                          [unreached superclass migrators deleted], 2026-10-27).
+%                          Since [pyraview carried until a dataset has its
+%                          recording] (Jess Haley, 2026-12-04, carry-198) this
+%                          runs only with DID_CONVERT_PYRAVIEW on ([pyraview
+%                          conversion kept behind a switch], 2026-12-07).
 %     binaryseries_parameters
 %                        - CARRIED whole as v1, needs_mapping, since 2026-10-29
 %                          ([binaryseries parameters carried], Jess Haley: "each
@@ -858,9 +862,12 @@
 %         Brainstorm-J migrator: did_v1 probe_location -> an `observation` with value
 %         kind `term`, + the session anchor.
 %     pyraview
-%         Brainstorm-J migrator: did_v1 pyraview -> a body-backed `observation` with
-%         value kind `voltage` + one sampled_body per level file (+ the shared session
-%         anchor, + a frequency filter document when the source names one).
+%         Brainstorm-J migrator: did_v1 pyraview -- CARRIED whole as v1 (carry-198,
+%         needs_mapping; the document is returned UNCHANGED) in normal runs. Only with
+%         the switch DID_CONVERT_PYRAVIEW on does it convert, to a body-backed
+%         `observation` with value kind `voltage` + one sampled_body per level file (+
+%         the shared session anchor, + a frequency filter document when the source
+%         names one).
 %     session
 %         Brainstorm-J migrator: `reference` -> `local_identifier`, and drop the three
 %         V_zeta inventions. 1 -> 1, base.id PRESERVED, except where `session_id` is

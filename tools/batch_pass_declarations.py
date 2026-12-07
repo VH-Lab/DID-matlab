@@ -355,8 +355,6 @@ def _decomment(line):
 #   The wrapper is found by SHAPE, never by name.
 _BUILDER_CALL = re.compile(r"(?<![\w.])did2\.build\.([A-Za-z_]\w*)\s*\(")
 _BUILDER_FIXED_CLASS = {
-    "relativeTimeReference": "relative_time_reference",
-    "absoluteTimeReference": "absolute_time_reference",
     "sampledBody": "sampled_body",
     "opaqueBody": "opaque_body",
     "directedRelation": "directed_relation",

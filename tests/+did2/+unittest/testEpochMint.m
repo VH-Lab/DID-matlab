@@ -85,10 +85,6 @@ function id = referentOf(out, ref)
 %   untied extent). The time model: its clock_owner_id, and with no owner (an
 %   untied extent) the session document of the epoch that frames it, as
 %   did2.convert.roundtrip.timeReferenceView reads it.
-if ~did2.convert.timeModel()
-    id = depValueOf(ref, 'referent_id');
-    return;
-end
 id = depValueOf(ref, 'clock_owner_id');
 if ~isempty(id); return; end
 frame = depValueOf(ref, 'frame_id');
@@ -103,11 +99,7 @@ end
 function id = anchorOf(ref)
 % what an extent is placed on: today its referent_id, on the time model its
 % frame_id (the epoch)
-if did2.convert.timeModel()
-    id = depValue(ref.toStruct(), 'frame_id');
-else
-    id = depValue(ref.toStruct(), 'referent_id');
-end
+id = depValue(ref.toStruct(), 'frame_id');
 end
 
 function verifyEpochAndItsTime(testCase, epoch, ref)
@@ -116,13 +108,8 @@ function verifyEpochAndItsTime(testCase, epoch, ref)
 %   model ([times are linked from the time, not the epoch], Jess Haley,
 %   2026-12-02): the epoch names no time; the time names the epoch by frame_id.
 eid = char(epoch.get('base.id'));
-if did2.convert.timeModel()
-    verifyEqual(testCase, depValueOf(ref, 'frame_id'), eid, 'the time is not framed by the epoch');
-    verifyEmpty(testCase, depValueOf(epoch, 'time_reference_id'), 'the epoch names a time');
-else
-    verifyEqual(testCase, depValueOf(epoch, 'time_reference_id'), ...
-        char(ref.get('base.id')), 'the epoch HOLDS the reference');
-end
+verifyEqual(testCase, depValueOf(ref, 'frame_id'), eid, 'the time is not framed by the epoch');
+verifyEmpty(testCase, depValueOf(epoch, 'time_reference_id'), 'the epoch names a time');
 end
 
 function names = classNames(out)
@@ -216,22 +203,14 @@ verifyNotEqual(testCase, referentOf(out, refs{1}), ...
     char(epochs{1}.get('base.id')), 'anchoring to the epoch would be circular');
 
 % the clock and the extent, carried from the v1 block
-if did2.convert.timeModel()
-    % the time model (did-schema #306): dev_local_time is a seconds reading
-    % whose origin is the epoch ([time readings have no clock term]: readers
-    % derive the clock from origin and owner); the extent is end - start
-    v = refs{1}.get('time_reference.value');
-    verifyEqual(testCase, depValueOf(refs{1}, 'origin_id'), char(epochs{1}.get('base.id')), ...
-        'a dev_local_time reading has the epoch as its origin');
-    verifyEqual(testCase, v.start.seconds, 0);
-    verifyEqual(testCase, v.end.seconds - v.start.seconds, 452.709856, 'AbsTol', 1e-9);
-else
-    v = refs{1}.get('relative_time_reference.value');
-    did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');   % by node [clock terms get nodes]
-    verifyEqual(testCase, v.start.seconds, 0);
-    % CHANGE 1 of the time model: the EXTENT is t1 - t0, not the raw t1.
-    verifyEqual(testCase, v.duration.seconds, 452.709856, 'AbsTol', 1e-9);
-end
+% the time model (did-schema #306): dev_local_time is a seconds reading
+% whose origin is the epoch ([time readings have no clock term]: readers
+% derive the clock from origin and owner); the extent is end - start
+v = refs{1}.get('time_reference.value');
+verifyEqual(testCase, depValueOf(refs{1}, 'origin_id'), char(epochs{1}.get('base.id')), ...
+    'a dev_local_time reading has the epoch as its origin');
+verifyEqual(testCase, v.start.seconds, 0);
+verifyEqual(testCase, v.end.seconds - v.start.seconds, 452.709856, 'AbsTol', 1e-9);
 end
 
 function testARigWhoseSystemNamesNoDeviceIsNotTheReferent(testCase)
@@ -487,8 +466,6 @@ function testTwoSystemsOnOneClockStayTwoTimesAndBothRoundTrip(testCase)
 % t0_t1; each reading is its system's device's time, its id derived from
 % (epoch, clock, owner), so the two stay two times (did2.convert.keepTimesOnce
 % never drops a differing reading), and both element_epochs round trip.
-did2.unittest.helpers.assumeTimeModel(testCase, ...
-    'today''s two references per system are checked by testTwoSystemsOnOneEpochGiveTwoReferencesOfOneClock');
 a = elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1');
 b = elementEpochBody('ee_2', 'sess_1', 't00001', 'elem_2');
 b.element_epoch.t0_t1 = [0, 120.5];
@@ -527,7 +504,7 @@ function testAPyraviewsEpochTimeIsItsSystemsDevicesTime(testCase)
 % device's time: the pyraview names it (clock_owner_id the rig's device), no
 % owner-less copy is left, and the pyraview round trips. With no rig the
 % epoch is untied and its time names no owner (R3).
-did2.unittest.helpers.assumeTimeModel(testCase, 'pyraview''s epoch time has no owner today');
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 span = [0, 452.709856];   % elementEpochBody's dev_local_time t0_t1
 for withRig = [true, false]
     what = 'with its rig';
@@ -1261,22 +1238,13 @@ verifyFalse(testCase, hasDep(s, 'instrument_id'), ...
 % `extraBodies` without an arming entry, so they were validated and then dropped
 % while the epoch kept pointing at them. Asserting the edge EXISTS is not
 % enough; the document it names has to be in the batch.
-if did2.convert.timeModel()
-    % [times are linked from the time, not the epoch] (Jess Haley,
-    % 2026-12-02): the epoch names no time; a time in the batch names it
-    verifyFalse(testCase, hasDep(s, 'time_reference_id'), 'the epoch names a time');
-    frames = cellfun(@(d) depValueOf(d, 'frame_id'), ofClass(out, refClass()), ...
-        'UniformOutput', false);
-    verifyTrue(testCase, any(strcmp(frames, char(s.base.id))), ...
-        'no time in the batch is framed by the epoch');
-else
-    verifyTrue(testCase, hasDep(s, 'time_reference_id'));   % #88 edge name
-    target = depValueOf(epochs{1}, 'time_reference_id');
-    refIds = cellfun(@(d) char(d.get('base.id')), ofClass(out, refClass()), ...
-        'UniformOutput', false);
-    verifyTrue(testCase, any(strcmp(refIds, target)), ...
-        'the epoch names a relative_reference that is NOT in the batch -- a dangling edge');
-end
+% [times are linked from the time, not the epoch] (Jess Haley,
+% 2026-12-02): the epoch names no time; a time in the batch names it
+verifyFalse(testCase, hasDep(s, 'time_reference_id'), 'the epoch names a time');
+frames = cellfun(@(d) depValueOf(d, 'frame_id'), ofClass(out, refClass()), ...
+    'UniformOutput', false);
+verifyTrue(testCase, any(strcmp(frames, char(s.base.id))), ...
+    'no time in the batch is framed by the epoch');
 end
 
 function testPassOneBehaviourIsUnchangedByTheMint(testCase)
@@ -1655,16 +1623,14 @@ for k = 1:nClocks
     clocks{k}  = sprintf('dev_local_time_%d', k);
     t0t1(:, k) = [0; 10 * k];
 end
-if did2.convert.timeModel()
-    % the time model places only the clocks it decides (did2.convert.epochTime:
-    % dev_local_time, exp_global_time, utc; a suffixed name is not placed), and
-    % one time per (epoch, clock): N distinct real bodies need N decided clocks
-    placed = {'dev_local_time', 'exp_global_time', 'utc'};
-    assert(nClocks <= numel(placed), 'at most %d decided clocks', numel(placed));
-    clocks = placed(1:nClocks);
-    for k = 1:nClocks
-        if k == 1; t0t1(:, k) = [0; 10]; else; t0t1(:, k) = [738000; 738000.5]; end
-    end
+% the time model places only the clocks it decides (did2.convert.epochTime:
+% dev_local_time, exp_global_time, utc; a suffixed name is not placed), and
+% one time per (epoch, clock): N distinct real bodies need N decided clocks
+placed = {'dev_local_time', 'exp_global_time', 'utc'};
+assert(nClocks <= numel(placed), 'at most %d decided clocks', numel(placed));
+clocks = placed(1:nClocks);
+for k = 1:nClocks
+    if k == 1; t0t1(:, k) = [0; 10]; else; t0t1(:, k) = [738000; 738000.5]; end
 end
 v1 = struct();
 v1.document_class = struct('class_name', 'daqreader_epochdata_ingested', ...
