@@ -1849,6 +1849,7 @@ function testADeferredPyraviewIsComparedOnEveryDocumentItsReRunMade(testCase)
 % it was handed only the observation that holds the v1 id, and PRED's one
 % pyraview read "no level body was emitted" (DID-matlab Test code run
 % 43169466173, PR #450) while its level bodies were in the batch.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 pv = pyraviewV1('high');

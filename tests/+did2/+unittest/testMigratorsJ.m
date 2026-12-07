@@ -4994,6 +4994,7 @@ function testPyraviewFoldsToObservationPlusSampledBody(testCase)
 % This comment previously read "The decimated levels are dropped (regenerable
 % cache)" -- text left over from the superseded design, sitting nineteen lines
 % above assertions that require the opposite. It was read as the decision.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 body = struct();
 body.document_class = struct('class_name', 'pyraview', 'class_version', '1.0.0', ...
     'superclasses', [ struct('class_name', 'filter',  'class_version', '1.0.0'), ...

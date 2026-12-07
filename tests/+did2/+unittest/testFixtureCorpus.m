@@ -241,6 +241,10 @@ end
 % ENTITY epochMint mints, which needs a session document this corpus
 % deliberately lacks (see the header). The pyraview DEFERS and would stay in the
 % quarantine here by design; testMigratorsJMeasurementFilter covers its fold.
+% (Since [pyraview carried until a dataset has its recording], Jess Haley,
+% 2026-12-04, a pyraview is carried whole as v1, carry-198, and never defers;
+% the fold runs only with DID_CONVERT_PYRAVIEW on, [pyraview conversion kept
+% behind a switch], 2026-12-07. testRawV1RoundTripPyraview covers the carry.)
 function batch = zooBatch()
 batch = [ ...
     fx_spikewaves(), fx_spike_clusters(), fx_jrclust_clusters(), ...

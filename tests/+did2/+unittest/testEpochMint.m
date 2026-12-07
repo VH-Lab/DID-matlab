@@ -504,6 +504,7 @@ function testAPyraviewsEpochTimeIsItsSystemsDevicesTime(testCase)
 % device's time: the pyraview names it (clock_owner_id the rig's device), no
 % owner-less copy is left, and the pyraview round trips. With no rig the
 % epoch is untied and its time names no owner (R3).
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 span = [0, 452.709856];   % elementEpochBody's dev_local_time t0_t1
 for withRig = [true, false]
     what = 'with its rig';
