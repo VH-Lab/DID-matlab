@@ -17,18 +17,24 @@ function tests = testRawV1RoundTripFit
 %   NEITHER HAS A WRITER at that `main` (vmspikefit's, vhlab_voltage2firingrate,
 %   is in no repository we hold) and no corpus of the four zips holds one, so
 %   the fixtures are the templates with every field set, as a writer would set
-%   it. A fitcurve converts only when it names a subject, which its template
-%   does not: the fixture adds `element_id` (testMigratorsJ's
-%   testFitcurveFoldsToResidualScore keeps that path working); the bare
-%   template is carried (carry-136).
+%   it. A fitcurve has a subject only when it names one, which its template
+%   does not: the fixture adds `element_id`; the bare template is carried
+%   (carry-136).
 %
-%   WHAT V2 DOES NOT KEEP is listed per fixture as KNOWN FINDINGS (questions
-%   for the team; today's behaviour, unchanged by the raw read, is kept):
-%     fitcurve.fit_data.output_number_examples   jModelFit keeps the input and
-%                                                output fields of fit_data only
-%     epochid.epochid (vmspikefit)               the calculation is anchored to
-%                                                the session ('during'), not
-%                                                the epoch
+%   EVERY FIT IS CARRIED TODAY (INVERTED 2026-12-05: these tests used to
+%   assert the `model_fit` calculation and its round trip through the
+%   inverse). Decided by Jess Haley, 2026-12-04 [free-text fits by a table per
+%   fit] and 2026-12-05 [fitcurve carried until its table] (did-schema
+%   did_v2_go_forward_class_audit.md, did-schema #478): until a table maps a
+%   fit type, a fit with a subject is carried whole as v1 and counted, under
+%   carry-199 (fitcurve) or carry-200 (vmspikefit), `needs_mapping`; no table
+%   exists yet. A fit with no subject is still carried under carry-136 /
+%   carry-137, checked first. The round trip of a carry is the carry itself:
+%   nothing is lost.
+%
+%   (Before 2026-12-05 the conversion lost two fields, listed here as KNOWN
+%   FINDINGS: fitcurve.fit_data.output_number_examples and, for vmspikefit,
+%   epochid.epochid. A carried fit loses neither; the tests below assert it.)
 %
 %   A FIT THAT NAMES NO SUBJECT is about what its input is about (Decided by
 %   Jess Haley, 2026-11-10 [a fit is about its input's subject]): the
@@ -37,7 +43,10 @@ function tests = testRawV1RoundTripFit
 %   (did2.convert.fitInputSubjects); when the chain names none it is carried
 %   as before (carry-136, carry-137), never given the session. The inputs here
 %   are fits built from the same templates, the first naming its subject in
-%   `element_id`.
+%   `element_id`. A fit whose input gives it a subject now reaches the
+%   table check and is carried under carry-199 / carry-200, NOT carry-136 /
+%   carry-137: which row its note cites is how these tests see that the
+%   input's subject was found.
 tests = functiontests(localfunctions);
 end
 
@@ -54,17 +63,19 @@ out = runRaw(writerFitcurve('fc_1'));
 verifyEqual(testCase, out.summary.legacy_ndi_document.bodies_read_raw_v1, 1);
 end
 
-function testAFitcurveWithASubjectConvertsAndRoundTrips(testCase)
+function testAFitcurveWithASubjectIsCarriedUntilItsTable(testCase)
+% INVERTED 2026-12-05 (was testAFitcurveWithASubjectConvertsAndRoundTrips).
+% [fitcurve carried until its table] (Jess Haley, 2026-12-05): no table maps a
+% fit type yet, so a fitcurve WITH a subject is carried whole as v1 under
+% carry-199 (`needs_mapping`), id kept, stamped did_v1, counted; the round
+% trip of the carry loses nothing (fit_data.output_number_examples included).
 for withApp = [false true]
     v1 = writerFitcurve('fc_1', withApp);
     label = sprintf('fitcurve (app named: %d)', withApp);
-    out = runRaw(v1);
-    verifyEmpty(testCase, out.quarantine, label);
-    verifyEmpty(testCase, out.passthrough, [label ': converted, not carried']);
+    out = verifyCarriedUntilItsTable(testCase, {v1}, 'carry-199', label);
     r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyFalse(testCase, r.carried, label);
-    did2.unittest.helpers.verifyRoundTrip(testCase, r, label, ...
-        {'fitcurve.fit_data.output_number_examples'});
+    verifyTrue(testCase, r.carried, label);
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {});
 end
 end
 
@@ -85,9 +96,8 @@ function testAFieldOutsideTheFitcurveTemplateCarriesIt(testCase)
 v1 = writerFitcurve('fc_x');
 v1.fitcurve.fit_rsquared = 0.9;
 verifyCarried(testCase, v1, '[carry-100] malformed: outside the NDI template, unplaced: fitcurve.fit_rsquared');
-% an `app` block is read (jModelFit names the run's software from it,
-% testMigratorsJ testFitcurveFoldsToResidualScore); a field outside app.json
-% carries the document
+% an `app` block's app.json fields are accounted for (fitcurve's raw read
+% lists them); a field outside app.json carries the document
 v1 = writerFitcurve('fc_x', true);
 v1.app.license = 'MIT';
 verifyCarried(testCase, v1, 'app.license');
@@ -103,16 +113,19 @@ out = runRaw(writerVmspikefit('vf_1', false));
 verifyEqual(testCase, out.summary.legacy_ndi_document.bodies_read_raw_v1, 1);
 end
 
-function testAVmspikefitConvertsAndRoundTrips(testCase)
+function testAVmspikefitIsCarriedUntilItsTable(testCase)
+% INVERTED 2026-12-05 (was testAVmspikefitConvertsAndRoundTrips).
+% [free-text fits by a table per fit] (Jess Haley, 2026-12-04): "a fit outside
+% the table (every `vmspikefit` until a writer is found) is carried as v1 and
+% counted": carry-200 (`needs_mapping`), id kept, stamped did_v1; the round
+% trip of the carry loses nothing (epochid.epochid included).
 for withApp = [false true]
     v1 = writerVmspikefit('vf_1', withApp);
     label = sprintf('vmspikefit (app named: %d)', withApp);
-    out = runRaw(v1);
-    verifyEmpty(testCase, out.quarantine, label);
-    verifyEmpty(testCase, out.passthrough, [label ': converted, not carried']);
+    out = verifyCarriedUntilItsTable(testCase, {v1}, 'carry-200', label);
     r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyFalse(testCase, r.carried, label);
-    did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {'epochid.epochid'});
+    verifyTrue(testCase, r.carried, label);
+    did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {});
 end
 end
 
@@ -144,38 +157,39 @@ end
 % ===================== a fit about its input's subject =================
 
 function testAFitcurveWithNoSubjectIsAboutItsInputsSubject(testCase)
+% UPDATED 2026-12-05: the fit is about its input's subject, so it is not
+% carried for want of one (carry-136); with a subject it reaches the table
+% check and is carried under carry-199 ([fitcurve carried until its table]).
 a = writerFitcurve('fc_a');
 b = fitcurveAbout('fc_b', 'fc_a');
-out = runRaw({a, b});
-verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, entityOf(out, 'fc_b'), '41268b6f5c6a3d4e_fc000000000000e1', ...
-    'the fit is about the subject its input names');
-verifyWholeBatch(testCase, {a, b}, out, 'fc_b', ...
-    {'fitcurve.fit_data.output_number_examples'});
+out = verifyCarriedUntilItsTable(testCase, {b, a}, 'carry-199', 'fc_b');
+verifyWholeBatch(testCase, {b, a}, out, {'fc_b', 'fc_a'});
 end
 
 function testAVmspikefitWithNoSubjectIsAboutItsInputsSubject(testCase)
+% UPDATED 2026-12-05: as above; a vmspikefit with a subject is carried under
+% carry-200 ([free-text fits by a table per fit]), not carry-137
 a = writerFitcurve('fc_a');
 v = writerVmspikefit('vf_b', false);
 v = did2.unittest.helpers.setDependency(v, 'fit_input_id', 'fc_a');
 v = did2.unittest.helpers.setDependency(v, 'element_id', '');
 v = jsondecode(jsonencode(v));
-out = runRaw({a, v});
-verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, entityOf(out, 'vf_b'), '41268b6f5c6a3d4e_fc000000000000e1');
-verifyWholeBatch(testCase, {a, v}, out, 'vf_b', {'epochid.epochid'});
+out = verifyCarriedUntilItsTable(testCase, {v, a}, 'carry-200', 'vf_b');
+verifyEqual(testCase, carryRowsOf(out, 'fc_a'), {'carry-199'}, 'fc_a');
+verifyWholeBatch(testCase, {v, a}, out, {'vf_b', 'fc_a'});
 end
 
 function testTheInputChainIsFollowed(testCase)
-% fc_c -> fc_b (names no subject) -> fc_a (names its element)
+% fc_c -> fc_b (names no subject) -> fc_a (names its element). UPDATED
+% 2026-12-05: every fit of the chain has a subject, so none is carried under
+% carry-136; each is carried under carry-199 until a table maps its fit type
 a = writerFitcurve('fc_a');
 b = fitcurveAbout('fc_b', 'fc_a');
 c = fitcurveAbout('fc_c', 'fc_b');
-out = runRaw({a, b, c});
-verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, entityOf(out, 'fc_c'), '41268b6f5c6a3d4e_fc000000000000e1');
-verifyWholeBatch(testCase, {a, b, c}, out, 'fc_c', ...
-    {'fitcurve.fit_data.output_number_examples'});
+out = verifyCarriedUntilItsTable(testCase, {c, b, a}, 'carry-199', 'fc_c');
+verifyEqual(testCase, carryRowsOf(out, 'fc_b'), {'carry-199'}, 'fc_b');
+verifyEqual(testCase, carryRowsOf(out, 'fc_a'), {'carry-199'}, 'fc_a');
+verifyWholeBatch(testCase, {c, b, a}, out, {'fc_c', 'fc_b', 'fc_a'});
 end
 
 function testAFitWhoseInputNamesNoSubjectIsCarried(testCase)
@@ -238,6 +252,7 @@ end
 % ===================== both ============================================
 
 function testAChangedValueIsReportedLost(testCase)
+% the check still sees a value that differs from what the batch carries
 f = fixtures();
 for k = 1:size(f, 1)
     [label, v1] = f{k, :};
@@ -245,13 +260,16 @@ for k = 1:size(f, 1)
     cls = v1.document_class.class_name;
     v1.(cls).fit_sse = 99;
     r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyTrue(testCase, r.carried, [label ': carried until its table']);
     verifyTrue(testCase, any(strcmp([cls '.fit_sse'], {r.lost.path})), label);
 end
 end
 
 function testAnUnplacedDocumentFailsTheRoundTrip(testCase)
+% a second document beside the one the source became is not the carry
 v1 = writerFitcurve('fc_1');
 out = runRaw(v1);
+verifyNumElements(testCase, out.migrated, 1, 'the source is carried as one document');
 extra = runRaw(writerFitcurve('fc_2')).migrated;
 r = did2.convert.roundtrip.check(v1, [out.migrated, extra(1)]);
 verifyFalse(testCase, r.ok);
@@ -289,9 +307,10 @@ v1 = jsondecode(jsonencode(v1));
 end
 
 function v1 = writerFitcurve(id, withApp)
-% data/fitcurve.json, every field set; the subject edge a fit needs to convert
+% data/fitcurve.json, every field set; a subject edge (outside the template)
 % appended after the template's own (as set_dependency_value appends); with
-% WITHAPP, an app.json block (outside the template, read by jModelFit)
+% WITHAPP, an app.json block (outside the template, accounted for by the raw
+% read)
 if nargin < 2
     withApp = false;
 end
@@ -334,36 +353,59 @@ end
 
 % ===================== helpers =========================================
 
-function id = entityOf(out, docId)
-id = '';
-for k = 1:numel(out.migrated)
-    s = out.migrated{k}.toStruct();
-    if ~strcmp(char(s.base.id), docId); continue; end
-    deps = did2.convert.v1read.readDependsOn(s, 'Name', '^entity_id$');
-    if ~isempty(deps); id = char(deps(1).document_id); end
-    return;
+function out = verifyCarriedUntilItsTable(testCase, batch, row, label)
+% BATCH{1} is carried whole as v1 ([free-text fits by a table per fit] /
+% [fitcurve carried until its table]): one document, stamped did_v1, equal to
+% its source, its id kept, nothing quarantined, recorded as a pass-1
+% passthrough, and its carried_as_v1 note citing ROW (carry-199 / carry-200)
+% alone, `needs_mapping`, naming the fit's equation; the run's notes count it
+% under ROW
+[carried, notes, out] = did2.unittest.helpers.carryNote(batch);
+v1 = batch{1};
+id = char(v1.base.id);
+verifyEmpty(testCase, out.quarantine, label);
+verifyTrue(testCase, carried, [label ': not carried as the untouched v1 source']);
+verifyTrue(testCase, any(strcmp(arrayfun(@(p) char(p.id), out.passthrough, ...
+    'UniformOutput', false), id)), [label ': not recorded as a pass-1 passthrough']);
+verifyEqual(testCase, carryRowsOf(out, id), {row}, label);
+d = carryDetailOf(out, id);
+verifyTrue(testCase, startsWith(d, ['[' row '] needs_mapping: ']), d);
+verifyTrue(testCase, contains(d, char(v1.(v1.document_class.class_name).fit_equation)), d);
+verifyFalse(testCase, contains(notes, '[carry-136]') || contains(notes, '[carry-137]'), ...
+    [label ': a fit with a subject was carried as one with none: ' notes]);
+n = out.summary.migration_notes.carried_as_v1;
+k = find(strcmp(n.register_rows, row));
+verifyNotEmpty(testCase, k, [label ': the run counts nothing under ' row]);
+if ~isempty(k)
+    verifyGreaterThanOrEqual(testCase, n.register_row_counts(k), 1, label);
 end
 end
 
-function verifyWholeBatch(testCase, v1s, out, sourceId, expectedLost)
-% the source SOURCEID round trips through the whole-batch check (the inverse
-% reads its input from the final batch), losing exactly EXPECTEDLOST
-verifyEmpty(testCase, out.passthrough, [sourceId ': converted, not carried']);
+function rows = carryRowsOf(out, docId)
+% the carry register rows the carried_as_v1 note of the source DOCID cites
+rows = regexp(carryDetailOf(out, docId), 'carry-\d{3}', 'match');
+rows = unique(rows);
+end
+
+function d = carryDetailOf(out, docId)
+% the DETAIL of the carried_as_v1 note of the source DOCID ('' when none)
+d = '';
+n = out.summary.migration_notes;
+if ~isfield(n, 'carried_as_v1'); return; end
+k = find(strcmp(cellstr(n.carried_as_v1.ids), docId), 1);
+if ~isempty(k); d = char(n.carried_as_v1.details{k}); end
+end
+
+function verifyWholeBatch(testCase, v1s, out, sourceIds)
+% each source of SOURCEIDS is carried and round trips through the whole-batch
+% check losing nothing (the carry is the v1 source)
 r = did2.convert.roundtrip.wholeBatch(v1s, out);
 verifyEqual(testCase, r.sources_compared, numel(v1s), 'every source compared');
-k = find(strcmp({r.failures.source_id}, sourceId));
-lost = {};
-invented = {};
-unplaced = {};
-if ~isempty(k)
-    lost = r.failures(k).lost;
-    invented = r.failures(k).invented;
-    unplaced = r.failures(k).unplaced;
+for j = 1:numel(sourceIds)
+    sourceId = sourceIds{j};
+    k = find(strcmp({r.failures.source_id}, sourceId));
+    verifyEmpty(testCase, k, sprintf('%s: the round trip of the carry failed', sourceId));
 end
-verifyEqual(testCase, reshape(sort(lost), 1, []), reshape(sort(expectedLost), 1, []), ...
-    sprintf('%s: lost %s', sourceId, strjoin(lost, ', ')));
-verifyEmpty(testCase, invented, sprintf('%s: invented %s', sourceId, strjoin(invented, ', ')));
-verifyEmpty(testCase, unplaced, sprintf('%s: unplaced %s', sourceId, strjoin(unplaced, '; ')));
 end
 
 function out = runRaw(v1)
