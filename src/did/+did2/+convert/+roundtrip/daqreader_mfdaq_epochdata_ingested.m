@@ -46,11 +46,14 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %
 %     base.id                   not rebuilt: the id is released (wholeBatch
 %                               counts it in ids_released, not as a failure)
-%     base.session_id, base.datestamp
-%                               the epoch's clock references, which
-%                               resolveEpochProbemap writes with the archive's
-%                               own creation time (rebuildBase); the bodies'
-%                               session when it has no clock reference
+%     base.session_id           the epoch's clock references (rebuildBase);
+%                               the bodies' session when it has no clock
+%                               reference
+%     base.datestamp            the bodies' creation_timestamp, which
+%                               resolveEpochProbemap writes as the archive's
+%                               own creation time (archiveBodies), when every
+%                               body holds the same one; else the first clock
+%                               reference's (VH-Lab/DID-matlab#613)
 %     base.name                 not written (v2 never writes base.name)
 %     depends_on daqreader_id   the `reader_id` of the acquisition_system each
 %                               owner observation names (`acquisition_system_id`);
@@ -62,7 +65,10 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %                               owners' 'during' anchor, refer to)
 %     daqreader_epochdata_ingested.epochtable
 %                               epochclock: each clock reference's clock, in
-%                               the order the owner observations name them,
+%                               the order the owner observations name them
+%                               (under the time model: the times framed by the
+%                               epoch whose clock owner is a device of a
+%                               system the owners name),
 %                               approx_<clock> when its clock_tolerance is 5 s
 %                               (did2.convert.epochClockReferences de-encodes
 %                               the prefix that way); t0_t1: [start; start +
@@ -296,6 +302,7 @@ clockRefs = {};
 seen = {};
 epochId = '';
 readers = {};
+devices = {};   % the devices of the systems the owners name (THE TIME MODEL, below)
 for i = 1:numel(owners)
     obs = ctxDoc(ctx, owners{i});
     if isempty(obs); continue; end
@@ -304,6 +311,9 @@ for i = 1:numel(owners)
         if isempty(sys); continue; end
         for r = edgeIds(sys, 'reader_id')
             if ~any(strcmp(readers, r{1})); readers{end+1} = r{1}; end %#ok<AGROW>
+        end
+        for dv = edgeIds(sys, 'device_id')
+            if ~isempty(dv{1}) && ~any(strcmp(devices, dv{1})); devices{end+1} = dv{1}; end %#ok<AGROW>
         end
     end
     for t = edgeIds(obs, 'time_reference_id')
@@ -326,7 +336,14 @@ end
 
 % THE TIME MODEL (did-schema #306): a statement names one time, its epoch's
 % ([an interaction has one time]); the epoch's clocks are the times framed by
-% it ([times are linked from the time, not the epoch]), in batch order
+% it ([times are linked from the time, not the epoch]), in batch order. Only
+% the archive's own: a time owned by another device ([every epoch clock time
+% names its system's device], T7, Jess Haley, 2026-12-03) is another system's
+% clock on the same epoch (B and Dab: two archives per epoch, each epoch's
+% dev_local_time read once per device; VH-Lab/DID-matlab#613). The archive's
+% devices are those of the systems its owners name (resolveEpochProbemap
+% writes the archive's clocks owned by its rig's device); when the owners
+% name no device, every time framed by the epoch is read, as before
 if isempty(clockRefs) && ~isempty(epochId) && isstruct(ctx) && isfield(ctx, 'docs')
     for k = 1:numel(ctx.docs)
         d = ctx.docs{k};
@@ -334,6 +351,9 @@ if isempty(clockRefs) && ~isempty(epochId) && isstruct(ctx) && isfield(ctx, 'doc
                 || ~any(strcmp(edgeIds(d, 'frame_id'), epochId)) ...
                 || isempty(clockText(getIn(d, 'relative_time_reference', 'value', 'clock')))
             continue;
+        end
+        if ~isempty(devices) && ~any(ismember(edgeIds(d, 'clock_owner_id'), devices))
+            continue;   % another device's clock on this epoch
         end
         clockRefs{end+1} = d; %#ok<AGROW>
     end
@@ -363,12 +383,29 @@ if ~isempty(logEpoch) && (isempty(epochId) || isempty(clockRefs))
     if isempty(clockRefs); clockRefs = refs; end
 end
 
-% base: the clock references carry the archive's own creation time
+% base: the archive's own creation time is on the bodies that carry its
+% files (resolveEpochProbemap archiveBodies stamps them with it; NDI-matlab's
+% second pass keeps a body's creation_timestamp on the sampled_body it makes
+% of it). Under the time model the epoch's clock times are shared (one per
+% epoch, clock and device, did2.convert.epochTime) and the batch keeps the
+% first writer's (epochMint's, stamped with the run's time), so they no
+% longer carry it (VH-Lab/DID-matlab#613). A batch whose bodies do not agree
+% on one stamp reads it from the clock references, as before
 base = struct('id', '', 'session_id', sessionId, 'name', '', 'datestamp', '');
 if ~isempty(clockRefs)
     rb = rebuildBase(clockRefs{1});
     base.session_id = rb.session_id;
     base.datestamp = rb.datestamp;
+end
+stamps = {};
+for k = 1:numel(bodies)
+    rb = rebuildBase(bodies{k});
+    if ~isempty(rb.datestamp) && ~any(strcmp(stamps, rb.datestamp))
+        stamps{end+1} = rb.datestamp; %#ok<AGROW>
+    end
+end
+if isscalar(stamps)
+    base.datestamp = stamps{1};
 end
 v1.base = base;
 rid = '';
