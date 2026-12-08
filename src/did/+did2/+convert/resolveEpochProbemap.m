@@ -724,8 +724,9 @@ for k = 1:n
     switch classOf{k}
         case 'epoch'
             lid = '';
-            if isfield(b, 'entity') && isstruct(b.entity)
-                lid = charField(b.entity, {'local_identifier'});
+            e = did2.document.blockOf(b, 'entity');   % either layout
+            if ~isempty(e)
+                lid = charField(e, {'local_identifier'});
             end
             if ~isempty(lid) && ~isempty(docIds{k})
                 key = epochKey(sessionIds{k}, lid);
@@ -786,11 +787,12 @@ for k = 1:n
             % class told apart by `type`; any entity that is not a record
             % (session, dataset, software, ...) can be a probemap subject or
             % the probe itself, found by its local_identifier.
-            if isfield(b, 'entity') && isstruct(b.entity) ...
+            e = did2.document.blockOf(b, 'entity');   % either layout
+            if ~isempty(e) ...
                     && ~any(strcmp(classOf{k}, {'session', 'dataset', 'software', ...
                     'operating_system', 'organization', 'person', 'protocol'})) ...
                     && ~isKey(rigDeviceIds, docIds{k})
-                lid = charField(b.entity, {'local_identifier'});
+                lid = charField(e, {'local_identifier'});
                 if ~isempty(lid) && ~isempty(docIds{k})
                     key = epochKey(sessionIds{k}, lid);
                     if ~isKey(subjectIdByKey, key); subjectIdByKey(key) = docIds{k}; end
@@ -2189,8 +2191,8 @@ for c = 1:numel(recIdsDt)
         pair = dtByRec(recIdsDt{c});
         st = a;
         if isa(st, 'did2.document'); st = st.toStruct(); end
-        st.value.data_type = pair{1};
-        if ~isempty(pair{2}); st.value.source_data_type = pair{2}; end
+        st = setBlockField(st, 'value', 'data_type', pair{1});
+        if ~isempty(pair{2}); st = setBlockField(st, 'value', 'source_data_type', pair{2}); end
         res = did2.convert.v1_to_v2({st}, ...
             'Validate',      options.Validate, ...
             'SchemaCache',   options.SchemaCache, ...
@@ -2818,10 +2820,10 @@ function t = elementTypeOfAssertionExact(b)
 % the value name of an `element type` term assertion, exactly as written
 % (edge blanks aside); '' for any other document
 t = '';
-if ~isfield(b, 'term') || ~isstruct(b.term) || ~isscalar(b.term) || ~isfield(b.term, 'value')
+v = kindCellOf(b, 'term');   % either layout
+if isempty(v)
     return;
 end
-v = b.term.value;
 if isstruct(v) && isscalar(v) && isfield(v, 'name') && ~isempty(v.name)
     t = strtrim(char(v.name));
 end
@@ -2916,14 +2918,13 @@ function [variableName, valueNode] = assertionTerms(b)
 % an assertion's variable name and its term value's node ('' when absent)
 variableName = '';
 valueNode = '';
-if isfield(b, 'statement') && isstruct(b.statement) && isfield(b.statement, 'variable')
-    v = b.statement.variable;
+st = did2.document.blockOf(b, 'statement');   % either layout
+if ~isempty(st) && isfield(st, 'variable')
+    v = st.variable;
     if isstruct(v) && isfield(v, 'name'); variableName = char(v.name); end
 end
-if isfield(b, 'term') && isstruct(b.term) && isfield(b.term, 'value')
-    v = b.term.value;
-    if isstruct(v) && isfield(v, 'node'); valueNode = char(v.node); end
-end
+v = kindCellOf(b, 'term');
+if isstruct(v) && isfield(v, 'node'); valueNode = char(v.node); end
 end
 
 function rel = mkWiring(probeId, acqSystemId, channels, anchorId, sessionId, datestamp)
@@ -3858,8 +3859,8 @@ for k = 1:numel(bodies)
         % the time model: the epoch a time is onto is its frame
         r = depValueOf(b, 'frame_id');
         if ~isempty(r); referentOf(docIds{k}) = r; end
-    elseif strcmp(classOf{k}, 'epoch') && isfield(b, 'entity') && isstruct(b.entity)
-        lid = charField(b.entity, {'local_identifier'});
+    elseif strcmp(classOf{k}, 'epoch') && ~isempty(did2.document.blockOf(b, 'entity'))
+        lid = charField(did2.document.blockOf(b, 'entity'), {'local_identifier'});
         if ~isempty(lid); epochLidOf(docIds{k}) = lid; end
     end
 end
@@ -4010,9 +4011,10 @@ for i = 1:numel(archiveIdxAll)
         [files, ~, memberNames] = archiveBodies(b, {ownerId}, sp, [], report);
         key = stimulusLogKey(es, rdr);
         for m = 1:numel(files)
-            files{m}.data_body.notes = [key ' ' char(files{m}.data_body.notes) ...
+            files{m} = setBlockField(files{m}, 'data_body', 'notes', [key ' ' ...
+                char(did2.document.blockOf(files{m}, 'data_body').notes) ...
                 ' Owned by the epoch''s ' kindText(kind) ...
-                ' ([stimulus log owned by its presentation], Jess Haley, 2026-11-19).'];
+                ' ([stimulus log owned by its presentation], Jess Haley, 2026-11-19).']);
         end
         made = [made, files]; %#ok<AGROW>
     catch err
@@ -4390,8 +4392,9 @@ for w = 1:numel(wirings)
         continue;
     end
     conds = {};
-    if isfield(b, 'directed_relation') && isfield(b.directed_relation, 'conditions')
-        conds = b.directed_relation.conditions;
+    dr = did2.document.blockOf(b, 'directed_relation');   % either layout
+    if ~isempty(dr) && isfield(dr, 'conditions')
+        conds = dr.conditions;
     elseif isfield(b, 'conditions')
         conds = b.conditions;
     end
@@ -4462,10 +4465,18 @@ function t = elementTypeOfAssertion(b)
 % The value of +migrators_j/element.m's `element type` term assertion (the v1
 % element.type, e.g. 'spikes'), lower-cased; '' for any other document.
 t = '';
-if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-        || ~isfield(b.statement, 'variable'); return; end
-v = b.statement.variable;
+st = did2.document.blockOf(b, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable'); return; end
+v = st.variable;
 if ~(isstruct(v) && isfield(v, 'name') && strcmp(char(v.name), 'element type')); return; end
+if isFlatBody(b)
+    % a flat document's value cell is the one field named for its kind
+    x = kindCellOf(b, '');
+    if isstruct(x) && isscalar(x) && isfield(x, 'name') && ~isempty(x.name)
+        t = lower(strtrim(char(x.name)));
+    end
+    return;
+end
 fn = fieldnames(b);
 for i = 1:numel(fn)
     x = b.(fn{i});
@@ -4481,13 +4492,13 @@ function node = equipmentKindOfAssertion(b)
 % The node of +migrators_j/element.m's Equipment Type (NCIT:C178920) term
 % assertion (a device's kind); '' for any other document.
 node = '';
-if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-        || ~isfield(b.statement, 'variable'); return; end
-v = b.statement.variable;
+st = did2.document.blockOf(b, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable'); return; end
+v = st.variable;
 if ~(isstruct(v) && isscalar(v) && isfield(v, 'node') && strcmp(char(v.node), 'NCIT:C178920')); return; end
-if isfield(b, 'term') && isstruct(b.term) && isscalar(b.term) && isfield(b.term, 'value') ...
-        && isstruct(b.term.value) && isscalar(b.term.value) && isfield(b.term.value, 'node')
-    node = char(b.term.value.node);
+c = kindCellOf(b, 'term');
+if isstruct(c) && isscalar(c) && isfield(c, 'node')
+    node = char(c.node);
 end
 end
 
@@ -4717,9 +4728,10 @@ end
 function [dt, sdt] = valueDataType(b)
 % the statement's value.data_type / source_data_type, '' when absent
 dt = ''; sdt = '';
-if isstruct(b) && isfield(b, 'value') && isstruct(b.value)
-    if isfield(b.value, 'data_type'); dt = char(b.value.data_type); end
-    if isfield(b.value, 'source_data_type'); sdt = char(b.value.source_data_type); end
+vb = did2.document.blockOf(b, 'value');   % either layout
+if isstruct(vb) && ~isempty(vb)
+    if isfield(vb, 'data_type'); dt = char(vb.data_type); end
+    if isfield(vb, 'source_data_type'); sdt = char(vb.source_data_type); end
 end
 end
 
@@ -4820,11 +4832,11 @@ function [clk, startSec, dur] = timeModelRefValue(b)
 % exp_global_time, or utc with `Z` (did2.convert.epochTime). A time with no
 % reading states no clock (clk ''), as today's "during" anchor.
 clk = ''; startSec = []; dur = [];
-if ~isfield(b, 'time_reference') || ~isstruct(b.time_reference) ...
-        || ~isfield(b.time_reference, 'value') || ~isstruct(b.time_reference.value)
+tr = did2.document.blockOf(b, 'time_reference');   % either layout
+if isempty(tr) || ~isfield(tr, 'value') || ~isstruct(tr.value)
     return;
 end
-v = b.time_reference.value;
+v = tr.value;
 if ~isfield(v, 'start') || ~isstruct(v.start) || isempty(v.start); return; end
 s0 = v.start;
 if isfield(s0, 'seconds') && ~isempty(s0.seconds)
@@ -4855,8 +4867,9 @@ function o = timeKeyOrigin(b)
 % regular time covariate, along its time dimension); the dimension itself is
 % not consulted, since the origin lives only on the covariate.
 o = [];
-if ~isstruct(b) || ~isfield(b, 'data') || ~isstruct(b.data) || ~isfield(b.data, 'covariates'); return; end
-cs = b.data.covariates;
+db = did2.document.blockOf(b, 'data');   % either layout
+if isempty(db) || ~isfield(db, 'covariates'); return; end
+cs = db.covariates;
 if iscell(cs); cs = [cs{:}]; end
 for k = 1:numel(cs)
     if ~isfield(cs(k), 'variable'); continue; end
@@ -4894,9 +4907,9 @@ function tf = isSorterVariable(b)
 % picks batch 1] (2), Jess Haley, 2026-11-03), compared by node first, or, in a
 % batch migrated before it, the label 'spike cluster assignment'
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-        || ~isfield(b.statement, 'variable'); return; end
-v = b.statement.variable;
+st = did2.document.blockOf(b, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable'); return; end
+v = st.variable;
 if isstruct(v) && isfield(v, 'node') && strcmpi(strtrim(char(v.node)), 'OBI:0000648')
     tf = true;
 elseif isstruct(v) && isfield(v, 'name')
@@ -5000,11 +5013,11 @@ end
 function r = relationOf(b)
 % the relation term, {node, name} (a bare name from an older writer as {'', name})
 r = struct('node', '', 'name', '');
-if ~isfield(b, 'directed_relation') || ~isstruct(b.directed_relation) ...
-        || ~isfield(b.directed_relation, 'relation')
+dr = did2.document.blockOf(b, 'directed_relation');   % either layout
+if isempty(dr) || ~isfield(dr, 'relation')
     return;
 end
-v = b.directed_relation.relation;
+v = dr.relation;
 if isstruct(v) && isscalar(v)
     if isfield(v, 'node'); r.node = char(v.node); end
     if isfield(v, 'name'); r.name = char(v.name); end
@@ -5048,6 +5061,18 @@ if ~hasInstrument
     return;
 end
 kinds = {'voltage', 'current', 'time', 'acceleration', 'temperature', 'intensity'};
+if isFlatBody(body)
+    % flat: the kind is in the class chain, and its cell is written only when
+    % the value is inline ([the one-kind-cell rule], Jess Haley, 2026-12-03)
+    for k = 1:numel(kinds)
+        if ~isempty(did2.document.blockOf(body, kinds{k}))
+            c = kindCellOf(body, kinds{k});
+            tf = isempty(c);
+            return;
+        end
+    end
+    return;
+end
 for k = 1:numel(kinds)
     if isfield(body, kinds{k})
         blk = body.(kinds{k});
@@ -5096,11 +5121,14 @@ if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     cn = char(b.document_class.class_name);
 end
-if strcmp(cn, 'entity') && isfield(b, 'entity') && isstruct(b.entity) ...
-        && isfield(b.entity, 'type')
+e = [];
+if strcmp(cn, 'entity')
+    e = did2.document.blockOf(b, 'entity');   % either layout
+end
+if strcmp(cn, 'entity') && ~isempty(e) && isfield(e, 'type')
     % by node: the stored name is the ontology label ("recording epoch",
     % "Session"; [vocabulary nodes] L1, L2), the handle is 'epoch', 'session'
-    t = did2.build.vocabularyHandle('entity_type', b.entity.type);
+    t = did2.build.vocabularyHandle('entity_type', e.type);
     if ~isempty(t); cn = t; end
 elseif ~isempty(cn)
     cn = did2.convert.statementKind(b);
@@ -5108,10 +5136,55 @@ end
 end
 
 function v = baseField(b, name)
+% B's `base` field NAME as char, '' when absent. A FLAT document (isFlatBody)
+% keeps the two fields `base` declares, `id` and `creation_timestamp`, at its
+% top level (did-schema #414, [flat document layout is the target], Jess
+% Haley, 2026-11-30); any other name ('name', 'datestamp') is not a base
+% field there and reads as '' (a flat entity's own `name` is not base.name).
 v = '';
-if isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
+if isFlatBody(b)
+    if any(strcmp(name, {'id', 'creation_timestamp'})) && isfield(b, name)
+        x = b.(name);
+        if ischar(x) || isstring(x); v = char(x); end
+    end
+elseif isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
     x = b.base.(name);
     if ischar(x) || isstring(x); v = char(x); end
+end
+end
+
+function tf = isFlatBody(b)
+% a FLAT v2 document: top-level `id` and no `base` block, the shape
+% did2.document.idOf reads as flat (did-schema #414). Every did_v1 document,
+% and every v2 document while did-schema has no "layout": "flat", is nested.
+tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
+end
+
+function c = kindCellOf(b, kind)
+% the value cell of B's value kind KIND ('term', 'voltage', ...), [] when B
+% holds none. NESTED: B.(KIND).value, as before. FLAT: the cell
+% did2.schema.cache/valueCellIn reads, the field named for the kind ([a
+% quantity cell is named for its kind], Jess Haley, 2026-12-02; [no kind
+% value alias], 2026-12-03), when KIND is in B's class chain; KIND '' takes
+% the cell of whatever kind B has.
+c = [];
+if ~isstruct(b) || ~isscalar(b); return; end
+if isFlatBody(b)
+    if ~isempty(kind) && isempty(did2.document.blockOf(b, kind)); return; end
+    c = did2.schema.cache.shared().valueCellIn(b);
+elseif ~isempty(kind) && isfield(b, kind) && isstruct(b.(kind)) && isscalar(b.(kind)) ...
+        && isfield(b.(kind), 'value')
+    c = b.(kind).value;
+end
+end
+
+function b = setBlockField(b, block, field, v)
+% B with class BLOCK's FIELD set to V where B keeps it: at the top level of a
+% FLAT document (isFlatBody), else in the block, as before
+if isFlatBody(b)
+    b.(field) = v;
+else
+    b.(block).(field) = v;
 end
 end
 
@@ -5220,11 +5293,11 @@ function tf = isSpikeVariable(b)
 % a statement whose variable is GO:0001508 "action potential" (by node), the
 % variable +migrators_j/spikewaves writes on both its calculations
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-        || ~isfield(b.statement, 'variable')
+st = did2.document.blockOf(b, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable')
     return;
 end
-v = b.statement.variable;
+v = st.variable;
 tf = isstruct(v) && isfield(v, 'node') && strcmpi(char(v.node), 'GO:0001508');
 end
 
@@ -5261,9 +5334,9 @@ for k = find(strcmp(classOf, 'time_reference'))
     b = bodies{k};
     f = depValueOf(b, 'frame_id');
     o = depValueOf(b, 'clock_owner_id');
-    if isempty(f) || isempty(o) || ~isfield(b, 'time_reference') ...
-            || ~isfield(b.time_reference, 'value'); continue; end
-    key = readingKeyOf(f, b.time_reference.value);
+    tr = did2.document.blockOf(b, 'time_reference');   % either layout
+    if isempty(f) || isempty(o) || isempty(tr) || ~isfield(tr, 'value'); continue; end
+    key = readingKeyOf(f, tr.value);
     if isempty(key); continue; end
     if isKey(owners, key)
         owners(key) = unique([owners(key), {o}]);
@@ -5325,7 +5398,7 @@ function crefs = ownedByExtent(crefs, owners, epochId, sessionId)
 for c = 1:numel(crefs)
     t = crefs{c};
     if ~isempty(depValueOf(t, 'clock_owner_id')); continue; end
-    key = readingKeyOf(epochId, t.time_reference.value);
+    key = readingKeyOf(epochId, did2.document.blockOf(t, 'time_reference').value);
     if isempty(key) || ~isKey(owners, key) || ~isscalar(owners(key)); continue; end
     o = owners(key);
     t = setClockOwner(t, o{1});
@@ -5336,7 +5409,7 @@ end
 function t = setClockOwner(t, owner)
 % the same time with clock_owner_id OWNER, under the id did2.convert.epochTime
 % gives (epoch, clock, owner)
-v = t.time_reference.value;
+v = did2.document.blockOf(t, 'time_reference').value;   % either layout
 frame = depValueOf(t, 'frame_id');
 clk = 'dev_local_time';
 if isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
