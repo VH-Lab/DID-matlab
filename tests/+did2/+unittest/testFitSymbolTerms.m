@@ -353,13 +353,29 @@ prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 loaded = did2.schema.cache.shared();
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(loaded.schemaPath));
-% undeclared (the loaded schema): an unnamed coefficient builds
-curve(testCase, loaded, '');
-% declared on a copy: named builds, unnamed is refused under the rule's name
-c = ruleCopy(testCase, loaded.schemaPath);
+if declaresFitRule(loaded.schemaPath)
+    % did-schema declares the rule on tuning_curve (did-schema #474,
+    % [fit symbols unique across the fit]): the loaded schema is the
+    % declared case
+    c = loaded;
+else
+    % undeclared (the loaded schema): an unnamed coefficient builds
+    curve(testCase, loaded, '');
+    % declared on a copy
+    c = ruleCopy(testCase, loaded.schemaPath);
+end
+% declared: named builds, unnamed is refused under the rule's name
 curve(testCase, c, 'Rm');
 err = refused(testCase, @() curve(testCase, c, ''));
 verifySubstring(testCase, err.message, 'fit_symbols_named');
+end
+
+function tf = declaresFitRule(schemaPath)
+% true when the schema set at SCHEMAPATH declares fit_symbols_named on
+% tuning_curve, as did-schema does once #474's schema half lands
+d = dir(fullfile(schemaPath, '**', 'tuning_curve.json'));
+tf = numel(d) == 1 && contains(fileread(fullfile(d(1).folder, d(1).name)), ...
+    '"fit_symbols_named"');
 end
 
 % ===================== helpers ============================================
