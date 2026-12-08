@@ -13,23 +13,16 @@ function checkTerm(def, t, path)
 %     - a schema with no term registry (did-schema main);
 %     - a field whose binding lists its own values (entity.type, a
 %       relation, a clock): that list already governs it;
-%     - a model fit's variable, coefficient and constraint names (model_fit
-%       ... independent_variables.variable, dependent_variable.variable,
-%       coefficients.variable, constraints.variable; on model_fit and its
-%       copies in tuning_curve and contrast_sensitivity, the only classes
-%       that declare these field names): each is named by its symbol in the
-%       model's equation ('x', 'R', 'Rm', 's'), a term or a label; its node,
-%       when it has one, still says what kind of quantity it is. Decided by
-%       Jess Haley in did-schema docs/plans/did_v2_go_forward_class_audit.md:
-%       [unbound term fields sorted] (2026-11-10) item (2), a fit's
-%       `independent_variables.variable`, `dependent_variable.variable`,
-%       `coefficients.variable` and `constraints.variable` are open by
-%       design (a model's own symbols, a term or a label); [tuning fit
-%       coefficients named by symbol] (2026-11-11), a fit names "each
-%       coefficient (and each constraint) by its symbol in the writer's
-%       equation". The exemption is the field's path alone, so the
-%       unregistered-terms census (did2.build.unregisteredTerms, filled
-%       only here) skips exactly what the builder lets through.
+%
+%   A model fit's variable, coefficient and constraint names
+%   (independent_variables.variable, dependent_variable.variable,
+%   coefficients.variable, constraints.variable) ARE checked: each holds a
+%   registered term for what it means, and the writer's own symbol ('Rm',
+%   'c50') is in `symbol` (Decided by Jess Haley, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md [fit symbols need term nodes],
+%   2026-12-03, G1-G3, which changes [unbound term fields sorted] (2) and
+%   [tuning fit coefficients named by symbol]; did-schema #474). They were
+%   exempt until did-schema bound them `required` (did-schema #516).
 %
 %   A statement's own value term (term.value, a chemical's substance) IS
 %   checked, like a variable (Jess Haley, 2026-10-20: value terms are
@@ -48,9 +41,7 @@ collecting = did2.build.unregisteredTerms('-collecting');
 if ~armed && ~collecting
     return;
 end
-if hasValueSet(def) ...
-        || ~isempty(regexp(path, ['\.(independent_variables|dependent_variable|coefficients|constraints)' ...
-            '(\(\d+\))?\.variable$'], 'once'))
+if hasValueSet(def)
     return;
 end
 ix = did2.schema.termIndex();
