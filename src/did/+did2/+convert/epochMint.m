@@ -26,8 +26,8 @@ function [result, report] = epochMint(result, options)
 %       syncrule_mapping, pyraview, spikewaves,
 %       spike_extraction_parameters_modification, vmspikefilteringparameters
 %   BATCH-PASS-EMITS: epochid -> document: epoch
-%   BATCH-PASS-EMITS: element_epoch -> document: relative_reference
-%   BATCH-PASS-EMITS: acquisition_epoch -> document: relative_reference
+%   BATCH-PASS-EMITS: element_epoch -> document: time_reference
+%   BATCH-PASS-EMITS: acquisition_epoch -> document: time_reference
 %   BATCH-PASS-EMITS: daqmetadatareader_epochdata_ingested -> nothing: the loop
 %       only STAMPS the `epoch_id` edge onto the body and re-runs the ARMED
 %       per-class migrator, which on did-schema #88 declines (its target

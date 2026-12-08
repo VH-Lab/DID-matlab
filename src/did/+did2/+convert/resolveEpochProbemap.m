@@ -35,22 +35,30 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   instrument_id edge. The same documents are also listed under
 %   epochfiles_ingested, whose probe-map rows and files they are built from.
 %
-%   BATCH-PASS-CONSUMES: epochfiles_ingested, element_epoch, acquisition_epoch, pyraview, element
-%   BATCH-PASS-EMITS: epochfiles_ingested -> document: observation+voltage, observation+current, observation+time, observation+acceleration, observation+temperature, manipulation+term, ingestion_manifest, relative_reference, opaque_body, observation+intensity, directed_relation, observation+logical, manipulation+voltage
-%   BATCH-PASS-EMITS: element_epoch -> document: observation+time, opaque_body, relative_time_reference
-%   BATCH-PASS-EMITS: acquisition_epoch -> document: observation+time, opaque_body, relative_time_reference
+%   `daqreader_mfdaq_epochdata_ingested` is consumed because its epoch table
+%   and files are read here: each clock it states with times becomes the
+%   epoch's `time_reference` on that clock (did2.convert.epochClockReferences)
+%   and each file a data body (`opaque_body`) of the epoch's recording
+%   observation; the archive is then retired (`archive_docs_retired`), or kept
+%   whole with a carry row when any of that fails (carry-191).
+%
+%   BATCH-PASS-CONSUMES: epochfiles_ingested, element_epoch, acquisition_epoch, pyraview, element, daqreader_mfdaq_epochdata_ingested
+%   BATCH-PASS-EMITS: epochfiles_ingested -> document: observation+voltage, observation+current, observation+time, observation+acceleration, observation+temperature, manipulation+term, ingestion_manifest, time_reference, opaque_body, observation+intensity, directed_relation, observation+logical, manipulation+voltage
+%   BATCH-PASS-EMITS: element_epoch -> document: observation+time, opaque_body, time_reference
+%   BATCH-PASS-EMITS: acquisition_epoch -> document: observation+time, opaque_body, time_reference
 %   BATCH-PASS-EMITS: pyraview -> nothing: its level bodies (minted by
 %       +migrators_j/pyraview through epochMint) are RE-POINTED to the epoch's
 %       recording observation and its separate observation retired; nothing
 %       new is minted for it here, so crediting it would count epochMint's
 %       emission twice.
-%   BATCH-PASS-EMITS: element -> document: observation+voltage, observation+current, observation+intensity, observation+acceleration, observation+temperature, observation+time, opaque_body, relative_time_reference
+%   BATCH-PASS-EMITS: element -> document: observation+voltage, observation+current, observation+intensity, observation+acceleration, observation+temperature, observation+time, opaque_body, time_reference
+%   BATCH-PASS-EMITS: daqreader_mfdaq_epochdata_ingested -> document: time_reference, opaque_body
 %
 %   WHAT IT READS AND WRITES (tools/batch_pass_order.py derives and checks the
 %   pass order from these; [migration reliability practices] (c), Jess Haley,
 %   2026-10-26). Read from this file's code, class by class.
 %   BATCH-PASS-READS: element_epoch, acquisition_epoch, epochfiles_ingested,
-%       daqmetadatareader_epochdata_ingested, sampled_body(pyraview level),
+%       daqmetadatareader_epochdata_ingested, daqreader_mfdaq_epochdata_ingested, sampled_body(pyraview level),
 %       entity(epoch), acquisition_system, acquisition_configuration,
 %       directed_relation(element lineage),
 %       directed_relation(observes), entity(element), result.element_subjects,
