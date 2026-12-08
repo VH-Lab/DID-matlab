@@ -126,8 +126,8 @@ for k = ctxReferrers(ctx, nav)
     b = ctx.docs{k};
     if did2.convert.isAcquisitionConfiguration(classNameOf(b)) ...
             && any(strcmp(edgeIds(b, 'epoch_file_pattern_id'), nav))
-        systems{end+1} = char(b.base.id); %#ok<AGROW>
-        wiredTo = [wiredTo, {char(b.base.id)}, edgeIds(b, 'device_id')]; %#ok<AGROW>
+        systems{end+1} = char(did2.document.idOf(b)); %#ok<AGROW>
+        wiredTo = [wiredTo, {char(did2.document.idOf(b))}, edgeIds(b, 'device_id')]; %#ok<AGROW>
     end
 end
 
@@ -142,14 +142,14 @@ for a = ctxReferrers(ctx, epochId)
             || ~any(strcmp(edgeIds(anchor, 'referent_id'), epochId))
         continue;
     end
-    for s = ctxReferrers(ctx, char(anchor.base.id))
+    for s = ctxReferrers(ctx, char(did2.document.idOf(anchor)))
         st = ctx.docs{s};
-        if isWiring(st, char(anchor.base.id), wiredTo)
+        if isWiring(st, char(did2.document.idOf(anchor)), wiredTo)
             wirings(end+1) = s; %#ok<AGROW>
             continue;
         end
         if ~any(strcmp(classNameOf(st), {'observation', 'manipulation'})) ...
-                || ~any(strcmp(edgeIds(st, 'time_reference_id'), char(anchor.base.id)))
+                || ~any(strcmp(edgeIds(st, 'time_reference_id'), char(did2.document.idOf(anchor))))
             continue;
         end
         if ~any(strcmp(systemIdOf(st, ctx), systems))
@@ -257,7 +257,7 @@ instrumentId = firstEdge(w, 'child_id');
 % (the rig: the parent, or the acquisition_system whose device the parent is)
 sysId = firstEdge(w, 'parent_id');
 sys = rigSystem(sysId, {}, ctx);
-if ~isempty(sys); sysId = char(sys.base.id); end
+if ~isempty(sys); sysId = char(did2.document.idOf(sys)); end
 st = struct('base', struct('id', getIn(w, 'base', 'id')), ...
     'depends_on', struct('name', {'instrument_id', 'acquisition_system_id', ...
     'time_reference_id'}, 'value', {instrumentId, sysId, ...
@@ -321,7 +321,7 @@ ref = '';
 instrumentId = firstEdge(st, 'instrument_id');
 inst = ctxDoc(ctx, instrumentId);
 if isempty(inst)
-    why{end+1} = sprintf('statement %s: its instrument is not in the batch', char(st.base.id));
+    why{end+1} = sprintf('statement %s: its instrument is not in the batch', char(did2.document.idOf(st)));
 else
     instEntity = getIn(inst, 'entity');
     [name, r] = did2.convert.elementNameReferenceApart(fieldText(instEntity, 'name'), ...
@@ -344,7 +344,7 @@ dev = '';
 ac = ctxDoc(ctx, firstEdge(st, 'acquisition_channels_id'));
 sys = ctxDoc(ctx, systemIdOf(st, ctx));
 if isempty(sys)
-    why{end+1} = sprintf('statement %s: its acquisition system is not in the batch', char(st.base.id));
+    why{end+1} = sprintf('statement %s: its acquisition system is not in the batch', char(did2.document.idOf(st)));
 else
     % its own name field, under either class name ([acquisition
     % configuration renamed]); its block is named after its class
@@ -357,7 +357,7 @@ else
     if ~isempty(ac)
         [groups, bad] = channelText(getIn(ac, 'acquisition_channels'), prefixes);
     else
-        [groups, bad] = wiringText(st, ctx, [{char(sys.base.id)}, edgeIds(sys, 'device_id')], prefixes);
+        [groups, bad] = wiringText(st, ctx, [{char(did2.document.idOf(sys))}, edgeIds(sys, 'device_id')], prefixes);
     end
     why = [why, bad];
     if ~isempty(groups)
@@ -368,7 +368,7 @@ end
 subj = ctxDoc(ctx, firstEdge(st, 'entity_id'));
 subject = '';
 if isempty(subj)
-    why{end+1} = sprintf('statement %s: its entity is not in the batch', char(st.base.id));
+    why{end+1} = sprintf('statement %s: its entity is not in the batch', char(did2.document.idOf(st)));
 else
     subject = fieldText(getIn(subj, 'entity'), 'local_identifier');
 end
@@ -419,7 +419,7 @@ if isscalar(kindNodes)
         return;
     end
 end
-why = sprintf('statement %s: its instrument states no element type', char(st.base.id));
+why = sprintf('statement %s: its instrument states no element type', char(did2.document.idOf(st)));
 end
 
 function id = systemIdOf(st, ctx)
@@ -481,7 +481,7 @@ if isempty(hits)
 end
 if numel(hits) > 1
     why{end+1} = sprintf('statement %s: its probe has %d wiring relations to its rig in this epoch', ...
-        char(st.base.id), numel(hits));
+        char(did2.document.idOf(st)), numel(hits));
 end
 conds = getIn(hits{1}, 'conditions');
 if isempty(conds)

@@ -997,7 +997,7 @@ for k = 1:n
                 end
                 ids = cell(1, numel(crefs));
                 for c = 1:numel(crefs)
-                    ids{c} = char(crefs{c}.base.id);
+                    ids{c} = char(did2.document.idOf(crefs{c}));
                     clockBodyById(ids{c}) = crefs{c};
                 end
                 clockIdsByArchive(cak) = ids;
@@ -1138,7 +1138,7 @@ for k = 1:n
             anchorId = anchorByEpochId(epochDocId);
         else
             anchor = mkEpochAnchor(epochDocId, sid, datestamp);
-            anchorId = anchor.base.id;
+            anchorId = did2.document.idOf(anchor);
             anchorByEpochId(epochDocId) = anchorId;
             anchorBodyById(anchorId) = anchor;
             report.epoch_anchors_minted = report.epoch_anchors_minted + 1;
@@ -1210,7 +1210,7 @@ for k = 1:n
                     report.wiring_parent_device = report.wiring_parent_device + 1;
                     acBody = mkWiring(instrumentId, wiringParent, channels, ...
                         anchorId, sid, datestamp);
-                    acId = acBody.base.id;
+                    acId = did2.document.idOf(acBody);
                     acIdByKey(ak) = acId;
                     acBodyById(acId) = acBody;
                     acSubjectById(acId) = char(subjectId);
@@ -1297,12 +1297,12 @@ for k = 1:n
             obs = mkObservation(entries(e), subjectId, instrumentId, ...
                 oneTime([{anchorId}, clockIds]), sid, datestamp, acqSystemId, modeMethod);
             newBodies{end+1} = obs;                 %#ok<AGROW>
-            specObsIds{end+1} = obs.base.id;        %#ok<AGROW>
+            specObsIds{end+1} = did2.document.idOf(obs);        %#ok<AGROW>
             if ~isempty(instrumentId)
-                obsPairById(obs.base.id) = [char(instrumentId) '|' char(subjectId)];
-                modeNodeByObsId(obs.base.id) = modeNodeOf(modeMethod);
+                obsPairById(did2.document.idOf(obs)) = [char(instrumentId) '|' char(subjectId)];
+                modeNodeByObsId(did2.document.idOf(obs)) = modeNodeOf(modeMethod);
                 rk = recKey(instrumentId, epochDocId, entries(e).class, entries(e).mixin);
-                if ~isKey(recByInstrEpoch, rk); recByInstrEpoch(rk) = obs.base.id; end
+                if ~isKey(recByInstrEpoch, rk); recByInstrEpoch(rk) = did2.document.idOf(obs); end
             end
             newGroupAnchor{end+1} = anchorId;       %#ok<AGROW>
             newGroupAc{end+1} = acId;               %#ok<AGROW>
@@ -1316,14 +1316,14 @@ for k = 1:n
                         obs30Id = docIds{hits{1}};
                         if ~isempty(obs30Id) && ~any(strcmp(obs30Id, retire30Ids))
                             retire30Ids{end+1} = obs30Id;         %#ok<AGROW>
-                            retireReplacementIds(obs30Id) = {obs.base.id};
+                            retireReplacementIds(obs30Id) = {did2.document.idOf(obs)};
                             anchorId30 = depValueOf(bodies{hits{1}}, 'time_reference_id');
                             if ~isempty(anchorId30)
                                 retire30AnchorCand(anchorId30) = {obs30Id};
                             end
                         elseif ~isempty(obs30Id) && isKey(retireReplacementIds, obs30Id)
                             retireReplacementIds(obs30Id) = ...
-                                [retireReplacementIds(obs30Id), {obs.base.id}];
+                                [retireReplacementIds(obs30Id), {did2.document.idOf(obs)}];
                         end
                     elseif numel(hits) > 1
                         report.retire_skipped_ambiguous = ...
@@ -1362,8 +1362,8 @@ for k = 1:n
         newGroupAnchor{end+1} = mAnchor;       %#ok<AGROW>
         newGroupAc{end+1} = mAc;               %#ok<AGROW>
         newGroupClock{end+1} = {};             %#ok<AGROW>
-        specManipIds{end+1} = manip.base.id;   %#ok<AGROW>
-        manipSrcById(char(manip.base.id)) = char(docIds{k});
+        specManipIds{end+1} = did2.document.idOf(manip);   %#ok<AGROW>
+        manipSrcById(char(did2.document.idOf(manip))) = char(docIds{k});
     end
 
     if ~isempty(specObsIds)
@@ -1536,7 +1536,7 @@ for i = 1:numel(acqEpochIdx)
         report.acquisition_epoch_kept_clock = report.acquisition_epoch_kept_clock + 1;
         continue;
     end
-    anchorId = anchor.base.id;
+    anchorId = did2.document.idOf(anchor);
     % keyed per series (its own extent), so the group carry below treats it as
     % any other anchor: alive only if validated, emitted only if referenced
     anchorByEpochId(['element_epoch|' docIds{k}]) = anchorId;
@@ -1562,10 +1562,10 @@ for i = 1:numel(acqEpochIdx)
         newGroupAnchor{end+1} = anchorId;    %#ok<AGROW>
         newGroupAc{end+1} = '';              %#ok<AGROW> no channels
         newGroupClock{end+1} = {};           %#ok<AGROW> its own anchor states its clock
-        spikeObsIds(stmt.base.id) = k;
-        spikeAnchorByObs(stmt.base.id) = anchorId;
-        seriesKindById(stmt.base.id) = st.counter;
-        group{end+1} = stmt.base.id; %#ok<AGROW>
+        spikeObsIds(did2.document.idOf(stmt)) = k;
+        spikeAnchorByObs(did2.document.idOf(stmt)) = anchorId;
+        seriesKindById(did2.document.idOf(stmt)) = st.counter;
+        group{end+1} = did2.document.idOf(stmt); %#ok<AGROW>
     end
     seriesGroups(k) = group;
     if ~isempty(instrumentId)
@@ -1756,7 +1756,7 @@ for a = 1:numel(aKeys)
 end
 appended = {};
 for j = 1:numel(newBodies)
-    id = newBodies{j}.base.id;
+    id = did2.document.idOf(newBodies{j});
     aid = newGroupAnchor{j};
     if ~anchorAlive(aid); continue; end          % group withheld: anchor died
     if ~isKey(producedById, id); continue; end    % this body quarantined
@@ -1958,7 +1958,7 @@ for j = 1:numel(groupKs)
             sb = spikeBodies{m};
             if isa(sb, 'did2.document'); sb = sb.toStruct(); end
             if any(ismember(depValuesOf(sb, 'owner_id'), g))
-                withdraw(char(sb.base.id)) = true;
+                withdraw(char(did2.document.idOf(sb))) = true;
                 report.spike_bodies = report.spike_bodies - 1;
             end
         catch
@@ -1969,7 +1969,7 @@ if withdraw.Count > 0
     keepA = true(1, numel(appended));
     for j = 1:numel(appended)
         a = appended{j};
-        if isa(a, 'did2.document'); aid = char(a.get('base.id')); else; aid = char(a.base.id); end
+        aid = did2.document.idOf(a);   % either layout, struct or did2.document
         keepA(j) = ~isKey(withdraw, aid);
     end
     appended = appended(keepA);
@@ -2184,7 +2184,7 @@ recIdsDt = dtByRec.keys;
 for c = 1:numel(recIdsDt)
     for m = 1:numel(appended)
         a = appended{m};
-        if isa(a, 'did2.document'); aid = char(a.get('base.id')); else; aid = char(a.base.id); end
+        aid = did2.document.idOf(a);   % either layout, struct or did2.document
         if ~strcmp(aid, recIdsDt{c}); continue; end
         pair = dtByRec(recIdsDt{c});
         st = a;
@@ -3129,8 +3129,8 @@ for k = 1:numel(ids)
             'SessionId', sid, 'Validate', false);
         if isa(t, 'did2.document'); t = t.toStruct(); end
         out{end+1} = t; %#ok<AGROW>
-        made(gKey) = char(t.base.id);
-        docsOfTime(char(t.base.id)) = cellfun(@docIdOf, out(first:end), 'UniformOutput', false);
+        made(gKey) = char(did2.document.idOf(t));
+        docsOfTime(char(did2.document.idOf(t))) = cellfun(@docIdOf, out(first:end), 'UniformOutput', false);
     end
     acBodyById(acId) = withTime(acBodyById(acId), made(gKey));
     timeOfAc(acId) = made(gKey);
@@ -3140,7 +3140,7 @@ end
 
 function id = docIdOf(d)
 % a built document's base.id
-if isa(d, 'did2.document'); id = char(d.get('base.id')); else; id = char(d.base.id); end
+id = did2.document.idOf(d);   % either layout, struct or did2.document
 end
 
 function s = epochLabel(epochStringById, epochId)
@@ -3550,7 +3550,7 @@ for s = 1:numel(specs)
             [made, nMembers, memberNames, groupOwners, report] = archiveBodies( ...
                 archive, owners, sp, ownerCtx, report);
             for mi = 1:numel(made)
-                carriedById(char(made{mi}.base.id)) = {archiveIdx, memberNames{mi}};
+                carriedById(char(did2.document.idOf(made{mi}))) = {archiveIdx, memberNames{mi}};
             end
             if ~isempty(made)
                 report.epochs_from_archive = report.epochs_from_archive + 1;
@@ -3585,7 +3585,7 @@ for s = 1:numel(specs)
     end
     pending = [pending, groupOwners, made]; %#ok<AGROW>
     for gi = 1:numel(groupOwners)
-        ownerIdOfBody(char(groupOwners{gi}.base.id)) = true;
+        ownerIdOfBody(char(did2.document.idOf(groupOwners{gi}))) = true;
     end
 end
 if isempty(pending); return; end
@@ -4001,7 +4001,7 @@ for i = 1:numel(archiveIdxAll)
                 'InstrumentId', char(stimId), 'AcquisitionSystemId', char(sysId), ...
                 'Id', did2.convert.mintId('stimulus log owner', baseField(b, 'id')), ...
                 'SessionId', sid, 'CreationTimestamp', ds, 'Validate', false);
-            ownerId = char(man.base.id);
+            ownerId = char(did2.document.idOf(man));
             made{end+1} = man; %#ok<AGROW>
         end
         % a log holds no digital, auxiliary or analog-output group, so
@@ -4026,7 +4026,7 @@ for i = 1:numel(archiveIdxAll)
         report.stimulus_log_kept_not_built = report.stimulus_log_kept_not_built + 1;
         continue;
     end
-    ids = cellfun(@(d) char(d.base.id), made, 'UniformOutput', false);
+    ids = cellfun(@(d) char(did2.document.idOf(d)), made, 'UniformOutput', false);
     plans(end+1) = struct('k', k, 'ids', {ids}, 'names', {[memberNames{:}]}, ...
         'clocks', {cids}, 'anchor', anchorId, 'kind', kind); %#ok<AGROW>
     pending = [pending, made]; %#ok<AGROW>
@@ -4174,7 +4174,7 @@ for L = 1:numel(list)
         [ownerStmt, report] = groupOwner(prefix, group, slot, archive, sp, ownerCtx, report);
         if ~isempty(ownerStmt)
             groupOwners{end+1} = ownerStmt; %#ok<AGROW>
-            bodyOwners = {char(ownerStmt.base.id)};
+            bodyOwners = {char(did2.document.idOf(ownerStmt))};
         end
     elseif strcmp(prefix, 'ai')
         report.archive_series_specimen = report.archive_series_specimen + 1;
@@ -4338,7 +4338,7 @@ switch prefix
         if isscalar(devices)
             subs = {};
             for w = 1:numel(wirings)
-                wid = char(wirings{w}.base.id);
+                wid = char(did2.document.idOf(wirings{w}));
                 if isKey(ctx.wiringSubject, wid) && ~isempty(ctx.wiringSubject(wid))
                     subs{end+1} = ctx.wiringSubject(wid); %#ok<AGROW>
                 end
@@ -4747,8 +4747,7 @@ if isempty(refIds)
     % Haley, 2026-12-02): the epoch names no time; its extents are the
     % time_reference documents framed by it (did2.convert.epochTime), other
     % than the anchor itself
-    anchorId = '';
-    if isfield(bodies{pv.anchorIdx}, 'base'); anchorId = char(bodies{pv.anchorIdx}.base.id); end
+    anchorId = did2.document.idOf(bodies{pv.anchorIdx});   % '' when it has none
     ab = bodies{pv.anchorIdx};
     if strcmp(classNameOf(ab), 'time_reference') && ~isempty(depValueOf(ab, 'clock_owner_id')) ...
             && strcmp(depValueOf(ab, 'frame_id'), pv.epochDocId)
@@ -5286,7 +5285,7 @@ for j = 1:numel(appended)
     a = appended{j};
     if isa(a, 'did2.document'); a = a.toStruct(); end
     if ~strcmp(classNameOf(a), 'time_reference'); continue; end
-    id = char(a.base.id);
+    id = char(did2.document.idOf(a));
     if isKey(seen, id)
         keep(j) = false;
     else
@@ -5344,8 +5343,8 @@ if isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
     clk = 'exp_global_time';
     if endsWith(char(v.start.datetime), 'Z'); clk = 'utc'; end
 end
-t.base.id = did2.convert.contentId(sprintf('epoch time %s on %s', clk, owner), ...
-    struct('base', struct('id', frame)));
+t = did2.document.setIdOf(t, did2.convert.contentId( ...
+    sprintf('epoch time %s on %s', clk, owner), struct('base', struct('id', frame))));
 d = reshape(t.depends_on, 1, []);
 row = d(1);
 for f = reshape(fieldnames(row), 1, [])
