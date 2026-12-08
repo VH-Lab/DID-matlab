@@ -40,7 +40,7 @@ for k = ctxReferrers(ctx, id)
     b = ctx.docs{k};
     cn = classNameOf(b);
     if strcmp(cn, 'directed_relation')
-        [node, ~] = termParts(getIn(b, 'directed_relation', 'relation'));
+        [node, ~] = termParts(getIn(did2.document.blockOf(b, 'directed_relation'), 'relation'));
         if sameCurie(node, 'RO:0002170') && ...
                 (any(strcmp(edgeIds(b, 'child_id'), id)) || any(strcmp(edgeIds(b, 'child'), id)))
             ids{end+1} = idOfDoc(b); %#ok<AGROW>

@@ -256,7 +256,7 @@ for k = 1:numel(R.members)
     mem = R.members(k);
     b = ctxDoc(ctx, mem.body_id);
     if isempty(b)
-        i = find(cellfun(@(x) strcmp(char(getIn(x, 'base', 'id')), mem.body_id), bodies), 1);
+        i = find(cellfun(@(x) strcmp(char(getIn(did2.document.blockOf(x, 'base'), 'id')), mem.body_id), bodies), 1);
         if ~isempty(i); b = bodies{i}; end
     end
     if isempty(mem.names)
@@ -415,7 +415,7 @@ v1.depends_on = struct('name', 'daqreader_id', 'value', rid);
 
 epochString = '';
 if ~isempty(epochId)
-    epochString = fieldText(getIn(ctxDoc(ctx, epochId), 'entity'), 'local_identifier');
+    epochString = fieldText(did2.document.blockOf(ctxDoc(ctx, epochId), 'entity'), 'local_identifier');
 end
 v1.epochid = struct('epochid', epochString);
 
@@ -424,7 +424,7 @@ t0t1 = zeros(2, numel(clockRefs));
 for c = 1:numel(clockRefs)
     ref = clockRefs{c};
     clk = clockText(getIn(ref, 'relative_time_reference', 'value', 'clock'));   % by node first [clock terms get nodes]
-    tol = numberOf(getIn(ref, 'time_reference', 'clock_tolerance', 'seconds'));
+    tol = numberOf(getIn(did2.document.blockOf(ref, 'time_reference'), 'clock_tolerance', 'seconds'));
     if isequal(tol, 5) && any(strcmp(clk, {'utc', 'dev_global_time', 'exp_global_time'}))
         clk = ['approx_' clk];   % NDI's approx_ clocks are the clock within 5 s (+ndi/+time/clocktype.m)
     end
@@ -520,7 +520,7 @@ for i = ctxReferrers(ctx, readerId)
     d = ctx.docs{i};
     if any(strcmp(classNameOf(d), did2.convert.acquisitionConfigurationNames())) ...
             && any(strcmp(edgeIds(d, 'reader_id'), readerId))
-        systems{end+1} = char(getIn(d, 'base', 'id')); %#ok<AGROW>
+        systems{end+1} = char(getIn(did2.document.blockOf(d, 'base'), 'id')); %#ok<AGROW>
     end
 end
 for s = 1:numel(systems)
@@ -532,7 +532,7 @@ for s = 1:numel(systems)
             for e = edgeIds(m, 'epoch_id')
                 ent = ctxDoc(ctx, e{1});
                 if isempty(ent); continue; end
-                if strcmp(fieldText(getIn(ent, 'entity'), 'local_identifier'), epochString)
+                if strcmp(fieldText(did2.document.blockOf(ent, 'entity'), 'local_identifier'), epochString)
                     epochId = e{1};
                 end
             end
@@ -571,7 +571,7 @@ for i = ctxReferrers(ctx, epochId)
         continue;   % another device's clock on this epoch
     end
     other = false;
-    for j = ctxReferrers(ctx, char(getIn(ref, 'base', 'id')))
+    for j = ctxReferrers(ctx, char(getIn(did2.document.blockOf(ref, 'base'), 'id')))
         named = edgeIds(ctx.docs{j}, 'acquisition_system_id');
         named = named(~cellfun(@isempty, named));
         if ~isempty(named) && ~any(ismember(named, systems))

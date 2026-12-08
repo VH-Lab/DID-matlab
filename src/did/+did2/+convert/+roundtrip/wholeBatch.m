@@ -888,7 +888,7 @@ tf = false;
 if ~isscalar(docs) || ~strcmp(classNameOf(docs{1}), 'assertion')
     return;
 end
-[node, ~] = termParts(getIn(docs{1}, 'statement', 'variable'));
+[node, ~] = termParts(getIn(did2.document.blockOf(docs{1}, 'statement'), 'variable'));
 tf = sameCurie(node, 'schema:copyrightYear');
 end
 
@@ -928,7 +928,7 @@ for k = 1:numel(docs)
         % the class variable by node, EMPTY:0000401 "software class"
         % ([variable terms batch 1], Jess Haley, 2026-11-19), or, migrated
         % before that decision, by the label 'ndi element class'
-        [vnode, variable] = termParts(getIn(b, 'statement', 'variable'));
+        [vnode, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
         if strcmpi(strtrim(char(vnode)), 'EMPTY:0000401') || ...
                 (isempty(strtrim(char(vnode))) && strcmpi(variable, 'ndi element class'))
             return;

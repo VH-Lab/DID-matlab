@@ -80,7 +80,7 @@ n = numel(bodies);
 used = false(1, n);
 ids = cell(1, n);
 for k = 1:n
-    ids{k} = char(getIn(bodies{k}, 'base', 'id'));
+    ids{k} = char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id'));
 end
 ds = 0;
 for k = 1:n
@@ -128,7 +128,7 @@ for k = 1:n
     end
     used(k) = true;
     b = bodies{k};
-    [vnode, vname] = termParts(getIn(b, 'statement', 'variable'));
+    [vnode, vname] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     hit = [];
     for r = 1:size(textFields, 1)
         if (~isempty(textFields{r, 1}) && sameCurie(vnode, textFields{r, 1})) ...
@@ -205,7 +205,7 @@ for k = 1:n
     end
     parent = firstId(bodies{k}, 'parent_id');
     p = find(strcmp(ids, parent) & ~used, 1);
-    rname = did2.build.vocabularyHandle('relation', getIn(bodies{k}, 'directed_relation', 'relation'));
+    rname = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(bodies{k}, 'directed_relation'), 'relation'));
     if isempty(p)
         spec.unplaced{end+1} = sprintf('the %s relation''s target was not emitted', rname);
         used(k) = true;
@@ -214,7 +214,7 @@ for k = 1:n
     used([k p]) = true;
     switch rname
         case 'has_author'
-            authors(end+1) = struct('order', getIn(bodies{k}, 'directed_relation', 'order'), ...
+            authors(end+1) = struct('order', getIn(did2.document.blockOf(bodies{k}, 'directed_relation'), 'order'), ...
                 'person', p); %#ok<AGROW>
         case 'funded_by'
             funding{end+1} = p; %#ok<AGROW>
@@ -222,7 +222,7 @@ for k = 1:n
             pubs{end+1} = p; %#ok<AGROW>
         case 'documented_by'
             [~, e] = rebuildBase(bodies{p});
-            g = asCell(getIn(bodies{p}, 'entity', 'global_identifier'));
+            g = asCell(getIn(did2.document.blockOf(bodies{p}, 'entity'), 'global_identifier'));
             if ~isempty(g); ms.FullDocumentation = char(g{1}); end
             spec.unplaced = [spec.unplaced, others(e, {'type', 'name', 'global_identifier'}, ...
                 'documentation entity')];
@@ -274,7 +274,7 @@ pid = ids{p};
 a = struct('givenName', '', 'familyName', '', ...
     'contactInformation', struct('email', ''), ...
     'digitalIdentifier', struct('identifier', ''));
-g = asCell(getIn(person, 'entity', 'global_identifier'));
+g = asCell(getIn(did2.document.blockOf(person, 'entity'), 'global_identifier'));
 for j = 1:numel(g)
     s = char(g{j});
     if startsWith(lower(s), 'orcid:')
@@ -286,7 +286,7 @@ for k = 1:numel(bodies)
     if used(k); continue; end
     b = bodies{k};
     if isStatementAbout(b, pid)
-        [vnode, ~] = termParts(getIn(b, 'statement', 'variable'));
+        [vnode, ~] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
         t = textsOf(b);
         if isempty(t); t = {''}; end
         if sameCurie(vnode, 'IAO:0020016')
@@ -298,7 +298,7 @@ for k = 1:numel(bodies)
         end
     elseif strcmp(classNameOf(b), 'directed_relation') ...
             && strcmp(firstId(b, 'child_id'), pid)
-        rname = did2.build.vocabularyHandle('relation', getIn(b, 'directed_relation', 'relation'));
+        rname = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(b, 'directed_relation'), 'relation'));
         o = find(strcmp(ids, firstId(b, 'parent_id')), 1);
         if strcmp(rname, 'affiliated_with') && ~isempty(o)
             used(k) = true;
@@ -328,7 +328,7 @@ for k = 1:numel(bodies)
         continue;
     end
     o = find(strcmp(ids, firstId(b, 'parent_id')), 1);
-    rname = did2.build.vocabularyHandle('relation', getIn(b, 'directed_relation', 'relation'));
+    rname = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(b, 'directed_relation'), 'relation'));
     if strcmp(rname, 'issued_by') && ~isempty(o)
         used(k) = true;
         used(o) = true;
@@ -341,7 +341,7 @@ end
 function p = publicationOf(body)
 [~, e] = rebuildBase(body);
 p = struct('Publication', fieldText(e, 'name'), 'DOI', '', 'PMID', '', 'PMCID', '');
-g = asCell(getIn(body, 'entity', 'global_identifier'));
+g = asCell(getIn(did2.document.blockOf(body, 'entity'), 'global_identifier'));
 for j = 1:numel(g)
     s = char(g{j});
     if startsWith(lower(s), 'doi:')

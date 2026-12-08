@@ -103,16 +103,16 @@ end
 if isempty(val)
     spec.unplaced{end+1} = 'no value document was emitted';
 else
-    if ~isequal(edgeIds(rel, 'value_id'), {getIn(val, 'base', 'id')})
+    if ~isequal(edgeIds(rel, 'value_id'), {getIn(did2.document.blockOf(val, 'base'), 'id')})
         spec.unplaced{end+1} = 'the relation does not point at the value';
     end
-    dims = getIn(val, 'data', 'dimensions');
+    dims = getIn(did2.document.blockOf(val, 'data'), 'dimensions');
     if isstruct(dims) && isscalar(dims)
         blk.n_pairs = double(dims.n);
     else
         spec.unplaced{end+1} = 'the value does not have exactly one dimension';
     end
-    covs = getIn(val, 'data', 'covariates');
+    covs = getIn(did2.document.blockOf(val, 'data'), 'covariates');
     for key = 0:1
         ix = [];
         if isstruct(covs)
@@ -134,7 +134,7 @@ end
 if isempty(ob)
     spec.unplaced{end+1} = 'no opaque_body was emitted';
 else
-    if ~isempty(val) && ~isequal(edgeIds(ob, 'owner_id'), {getIn(val, 'base', 'id')})
+    if ~isempty(val) && ~isequal(edgeIds(ob, 'owner_id'), {getIn(did2.document.blockOf(val, 'base'), 'id')})
         spec.unplaced{end+1} = 'the opaque_body is not owned by the value';
     end
     for f = {'files', 'file'}

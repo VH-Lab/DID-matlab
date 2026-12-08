@@ -24,7 +24,7 @@ if numel(tr) ~= 1
 end
 hit = 0;
 for k = 1:numel(bodies)
-    if ~used(k) && strcmp(char(getIn(bodies{k}, 'base', 'id')), tr{1})
+    if ~used(k) && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), tr{1})
         hit = k;
         break;
     end

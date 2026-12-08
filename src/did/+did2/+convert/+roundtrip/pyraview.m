@@ -145,7 +145,7 @@ elseif isscalar(methodIds)
     hit = 0;
     for k = 1:n
         if ~used(k) && strcmp(classNameOf(bodies{k}), 'method') ...
-                && strcmp(char(getIn(bodies{k}, 'base', 'id')), methodIds{1})
+                && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), methodIds{1})
             hit = k;
             break;
         end
@@ -188,7 +188,7 @@ if numel(tr) ~= 1
     spec.unplaced{end+1} = sprintf('the observation names %d time references, not one', numel(tr));
 else
     for k = 1:n
-        if ~used(k) && strcmp(char(getIn(bodies{k}, 'base', 'id')), tr{1})
+        if ~used(k) && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), tr{1})
             anchor = bodies{k};
             used(k) = true;
             break;
@@ -216,7 +216,7 @@ if ~isempty(anchor)
             hit = 0;
             for k = 1:n
                 if ~used(k) && isEntityOfType(bodies{k}, 'epoch') ...
-                        && strcmp(char(getIn(bodies{k}, 'base', 'id')), ref{1})
+                        && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), ref{1})
                     hit = k;
                     break;
                 end
@@ -225,7 +225,7 @@ if ~isempty(anchor)
                 spec.unplaced{end+1} = 'the epoch the anchor names is not among the documents';
             else
                 used(hit) = true;
-                epochString = fieldText(getIn(bodies{hit}, 'entity'), 'local_identifier');
+                epochString = fieldText(did2.document.blockOf(bodies{hit}, 'entity'), 'local_identifier');
             end
             clk = clockText(getIn(anchor, 'relative_time_reference', 'value', 'clock'));   % by node first [clock terms get nodes]
             t0 = numberOf(getIn(anchor, 'relative_time_reference', 'value', 'start', 'seconds'));
@@ -269,13 +269,13 @@ pv = struct();
 % AFO:AFR_0001916 "voltage" and the label is the observation's notes ('' when
 % it has none); an observation migrated before that decision has no node and
 % the label as its variable's name ('signal' for an empty label)
-[vnode, label] = termParts(getIn(obs, 'statement', 'variable'));
+[vnode, label] = termParts(getIn(did2.document.blockOf(obs, 'statement'), 'variable'));
 if ~isempty(strtrim(char(vnode)))
     if ~strcmpi(strtrim(char(vnode)), 'AFO:AFR_0001916')
         spec.unplaced{end+1} = sprintf('the observation''s variable is %s "%s", not voltage', ...
             vnode, label);
     end
-    pv.label = fieldText(getIn(obs, 'statement'), 'notes');
+    pv.label = fieldText(did2.document.blockOf(obs, 'statement'), 'notes');
 else
     pv.label = label;
     if strcmp(label, 'signal')
@@ -319,8 +319,8 @@ bad = {};
 rate = NaN;
 start = NaN;
 nCh = [];
-dims = asCell(getIn(b, 'data', 'dimensions'));
-covs = asCell(getIn(b, 'data', 'covariates'));
+dims = asCell(getIn(did2.document.blockOf(b, 'data'), 'dimensions'));
+covs = asCell(getIn(did2.document.blockOf(b, 'data'), 'covariates'));
 if isempty(dims) || numel(dims) > 2
     bad{end+1} = sprintf('a level body has %d dimensions, not (time[, channel])', numel(dims));
     return;

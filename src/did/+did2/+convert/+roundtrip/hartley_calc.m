@@ -82,7 +82,7 @@ end
 if isempty(leaf)
     return;
 end
-leafId = char(getIn(leaf, 'base', 'id'));
+leafId = char(getIn(did2.document.blockOf(leaf, 'base'), 'id'));
 if ~isVariable(leaf, STA)
     staTerm = STA;
     spec.unplaced{end+1} = sprintf('the calculation''s variable is "%s", not %s "%s"', ...
@@ -92,7 +92,7 @@ pLeafId = '';
 pIdx = find(isPValue);
 if isscalar(pIdx)
     pLeaf = bodies{pIdx};
-    pLeafId = char(getIn(pLeaf, 'base', 'id'));
+    pLeafId = char(getIn(did2.document.blockOf(pLeaf, 'base'), 'id'));
     % the same calculation: about the same entity, from the same inputs (it
     % rebuilds nothing of its own beyond its plane, so nothing else is compared)
     if ~isequal(edgeIds(pLeaf, 'entity_id'), edgeIds(leaf, 'entity_id')) ...
@@ -111,7 +111,7 @@ numbers = [];
 for k = find(isBody)
     b = bodies{k};
     owner = edgeIds(b, 'owner_id');
-    dims = asCell(getIn(b, 'data', 'dimensions'));
+    dims = asCell(getIn(did2.document.blockOf(b, 'data'), 'dimensions'));
     if isequal(owner, {leafId}) && numel(dims) == 3 && isempty(planes{1})
         planes{1} = b;
     elseif ~isempty(pLeafId) && isequal(owner, {pLeafId}) && numel(dims) == 3 && isempty(planes{2})
@@ -215,7 +215,7 @@ end
 
 % ---- the spike times, the stimulus sequence -------------------------------------
 if ~isempty(spike)
-    c = asCell(getIn(spike, 'data', 'covariates'));
+    c = asCell(getIn(did2.document.blockOf(spike, 'data'), 'covariates'));
     if isscalar(c)
         hrc.spiketimes = column(itemNumbers(c{1}));
     else
@@ -229,7 +229,7 @@ if ~isempty(numbers)
     % [hartley numbers stored, copies not]: one covariate per number, along frame
     cols = hartleyNumberColumns();
     hn = struct();
-    covs = asCell(getIn(numbers, 'data', 'covariates'));
+    covs = asCell(getIn(did2.document.blockOf(numbers, 'data'), 'covariates'));
     for k = 1:numel(covs)
         % [hartley column terms] (Jess Haley, 2026-11-19): by the variable's
         % node first; a covariate migrated before the terms were decided has
@@ -273,7 +273,7 @@ v1.hartley_reverse_correlation = hrc;
 v1.ngrid = ng;
 
 % ---- reverse_correlation ---------------------------------------------------------
-[methodNode, method] = termParts(getIn(leaf, 'interaction', 'method', 'term'));
+[methodNode, method] = termParts(getIn(did2.document.blockOf(leaf, 'interaction'), 'method', 'term'));
 if strcmpi(method, 'ndi.calc.vis.hartley') || sameCurie(methodNode, 'EDAM:operation_2945')
     v1.reverse_correlation = struct('method', 'Hartley');
     spec.equivalents(end+1) = struct('path', 'reverse_correlation.method', ...
@@ -297,7 +297,7 @@ function [ext, coords, bad] = planeAxes(b)
 % writer's [T; X; Y] order: the delay, X-Coordinate, Y-Coordinate dimensions
 bad = {};
 coords = {};
-dims = asCell(getIn(b, 'data', 'dimensions'));
+dims = asCell(getIn(did2.document.blockOf(b, 'data'), 'dimensions'));
 ext = zeros(1, numel(dims));
 labels = cell(1, numel(dims));
 nodes = cell(1, numel(dims));
@@ -306,7 +306,7 @@ for k = 1:numel(dims)
     [nodes{k}, labels{k}] = termParts(getIn(dims{k}, 'term'));
 end
 vals = cell(1, numel(dims));
-covs = asCell(getIn(b, 'data', 'covariates'));
+covs = asCell(getIn(did2.document.blockOf(b, 'data'), 'covariates'));
 for k = 1:numel(covs)
     a = numberOf(getIn(covs{k}, 'along'));
     if isempty(a) || a < 0 || a >= numel(dims)
@@ -339,14 +339,14 @@ tf = strcmpi(node, 'EMPTY:0000260') || strcmpi(name, 'frame');
 end
 
 function name = variableName(b)
-[~, name] = termParts(getIn(b, 'statement', 'variable'));
+[~, name] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
 end
 
 function tf = isVariable(b, term)
 % [hartley plane terms] (Jess Haley, 2026-11-18): a plane's statement is found
 % by its variable's NODE; by its name only when the variable has no node (a
 % document migrated before the terms were decided, when it was a plain label)
-[node, name] = termParts(getIn(b, 'statement', 'variable'));
+[node, name] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
 if ~isempty(strtrim(char(node)))
     tf = strcmpi(strtrim(char(node)), term.node);
 else

@@ -82,7 +82,7 @@ for k = 1:numel(bodies)
         continue;
     end
     if strcmp(cn, 'assertion')
-        [vnode, variable] = termParts(getIn(b, 'statement', 'variable'));
+        [vnode, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
         if strcmpi(strtrim(char(vnode)), 'EMPTY:0000401') || ...
                 (isempty(strtrim(char(vnode))) && strcmpi(variable, 'ndi element class'))
             for e = edgeIds(b, 'entity_id')
@@ -157,7 +157,7 @@ for k = 1:numel(devices)
         by = {};
         if isKey(anyLinks, id); by = anyLinks(id); end
         c.devices_gained(end+1) = struct('id', id, ...
-            'local_identifier', fieldText(getIn(e, 'entity'), 'local_identifier'), ...
+            'local_identifier', fieldText(did2.document.blockOf(e, 'entity'), 'local_identifier'), ...
             'by', strjoin(by, ','));
     end
     if ~after && ~isAsserted
@@ -176,7 +176,7 @@ for k = ctxReferrers(ctx, id)
         case 'observation'
             tf = any(strcmp(edgeIds(b, 'instrument_id'), id));
         case 'directed_relation'
-            [node, ~] = termParts(getIn(b, 'directed_relation', 'relation'));
+            [node, ~] = termParts(getIn(did2.document.blockOf(b, 'directed_relation'), 'relation'));
             tf = sameCurie(node, 'RO:0002170') && ...
                 (any(strcmp(edgeIds(b, 'child_id'), id)) || any(strcmp(edgeIds(b, 'child'), id)));
     end
@@ -220,7 +220,7 @@ for k = 1:numel(refs)
             whys{end+1} = 'relative to an epoch of another session'; %#ok<AGROW>
         elseif strcmp(classNameOf(e), 'entity')
             try
-                h = char(did2.build.vocabularyHandle('entity_type', getIn(e, 'entity', 'type')));
+                h = char(did2.build.vocabularyHandle('entity_type', getIn(did2.document.blockOf(e, 'entity'), 'type')));
             catch
                 h = '?';
             end

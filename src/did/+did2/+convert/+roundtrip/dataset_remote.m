@@ -75,7 +75,7 @@ if ~isempty(ctx)
 end
 spec.unplaced = [spec.unplaced, others(entity, dsOwn, 'dataset entity')];
 cloudId = '';
-gids = asCell(getIn(ds, 'entity', 'global_identifier'));
+gids = asCell(getIn(did2.document.blockOf(ds, 'entity'), 'global_identifier'));
 for k = 1:numel(gids)
     g = char(gids{k});
     if startsWith(g, 'ndicloud:') && isempty(cloudId)
@@ -92,7 +92,7 @@ if ~isempty(org) || ~isempty(rel)
         [~, oe] = rebuildBase(org);
         spec.unplaced = [spec.unplaced, others(oe, {'type', 'global_identifier'}, ...
             'organization entity')];
-        ogids = asCell(getIn(org, 'entity', 'global_identifier'));
+        ogids = asCell(getIn(did2.document.blockOf(org, 'entity'), 'global_identifier'));
         for k = 1:numel(ogids)
             g = char(ogids{k});
             if startsWith(g, 'ndicloud:') && isempty(orgName)
@@ -101,10 +101,10 @@ if ~isempty(org) || ~isempty(rel)
                 spec.unplaced{end+1} = sprintf('the organization''s global identifier "%s"', g);
             end
         end
-        rname = did2.build.vocabularyHandle('relation', getIn(rel, 'directed_relation', 'relation'));
+        rname = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(rel, 'directed_relation'), 'relation'));
         if ~strcmp(rname, 'hosted_by') ...
                 || ~isequal(edgeIds(rel, 'child_id'), {base.id}) ...
-                || ~isequal(edgeIds(rel, 'parent_id'), {char(getIn(org, 'base', 'id'))})
+                || ~isequal(edgeIds(rel, 'parent_id'), {char(getIn(did2.document.blockOf(org, 'base'), 'id'))})
             spec.unplaced{end+1} = 'the relation is not dataset -hosted_by-> organization';
         end
         spec.unplaced = [spec.unplaced, others(getIn(rel, 'directed_relation'), ...

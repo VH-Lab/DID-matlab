@@ -245,7 +245,7 @@ subjectOf = @(sid) subjectDocIn(bodies, ctx, sid);
 for id = edgeIds(calc, 'input_id')
     found = false;
     for k = 1:numel(bodies)
-        if strcmp(fieldText(getIn(bodies{k}, 'base'), 'id'), id{1})
+        if strcmp(fieldText(did2.document.blockOf(bodies{k}, 'base'), 'id'), id{1})
             found = true;
             if did2.convert.isSpikeTimesObservation(bodies{k}, subjectOf)
                 tf = true;
@@ -264,7 +264,7 @@ function b = subjectDocIn(bodies, ctx, id)
 % the document of base.id ID in BODIES, else in the batch index CTX; []
 b = [];
 for k = 1:numel(bodies)
-    if strcmp(fieldText(getIn(bodies{k}, 'base'), 'id'), id)
+    if strcmp(fieldText(did2.document.blockOf(bodies{k}, 'base'), 'id'), id)
         b = bodies{k};
         return;
     end

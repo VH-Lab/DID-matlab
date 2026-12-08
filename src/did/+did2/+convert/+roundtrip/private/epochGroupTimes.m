@@ -20,7 +20,7 @@ for k = ctxReferrers(ctx, epochId)
             || ~any(strcmp(edgeIds(r, 'child_id'), epochId))
         continue;
     end
-    node = getIn(r, 'directed_relation', 'relation', 'node');
+    node = getIn(did2.document.blockOf(r, 'directed_relation'), 'relation', 'node');
     if ~(ischar(node) || isstring(node)) || ~strcmpi(char(node), 'RO:0002350')
         continue;
     end
@@ -34,7 +34,7 @@ for g = groups
             continue;
         end
         if any(strcmp(edgeIds(t, 'frame_id'), g{1})) || any(strcmp(edgeIds(t, 'referent_id'), g{1}))
-            ids{end+1} = char(getIn(t, 'base', 'id')); %#ok<AGROW>
+            ids{end+1} = char(getIn(did2.document.blockOf(t, 'base'), 'id')); %#ok<AGROW>
         end
     end
 end

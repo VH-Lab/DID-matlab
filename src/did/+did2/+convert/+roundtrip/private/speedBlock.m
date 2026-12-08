@@ -66,8 +66,8 @@ if ~isempty(fieldnames(props))
 end
 
 % ---- the grid ------------------------------------------------------------------
-dims = asCell(getIn(leaf, 'data', 'dimensions'));
-covs = asCell(getIn(leaf, 'data', 'covariates'));
+dims = asCell(getIn(did2.document.blockOf(leaf, 'data'), 'dimensions'));
+covs = asCell(getIn(did2.document.blockOf(leaf, 'data'), 'covariates'));
 labels = cell(1, numel(dims));
 levels = cell(1, numel(dims));
 for k = 1:numel(dims)

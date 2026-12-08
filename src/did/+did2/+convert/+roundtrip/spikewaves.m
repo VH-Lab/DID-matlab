@@ -63,8 +63,8 @@ if isempty(timesK) || isempty(wavesK)
 end
 times = bodies{timesK};
 waves = bodies{wavesK};
-timesId = char(getIn(times, 'base', 'id'));
-wavesId = char(getIn(waves, 'base', 'id'));
+timesId = char(getIn(did2.document.blockOf(times, 'base'), 'id'));
+wavesId = char(getIn(did2.document.blockOf(waves, 'base'), 'id'));
 rest = true(1, numel(bodies));
 rest([timesK, wavesK]) = false;
 timesBody = [];
@@ -103,14 +103,14 @@ epochString = '';
 anchorIds = edgeIds(times, 'time_reference_id');
 referent = '';
 for k = 1:numel(bodies)
-    if strcmp(names{k}, 'relative_time_reference') && any(strcmp(char(getIn(bodies{k}, 'base', 'id')), anchorIds))
+    if strcmp(names{k}, 'relative_time_reference') && any(strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), anchorIds))
         r = edgeIds(bodies{k}, 'referent_id');
         if ~isempty(r); referent = r{1}; end
     end
 end
 if ~isempty(referent) && ~strcmp(referent, v1.base.session_id)
     e = ctxDoc(ctx, referent);
-    [lid, ok] = getIn(e, 'entity', 'local_identifier');
+    [lid, ok] = getIn(did2.document.blockOf(e, 'entity'), 'local_identifier');
     if ~isempty(e) && ok
         epochString = char(lid);
     else
@@ -150,8 +150,8 @@ function bodies = withRunFromBatch(bodies, calcIdx, ctx)
 % BODIES plus, from the batch, the waveform calculation (input: this one), the
 % two bodies, the anchor and the software entities with their versions
 times = bodies{calcIdx};
-id = char(getIn(times, 'base', 'id'));
-have = cellfun(@(b) char(getIn(b, 'base', 'id')), bodies, 'UniformOutput', false);
+id = char(getIn(did2.document.blockOf(times, 'base'), 'id'));
+have = cellfun(@(b) char(getIn(did2.document.blockOf(b, 'base'), 'id')), bodies, 'UniformOutput', false);
 add = {};
 for p = reshape(ctxReferrers(ctx, id), 1, [])
     d = ctx.docs{p};
@@ -159,7 +159,7 @@ for p = reshape(ctxReferrers(ctx, id), 1, [])
     if strcmp(cn, 'sampled_body') || (strcmp(cn, 'calculation') && any(strcmp(edgeIds(d, 'input_id'), id)))
         add{end+1} = d; %#ok<AGROW>
         if strcmp(cn, 'calculation')
-            wid = char(getIn(d, 'base', 'id'));
+            wid = char(getIn(did2.document.blockOf(d, 'base'), 'id'));
             for q = reshape(ctxReferrers(ctx, wid), 1, [])
                 if strcmp(classNameOf(ctx.docs{q}), 'sampled_body')
                     add{end+1} = ctx.docs{q}; %#ok<AGROW>
@@ -182,7 +182,7 @@ for e = {'time_reference_id', 'software_id', 'operating_system_id', 'interpreter
     end
 end
 for k = 1:numel(add)
-    aid = char(getIn(add{k}, 'base', 'id'));
+    aid = char(getIn(did2.document.blockOf(add{k}, 'base'), 'id'));
     if ~any(strcmp(have, aid))
         bodies{end+1} = add{k}; %#ok<AGROW>
         have{end+1} = aid; %#ok<AGROW>
@@ -199,8 +199,8 @@ if numel(calcIdx) ~= 2
 end
 a = calcIdx(1);
 b = calcIdx(2);
-idA = char(getIn(bodies{a}, 'base', 'id'));
-idB = char(getIn(bodies{b}, 'base', 'id'));
+idA = char(getIn(did2.document.blockOf(bodies{a}, 'base'), 'id'));
+idB = char(getIn(did2.document.blockOf(bodies{b}, 'base'), 'id'));
 if any(strcmp(edgeIds(bodies{b}, 'input_id'), idA))
     timesK = a; wavesK = b;
 elseif any(strcmp(edgeIds(bodies{a}, 'input_id'), idB))

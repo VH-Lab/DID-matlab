@@ -46,7 +46,7 @@ end
 % [variable terms batch 1] (Jess Haley, 2026-11-19): EMPTY:0000056
 % "microelectrode voltage offset", by node; an observation migrated before
 % that decision has no node and the label 'electrode offset voltage'
-[vnode, vname] = termParts(getIn(obs, 'statement', 'variable'));
+[vnode, vname] = termParts(getIn(did2.document.blockOf(obs, 'statement'), 'variable'));
 vnode = strtrim(char(vnode));
 if ~(strcmpi(vnode, 'EMPTY:0000056') ...
         || (isempty(vnode) && any(strcmpi(vname, {'electrode offset voltage', ...
@@ -78,7 +78,7 @@ else
 end
 
 temperature = [];
-conds = asCell(getIn(obs, 'statement', 'conditions'));
+conds = asCell(getIn(did2.document.blockOf(obs, 'statement'), 'conditions'));
 for k = 1:numel(conds)
     [~, cname] = termParts(getIn(conds{k}, 'variable'));
     if strcmpi(cname, 'temperature') && isempty(temperature)

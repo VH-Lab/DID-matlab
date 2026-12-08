@@ -225,7 +225,7 @@ end
 
 function tf = isChannelGroupOwner(st, prefixes)
 % a statement whose variable is a channel-type term (NOT A ROW, above)
-[node, ~] = termParts(getIn(st, 'statement', 'variable'));
+[node, ~] = termParts(getIn(did2.document.blockOf(st, 'statement'), 'variable'));
 tf = ~isempty(prefixOf(prefixes, node));
 end
 
@@ -237,7 +237,7 @@ tf = false;
 if ~strcmp(classNameOf(b), 'directed_relation')
     return;
 end
-[node, ~] = termParts(getIn(getIn(b, 'directed_relation'), 'relation'));
+[node, ~] = termParts(getIn(did2.document.blockOf(b, 'directed_relation'), 'relation'));
 tf = strcmp(curieKeyOf(node), curieKeyOf('RO:0002170')) ...
     && any(strcmp(edgeIds(b, 'time_reference_id'), anchorId)) ...
     && any(ismember(edgeIds(b, 'parent_id'), systems));
@@ -258,7 +258,7 @@ instrumentId = firstEdge(w, 'child_id');
 sysId = firstEdge(w, 'parent_id');
 sys = rigSystem(sysId, {}, ctx);
 if ~isempty(sys); sysId = char(did2.document.idOf(sys)); end
-st = struct('base', struct('id', getIn(w, 'base', 'id')), ...
+st = struct('base', struct('id', getIn(did2.document.blockOf(w, 'base'), 'id')), ...
     'depends_on', struct('name', {'instrument_id', 'acquisition_system_id', ...
     'time_reference_id'}, 'value', {instrumentId, sysId, ...
     firstEdge(w, 'time_reference_id')}));
@@ -272,9 +272,9 @@ if isempty(subjectId) && isDeviceEntity(ctxDoc(ctx, instrumentId))
     isDeferred = true;   % NDI's second pass reads the v1 subject_id
 elseif isempty(subj)
     why{end+1} = sprintf('wiring %s: its element %s names no subject in the batch', ...
-        char(getIn(w, 'base', 'id')), instrumentId);
+        char(getIn(did2.document.blockOf(w, 'base'), 'id')), instrumentId);
 else
-    subject = fieldText(getIn(subj, 'entity'), 'local_identifier');
+    subject = fieldText(did2.document.blockOf(subj, 'entity'), 'local_identifier');
 end
 cols = strsplit(rowText, tab, 'CollapseDelimiters', false);
 cols{5} = subject;
@@ -301,7 +301,7 @@ for k = ctxReferrers(ctx, elementId)
     end
     parent = edgeIds(b, 'parent_id');
     if ~isscalar(parent); continue; end
-    handle = did2.build.vocabularyHandle('relation', getIn(b, 'directed_relation', 'relation'));
+    handle = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(b, 'directed_relation'), 'relation'));
     if strcmp(handle, 'derived_from') && isempty(derived)
         derived = parent{1};
     end
@@ -323,7 +323,7 @@ inst = ctxDoc(ctx, instrumentId);
 if isempty(inst)
     why{end+1} = sprintf('statement %s: its instrument is not in the batch', char(did2.document.idOf(st)));
 else
-    instEntity = getIn(inst, 'entity');
+    instEntity = did2.document.blockOf(inst, 'entity');
     [name, r] = did2.convert.elementNameReferenceApart(fieldText(instEntity, 'name'), ...
         fieldText(instEntity, 'local_identifier'));
     if isnumeric(r) && isscalar(r) && isfinite(r) && r == round(r)
@@ -370,7 +370,7 @@ subject = '';
 if isempty(subj)
     why{end+1} = sprintf('statement %s: its entity is not in the batch', char(did2.document.idOf(st)));
 else
-    subject = fieldText(getIn(subj, 'entity'), 'local_identifier');
+    subject = fieldText(did2.document.blockOf(subj, 'entity'), 'local_identifier');
 end
 rowText = strjoin({name, ref, elType, dev, subject}, tab);
 end
@@ -388,7 +388,7 @@ for k = ctxReferrers(ctx, instrumentId)
             || ~any(strcmp(edgeIds(b, 'entity_id'), instrumentId))
         continue;
     end
-    [~, variable] = termParts(getIn(b, 'statement', 'variable'));
+    [~, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     if strcmpi(variable, 'element type')
         [~, elType] = termParts(getIn(b, 'term', 'value'));
         return;
@@ -407,7 +407,7 @@ if isscalar(kindNodes)
     % term the row's observation carries; with none, the kind's general type
     % (a bare patch or sharp row)
     mode = '';
-    m = getIn(st, 'interaction', 'method');
+    m = getIn(did2.document.blockOf(st, 'interaction'), 'method');
     if isstruct(m) && isscalar(m) && isfield(m, 'term')
         [mode, ~] = termParts(m.term);
     end
@@ -464,7 +464,7 @@ for tt = times
         if any(seen == k); continue; end
         b = ctx.docs{k};
         if ~strcmp(classNameOf(b), 'directed_relation'); continue; end
-        blk = getIn(b, 'directed_relation');
+        blk = did2.document.blockOf(b, 'directed_relation');
         [node, ~] = termParts(getIn(blk, 'relation'));
         if ~strcmp(curieKeyOf(node), curieKeyOf('RO:0002170')); continue; end
         if ~any(strcmp(edgeIds(b, 'child_id'), instrumentId)) ...

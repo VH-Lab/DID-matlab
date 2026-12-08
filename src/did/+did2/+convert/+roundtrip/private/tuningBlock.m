@@ -287,8 +287,8 @@ function [name, values, bad] = oneAxis(leaf)
 name = '';
 values = [];
 bad = {};
-covs = getIn(leaf, 'data', 'covariates');
-dims = getIn(leaf, 'data', 'dimensions');
+covs = getIn(did2.document.blockOf(leaf, 'data'), 'covariates');
+dims = getIn(did2.document.blockOf(leaf, 'data'), 'dimensions');
 if isempty(covs)
     return;
 end
