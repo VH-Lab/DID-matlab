@@ -125,7 +125,8 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %   the NDI reader <r>.", resolveEpochProbemap's stimulusLogKey), the epoch
 %   entity through the ingestion_manifest of that reader's system's file
 %   pattern, and the clocks are the relative_time_references onto it that no
-%   statement of another acquisition system names. A log owned by the
+%   statement of another acquisition system names and, under the time model,
+%   whose clock owner (when it has one) is a device of that reader's system. A log owned by the
 %   fallback manipulation of the epoch's subject ([stimulus log fallback is
 %   a manipulation], Jess Haley, 2026-11-25) is read as above (it names the
 %   system and clocks).
@@ -541,6 +542,17 @@ for s = 1:numel(systems)
     if ~isempty(epochId); break; end
 end
 if isempty(epochId); return; end
+% the devices of the log's systems: under the time model the epoch's clock
+% times are one per device (did2.convert.epochTime), named by no statement,
+% so another system's time on the same epoch is told apart by its clock
+% owner (B and Dab: the recording system vhspike2 and the stimulus system
+% vhvis_spike2 each state the epoch's dev_local_time; VH-Lab/DID-matlab#613)
+devices = {};
+for s = 1:numel(systems)
+    for dv = edgeIds(ctxDoc(ctx, systems{s}), 'device_id')
+        if ~isempty(dv{1}) && ~any(strcmp(devices, dv{1})); devices{end+1} = dv{1}; end %#ok<AGROW>
+    end
+end
 for i = ctxReferrers(ctx, epochId)
     ref = ctx.docs{i};
     % a clock reference states a clock, a start and a duration
@@ -552,6 +564,11 @@ for i = ctxReferrers(ctx, epochId)
             || isempty(numberOf(getIn(ref, 'relative_time_reference', 'value', 'start', 'seconds'))) ...
             || isempty(numberOf(getIn(ref, 'relative_time_reference', 'value', 'duration', 'seconds')))
         continue;
+    end
+    owner = edgeIds(ref, 'clock_owner_id');
+    owner = owner(~cellfun(@isempty, owner));
+    if ~isempty(devices) && ~isempty(owner) && ~any(ismember(owner, devices))
+        continue;   % another device's clock on this epoch
     end
     other = false;
     for j = ctxReferrers(ctx, char(getIn(ref, 'base', 'id')))

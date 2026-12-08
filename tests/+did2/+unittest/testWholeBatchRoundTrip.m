@@ -1285,6 +1285,30 @@ for k = 1:numel(c.ids)
 end
 end
 
+function testAStimulusLogBesideARecordingRebuildsOnlyItsOwnClock(testCase)
+% VH-Lab/DID-matlab#613, second half (Test code run 47926386503 on b5b774ca:
+% B and Dab 1242 failures each, every one a vhvis_spike2 stimulus log read
+% back with ["dev_local_time","dev_local_time"]). B's epochs are read by a
+% recording system (vhspike2) and a stimulus system (vhvis_spike2), each
+% stating the epoch's dev_local_time with the same t0_t1. Under the time
+% model each is the epoch's time on that clock for its own device; the log,
+% owned by its presentation (which names no system), finds its clocks
+% through its reader's system, and must keep only that system's device's
+% time, not the recording device's too.
+did2.unittest.helpers.timeModelSchema(testCase);
+[bodies, result, rep] = stimLogBatch(testCase, 'wb_slr', 'd2', 1, 'L', true);
+assertEqual(testCase, rep.stimulus_log_to_presentation, 1, 'premise: the log moves to its presentation');
+assertEqual(testCase, rep.archive_docs_retired, 2, 'premise: both archives retired');
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+cls = 'daqreader_mfdaq_epochdata_ingested';
+verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
+for a = {'wb_slr_arc', 'wb_slr_rarc'}
+    verifyEmpty(testCase, archiveFailure(r, a{1}), ...
+        [a{1} ' rebuilds its own one clock: ' describe(r)]);
+end
+verifyFalse(testCase, isfield(r.failures_by_class, cls), describe(r));
+end
+
 function sid = stimLogSid(tail)
 sid = ['41268b6f5c6a3d4e_00000000000000' tail];
 end
