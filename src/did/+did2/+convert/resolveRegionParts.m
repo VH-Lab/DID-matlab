@@ -395,6 +395,9 @@ for j = 1:numel(ks)
         ts = char(s.base.creation_timestamp);
     elseif isFlatBody(s) && isfield(s, 'creation_timestamp')
         ts = char(s.creation_timestamp);   % flat: at the top level
+    elseif isFlatBody(s) && isfield(s, 'document_creation_timestamp')
+        % [document_creation_timestamp] renames it (siblings first)
+        ts = char(s.document_creation_timestamp);
     end
     sid = edgeValue(s, 'session_id');
     if isempty(sid) && isfield(s, 'base') && isfield(s.base, 'session_id')
@@ -416,8 +419,11 @@ function s = neutral(s)
 if isfield(s, 'base') && isstruct(s.base)
     if isfield(s.base, 'creation_timestamp'); s.base.creation_timestamp = ''; end
     if isfield(s.base, 'session_id'); s.base.session_id = ''; end
-elseif isFlatBody(s) && isfield(s, 'creation_timestamp')
-    s.creation_timestamp = '';   % flat: at the top level
+elseif isFlatBody(s)
+    % flat: at the top level, under either name ([document_creation_timestamp])
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(s, f{1}); s.(f{1}) = ''; end
+    end
 end
 s = setEdge(s, 'session_id', '');
 end

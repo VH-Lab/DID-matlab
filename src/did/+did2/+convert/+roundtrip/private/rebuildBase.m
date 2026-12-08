@@ -30,6 +30,10 @@ else
 end
 if isfield(b, 'creation_timestamp')
     base.datestamp = char(b.creation_timestamp);
+elseif ~isfield(body, 'base') && isfield(b, 'document_creation_timestamp')
+    % a flat document under the new name ([document_creation_timestamp],
+    % siblings first: read both before did-schema renames it)
+    base.datestamp = char(b.document_creation_timestamp);
 elseif isfield(b, 'datestamp')
     base.datestamp = char(b.datestamp);
 end

@@ -55,7 +55,8 @@ elseif ~isfield(b, 'base') && isfield(b, 'id')
     % a FLAT time (did-schema #414): its time_reference fields are its top
     % level, beside the envelope, which is set aside as `base` is above
     c.time = rmfield(b, intersect(fieldnames(b), ...
-        {'id', 'creation_timestamp', 'document_class', 'depends_on', 'files', 'file'}));
+        {'id', 'creation_timestamp', 'document_creation_timestamp', 'document_class', ...
+        'depends_on', 'files', 'file'}));
 end
 if isfield(b, 'depends_on') && ~isempty(b.depends_on)
     deps = b.depends_on;

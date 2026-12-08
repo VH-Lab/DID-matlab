@@ -4165,9 +4165,15 @@ v = '';
 if isFlatBody(b)
     % a flat document keeps base's `creation_timestamp` at its top level; any
     % other name ('session_id', 'datestamp', 'name') is not a base field there
-    if strcmp(name, 'creation_timestamp') && isfield(b, name)
-        x = b.(name);
-        if ischar(x) || isstring(x); v = char(x); end
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    if strcmp(name, 'creation_timestamp')
+        for f = {'creation_timestamp', 'document_creation_timestamp'}
+            if isfield(b, f{1}) && ~isempty(b.(f{1}))
+                x = b.(f{1});
+                if ischar(x) || isstring(x); v = char(x); end
+                break;
+            end
+        end
     end
     return;
 end
@@ -4571,8 +4577,12 @@ function ts = creationTime(body)
 ts = '';
 if isFlatBody(body)
     % flat (did-schema #414): base's creation_timestamp is at the top level
-    if isfield(body, 'creation_timestamp') && ~isempty(body.creation_timestamp)
-        ts = body.creation_timestamp;
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(body, f{1}) && ~isempty(body.(f{1}))
+            ts = body.(f{1});
+            break;
+        end
     end
     return;
 end

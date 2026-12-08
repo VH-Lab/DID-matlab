@@ -1688,8 +1688,12 @@ ts = '';
 if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
     % a FLAT document (did-schema #414, [flat document layout is the target],
     % Jess Haley, 2026-11-30): base's creation_timestamp is at the top level
-    if isfield(body, 'creation_timestamp') && ~isempty(body.creation_timestamp)
-        ts = body.creation_timestamp;
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(body, f{1}) && ~isempty(body.(f{1}))
+            ts = body.(f{1});
+            break;
+        end
     end
     return;
 end

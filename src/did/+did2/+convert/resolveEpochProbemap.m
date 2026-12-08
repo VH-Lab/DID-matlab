@@ -5143,9 +5143,19 @@ function v = baseField(b, name)
 % field there and reads as '' (a flat entity's own `name` is not base.name).
 v = '';
 if isFlatBody(b)
-    if any(strcmp(name, {'id', 'creation_timestamp'})) && isfield(b, name)
-        x = b.(name);
-        if ischar(x) || isstring(x); v = char(x); end
+    names = {name};
+    if strcmp(name, 'creation_timestamp')
+        % both names: [document_creation_timestamp] renames it (siblings first)
+        names = {'creation_timestamp', 'document_creation_timestamp'};
+    end
+    if any(strcmp(name, {'id', 'creation_timestamp'}))
+        for f = names
+            if isfield(b, f{1}) && ~isempty(b.(f{1}))
+                x = b.(f{1});
+                if ischar(x) || isstring(x); v = char(x); end
+                break;
+            end
+        end
     end
 elseif isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
     x = b.base.(name);

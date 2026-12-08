@@ -18,7 +18,9 @@ function tests = testConvertReadsBothLayouts
 %     - did2.convert.isSortedUnitEntity and did2.convert.hasSpikeTimesVariable
 %       answer the same for both;
 %     - did2.convert.keepTimesOnce drops a second copy of one time in either
-%       layout, and keeps a copy that states a different reading.
+%       layout, and keeps a copy that states a different reading; on a flat
+%       time it sets the creation time aside under either name
+%       (creation_timestamp, document_creation_timestamp).
 %   The denominator (documents built per layout) is printed first.
 %
 %   Run with:  results = runtests('did2.unittest.testConvertReadsBothLayouts');
@@ -122,6 +124,19 @@ for layout = {'nested', 'flat'}
     verifyNumElements(testCase, kept, 2, ...
         [layout{1} ': a copy that states a different reading is kept']);
 end
+end
+
+function testKeepTimesOnceSetsAsideEitherCreationTimestampName(testCase)
+% [document_creation_timestamp] (Jess Haley, 2026-12-01) renames the flat
+% creation_timestamp; readers take both names before did-schema renames it
+% (siblings first). A copy written under the new name at another time is
+% still the same time.
+t = docOf(testCase, 'flat', 'time');
+renamed = rmfield(t, 'creation_timestamp');
+renamed.document_creation_timestamp = '2026-12-09T08:00:00.000Z';
+kept = did2.convert.keepTimesOnce({t, renamed});
+verifyNumElements(testCase, kept, 1, ...
+    'the creation time is set aside under either name');
 end
 
 % ===================== helpers ================================================

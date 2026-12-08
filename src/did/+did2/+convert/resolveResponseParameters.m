@@ -1250,9 +1250,15 @@ v = '';
 if isFlatBody(b)
     % a flat document keeps base's `creation_timestamp` at its top level; any
     % other name ('session_id', 'datestamp', 'name') is not a base field there
-    if strcmp(name, 'creation_timestamp') && isfield(b, name)
-        x = b.(name);
-        if ischar(x) || isstring(x); v = char(x); end
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    if strcmp(name, 'creation_timestamp')
+        for f = {'creation_timestamp', 'document_creation_timestamp'}
+            if isfield(b, f{1}) && ~isempty(b.(f{1}))
+                x = b.(f{1});
+                if ischar(x) || isstring(x); v = char(x); end
+                break;
+            end
+        end
     end
 elseif isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
     x = b.base.(name);
