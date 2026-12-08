@@ -605,7 +605,9 @@ end
 
 function tf = isDeviceEntity(b)
 % an `entity` of type device (by node, [vocabulary nodes] L2)
-tf = ~isempty(b) && strcmp(classNameOf(b), 'entity') && isfield(b, 'entity') ...
-    && isstruct(b.entity) && isfield(b.entity, 'type') ...
-    && did2.build.isVocabulary(b.entity.type, 'entity_type', 'device');
+tf = false;
+if isempty(b) || ~strcmp(classNameOf(b), 'entity'); return; end
+e = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
+tf = ~isempty(e) && isfield(e, 'type') ...
+    && did2.build.isVocabulary(e.type, 'entity_type', 'device');
 end
