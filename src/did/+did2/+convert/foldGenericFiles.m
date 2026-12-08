@@ -1589,10 +1589,18 @@ body = did2.build.opaqueBody(ownerId, format, ...
     'Id', recId, 'SessionId', sessionId, 'CreationTimestamp', created, ...
     'Validate', false);
 if isOmeZarr && ~isempty(keys) && ~isempty(keys.dimensions)
-    if ~isfield(body, 'data') || ~isstruct(body.data); body.data = struct(); end
-    body.data.dimensions = keys.dimensions;
-    if ~isempty(keys.covariates)
-        body.data.covariates = keys.covariates;
+    if isstruct(body) && ~isfield(body, 'base') && isfield(body, 'id')
+        % a FLAT body (did-schema #414): `data`'s fields are its top level
+        body.dimensions = keys.dimensions;
+        if ~isempty(keys.covariates)
+            body.covariates = keys.covariates;
+        end
+    else
+        if ~isfield(body, 'data') || ~isstruct(body.data); body.data = struct(); end
+        body.data.dimensions = keys.dimensions;
+        if ~isempty(keys.covariates)
+            body.data.covariates = keys.covariates;
+        end
     end
 end
 % NOT HELD: the one member is recorded BY LOCATION, ingest 0, exactly as
