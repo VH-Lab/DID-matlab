@@ -152,10 +152,12 @@ switch name
             'ValueKind', 'time', 'Id', ids.spikes, common{:});
     case 'time'
         doc = did2.build.timeReference('Frame', ids.frame, 'StartSeconds', 12.5, ...
-            'EndSeconds', 14.5, 'Id', ids.time, common{:});
+            'EndSeconds', 14.5, 'OriginRelation', did2.convert.originRelation('within', c), ...
+            'Id', ids.time, common{:});
     case 'time, another reading'
         doc = did2.build.timeReference('Frame', ids.frame, 'StartSeconds', 20, ...
-            'EndSeconds', 22, 'Id', ids.time, common{:});
+            'EndSeconds', 22, 'OriginRelation', did2.convert.originRelation('within', c), ...
+            'Id', ids.time, common{:});
     otherwise
         error('testConvertReadsBothLayouts:doc', 'no document "%s"', name);
 end
