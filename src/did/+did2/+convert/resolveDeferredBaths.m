@@ -28,7 +28,7 @@ function [result, report] = resolveDeferredBaths(result, options)
 %   A pass carrying no declaration is an ERROR there, never an empty set.
 %
 %   BATCH-PASS-CONSUMES: stimulus_bath
-%   BATCH-PASS-EMITS: stimulus_bath -> document: relative_time_reference,
+%   BATCH-PASS-EMITS: stimulus_bath -> document: time_reference,
 %       manipulation+formulation, formulation, chemical, observation+term,
 %       entity, assertion+term, directed_relation
 %
