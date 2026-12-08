@@ -49,7 +49,14 @@ function c = timeContent(b)
 % what a time states: its time_reference block and its edges other than the
 % session's (the creation time may differ between the writers of one time)
 c = struct('time', [], 'edges', {{}});
-if isfield(b, 'time_reference'); c.time = b.time_reference; end
+if isfield(b, 'time_reference')
+    c.time = b.time_reference;
+elseif ~isfield(b, 'base') && isfield(b, 'id')
+    % a FLAT time (did-schema #414): its time_reference fields are its top
+    % level, beside the envelope, which is set aside as `base` is above
+    c.time = rmfield(b, intersect(fieldnames(b), ...
+        {'id', 'creation_timestamp', 'document_class', 'depends_on', 'files', 'file'}));
+end
 if isfield(b, 'depends_on') && ~isempty(b.depends_on)
     deps = b.depends_on;
     if iscell(deps); deps = [deps{:}]; end

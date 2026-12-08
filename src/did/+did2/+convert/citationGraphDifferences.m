@@ -291,14 +291,16 @@ if ok; t{end+1} = d; end
 end
 
 function tf = isStatementAbout(b, id)
-tf = isstruct(b) && isscalar(b) && isfield(b, 'statement') ...
-    && strcmp(edgeId(b, 'entity_id'), id);
+tf = isstruct(b) && isscalar(b) && ~isempty(did2.document.blockOf(b, 'statement')) ...
+    && strcmp(edgeId(b, 'entity_id'), id);   % either layout
 end
 
 function tf = isEntityOfType(b, handle)
-tf = strcmp(classNameOf(b), 'entity') && isfield(b, 'entity') && isstruct(b.entity) ...
-    && isscalar(b.entity) && isfield(b.entity, 'type') ...
-    && strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), handle);
+tf = false;
+if ~strcmp(classNameOf(b), 'entity'); return; end
+e = did2.document.blockOf(b, 'entity');   % either layout
+tf = ~isempty(e) && isfield(e, 'type') ...
+    && strcmp(did2.build.vocabularyHandle('entity_type', e.type), handle);
 end
 
 function s = entityText(b, name)

@@ -1506,10 +1506,11 @@ function id = datasetIdOf(s)
 %   +migrators_j/private/jDatasetId.m, restated because a +migrators_j private
 %   helper is not visible from this package.
 id = '';
-if isstruct(s) && isfield(s, 'base') && isstruct(s.base)
-    % the field, or the `session_id` edge that replaced it (did2.schema.cache.sessionIdOf)
+if isstruct(s) && ((isfield(s, 'base') && isstruct(s.base)) || isfield(s, 'id'))
+    % the field, or the `session_id` edge that replaced it (did2.schema.cache.sessionIdOf);
+    % nested or flat (idOf reads `base.id` or the top-level `id`)
     id = did2.schema.cache.sessionIdOf(s);
-    if isempty(id) && isfield(s.base, 'id') && ~isempty(did2.document.idOf(s))
+    if isempty(id) && ~isempty(did2.document.idOf(s))
         id = char(did2.document.idOf(s));
     end
 end
@@ -1684,6 +1685,14 @@ function ts = creationTime(body)
 %   Returns '' when neither key is present, so callers keep their own
 %   fallback rather than having one imposed here.
 ts = '';
+if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
+    % a FLAT document (did-schema #414, [flat document layout is the target],
+    % Jess Haley, 2026-11-30): base's creation_timestamp is at the top level
+    if isfield(body, 'creation_timestamp') && ~isempty(body.creation_timestamp)
+        ts = body.creation_timestamp;
+    end
+    return;
+end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end

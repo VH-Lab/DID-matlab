@@ -611,17 +611,17 @@ epochIdByKey = containers.Map('KeyType', 'char', 'ValueType', 'char');
 epochCountByKey = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:n
     % did-schema #88: an epoch is an `entity` whose type is `epoch`.
-    isEpochEntity = strcmp(classes{k}, 'entity') && isfield(bodies{k}, 'entity') ...
-        && isstruct(bodies{k}.entity) && isfield(bodies{k}.entity, 'type') ...
-        && isstruct(bodies{k}.entity.type) ...
-        && did2.build.isVocabulary(bodies{k}.entity.type, 'entity_type', 'epoch');   % by node (L2)
+    ent = did2.document.blockOf(bodies{k}, 'entity');   % either layout
+    isEpochEntity = strcmp(classes{k}, 'entity') && ~isempty(ent) ...
+        && isfield(ent, 'type') && isstruct(ent.type) ...
+        && did2.build.isVocabulary(ent.type, 'entity_type', 'epoch');   % by node (L2)
     if ~strcmp(classes{k}, 'epoch') && ~isEpochEntity; continue; end
     report.epoch_documents_seen = report.epoch_documents_seen + 1;
     lid = '';
     if isfield(bodies{k}, 'epoch') && isstruct(bodies{k}.epoch)
         lid = charField(bodies{k}.epoch, {'local_identifier'});
     elseif isEpochEntity
-        lid = charField(bodies{k}.entity, {'local_identifier'});
+        lid = charField(ent, {'local_identifier'});
     end
     if isempty(lid) || isempty(docIds{k}); continue; end
     key = pairKey(sessionIds{k}, lid);
@@ -1164,7 +1164,9 @@ end
 
 function base = freshBase(src, name)
 sessionId = ''; ds = did2.convert.migrationTime();
-if isstruct(src) && isfield(src, 'base') && isstruct(src.base)
+% the source's session and creation time, nested or flat (a flat source has
+% top-level `id` and no `base` block; creationTime reads either)
+if isstruct(src) && ((isfield(src, 'base') && isstruct(src.base)) || isfield(src, 'id'))
     sessionId = did2.schema.cache.sessionIdOf(src);
     ds0 = creationTime(src);
     if ~isempty(ds0)
@@ -1300,6 +1302,10 @@ function blk = blockOf(body, className)
 blk = [];
 if isstruct(body) && isfield(body, className)
     blk = body.(className);
+else
+    % a FLAT document whose chain holds className is its own block
+    % (did2.document.blockOf; [] otherwise, as before)
+    blk = did2.document.blockOf(body, className);
 end
 end
 
@@ -1397,6 +1403,14 @@ function ts = creationTime(body)
 %   Returns '' when neither key is present, so callers keep their own
 %   fallback rather than having one imposed here.
 ts = '';
+if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
+    % a FLAT document (did-schema #414, [flat document layout is the target],
+    % Jess Haley, 2026-11-30): base's creation_timestamp is at the top level
+    if isfield(body, 'creation_timestamp') && ~isempty(body.creation_timestamp)
+        ts = body.creation_timestamp;
+    end
+    return;
+end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
