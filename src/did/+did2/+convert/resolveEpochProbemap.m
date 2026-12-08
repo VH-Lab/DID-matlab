@@ -4125,6 +4125,16 @@ for i = 1:numel(infos)
     names{i} = '';
     if isstruct(infos{i}) && isfield(infos{i}, 'name'); names{i} = char(infos{i}.name); end
 end
+% the bodies carry the ARCHIVE's own creation time, the v1 archive's
+% datestamp, so its round trip rebuilds it (did2.convert.roundtrip.
+% daqreader_mfdaq_epochdata_ingested). Under the time model the archive's
+% clock times are shared with every other writer of the epoch's time on that
+% clock and device (did2.convert.epochTime) and no longer carry it
+% (VH-Lab/DID-matlab#613); the epoch's manifest (SP.datestamp) is another
+% v1 document with its own time
+arcStamp = baseField(archive, 'creation_timestamp');
+if isempty(arcStamp); arcStamp = baseField(archive, 'datestamp'); end
+if isempty(arcStamp); arcStamp = sp.datestamp; end
 for L = 1:numel(list)
     slot = list{L};
     if endsWith(slot, '_#')
@@ -4170,7 +4180,7 @@ for L = 1:numel(list)
             'file series %s, carried as attached (%d member(s)).'], ...
             sp.epochString, slot, numel(idx)), ...
         'Id', did2.convert.mintId(['ingested recording body ' slot], baseField(archive, 'id')), ...
-        'SessionId', sp.sid, 'CreationTimestamp', sp.datestamp, 'Validate', false);
+        'SessionId', sp.sid, 'CreationTimestamp', arcStamp, 'Validate', false);
     fi = struct('name', {}, 'locations', {});
     for m = 1:numel(idx)
         loc = struct();

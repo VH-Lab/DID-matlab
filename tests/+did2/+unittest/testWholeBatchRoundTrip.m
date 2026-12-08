@@ -804,6 +804,88 @@ verifyFalse(testCase, isfield(r.failures_by_class, cls), describe(r));
 verifyArchiveSegmentsDeferred(testCase, r, 1, 1);
 end
 
+function testTwoArchivesOnOneEpochEachRebuildTheirOwnClockAndDatestamp(testCase)
+% VH-Lab/DID-matlab#613. B and Dab hold TWO ingested archives per epoch, one
+% per acquisition system reading the epoch's files, each stating the epoch's
+% dev_local_time with the same t0_t1. Under the time model (did-schema #449)
+% the epoch's time on one clock is one document per device
+% (did2.convert.epochTime), framed by the epoch, and the first writer's is
+% kept: here epochMint's extent of the probe's element_epoch, stamped with
+% the epoch's time, not the archive's. Test code run 47896911702 read every
+% archive of B and Dab back with the clock twice (["dev_local_time",
+% "dev_local_time"], t0_t1 [[0,0],[t1,t1]]) and the run's time as its
+% datestamp. Each archive must rebuild its own one clock and its own
+% datestamp: the clock owned by its own system's device, the datestamp from
+% the bodies that carry its files.
+did2.unittest.helpers.timeModelSchema(testCase);
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+stem = 'wb_two';
+sid = '41268b6f5c6a3d4e_00000000000000d1';
+stamps = {'2024-03-20T13:48:13.459Z', '2024-03-20T13:50:25.990Z'};
+t1 = 348.66121599999997;
+ee = elementEpochV1([stem '_ee'], sid, [stem '_probe1'], 't0001');
+ee.element_epoch.t0_t1 = [0 t1];
+arc1 = archiveV1([stem '_arc1'], sid, 't0001', ['rdr_' stem '_daq1']);
+arc1.base.datestamp = stamps{1};
+arc2 = archiveV1([stem '_arc2'], sid, 't0001', ['rdr_' stem '_daq2']);
+arc2.base.datestamp = stamps{2};
+bodies = {sessionV1([stem '_sess'], sid), subjectV1([stem '_spec'], sid, 'L'), ...
+    elementV1([stem '_probe1'], sid, 'p', 1, 'n-trode', [stem '_spec']), ...
+    elementV1([stem '_probe2'], sid, 'q', 1, 'n-trode', [stem '_spec']), ee, ...
+    daqsystemV1([stem '_daq1'], sid, 'intan1', [stem '_nav1']), ...
+    daqsystemV1([stem '_daq2'], sid, 'intan2', [stem '_nav2']), ...
+    manifestV1([stem '_efi1'], sid, 't0001', [stem '_nav1'], ...
+        sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+        'p\t1\tn-trode\tintan1:ai1-2\tL\n'])), ...
+    manifestV1([stem '_efi2'], sid, 't0001', [stem '_nav2'], ...
+        sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+        'q\t1\tn-trode\tintan2:ai1-2\tL\n'])), ...
+    arc1, arc2};
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
+[result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
+    'TargetVersion', 'did_v2');
+assertEqual(testCase, rep.archive_docs_retired, 2, 'premise: both archives retired');
+% premise: the batch holds the epoch's dev_local_time once per device, with
+% the same reading, and intan1's is epochMint's (the probe's extent, written
+% first), not the archive's: no time carries the first archive's own stamp
+% (the shape B and Dab have under the time model). intan2's time is its
+% archive's own, which no other writer states
+final = cellfun(@(d) asStruct(d), result.migrated, 'UniformOutput', false);
+times = final(cellfun(@(b) strcmp(b.document_class.class_name, 'time_reference') ...
+    && ~isempty(edgeOf(b, 'clock_owner_id')) && ~isempty(edgeOf(b, 'frame_id')) ...
+    && isfield(b.time_reference, 'value') && isfield(b.time_reference.value, 'start') ...
+    && isfield(b.time_reference.value.start, 'seconds') ...
+    && ~isempty(b.time_reference.value.start.seconds), final));
+owners = cellfun(@(b) edgeOf(b, 'clock_owner_id'), times, 'UniformOutput', false);
+assertGreaterThanOrEqual(testCase, numel(unique(owners)), 2, ...
+    'premise: the epoch''s device-clock time is held once per device');
+assertFalse(testCase, any(cellfun(@(b) strcmp(char(b.base.creation_timestamp), stamps{1}), times)), ...
+    'premise: no epoch time carries the first archive''s own stamp');
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+cls = 'daqreader_mfdaq_epochdata_ingested';
+verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
+for a = {[stem '_arc1'], [stem '_arc2']}
+    verifyEmpty(testCase, archiveFailure(r, a{1}), ...
+        [a{1} ' rebuilds its own clock and datestamp: ' describe(r)]);
+end
+verifyFalse(testCase, isfield(r.failures_by_class, cls), describe(r));
+end
+
+function id = edgeOf(b, name)
+% the document_id of B's first edge NAME ('' when none)
+id = '';
+if ~isfield(b, 'depends_on') || isempty(b.depends_on); return; end
+d = b.depends_on;
+if iscell(d); d = [d{:}]; end
+i = find(strcmp({d.name}, name), 1);
+if isempty(i); return; end
+if isfield(d, 'document_id'); id = char(d(i).document_id);
+elseif isfield(d, 'value'); id = char(d(i).value); end
+end
+
 function testAnArchiveFileListInAnotherOrderRoundTrips(testCase)
 % [archive file list compared as a set] (Jess Haley, 2026-11-12): the v1
 % archive's files.file_list in another order than the template's is the same
@@ -1201,6 +1283,30 @@ for k = 1:numel(c.ids)
         notes{end+1} = char(c.details{k}); %#ok<AGROW>
     end
 end
+end
+
+function testAStimulusLogBesideARecordingRebuildsOnlyItsOwnClock(testCase)
+% VH-Lab/DID-matlab#613, second half (Test code run 47926386503 on b5b774ca:
+% B and Dab 1242 failures each, every one a vhvis_spike2 stimulus log read
+% back with ["dev_local_time","dev_local_time"]). B's epochs are read by a
+% recording system (vhspike2) and a stimulus system (vhvis_spike2), each
+% stating the epoch's dev_local_time with the same t0_t1. Under the time
+% model each is the epoch's time on that clock for its own device; the log,
+% owned by its presentation (which names no system), finds its clocks
+% through its reader's system, and must keep only that system's device's
+% time, not the recording device's too.
+did2.unittest.helpers.timeModelSchema(testCase);
+[bodies, result, rep] = stimLogBatch(testCase, 'wb_slr', 'd2', 1, 'L', true);
+assertEqual(testCase, rep.stimulus_log_to_presentation, 1, 'premise: the log moves to its presentation');
+assertEqual(testCase, rep.archive_docs_retired, 2, 'premise: both archives retired');
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+cls = 'daqreader_mfdaq_epochdata_ingested';
+verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
+for a = {'wb_slr_arc', 'wb_slr_rarc'}
+    verifyEmpty(testCase, archiveFailure(r, a{1}), ...
+        [a{1} ' rebuilds its own one clock: ' describe(r)]);
+end
+verifyFalse(testCase, isfield(r.failures_by_class, cls), describe(r));
 end
 
 function sid = stimLogSid(tail)
