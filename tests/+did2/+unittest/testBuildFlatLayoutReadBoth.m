@@ -416,7 +416,12 @@ if ~isfile(file)
 end
 txt = fileread(file);
 if contains(txt, '"layout"')
-    error('testBuildFlatLayoutReadBoth:anchor', '%s already has a "layout" key', file);
+    % a schema set that already says flat (did-schema #469, the switch) is
+    % the flat copy as it is; any other "layout" value is not one to add to
+    if ~isempty(regexp(txt, '"layout"\s*:\s*"flat"', 'once'))
+        return;
+    end
+    error('testBuildFlatLayoutReadBoth:anchor', '%s already has a "layout" key that is not "flat"', file);
 end
 [s, e] = regexp(txt, '^\s*\{', 'once');
 if isempty(s)

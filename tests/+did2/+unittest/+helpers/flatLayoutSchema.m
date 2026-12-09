@@ -28,6 +28,11 @@ function [nested, flat, kinds] = flatLayoutSchema(testCase, options)
 %   (each anchor must match exactly once, else an error). KINDS lists the
 %   classes edited.
 %
+%   A loaded schema set that already says `"layout": "flat"` (did-schema
+%   #469, the switch) is copied as it is, and with 'KindCells' a kind whose
+%   cell is already named for it is listed in KINDS without an edit, so the
+%   tests that use this helper run on either schema.
+%
 %   See also did2.schema.cache/isFlat, did2.schema.cache.layoutIn.
 arguments
     testCase
@@ -61,7 +66,12 @@ if ~isfile(file)
 end
 txt = fileread(file);
 if contains(txt, '"layout"')
-    error('flatLayoutSchema:anchor', '%s already has a "layout" key', file);
+    % a schema set that already says flat (did-schema #469, the switch) is
+    % the flat copy as it is; any other "layout" value is not one to add to
+    if ~isempty(regexp(txt, '"layout"\s*:\s*"flat"', 'once'))
+        return;
+    end
+    error('flatLayoutSchema:anchor', '%s already has a "layout" key that is not "flat"', file);
 end
 [s, e] = regexp(txt, '^\s*\{', 'once');
 if isempty(s)
@@ -96,14 +106,19 @@ for k = 1:numel(files)
     if iscell(sc); sc = [sc{:}]; end
     name = char(s.document_class.class_name);
     if strcmp(name, 'value')
-        writeText(file, renameOnce(txt, 'data_body', 'external', file));
+        if ~ownField(txt, 'external')   % a schema that already names it `external`
+            writeText(file, renameOnce(txt, 'data_body', 'external', file));
+        end
         continue;
     end
     if ~any(strcmp({sc.class_name}, 'value'))
         continue;
     end
-    if ~contains(txt, sprintf('\n            "name": "value",'))
-        continue;   % a kind with no cell of its own
+    if ~ownField(txt, 'value')
+        if ownField(txt, name)
+            kinds{end+1} = name; %#ok<AGROW>   % already named for its kind
+        end
+        continue;   % a kind with no cell of its own, or one already named
     end
     writeText(file, renameOnce(txt, 'value', name, file));
     kinds{end+1} = name; %#ok<AGROW>
@@ -111,6 +126,12 @@ end
 if isempty(kinds)
     error('flatLayoutSchema:anchor', 'no value kind found under %s', root);
 end
+end
+
+function tf = ownField(txt, name)
+% does the class file text declare a top-level field NAME (its `"name"` at the
+% indentation of a class's own fields)
+tf = contains(txt, sprintf('\n            "name": "%s",', name));
 end
 
 function txt = renameOnce(txt, from, to, file)

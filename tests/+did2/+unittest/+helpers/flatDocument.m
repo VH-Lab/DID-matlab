@@ -21,7 +21,9 @@ function f = flatDocument(doc, flat)
 %   A name two blocks hold with different values is an error
 %   (flatDocument:ambiguousField), as did2.build refuses it. A document
 %   stamped did_v1 is returned as given: a carried v1 document stays nested
-%   ([no nested v2; layout switch is temporary], Jess Haley, 2026-12-01).
+%   ([no nested v2; layout switch is temporary], Jess Haley, 2026-12-01). A
+%   document already flat (top-level `id`, no `base`: one migrated on a flat
+%   schema) is returned as given.
 %
 %   It moves fields and renames two kinds of field; it does not read or
 %   change a value. The tests that use it validate F on FLAT, which is what
@@ -31,8 +33,9 @@ function f = flatDocument(doc, flat)
 if isa(doc, 'did2.document')
     doc = doc.toStruct();
 end
-if ~isstruct(doc) || ~isscalar(doc) || did2.schema.isV1Stamp(doc, 'Explicit', true)
-    f = doc;
+if ~isstruct(doc) || ~isscalar(doc) || did2.schema.isV1Stamp(doc, 'Explicit', true) ...
+        || (~isfield(doc, 'base') && isfield(doc, 'id'))
+    f = doc;   % carried v1, or already flat (a migration on a flat schema)
     return;
 end
 envelope = {'document_class', 'depends_on', 'files', 'file'};
