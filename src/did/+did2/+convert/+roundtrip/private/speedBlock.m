@@ -30,6 +30,20 @@ function [blk, bad] = speedBlock(leaf)
 %                                at 1 -> fit_fullspeed. Priebe_fit_*, sse,
 %                                r_squared, partial_r2,
 %                                Priebe_fit_nested_F_test_p_value.
+%                                AMENDED 2026-12-04 ([Priebe speed fit
+%                                terms], [Priebe speed fit definitions],
+%                                Decided by Jess Haley; did-schema #477): an
+%                                entry of model EMPTY:0000462 whose
+%                                constraints match a speed row of
+%                                did2.convert.tuningFitModels (none, xi = 0,
+%                                xi = 1; fitModelRow) is that row's block,
+%                                its coefficients read by symbol in stored
+%                                order (fitRowCoefficients, each symbol's
+%                                term checked), its equation and variables
+%                                restated, not stored (fitVariablesBad). An
+%                                entry migrated before, named by position
+%                                ('Priebe fit parameter <n>'), is read as
+%                                before.
 %
 %   BAD lists what is emitted but has no place in the block.
 
@@ -52,8 +66,8 @@ if ~isempty(fieldnames(props))
 end
 
 % ---- the grid ------------------------------------------------------------------
-dims = asCell(getIn(leaf, 'data', 'dimensions'));
-covs = asCell(getIn(leaf, 'data', 'covariates'));
+dims = asCell(getIn(did2.document.blockOf(leaf, 'data'), 'dimensions'));
+covs = asCell(getIn(did2.document.blockOf(leaf, 'data'), 'covariates'));
 labels = cell(1, numel(dims));
 levels = cell(1, numel(dims));
 for k = 1:numel(dims)
@@ -143,7 +157,18 @@ function [b, bad, block] = oneFit(e)
 bad = {};
 b = struct();
 block = '';
-[~, model] = termParts(getIn(e, 'model'));
+[node, model] = termParts(getIn(e, 'model'));
+% [Priebe speed fit terms] (Jess Haley, 2026-12-04; did-schema #477): an
+% entry with a speed row is read by symbol; one migrated before names its
+% coefficients and constraints by position and is read as before
+row = [];
+if ~namedByPosition(e)
+    row = fitModelRow(node, 'speed', e);
+end
+if isstruct(row) && isscalar(row)
+    [b, bad, block] = rowFit(e, row);
+    return;
+end
 % [fixture terms F2 and F13-F16] F14 (Jess Haley, 2026-12-01): the model is
 % "Priebe speed tuning function"; 'Priebe fit' is the name written before
 if ~any(strcmp(model, {'Priebe speed tuning function', 'Priebe fit'}))
@@ -177,6 +202,31 @@ if isfield(e, 'coefficients') && ~isempty(e.coefficients)
     c = asCell(e.coefficients);
     b.([P 'parameters']) = cellfun(@(x) numberOf(coefValue(x)), c(:));
 end
+[b, bad] = restOfFit(e, b, bad, {});
+end
+
+function [b, bad, block] = rowFit(e, row)
+% an entry with a speed row of did2.convert.tuningFitModels: the block is the
+% row's stem without the prefix 'Priebe_fit' after 'fit' (Priebe_fit -> fit,
+% Priebe_fit_no_speed -> fit_no_speed)
+bad = {};
+b = struct();
+block = ['fit' row.stem(numel('Priebe_fit') + 1:end)];
+where = sprintf('model_fit (%s, %s)', row.name, block);
+[p, b2] = fitRowCoefficients(e, row, where);
+bad = [bad, b2];
+if ~isempty(p)
+    b.Priebe_fit_parameters = p;
+end
+% constraints are read by fitModelRow; equation and variables are restated
+bad = [bad, fitVariablesBad(e, row, 'speed', where)];
+[b, bad] = restOfFit(e, b, bad, {'equation', 'independent_variables', 'dependent_variable'});
+end
+
+function [b, bad] = restOfFit(e, b, bad, alsoKnown)
+% the sampled fit, metrics and goodness of a speed entry, and what else it
+% holds (listed in BAD)
+P = 'Priebe_fit_';
 if isfield(e, 'sampled_fit') && isstruct(e.sampled_fit)
     x = e.sampled_fit.independent_values;
     if size(x, 2) == 2
@@ -204,6 +254,19 @@ if isfield(e, 'goodness') && isstruct(e.goodness)
     if isfield(e.goodness, 'r2'); b.r_squared = e.goodness.r2; end
     bad = [bad, others(e.goodness, {'sse', 'r2'}, 'model_fit.goodness')];
 end
-bad = [bad, others(e, {'model', 'coefficients', 'sampled_fit', 'metrics', 'goodness', ...
-    'constraints'}, 'model_fit')];
+bad = [bad, others(e, [{'model', 'coefficients', 'sampled_fit', 'metrics', 'goodness', ...
+    'constraints'}, alsoKnown], 'model_fit')];
+end
+
+function tf = namedByPosition(e)
+% does E name a coefficient or constraint 'Priebe fit parameter <n>' (the
+% names written before [Priebe speed fit terms])
+tf = false;
+c = [asCell(getIn(e, 'coefficients')), asCell(getIn(e, 'constraints'))];
+for k = 1:numel(c)
+    if ~isempty(regexp(fitSymbolOf(c{k}), '^Priebe fit parameter \d+$', 'once'))
+        tf = true;
+        return;
+    end
+end
 end

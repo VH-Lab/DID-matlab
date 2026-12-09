@@ -25,6 +25,23 @@ if ~isempty(collision)
     bodies = {preBody};
     return;
 end
+% DECIDED BEFORE BUILDING since [fit symbols need term nodes] (did-schema
+% #474): only `fit_no_speed` and `fit_fullspeed` carry a constraint; `fit` and
+% any other fit block carry none, so two or more of those would be model_fit
+% entries no constraint tells apart (carry-056, below). Such a document is
+% carried before its blocks are built, because a block the writer does not
+% name has no registered terms for its coefficients and would be refused
+% (VH-Lab/DID-matlab#619) instead of carried.
+blocks = fitBlocksOf(body);
+unconstrained = setdiff(blocks, {'speed_tuning.fit_no_speed', 'speed_tuning.fit_fullspeed'}, 'stable');
+if numel(unconstrained) > 1
+    % carry-register: carry-056 (the fit block names have no home)
+    did2.convert.reportNote('carried_as_v1', classNameOf(preBody), char(did2.document.idOf(body)), ...
+        sprintf('unplaced: [carry-056] %s (%d fit blocks become model_fit entries all named ''%s'')', ...
+        strjoin(blocks, ', '), numel(unconstrained), 'Priebe fit'));
+    bodies = {preBody};
+    return;
+end
 bodies = jCalculation(body, 'speed_tuning_calculation', 'speed', ...
     'speed_tuning', 'speed tuning', 'ndi.calc.vis.speed', ...
     'AccountForEveryField', true);
@@ -38,8 +55,9 @@ end
 % V_eta_go_forward_class_audit.md; NDIcalc-vis-matlab 00e3e0f: vis.speed.fit,
 % fit_nospeed and fit_fullspeed all fit vis.speed.tuningfunc), so each is a
 % model_fit entry of model 'Priebe fit', told apart by its constraints
-% (jTuningCurve: `fit_no_speed` holds parameter 3, the speed index xi, at 0;
-% `fit_fullspeed` at 1; `fit` holds none). Two entries of one model AND the
+% (jTuningCurve: `fit_no_speed` holds the speed tuning exponent xi at 0;
+% `fit_fullspeed` at 1; `fit` holds none; named by symbol since [Priebe speed
+% fit terms], Jess Haley, 2026-12-04, did-schema #477). Two entries of one model AND the
 % same constraints (a fit block of another name) still cannot be told apart,
 % and the document is carried whole as v1 (carry-056: the block names have no
 % home).

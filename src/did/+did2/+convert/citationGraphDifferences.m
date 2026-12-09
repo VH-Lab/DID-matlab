@@ -186,7 +186,8 @@ end
 
 function tf = isFormOnly(node, name)
 % the dataset variables the graph build never writes (header: NOT COMPARED)
-nodes = {'EDAM:data_0968', 'NCIT:C175887', 'EMPTY:0000359', 'NCIT:C16847', 'NCIT:C175886'};
+nodes = {'EDAM:data_0968', 'NCIT:C175887', 'EMPTY:0000359', 'NCIT:C16847', 'NCIT:C175886', ...
+    'dcat:contactPoint', 'dcterms:bibliographicCitation'};   % support channel, how to cite (did-schema #518)
 labels = {'keyword', 'support channel', 'how to cite', 'accessibility', ...
     'ethics jurisdiction', 'technique', 'scientific data type'};
 tf = any(cellfun(@(c) strcmp(curieKey(node), curieKey(c)), nodes)) ...
@@ -291,14 +292,16 @@ if ok; t{end+1} = d; end
 end
 
 function tf = isStatementAbout(b, id)
-tf = isstruct(b) && isscalar(b) && isfield(b, 'statement') ...
-    && strcmp(edgeId(b, 'entity_id'), id);
+tf = isstruct(b) && isscalar(b) && ~isempty(did2.document.blockOf(b, 'statement')) ...
+    && strcmp(edgeId(b, 'entity_id'), id);   % either layout
 end
 
 function tf = isEntityOfType(b, handle)
-tf = strcmp(classNameOf(b), 'entity') && isfield(b, 'entity') && isstruct(b.entity) ...
-    && isscalar(b.entity) && isfield(b.entity, 'type') ...
-    && strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), handle);
+tf = false;
+if ~strcmp(classNameOf(b), 'entity'); return; end
+e = did2.document.blockOf(b, 'entity');   % either layout
+tf = ~isempty(e) && isfield(e, 'type') ...
+    && strcmp(did2.build.vocabularyHandle('entity_type', e.type), handle);
 end
 
 function s = entityText(b, name)

@@ -139,17 +139,12 @@ if ~isempty(epochStr) && isempty(epochDocId)
         ['spikewaves "%s" names epoch "%s"; its time anchor is the epoch ' ...
          'entity epochMint mints, so it is deferred to that pass.'], v1Id, epochStr);
 end
-if ~isempty(epochDocId) && did2.convert.timeModel()
+if ~isempty(epochDocId)
     % THE TIME MODEL (did-schema #306): the epoch's one time with no reading
     % (did2.convert.epochDuringTime); today's anchor names dev_local_time, the
     % writer's constant, with no reading on it (Proposed, not decided)
     anchor = did2.convert.epochDuringTime(epochDocId, jSid(preBody), ...
         'FoldedId', did2.convert.mintId('build:relative_time_reference'));
-elseif ~isempty(epochDocId)
-    anchor = did2.build.relativeTimeReference(epochDocId, ...
-        'Clock', 'dev_local_time', 'Relation', 'intervalDuring', ...
-        'SessionId', jSid(preBody), 'CreationTimestamp', jStamp(preBody), ...
-        'Validate', false);
 else
     anchor = jSessionAnchor(preBody, 'during');
 end

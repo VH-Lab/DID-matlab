@@ -36,8 +36,9 @@ function v2Body = ontology_image(preBody)
 %   the raster arm no longer emits the term observation. It is ONE intensity
 %   observation (variable NCIT:C221750, the source id) carrying the ontology
 %   node as a condition (NCIT:C13717 for a UBERON area, for pathSPromotion to
-%   promote onto the region part; the label 'ontology node' otherwise), plus its
-%   sampled_body and the anchor: 1 -> 3.
+%   promote onto the region part), plus its sampled_body and the anchor: 1 -> 3.
+%   (A non-area node: see 2026-12-03 below; the label 'ontology node' it once
+%   took is gone.)
 %   Text below that says "term_observation + image_observation", "1 -> 4" or  (pre-#88)
 %   "the term says what the picture depicts" is history.
 %
@@ -56,6 +57,14 @@ function v2Body = ontology_image(preBody)
 %   makes one) is carried as malformed, carry-150. A vintage-B document with a
 %   subject or element edge and NO table row is named by neither line and
 %   passes through as before.
+%
+%   2026-12-03, [non-area image node carried] (Jess Haley, did-schema
+%   did_v2_go_forward_class_audit.md): until its real values are seen, a
+%   raster whose ontology node is not an anatomical area is CARRIED WHOLE AS
+%   v1, `needs_mapping`, carry-197, instead of the placeholder condition with
+%   the bare label variable 'ontology node' that [non-area image node,
+%   revisited] built (refused once every variable binding is required). No
+%   term is given to that variable, and no such variable is written.
 %
 %   ---------------------------------------------------------------------
 %   WHY THIS MIGRATOR IS VINTAGE-AWARE, AND WHY ONE VINTAGE IS DEFERRED
@@ -418,6 +427,25 @@ if ~(isfield(preBody, 'ngrid') && isstruct(preBody.ngrid))
     return;
 end
 
+% A NON-AREA NODE ON THE RASTER IS CARRIED. Decided by Jess Haley, 2026-12-03
+% [non-area image node carried] (did-schema did_v2_go_forward_class_audit.md):
+% "until its real values are seen, a v1 ontologyImage whose ontology node is not
+% an anatomical area is carried whole as v1 and counted under carry-197
+% (`needs_mapping`), instead of the placeholder condition; no term is given to
+% the placeholder variable." The source goes on untouched (nothing is lost) and
+% the carried_as_v1 note is the count; DETAIL names the node so the real values
+% can be seen.
+if ~isAnatomicalArea(node)
+    % carry-register: carry-197
+    did2.convert.reportNote('carried_as_v1', 'ontology_image', ...
+        char(did2.document.idOf(preBody)), ...
+        sprintf(['[carry-197] needs_mapping: ontology node %s is not an ' ...
+        'anatomical area, so its meaning on the image is undecided ' ...
+        '([non-area image node carried])'], char(node)));
+    v2Body = {src};
+    return;
+end
+
 % THE RASTER. Decided by Jess Haley, 2026-10-21 [ontology image is an
 % observation of its region] (did-schema V_eta_spatial_transcriptomics_plan.md,
 % search that marker): "a migrated v1 ontologyImage raster is one observation
@@ -429,21 +457,19 @@ end
 %
 % So 1 -> 3: the intensity observation (it KEEPS the source id, so an inbound
 % edge naming the source lands on exactly one body), its sampled_body, and the
-% anchor. The ontology node rides as ONE condition on that observation:
-%
-%   - an anatomical (UBERON) area -> variable NCIT:C13717 "Anatomic Site". Pass 1
+% anchor. The ontology node (an anatomical area: any other node was carried
+% above, carry-197) rides as ONE condition on that observation, variable
+% NCIT:C13717 "Anatomic Site". Pass 1
 %     cannot mint the region part (the part is keyed per parent, region and side
 %     across the whole session, which a one-document migrator cannot see), so
 %     the observation stays about the subject here and NDI's second pass
 %     (ndi.migrate.internal.pathSPromotion) mints or finds the part, retargets
 %     the observation onto it and drops the condition. Until that pass runs the
 %     document is Bar-1 shape, not the decided final shape.
-%   - any other node -> a condition with the plain label variable 'ontology
-%     node', and a migration note (kind non_area_ontology_node, DETAIL the
-%     node) so every such case is counted. Decided by Jess Haley, 2026-10-22
-%     [non-area image node, revisited]: [non-area image node] is reopened and
-%     NOT decided ("we need to wait and see what those values actually are");
-%     NCIT:C211970 is not used. Nothing is lost and the cases are visible.
+%   (History: from 2026-10-22 [non-area image node, revisited] to 2026-12-03 a
+%   non-area node was a condition with the bare label variable 'ontology node'
+%   and a non_area_ontology_node note; [non-area image node carried] replaced
+%   that with the carry above.)
 %
 % The raster itself (#73 review item 51): an ordinary numeric image (NDI
 % imageDocMaker.m: `image` is "a numeric matrix"), body-backed (data_body true,
@@ -461,16 +487,9 @@ imgId = char(did2.document.idOf(preBody));
 % do: renaming it would cut it from the bytes NDI stores under that name
 if isfield(preBody, 'files'); imgBody.files = preBody.files; end
 if isfield(preBody, 'file');  imgBody.file  = preBody.file;  end
-nodeTerm = jOntologyTerm(node, regionName);
-if isAnatomicalArea(node)
-    cond = did2.build.condition( ...
-        did2.convert.registeredTerm('NCIT:C13717', 'Anatomic Site'), ...
-        'Term', nodeTerm);
-else
-    cond = did2.build.condition(jLabel('ontology node'), 'Term', nodeTerm);
-    did2.convert.reportNote('non_area_ontology_node', 'ontology_image', ...
-        char(did2.document.idOf(preBody)), char(node));
-end
+cond = did2.build.condition( ...
+    did2.convert.registeredTerm('NCIT:C13717', 'Anatomic Site'), ...
+    'Term', jOntologyTerm(node, regionName));
 imgObs = jStatement(preBody, 'observation', subjectId, ...
     did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity'), ...
     struct(), ...

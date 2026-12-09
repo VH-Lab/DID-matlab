@@ -10,14 +10,10 @@ function [bodies, refs, report] = mintSessionDuring(bodies, classes, marked, opt
 %   [BODIES, REFS, REPORT] = did2.convert.mintSessionDuring(BODIES, CLASSES,
 %   MARKED) takes the batch as structs (BODIES, with their class names
 %   CLASSES) and the indices MARKED of the documents carrying the marker. For
-%   each it finds the batch's session document, mints
-%
-%       did2.build.relativeTimeReference(<session document id>, ...
-%           'Relation', 'intervalDuring')
-%
-%   (OWL-Time's interval relation, given by name as did2.build documents and
-%   NDI's Haley import uses it), points the document's `time_reference_id` at
-%   it, and REMOVES THE MARKER ON EVERY PATH. REFS are the minted references
+%   each it finds the batch's session document, takes that session's one
+%   time (did2.convert.sessionTime; the time model, did-schema #306, #449),
+%   points the document's `time_reference_id` at it, and REMOVES THE MARKER
+%   ON EVERY PATH. REFS are the minted references
 %   (structs, Validate false); the caller validates and appends them.
 %
 %   THE DECISION. Lightsheet point 1, Jess 2026-10-14, option A: the batch
@@ -97,18 +93,10 @@ for j = 1:numel(marked)
         % its id derived from the observation's (did2.convert.mintId; practice
         % (b) of [migration reliability practices], Jess Haley, 2026-10-26)
         folded = did2.convert.mintId('session time reference', baseField(b, 'id'));
-        if did2.convert.timeModel(getOr(options, 'SchemaCache', []))
-            % THE TIME MODEL (did-schema #306): the session's one time
-            % (did2.convert.sessionTime), the folded anchor id listed
-            ref = did2.convert.sessionTime(docOf(sid), 'SessionId', sid, ...
-                'FoldedId', folded, 'SchemaCache', getOr(options, 'SchemaCache', []));
-        else
-        ref = did2.build.relativeTimeReference(docOf(sid), ...
-            'Relation', 'intervalDuring', 'SessionId', sid, ...
-            'Id', folded, ...
-            'CreationTimestamp', creationOf(b), 'Validate', false, ...
-            'SchemaCache', getOr(options, 'SchemaCache', []));
-        end
+        % THE TIME MODEL (did-schema #306): the session's one time
+        % (did2.convert.sessionTime), the folded anchor id listed
+        ref = did2.convert.sessionTime(docOf(sid), 'SessionId', sid, ...
+            'FoldedId', folded, 'SchemaCache', getOr(options, 'SchemaCache', []));
         refs{end+1} = ref; %#ok<AGROW>
         b = addEdge(b, 'time_reference_id', did2.document.idOf(ref));
         report.session_references_minted = report.session_references_minted + 1;
@@ -130,11 +118,14 @@ if strcmp(cls, 'session')
     tf = true;
     return;
 end
-if ~strcmp(cls, 'entity') || ~isstruct(b) || ~isfield(b, 'entity') ...
-        || ~isstruct(b.entity) || ~isfield(b.entity, 'type')
+if ~strcmp(cls, 'entity') || ~isstruct(b)
     return;
 end
-t = b.entity.type;
+e = did2.document.blockOf(b, 'entity');   % either layout
+if isempty(e) || ~isfield(e, 'type')
+    return;
+end
+t = e.type;
 if iscell(t) && ~isempty(t); t = t{1}; end
 if isstruct(t) || ischar(t) || isstring(t)
     tf = did2.build.isVocabulary(t, 'entity_type', 'session');   % by node (L2)
@@ -191,18 +182,6 @@ v = '';
 if isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name) ...
         && ~isempty(b.base.(name))
     v = char(b.base.(name));
-end
-end
-
-function ts = creationOf(b)
-arguments
-    b % a body; anything that is not a struct yields ''
-end
-
-ts = '';
-for f = {'creation_timestamp', 'datestamp'}
-    v = baseField(b, f{1});
-    if ~isempty(v); ts = v; return; end
 end
 end
 

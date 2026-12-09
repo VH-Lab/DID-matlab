@@ -327,7 +327,13 @@ function [names, migrators] = rawV1Classes(v1Name)
 %                         allows; the epoch step's in-batch re-run sees only a
 %                         carry (the untouched v1 source). Written by
 %                         +ndi/+gui/+app/+pyraview/makePyraviewDoc.m. Round
-%                         trips: testRawV1RoundTripPyraview.
+%                         trips: testRawV1RoundTripPyraview. In a normal run
+%                         every pyraview is carried whole as v1 in pass 1
+%                         (carry-198, [pyraview carried until a dataset has
+%                         its recording], Jess Haley, 2026-12-04) and nothing
+%                         defers; the conversion and its deferral run only
+%                         with DID_CONVERT_PYRAVIEW on ([pyraview conversion
+%                         kept behind a switch], 2026-12-07).
 %     fileReference          the external-file records and the lightsheet
 %     lightsheetZarrPyramid  pyramids: superclass `base` only, no `app` block,
 %     lightsheetZarrLevel    no superclass migrator; the table below joins each
@@ -406,19 +412,23 @@ function [names, migrators] = rawV1Classes(v1Name)
 %                         that rebuilt. Round trips:
 %                         testRawV1RoundTripSessionList.
 %     fitcurve            superclass `base` only, no `app` block, no
-%                         superclass migrator; a `calculation` with value kind
-%                         `model_fit` (private/jModelFit), as before. The
-%                         template states no subject, so a template-shaped fit
-%                         is carried (carry-136); one that names an
+%                         superclass migrator; carried whole as v1
+%                         (private/jModelFit): until a table maps its fit
+%                         type, carry-199 ([fitcurve carried until its
+%                         table], Jess Haley, 2026-12-05); the template
+%                         states no subject, so a template-shaped fit is
+%                         carried under carry-136 first. One that names an
 %                         `element_id` or `subject_id` (read, though outside
-%                         the template) converts. What the fold does not read
+%                         the template) reaches carry-199. What the fold does not read
 %                         carries the document (private/jRawAccount,
 %                         carry-100). No writer at the locked main, no corpus
 %                         document. Round trips: testRawV1RoundTripFit.
 %     vmspikefit          superclasses `base` + `epochid` + `app`, no
-%                         superclass migrator; the same fold as fitcurve
-%                         (private/jModelFit), carried with no subject
-%                         (carry-137). The `app` block is read in either
+%                         superclass migrator; carried as fitcurve
+%                         (private/jModelFit): carry-200 until a table maps
+%                         its fit type ([free-text fits by a table per fit],
+%                         Jess Haley, 2026-12-04), carry-137 with no subject
+%                         first. The `app` block is read in either
 %                         spelling (jSoftwareFromApp). What the fold does not
 %                         read carries the document (private/jRawAccount,
 %                         carry-100). The vhlab_voltage2firingrate writer is

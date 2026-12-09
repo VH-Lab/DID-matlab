@@ -241,6 +241,10 @@ end
 % ENTITY epochMint mints, which needs a session document this corpus
 % deliberately lacks (see the header). The pyraview DEFERS and would stay in the
 % quarantine here by design; testMigratorsJMeasurementFilter covers its fold.
+% (Since [pyraview carried until a dataset has its recording], Jess Haley,
+% 2026-12-04, a pyraview is carried whole as v1, carry-198, and never defers;
+% the fold runs only with DID_CONVERT_PYRAVIEW on, [pyraview conversion kept
+% behind a switch], 2026-12-07. testRawV1RoundTripPyraview covers the carry.)
 function batch = zooBatch()
 batch = [ ...
     fx_spikewaves(), fx_spike_clusters(), fx_jrclust_clusters(), ...
@@ -533,6 +537,37 @@ if isscalar(bodyIdx)
     verifyEqual(testCase, char(fmt), 'EMPTY:0000253');
     verifyEqual(testCase, char(ob.get('data_body.filename')), ...
         'plasmids/pXY-12.gb');
+end
+
+% GATE 5: the free-text fits are carried until a table maps their fit type.
+% Decided by Jess Haley, 2026-12-04 [free-text fits by a table per fit] and
+% 2026-12-05 [fitcurve carried until its table] (did-schema
+% did_v2_go_forward_class_audit.md, did-schema #478): fx_fitcurve (fc_01) and
+% fx_vmspikefit (vf_01) each name a subject, so each is carried whole as v1,
+% id kept, stamped did_v1, and counted under carry-199 / carry-200
+% (`needs_mapping`), not converted and not quarantined (GATE 1).
+fits = {'fc_01', 'fitcurve', 'carry-199'; 'vf_01', 'vmspikefit', 'carry-200'};
+notes = result.summary.migration_notes;
+assertTrue(testCase, isfield(notes, 'carried_as_v1'), 'no carry was noted');
+for k = 1:size(fits, 1)
+    [fid, fcls, frow] = fits{k, :};
+    verifyEqual(testCase, classOf(result.migrated, fid), fcls, ...
+        sprintf('%s: not carried as its v1 class', fid));
+    at = find(strcmp(cellfun(@(d) char(d.get('base.id')), result.migrated, ...
+        'UniformOutput', false), fid));
+    verifyNumElements(testCase, at, 1, sprintf('%s: one document, its id kept', fid));
+    if isscalar(at)
+        verifyEqual(testCase, char(result.migrated{at}.get('document_class.schema_version')), ...
+            'did_v1', sprintf('%s: not stamped did_v1', fid));
+    end
+    verifyTrue(testCase, any(strcmp(notes.carried_as_v1.register_rows, frow)), ...
+        sprintf('%s: nothing counted under %s', fid, frow));
+    j = find(strcmp(cellstr(notes.carried_as_v1.ids), fid), 1);
+    verifyNotEmpty(testCase, j, sprintf('%s: no carried_as_v1 note', fid));
+    if ~isempty(j)
+        verifyTrue(testCase, startsWith(notes.carried_as_v1.details{j}, ...
+            ['[' frow '] needs_mapping: ']), notes.carried_as_v1.details{j});
+    end
 end
 end
 
@@ -936,9 +971,10 @@ d.document_class = struct('class_name','vmspikefit','class_version','1.0.0', ...
     'superclasses', struct('class_name', {'base'}, 'class_version', {'1.0.0'}));
 d.depends_on = struct('name','element_id','value','vf_sub');
 d.base = struct('id','vf_01','session_id','sess_09','name','vf','datestamp','2024-06-01T12:00:00.000Z');
-% The NDI template's fields (fit_equation, fit_sse) and its epochid superclass:
-% with no app block this passes through on did-schema #88, so the fixture must
-% be what a real document is (the old fit_function/r_squared never existed).
+% The NDI template's fields (fit_equation, fit_sse) and its epochid superclass,
+% so the fixture is what a real document is (the old fit_function/r_squared
+% never existed). It names a subject, so since 2026-12-05 it is carried whole
+% as v1 under carry-200 ([free-text fits by a table per fit]); GATE 5 asserts it.
 d.document_class.superclasses(end+1) = struct('class_name','epochid','class_version','1.0.0');
 d.epochid = struct('epochid','t00001');
 d.vmspikefit = struct('fit_equation','exp2','fit_sse',3.25);
@@ -1033,7 +1069,9 @@ d.document_class = struct('class_name','fitcurve','class_version','1.0.0', ...
 d.depends_on = struct('name','element_id','value','fc_sub');
 d.base = struct('id','fc_01','session_id','sess_09','name','fc','datestamp','2024-06-01T12:00:00.000Z');
 % The NDI template's fields: fit_equation and fit_sse (fit_function and
-% goodness_of_fit never existed; a #88 passthrough exposes them).
+% goodness_of_fit never existed; a #88 passthrough exposes them). It names a
+% subject, so since 2026-12-05 it is carried whole as v1 under carry-199
+% ([fitcurve carried until its table]); GATE 5 asserts it.
 d.fitcurve = struct('fit_equation','gaussian','fit_sse','0.94');   % the template types it as a string
 batch = { sub, d };
 end

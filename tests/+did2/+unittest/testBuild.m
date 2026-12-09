@@ -210,27 +210,16 @@ verifyError(testCase, @() did2.build.document('observation', fields, ...
     'SessionId', sid, 'Edges', struct(ent, {{newId(), newId()}}, ...
     'time_reference_id', newId()), 'ValueKind', 'voltage'), 'did2:build:repeatedEdge');
 t1 = newId(); t2 = newId();
-if did2.convert.timeModel()
-    % the time model (did-schema #449): an interaction has ONE time (Jess
-    % Haley, 2026-12-02, [an interaction has one time]), so a second is
-    % refused as any second id on a single edge is, and one is accepted
-    verifyError(testCase, @() did2.build.document('observation', fields, 'SessionId', sid, ...
-        'Edges', {ent, newId(); 'time_reference_id', {t1, t2}}, 'ValueKind', 'voltage'), ...
-        'did2:build:repeatedEdge');
-    doc = did2.build.document('observation', fields, 'SessionId', sid, ...
-        'Edges', {ent, newId(); 'time_reference_id', t1}, 'ValueKind', 'voltage');
-    names = {doc.depends_on.name};
-    verifyEqual(testCase, {doc.depends_on(strcmp(names, 'time_reference_id')).document_id}, {t1});
-    verifyTrue(testCase, all(isfield(doc.depends_on, {'name', 'document_id'})));
-    return;
-end
-% time_reference_id IS multiple (T15): repeated names, in order
+% the time model (did-schema #449): an interaction has ONE time (Jess
+% Haley, 2026-12-02, [an interaction has one time]), so a second is
+% refused as any second id on a single edge is, and one is accepted
+verifyError(testCase, @() did2.build.document('observation', fields, 'SessionId', sid, ...
+    'Edges', {ent, newId(); 'time_reference_id', {t1, t2}}, 'ValueKind', 'voltage'), ...
+    'did2:build:repeatedEdge');
 doc = did2.build.document('observation', fields, 'SessionId', sid, ...
-    'Edges', {ent, newId(); 'time_reference_id', {t1, t2}}, 'ValueKind', 'voltage');
+    'Edges', {ent, newId(); 'time_reference_id', t1}, 'ValueKind', 'voltage');
 names = {doc.depends_on.name};
-verifyEqual(testCase, sum(strcmp(names, 'time_reference_id')), 2);
-ids = {doc.depends_on(strcmp(names, 'time_reference_id')).document_id};
-verifyEqual(testCase, ids, {t1, t2});
+verifyEqual(testCase, {doc.depends_on(strcmp(names, 'time_reference_id')).document_id}, {t1});
 verifyTrue(testCase, all(isfield(doc.depends_on, {'name', 'document_id'})));
 end
 
@@ -1412,238 +1401,146 @@ end
 
 function testRelativeTimeReference(testCase)
 sid = testCase.TestData.sid;
-if did2.convert.timeModel()
-    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
-    % schema that declares the time model (did-schema #449) the class is retired: its builder
-    % refuses, and the same facts are the one class's ([time fields are value
-    % start and end]; [interval ends are inclusive]: no duration is stored, so
-    % 12.5 s for 2 s ends at 14.5 s; [time readings have no clock term]: the
-    % device clock is the origin epoch and owner, read back by
-    % testBuildTimeModelReadBoth's view tests). The source unit and value of
-    % a cell are not part of the time model's cells (not decided).
-    verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'Clock', ...
-        'dev_local_time', 'Start', 12.5, 'Duration', 2, 'SessionId', sid), ...
-        'did2:schema:missingClass');
-    ep = newId();
-    t = did2.build.timeReference('Frame', ep, 'Origin', ep, 'ClockOwner', newId(), ...
-        'StartSeconds', 12.5, 'EndSeconds', 14.5, ...
-        'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-    verifyEqual(testCase, t.time_reference.value.start.seconds, 12.5);
-    verifyEqual(testCase, t.time_reference.value.end.seconds, 14.5);
-    verifyEqual(testCase, t.time_reference.origin_relation.node, 'RO:0002092');
-    % "during the session": a frame and its relation, no reading
-    during = did2.build.timeReference('Frame', newId(), ...
-        'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-    verifyEqual(testCase, during.time_reference.origin_relation.node, 'RO:0002092');
-    verifyFalse(testCase, isfield(during.time_reference, 'value') ...
-        && isfield(during.time_reference.value, 'start'));
-    return;
-end
-ref = did2.build.relativeTimeReference(newId(), 'Clock', 'dev_local_time', ...
-    'Start', 12.5, 'StartSourceValue', 12500, ...
-    'StartSourceUnit', sourceUnit('om:millisecond-Time', 'millisecond', 'ms'), ...
-    'Duration', 2, 'SessionId', sid);
-did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');   % by node [clock terms get nodes]
-verifyEqual(testCase, ref.relative_time_reference.value.start.seconds, 12.5);
-verifyEqual(testCase, ref.relative_time_reference.value.duration.seconds, 2);
-during = did2.build.relativeTimeReference(newId(), 'Relation', 'intervalDuring', 'SessionId', sid);
-verifyEqual(testCase, during.relative_time_reference.value.relation.node, 'time:intervalDuring', ...
-    'a name that exactly matches the bound value set is completed with its node');
-verifyFalse(testCase, isfield(during.relative_time_reference.value, 'start'));
+% [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
+% schema that declares the time model (did-schema #449) the class is retired
+% (its builder is deleted, DID-matlab #608), and the same facts are the one class's ([time fields are value
+% start and end]; [interval ends are inclusive]: no duration is stored, so
+% 12.5 s for 2 s ends at 14.5 s; [time readings have no clock term]: the
+% device clock is the origin epoch and owner, read back by
+% testBuildTimeModelReadBoth's view tests). The source unit and value of
+% a cell are not part of the time model's cells (not decided).
+ep = newId();
+t = did2.build.timeReference('Frame', ep, 'Origin', ep, 'ClockOwner', newId(), ...
+    'StartSeconds', 12.5, 'EndSeconds', 14.5, ...
+    'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
+verifyEqual(testCase, t.time_reference.value.start.seconds, 12.5);
+verifyEqual(testCase, t.time_reference.value.end.seconds, 14.5);
+verifyEqual(testCase, t.time_reference.origin_relation.node, 'RO:0002092');
+% "during the session": a frame and its relation, no reading
+during = did2.build.timeReference('Frame', newId(), ...
+    'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
+verifyEqual(testCase, during.time_reference.origin_relation.node, 'RO:0002092');
+verifyFalse(testCase, isfield(during.time_reference, 'value') ...
+    && isfield(during.time_reference.value, 'start'));
 end
 
 function testRelativeTimeReferenceRules(testCase)
 sid = testCase.TestData.sid;
-if did2.convert.timeModel()
-    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
-    % schema that declares the time model (did-schema #449) the class is retired; the rules
-    % that remain are the time model's ([time combinations refused by rule]):
-    % an end before its start, a date with an origin, and (#584) a frame with
-    % no origin_relation. clock_with_start has no clock to name ([time
-    % readings have no clock term]). The full set: testBuildTimeRules.
-    verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'Start', 1, ...
-        'SessionId', sid), 'did2:schema:missingClass');
-    w = did2.convert.originRelation();
-    verifyError(testCase, @() did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, ...
-        'EndSeconds', 5, 'OriginRelation', w, 'SessionId', sid), 'did2:build:ruleViolated');
-    verifyError(testCase, @() did2.build.timeReference('Frame', newId(), 'Origin', newId(), ...
-        'StartDatetime', '2024-03-01T09:00:00Z', 'OriginRelation', w, 'SessionId', sid), ...
-        'did2:build:ruleViolated');
-    verifyError(testCase, @() did2.build.timeReference('Frame', newId(), 'StartSeconds', 1, ...
-        'SessionId', sid), 'did2:build:ruleViolated');
-    return;
-end
-verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'Start', 1, ...
-    'SessionId', sid), 'did2:build:ruleViolated');       % clock_with_start
-verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'SessionId', sid), ...
-    'did2:build:missingField');                          % no time at all
-verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'Clock', 'utc', ...
-    'Duration', 1, 'SessionId', sid), 'did2:build:ruleViolated');
+% [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
+% schema that declares the time model (did-schema #449) the class is retired; the rules
+% that remain are the time model's ([time combinations refused by rule]):
+% an end before its start, a date with an origin, and (#584) a frame with
+% no origin_relation. clock_with_start has no clock to name ([time
+% readings have no clock term]). The full set: testBuildTimeRules.
+w = did2.convert.originRelation();
+verifyError(testCase, @() did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, ...
+    'EndSeconds', 5, 'OriginRelation', w, 'SessionId', sid), 'did2:build:ruleViolated');
+verifyError(testCase, @() did2.build.timeReference('Frame', newId(), 'Origin', newId(), ...
+    'StartDatetime', '2024-03-01T09:00:00Z', 'OriginRelation', w, 'SessionId', sid), ...
+    'did2:build:ruleViolated');
+verifyError(testCase, @() did2.build.timeReference('Frame', newId(), 'StartSeconds', 1, ...
+    'SessionId', sid), 'did2:build:ruleViolated');
 end
 
 function testAbsoluteTimeReference(testCase)
 sid = testCase.TestData.sid;
-if did2.convert.timeModel()
-    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
-    % schema that declares the time model (did-schema #449) the class is retired: its builder
-    % refuses, and the instant is a date reading of the one class ([a date
-    % reading is an ISO date-time, zone only when known]; an hour from 09:00Z
-    % ends at 10:00Z, [interval ends are inclusive]); a bare date-time has no
-    % frame and no origin_relation ([a bare date-time has no frame and no
-    % origin relation]). A text that is no date is not read as one.
-    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-        'SessionId', sid), 'did2:schema:missingClass');
-    t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
-        'EndDatetime', '2024-03-01T10:00:00.000Z', 'SessionId', sid);
-    verifyEqual(testCase, t.time_reference.value.start.datetime, '2024-03-01T09:00:00.000Z');
-    verifyEqual(testCase, t.time_reference.value.end.datetime, '2024-03-01T10:00:00.000Z');
-    verifyFalse(testCase, did2.build.datetimeReading('1 March 2024').ok);
-    return;
-end
-ref = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-    'SourceValue', '1 Mar 2024 10:00', 'SourceTimezone', 'Europe/Berlin', ...
-    'Duration', 3600, 'SessionId', sid);
-verifyEqual(testCase, did2.document.blockOf(ref, 'absolute_time_reference').value.start.utc, '2024-03-01T09:00:00.000Z');
-verifyEqual(testCase, did2.document.blockOf(ref, 'absolute_time_reference').value.duration.seconds, 3600);
-verifyError(testCase, @() did2.build.absoluteTimeReference('1 March 2024', 'SessionId', sid), ...
-    'did2:build:typeMismatch');
+% [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
+% schema that declares the time model (did-schema #449) the class is retired
+% (its builder is deleted, DID-matlab #608), and the instant is a date reading of the one class ([a date
+% reading is an ISO date-time, zone only when known]; an hour from 09:00Z
+% ends at 10:00Z, [interval ends are inclusive]); a bare date-time has no
+% frame and no origin_relation ([a bare date-time has no frame and no
+% origin relation]). A text that is no date is not read as one.
+t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
+    'EndDatetime', '2024-03-01T10:00:00.000Z', 'SessionId', sid);
+verifyEqual(testCase, t.time_reference.value.start.datetime, '2024-03-01T09:00:00.000Z');
+verifyEqual(testCase, t.time_reference.value.end.datetime, '2024-03-01T10:00:00.000Z');
+verifyFalse(testCase, did2.build.datetimeReading('1 March 2024').ok);
 end
 
 function testTimeReferenceEnd(testCase)
 % An end is its own fact with its own precision (did-schema: `value.end` on
 % both time references): an approximate start with an exact end.
 sid = testCase.TestData.sid;
-if did2.convert.timeModel()
-    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
-    % schema that declares the time model (did-schema #449) the class is retired: an end is
-    % the one class's `value.end` ([time fields are value start and end]), of
-    % the start's kind; a cell's own `approximate` and the source end text
-    % are not part of the time model's cells (not decided), so a cell naming
-    % one is refused, never dropped.
-    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-        'End', '2024-03-01T10:00:00.000Z', 'SessionId', sid), 'did2:schema:missingClass');
-    w = did2.convert.originRelation();
-    rel = did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, 'EndSeconds', 70, ...
-        'OriginRelation', w, 'SessionId', sid);
-    verifyEqual(testCase, rel.time_reference.value.end.seconds, 70);
-    if any(strcmp(did2.build.timeSlots('datetime'), 'approximate'))
-        % [a time's start and end are time or datetime cells] (Jess Haley,
-        % 2026-12-03; did-schema #449 at 0e44ba95 and later): each end is a
-        % `datetime` cell with its own `approximate` and `source_value`, so an
-        % approximate start beside an exact end is written, end by end
-        % (testBuildTimeCells has the rest)
-        t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
-            'StartApproximate', true, 'EndDatetime', '2024-03-01T10:00:00.000Z', ...
-            'EndSourceValue', '1 Mar 2024 11:00', 'SessionId', sid);
-        verifyTrue(testCase, t.time_reference.value.start.approximate);
-        verifyEqual(testCase, t.time_reference.value.end.source_value, '1 Mar 2024 11:00');
-        verifyFalse(testCase, isfield(t.time_reference.value.end, 'approximate') ...
-            && isequal(t.time_reference.value.end.approximate, true), 'the end is exact');
-    else
-        verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
-            struct('start', struct('datetime', '2024-03-01T09:00:00.000Z', 'approximate', true))), ...
-            'SessionId', sid), 'did2:build:unknownField');
-    end
-    return;
+% [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
+% schema that declares the time model (did-schema #449) the class is retired: an end is
+% the one class's `value.end` ([time fields are value start and end]), of
+% the start's kind; a cell's own `approximate` and the source end text
+% are not part of the time model's cells (not decided), so a cell naming
+% one is refused, never dropped.
+w = did2.convert.originRelation();
+rel = did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, 'EndSeconds', 70, ...
+    'OriginRelation', w, 'SessionId', sid);
+verifyEqual(testCase, rel.time_reference.value.end.seconds, 70);
+if any(strcmp(did2.build.timeSlots('datetime'), 'approximate'))
+    % [a time's start and end are time or datetime cells] (Jess Haley,
+    % 2026-12-03; did-schema #449 at 0e44ba95 and later): each end is a
+    % `datetime` cell with its own `approximate` and `source_value`, so an
+    % approximate start beside an exact end is written, end by end
+    % (testBuildTimeCells has the rest)
+    t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
+        'StartApproximate', true, 'EndDatetime', '2024-03-01T10:00:00.000Z', ...
+        'EndSourceValue', '1 Mar 2024 11:00', 'SessionId', sid);
+    verifyTrue(testCase, t.time_reference.value.start.approximate);
+    verifyEqual(testCase, t.time_reference.value.end.source_value, '1 Mar 2024 11:00');
+    verifyFalse(testCase, isfield(t.time_reference.value.end, 'approximate') ...
+        && isequal(t.time_reference.value.end.approximate, true), 'the end is exact');
+else
+    verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+        struct('start', struct('datetime', '2024-03-01T09:00:00.000Z', 'approximate', true))), ...
+        'SessionId', sid), 'did2:build:unknownField');
 end
-ref = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', 'Approximate', true, ...
-    'End', '2024-03-01T10:00:00.000Z', 'Duration', 3600, 'DurationApproximate', true, ...
-    'SessionId', sid);
-v = did2.document.blockOf(ref, 'absolute_time_reference').value;
-verifyTrue(testCase, v.start.approximate);
-verifyEqual(testCase, v.end.utc, '2024-03-01T10:00:00.000Z');
-verifyFalse(testCase, isfield(v.end, 'approximate'), 'the end is exact');
-old = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-    'SourceEnd', '1 Mar 2024 11:00', 'SessionId', sid);
-verifyEqual(testCase, did2.document.blockOf(old, 'absolute_time_reference').value.end.source_value, '1 Mar 2024 11:00', ...
-    '''SourceEnd'' keeps working: it fills end.source_value');
-rel = did2.build.relativeTimeReference(newId(), 'Clock', 'dev_local_time', ...
-    'Start', 10, 'StartApproximate', true, 'End', 70, 'SessionId', sid);
-verifyEqual(testCase, did2.document.blockOf(rel, 'relative_time_reference').value.end.seconds, 70);
 end
 
 function testTimeReferenceEndRules(testCase)
 % end_consistent: not before the start, and agreeing with a duration
 sid = testCase.TestData.sid;
-if did2.convert.timeModel()
-    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
-    % schema that declares the time model (did-schema #449) the class is retired; no duration
-    % is stored ([interval ends are inclusive]), so the rule left is the end
-    % not before its start, for dates and for seconds
-    % (reading_end_not_before_start; the full set: testBuildTimeRules).
-    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-        'End', '2024-03-01T08:00:00.000Z', 'SessionId', sid), 'did2:schema:missingClass');
-    verifyError(testCase, @() did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
-        'EndDatetime', '2024-03-01T08:00:00.000Z', 'SessionId', sid), 'did2:build:ruleViolated');
-    verifyError(testCase, @() did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, ...
-        'EndSeconds', 5, 'OriginRelation', did2.convert.originRelation(), 'SessionId', sid), ...
-        'did2:build:ruleViolated');
-    return;
-end
-verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-    'End', '2024-03-01T08:00:00.000Z', 'SessionId', sid), 'did2:build:ruleViolated');
-verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-    'End', '2024-03-01T10:00:00.000Z', 'Duration', 60, 'SessionId', sid), 'did2:build:ruleViolated');
-verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'Clock', 'utc', ...
-    'Start', 10, 'End', 5, 'SessionId', sid), 'did2:build:ruleViolated');
-verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'Clock', 'utc', ...
-    'End', 5, 'SessionId', sid), 'did2:build:ruleViolated');           % end without start
-verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-    'End', 'tomorrow', 'SessionId', sid), 'did2:build:typeMismatch');
+% [old time classes retire as the new value lands] (Jess Haley, 2026-12-02): on a
+% schema that declares the time model (did-schema #449) the class is retired; no duration
+% is stored ([interval ends are inclusive]), so the rule left is the end
+% not before its start, for dates and for seconds
+% (reading_end_not_before_start; the full set: testBuildTimeRules).
+verifyError(testCase, @() did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
+    'EndDatetime', '2024-03-01T08:00:00.000Z', 'SessionId', sid), 'did2:build:ruleViolated');
+verifyError(testCase, @() did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, ...
+    'EndSeconds', 5, 'OriginRelation', did2.convert.originRelation(), 'SessionId', sid), ...
+    'did2:build:ruleViolated');
 end
 
 function testTolerance(testCase)
 % CHANGE 7: a value may state a bound [minus plus] in its canonical unit --
 % asymmetric (a transfer read off the video after it: 300 s earlier, 0 later).
 sid = testCase.TestData.sid;
-timeModel = did2.convert.timeModel();
-if timeModel
-    % [old time classes retire as the new value lands] (Jess Haley, 2026-12-02):
-    % on a schema that declares the time model (did-schema #449) the two
-    % classes are retired, and a time's cells hold `seconds` or `datetime`
-    % (+ `zone`) only ([time fields are value start and end]): a per-cell
-    % bound on a time is not part of them (not decided), so a cell naming one
-    % is refused, never dropped. The timeline's precision stays
-    % `clock_tolerance` ([time readings have no clock term]).
-    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-        'Tolerance', [300 0], 'SessionId', sid), 'did2:schema:missingClass');
-    if any(strcmp(did2.build.timeSlots('seconds'), 'tolerance'))
-        % [a time's start and end are time or datetime cells] (Jess Haley,
-        % 2026-12-03): a `time` cell carries its own bound, as v1's did; the
-        % 'StartTolerance' / 'EndTolerance' options write it
-        % (testBuildTimeCells has the rest)
-        t = did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, ...
-            'StartTolerance', [300 0], 'EndSeconds', 20, 'EndTolerance', [0 0], ...
-            'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-        v = t.time_reference.value;
-        verifyEqual(testCase, v.start.tolerance, struct('minus', 300, 'plus', 0));
-        verifyTrue(testCase, v.start.approximate, 'a non-zero bound sets approximate');
-        verifyEqual(testCase, v.end.tolerance, struct('minus', 0, 'plus', 0));
-        verifyFalse(testCase, isfield(v.end, 'approximate') && isequal(v.end.approximate, true), ...
-            '[0 0] states exact; not approximate');
-    else
-        verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
-            struct('start', struct('seconds', 10, 'tolerance', struct('minus', 60, 'plus', 60)))), ...
-            'SessionId', sid), 'did2:build:unknownField');
-    end
-    t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
-        'ClockTolerance', 5, 'SessionId', sid);
-    verifyEqual(testCase, t.time_reference.clock_tolerance.seconds, 5);
-else
-    ref = did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-        'Tolerance', [300 0], 'End', '2024-03-01T10:00:00.000Z', 'EndTolerance', [0 0], ...
-        'SessionId', sid);
-    v = did2.document.blockOf(ref, 'absolute_time_reference').value;
+% [old time classes retire as the new value lands] (Jess Haley, 2026-12-02):
+% on a schema that declares the time model (did-schema #449) the two
+% classes are retired (their builders are deleted, DID-matlab #608), and a
+% time's cells hold `seconds` or `datetime` (+ `zone`) only ([time fields
+% are value start and end]): a per-cell
+% bound on a time is not part of them (not decided), so a cell naming one
+% is refused, never dropped. The timeline's precision stays
+% `clock_tolerance` ([time readings have no clock term]).
+if any(strcmp(did2.build.timeSlots('seconds'), 'tolerance'))
+    % [a time's start and end are time or datetime cells] (Jess Haley,
+    % 2026-12-03): a `time` cell carries its own bound, as v1's did; the
+    % 'StartTolerance' / 'EndTolerance' options write it
+    % (testBuildTimeCells has the rest)
+    t = did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, ...
+        'StartTolerance', [300 0], 'EndSeconds', 20, 'EndTolerance', [0 0], ...
+        'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
+    v = t.time_reference.value;
     verifyEqual(testCase, v.start.tolerance, struct('minus', 300, 'plus', 0));
     verifyTrue(testCase, v.start.approximate, 'a non-zero bound sets approximate');
     verifyEqual(testCase, v.end.tolerance, struct('minus', 0, 'plus', 0));
-    verifyFalse(testCase, isfield(v.end, 'approximate'), '[0 0] states exact; not approximate');
-    rel = did2.build.relativeTimeReference(newId(), 'Clock', 'dev_local_time', ...
-        'Start', 10, 'StartTolerance', [60 60], 'StartApproximate', false, 'SessionId', sid);
-    s = did2.document.blockOf(rel, 'relative_time_reference').value.start;
-    verifyEqual(testCase, s.tolerance, struct('minus', 60, 'plus', 60));
-    verifyFalse(testCase, s.approximate, 'an explicit Approximate is kept');
+    verifyFalse(testCase, isfield(v.end, 'approximate') && isequal(v.end.approximate, true), ...
+        '[0 0] states exact; not approximate');
+else
+    verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
+        struct('start', struct('seconds', 10, 'tolerance', struct('minus', 60, 'plus', 60)))), ...
+        'SessionId', sid), 'did2:build:unknownField');
 end
+t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
+    'ClockTolerance', 5, 'SessionId', sid);
+verifyEqual(testCase, t.time_reference.clock_tolerance.seconds, 5);
 % one row per cell is the old numeric shape; the new shape's series has one
 % tolerance ([one shape for measured numbers], plan section 8, answer 4)
 oldMass = @() did2.build.valueCell('mass', [1.5 2.5], 'Tolerance', [0.05 0.05; 0 0.1], 'Shape', 'old');
@@ -1658,13 +1555,6 @@ verifyError(testCase, @() did2.build.valueCell('mass', [1.5 2.5], 'Tolerance', [
     'did2:build:sizeMismatch');
 c = did2.build.valueCell('mass', [1.5 2.5], 'Tolerance', [0.05 0.05]);
 verifyEqual(testCase, c.tolerance, struct('minus', 0.05, 'plus', 0.05), 'one for the series');
-if ~timeModel
-    verifyFalse(testCase, isfield(did2.document.blockOf(rel, 'relative_time_reference').value, 'duration'));
-    verifyError(testCase, @() did2.build.absoluteTimeReference('2024-03-01T09:00:00.000Z', ...
-        'Tolerance', [-1 0], 'SessionId', sid), 'did2:build:badTolerance');
-    verifyError(testCase, @() did2.build.relativeTimeReference(newId(), 'Clock', 'utc', ...
-        'Start', 1, 'DurationTolerance', [1 1], 'SessionId', sid), 'did2:build:ruleViolated');
-end
 % CHANGE 7 amendment 1: counts, scores and dates take a bound too, in their own unit
 n = did2.build.valueCell('count', 50, 'Tolerance', [5 5]);
 verifyEqual(testCase, n.tolerance, struct('minus', 5, 'plus', 5), 'about 50, give or take 5');

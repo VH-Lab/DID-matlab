@@ -1,8 +1,28 @@
 function bodies = pyraview(preBody)
-%PYRAVIEW Brainstorm-J migrator: did_v1 pyraview -> a body-backed
-%   `observation` with value kind `voltage` + one sampled_body per level file
-%   (+ the shared session anchor, + a frequency filter document when the source
-%   names one).
+%PYRAVIEW Brainstorm-J migrator: did_v1 pyraview -- CARRIED whole as v1
+%   (carry-198, needs_mapping; the document is returned UNCHANGED) in normal
+%   runs. Only with the switch DID_CONVERT_PYRAVIEW on does it convert, to a
+%   body-backed `observation` with value kind `voltage` + one sampled_body per
+%   level file (+ the shared session anchor, + a frequency filter document
+%   when the source names one).
+%
+%   CARRIED UNTIL A DATASET HAS ITS RECORDING. Decided by Jess Haley,
+%   2026-12-04 [pyraview carried until a dataset has its recording] (did-schema
+%   did_v2_go_forward_class_audit.md, carry register row carry-198): a
+%   `pyraview` document is carried whole as v1 until a dataset holds both a
+%   `pyraview` and its epoch's recording observation, and this migrator stops
+%   minting its own observation. [pyraview levels per epoch] puts each level
+%   on that recording observation, and the only corpus holding a pyraview
+%   (PRED) has no epoch files, so no recording observation exists there.
+%   Decided by Jess Haley, 2026-12-07 [pyraview conversion kept behind a
+%   switch]: the conversion below is kept, behind a switch that is OFF in
+%   normal runs; the tests that cover it turn the switch on. The switch is the
+%   environment variable DID_CONVERT_PYRAVIEW, read as
+%   did2.schema.cache.envFlag reads its switches (private/
+%   jPyraviewConversionOn): '1', 'true', 'yes' or 'on' turns it on; unset,
+%   empty or anything else leaves it OFF. The raw read's carry (carry-100)
+%   still runs first, so a malformed pyraview is carried under carry-100, not
+%   carry-198.
 %
 %   Routed from did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %
@@ -165,6 +185,25 @@ if jRawCarry('pyraview', src, collision, unplaced, 'carry-100')
     return;
 end
 
+% CARRIED UNTIL A DATASET HAS ITS RECORDING (see the header). Decided by Jess
+% Haley, 2026-12-04 [pyraview carried until a dataset has its recording]
+% (did-schema did_v2_go_forward_class_audit.md): the document is carried whole
+% as v1, needs_mapping, and no observation is minted. Decided by Jess Haley,
+% 2026-12-07 [pyraview conversion kept behind a switch]: everything below this
+% block runs only with DID_CONVERT_PYRAVIEW on. The carry is decided here,
+% after the raw read's carry-100 and BEFORE the epoch deferral, so a carried
+% pyraview is the untouched v1 source and never waits in the quarantine.
+if ~jPyraviewConversionOn()
+    % carry-register: carry-198
+    did2.convert.reportNote('carried_as_v1', 'pyraview', jCarryId(src), ...
+        ['[carry-198] needs_mapping: its levels belong on its epoch''s ' ...
+        'recording observation, and no dataset holds a pyraview together with ' ...
+        'that recording observation yet ([pyraview carried until a dataset has ' ...
+        'its recording])']);
+    bodies = {src};   % the untouched source
+    return;
+end
+
 blk = getBlock(preBody, 'pyraview');
 subjectId = firstNonEmpty(dependencyValue(preBody, 'element_id'), ...
     dependencyValue(preBody, 'subject_id'));
@@ -260,7 +299,7 @@ if ~isempty(filterDoc)
     filterOpt = {'MethodId', did2.document.idOf(filterDoc)};
 end
 
-if ~isempty(epochDocId) && did2.convert.timeModel()
+if ~isempty(epochDocId)
     % THE TIME MODEL (did-schema #306): the epoch's time on that clock
     % (did2.convert.epochTime, shared), the span as v1 wrote it
     if isempty(epochClk); epochClk = 'dev_local_time'; end
@@ -273,16 +312,6 @@ if ~isempty(epochDocId) && did2.convert.timeModel()
             'pyraview "%s": its epoch clock %s has no time-model shape (%s).', ...
             char(did2.document.idOf(preBody)), epochClk, tmWhy);
     end
-elseif ~isempty(epochDocId)
-    if isempty(epochClk); epochClk = 'dev_local_time'; end
-    sec = struct('node', 'om:second-Time', 'name', 'second');
-    anchor = did2.build.relativeTimeReference(epochDocId, 'Clock', epochClk, ...
-        'Start', double(epochSpan(1)), 'StartSourceValue', double(epochSpan(1)), ...
-        'StartSourceUnit', sec, 'StartApproximate', false, ...
-        'Duration', epochDur, 'DurationSourceValue', epochDur, ...
-        'DurationSourceUnit', sec, 'DurationApproximate', false, ...
-        'SessionId', jSid(preBody), 'CreationTimestamp', jStamp(preBody), ...
-        'Validate', false);
 else
     anchor = jSessionAnchor(preBody, 'during');
 end

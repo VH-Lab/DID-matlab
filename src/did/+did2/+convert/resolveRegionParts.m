@@ -314,9 +314,9 @@ switch cls
             r = 'laterality';
         end
     case 'directed_relation'
-        if isfield(s, 'directed_relation') && isstruct(s.directed_relation) ...
-                && isfield(s.directed_relation, 'relation')
-            t = s.directed_relation.relation;
+        dr = did2.document.blockOf(s, 'directed_relation');   % either layout
+        if ~isempty(dr) && isfield(dr, 'relation')
+            t = dr.relation;
             nm = '';
             if isstruct(t) && isfield(t, 'name'); nm = char(t.name);
             elseif ischar(t) || isstring(t); nm = char(t); end
@@ -336,10 +336,11 @@ end
 
 function tf = isTissue(s)
 tf = false;
-if ~isfield(s, 'entity') || ~isstruct(s.entity) || ~isfield(s.entity, 'type')
+e = did2.document.blockOf(s, 'entity');   % either layout
+if isempty(e) || ~isfield(e, 'type')
     return;
 end
-t = s.entity.type;
+t = e.type;
 if isstruct(t)
     nm = ''; nd = '';
     if isfield(t, 'name'); nm = char(t.name); end
@@ -352,8 +353,9 @@ end
 
 function v = variableNode(s)
 v = '';
-if isfield(s, 'statement') && isstruct(s.statement) && isfield(s.statement, 'variable')
-    t = s.statement.variable;
+st = did2.document.blockOf(s, 'statement');   % either layout
+if ~isempty(st) && isfield(st, 'variable')
+    t = st.variable;
     if isstruct(t) && isfield(t, 'node') && ~isempty(t.node)
         v = strtrim(char(t.node));
     end
@@ -362,9 +364,18 @@ end
 
 function t = termValue(s)
 t = struct('node', '', 'name', '');
-if isfield(s, 'term') && isstruct(s.term) && isfield(s.term, 'value') ...
-        && isstruct(s.term.value) && ~isempty(s.term.value)
-    x = s.term.value(1);
+x = [];
+if isFlatBody(s)
+    % flat: the term cell, read through valueCellIn ([no kind value alias],
+    % Jess Haley, 2026-12-03)
+    if ~isempty(did2.document.blockOf(s, 'term'))
+        x = did2.schema.cache.shared().valueCellIn(s);
+    end
+elseif isfield(s, 'term') && isstruct(s.term) && isfield(s.term, 'value')
+    x = s.term.value;
+end
+if isstruct(x) && ~isempty(x)
+    x = x(1);
     if isfield(x, 'node'); t.node = char(x.node); end
     if isfield(x, 'name'); t.name = char(x.name); end
 end
@@ -382,6 +393,11 @@ for j = 1:numel(ks)
     ts = '';
     if isfield(s, 'base') && isfield(s.base, 'creation_timestamp')
         ts = char(s.base.creation_timestamp);
+    elseif isFlatBody(s) && isfield(s, 'creation_timestamp')
+        ts = char(s.creation_timestamp);   % flat: at the top level
+    elseif isFlatBody(s) && isfield(s, 'document_creation_timestamp')
+        % [document_creation_timestamp] renames it (siblings first)
+        ts = char(s.document_creation_timestamp);
     end
     sid = edgeValue(s, 'session_id');
     if isempty(sid) && isfield(s, 'base') && isfield(s.base, 'session_id')
@@ -403,8 +419,21 @@ function s = neutral(s)
 if isfield(s, 'base') && isstruct(s.base)
     if isfield(s.base, 'creation_timestamp'); s.base.creation_timestamp = ''; end
     if isfield(s.base, 'session_id'); s.base.session_id = ''; end
+elseif isFlatBody(s)
+    % flat: at the top level, under either name ([document_creation_timestamp])
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(s, f{1}); s.(f{1}) = ''; end
+    end
 end
 s = setEdge(s, 'session_id', '');
+end
+
+function tf = isFlatBody(b)
+% a FLAT v2 document: top-level `id` and no `base` block, the shape
+% did2.document.idOf reads as flat (did-schema #414, [flat document layout is
+% the target], Jess Haley, 2026-11-30). Every did_v1 document, and every v2
+% document while did-schema has no "layout": "flat", is nested.
+tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
 % ===================== edges ===========================================

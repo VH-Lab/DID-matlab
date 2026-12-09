@@ -335,7 +335,7 @@ function [own, bad] = curveOwnBlock(leaf, ownV1)
 %   `selection` setting states (did2.convert.tuningStatedValues).
 own = struct();
 bad = {};
-notes = getIn(leaf, 'statement', 'notes');
+notes = getIn(did2.document.blockOf(leaf, 'statement'), 'notes');
 if ischar(notes) || isstring(notes)
     % the v1 label's line, when the notes end with one, is not the log
     % ([tuning axes named from the varied property], did2.convert.tuningLabelNote)
@@ -377,7 +377,7 @@ if ~isempty(whyStated)
 end
 statedSeen = nan(1, numel(stated2));
 bestSeen = nan(1, numel(best));
-conds = asCell(getIn(leaf, 'statement', 'conditions'));
+conds = asCell(getIn(did2.document.blockOf(leaf, 'statement'), 'conditions'));
 names = {};
 values = [];
 for k = 1:numel(conds)
@@ -444,7 +444,7 @@ function best = bestRuleVariables(leaf)
 %   since [tuning selection rule stated once], read for a batch migrated
 %   before).
 best = {};
-entries = asCell(getIn(leaf, 'interaction', 'method', 'parameters'));
+entries = asCell(getIn(did2.document.blockOf(leaf, 'interaction'), 'method', 'parameters'));
 for k = 1:numel(entries)
     [~, name] = termParts(getIn(entries{k}, 'variable'));
     t = regexp(name, '^(.+) selection$', 'tokens', 'once');

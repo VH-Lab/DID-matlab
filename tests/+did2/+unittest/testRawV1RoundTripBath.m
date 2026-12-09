@@ -624,29 +624,23 @@ for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
     e = epochEntity(v1);
     out.migrated{end+1} = did2.document(e);
     keep = {did2.document.idOf(e)};
-    if did2.convert.timeModel()
-        % THE TIME MODEL: [a bath on an epoch names the epoch's time on its
-        % clock] (Decided by Jess Haley, 2026-12-02, R4): the epoch holds its
-        % time on the bath's clock (did2.convert.epochTime, as the epoch's
-        % extents are written), and the bath names it; no anchor is re-pointed
-        clk = char(out.deferred_bath_anchors(1).epoch_clock);
-        span = [0 10];
-        if ~contains(clk, 'dev_local_time'); span = [739321.5 739322]; end
-        et = did2.convert.epochTime(char(did2.document.idOf(e)), clk, span(1), span(2), ...
-            'SessionId', char(v1.base.session_id), 'CreationTimestamp', char(v1.base.datestamp));
-        assertNotEmpty(testCase, et, [label ': premise: the epoch''s time builds']);
-        out.migrated{end+1} = did2.document(et);
-        keep{end+1} = char(et.base.id);
-        % the session's shared time the bath named before epochMint is no
-        % longer this bath's (it names the epoch's time now)
-        ids = setdiff(ids, {char(out.deferred_bath_anchors(1).anchor_id)}, 'stable');
-    end
+    % THE TIME MODEL: [a bath on an epoch names the epoch's time on its
+    % clock] (Decided by Jess Haley, 2026-12-02, R4): the epoch holds its
+    % time on the bath's clock (did2.convert.epochTime, as the epoch's
+    % extents are written), and the bath names it; no anchor is re-pointed
+    clk = char(out.deferred_bath_anchors(1).epoch_clock);
+    span = [0 10];
+    if ~contains(clk, 'dev_local_time'); span = [739321.5 739322]; end
+    et = did2.convert.epochTime(char(did2.document.idOf(e)), clk, span(1), span(2), ...
+        'SessionId', char(v1.base.session_id), 'CreationTimestamp', char(v1.base.datestamp));
+    assertNotEmpty(testCase, et, [label ': premise: the epoch''s time builds']);
+    out.migrated{end+1} = did2.document(et);
+    keep{end+1} = char(et.base.id);
+    % the session's shared time the bath named before epochMint is no
+    % longer this bath's (it names the epoch's time now)
+    ids = setdiff(ids, {char(out.deferred_bath_anchors(1).anchor_id)}, 'stable');
     out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
-    if did2.convert.timeModel()
-        verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1, label);
-    else
-        verifyEqual(testCase, out.epoch_mint.bath_anchors_repointed, 1, label);
-    end
+    verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1, label);
     docs = {};
     for k = 1:numel(out.migrated)
         if any(strcmp(char(out.migrated{k}.get('base.id')), [ids, keep]))

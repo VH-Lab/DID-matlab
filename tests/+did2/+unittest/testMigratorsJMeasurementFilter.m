@@ -256,6 +256,7 @@ function testACarriedPyraviewIsValidatedNowhereAgainstVEta(testCase)
 % a fractional order carries the pyraview whole as v1 ([small unread settings]
 % (2)); a differing label no longer does ([filter label is the method name],
 % Jess Haley, 2026-10-27, did-schema V_eta_go_forward_class_audit.md)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 blk = predFilterBlock();
 blk.parameters.order = 4.5;
 out = did2.convert.v1_to_v2(pyraviewBody(blk), 'Validate', true, 'TargetVersion', 'did_v2');
@@ -497,6 +498,7 @@ function testOnASchemaThatStillDeclaresFilterIdTheFilterFailsLoudly(testCase)
 % sampleFrequency, and is never carried and never a frequency_filter. (Replaces
 % testOnTheFrequencyFilterPathASampleFrequencyFailsLoudly, which covered only
 % a block with a sampleFrequency, and the frequency_filter tests.)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useFilterIdSchema(testCase);
 blocks = {predFilterBlock(), writerFilterBlock()};
 for k = 1:numel(blocks)
@@ -534,6 +536,7 @@ function testALabelThatDiffersFromItsTypeIsTheMethodName(testCase)
 % A `label` that differs from `type` is written verbatim to the filter method's
 % `name`; the term and parameters still come from the type and the v1
 % parameters. A label equal to the type names nothing.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 blk = predFilterBlock();
 blk.label = 'my high-pass';
 m = filterMethodOf(testCase, blk);
@@ -548,6 +551,7 @@ end
 function testAFractionalOrderCarriesTheDocument(testCase)
 % [small unread settings] (2): `order` is an integer field; a fractional one
 % was dropped, and now carries the pyraview whole as v1.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 blk = predFilterBlock();
 blk.parameters.order = 4.5;
 out = runJ(pyraviewBody(blk));
@@ -561,6 +565,7 @@ function testAFilterIsAMethodOnceTheBodyTakesMethodId(testCase)
 % in dB) and a body's filter_id becomes method_id. The migrator follows the
 % LOADED schema: this runs on it when its sampled_body declares method_id,
 % else on a copy with the edge renamed (useMethodSchema).
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 
 out = runJ(pyraviewBody(writerFilterBlock()));
@@ -625,6 +630,7 @@ function testFilterMethodTermsAreTheRegistryTerms(testCase)
 % Wikidata] and [passband edges paired]: every design, band value and parameter
 % variable the filter method writes is the term registry's node and name.
 % Same schema as testAFilterIsAMethodOnceTheBodyTakesMethodId (useMethodSchema).
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 
 designs = { ...
@@ -699,6 +705,7 @@ function testAllPassEmitsNoFilterAndNoEdge(testCase)
 % the bodies exactly as they were before this change. 2026-10-26: label 'none'
 % (the read-back path) and no sample frequency; the creation path's label
 % 'all' and its rate carry the document (testTheWritersAllPassIsCarriedAsV1).
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 blk = struct('label', 'none', 'type', 'none', 'algorithm', 'none', ...
     'parameters', struct('sampleFrequency', NaN, 'order', NaN, ...
         'filterFrequency', NaN, 'passBandRipple', NaN, ...
@@ -721,6 +728,7 @@ function testAnAllPassRateEqualToTheNativeRateIsNotACarry(testCase)
 % filter's sampleFrequency equal to the pyraview's native_rate (NDI's writer
 % sets both from one variable, makePyraviewDoc.m:53/58/157) is recoverable from
 % the body's rate: no carry, no filter document.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 blk = struct('label', 'none', 'type', 'none', 'algorithm', 'none', ...
     'parameters', struct('sampleFrequency', 20000, 'order', NaN, ...
         'filterFrequency', NaN, 'passBandRipple', NaN, ...
@@ -735,6 +743,7 @@ end
 function testAnAllPassRateThatDiffersFromTheNativeRateIsCarried(testCase)
 % [pass-through filter sample frequency]: a rate that differs is carried as v1
 % (carry-061, malformed).
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 blk = struct('label', 'none', 'type', 'none', 'algorithm', 'none', ...
     'parameters', struct('sampleFrequency', 30000, 'order', NaN, ...
         'filterFrequency', NaN, 'passBandRipple', NaN, ...
@@ -748,6 +757,7 @@ function testTheWritersAllPassIsCarriedAsV1(testCase)
 % probe's rate. The label differs from the type and the rate has no method to
 % hold it, so the pyraview is carried whole as v1 ([small unread settings]
 % (2), Jess Haley, 2026-10-26).
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 blk = struct('label', 'all', 'type', 'none', 'algorithm', 'none', ...
     'parameters', struct('sampleFrequency', 20000, 'order', NaN, ...
         'filterFrequency', NaN, 'passBandRipple', NaN, ...
@@ -763,6 +773,7 @@ function testUnknownVocabularyIsCarriedNotGuessed(testCase)
 % an unknown band onto band_pass would be a confident, wrong, cleanly-validating
 % specification); the pyraview is carried whole as v1 instead of losing its
 % filter ([generic stage is lossless], Jess Haley, 2026-10-25).
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 blk = predFilterBlock();
 blk.type = 'notch';
 blk.label = 'notch';
@@ -779,6 +790,7 @@ function testPyraviewWithNoFilterBlockIsUnchanged(testCase)
 % The pre-existing fold must be untouched when there is no filter block: the
 % observation, one sampled_body per level, and the session anchor -- and no
 % stray frequency_filter.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 out = runJ(pyraviewBody());
 names = classNames(out);
 verifyTrue(testCase, any(strcmp(names, 'observation+voltage')));
@@ -799,6 +811,7 @@ end
 
 function testFilterBlockBecomesAMethodDocument(testCase)
 % was testFilterBlockBecomesAFrequencyFilterDocument (on frequency_filter)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 out = runJ(pyraviewBody(predFilterBlock()));
 verifyEmpty(testCase, out.quarantine);
@@ -835,6 +848,7 @@ function testMethodBandComesFromFilterTypeAfterTheSuperclassRename(testCase)
 % was testBandComesFromFilterTypeAfterTheSuperclassRename (on frequency_filter): the full pipeline
 % (filter.type renamed filter_type by the superclass pass) and a direct call
 % (still `type`) resolve the same band
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 [p, vars] = methodParams(methodOf(testCase, runJ(pyraviewBody(predFilterBlock()))));
 verifyEqual(testCase, p(strcmp(vars, 'filter band')).term.name, 'high-pass filter');
@@ -851,6 +865,7 @@ end
 
 function testMethodNaNParametersAreAbsentNotCarried(testCase)
 % was testNaNParametersAreAbsentNotCarried (on frequency_filter)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 [~, vars] = methodParams(methodOf(testCase, runJ(pyraviewBody(predFilterBlock()))));
 verifyFalse(testCase, any(strcmp(vars, 'stopband attenuation')));
@@ -860,6 +875,7 @@ end
 
 function testMethodMisspelledStopbandAttenuationIsRead(testCase)
 % was testMisspelledStopbandAttenuationIsRead (on frequency_filter)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 blk = predFilterBlock();
 blk.algorithm = 'chebyshev_2';
@@ -880,6 +896,7 @@ end
 
 function testMethodLabelEqualToTypeIsNotDuplicated(testCase)
 % was testLabelEqualToTypeIsNotDuplicated (on frequency_filter)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 m = methodOf(testCase, runJ(pyraviewBody(predFilterBlock())));
 [~, vars] = methodParams(m);
@@ -890,6 +907,7 @@ end
 function testEveryLevelBodyPointsAtTheOneFilterMethod(testCase)
 % was testEveryLevelBodyPointsAtTheOneFilter (on frequency_filter): method_id rides on every
 % level body, and there is one method document, not one per level
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 out = runJ(pyraviewBody(predFilterBlock()));
 m = methodOf(testCase, out);
@@ -907,6 +925,7 @@ end
 
 function testMethodBandPassNeedsTwoEdges(testCase)
 % was testBandPassNeedsTwoEdges (on frequency_filter)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 blk = predFilterBlock();
 blk.type = 'bandpass';
@@ -925,6 +944,7 @@ end
 
 function testMethodLowPassPutsTheEdgeOnTheHighSide(testCase)
 % was testLowPassPutsTheEdgeOnTheHighSide (on frequency_filter)
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 blk = predFilterBlock();
 blk.type = 'low';
@@ -938,6 +958,7 @@ end
 function testPyraviewFilterMethodFoldValidates(testCase)
 % was testPyraviewFilterFoldValidates (on frequency_filter): validation ON, so the method document
 % and the bodies' method_id edge have to agree with the schema
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 out = did2.convert.v1_to_v2(pyraviewBody(predFilterBlock()), ...
     'Validate', true, 'TargetVersion', 'did_v2');

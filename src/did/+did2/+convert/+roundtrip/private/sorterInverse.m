@@ -34,12 +34,12 @@ blk = struct();
 if isempty(ob)
     spec.unplaced{end+1} = 'no opaque_body was emitted';
 else
-    if ~isequal(edgeIds(ob, 'owner_id'), {char(getIn(leaf, 'base', 'id'))})
+    if ~isequal(edgeIds(ob, 'owner_id'), {char(getIn(did2.document.blockOf(leaf, 'base'), 'id'))})
         spec.unplaced{end+1} = 'the opaque_body is not owned by the calculation';
     end
     db = getIn(ob, 'data_body');   % the block that declares filename / content_hash
     if ~isfield(db, 'content_hash') && ~isfield(db, 'filename')
-        db = getIn(ob, 'opaque_body');
+        db = did2.document.blockOf(ob, 'opaque_body');
     end
     blk.(dirField) = fieldText(db, 'filename');
     blk.curated_output_MD5_checksum = fieldText(db, 'content_hash');

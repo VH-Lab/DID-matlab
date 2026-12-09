@@ -69,8 +69,8 @@ function v2Body = treatment_drug(preBody)
 %     administration_onset_time -> the anchor (jTreatmentAnchor)
 %     administration_offset_time, administration_duration
 %                              -> the anchor's `value.end` and `value.duration`
-%                                 (duration in days; jTreatmentAnchor,
-%                                 jAbsoluteReference): [drug end and duration
+%                                 (duration in days; jTreatmentAnchor):
+%                                 [drug end and duration
 %                                 on the anchor] (Jess Haley, 2026-10-27,
 %                                 did-schema V_eta_go_forward_class_audit.md).
 %                                 With no onset, or when the UTC times

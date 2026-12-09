@@ -22,9 +22,9 @@ function tests = testBuildTimeCells
 %   keeps the source's own non-ISO text.
 %
 %   The builder job fails on a filtered test, so no test here is filtered:
-%   each checks what the loaded schema declares. On did-schema `main` (no
-%   time model) timeReference refuses (did2:build:noTimeModel) and
-%   timeSlots lists nothing; on a time-model schema whose ends are the bare
+%   each checks what the loaded schema declares (did-schema `main` declares
+%   the time model; DID-matlab #608 removed the branch for a schema without
+%   it). On a time-model schema whose ends are the bare
 %   {seconds, datetime, zone} only those are listed and the per-end options
 %   are refused; on the time-cells schema they are written. The
 %   interaction's inline time is checked the same way, and once in a schema
@@ -54,9 +54,6 @@ shape = endShape();
 s = did2.build.timeSlots('seconds');
 d = did2.build.timeSlots('datetime');
 switch shape
-    case 'none'
-        verifyEmpty(testCase, s, 'no time model: no cell to write a slot on');
-        verifyEmpty(testCase, d);
     case 'plain'
         verifyEqual(testCase, sort(s), sort({'seconds', 'datetime', 'zone'}));
         verifyEqual(testCase, sort(d), sort({'seconds', 'datetime', 'zone'}));
@@ -83,8 +80,6 @@ build = @() did2.build.timeReference('StartDatetime', '2019-05-02T14:30', ...
     'EndDatetime', '2019-05-02T15:10', 'EndTolerance', [60 60], ...
     'EndSourceValue', '5/2/19 3:10pm', 'SessionId', sid);
 switch endShape()
-    case 'none'
-        verifyError(testCase, build, 'did2:build:noTimeModel');
     case 'plain'
         verifyError(testCase, build, 'did2:build:undeclaredTimeSlot');
     case 'cells'
@@ -105,8 +100,6 @@ sid = testCase.TestData.sid;
 build = @() did2.build.timeReference('StartDatetime', '2019-05-02T14:30:00Z', ...
     'StartTolerance', [0 59], 'StartApproximate', false, 'SessionId', sid);
 switch endShape()
-    case 'none'
-        verifyError(testCase, build, 'did2:build:noTimeModel');
     case 'plain'
         verifyError(testCase, build, 'did2:build:undeclaredTimeSlot');
     case 'cells'
@@ -124,8 +117,6 @@ build = @() did2.build.timeReference('Frame', did.ido.unique_id(), ...
     'EndSeconds', 120, 'EndApproximate', true, ...
     'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
 switch endShape()
-    case 'none'
-        verifyError(testCase, build, 'did2:build:noTimeModel');
     case 'plain'
         verifyError(testCase, build, 'did2:build:undeclaredTimeSlot');
     case 'cells'
@@ -260,14 +251,10 @@ end
 
 function shape = endShape()
 % what the loaded schema declares on time_reference's value.start, read from
-% the class file itself (not through the code under test): 'none' (no time
-% model), 'plain' (a structure of {seconds, datetime, zone}) or 'cells' (the
+% the class file itself (not through the code under test): 'plain' (a
+% structure of {seconds, datetime, zone}) or 'cells' (the
 % choice of the `time` and `datetime` leaves)
 cache = did2.schema.cache.shared();
-shape = 'none';
-if ~cache.hasTimeModel()
-    return;
-end
 raw = jsondecode(fileread(classFileIn(cache.schemaPath, 'time_reference')));
 value = subField(raw.fields, 'value');
 start = subField(value.fields, 'start');

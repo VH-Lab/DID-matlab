@@ -1,32 +1,27 @@
-function [v1, spec] = vmspikefit(bodies, ctx)
-%VMSPIKEFIT Rebuild a v1 `vmspikefit` from the model-fit calculation
-%   did2.convert.migrators_j.vmspikefit converted it to.
+function [v1, spec] = vmspikefit(bodies)
+%VMSPIKEFIT The v1 `vmspikefit` the migration emitted: always the v1 document
+%   itself.
 %
-%   [V1, SPEC] = did2.convert.roundtrip.vmspikefit(BODIES, CTX). BODIES is what
-%   private/jModelFit emitted (the `calculation`, its session anchor, the
-%   software and run entities); private/modelFitInverse says what is rebuilt
-%   and what is not. The edges are the template's `fit_input_id` and the
-%   subject as `element_id`; the `app` block comes back from the software and
-%   run entities (private/calcParts). The template's `epochid.epochid` is not
-%   kept (the calculation is anchored to the session) and is reported. A fit
-%   that names no subject is about what its input is about ([a fit is about
-%   its input's subject], Jess Haley, 2026-11-10); with CTX, the whole final
-%   batch, the inverse sees that and rebuilds the template's `element_id`
-%   empty. A fit whose input names no subject either is carried whole as v1
-%   (carry-137) and never reaches this inverse (did2.convert.roundtrip.check
-%   compares the carry itself).
+%   [V1, SPEC] = did2.convert.roundtrip.vmspikefit(BODIES). Pass 1 carries every
+%   v1 `vmspikefit` whole as v1 (private/jModelFit: carry-200, or carry-137
+%   with no subject) until a table of [free-text fits by a table per fit] maps
+%   its fit type (Decided by Jess Haley, 2026-12-04 [free-text fits by a table
+%   per fit], did-schema did_v2_go_forward_class_audit.md), and
+%   did2.convert.roundtrip.check reads a carried document as the v1
+%   document itself, so this inverse is reached only for a body that was NOT
+%   carried: it rebuilds a single passed-through document (passthroughInverse)
+%   and calls anything else unplaced.
 %
-%   The class reads raw v1 (did2.convert.rawV1Classes, [migrators read raw
-%   v1], Jess Haley, 2026-10-26).
+%   The inverse of the `model_fit` calculation (private/modelFitInverse) is
+%   deleted with the conversion it inverted (Decided by Jess Haley, 2026-12-07
+%   [unused fit conversion deleted], did-schema
+%   did_v2_go_forward_class_audit.md); git keeps both.
 %
 %   See also did2.convert.roundtrip.check, did2.convert.migrators_j.vmspikefit.
 
 arguments
     bodies cell
-    ctx = []
 end
 
-[v1, spec] = modelFitInverse(bodies, 'vmspikefit', {'fit_input_id'}, 1, ...
-    {'fit_name', 'fit_equation', 'fit_parameters', 'fit_parameter_names', ...
-    'fit_sse', 'fit_sse_perpoint', 'fit_constraints'}, ctx, true);
+[v1, spec] = passthroughInverse(bodies, 'vmspikefit');
 end

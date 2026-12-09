@@ -46,17 +46,17 @@ if isempty(p.manip)
     return;
 end
 [base, ~] = rebuildBase(p.manip);
-[node, name] = termParts(getIn(p.manip, 'statement', 'variable'));
+[node, name] = termParts(getIn(did2.document.blockOf(p.manip, 'statement'), 'variable'));
 
 numeric = [];
 if any(strcmp(p.kind, {'dose', 'formulation'}))
-    numeric = conditionNumber(getIn(p.manip, 'statement', 'conditions'));
+    numeric = conditionNumber(getIn(did2.document.blockOf(p.manip, 'statement'), 'conditions'));
 elseif ~isempty(p.kind)
     numeric = numberOf(cellSource(getIn(p.manip, p.kind, 'value')));
 end
 
 stringValue = '';
-[notes, hasNotes] = getIn(p.manip, 'statement', 'notes');
+[notes, hasNotes] = getIn(did2.document.blockOf(p.manip, 'statement'), 'notes');
 if hasNotes && ~isempty(notes)
     stringValue = char(notes);
 elseif ~isempty(p.site)

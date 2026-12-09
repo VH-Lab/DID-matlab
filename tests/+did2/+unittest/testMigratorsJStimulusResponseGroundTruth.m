@@ -404,16 +404,12 @@ verifyEmpty(testCase, out.quarantine);
 % folds to calculation + epoch anchor + the calculator's software entity
 % (jCalculation's pattern; did2.convert.resolveSoftwareDedup merges the three
 % software copies in a later batch pass, which this pass-1 count precedes).
-if did2.convert.timeModel()
-    % the time model: the three responses on one epoch name that epoch's ONE
-    % time ([shared times have content-derived ids], Jess Haley, 2026-12-02:
-    % every writer writes the same document and the batch holds it once), so
-    % 6 in, TEN out: three calculations, one time, three software, three
-    % parameters
-    verifyEqual(testCase, numel(out.migrated), 10);
-else
-    verifyEqual(testCase, numel(out.migrated), 12);
-end
+% the time model: the three responses on one epoch name that epoch's ONE
+% time ([shared times have content-derived ids], Jess Haley, 2026-12-02:
+% every writer writes the same document and the batch holds it once), so
+% 6 in, TEN out: three calculations, one time, three software, three
+% parameters
+verifyEqual(testCase, numel(out.migrated), 10);
 
 counts = classCounts(out);
 nCalc = 0;
@@ -422,12 +418,8 @@ for k = 1:numel(out.migrated)
 end
 verifyEqual(testCase, nCalc, 3);
 verifyEqual(testCase, counts('calculation'), 3);
-if did2.convert.timeModel()
-    verifyEqual(testCase, counts('time_reference'), 1, 'one shared epoch time');
-    verifyFalse(testCase, counts.isKey('relative_time_reference'), 'a retired time class was written');
-else
-    verifyEqual(testCase, counts('relative_time_reference'), 3);
-end
+verifyEqual(testCase, counts('time_reference'), 1, 'one shared epoch time');
+verifyFalse(testCase, counts.isKey('relative_time_reference'), 'a retired time class was written');
 verifyEqual(testCase, counts('entity'), 3);
 verifyEqual(testCase, counts('stimulus_response_scalar_parameters_basic'), 3);
 % the parameters documents are UNCONVERTED, and that count is the standing

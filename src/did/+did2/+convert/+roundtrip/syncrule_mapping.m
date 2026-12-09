@@ -82,9 +82,9 @@ end
 
 coeffs = getIn(ca, 'polynomial', 'value', 'coefficients');
 if isempty(coeffs)
-    coeffs = getIn(ca, 'clock_alignment', 'value', 'coefficients');
+    coeffs = getIn(did2.document.blockOf(ca, 'clock_alignment'), 'value', 'coefficients');
 end
-cost = getIn(ca, 'clock_alignment', 'cost');
+cost = getIn(did2.document.blockOf(ca, 'clock_alignment'), 'cost');
 
 blk = struct();
 blk.cost = cost;
@@ -228,7 +228,7 @@ if ~isempty(swIds)
     [sw, i] = withId(bodies, swIds{1});
     if ~isempty(sw)
         used(i) = true;
-        node.objectclass = regexprep(fieldText(getIn(sw, 'entity'), 'local_identifier'), '@.*$', '');
+        node.objectclass = regexprep(fieldText(did2.document.blockOf(sw, 'entity'), 'local_identifier'), '@.*$', '');
     end
 end
 

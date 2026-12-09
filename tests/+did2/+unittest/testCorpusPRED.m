@@ -89,6 +89,21 @@ did2.build.unregisteredTerms('-reset');
 prevCollect = did2.build.unregisteredTerms('-collect', true);
 restoreCollect = onCleanup(@() did2.build.unregisteredTerms('-collect', prevCollect)); %#ok<NASGU>
 
+% ONE MIGRATION REPORT FOR THE WHOLE RUN (VH-Lab/DID-matlab#600), as the run
+% writers hold it (did2.convert.fromV1Database; NDI's ndi.migrate.local, "one
+% report for the whole run, which every did2.convert call below adds to"):
+% Decided by Jess Haley, 2026-11-01 (did-schema
+% did_v2_go_forward_class_audit.md) [gap accepted when the report lists it],
+% [migration record writer]. Without the 'begin', v1_to_v2 began a run of its
+% own and the first post-pass that calls v1_to_v2 again began another,
+% forgetting the main call's gaps, so a final document the report excuses
+% (20211116's 21 neuron_extracellular waveforms, 'voltage.value.volts')
+% failed validateDocument afterwards with did2:validation:quantityShape. The
+% run is ended on exit, so its gaps are not read against a later corpus's
+% documents in the same MATLAB session (deterministic ids).
+did2.convert.migrationReport('begin');
+endReport = onCleanup(@() did2.convert.migrationReport('end')); %#ok<NASGU>
+
 % Migrate to V_eta (the branch's target and the schema DID_SCHEMA_PATH points
 % at), then run the same DID-side post-passes as the other corpus tests
 % (runCorpusDiscovery): resolve deferred stimulus_baths and finalize the dataset
@@ -488,6 +503,25 @@ verifyEmpty(testCase, sourcesNotCarriedFailure, sprintf( ...
     ['PRED: %s (the corpus report records each class under ' ...
      'whole_batch_round_trip.<term>_by_class and <term>_ids_by_class)'], ...
     sourcesNotCarriedFailure));
+
+% [corpus runs fail on an invalid document] (Decided by Jess Haley, 2026-12-04,
+% did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#600): every
+% FINAL document (after every batch post-pass) is validated with
+% did2.schema.cache validateDocument, and any that fails fails the run. Here,
+% after writeCorpusReport so the report still reaches the artifact, and while
+% the run's migration report (begun above) is still held, so a gap it lists is
+% read as excused. The counts print first, with their denominators.
+finalValidationFailure = '';
+try
+    did2.unittest.helpers.validateFinalDocuments('PRED', result.migrated);
+catch fvErr
+    if ~strcmp(fvErr.identifier, 'did2:unittest:finalDocumentsInvalid')
+        rethrow(fvErr);
+    end
+    finalValidationFailure = fvErr.message;
+end
+verifyEmpty(testCase, finalValidationFailure, sprintf('%s', ...
+    finalValidationFailure));
 
 % Build a readable diagnostic so a failure tells us *which* doc and *why*.
 if result.summary.quarantine_count > 0

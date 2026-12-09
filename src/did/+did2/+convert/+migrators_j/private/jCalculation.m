@@ -458,7 +458,7 @@ end
 % [tuning stimids rebuild]: the count over all curves, one note per curve
 if strcmp(family, 'stimulus')
     did2.convert.reportNote('tuning_stimid_rebuild', classNameOf(preBody), ...
-        char(preBody.base.id), curve.outcome);
+        char(did2.document.idOf(preBody)), curve.outcome);
 end
 % One `carried_as_v1` note (jRawCarry): '[carry-100] malformed: outside the NDI
 % template, unplaced: <paths>' first when there are any, then 'unplaced:
@@ -586,7 +586,7 @@ leaf = jStatement(preBody, leafClass, subjectId, ...
     'Dimensions', axisPart(valueAxes, 'dimensions'), ...
     'Covariates', axisPart(valueAxes, 'covariates'), ...
     'DatumOrder', datumOrderOf(valueAxes), ...
-    'TimeReferenceIds', {anchor.base.id}, ...
+    'TimeReferenceIds', {did2.document.idOf(anchor)}, ...
     'InputIds', inputs, ...
     'SoftwareId', swId, ...
     'OperatingSystemId', osId, ...
@@ -596,7 +596,7 @@ leaf = jStatement(preBody, leafClass, subjectId, ...
     'SourceDatumType', opts.SourceDatumType, ...
     'Conditions', curve.conditions, ...
     'Notes', curve.notes, ...
-    'Id', char(preBody.base.id));   % id preserved -> inbound references resolve
+    'Id', char(did2.document.idOf(preBody)));   % id preserved -> inbound references resolve
 
 % [contrast sensitivity repeated fit is a known v1 defect] and [known v1 defects list] (Jess Haley, 2026-11-12): a contrast sensitivity
 % result whose spatial frequencies are all one value is migrated as v1 wrote
@@ -618,7 +618,19 @@ className = classNameOf(preBody);
 % the response variable: one note per folded document, the denominator
 if isstruct(response)
     did2.convert.reportNote('tuning_response_variable', className, ...
-        char(preBody.base.id), response.outcome);
+        char(did2.document.idOf(preBody)), response.outcome);
+end
+% [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03; did-schema
+% #474): one 'tuning_fit_model' note per fit written with a
+% did2.convert.tuningFitModels row, DETAIL '<stem> | <how>' (the row:
+% naka_rushton_RB, double_gaussian, dog, movshon, gausslog, spline,
+% Priebe_fit, Priebe_fit_no_speed, ... (the speed rows, [Priebe speed fit
+% terms], Jess Haley, 2026-12-04; did-schema #477); how:
+% 'term and symbol', 'symbol label' on a schema before `symbol`, or 'no
+% coefficients'), so a corpus report counts the fits of each model exactly
+if any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf', 'csf', 'speed'})) ...
+        && isstruct(value) && isfield(value, 'model_fit')
+    fitNotes(value.model_fit, family, className, char(did2.document.idOf(preBody)));
 end
 % [tuning label choices confirmed] (Decided by Jess Haley, 2026-11-17,
 % did-schema docs/plans/did_v2_go_forward_class_audit.md): a raw curve whose
@@ -628,7 +640,79 @@ end
 if strcmp(family, 'stimulus') && isfield(tuningExtra, 'axisNaming') ...
         && ~isempty(tuningExtra.axisNaming)
     did2.convert.reportNote('tuning_axis_naming', className, ...
-        char(preBody.base.id), tuningExtra.axisNaming);
+        char(did2.document.idOf(preBody)), tuningExtra.axisNaming);
+end
+end
+
+function fitNotes(fits, family, className, docId)
+% one 'tuning_fit_model' report note per fit of FITS that has a
+% did2.convert.tuningFitModels row (see the caller)
+if strcmp(family, 'csf')
+    family = 'contrast';
+end
+rows = did2.convert.tuningFitModels(family);
+if iscell(fits); items = fits; else; items = num2cell(fits); end
+for k = 1:numel(items)
+    e = items{k};
+    if ~isstruct(e) || ~isfield(e, 'model') || ~isstruct(e.model)
+        continue;
+    end
+    cand = rows(strcmpi({rows.node}, char(e.model.node)));
+    % each constraint as 'symbol=value', so rows of one model that hold the
+    % same symbol at different values (the speed rows: xi = 0, xi = 1) are
+    % told apart
+    held = reshape(cellfun(@heldKey, fitList(e, 'constraints'), 'UniformOutput', false), 1, []);
+    stem = '';
+    for r = 1:numel(cand)
+        want = cell(1, size(cand(r).constraints, 1));
+        for j = 1:numel(want)
+            want{j} = sprintf('%s=%.17g', cand(r).constraints{j, 1}, double(cand(r).constraints{j, 2}));
+        end
+        if numel(want) == numel(held) && all(ismember(want, held))
+            stem = cand(r).stem;
+            break;
+        end
+    end
+    if isempty(stem)
+        continue;
+    end
+    coef = fitList(e, 'coefficients');
+    if isempty(coef)
+        how = 'no coefficients';
+    elseif isfield(coef{1}, 'symbol') && ~isempty(coef{1}.symbol)
+        how = 'term and symbol';
+    else
+        how = 'symbol label';
+    end
+    did2.convert.reportNote('tuning_fit_model', className, docId, [stem ' | ' how]);
+end
+end
+
+function c = fitList(e, name)
+c = {};
+if isfield(e, name) && ~isempty(e.(name))
+    x = e.(name);
+    if iscell(x); c = x; else; c = num2cell(x); end
+end
+end
+
+function s = heldKey(c)
+% a constraint as 'symbol=value': its `symbol`, or its variable's name
+% before, and its number in either numeric shape
+s = '';
+if isfield(c, 'symbol') && ~isempty(c.symbol)
+    s = char(c.symbol);
+elseif isfield(c, 'variable') && isstruct(c.variable) && isfield(c.variable, 'name')
+    s = char(c.variable.name);
+end
+x = [];
+if isfield(c, 'numeric'); x = c.numeric; elseif isfield(c, 'value'); x = c.value; end
+if isstruct(x)
+    x = did2.read.numeric(c);
+    x = x.numbers;
+end
+if isnumeric(x) && isscalar(x)
+    s = sprintf('%s=%.17g', s, double(x));
 end
 end
 

@@ -125,22 +125,14 @@ function verifyImageStackTimeJ(testCase, out, obs)
 %   is inline on the observation, its frame named by frame_id, and no anchor
 %   document is written (2 documents).
 edges = sort(did2.unittest.helpers.dropSessionEdge(depNamesOf(obs)));
-if did2.convert.timeModel()
-    verifyEqual(testCase, numel(out.migrated), 2, ...
-        'the fold arm is 1 -> intensity_observation + sampled_body (time inline)');
-    verifyEqual(testCase, nLeafJ(out.migrated, 'time_reference'), 0);
-    b = obs.toStruct();
-    verifyTrue(testCase, isfield(did2.document.blockOf(b, 'interaction'), 'time_reference') ...
-        && ~isempty(did2.document.blockOf(b, 'interaction').time_reference), 'the stack''s time is inline');
-    verifyEqual(testCase, edges, {'entity_id', 'frame_id'});
-    verifyNotEmpty(testCase, depVal(obs, 'frame_id'));
-else
-    verifyEqual(testCase, numel(out.migrated), 3, ...
-        'the fold arm is 1 -> intensity_observation + sampled_body + anchor');
-    verifyEqual(testCase, nLeafJ(out.migrated, 'relative_time_reference'), 1);
-    verifyEqual(testCase, edges, {'entity_id', 'time_reference_id'});
-    verifyNotEmpty(testCase, depVal(obs, 'time_reference_id'));
-end
+verifyEqual(testCase, numel(out.migrated), 2, ...
+    'the fold arm is 1 -> intensity_observation + sampled_body (time inline)');
+verifyEqual(testCase, nLeafJ(out.migrated, 'time_reference'), 0);
+b = obs.toStruct();
+verifyTrue(testCase, isfield(did2.document.blockOf(b, 'interaction'), 'time_reference') ...
+    && ~isempty(did2.document.blockOf(b, 'interaction').time_reference), 'the stack''s time is inline');
+verifyEqual(testCase, edges, {'entity_id', 'frame_id'});
+verifyNotEmpty(testCase, depVal(obs, 'frame_id'));
 end
 
 function out = runJUnit(v1)
@@ -1003,21 +995,13 @@ v1.treatment_drug.administration_onset_time = '10:32:00';
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 m = out.migrated{1};
-if did2.convert.timeModel()
-    % [durations and text offsets carried as v1 until their import]
-    % (carry-192, Jess Haley, 2026-12-02): on the time model's schema a
-    % time of day is not an ISO 8601 date or date-time, so the drug is
-    % carried whole as v1 until its dataset's import states the origin
-    verifyEqual(testCase, numel(out.passthrough), 1, 'a time of day: carried (carry-192)');
-    d = out.summary.migration_notes.carried_as_v1.distinct_details{1};
-    verifyTrue(testCase, startsWith(d, '[carry-192] needs_mapping: the onset "10:32:00"'), d);
-else
-    verifyEqual(testCase, did2.unittest.helpers.classKey(m), 'manipulation+dose');
-    a = firstOfClassJ(out.migrated, 'absolute_time_reference');
-    verifyEqual(testCase, a.get('document_class.class_name'), 'absolute_time_reference');
-    verifyEqual(testCase, a.get('absolute_time_reference.value.start.source_value'), '10:32:00');
-    verifyEqual(testCase, depVal(m, 'time_reference_id'), a.get('base.id'));
-end
+% [durations and text offsets carried as v1 until their import]
+% (carry-192, Jess Haley, 2026-12-02): on the time model's schema a
+% time of day is not an ISO 8601 date or date-time, so the drug is
+% carried whole as v1 until its dataset's import states the origin
+verifyEqual(testCase, numel(out.passthrough), 1, 'a time of day: carried (carry-192)');
+d = out.summary.migration_notes.carried_as_v1.distinct_details{1};
+verifyTrue(testCase, startsWith(d, '[carry-192] needs_mapping: the onset "10:32:00"'), d);
 % an ISO-8601 UTC onset on a dose: the instant is normalised; the dose is
 % about its site's region part ([region parts], [region part ids computed])
 v1 = treatmentDrugDoc('td_onset_iso', ...
@@ -3634,52 +3618,32 @@ e = did2.build.document('entity', ...
     'Id', epochId, 'SessionId', sessId, ...
     'CreationTimestamp', '2024-06-01T12:00:00.000Z', 'Validate', false);
 out.migrated{end+1} = did2.document(e);
-if did2.convert.timeModel()
-    % THE TIME MODEL: [a bath on an epoch names the epoch's time on its clock]
-    % (Decided by Jess Haley, 2026-12-02, R4): the epoch holds its time on
-    % dev_local_time (seconds from the epoch, did2.convert.epochTime), and
-    % the bath names that time in place of the session's; no anchor is
-    % re-pointed (today's relative_time_reference with referent_id the
-    % epoch is retired, [old time classes retire as the new value lands])
-    et = did2.convert.epochTime(epochId, 'dev_local_time', 0, 10, 'SessionId', sessId, ...
-        'CreationTimestamp', '2024-06-01T12:00:00.000Z');
-    if isa(et, 'did2.document'); et = et.toStruct(); end
-    out.migrated{end+1} = did2.document(et);
-    out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
-    verifyEqual(testCase, out.epoch_mint.bath_anchors_handed_over, 1);
-    verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1);
-    verifyEqual(testCase, out.epoch_mint.bath_anchors_repointed, 0);
-    m = firstOfClassJ(out.migrated, 'manipulation+formulation');
-    assertNotEmpty(testCase, m, 'the bath left the batch');
-    verifyEqual(testCase, depVal(m, 'time_reference_id'), char(et.base.id), ...
-        'the bath does not name the epoch''s time');
-    viewed = did2.unittest.helpers.viewResultTimes(out).migrated;
-    anchor = [];
-    for k = 1:numel(viewed)
-        if strcmp(viewed{k}.get('base.id'), char(et.base.id)); anchor = viewed{k}; end
-    end
-    assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
-    verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
-    v = anchor.get('relative_time_reference.value');
-    did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');
-    return;
-end
+% THE TIME MODEL: [a bath on an epoch names the epoch's time on its clock]
+% (Decided by Jess Haley, 2026-12-02, R4): the epoch holds its time on
+% dev_local_time (seconds from the epoch, did2.convert.epochTime), and
+% the bath names that time in place of the session's; no anchor is
+% re-pointed (today's relative_time_reference with referent_id the
+% epoch is retired, [old time classes retire as the new value lands])
+et = did2.convert.epochTime(epochId, 'dev_local_time', 0, 10, 'SessionId', sessId, ...
+    'CreationTimestamp', '2024-06-01T12:00:00.000Z');
+if isa(et, 'did2.document'); et = et.toStruct(); end
+out.migrated{end+1} = did2.document(et);
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, out.epoch_mint.bath_anchors_handed_over, 1);
-verifyEqual(testCase, out.epoch_mint.bath_anchors_repointed, 1);
-anchor = [];
-for k = 1:numel(out.migrated)
-    if strcmp(out.migrated{k}.get('base.id'), anchorId); anchor = out.migrated{k}; end
-end
-assertNotEmpty(testCase, anchor, 'the anchor left the batch');
-verifyEqual(testCase, anchor.get('document_class.class_name'), 'relative_time_reference');
-verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the anchor does not name the epoch');
-v = anchor.get('relative_time_reference.value');
-verifyEqual(testCase, v.relation.name, 'intervalDuring');
-did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');   % by node [clock terms get nodes]
-% the bath still names the same anchor (id preserved)
+verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1);
 m = firstOfClassJ(out.migrated, 'manipulation+formulation');
-verifyEqual(testCase, depVal(m, 'time_reference_id'), anchorId);
+assertNotEmpty(testCase, m, 'the bath left the batch');
+verifyEqual(testCase, depVal(m, 'time_reference_id'), char(et.base.id), ...
+    'the bath does not name the epoch''s time');
+viewed = did2.unittest.helpers.viewResultTimes(out).migrated;
+anchor = [];
+for k = 1:numel(viewed)
+    if strcmp(viewed{k}.get('base.id'), char(et.base.id)); anchor = viewed{k}; end
+end
+assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
+verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
+v = anchor.get('relative_time_reference.value');
+did2.unittest.helpers.verifyClock(testCase, v.clock, 'dev_local_time');
 end
 
 % ============ metadata_editor -> dataset + entities + relations =========
@@ -3809,7 +3773,10 @@ verifyEqual(testCase, did2.unittest.helpers.notesOf(did2.document.blockOf(ds.doc
     'A dataset of worms.');   % `notes` ([one free-text field: notes])
 verifyEqual(testCase, textAboutJ(out.migrated, id, 'Abbreviation'), {'BigWorm'});
 verifyEqual(testCase, textAboutJ(out.migrated, id, 'version number'), {'1.0.0'});
-verifyEqual(testCase, textAboutJ(out.migrated, id, 'version innovation'), {'first release'});
+% [version innovation is release notes] (Jess Haley, 2026-12-08): the variable
+% is schema:releaseNotes, written with the registry's label when it holds one
+rn = did2.convert.registeredTerm('schema:releaseNotes', 'version innovation');
+verifyEqual(testCase, textAboutJ(out.migrated, id, rn.name), {'first release'});
 lic = assertionAboutJ(out.migrated, id, 'License');
 % [migrator writes the registry spelling] (Jess Haley, 2026-10-26): the SPDX id
 % is the node, and a licence the registry holds carries the registry's label
@@ -5031,6 +4998,7 @@ function testPyraviewFoldsToObservationPlusSampledBody(testCase)
 % This comment previously read "The decimated levels are dropped (regenerable
 % cache)" -- text left over from the superseded design, sitting nineteen lines
 % above assertions that require the opposite. It was read as the decision.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 body = struct();
 body.document_class = struct('class_name', 'pyraview', 'class_version', '1.0.0', ...
     'superclasses', [ struct('class_name', 'filter',  'class_version', '1.0.0'), ...
@@ -5511,7 +5479,7 @@ for j = 1:4
     verifyEqual(testCase, rb.(hmFit), c50s(j));
     co = rb.coefficients;
     if iscell(co); co = [co{:}]; end
-    verifyEqual(testCase, arrayfun(@(x) char(x.variable.name), co, 'UniformOutput', false), {'Rm', 'c50'});
+    verifyEqual(testCase, arrayfun(@fitSymbolT, co, 'UniformOutput', false), {'Rm', 'c50'});
     verifyEqual(testCase, [co.numeric], P(:, j)');   % the new numeric shape: {variable, numeric}
 end
 % [interpolated values are a list] (Decided by Jess Haley, 2026-10-30, did-schema
@@ -6945,7 +6913,7 @@ if ~isfield(e, 'constraints') || isempty(e.constraints)
 end
 c = e.constraints;
 if isstruct(c); c = num2cell(c); end
-parts = cellfun(@(x) sprintf('%s=%g', char(x.variable.name), x.numeric), c, ...   % the new numeric shape
+parts = cellfun(@(x) sprintf('%s=%g', fitSymbolT(x), x.numeric), c, ...   % the new numeric shape
     'UniformOutput', false);
 s = strjoin(sort(parts), ';');
 end
@@ -7069,46 +7037,53 @@ verifyError(testCase, @() did2.convert.migrators_j.hartley_calc(body), ...
     'did2:convert:hartleyNgridBlockMissing');
 end
 
-function testFitcurveFoldsToResidualScore(testCase)
-% did-schema #88 (#73 review item 68): a fit is a `model_fit_calculation`, its
-% value a `model_fit` composite {model, equation, coefficients, goodness}, NOT
-% a residual score_observation. A calculation REQUIRES an operating system, so
-% the fold happens only for a source whose `app` block names one; this fixture
-% (the NDI template's fields plus an element_id and an app block) folds, and
-% the one below without an app block passes through.
+function testFitcurveWithASubjectIsCarriedUntilItsTable(testCase)
+% INVERTED 2026-12-05 (was testFitcurveFoldsToResidualScore, which pinned the
+% `model_fit` calculation). Decided by Jess Haley, 2026-12-05 [fitcurve
+% carried until its table] (did-schema did_v2_go_forward_class_audit.md,
+% did-schema #478): "until [free-text fits by a table per fit]'s table maps a
+% fit type, a v1 `fitcurve` is carried whole as v1 and counted". No table
+% exists, so a fitcurve WITH a subject (and an app block naming the run) comes
+% back as its untouched source, id kept, with ONE carried_as_v1 note citing
+% carry-199 (`needs_mapping`) and naming its equation; no calculation is
+% written.
 body = fitcurveBody('fc_1', 'sub_9');
 body.app = struct('name', 'ndi.fit', 'version', '1.0', 'os', 'GLNXA64', ...
     'os_version', '6.1', 'interpreter', 'MATLAB', 'interpreter_version', '24.2');
-out = did2.convert.migrators_j.fitcurve(body);
-names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
-calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, did2.document.idOf(calc), 'fc_1', 'id preserved');
-verifyEqual(testCase, depValue(calc, 'entity_id'), 'sub_9');
-verifyNotEmpty(testCase, depValue(calc, 'operating_system_id'));
-verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).equation, 'gaussian');
-verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 12.5, 'AbsTol', 1e-9);
-% [data analysis is the general method] (Jess Haley, 2026-10-30, G29): a generic
-% fit's method term is OBI:0200072 "curve fitting data transformation"
-verifyEqual(testCase, char(did2.document.blockOf(calc, 'interaction').method.term.node), 'OBI:0200072');
+verifyFitCarriedUntilItsTable(testCase, @did2.convert.migrators_j.fitcurve, body, 'carry-199');
 end
 
-function testFitcurveWithNoOperatingSystemFoldsWithoutTheEdge(testCase)
-% INVERTED 2026-10-21 (was testFitcurveWithNoOperatingSystemPassesThrough).
-% A calculation's operating_system_id is OPTIONAL (Jess Haley, 2026-10-21
-% [calculation-os-optional], did-schema f8ab172): "required when the
-% operating system is known, absent when the source never recorded it". So the
-% same document with no `app` block now FOLDS, with the edge omitted --
-% never invented.
-out = did2.convert.migrators_j.fitcurve(fitcurveBody('fc_1', 'sub_9'));
+function testFitcurveWithNoOperatingSystemIsCarriedUntilItsTable(testCase)
+% INVERTED 2026-12-05 (was testFitcurveWithNoOperatingSystemFoldsWithoutTheEdge;
+% before 2026-10-21 testFitcurveWithNoOperatingSystemPassesThrough). The same
+% fitcurve with no `app` block: carried under carry-199 as above.
+verifyFitCarriedUntilItsTable(testCase, @did2.convert.migrators_j.fitcurve, ...
+    fitcurveBody('fc_1', 'sub_9'), 'carry-199');
+end
+
+function verifyFitCarriedUntilItsTable(testCase, migrator, body, row)
+% MIGRATOR on BODY (a fit WITH a subject) returns BODY untouched, one
+% document, and writes exactly one carried_as_v1 note: ROW, `needs_mapping`,
+% naming the fit's equation ([free-text fits by a table per fit] / [fitcurve
+% carried until its table])
+did2.convert.reportNote('reset');
+cleanup = onCleanup(@() did2.convert.reportNote('reset'));
+out = migrator(body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-assertTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
-calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, did2.document.idOf(calc), 'fc_1', 'id preserved');
-verifyEqual(testCase, depValue(calc, 'entity_id'), 'sub_9');
-verifyEmpty(testCase, depValue(calc, 'operating_system_id'), ...
-    'no operating system was recorded, so none is named');
-verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 12.5, 'AbsTol', 1e-9);
+assertEqual(testCase, numel(out), 1, strjoin(names, ', '));
+verifyTrue(testCase, isequaln(out{1}, body), 'carried whole: the source, untouched');
+verifyEqual(testCase, out{1}.base.id, body.base.id, 'id kept');
+verifyFalse(testCase, any(strcmp(names, 'calculation+model_fit')), ...
+    'no model_fit calculation is written until a table maps the fit type');
+notes = did2.convert.reportNote('collect');
+assertTrue(testCase, isfield(notes, 'carried_as_v1'), 'the carry is noted');
+verifyEqual(testCase, notes.carried_as_v1.count, 1);
+d = notes.carried_as_v1.details{1};
+verifyTrue(testCase, startsWith(d, ['[' row '] needs_mapping: ']), d);
+cls = body.document_class.class_name;
+verifyTrue(testCase, contains(d, body.(cls).fit_equation), d);
+verifyEqual(testCase, notes.carried_as_v1.register_rows, {row});
+verifyEqual(testCase, notes.carried_as_v1.ids, {body.base.id});
 end
 
 function body = fitcurveBody(id, elementId)
@@ -7197,11 +7172,14 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(out{1}), 'fitcurve');
 verifyEqual(testCase, out{1}.base.id, 'fc_3');
 end
 
-function testVmspikefitFoldsToResidualScore(testCase)
-% did-schema #88: as fitcurve -- a calculation with the model_fit value kind.
-% UPDATED 2026-10-21: operating_system_id is OPTIONAL (Jess Haley
-% [calculation-os-optional]), so with no app block (the NDI template ships
-% none) it FOLDS with no operating_system_id edge, instead of passing through.
+function testVmspikefitIsCarriedUntilItsTable(testCase)
+% INVERTED 2026-12-05 (was testVmspikefitFoldsToResidualScore, which pinned the
+% `model_fit` calculation). Decided by Jess Haley, 2026-12-04 [free-text fits
+% by a table per fit] (did-schema did_v2_go_forward_class_audit.md, did-schema
+% #478): "a fit outside the table (every `vmspikefit` until a writer is found)
+% is carried as v1 and counted". With a subject, with and without an app
+% block: the untouched source, id kept, one carried_as_v1 note citing
+% carry-200 (`needs_mapping`).
 body = struct();
 body.document_class = struct('class_name', 'vmspikefit', 'class_version', '1.0.0', ...
     'superclasses', struct('class_name', {'base'}, 'class_version', {'1.0.0'}));
@@ -7209,20 +7187,9 @@ body.depends_on = struct('name', {'element_id'}, 'value', {'sub_a'});
 body.base = struct('id', 'vf_1', 'session_id', 'sess_09', 'name', '', ...
     'datestamp', '2024-06-01T12:00:00.000Z');
 body.vmspikefit = struct('fit_equation', 'exp2', 'fit_sse', 3.25);
-out = did2.convert.migrators_j.vmspikefit(body);
-names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-assertTrue(testCase, any(strcmp(names, 'calculation+model_fit')), strjoin(names, ', '));
-calc0 = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, did2.document.idOf(calc0), 'vf_1');
-verifyEmpty(testCase, depValue(calc0, 'operating_system_id'));
+verifyFitCarriedUntilItsTable(testCase, @did2.convert.migrators_j.vmspikefit, body, 'carry-200');
 body.app = struct('name', 'vm', 'version', '1', 'os', 'GLNXA64');
-out = did2.convert.migrators_j.vmspikefit(body);
-names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-calc = out{find(strcmp(names, 'calculation+model_fit'), 1)};
-verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).equation, 'exp2');
-verifyEqual(testCase, did2.unittest.helpers.valueCell(calc).goodness.sse, 3.25, 'AbsTol', 1e-9);
-verifyEqual(testCase, char(did2.document.blockOf(calc, 'interaction').method.term.node), 'OBI:0200072', ...
-    '[data analysis is the general method]: a generic fit is curve fitting');
+verifyFitCarriedUntilItsTable(testCase, @did2.convert.migrators_j.vmspikefit, body, 'carry-200');
 end
 
 function body = simpleCalcDoc()
@@ -8012,4 +7979,17 @@ verifyTrue(testCase, carried, notes);
 verifyTrue(testCase, contains(notes, ['[carry-170] malformed: its epochprobemap rows ' ...
     'name a subject other than its own (rat_other@lab)']), notes);
 verifyFalse(testCase, contains(notes, 'name a type other than its own'), notes);
+end
+
+function s = fitSymbolT(x)
+% a tuning fit coefficient's or constraint's symbol: its `symbol` once the
+% schema declares it ([fit symbols need term nodes], Decided by Jess Haley,
+% 2026-12-03, did-schema did_v2_go_forward_class_audit.md: `variable` is then
+% the symbol's registered term), else its variable's name (the symbol as a
+% label, [tuning fit coefficients named by symbol])
+if isfield(x, 'symbol') && ~isempty(x.symbol)
+    s = char(x.symbol);
+else
+    s = char(x.variable.name);
+end
 end

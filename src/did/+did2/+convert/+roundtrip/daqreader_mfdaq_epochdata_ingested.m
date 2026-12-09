@@ -46,11 +46,14 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %
 %     base.id                   not rebuilt: the id is released (wholeBatch
 %                               counts it in ids_released, not as a failure)
-%     base.session_id, base.datestamp
-%                               the epoch's clock references, which
-%                               resolveEpochProbemap writes with the archive's
-%                               own creation time (rebuildBase); the bodies'
-%                               session when it has no clock reference
+%     base.session_id           the epoch's clock references (rebuildBase);
+%                               the bodies' session when it has no clock
+%                               reference
+%     base.datestamp            the bodies' creation_timestamp, which
+%                               resolveEpochProbemap writes as the archive's
+%                               own creation time (archiveBodies), when every
+%                               body holds the same one; else the first clock
+%                               reference's (VH-Lab/DID-matlab#613)
 %     base.name                 not written (v2 never writes base.name)
 %     depends_on daqreader_id   the `reader_id` of the acquisition_system each
 %                               owner observation names (`acquisition_system_id`);
@@ -62,7 +65,10 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %                               owners' 'during' anchor, refer to)
 %     daqreader_epochdata_ingested.epochtable
 %                               epochclock: each clock reference's clock, in
-%                               the order the owner observations name them,
+%                               the order the owner observations name them
+%                               (under the time model: the times framed by the
+%                               epoch whose clock owner is a device of a
+%                               system the owners name),
 %                               approx_<clock> when its clock_tolerance is 5 s
 %                               (did2.convert.epochClockReferences de-encodes
 %                               the prefix that way); t0_t1: [start; start +
@@ -119,7 +125,8 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %   the NDI reader <r>.", resolveEpochProbemap's stimulusLogKey), the epoch
 %   entity through the ingestion_manifest of that reader's system's file
 %   pattern, and the clocks are the relative_time_references onto it that no
-%   statement of another acquisition system names. A log owned by the
+%   statement of another acquisition system names and, under the time model,
+%   whose clock owner (when it has one) is a device of that reader's system. A log owned by the
 %   fallback manipulation of the epoch's subject ([stimulus log fallback is
 %   a manipulation], Jess Haley, 2026-11-25) is read as above (it names the
 %   system and clocks).
@@ -249,7 +256,7 @@ for k = 1:numel(R.members)
     mem = R.members(k);
     b = ctxDoc(ctx, mem.body_id);
     if isempty(b)
-        i = find(cellfun(@(x) strcmp(char(getIn(x, 'base', 'id')), mem.body_id), bodies), 1);
+        i = find(cellfun(@(x) strcmp(char(getIn(did2.document.blockOf(x, 'base'), 'id')), mem.body_id), bodies), 1);
         if ~isempty(i); b = bodies{i}; end
     end
     if isempty(mem.names)
@@ -296,6 +303,7 @@ clockRefs = {};
 seen = {};
 epochId = '';
 readers = {};
+devices = {};   % the devices of the systems the owners name (THE TIME MODEL, below)
 for i = 1:numel(owners)
     obs = ctxDoc(ctx, owners{i});
     if isempty(obs); continue; end
@@ -304,6 +312,9 @@ for i = 1:numel(owners)
         if isempty(sys); continue; end
         for r = edgeIds(sys, 'reader_id')
             if ~any(strcmp(readers, r{1})); readers{end+1} = r{1}; end %#ok<AGROW>
+        end
+        for dv = edgeIds(sys, 'device_id')
+            if ~isempty(dv{1}) && ~any(strcmp(devices, dv{1})); devices{end+1} = dv{1}; end %#ok<AGROW>
         end
     end
     for t = edgeIds(obs, 'time_reference_id')
@@ -326,7 +337,14 @@ end
 
 % THE TIME MODEL (did-schema #306): a statement names one time, its epoch's
 % ([an interaction has one time]); the epoch's clocks are the times framed by
-% it ([times are linked from the time, not the epoch]), in batch order
+% it ([times are linked from the time, not the epoch]), in batch order. Only
+% the archive's own: a time owned by another device ([every epoch clock time
+% names its system's device], T7, Jess Haley, 2026-12-03) is another system's
+% clock on the same epoch (B and Dab: two archives per epoch, each epoch's
+% dev_local_time read once per device; VH-Lab/DID-matlab#613). The archive's
+% devices are those of the systems its owners name (resolveEpochProbemap
+% writes the archive's clocks owned by its rig's device); when the owners
+% name no device, every time framed by the epoch is read, as before
 if isempty(clockRefs) && ~isempty(epochId) && isstruct(ctx) && isfield(ctx, 'docs')
     for k = 1:numel(ctx.docs)
         d = ctx.docs{k};
@@ -334,6 +352,9 @@ if isempty(clockRefs) && ~isempty(epochId) && isstruct(ctx) && isfield(ctx, 'doc
                 || ~any(strcmp(edgeIds(d, 'frame_id'), epochId)) ...
                 || isempty(clockText(getIn(d, 'relative_time_reference', 'value', 'clock')))
             continue;
+        end
+        if ~isempty(devices) && ~any(ismember(edgeIds(d, 'clock_owner_id'), devices))
+            continue;   % another device's clock on this epoch
         end
         clockRefs{end+1} = d; %#ok<AGROW>
     end
@@ -363,12 +384,29 @@ if ~isempty(logEpoch) && (isempty(epochId) || isempty(clockRefs))
     if isempty(clockRefs); clockRefs = refs; end
 end
 
-% base: the clock references carry the archive's own creation time
+% base: the archive's own creation time is on the bodies that carry its
+% files (resolveEpochProbemap archiveBodies stamps them with it; NDI-matlab's
+% second pass keeps a body's creation_timestamp on the sampled_body it makes
+% of it). Under the time model the epoch's clock times are shared (one per
+% epoch, clock and device, did2.convert.epochTime) and the batch keeps the
+% first writer's (epochMint's, stamped with the run's time), so they no
+% longer carry it (VH-Lab/DID-matlab#613). A batch whose bodies do not agree
+% on one stamp reads it from the clock references, as before
 base = struct('id', '', 'session_id', sessionId, 'name', '', 'datestamp', '');
 if ~isempty(clockRefs)
     rb = rebuildBase(clockRefs{1});
     base.session_id = rb.session_id;
     base.datestamp = rb.datestamp;
+end
+stamps = {};
+for k = 1:numel(bodies)
+    rb = rebuildBase(bodies{k});
+    if ~isempty(rb.datestamp) && ~any(strcmp(stamps, rb.datestamp))
+        stamps{end+1} = rb.datestamp; %#ok<AGROW>
+    end
+end
+if isscalar(stamps)
+    base.datestamp = stamps{1};
 end
 v1.base = base;
 rid = '';
@@ -377,7 +415,7 @@ v1.depends_on = struct('name', 'daqreader_id', 'value', rid);
 
 epochString = '';
 if ~isempty(epochId)
-    epochString = fieldText(getIn(ctxDoc(ctx, epochId), 'entity'), 'local_identifier');
+    epochString = fieldText(did2.document.blockOf(ctxDoc(ctx, epochId), 'entity'), 'local_identifier');
 end
 v1.epochid = struct('epochid', epochString);
 
@@ -386,7 +424,7 @@ t0t1 = zeros(2, numel(clockRefs));
 for c = 1:numel(clockRefs)
     ref = clockRefs{c};
     clk = clockText(getIn(ref, 'relative_time_reference', 'value', 'clock'));   % by node first [clock terms get nodes]
-    tol = numberOf(getIn(ref, 'time_reference', 'clock_tolerance', 'seconds'));
+    tol = numberOf(getIn(did2.document.blockOf(ref, 'time_reference'), 'clock_tolerance', 'seconds'));
     if isequal(tol, 5) && any(strcmp(clk, {'utc', 'dev_global_time', 'exp_global_time'}))
         clk = ['approx_' clk];   % NDI's approx_ clocks are the clock within 5 s (+ndi/+time/clocktype.m)
     end
@@ -482,7 +520,7 @@ for i = ctxReferrers(ctx, readerId)
     d = ctx.docs{i};
     if any(strcmp(classNameOf(d), did2.convert.acquisitionConfigurationNames())) ...
             && any(strcmp(edgeIds(d, 'reader_id'), readerId))
-        systems{end+1} = char(getIn(d, 'base', 'id')); %#ok<AGROW>
+        systems{end+1} = char(getIn(did2.document.blockOf(d, 'base'), 'id')); %#ok<AGROW>
     end
 end
 for s = 1:numel(systems)
@@ -494,7 +532,7 @@ for s = 1:numel(systems)
             for e = edgeIds(m, 'epoch_id')
                 ent = ctxDoc(ctx, e{1});
                 if isempty(ent); continue; end
-                if strcmp(fieldText(getIn(ent, 'entity'), 'local_identifier'), epochString)
+                if strcmp(fieldText(did2.document.blockOf(ent, 'entity'), 'local_identifier'), epochString)
                     epochId = e{1};
                 end
             end
@@ -504,6 +542,17 @@ for s = 1:numel(systems)
     if ~isempty(epochId); break; end
 end
 if isempty(epochId); return; end
+% the devices of the log's systems: under the time model the epoch's clock
+% times are one per device (did2.convert.epochTime), named by no statement,
+% so another system's time on the same epoch is told apart by its clock
+% owner (B and Dab: the recording system vhspike2 and the stimulus system
+% vhvis_spike2 each state the epoch's dev_local_time; VH-Lab/DID-matlab#613)
+devices = {};
+for s = 1:numel(systems)
+    for dv = edgeIds(ctxDoc(ctx, systems{s}), 'device_id')
+        if ~isempty(dv{1}) && ~any(strcmp(devices, dv{1})); devices{end+1} = dv{1}; end %#ok<AGROW>
+    end
+end
 for i = ctxReferrers(ctx, epochId)
     ref = ctx.docs{i};
     % a clock reference states a clock, a start and a duration
@@ -516,8 +565,13 @@ for i = ctxReferrers(ctx, epochId)
             || isempty(numberOf(getIn(ref, 'relative_time_reference', 'value', 'duration', 'seconds')))
         continue;
     end
+    owner = edgeIds(ref, 'clock_owner_id');
+    owner = owner(~cellfun(@isempty, owner));
+    if ~isempty(devices) && ~isempty(owner) && ~any(ismember(owner, devices))
+        continue;   % another device's clock on this epoch
+    end
     other = false;
-    for j = ctxReferrers(ctx, char(getIn(ref, 'base', 'id')))
+    for j = ctxReferrers(ctx, char(getIn(did2.document.blockOf(ref, 'base'), 'id')))
         named = edgeIds(ctx.docs{j}, 'acquisition_system_id');
         named = named(~cellfun(@isempty, named));
         if ~isempty(named) && ~any(ismember(named, systems))

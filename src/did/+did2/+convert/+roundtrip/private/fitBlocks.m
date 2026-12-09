@@ -25,7 +25,8 @@ function [blocks, bad] = fitBlocks(modelFit, family)
 %   dog, movshon (C = 0), movshon_c (none), gausslog, spline), its coefficient
 %   names must be the row's symbols in stored order, and for the TF difference
 %   of Gaussians the writer's leading constant 0 is put back. An entry with no
-%   such term (the speed fits; a fit migrated before) keeps the label rule:
+%   such term (a fit migrated before) keeps the label rule (the speed fits
+%   are read by speedBlock):
 %   its model label (spaces as '_') is the v1 prefix or block name. BAD lists
 %   what an entry holds that has no place in these layouts.
 %
@@ -152,6 +153,9 @@ for k = 1:numel(modelFit)
     known = {'model', 'coefficients', 'goodness', 'sampled_fit', 'metrics'};
     if hasRow
         known = [known, {'constraints', 'equation'}]; %#ok<AGROW> % read by fitModelRow
+        % [fit symbols need term nodes] (2026-12-03): restated, checked
+        known = [known, {'independent_variables', 'dependent_variable'}]; %#ok<AGROW>
+        bad = [bad, fitVariablesBad(e, row, family, where)]; %#ok<AGROW>
     end
     bad = [bad, others(e, known, where)]; %#ok<AGROW>
     blocks.(block) = b;

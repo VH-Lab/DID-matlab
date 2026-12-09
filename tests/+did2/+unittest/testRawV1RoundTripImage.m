@@ -527,15 +527,11 @@ for k = 1:size(cases, 1)
     else
         verifyEqual(testCase, did2.document.blockOf(a, 'time_reference').clock_tolerance.seconds, cases{k, 2}, label);
     end
-    if did2.convert.timeModel()
-        % the view's anchor is a reading, not a document of the time model's
-        % schema: what is validated is what the migration wrote, the
-        % observation carrying its time inline
-        rawNames = cellfun(@(d) char(d.get('document_class.class_name')), raw.migrated, 'UniformOutput', false);
-        did2.schema.cache.shared().validateDocument(raw.migrated{find(strcmp(rawNames, 'observation'), 1)}.toStruct());
-    else
-        did2.schema.cache.shared().validateDocument(a);
-    end
+    % the view's anchor is a reading, not a document of the time model's
+    % schema: what is validated is what the migration wrote, the
+    % observation carrying its time inline
+    rawNames = cellfun(@(d) char(d.get('document_class.class_name')), raw.migrated, 'UniformOutput', false);
+    did2.schema.cache.shared().validateDocument(raw.migrated{find(strcmp(rawNames, 'observation'), 1)}.toStruct());
     r = did2.convert.roundtrip.check(v1, raw.migrated);
     verifyRoundTrip(testCase, r, label, {});
 end
@@ -848,7 +844,7 @@ function n = imageDocs()
 % and the anchor (3); on the time model's schema (did-schema #306, rule
 % time_shared_or_inline) the stack's own time is inline on the observation and
 % no anchor document is written (2)
-if did2.convert.timeModel(); n = 2; else; n = 3; end
+n = 2;
 end
 
 function out = runRaw(v1)

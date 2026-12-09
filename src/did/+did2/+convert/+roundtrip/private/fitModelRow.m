@@ -34,9 +34,10 @@ function held = heldConstraints(e)
 held = cell(0, 2);
 c = asCell(getIn(e, 'constraints'));
 for k = 1:numel(c)
-    [~, name] = termParts(getIn(c{k}, 'variable'));
+    % its `symbol`, or its variable's name before [fit symbols need term
+    % nodes] (fitSymbolOf)
+    name = fitSymbolOf(c{k});
     v = numberOf(coefValue(c{k}));
-    name = strtrim(name);
     legacy = regexp(name, '^Naka-Rushton parameter ([34])$', 'tokens', 'once');
     if ~isempty(legacy)
         if strcmp(legacy{1}, '3'); name = 'n'; else; name = 's'; end

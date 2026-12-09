@@ -47,7 +47,7 @@ if ~isstruct(value)
     bad{end+1} = 'the calculation has no contrast_sensitivity.value';
     return;
 end
-covs = getIn(leaf, 'data', 'covariates');
+covs = getIn(did2.document.blockOf(leaf, 'data'), 'covariates');
 if iscell(covs); covs = [covs{:}]; end
 if isscalar(covs)
     blk.spatial_frequencies = column(itemNumbers(covs));
@@ -119,7 +119,11 @@ if isfield(value, 'model_fit') && ~isempty(value.model_fit)
         [hm, b] = halfMaximum(e, where);
         bad = [bad, b]; %#ok<AGROW>
         if ~isempty(hm); acc.empirical_c50{j} = nanIfEmpty(hm{1}); end
-        bad = [bad, others(e, [{'model', 'equation', 'coefficients', 'constraints'}, ...
+        % [fit symbols need term nodes] (2026-12-03): the variables are
+        % restated, checked by fitVariablesBad
+        bad = [bad, fitVariablesBad(e, row, 'contrast', where)]; %#ok<AGROW>
+        bad = [bad, others(e, [{'model', 'equation', 'coefficients', 'constraints', ...
+            'independent_variables', 'dependent_variable'}, ...
             map(:, 1)', HALF_MAXIMUM_NAMES()], where)]; %#ok<AGROW>
         perV.(V) = acc;
     end

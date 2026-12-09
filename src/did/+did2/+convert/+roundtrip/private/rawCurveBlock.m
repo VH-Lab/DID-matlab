@@ -77,7 +77,7 @@ if ~isstruct(value)
     bad{end+1} = 'the calculation has no tuning_curve.value';
     return;
 end
-covs = getIn(leaf, 'data', 'covariates');
+covs = getIn(did2.document.blockOf(leaf, 'data'), 'covariates');
 if iscell(covs); covs = [covs{:}]; end
 if isscalar(covs)
     [~, label] = termParts(covs.variable);
@@ -110,7 +110,7 @@ if isfield(value, 'control') && isstruct(value.control)
 end
 bad = [bad, others(value, {'mean', 'stddev', 'stderr', 'individual', 'control', ...
     'response_unit'}, 'tuning_curve.value')];
-[~, noted, hasLabel] = did2.convert.tuningLabelNote('read', getIn(leaf, 'statement', 'notes'));
+[~, noted, hasLabel] = did2.convert.tuningLabelNote('read', getIn(did2.document.blockOf(leaf, 'statement'), 'notes'));
 if hasLabel
     blk.independent_variable_label = noted;
 end
@@ -148,7 +148,7 @@ function [names, values] = conditionsOf(leaf)
 %CONDITIONSOF The curve's conditions as v1 stim_property_list names/values.
 names = {};
 values = [];
-conds = asCell(getIn(leaf, 'statement', 'conditions'));
+conds = asCell(getIn(did2.document.blockOf(leaf, 'statement'), 'conditions'));
 for k = 1:numel(conds)
     [~, v2] = termParts(getIn(conds{k}, 'variable'));
     [v1Name, found] = did2.convert.tuningNames('v1', v2);

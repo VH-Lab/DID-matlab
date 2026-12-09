@@ -1069,7 +1069,14 @@ if isempty(fr) || ~isnumeric(fr) || ~isscalar(fr)
     return;
 end
 h = [];
-if isfield(leafBody, 'harmonic_component') && isstruct(leafBody.harmonic_component) ...
+if isFlatBody(leafBody)
+    % flat: the kind cell, named for its kind ([a quantity cell is named for
+    % its kind], Jess Haley, 2026-12-02), read through valueCellIn
+    if ~isempty(did2.document.blockOf(leafBody, 'harmonic_component'))
+        c = did2.schema.cache.shared().valueCellIn(leafBody);
+        if isstruct(c) && isscalar(c) && isfield(c, 'harmonic'); h = c.harmonic; end
+    end
+elseif isfield(leafBody, 'harmonic_component') && isstruct(leafBody.harmonic_component) ...
         && isfield(leafBody.harmonic_component, 'value') ...
         && isstruct(leafBody.harmonic_component.value) ...
         && isfield(leafBody.harmonic_component.value, 'harmonic')
@@ -1240,17 +1247,38 @@ if strcmp(name, 'id') && ~isempty(did2.document.idOf(b))
     return;
 end
 v = '';
-if isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
+if isFlatBody(b)
+    % a flat document keeps base's `creation_timestamp` at its top level; any
+    % other name ('session_id', 'datestamp', 'name') is not a base field there
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    if strcmp(name, 'creation_timestamp')
+        for f = {'creation_timestamp', 'document_creation_timestamp'}
+            if isfield(b, f{1}) && ~isempty(b.(f{1}))
+                x = b.(f{1});
+                if ischar(x) || isstring(x); v = char(x); end
+                break;
+            end
+        end
+    end
+elseif isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
     x = b.base.(name);
     if ischar(x) || isstring(x); v = char(x); end
 end
 end
 
+function tf = isFlatBody(b)
+% a FLAT v2 document: top-level `id` and no `base` block, the shape
+% did2.document.idOf reads as flat (did-schema #414, [flat document layout is
+% the target], Jess Haley, 2026-11-30). Every did_v1 document, and every v2
+% document while did-schema has no "layout": "flat", is nested.
+tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
+end
+
 function blk = blockOf(b, className)
 blk = struct();
-if isstruct(b) && isfield(b, className) && isstruct(b.(className)) ...
-        && isscalar(b.(className))
-    blk = b.(className);
+x = did2.document.blockOf(b, className);   % either layout; a v1 block as before
+if isstruct(x) && isscalar(x)
+    blk = x;
 end
 end
 

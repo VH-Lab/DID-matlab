@@ -19,10 +19,8 @@
 %                            `entity_id` edge
 %     sampledBody            the byte array holding a statement's value
 %     opaqueBody             bytes in a named container format
-%     relativeTimeReference  a time offset from another document, on a clock
-%     absoluteTimeReference  a wall-clock (UTC) instant or interval
-%     timeReference          the time model's one time (did-schema #306),
-%                            only on a schema that declares it
+%     timeReference          the time model's one time (did-schema #306,
+%                            #449), only on a schema that declares it
 %     timeValue              a time's value {start, end}, each end a `time`
 %                            or `datetime` cell with its own approximate,
 %                            tolerance and source record where the schema
@@ -102,13 +100,17 @@
 %                            (rules origin_acyclic, relative_reading_owner,
 %                            reading_one_epoch_frame; [time combinations
 %                            refused by rule])
+%     checkFitSymbolsNamed   a fit with an equation names every coefficient
+%                            and constraint by a symbol, unique within the fit
+%                            (rule fit_symbols_named, name Proposed; [a fit
+%                            with an equation names every symbol])
 %
 %   Checks beyond per-field types (the list lives in private/checkRules.m):
 %     the schema's own `rules` (data_type_when_bytes, clock_with_start,
 %     end_consistent, value_inline_or_body, ingredients_or_product,
 %     ingredients_match_edges, method_shared_and_own,
 %     assertion_no_time_dimension, datum_order_multidimensional,
-%     fit_metric_unit, and the time-model rules absolute_reading_no_origin,
+%     fit_metric_unit, fit_symbols_named, and the time-model rules absolute_reading_no_origin,
 %     reading_one_epoch_frame, reading_end_not_before_start, origin_acyclic,
 %     time_shared_or_inline, assertion_no_time, relative_reading_owner (its
 %     origin is another document, see checkTimeOrigins), and one_kind_cell
@@ -144,8 +146,7 @@
 %
 %   Example
 %     sid = session.id();
-%     ref = did2.build.relativeTimeReference(epochId, 'Clock', 'dev_local_time', ...
-%         'Start', 0, 'Duration', 60, 'SessionId', sid);
+%     ref = did2.convert.epochTime(epochId, 'dev_local_time', 0, 60, 'SessionId', sid);
 %     obs = did2.build.statement('observation', subjectId, 'voltage', [], ...
 %         'ValueKind', 'voltage', 'DataBody', true, 'DatumType', did2.build.datumType('int16'), ...
 %         'TimeReferenceIds', {ref.base.id}, 'SessionId', sid);

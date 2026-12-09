@@ -13,7 +13,8 @@ function result = viewResultTimes(result, others)
 %     2. replaces every `time_reference` with its reading as today's shape,
 %        by did2.convert.roundtrip.timeReferenceView (the round trip's tested
 %        reader of both shapes, DID-matlab #575), ids kept, as did2.document.
-%   On today's schema RESULT is returned unchanged.
+%   did-schema `main` declares the time model, so this always applies
+%   (DID-matlab #608 removed the branch for a schema without it).
 %
 %   RESULT = viewResultTimes(RESULT, OTHERS) also looks up frames and origins
 %   in OTHERS (a cell of document structs that are not part of RESULT, e.g.
@@ -26,7 +27,7 @@ function result = viewResultTimes(result, others)
 %   writers write on either schema. A time the view cannot place on a v1
 %   clock stays a `time_reference`, so an assertion about it fails rather
 %   than passes.
-if ~did2.convert.timeModel() || ~isstruct(result) || ~isfield(result, 'migrated')
+if ~isstruct(result) || ~isfield(result, 'migrated')
     return;
 end
 % idempotent: a result this helper already read is returned as it is (its

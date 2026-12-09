@@ -110,6 +110,27 @@ function [whereSQL, params, exact] = compileQuery(q, opts)
 %   named <class> that isa <class>); a negated one compiles to 1=1. Either
 %   is inexact, so the recheck decides.
 %
+%   MEMBER_OF_SESSION (Proposed (not decided); did-schema #414, flat-layout
+%   plan step 6). `did2.query('', 'member_of_session', SIDS)` matches the
+%   documents the `session_membership` table (did2.database.sqlitedb's
+%   session index) records as members of any session in SIDS: what they are
+%   stated to belong to ([session membership is stated, not stored], [a
+%   relation's sessions], [session membership is its own table], Jess
+%   Haley; did-schema docs/plans/did_v2_go_forward_class_audit.md), and a
+%   carried did_v1 document by its own base.session_id, which the index
+%   reads ([session membership is stated, not stored]; one term finds v1
+%   and v2 documents together, [a query may join v1 and v2 documents]). It
+%   reads no documents.session_id column, so it answers the same after that
+%   column is dropped with the switch. It compiles to `documents.id IN (SELECT
+%   document_id FROM session_membership ...)`, which SQLite can start from
+%   through the table's primary key (session_id first), the way
+%   `base.session_id` starts from documents_session_id; when another term
+%   of its conjunction can lead (sessionScopeFollows) it is written as the
+%   correlated EXISTS on (document_id, session_id) instead, so the session
+%   is tested, not walked. Negated, NOT EXISTS. Both forms are exact (the
+%   in-memory recheck asks the same table, did2.query/bindMembership).
+%   Every other term, `base.session_id` included, compiles as before.
+%
 %   QueryablePaths and QueryableArrayPaths may also be given already
 %   normalised, as the containers.Map (path -> affinity) this function
 %   builds from them: did2.database.sqlitedb builds the two maps once per
@@ -175,6 +196,9 @@ end
 %                  column, filled from the field or the edge as walkPath's
 %                  alias reads it) or on a queryable scalar path of TEXT
 %                  affinity (queryable_scalar_elem, one row per value)
+%   member_of_session  always: the SQL reads the session_membership table,
+%                  and the recheck's bound term (did2.query/bindMembership)
+%                  asks the same table
 %   ~ of those     the negated forms are already compiled from the exact
 %                  predicates (NOT EXISTS / NOT IN of the same sidecars)
 %
@@ -215,6 +239,8 @@ switch op
     case 'isa'
         c = ss.param1;
         tf = (ischar(c) || (isstring(c) && isscalar(c))) && strlength(string(c)) > 0;
+    case 'member_of_session'
+        tf = true;
     case 'depends_on'
         name = ss.param1;
         v = ss.param2;
@@ -335,6 +361,10 @@ end
 for k = 1:numel(ssArray)
     if isSessionScope(ssArray(k))
         parts{k} = strrep(parts{k}, 'documents.session_id', '+documents.session_id');
+    elseif strcmp(char(ssArray(k).operation), 'member_of_session')
+        % the same session scope, from the session index: tested per
+        % document (correlated, same parameters) instead of walked
+        parts{k} = compileMemberOfSession(ssArray(k).param1, false, true);
     end
 end
 end
@@ -522,7 +552,7 @@ if ctx.inElement && ~any(strcmp(op, {'or', 'hasanyelement'}))
     % negated leaf is compiled only when its positive form is EXACT: NOT
     % of an over-approximation would drop true matches.
     if any(strcmp(op, {'isa', 'depends_on', 'hasmember', ...
-            'hasanysubfield_exact_string'})) ...
+            'hasanysubfield_exact_string', 'member_of_session'})) ...
             || isempty(char(ss.field)) || strcmp(char(ss.field), sessionIdPath()) ...
             || (isNeg && ~leafIsExact(ss))
         sql = '1=1';
@@ -554,6 +584,9 @@ switch op
         return;
     case 'depends_on'
         [sql, params] = compileDependsOn(ss.param1, ss.param2, isNeg, ctx);
+        return;
+    case 'member_of_session'
+        [sql, params] = compileMemberOfSession(ss.param1, isNeg, isNeg);
         return;
     case 'hasfield'
         if strcmp(char(ss.field), sessionIdPath())
@@ -1373,6 +1406,36 @@ end
 [~, ~, exactPred, exactParams] = scalarPredicate(op, valueExpr, target, 'TEXTCOL');
 [sql, params] = negateExact(['(' valueExpr ' IS NULL OR NOT (@PRED@))'], ...
     exactPred, exactParams);
+end
+
+function [sql, params] = compileMemberOfSession(sessions, isNeg, correlated)
+% member_of_session (see MEMBER_OF_SESSION in the help): a member of any of
+% SESSIONS (a session id or a list, did2.query.sessionIdList) in the
+% session_membership table. CORRELATED false: the uncorrelated IN, which
+% SQLite can start from through the table's primary key (session_id,
+% document_id, via); true: EXISTS on this document's rows, through
+% session_membership_document_id. Both take the same one parameter (the ids
+% as a JSON array), so sessionScopeFollows can swap one for the other. A
+% negated term is NOT EXISTS.
+arguments
+    sessions
+    isNeg (1,1) logical
+    correlated (1,1) logical
+end
+
+sids = did2.query.sessionIdList(sessions);
+params = {jsonencode(sids)};   % a cell encodes as a JSON array, even 1x1 or empty
+inSessions = 'sm.session_id IN (SELECT value FROM json_each(?))';
+if correlated || isNeg
+    sql = sprintf(['EXISTS (SELECT 1 FROM session_membership sm ' ...
+        'WHERE sm.document_id = documents.id AND %s)'], inSessions);
+    if isNeg
+        sql = ['(NOT ' sql ')'];
+    end
+else
+    sql = sprintf(['documents.id IN (SELECT sm.document_id FROM session_membership sm ' ...
+        'WHERE %s)'], inSessions);
+end
 end
 
 function p = flatIdPath()

@@ -26,8 +26,8 @@ function [result, report] = epochMint(result, options)
 %       syncrule_mapping, pyraview, spikewaves,
 %       spike_extraction_parameters_modification, vmspikefilteringparameters
 %   BATCH-PASS-EMITS: epochid -> document: epoch
-%   BATCH-PASS-EMITS: element_epoch -> document: relative_reference
-%   BATCH-PASS-EMITS: acquisition_epoch -> document: relative_reference
+%   BATCH-PASS-EMITS: element_epoch -> document: time_reference
+%   BATCH-PASS-EMITS: acquisition_epoch -> document: time_reference
 %   BATCH-PASS-EMITS: daqmetadatareader_epochdata_ingested -> nothing: the loop
 %       only STAMPS the `epoch_id` edge onto the body and re-runs the ARMED
 %       per-class migrator, which on did-schema #88 declines (its target
@@ -631,21 +631,14 @@ report = struct( ...
     'methods_deferred_quarantined',        0, ...
     'methods_deferred_epochs_minted',      0, ...
     ... % [one bath shape] (Jess Haley, 2026-10-27): the bath anchors
-    ... % resolveDeferredBaths handed on, re-pointed at their epoch (see
-    ... % resolveBathAnchors). handed_over is the denominator.
+    ... % resolveDeferredBaths handed on (see resolveBathAnchors).
+    ... % handed_over is the denominator. [a bath on an epoch names the
+    ... % epoch's time on its clock] (R4): baths re-pointed at their epoch's
+    ... % time on v1's epoch_clock, baths carried (carry-157) because the
+    ... % epoch has no one such time, and re-pointed baths that did not
+    ... % validate. (The old shape's found / repointed / refused_* counters
+    ... % went with that shape, DID-matlab #608.)
     'bath_anchors_handed_over',            0, ...
-    'bath_anchors_found',                  0, ...
-    'bath_anchors_repointed',              0, ...
-    'bath_anchors_clock_tolerance_applied', 0, ...
-    'bath_anchors_refused_not_in_batch',   0, ...
-    'bath_anchors_refused_no_epoch_document', 0, ...
-    'bath_anchors_refused_clock_no_time',  0, ...
-    'bath_anchors_refused_clock_inherited', 0, ...
-    'bath_anchors_refused_clock_unknown',  0, ...
-    ... % the time model's schema only ([a bath on an epoch names the epoch's
-    ... % time on its clock], R4; 0 on today's schema): baths re-pointed at
-    ... % their epoch's time on v1's epoch_clock, and baths carried (carry-157)
-    ... % because the epoch has no one such time
     'bath_anchors_on_epoch_time',          0, ...
     'bath_anchors_carried_no_epoch_time',  0, ...
     'bath_anchors_refused_invalid',        0, ...
@@ -1134,9 +1127,8 @@ extraBodies = {};    % bodies 2..N of every armed call, awaiting the re-fold
 % the result was a dangling reference. CI caught all three tests; this list and
 % the append loop after the mint are the repair.
 extentRefIds = {};
-% the time model's schema (did2.convert.timeModel; did-schema #306): the
-% extents are the epoch's times, and the epoch names none of them
-timeModel = did2.convert.timeModel(options.SchemaCache);
+% the time model (did-schema #306, #449): the extents are the epoch's times,
+% and the epoch names none of them
 % (epoch document id | system id | clock) -> {reference id, t0, t1}: the
 % per-system references a syncrule_mapping's two ends become ([device clocks on
 % one epoch] (3)), and minted index by epoch id so an endpoint may add one
@@ -1147,7 +1139,8 @@ for m = 1:numel(minted)
 end
 for m = 1:numel(minted)
     epochBody = minted{m};
-    key = pairKey(did2.schema.cache.sessionIdOf(epochBody), epochBody.entity.local_identifier);
+    key = pairKey(did2.schema.cache.sessionIdOf(epochBody), ...
+        did2.document.blockOf(epochBody, 'entity').local_identifier);   % either layout
     if ~isKey(clocksByKey, key); continue; end
     sessionDocumentId = depValueOf(epochBody, 'session_id');
     if isempty(sessionDocumentId)
@@ -1183,9 +1176,6 @@ for m = 1:numel(minted)
         % [times are linked from the time, not the epoch] (Jess Haley,
         % 2026-12-02): on the time model's schema the epoch names no time;
         % its times name it by frame_id (did2.convert.epochTime)
-        if ~timeModel
-            epochBody = addDep(epochBody, 'time_reference_id', did2.document.idOf(refs{r}));
-        end
         % TWO LISTS, TWO JOBS. `extraBodies` gets the body VALIDATED (it joins
         % rebuildIn); `extentRefIds` gets it EMITTED (the append loop after the
         % mint). Using only the first is what dropped them in 68a1900.
@@ -1261,14 +1251,14 @@ for k = 1:n
     % The parked string leaves in the same step the edge arrives. Leaving both
     % would store one fact twice with nothing saying which is authoritative --
     % the defect open item #69 exists for.
-    if isfield(b, 'method') && isstruct(b.method) && isscalar(b.method) ...
-            && isfield(b.method, 'parameters') ...
-            && (isstruct(b.method.parameters) || iscell(b.method.parameters))
+    mb = did2.document.blockOf(b, 'method');   % either layout (a standalone method)
+    if ~isempty(mb) && isfield(mb, 'parameters') ...
+            && (isstruct(mb.parameters) || iscell(mb.parameters))
         % #88: the parked string is the 'epochid' parameter entry; the edge
         % now says it, so the entry goes. The list is a struct array when
         % built and may be a cell of structs once it has been through a
         % document round trip (ragged entries), so both are read.
-        ps = b.method.parameters;
+        ps = mb.parameters;
         keepP = true(1, numel(ps));
         for ii = 1:numel(ps)
             if iscell(ps); e = ps{ii}; else; e = ps(ii); end
@@ -1276,9 +1266,17 @@ for k = 1:n
                 && isfield(e.variable, 'name') ...
                 && strcmp(char(e.variable.name), 'epochid'));
         end
-        b.method.parameters = ps(keepP);
-        if isempty(b.method.parameters)
-            b.method = rmfield(b.method, 'parameters');
+        if isFlatBody(b)
+            % flat: the method's fields are the document's top level
+            b.parameters = ps(keepP);
+            if isempty(b.parameters)
+                b = rmfield(b, 'parameters');
+            end
+        else
+            b.method.parameters = ps(keepP);
+            if isempty(b.method.parameters)
+                b.method = rmfield(b.method, 'parameters');
+            end
         end
     end
     bodies{k} = b;
@@ -1749,12 +1747,7 @@ for k = 1:n
             if strcmp(refB, did2.document.idOf(nr)); refB = prior{1}; end
             continue;
         end
-        holder = depValueOf(nr, 'epoch_holder');
         nr = rmEpochHolder(nr);
-        m = mintedIdxById(holder);
-        if ~timeModel
-            minted{m} = addDep(minted{m}, 'time_reference_id', did2.document.idOf(nr));
-        end
         extraBodies{end+1} = nr; %#ok<AGROW>
         extentRefIds{end+1} = did2.document.idOf(nr); %#ok<AGROW>
         extentByKey(ek) = {did2.document.idOf(nr), rs, rd};
@@ -2720,15 +2713,12 @@ function [result, report] = resolveBathAnchors(result, report, options)
 %   session" and hands on {anchor_id, session_id, epoch_string, epoch_clock} in
 %   RESULT.deferred_bath_anchors, exactly as ndi.migrate.internal.
 %   stimulusBathToBath hands its anchorInfo to epochAnchorFold; this is the
-%   DID-side counterpart of that fold, and it writes what epochAnchorFold's
-%   `reanchor` writes (NDI-matlab V2 a2ab2d152): the same relative_time_reference
-%   (id PRESERVED), its referent_id the epoch entity for (session, epoch
-%   string), relation intervalDuring, the clock named, and for an approx_
-%   clock the clock_tolerance of 5 seconds. Its refusals are epochAnchorFold's:
-%   no epoch document for the pair, a 'no_time' or 'inherited' clock, an
-%   unknown clock -- the anchor then stays on its session, counted. The epochs
-%   read are the ones this pass leaves in the batch (REPORT.epoch_index, each
-%   checked present), so no anchor names an epoch that is not there.
+%   DID-side counterpart of that fold. On the time model (bathOnEpochTimes,
+%   [a bath on an epoch names the epoch's time on its clock], R4) each bath
+%   names its epoch's time on v1's epoch_clock, or is carried whole as v1
+%   (carry-157) when the epoch holds no one such time. The epochs read are
+%   the ones this pass leaves in the batch (REPORT.epoch_index, each checked
+%   present), so no bath names an epoch that is not there.
 if ~isfield(result, 'deferred_bath_anchors') || isempty(result.deferred_bath_anchors)
     return;
 end
@@ -2756,8 +2746,9 @@ for k = 1:numel(result.migrated)
         b = result.migrated{k}.toStruct();
         if ~strcmp(classNameOf(b), 'epoch'); continue; end
         lid = '';
-        if isfield(b, 'entity') && isstruct(b.entity)
-            lid = charField(b.entity, {'local_identifier'});
+        e = did2.document.blockOf(b, 'entity');   % either layout
+        if ~isempty(e)
+            lid = charField(e, {'local_identifier'});
         end
         sid = baseField(b, 'session_id');
         if isempty(sid); sid = depValueOf(b, 'session_id'); end
@@ -2768,76 +2759,8 @@ for k = 1:numel(result.migrated)
     catch
     end
 end
-if did2.convert.timeModel(options.SchemaCache)
-    [result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options);
-    return;
-end
-rebuilt = {};
-targets = [];
-for k = 1:numel(anchors)
-    a = anchors(k);
-    if ~isKey(present, a.anchor_id)
-        report.bath_anchors_refused_not_in_batch = report.bath_anchors_refused_not_in_batch + 1;
-        continue;
-    end
-    report.bath_anchors_found = report.bath_anchors_found + 1;
-    key = pairKey(a.session_id, a.epoch_string);
-    if ~isKey(epochByPair, key)
-        report.bath_anchors_refused_no_epoch_document = ...
-            report.bath_anchors_refused_no_epoch_document + 1;
-        continue;
-    end
-    [clockName, tolerance, verdict] = bathClockTerm(a.epoch_clock);
-    switch verdict
-        case 'no_time'
-            report.bath_anchors_refused_clock_no_time = report.bath_anchors_refused_clock_no_time + 1;
-            continue;
-        case 'inherited'
-            report.bath_anchors_refused_clock_inherited = report.bath_anchors_refused_clock_inherited + 1;
-            continue;
-        case 'unknown'
-            report.bath_anchors_refused_clock_unknown = report.bath_anchors_refused_clock_unknown + 1;
-            continue;
-    end
-    old = result.migrated{present(a.anchor_id)}.toStruct();
-    ts = '';
-    if isfield(old, 'base') && isfield(old.base, 'creation_timestamp')
-        ts = char(old.base.creation_timestamp);
-    end
-    opts = {'Relation', 'intervalDuring', 'Clock', clockName, ...
-        'Id', a.anchor_id, 'SessionId', a.session_id, 'CreationTimestamp', ts, ...
-        'Validate', false};
-    if tolerance > 0
-        opts = [opts, {'ClockTolerance', tolerance}]; %#ok<AGROW>
-        report.bath_anchors_clock_tolerance_applied = ...
-            report.bath_anchors_clock_tolerance_applied + 1;
-    end
-    rebuilt{end+1} = did2.build.relativeTimeReference(epochByPair(key), opts{:}); %#ok<AGROW>
-    targets(end+1) = present(a.anchor_id); %#ok<AGROW>
-end
-if isempty(rebuilt)
-    return;
-end
-out = did2.convert.v1_to_v2(rebuilt, 'Validate', options.Validate, ...
-    'SchemaCache', options.SchemaCache, 'TargetVersion', options.TargetVersion);
-produced = containers.Map('KeyType', 'char', 'ValueType', 'any');
-for k = 1:numel(out.migrated)
-    try
-        produced(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
-    catch
-    end
-end
-for j = 1:numel(rebuilt)
-    id = char(did2.document.idOf(rebuilt{j}));
-    if ~isKey(produced, id)
-        % the re-pointed anchor did not validate: the session anchor stays,
-        % so the bath keeps a valid time reference; counted, never dropped
-        report.bath_anchors_refused_invalid = report.bath_anchors_refused_invalid + 1;
-        continue;
-    end
-    result.migrated{targets(j)} = produced(id);
-    report.bath_anchors_repointed = report.bath_anchors_repointed + 1;
-end
+% the time model (did-schema #306, #449): each bath names its epoch's time
+[result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options);
 end
 
 function [clockName, toleranceSeconds, verdict] = bathClockTerm(raw)
@@ -2891,8 +2814,9 @@ for k = 1:numel(result.migrated)
     docIdx(char(did2.document.idOf(b))) = k;
     if ~strcmp(classNameOf(b), 'time_reference'); continue; end
     f = depValueOf(b, 'frame_id');
-    if isempty(f) || ~isfield(b, 'time_reference') || ~isfield(b.time_reference, 'value'); continue; end
-    v = b.time_reference.value;
+    tr = did2.document.blockOf(b, 'time_reference');   % either layout
+    if isempty(f) || isempty(tr) || ~isfield(tr, 'value'); continue; end
+    v = tr.value;
     if ~isfield(v, 'start') || ~isstruct(v.start); continue; end
     clk = '';
     if isfield(v.start, 'seconds') && ~isempty(v.start.seconds) && strcmp(depValueOf(b, 'origin_id'), f)
@@ -2903,10 +2827,10 @@ for k = 1:numel(result.migrated)
     end
     if isempty(clk); continue; end
     tol = 0;
-    if isfield(b.time_reference, 'clock_tolerance') && isstruct(b.time_reference.clock_tolerance) ...
-            && isfield(b.time_reference.clock_tolerance, 'seconds') ...
-            && ~isempty(b.time_reference.clock_tolerance.seconds)
-        tol = double(b.time_reference.clock_tolerance.seconds);
+    if isfield(tr, 'clock_tolerance') && isstruct(tr.clock_tolerance) ...
+            && isfield(tr.clock_tolerance, 'seconds') ...
+            && ~isempty(tr.clock_tolerance.seconds)
+        tol = double(tr.clock_tolerance.seconds);
     end
     e = struct('id', char(did2.document.idOf(b)), 'clock', clk, 'tol', tol);
     if isKey(times, f); times(f) = [times(f), e]; else; times(f) = e; end
@@ -3295,7 +3219,7 @@ owned = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(batch)
     b = bodyOf(batch{k});
     if ~isTimeWithReading(b) || isempty(depValueOf(b, 'clock_owner_id')); continue; end
-    key = readingKey(depValueOf(b, 'frame_id'), b.time_reference.value);
+    key = readingKey(depValueOf(b, 'frame_id'), did2.document.blockOf(b, 'time_reference').value);
     if isempty(key); continue; end
     id = char(did2.document.idOf(b));
     if isKey(owned, key)
@@ -3310,7 +3234,7 @@ drop = false(1, numel(added));
 for k = 1:numel(added)
     b = bodyOf(added{k});
     if ~isTimeWithReading(b) || ~isempty(depValueOf(b, 'clock_owner_id')); continue; end
-    key = readingKey(depValueOf(b, 'frame_id'), b.time_reference.value);
+    key = readingKey(depValueOf(b, 'frame_id'), did2.document.blockOf(b, 'time_reference').value);
     if isempty(key) || ~isKey(owned, key) || ~isscalar(owned(key)); continue; end
     target = owned(key);
     renamed(char(did2.document.idOf(b))) = target{1};
@@ -3352,9 +3276,10 @@ end
 
 function tf = isTimeWithReading(b)
 % a time-model time_reference holding a value
-tf = isstruct(b) && strcmp(classNameOf(b), 'time_reference') ...
-    && isfield(b, 'time_reference') && isfield(b.time_reference, 'value') ...
-    && isstruct(b.time_reference.value);
+tf = false;
+if ~isstruct(b) || ~strcmp(classNameOf(b), 'time_reference'); return; end
+tr = did2.document.blockOf(b, 'time_reference');   % either layout
+tf = ~isempty(tr) && isfield(tr, 'value') && isstruct(tr.value);
 end
 
 function key = readingKey(frame, v)
@@ -3437,15 +3362,17 @@ renamed = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:numel(bodies)
     t = bodies{k};
     if ~isstruct(t) || ~strcmp(classNameOf(t), 'time_reference') ...
-            || ~isempty(depValueOf(t, 'clock_owner_id')) ...
-            || ~isfield(t, 'time_reference') || ~isfield(t.time_reference, 'value') ...
-            || ~isstruct(t.time_reference.value) || ~isfield(t.time_reference.value, 'start')
+            || ~isempty(depValueOf(t, 'clock_owner_id'))
+        continue;
+    end
+    tr = did2.document.blockOf(t, 'time_reference');   % either layout
+    if isempty(tr) || ~isfield(tr, 'value') || ~isstruct(tr.value) || ~isfield(tr.value, 'start')
         continue;
     end
     f = depValueOf(t, 'frame_id');
     if isempty(f) || ~isKey(ownerOfEpoch, f) || isempty(ownerOfEpoch(f)); continue; end
     owner = ownerOfEpoch(f);
-    v = t.time_reference.value;
+    v = tr.value;
     clk = 'dev_local_time';
     if isstruct(v.start) && isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
         clk = 'exp_global_time';
@@ -3492,11 +3419,14 @@ if isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     cn = char(b.document_class.class_name);
 end
-if strcmp(cn, 'entity') && isfield(b, 'entity') && isstruct(b.entity) ...
-        && isfield(b.entity, 'type')
+e = [];
+if strcmp(cn, 'entity')
+    e = did2.document.blockOf(b, 'entity');   % either layout
+end
+if strcmp(cn, 'entity') && ~isempty(e) && isfield(e, 'type')
     % by node: the stored name is the ontology label ("recording epoch",
     % "Session"; [vocabulary nodes] L1, L2), the handle is 'epoch', 'session'
-    t = did2.build.vocabularyHandle('entity_type', b.entity.type);
+    t = did2.build.vocabularyHandle('entity_type', e.type);
     if ~isempty(t); cn = t; end
 elseif strcmp(cn, 'method')
     % its own name (did-schema #88); no alias to the pre-#88 class
@@ -3676,28 +3606,15 @@ if isKey(extentByKey, ek)
     return;
 end
 if ~isKey(mintedIdxById, epochId); why = 'epoch not minted here'; return; end
-sec = struct('node', 'om:second-Time', 'name', 'second');
 try
     % its id derived from the (epoch, system, clock) it is the extent of
     % (did2.convert.mintId; practice (b) of [migration reliability practices])
-    if did2.convert.timeModel()
-        % the time model: the epoch's time on this clock of the device
-        % (did2.convert.epochTime), the same document its extent is
-        [ref, tmWhy] = did2.convert.epochTime(epochId, clk, t(1), t(2), 'Owner', owner, ...
-            'SessionId', sessionId, 'FoldedId', did2.convert.mintId('epoch extent time reference', ...
-                strrep(ek, char(0), '|')));
-        if isempty(ref); why = ['clock not placed in the time model: ' tmWhy]; return; end
-    else
-    ref = did2.build.relativeTimeReference(owner, 'Clock', clk, ...
-        'Start', t(1), 'StartSourceValue', t(1), 'StartSourceUnit', sec, ...
-        'StartApproximate', false, ...
-        'Duration', t(2) - t(1), 'DurationSourceValue', t(2) - t(1), ...
-        'DurationSourceUnit', sec, 'DurationApproximate', false, ...
-        'Id', did2.convert.mintId('epoch extent time reference', ...
-            strrep(ek, char(0), '|')), ...
-        'SessionId', sessionId, 'CreationTimestamp', did2.convert.migrationTime(), ...
-        'Validate', false);
-    end
+    % the time model: the epoch's time on this clock of the device
+    % (did2.convert.epochTime), the same document its extent is
+    [ref, tmWhy] = did2.convert.epochTime(epochId, clk, t(1), t(2), 'Owner', owner, ...
+        'SessionId', sessionId, 'FoldedId', did2.convert.mintId('epoch extent time reference', ...
+            strrep(ek, char(0), '|')));
+    if isempty(ref); why = ['clock not placed in the time model: ' tmWhy]; return; end
 catch
     why = 'clock not in the bound set'; return;
 end
@@ -3913,11 +3830,11 @@ for k = 1:n
     subjBlock = '';
     if isstruct(bodies{k}) && isfield(bodies{k}, 'subject') && isstruct(bodies{k}.subject)
         subjBlock = 'subject';                       % pre-#73
-    elseif isstruct(bodies{k}) && isfield(bodies{k}, 'entity') && isstruct(bodies{k}.entity)
-        subjBlock = 'entity';                        % did-schema #88
+    elseif ~isempty(did2.document.blockOf(bodies{k}, 'entity'))
+        subjBlock = 'entity';                        % did-schema #88, either layout
     end
     if ~isempty(subjBlock)
-        lid = charField(bodies{k}.(subjBlock), {'local_identifier'});
+        lid = charField(did2.document.blockOf(bodies{k}, subjBlock), {'local_identifier'});
         if ~isempty(lid)
             if ~isKey(subjectLocalById, id);  subjectLocalById(id) = lid; end
             if ~isKey(subjectIdByLocal, lid); subjectIdByLocal(lid) = id; end
@@ -4149,6 +4066,17 @@ if ~hasInstrument
     return;
 end
 kinds = {'voltage', 'current', 'time', 'acceleration', 'temperature', 'intensity'};
+if isFlatBody(body)
+    % flat: the kind is in the class chain, and its cell is written only when
+    % the value is inline ([the one-kind-cell rule], Jess Haley, 2026-12-03)
+    for k = 1:numel(kinds)
+        if ~isempty(did2.document.blockOf(body, kinds{k}))
+            tf = isempty(did2.schema.cache.shared().valueCellIn(body));
+            return;
+        end
+    end
+    return;
+end
 for k = 1:numel(kinds)
     if isfield(body, kinds{k})
         blk = body.(kinds{k});
@@ -4234,9 +4162,32 @@ if strcmp(name, 'id') && ~isempty(did2.document.idOf(b))
     return;
 end
 v = '';
+if isFlatBody(b)
+    % a flat document keeps base's `creation_timestamp` at its top level; any
+    % other name ('session_id', 'datestamp', 'name') is not a base field there
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    if strcmp(name, 'creation_timestamp')
+        for f = {'creation_timestamp', 'document_creation_timestamp'}
+            if isfield(b, f{1}) && ~isempty(b.(f{1}))
+                x = b.(f{1});
+                if ischar(x) || isstring(x); v = char(x); end
+                break;
+            end
+        end
+    end
+    return;
+end
 if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
 x = b.base.(name);
 if ischar(x) || isstring(x); v = char(x); end
+end
+
+function tf = isFlatBody(b)
+% a FLAT v2 document: top-level `id` and no `base` block, the shape
+% did2.document.idOf reads as flat (did-schema #414, [flat document layout is
+% the target], Jess Haley, 2026-11-30). Every did_v1 document, and every v2
+% document while did-schema has no "layout": "flat", is nested.
+tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
 function b = setDep(b, name, value)
@@ -4391,7 +4342,6 @@ function [refs, stats] = epochExtentReferences(entries, sessionDocumentId, ...
 refs = {};
 stats = struct('no_time', 0, 'duplicate', 0, 'conflicting', 0, 'carried', {{}}, ...
     'dev_global_time', 0);
-timeModel = did2.convert.timeModel();
 seen = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(entries)
     e = entries{k};
@@ -4412,46 +4362,22 @@ for k = 1:numel(entries)
         continue;
     end
     seen(sk) = e;
-    % did-schema #88: a relative_time_reference onto the acquisition system,
-    % built through did2.build. A clock name outside the bound set is refused
-    % by the builder and counted, never guessed.
-    sec = struct('node', 'om:second-Time', 'name', 'second');
-    if timeModel
-        % THE TIME MODEL (did-schema #306): the epoch's time on this clock,
-        % origin and frame the epoch, owner the device (none for an untied
-        % extent, whose referent today is the session document)
-        owner = e.system;
-        if strcmp(owner, sessionDocumentId); owner = ''; end
-        folded = did2.convert.mintId(['epoch clock ' e.name ' on ' char(e.system)], char(e.source));
-        [ref, why] = did2.convert.epochTime(epochId, e.name, e.t0, e.t1, 'Owner', owner, ...
-            'SessionId', sessionId, 'CreationTimestamp', datestamp, 'FoldedId', folded);
-        if strcmp(why, 'dev_global_time')
-            % [dev_global_time unit is measured]: the epoch's source is
-            % carried as v1 until the clock's unit is measured
-            stats.dev_global_time = stats.dev_global_time + 1;
-            stats.carried{end+1} = e.source;
-            continue;
-        end
-        if isempty(ref)
-            stats.no_time = stats.no_time + 1;
-            continue;
-        end
-        refs{end+1} = ref; %#ok<AGROW>
+    % THE TIME MODEL (did-schema #306): the epoch's time on this clock,
+    % origin and frame the epoch, owner the device (none for an untied
+    % extent, whose referent is the session document)
+    owner = e.system;
+    if strcmp(owner, sessionDocumentId); owner = ''; end
+    folded = did2.convert.mintId(['epoch clock ' e.name ' on ' char(e.system)], char(e.source));
+    [ref, why] = did2.convert.epochTime(epochId, e.name, e.t0, e.t1, 'Owner', owner, ...
+        'SessionId', sessionId, 'CreationTimestamp', datestamp, 'FoldedId', folded);
+    if strcmp(why, 'dev_global_time')
+        % [dev_global_time unit is measured]: the epoch's source is
+        % carried as v1 until the clock's unit is measured
+        stats.dev_global_time = stats.dev_global_time + 1;
+        stats.carried{end+1} = e.source;
         continue;
     end
-    try
-        % its id derived from the source that states the clock, and the
-        % clock and system (did2.convert.mintId; practice (b) of [migration
-        % reliability practices], Jess Haley, 2026-10-26)
-        ref = did2.build.relativeTimeReference(e.system, 'Clock', e.name, ...
-            'Start', e.t0, 'StartSourceValue', e.t0, 'StartSourceUnit', sec, ...
-            'StartApproximate', false, ...
-            'Duration', e.t1 - e.t0, 'DurationSourceValue', e.t1 - e.t0, ...
-            'DurationSourceUnit', sec, 'DurationApproximate', false, ...
-            'Id', did2.convert.mintId(['epoch clock ' e.name ' on ' char(e.system)], ...
-                char(e.source)), ...
-            'SessionId', sessionId, 'CreationTimestamp', datestamp, 'Validate', false);
-    catch
+    if isempty(ref)
         stats.no_time = stats.no_time + 1;
         continue;
     end
@@ -4507,15 +4433,16 @@ for k = 1:n
                 idx.systems(key) = {id};
             end
         case 'entity'
-            if isfield(b, 'entity') && isstruct(b.entity) && ~isempty(id)
-                lid = charField(b.entity, {'local_identifier'});
+            e = did2.document.blockOf(b, 'entity');   % either layout
+            if ~isempty(e) && ~isempty(id)
+                lid = charField(e, {'local_identifier'});
                 if ~isempty(lid); idx.lidOf(id) = lid; end
             end
         case 'directed_relation'
             r = [];
-            if isfield(b, 'directed_relation') && isstruct(b.directed_relation) ...
-                    && isfield(b.directed_relation, 'relation')
-                r = b.directed_relation.relation;
+            dr = did2.document.blockOf(b, 'directed_relation');   % either layout
+            if ~isempty(dr) && isfield(dr, 'relation')
+                r = dr.relation;
             end
             if ~isempty(r) && did2.build.isVocabulary(r, 'relation', 'derived_from')
                 ch = depValueOf(b, 'child_id');
@@ -4648,6 +4575,17 @@ function ts = creationTime(body)
 %   Returns '' when neither key is present, so callers keep their own
 %   fallback rather than having one imposed here.
 ts = '';
+if isFlatBody(body)
+    % flat (did-schema #414): base's creation_timestamp is at the top level
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(body, f{1}) && ~isempty(body.(f{1}))
+            ts = body.(f{1});
+            break;
+        end
+    end
+    return;
+end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
@@ -4765,10 +4703,11 @@ end
 function [clk, startV, durV] = timeModelExtent(ref)
 %TIMEMODELEXTENT A time-model epoch time's v1 clock and reading in v1's units.
 clk = ''; startV = NaN; durV = NaN;
-if ~isfield(ref, 'time_reference') || ~isfield(ref.time_reference, 'value')
+tr = did2.document.blockOf(ref, 'time_reference');   % either layout
+if isempty(tr) || ~isfield(tr, 'value')
     return;
 end
-v = ref.time_reference.value;
+v = tr.value;
 if ~isfield(v, 'start') || ~isstruct(v.start); return; end
 if isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
     r0 = did2.build.datetimeReading(v.start);
