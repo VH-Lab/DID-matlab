@@ -60,16 +60,17 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
     nav = edgeIds(m, 'epoch_file_pattern_id');
     if isempty(nav); nav = {''}; end
     blk = getIn(m, 'ingestion_manifest');
-    spec.unplaced = [spec.unplaced, others(blk, {'files'}, 'ingestion_manifest')];
-    files = {};
-    if isstruct(blk) && isfield(blk, 'files') && ~isempty(blk.files)
-        files = blk.files;
-        if ischar(files) || (isstring(files) && isscalar(files))
-            files = {char(files)};
-        end
-        files = reshape(cellstr(files), [], 1);   % jsondecode's column
-    end
+    spec.unplaced = [spec.unplaced, others(blk, {'files', 'file_paths'}, 'ingestion_manifest')];
     [pm, why, epochString, deferredRows] = manifestProbemap(m, ctx);
+    % the file list, under `file_paths` (v1's leading 'epochid://<epoch_id>'
+    % entry dropped, so rebuilt from the epoch string) or `files` (as v1 held
+    % it): [manifest file list is file_paths], Jess Haley, 2026-12-01
+    files = {};
+    if isstruct(blk) && isfield(blk, 'file_paths')
+        files = [{['epochid://' char(epochString)]}; asColumn(blk.file_paths)];
+    elseif isstruct(blk) && isfield(blk, 'files') && ~isempty(blk.files)
+        files = asColumn(blk.files);
+    end
     spec.unplaced = [spec.unplaced, why];
     % [no observes relation in v2] (Jess Haley, 2026-11-26): a wiring row of
     % a device whose subject the batch does not hold has its subjectstring
@@ -109,4 +110,16 @@ end
 if isempty(bodies)
     spec.unplaced{end+1} = 'nothing was emitted';
 end
+end
+
+function c = asColumn(v)
+% a file list as a column cellstr (jsondecode's column); {} when empty
+if isempty(v)
+    c = {};
+    return;
+end
+if ischar(v) || (isstring(v) && isscalar(v))
+    v = {char(v)};
+end
+c = reshape(cellstr(v), [], 1);
 end

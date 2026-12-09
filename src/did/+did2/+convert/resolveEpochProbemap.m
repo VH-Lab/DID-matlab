@@ -362,6 +362,9 @@ report = struct( ...
     'documents_inspected',            0, ...
     'documents_unreadable',           0, ...
     'epochfiles_ingested_seen',       0, ...
+    'manifest_entries_epochid',       0, ...
+    'manifest_entries_path',          0, ...
+    'manifest_entries_not_a_path',    0, ...
     'refused_no_epoch',               0, ...
     'probe_rows_total',               0, ...
     'rows_no_subjectstring',          0, ...
@@ -395,6 +398,7 @@ report = struct( ...
     'rename_skipped_no_epoch',        0, ...
     'rename_quarantined',             0, ...
     'rename_skipped_rows_without_home',0, ...
+    'rename_skipped_non_path_entry', 0, ...
     'epochfiles_kept_carry_noted',    0, ...
     'archives_kept_carry_noted',      0, ...
     'wiring_relations_minted',        0, ...
@@ -941,6 +945,8 @@ for k = 1:n
     did2.convert.mintId('-popto', mintDepth + 1);
     did2.convert.mintId('-push', ['resolveEpochProbemap|' sourceKey(docIds{k}, bodies{k})]);
     report.epochfiles_ingested_seen = report.epochfiles_ingested_seen + 1;
+    % [manifest file list is file_paths]: every entry kind, counted per run
+    report = countManifestEntries(report, bodies{k});
     b = bodies{k};
     sid = sessionIds{k};
     % [clamp mode of unrecorded probe dropped]: which sessions are ingested,
@@ -1391,6 +1397,16 @@ for k = 1:n
         epochFileKeptWhy = keepWhy(epochFileKeptWhy, docIds{k}, sprintf( ...
             ['%d of the %d probe-map row(s) of epoch "%s" have no home ' ...
             '(rename_skipped_rows_without_home)'], rowsWithoutHome, numel(rowsPM), es));
+    elseif ~isempty(manifestNonPathEntries(b))
+        % [manifest file list is file_paths] (Jess Haley, 2026-12-01): "the
+        % build refuses, rather than drops, a non-path entry"; the document
+        % is kept whole and counted (carry-190)
+        report.rename_skipped_non_path_entry = ...
+            report.rename_skipped_non_path_entry + 1;
+        epochFileKeptWhy = keepWhy(epochFileKeptWhy, docIds{k}, sprintf( ...
+            ['epoch "%s" lists a file entry that is not a path: %s ' ...
+            '(rename_skipped_non_path_entry)'], es, ...
+            strjoin(manifestNonPathEntries(b), ', ')));
     else
         renameBodyBySrcId(docIds{k}) = ...
             mkIngestionManifest(b, fnId, epochDocId, sid, datestamp);
@@ -3207,11 +3223,77 @@ if isempty(srcId)
     srcId = did2.convert.contentId('ingestion_manifest', srcBody);
 end
 m = did2.build.document('ingestion_manifest', ...
-    struct('files', {ingestedFilesOf(srcBody)}), ...
+    manifestFileFields(srcBody), ...
     'Edges', struct('epoch_file_pattern_id', char(filenavigatorId), ...
                     'epoch_id', char(epochDocId)), ...
     'Id', srcId, 'SessionId', char(sessionId), ...
     'CreationTimestamp', char(datestamp), 'Validate', false);
+end
+
+function f = manifestFileFields(srcBody)
+%MANIFESTFILEFIELDS The manifest's file list field, as the schema in use names it.
+%   [manifest file list is file_paths] (Decided by Jess Haley, 2026-12-01,
+%   did-schema did_v2_go_forward_class_audit.md, #414): the file list is
+%   `file_paths`, the files' original paths at ingestion, and v1's leading
+%   'epochid://<epoch_id>' entry is dropped (it repeats `epoch_id`; NDI's
+%   reader, ndi.vintage.manifestFiles, restores it in memory). Until
+%   did-schema declares `file_paths`, the list is written as `files`, as v1
+%   held it (siblings first).
+files = ingestedFilesOf(srcBody);
+if manifestDeclaresFilePaths()
+    f = struct('file_paths', {manifestPaths(files)});
+else
+    f = struct('files', {files});
+end
+end
+
+function tf = manifestDeclaresFilePaths()
+% the schema in use declares ingestion_manifest.file_paths
+own = did2.schema.cache.shared().ownFields('ingestion_manifest');
+tf = false;
+for k = 1:numel(own)
+    if isstruct(own{k}) && isfield(own{k}, 'name') && strcmp(char(own{k}.name), 'file_paths')
+        tf = true;
+        return;
+    end
+end
+end
+
+function paths = manifestPaths(files)
+% FILES without v1's leading 'epochid://<epoch_id>' entry
+paths = files;
+if ~isempty(paths) && startsWith(paths{1}, 'epochid://')
+    paths = paths(2:end);
+end
+end
+
+function report = countManifestEntries(report, body)
+% counts each entry of an epochfiles_ingested list by kind: the leading
+% 'epochid://' entry, a path, or not a path (manifestNonPathEntries)
+files = ingestedFilesOf(body);
+nBad = numel(manifestNonPathEntries(body));
+nLead = double(~isempty(files) && startsWith(char(files{1}), 'epochid://'));
+report.manifest_entries_epochid = report.manifest_entries_epochid + nLead;
+report.manifest_entries_not_a_path = report.manifest_entries_not_a_path + nBad;
+report.manifest_entries_path = report.manifest_entries_path + numel(files) - nLead - nBad;
+end
+
+function bad = manifestNonPathEntries(body)
+%MANIFESTNONPATHENTRIES The entries of an epochfiles_ingested list that are
+%   not file paths: an empty entry, or any 'scheme://' entry other than the
+%   leading 'epochid://' one. [manifest file list is file_paths]: such an
+%   entry is refused, never dropped.
+files = ingestedFilesOf(body);
+bad = {};
+for i = 1:numel(files)
+    e = char(files{i});
+    if i == 1 && startsWith(e, 'epochid://')
+        continue;
+    end
+    if isempty(strtrim(e)) || ~isempty(regexp(e, '^[A-Za-z][A-Za-z0-9+.-]*://', 'once'))
+        bad{end+1} = ['"' e '"']; %#ok<AGROW>
+    end
+end
 end
 
 function files = ingestedFilesOf(body)
