@@ -420,6 +420,101 @@ verifyEqual(testCase, rows(1).document_id, 'aaaa1111bbbb2222_sessionstated_v1');
 verifyEqual(testCase, rows(1).via, 'session_id');
 end
 
+% ---- the membership query (Proposed (not decided); did-schema #414, step 6) ----
+
+function testTheMembershipQueryReturnsExactlyTheStatedMembers(testCase)
+% `member_of_session` returns, for each session, exactly the documents the
+% graph states to belong to it (expectedRows: through an interaction, a
+% time, an epoch, a relation, an owner, an assertion) and the carried did_v1
+% document by its base.session_id, and nothing else
+db = testCase.TestData.db;
+db.add(graph(), 'Validate', false);
+rows = expectedRows();
+for sid = {'S1', 'S2'}
+    expect = rowSorted(unique({rows(strcmp({rows.session_id}, sid{1})).document_id}));
+    got = rowSorted(db.searchIds(did2.query('', 'member_of_session', sid{1})));
+    fprintf('testTheMembershipQueryReturnsExactlyTheStatedMembers: %s: %d of %d documents (expected %d)\n', ...
+        sid{1}, numel(got), db.count(), numel(expect));
+    verifyEqual(testCase, got, expect, sid{1});
+end
+verifyTrue(testCase, any(strcmp(db.searchIds(did2.query('', 'member_of_session', 'S1')), ...
+    'aaaa1111bbbb2222_sessionstated_v1')), 'the carried v1 document, by its base.session_id');
+verifyEmpty(testCase, db.searchIds(did2.query('', 'member_of_session', 'no_such_session')));
+end
+
+function testTheMembershipQueryFollowsLinksToSupportingDocuments(testCase)
+% a method named by an interaction's method_id, a relation, an interaction:
+% each is returned in the sessions it is stated to belong to, and the query
+% agrees with the index (sessionMembers) in every session
+db = testCase.TestData.db;
+db.add([graph(), supportingDocs()], 'Validate', false);
+s1 = db.searchIds(did2.query('', 'member_of_session', 'S1'));
+s2 = db.searchIds(did2.query('', 'member_of_session', 'S2'));
+fprintf('testTheMembershipQueryFollowsLinksToSupportingDocuments: S1 %d, S2 %d of %d documents\n', ...
+    numel(s1), numel(s2), db.count());
+verifyEqual(testCase, rowSorted(s1), rowSorted(db.sessionMembers('S1')));
+verifyEqual(testCase, rowSorted(s2), rowSorted(db.sessionMembers('S2')));
+% stated through a link: MT (method_id of O6, framed on S1), R_v (scoped to
+% EP1, S1's epoch), O6 (its frame), MT3 (method_id of B3, owned by O8 in S2)
+for id = {'MT', 'R_v', 'O6', 'aaaa1111bbbb2222_sessionstated_v1'}
+    verifyTrue(testCase, any(strcmp(s1, id{1})), ['S1 ' id{1}]);
+end
+for id = {'MT3', 'PL', 'O8', 'CS2'}
+    verifyTrue(testCase, any(strcmp(s2, id{1})), ['S2 ' id{1}]);
+end
+% stated in no session: never returned
+for id = {'P', 'DS', 'MG', 'O4'}
+    verifyFalse(testCase, any(strcmp([s1, s2], id{1})), id{1});
+end
+end
+
+function testTheMembershipQueryKeepsItsAnswerInEveryForm(testCase)
+% the same answer rechecked in memory (the bound evaluator) as from SQL
+% alone, AND-ed with a term that leads (the correlated form), negated, and
+% over a list of sessions
+db = testCase.TestData.db;
+db.add([graph(), supportingDocs()], 'Validate', false);
+m1 = did2.query('', 'member_of_session', 'S1');
+verifyTrue(testCase, db.testHookIsExact(m1));
+fast = rowSorted(db.searchIds(m1));
+verifyEqual(testCase, fast, rowSorted(db.sessionMembers('S1')));
+db.testHookAlwaysRecheck(true);
+verifyEqual(testCase, rowSorted(db.searchIds(m1)), fast, 'rechecked in memory');
+db.testHookAlwaysRecheck(false);
+everyId = db.allIds();
+verifyEqual(testCase, rowSorted(db.searchIds(did2.query('', '~member_of_session', 'S1'))), ...
+    rowSorted(setdiff(everyId, fast)), 'negated');
+both = rowSorted(db.searchIds(did2.query('', 'member_of_session', {'S1', 'S2'})));
+verifyEqual(testCase, both, rowSorted(union(db.sessionMembers('S1'), db.sessionMembers('S2'))), 'a list');
+% AND-ed with an edge SQLite starts from: the statements naming C by
+% entity_id are O3, O6, O8 and A2; O6 is framed on S1, O3 and O8 on S2, and
+% A2 (an assertion about C) takes C's sessions, S1 and S2
+q = and(m1, did2.query('', 'depends_on', 'entity_id', 'C'));
+verifySubstring(testCase, db.testHookExplain(q).sql, 'WHERE sm.document_id = documents.id');
+verifyEqual(testCase, rowSorted(db.searchIds(q)), {'A2', 'O6'});
+verifyEqual(testCase, rowSorted(db.searchIds(and(did2.query('', 'member_of_session', 'S2'), ...
+    did2.query('', 'depends_on', 'entity_id', 'C')))), {'A2', 'O3', 'O8'});
+end
+
+function testTheMembershipQueryFollowsAddAndRemove(testCase)
+% the query reads the index add and remove keep
+db = testCase.TestData.db;
+db.add([graph(), supportingDocs()], 'Validate', false);
+q = did2.query('', 'member_of_session', 'S1');
+verifyTrue(testCase, any(strcmp(db.searchIds(q), 'MT')));
+db.remove('O6');   % the only interaction naming MT
+verifyFalse(testCase, any(strcmp(db.searchIds(q), 'MT')));
+end
+
+function testBaseSessionIdStillReadsTheColumn(testCase)
+% today's `base.session_id` query is unchanged: on this schema only the
+% carried v1 document has a session id field, so only it is returned
+db = testCase.TestData.db;
+db.add(graph(), 'Validate', false);
+verifyEqual(testCase, db.searchIds(did2.query('base.session_id', 'exact_string', 'S1')), ...
+    {'aaaa1111bbbb2222_sessionstated_v1'});
+end
+
 % ---- report only ----
 
 function testTheCheckComparesWithSessionId(testCase)
@@ -671,6 +766,11 @@ r = {
     'aaaa1111bbbb2222_sessionstated_v1', 'S1', 'base.session_id'
     };
 rows = struct('session_id', r(:, 2), 'document_id', r(:, 1), 'via', r(:, 3));
+end
+
+function x = rowSorted(x)
+% a cellstr as a sorted row, whatever its orientation
+x = reshape(sort(x), 1, []);
 end
 
 function k = rowKeys(rows)
