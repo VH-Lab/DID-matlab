@@ -383,9 +383,9 @@ for k = 1:n
     b = bodies{k};
     dv = depValueOfDevice(b);
     if ~isempty(dv) && ~isempty(docId{k}); deviceOf(docId{k}) = dv; end
-    blk = classes{k};
-    if isfield(b, blk) && isstruct(b.(blk)) && isfield(b.(blk), 'name')
-        nm = char(b.(blk).name);
+    cb = did2.document.blockOf(b, classes{k});   % either layout (did-schema #414)
+    if isstruct(cb) && isfield(cb, 'name')
+        nm = char(cb.name);
     end
     if isempty(nm) || isempty(sessionId{k}) || isempty(docId{k}); continue; end
     key = systemKey(sessionId{k}, nm);

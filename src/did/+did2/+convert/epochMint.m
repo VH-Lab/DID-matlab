@@ -4415,8 +4415,9 @@ for k = 1:n
             % Haley 2026-11-19; did2.convert.acquisitionConfigurationNames);
             % the block is named after the class
             nm = '';
-            if isfield(b, cn) && isstruct(b.(cn))
-                nm = charField(b.(cn), {'name'});
+            cb = did2.document.blockOf(b, cn);   % either layout (did-schema #414)
+            if isstruct(cb)
+                nm = charField(cb, {'name'});
             end
             if isempty(nm); nm = baseField(b, 'name'); end
             if isempty(nm) || isempty(id); continue; end

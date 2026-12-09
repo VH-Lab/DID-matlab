@@ -317,7 +317,7 @@ end
 bodies = jMethodParameters(preBody, entries, other);
 [bodies, stepsUnplaced] = jMethodSteps(preBody, bodies, {}, filterSteps);
 unplacedSteps = stepsUnplaced;
-if ~isempty(unplacedSteps) && isstruct(bodies{1}) && isfield(bodies{1}, 'method')
+if ~isempty(unplacedSteps) && isstruct(bodies{1}) && ~isempty(did2.document.blockOf(bodies{1}, 'method'))
     % carry-register: carry-186
     did2.convert.reportNote('carried_as_v1', 'vmspikefilteringparameters', char(src.base.id), ...
         ['[carry-186] needs_mapping: ' strjoin(unplacedSteps, '; ')]);

@@ -1408,7 +1408,7 @@ end
 if isempty(pick) && isstruct(bodies{1})
     pick = bodies{1};
 end
-tf = isstruct(pick) && isscalar(pick) && isfield(pick, 'statement');
+tf = isstruct(pick) && isscalar(pick) && ~isempty(did2.document.blockOf(pick, 'statement'));   % either layout
 end
 
 function tf = hasLegacyBlockBesideBase(body)
