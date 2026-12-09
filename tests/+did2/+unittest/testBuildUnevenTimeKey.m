@@ -65,7 +65,7 @@ f.obs = did2.build.statement('observation', f.subjectId, VOLTAGE(), [], ...
 f.time = did2.build.document('time', struct('data_body', true), 'SessionId', f.sid);
 % its body: one `time` dimension of n positions, the timestamps (seconds,
 % the time value's canonical unit)
-f.timeBody = did2.build.sampledBody(f.time.base.id, ...
+f.timeBody = did2.build.sampledBody(did2.document.idOf(f.time), ...
     did2.build.dimension(TIME(), f.n), 'SessionId', f.sid);
 f.groups = cell(1, nGroups);
 for g = 1:nGroups
@@ -76,8 +76,8 @@ for g = 1:nGroups
     covs = did2.build.list( ...
         did2.build.covariate(TIME(), 0, 'Key', 0), ...
         did2.build.covariate(CHANNEL(), 1, 'Count', 1:nCh));
-    f.groups{g} = did2.build.sampledBody(f.obs.base.id, dims, ...
-        'Covariates', covs, 'KeyIds', {f.time.base.id}, 'DatumOrder', 'F', ...
+    f.groups{g} = did2.build.sampledBody(did2.document.idOf(f.obs), dims, ...
+        'Covariates', covs, 'KeyIds', {did2.document.idOf(f.time)}, 'DatumOrder', 'F', ...
         'SessionId', f.sid);
 end
 f.all = [{f.obs, f.time, f.timeBody}, f.groups];
@@ -100,7 +100,7 @@ end
 function testTheTimeValueIsStoredInItsBody(testCase)
 f = fixture(1);
 verifyEqual(testCase, f.time.document_class.class_name, 'time');
-verifyTrue(testCase, logical(f.time.value.data_body));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(f.time));
 verifyFalse(testCase, isfield(f.time, 'time') && isfield(f.time.time, 'value') ...
     && ~isempty(f.time.time.value), 'the timestamps are in the body, not inline');
 % no time reference ([clock only on the time reference]: accepted limitation)
@@ -108,19 +108,19 @@ deps = f.time.depends_on;
 if isstruct(deps); deps = num2cell(deps); end
 names = cellfun(@(d) char(d.name), deps, 'UniformOutput', false);
 verifyFalse(testCase, any(startsWith(names, 'time_reference')));
-verifyEqual(testCase, edgeIds(f.timeBody, 'owner_id'), {f.time.base.id});
-verifyEqual(testCase, numel(f.timeBody.data.dimensions), 1);
-verifyEqual(testCase, f.timeBody.data.dimensions.term.node, 'om:Time');
-verifyEqual(testCase, f.timeBody.data.dimensions.n, f.n);
+verifyEqual(testCase, edgeIds(f.timeBody, 'owner_id'), {did2.document.idOf(f.time)});
+verifyEqual(testCase, numel(did2.document.blockOf(f.timeBody, 'data').dimensions), 1);
+verifyEqual(testCase, did2.document.blockOf(f.timeBody, 'data').dimensions.term.node, 'om:Time');
+verifyEqual(testCase, did2.document.blockOf(f.timeBody, 'data').dimensions.n, f.n);
 end
 
 function testEveryGroupBodyKeysItsTimeToTheValue(testCase)
 f = fixture(2);
 for g = 1:numel(f.groups)
     b = f.groups{g};
-    verifyEqual(testCase, edgeIds(b, 'key_id'), {f.time.base.id});
-    verifyEqual(testCase, edgeIds(b, 'owner_id'), {f.obs.base.id});
-    c = b.data.covariates(1);
+    verifyEqual(testCase, edgeIds(b, 'key_id'), {did2.document.idOf(f.time)});
+    verifyEqual(testCase, edgeIds(b, 'owner_id'), {did2.document.idOf(f.obs)});
+    c = did2.document.blockOf(b, 'data').covariates(1);
     verifyEqual(testCase, c.variable.node, 'om:Time');
     verifyEqual(testCase, c.along, 0);
     verifyEqual(testCase, c.key, 0);
@@ -128,7 +128,7 @@ for g = 1:numel(f.groups)
     verifyTrue(testCase, ~isfield(c, 'origin') || isempty(c.origin));
     verifyTrue(testCase, ~isfield(c, 'spacing') || isempty(c.spacing));
     % the keyed value has as many positions as the time dimension
-    verifyEqual(testCase, b.data.dimensions(1).n, f.timeBody.data.dimensions.n);
+    verifyEqual(testCase, did2.document.blockOf(b, 'data').dimensions(1).n, did2.document.blockOf(f.timeBody, 'data').dimensions.n);
 end
 end
 

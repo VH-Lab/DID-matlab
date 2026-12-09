@@ -251,7 +251,7 @@ verifyEqual(testCase, edge(b, 'owner_id'), p.base.id);
 verifyEqual(testCase, b.data_body.format.node, 'EDAM:format_3591');
 verifyEqual(testCase, b.data_body.format.name, 'TIFF');
 verifyTrue(testCase, isfield(b.data_body, 'redundant') && isequal(b.data_body.redundant, false));
-verifyTrue(testCase, ~isfield(b, 'data') || ~isfield(b.data, 'dimensions') || isempty(b.data.dimensions), ...
+verifyTrue(testCase, ~isfield(did2.document.blockOf(b, 'data'), 'dimensions') || isempty(did2.document.blockOf(b, 'data').dimensions), ...
     'a TIFF folder body carries no dimensions');
 verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), 'folder of raw TIFF slices'));
 verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), 'NGFF multiscales name "mean"'));
@@ -1013,7 +1013,7 @@ verifyTrue(testCase, isstruct(m) && isfield(m, 'node'), [msg ': no method']);
 if ~(isstruct(m) && isfield(m, 'node')); return; end
 verifyEqual(testCase, m.node, 'FBbi:00000369', msg);
 verifyEqual(testCase, m.name, 'selective plane illumination fluorescence microscopy', msg);
-verifyTrue(testCase, isfield(obs, 'interaction') && isfield(obs.interaction, 'method'), ...
+verifyTrue(testCase, isfield(did2.document.blockOf(obs, 'interaction'), 'method'), ...
     [msg ': method is declared by `interaction`, the path NDI queries']);
 end
 

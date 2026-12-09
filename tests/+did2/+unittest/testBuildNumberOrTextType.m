@@ -85,8 +85,8 @@ for k = 1:numel(cases)
     verifyEqual(testCase, c.source_numeric, src, class(src));
     verifyEqual(testCase, p.source_numeric, src, class(src));
     doc = statementWith(testCase, c, p);
-    verifyEqual(testCase, doc.statement.conditions.source_numeric, src);
-    verifyEqual(testCase, doc.interaction.method.parameters.source_numeric, src);
+    verifyEqual(testCase, did2.document.blockOf(doc, 'statement').conditions.source_numeric, src);
+    verifyEqual(testCase, did2.document.blockOf(doc, 'interaction').method.parameters.source_numeric, src);
     did2.schema.cache.shared().validateDocument(doc);
     % through did2's JSON writer and reader: a number stays a number, text text
     cache = did2.schema.cache.shared();

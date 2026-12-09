@@ -21,7 +21,7 @@ if isfield(v1, 'base') && isfield(v1.base, 'id'); id = char(v1.base.id); end
 mine = {};
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
-    if isfield(s, 'base') && isfield(s.base, 'id') && strcmp(char(s.base.id), id)
+    if strcmp(char(did2.document.idOf(s)), id)
         mine{end+1} = s; %#ok<AGROW>
     end
 end

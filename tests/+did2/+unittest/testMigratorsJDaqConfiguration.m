@@ -429,7 +429,7 @@ function testMetadataReaderWithoutAPatternOmitsTheField(testCase)
 % did2.validate.silentLoss counts as vacuous, so it is omitted.
 out = runJ(daqmetadatareaderV1('ndi.daq.metadatareader.NewStimStims', ''));
 reader = firstOfClass(out, 'epoch_parameter_reader');
-blk = reader.get('epoch_parameter_reader');   % #88 (#73 item 65): renamed
+blk = did2.document.blockOf(reader, 'epoch_parameter_reader');   % #88 (#73 item 65): renamed
 verifyFalse(testCase, isfield(blk, 'metadata_file_pattern'));
 end
 
@@ -522,7 +522,7 @@ dev = firstOfClass(out, 'device');
 verifyNotEmpty(testCase, dev, 'the daqsystem mints no device entity');
 verifyEqual(testCase, dev.get('entity.name'), 'intan1');
 ds = dev.toStruct();
-verifyTrue(testCase, ~isfield(ds.entity, 'local_identifier') || isempty(ds.entity.local_identifier), ...
+verifyTrue(testCase, ~isfield(did2.document.blockOf(ds, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(ds, 'entity').local_identifier), ...
     'the rig''s device writes name only, no local_identifier');
 verifyEqual(testCase, depValue(sys, 'device_id'), dev.get('base.id'));
 verifyEqual(testCase, did2.schema.cache.sessionIdOf(dev.toStruct()), 'session_id_1');
