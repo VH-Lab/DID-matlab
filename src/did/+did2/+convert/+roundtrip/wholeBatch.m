@@ -888,7 +888,7 @@ tf = false;
 if ~isscalar(docs) || ~strcmp(classNameOf(docs{1}), 'assertion')
     return;
 end
-[node, ~] = termParts(getIn(docs{1}, 'statement', 'variable'));
+[node, ~] = termParts(getIn(did2.document.blockOf(docs{1}, 'statement'), 'variable'));
 tf = sameCurie(node, 'schema:copyrightYear');
 end
 
@@ -928,7 +928,7 @@ for k = 1:numel(docs)
         % the class variable by node, EMPTY:0000401 "software class"
         % ([variable terms batch 1], Jess Haley, 2026-11-19), or, migrated
         % before that decision, by the label 'ndi element class'
-        [vnode, variable] = termParts(getIn(b, 'statement', 'variable'));
+        [vnode, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
         if strcmpi(strtrim(char(vnode)), 'EMPTY:0000401') || ...
                 (isempty(strtrim(char(vnode))) && strcmpi(variable, 'ndi element class'))
             return;
@@ -972,18 +972,27 @@ end
 hasKind = false;
 for k = 1:numel(docs)
     b = docs{k};
-    if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-            || ~isfield(b.statement, 'variable') || ~isstruct(b.statement.variable)
+    st = did2.document.blockOf(b, 'statement');   % either layout (did-schema #414)
+    if isempty(st) || ~isfield(st, 'variable') || ~isstruct(st.variable)
         continue;
     end
-    v = lower(char(b.statement.variable.name));
+    v = lower(char(st.variable.name));
     if strcmp(v, 'element type')
         return;
     end
-    if strcmp(v, 'equipment type') && isfield(b, 'term') && isstruct(b.term) ...
-            && isfield(b.term, 'value') && isstruct(b.term.value) ...
-            && strcmp(char(b.term.value.node), char(kind.node))
-        hasKind = true;
+    if strcmp(v, 'equipment type') && ~isempty(did2.document.blockOf(b, 'term'))
+        % the term cell: `term.value` nested, read through valueCellIn on a
+        % flat document ([no kind value alias], Jess Haley, 2026-12-03)
+        if ~isfield(b, 'base') && isfield(b, 'id')
+            c = did2.schema.cache.shared().valueCellIn(b);
+        elseif isfield(b.term, 'value')
+            c = b.term.value;
+        else
+            c = [];
+        end
+        if isstruct(c) && isfield(c, 'node') && strcmp(char(c.node), char(kind.node))
+            hasKind = true;
+        end
     end
 end
 tf = hasKind;

@@ -49,7 +49,7 @@ for k = find(~used)
     spec.unplaced{end+1} = sprintf('emitted document %d (%s) has no role in a measurement', ...
         k, classNameOf(bodies{k}));
 end
-[node, name] = termParts(getIn(obs, 'statement', 'variable'));
+[node, name] = termParts(getIn(did2.document.blockOf(obs, 'statement'), 'variable'));
 blk = struct('ontologyName', node, 'name', name, 'numeric_value', '', 'string_value', '');
 [kind, value] = statementValue(obs);
 if strcmp(kind, 'term')

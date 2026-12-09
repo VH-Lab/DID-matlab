@@ -74,7 +74,7 @@ epochString = '';
 if ~isempty(epochIds)
     hit = 0;
     for k = 1:n
-        if ~used(k) && strcmp(char(getIn(bodies{k}, 'base', 'id')), epochIds{1})
+        if ~used(k) && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), epochIds{1})
             hit = k;
         end
     end
@@ -84,7 +84,7 @@ if ~isempty(epochIds)
     else
         e = ctxDoc(ctx, epochIds{1});
     end
-    [lid, ok] = getIn(e, 'entity', 'local_identifier');
+    [lid, ok] = getIn(did2.document.blockOf(e, 'entity'), 'local_identifier');
     if ~isempty(e) && ok
         epochString = char(lid);
     else
@@ -97,10 +97,10 @@ app = [];
 for k = 1:n
     if used(k) || ~strcmp(classNameOf(bodies{k}), 'entity'); continue; end
     b = bodies{k};
-    if isscalar(swIds) && strcmp(char(getIn(b, 'base', 'id')), swIds{1})
-        app = struct('name', fieldText(getIn(b, 'entity'), 'name'), 'version', '', 'url', '', ...
+    if isscalar(swIds) && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), swIds{1})
+        app = struct('name', fieldText(did2.document.blockOf(b, 'entity'), 'name'), 'version', '', 'url', '', ...
             'os', '', 'os_version', '', 'interpreter', '', 'interpreter_version', '');
-        g = getIn(b, 'entity', 'global_identifier');
+        g = getIn(did2.document.blockOf(b, 'entity'), 'global_identifier');
         if iscell(g) && ~isempty(g); g = g{1}; end
         if ischar(g) || (isstring(g) && isscalar(g)); app.url = char(g); end
         used(k) = true;
@@ -109,7 +109,7 @@ end
 for k = 1:n
     if used(k) || ~strcmp(classNameOf(bodies{k}), 'assertion') || isempty(app); continue; end
     b = bodies{k};
-    [~, variable] = termParts(getIn(b, 'statement', 'variable'));
+    [~, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     if strcmpi(variable, 'version number') && isequal(edgeIds(b, 'entity_id'), swIds)
         app.version = char(getIn(b, 'text', 'value', 'text'));
         used(k) = true;
@@ -175,7 +175,7 @@ if ~isscalar(groupK)
     spec.unplaced{end+1} = sprintf('%d pipeline groups, not one', numel(groupK));
     return;
 end
-gid = char(getIn(bodies{groupK}, 'base', 'id'));
+gid = char(getIn(did2.document.blockOf(bodies{groupK}, 'base'), 'id'));
 memberK = [];
 orders = [];
 relK = [];
@@ -188,14 +188,14 @@ for k = 1:n
     c = [];
     for j = 1:n
         if isscalar(child) && strcmp(classNameOf(bodies{j}), 'method') ...
-                && strcmp(char(getIn(bodies{j}, 'base', 'id')), child{1})
+                && strcmp(char(getIn(did2.document.blockOf(bodies{j}, 'base'), 'id')), child{1})
             c = j;
         end
     end
-    o = getIn(b, 'directed_relation', 'order');
+    o = getIn(did2.document.blockOf(b, 'directed_relation'), 'order');
     if isempty(c) || ~isnumeric(o) || ~isscalar(o)
         spec.unplaced{end+1} = sprintf('pipeline relation %s names no ordered method member', ...
-            char(getIn(b, 'base', 'id')));
+            char(getIn(did2.document.blockOf(b, 'base'), 'id')));
         continue;
     end
     memberK(end+1) = c; %#ok<AGROW>

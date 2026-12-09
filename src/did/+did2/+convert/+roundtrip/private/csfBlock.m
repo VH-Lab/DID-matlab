@@ -47,7 +47,7 @@ if ~isstruct(value)
     bad{end+1} = 'the calculation has no contrast_sensitivity.value';
     return;
 end
-covs = getIn(leaf, 'data', 'covariates');
+covs = getIn(did2.document.blockOf(leaf, 'data'), 'covariates');
 if iscell(covs); covs = [covs{:}]; end
 if isscalar(covs)
     blk.spatial_frequencies = column(itemNumbers(covs));

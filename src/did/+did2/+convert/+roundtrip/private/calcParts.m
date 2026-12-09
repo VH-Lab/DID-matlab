@@ -109,7 +109,7 @@ ents = repmat(struct('name', '', 'version', '', 'url', '', 'found', false), 1, n
 for k = 1:n
     if used(k); continue; end
     b = bodies{k};
-    id = char(getIn(b, 'base', 'id'));
+    id = char(getIn(did2.document.blockOf(b, 'base'), 'id'));
     switch classNameOf(b)
         case 'relative_time_reference'
             if any(strcmp(id, anchors))
@@ -119,8 +119,8 @@ for k = 1:n
             for r = 1:numel(roles)
                 if any(strcmp(id, roleIds{r})) && ~ents(r).found
                     ents(r).found = true;
-                    ents(r).name = fieldText(getIn(b, 'entity'), 'name');
-                    g = getIn(b, 'entity', 'global_identifier');
+                    ents(r).name = fieldText(did2.document.blockOf(b, 'entity'), 'name');
+                    g = getIn(did2.document.blockOf(b, 'entity'), 'global_identifier');
                     if iscell(g) && ~isempty(g); g = g{1}; end
                     if ischar(g) || (isstring(g) && isscalar(g))
                         ents(r).url = char(g);
@@ -134,7 +134,7 @@ end
 for k = 1:n
     if used(k) || ~strcmp(classNameOf(bodies{k}), 'assertion'); continue; end
     b = bodies{k};
-    [~, variable] = termParts(getIn(b, 'statement', 'variable'));
+    [~, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     if ~strcmpi(variable, 'version number'); continue; end
     owner = edgeIds(b, 'entity_id');
     for r = 1:numel(roles)
@@ -170,7 +170,7 @@ if any([ents.found]) && ~(minted && ~ents(2).found && ~ents(3).found)
     app.interpreter_version = ents(3).version;
     v1.app = app;
 end
-entries = getIn(leaf, 'interaction', 'method', 'parameters');
+entries = getIn(did2.document.blockOf(leaf, 'interaction'), 'method', 'parameters');
 if opts.Tuning
     entries = withoutFitParameters(entries);
 end
@@ -188,7 +188,7 @@ function tf = isAbsoluteValueCalculation(b)
 %   transformed to its absolute value ([absolute-value fits are a second
 %   calculation]).
 tf = false;
-entries = asCell(getIn(b, 'interaction', 'method', 'parameters'));
+entries = asCell(getIn(did2.document.blockOf(b, 'interaction'), 'method', 'parameters'));
 for k = 1:numel(entries)
     [~, name] = termParts(getIn(entries{k}, 'variable'));
     if strcmp(name, 'response transform') && strcmp(char(getIn(entries{k}, 'text')), 'absolute value')

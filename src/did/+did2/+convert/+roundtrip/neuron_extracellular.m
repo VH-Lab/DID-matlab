@@ -56,7 +56,7 @@ for k = 1:n
     if ~strcmp(classNameOf(b), 'calculation')
         continue;
     end
-    [node, var] = termParts(getIn(b, 'statement', 'variable'));
+    [node, var] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     if sameCurie(node, 'AFO:AFR_0003339')
         var = 'cluster identifier';   % by node, whatever the registry's label
     elseif sameCurie(node, 'EMPTY:0000446') || strcmp(var, 'spike sort quality')
@@ -158,7 +158,7 @@ function bad = meanMethod(b)
 %   migrated before wrote no method (the variable said 'mean'); any other
 %   method has no v1 field.
 bad = {};
-[m, has] = getIn(b, 'interaction', 'method');
+[m, has] = getIn(did2.document.blockOf(b, 'interaction'), 'method');
 if ~has || isempty(m)
     return;
 end
@@ -192,7 +192,7 @@ function [w, t, bad] = waveform(b)
 bad = {};
 w = [];
 t = [];
-dims = asCell(getIn(b, 'data', 'dimensions'));
+dims = asCell(getIn(did2.document.blockOf(b, 'data'), 'dimensions'));
 if numel(dims) ~= 2
     bad{end+1} = sprintf('the waveform has %d dimensions, not (time, channel)', numel(dims));
     return;
@@ -206,7 +206,7 @@ if numel(x) ~= nT * nC
     return;
 end
 w = reshape(x, nT, nC);
-covs = asCell(getIn(b, 'data', 'covariates'));
+covs = asCell(getIn(did2.document.blockOf(b, 'data'), 'covariates'));
 for k = 1:numel(covs)
     c = covs{k};
     if numberOf(getIn(c, 'along')) ~= 0; continue; end

@@ -49,7 +49,7 @@ datestamp = '';
 tr = edgeIds(obs, 'time_reference_id');
 hit = 0;
 for k = 1:numel(bodies)
-    if ~used(k) && isscalar(tr) && strcmp(char(getIn(bodies{k}, 'base', 'id')), tr{1}) ...
+    if ~used(k) && isscalar(tr) && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), tr{1}) ...
             && strcmp(classNameOf(bodies{k}), 'absolute_time_reference')
         hit = k;
     end
@@ -68,7 +68,7 @@ for k = find(~used)
     spec.unplaced{end+1} = sprintf('emitted document %d (%s) has no role in a subjectmeasurement', ...
         k, classNameOf(bodies{k}));
 end
-[node, name] = termParts(getIn(obs, 'statement', 'variable'));
+[node, name] = termParts(getIn(did2.document.blockOf(obs, 'statement'), 'variable'));
 if ~isempty(node)
     % the migrator found the v1 measurement name as a registered term
     % (did2.convert.registeredTerm, by did2.schema.termNameKey) and wrote the

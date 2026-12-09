@@ -19,7 +19,7 @@ if ~isstruct(value) || ~isfield(value, 'response_unit')
 end
 [node, u] = termParts(value.response_unit);
 if strcmpi(node, 'om:one')
-    [vnode, vname] = termParts(getIn(leaf, 'statement', 'variable'));
+    [vnode, vname] = termParts(getIn(did2.document.blockOf(leaf, 'statement'), 'variable'));
     if strcmpi(vnode, 'EMPTY:0000397') && ~isempty(vname)
         u = vname;
     end

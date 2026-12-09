@@ -67,8 +67,8 @@ if ~isempty(why)
     problem = why;
     return;
 end
-dims = getIn(wavesBody, 'data', 'dimensions');
-covs = getIn(wavesBody, 'data', 'covariates');
+dims = getIn(did2.document.blockOf(wavesBody, 'data'), 'dimensions');
+covs = getIn(did2.document.blockOf(wavesBody, 'data'), 'covariates');
 if ~isstruct(dims) || numel(dims) ~= 3
     problem = 'the waveform body does not have 3 dimensions';
     return;

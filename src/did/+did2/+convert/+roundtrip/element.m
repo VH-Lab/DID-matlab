@@ -205,7 +205,7 @@ for k = 1:numel(bodies)
             if ~isequal(edgeIds(b, 'entity_id'), {base.id})
                 continue;
             end
-            [vnode, variable] = termParts(getIn(b, 'statement', 'variable'));
+            [vnode, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
             [~, value] = termParts(getIn(b, 'term', 'value'));
             if isempty(value)
                 % [fixture terms F17-F20] F19 (Jess Haley, 2026-12-01): the
@@ -245,7 +245,7 @@ for k = 1:numel(bodies)
             if ~isequal(child, {base.id}) || ~isscalar(parent)
                 continue;
             end
-            rel = getIn(b, 'directed_relation', 'relation');
+            rel = getIn(did2.document.blockOf(b, 'directed_relation'), 'relation');
             [node, ~] = termParts(rel);
             handle = did2.build.vocabularyHandle('relation', rel);
             if strcmp(handle, 'derived_from') && isempty(underlying) && isempty(direct)
@@ -474,7 +474,7 @@ for k = ctxReferrers(ctx, id)
         continue;
     end
     if strcmp(did2.build.vocabularyHandle('relation', ...
-            getIn(b, 'directed_relation', 'relation')), 'member_of')
+            getIn(did2.document.blockOf(b, 'directed_relation'), 'relation')), 'member_of')
         tf = true;
         return;
     end
@@ -491,7 +491,7 @@ for k = ctxReferrers(ctx, id)
         continue;
     end
     if strcmp(did2.build.vocabularyHandle('relation', ...
-            getIn(b, 'directed_relation', 'relation')), 'derived_from')
+            getIn(did2.document.blockOf(b, 'directed_relation'), 'relation')), 'derived_from')
         ids = [ids, edgeIds(b, 'child_id')]; %#ok<AGROW>
     end
 end
@@ -506,7 +506,7 @@ for k = ctxReferrers(ctx, id)
     if ~strcmp(classNameOf(b), 'observation') || ~isequal(edgeIds(b, 'instrument_id'), {id})
         continue;
     end
-    m = getIn(b, 'interaction', 'method');
+    m = getIn(did2.document.blockOf(b, 'interaction'), 'method');
     if isstruct(m) && isscalar(m) && isfield(m, 'term')
         [node, ~] = termParts(m.term);
         if ~isempty(node)

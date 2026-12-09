@@ -118,11 +118,14 @@ if strcmp(cls, 'session')
     tf = true;
     return;
 end
-if ~strcmp(cls, 'entity') || ~isstruct(b) || ~isfield(b, 'entity') ...
-        || ~isstruct(b.entity) || ~isfield(b.entity, 'type')
+if ~strcmp(cls, 'entity') || ~isstruct(b)
     return;
 end
-t = b.entity.type;
+e = did2.document.blockOf(b, 'entity');   % either layout
+if isempty(e) || ~isfield(e, 'type')
+    return;
+end
+t = e.type;
 if iscell(t) && ~isempty(t); t = t{1}; end
 if isstruct(t) || ischar(t) || isstring(t)
     tf = did2.build.isVocabulary(t, 'entity_type', 'session');   % by node (L2)

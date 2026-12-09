@@ -98,7 +98,7 @@ else
     ref = edgeIds(p.anchor, 'referent_id');
     epochHit = 0;
     for k = 1:numel(epochs)
-        if isscalar(ref) && strcmp(char(getIn(epochs{k}, 'base', 'id')), ref{1})
+        if isscalar(ref) && strcmp(char(getIn(did2.document.blockOf(epochs{k}, 'base'), 'id')), ref{1})
             epochHit = k;
         end
     end
@@ -118,7 +118,7 @@ else
             && ~allEmpty(getIn(p.anchor, 'relative_time_reference', 'value', 'clock')) ...
             && ~allEmpty(getIn(p.anchor, 'relative_time_reference', 'value', 'start'))
         for k = 1:numel(epochs)
-            if strcmp(char(getIn(epochs{k}, 'base', 'id')), frame{1})
+            if strcmp(char(getIn(did2.document.blockOf(epochs{k}, 'base'), 'id')), frame{1})
                 epochHit = k;
                 epochTimeHit = true;
             end
@@ -131,7 +131,7 @@ else
             '(intervalDuring the session) or that anchor on an epoch'];
     end
     if epochHit > 0
-        epochString = fieldText(getIn(epochs{epochHit}, 'entity'), 'local_identifier');
+        epochString = fieldText(did2.document.blockOf(epochs{epochHit}, 'entity'), 'local_identifier');
         epochs(epochHit) = [];
     end
 end

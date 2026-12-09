@@ -144,7 +144,7 @@ else
         if used(k) || ~strcmp(idOf(bodies{k}), referent)
             continue;
         end
-        [lid, ok] = getIn(bodies{k}, 'entity', 'local_identifier');
+        [lid, ok] = getIn(did2.document.blockOf(bodies{k}, 'entity'), 'local_identifier');
         if strcmp(classNameOf(bodies{k}), 'entity') && ok
             epochString = char(lid);
             used(k) = true;
@@ -153,7 +153,7 @@ else
     if isempty(epochString)
         % an epoch a batch pass minted: read from the whole batch
         e = ctxDoc(ctx, referent);
-        [lid, ok] = getIn(e, 'entity', 'local_identifier');
+        [lid, ok] = getIn(did2.document.blockOf(e, 'entity'), 'local_identifier');
         if ~isempty(e) && strcmp(classNameOf(e), 'entity') && ok
             epochString = char(lid);
         end
@@ -274,9 +274,9 @@ end
 function v = stimidOf(calc)
 %STIMIDOF The `stimulus` covariate along the reading dimension (0).
 v = [];
-covs = asCell(getIn(calc, 'data', 'covariates'));
+covs = asCell(getIn(did2.document.blockOf(calc, 'data'), 'covariates'));
 if isempty(covs)
-    covs = asCell(getIn(calc, 'statement', 'covariates'));
+    covs = asCell(getIn(did2.document.blockOf(calc, 'statement'), 'covariates'));
 end
 for k = 1:numel(covs)
     c = covs{k};
@@ -328,7 +328,7 @@ end
 
 function id = idOf(body)
 id = '';
-[v, ok] = getIn(body, 'base', 'id');
+[v, ok] = getIn(did2.document.blockOf(body, 'base'), 'id');
 if ok
     id = char(v);
 end

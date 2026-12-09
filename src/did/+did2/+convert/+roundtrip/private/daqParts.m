@@ -40,7 +40,7 @@ end
 if ~isempty(swIds)
     for k = 1:numel(bodies)
         b = bodies{k};
-        if ~used(k) && isEntityOfType(b, 'software') && strcmp(char(getIn(b, 'base', 'id')), swIds{1})
+        if ~used(k) && isEntityOfType(b, 'software') && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), swIds{1})
             sw = b;
             used(k) = true;
             swName = fieldText(b.entity, 'name');

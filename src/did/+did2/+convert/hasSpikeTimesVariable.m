@@ -20,11 +20,11 @@ end
 if ~strcmp(direction, 'observation') || ~strcmp(kind, 'time')
     return;
 end
-if ~isfield(body, 'statement') || ~isstruct(body.statement) ...
-        || ~isscalar(body.statement) || ~isfield(body.statement, 'variable')
+st = did2.document.blockOf(body, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable')
     return;
 end
-v = body.statement.variable;
+v = st.variable;
 tf = isstruct(v) && isscalar(v) && isfield(v, 'node') ...
     && strcmpi(char(v.node), 'GO:0001508');
 end
