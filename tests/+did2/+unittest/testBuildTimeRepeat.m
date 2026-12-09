@@ -16,12 +16,12 @@ end
 function testARepeatIsWrittenOnTheTime(testCase)
 t = repeated(struct('count', 10, 'period', 5));
 if isa(t, 'did2.document'); t = t.toStruct(); end
-verifyEqual(testCase, t.time_reference.repeat.count, 10);
-verifyEqual(testCase, t.time_reference.repeat.period.seconds, 5);
-verifyFalse(testCase, isfield(t.time_reference.repeat, 'gap'));
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').repeat.count, 10);
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').repeat.period.seconds, 5);
+verifyFalse(testCase, isfield(did2.document.blockOf(t, 'time_reference').repeat, 'gap'));
 t = repeated(struct('period', 5, 'gap', 3));   % the time is 0..2 s
 if isa(t, 'did2.document'); t = t.toStruct(); end
-verifyEqual(testCase, t.time_reference.repeat.gap.seconds, 3);
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').repeat.gap.seconds, 3);
 end
 
 function testARepeatIsChecked(testCase)

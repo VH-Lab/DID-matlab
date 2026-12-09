@@ -99,7 +99,7 @@ for k = 1:numel(out.migrated)
             t = ax(j).term;
             if iscell(t); t = t{1}; end
             verifyEqual(testCase, upper(char(t.node)), 'NCIT:C44170', ...
-                sprintf('%s: the channel axis', char(s.base.id)));
+                sprintf('%s: the channel axis', char(did2.document.idOf(s))));
             n = n + 1;
         end
     end

@@ -195,7 +195,7 @@ function testTodaysShapePassesThroughTheView(testCase)
 % what passes through the view untouched on this schema: a document of
 % another class, and a time it cannot place on a v1 clock
 ses = entity(testCase, 'session');
-t = newTime(testCase, struct('start', secs(12)), {'frame_id', ses.base.id});
+t = newTime(testCase, struct('start', secs(12)), {'frame_id', did2.document.idOf(ses)});
 in = {ses, t};
 [out, n] = did2.convert.roundtrip.timeReferenceView(in, in);
 verifyEqual(testCase, n, 0);

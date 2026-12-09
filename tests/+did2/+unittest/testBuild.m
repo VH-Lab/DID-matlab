@@ -103,8 +103,12 @@ verifyEqual(testCase, doc.document_class.schema_version, 'did_v2');
 verifyEqual(testCase, {doc.document_class.superclasses.class_name}, supers);
 verifyEqual(testCase, sessionIdWritten(doc), sid);
 verifyNotEmpty(testCase, did2.document.idOf(doc));
-verifyFalse(testCase, isfield(doc.base, 'name'), ...
-    'base.name is did_v1 only (#73 item 54); a V_eta document never writes it');
+if isfield(doc, 'base')
+    % nested: base.name is did_v1 only (#73 item 54). A flat document has no
+    % base block; its `name` is the entity's own field
+    verifyFalse(testCase, isfield(doc.base, 'name'), ...
+        'base.name is did_v1 only (#73 item 54); a V_eta document never writes it');
+end
 verifyMatches(testCase, did2.document.blockOf(doc, 'base').creation_timestamp, ...
     '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$');
 verifyEqual(testCase, did2.document.blockOf(doc, cls).local_identifier, 'mouse 7');
@@ -1293,9 +1297,14 @@ verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:missingValue
 bad = doc;
 bad.document_class.superclasses(numel(own) + 1).class_name = 'session_in_a_dataset';
 verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:badValueKind');
-% the kind's own block must be there
+% the kind's own block must be there: nested, a missing block; flat (the cell
+% named for its kind, did-schema #414), a value that is nowhere
 bad = rmfield(doc, 'temperature');
-verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:missingClassBlock');
+if isfield(doc, 'base')
+    verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:missingClassBlock');
+else
+    verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:valueNowhere');
+end
 % a named calculator carries its kind in its own chain, so it takes none
 verifyEqual(testCase, c.documentAncestors('tuning_curve_calculation', ''), ...
     c.superclasses('tuning_curve_calculation'));
@@ -1315,7 +1324,10 @@ body = did2.build.sampledBody(newId(), dims, 'Covariates', covs, 'DatumOrder', '
 % the dimensions may also be given by name
 same = did2.build.sampledBody(newId(), 'Dimensions', dims, 'Covariates', covs, ...
     'DatumOrder', 'F', 'ByteOrder', 'little', 'Chunks', 2, 'SessionId', sid);
-verifyEqual(testCase, did2.document.blockOf(same, 'data'), did2.document.blockOf(body, 'data'));
+for f = {'dimensions', 'covariates'}   % the data the two calls state (ids differ)
+    verifyEqual(testCase, did2.document.blockOf(same, 'data').(f{1}), ...
+        did2.document.blockOf(body, 'data').(f{1}));
+end
 verifyError(testCase, @() did2.build.sampledBody(newId(), dims, 'Dimensions', dims, ...
     'DatumOrder', 'F', 'SessionId', sid), 'did2:build:ambiguousField');
 verifyEqual(testCase, body.document_class.class_name, 'sampled_body');
@@ -1328,8 +1340,10 @@ where = did2.schema.cache.shared().datumOrderBlock();
 verifyNotEmpty(testCase, where, 'the loaded schema declares datum_order nowhere');
 verifyEqual(testCase, did2.document.blockOf(body, where).datum_order, 'F');
 other = setdiff({'data', 'sampled_body'}, {where});
-verifyFalse(testCase, isfield(body.(other{1}), 'datum_order'), ...
-    sprintf('datum_order is declared on `%s`, so `%s` must not carry it', where, other{1}));
+if isfield(body, 'base')   % nested: two blocks; a flat document has one namespace
+    verifyFalse(testCase, isfield(body.(other{1}), 'datum_order'), ...
+        sprintf('datum_order is declared on `%s`, so `%s` must not carry it', where, other{1}));
+end
 verifyEqual(testCase, numel(did2.document.blockOf(body, 'data').dimensions), 2);
 verifyEqual(testCase, numel(did2.document.blockOf(body, 'data').covariates), 2);
 verifyEqual(testCase, [did2.document.blockOf(body, 'data').covariates.along], [0 1]);
@@ -1413,15 +1427,15 @@ ep = newId();
 t = did2.build.timeReference('Frame', ep, 'Origin', ep, 'ClockOwner', newId(), ...
     'StartSeconds', 12.5, 'EndSeconds', 14.5, ...
     'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-verifyEqual(testCase, t.time_reference.value.start.seconds, 12.5);
-verifyEqual(testCase, t.time_reference.value.end.seconds, 14.5);
-verifyEqual(testCase, t.time_reference.origin_relation.node, 'RO:0002092');
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.start.seconds, 12.5);
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.end.seconds, 14.5);
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').origin_relation.node, 'RO:0002092');
 % "during the session": a frame and its relation, no reading
 during = did2.build.timeReference('Frame', newId(), ...
     'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-verifyEqual(testCase, during.time_reference.origin_relation.node, 'RO:0002092');
-verifyFalse(testCase, isfield(during.time_reference, 'value') ...
-    && isfield(during.time_reference.value, 'start'));
+verifyEqual(testCase, did2.document.blockOf(during, 'time_reference').origin_relation.node, 'RO:0002092');
+verifyFalse(testCase, isfield(did2.document.blockOf(during, 'time_reference'), 'value') ...
+    && isfield(did2.document.blockOf(during, 'time_reference').value, 'start'));
 end
 
 function testRelativeTimeReferenceRules(testCase)
@@ -1453,8 +1467,8 @@ sid = testCase.TestData.sid;
 % origin relation]). A text that is no date is not read as one.
 t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
     'EndDatetime', '2024-03-01T10:00:00.000Z', 'SessionId', sid);
-verifyEqual(testCase, t.time_reference.value.start.datetime, '2024-03-01T09:00:00.000Z');
-verifyEqual(testCase, t.time_reference.value.end.datetime, '2024-03-01T10:00:00.000Z');
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.start.datetime, '2024-03-01T09:00:00.000Z');
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.end.datetime, '2024-03-01T10:00:00.000Z');
 verifyFalse(testCase, did2.build.datetimeReading('1 March 2024').ok);
 end
 
@@ -1471,7 +1485,7 @@ sid = testCase.TestData.sid;
 w = did2.convert.originRelation();
 rel = did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, 'EndSeconds', 70, ...
     'OriginRelation', w, 'SessionId', sid);
-verifyEqual(testCase, rel.time_reference.value.end.seconds, 70);
+verifyEqual(testCase, did2.document.blockOf(rel, 'time_reference').value.end.seconds, 70);
 if any(strcmp(did2.build.timeSlots('datetime'), 'approximate'))
     % [a time's start and end are time or datetime cells] (Jess Haley,
     % 2026-12-03; did-schema #449 at 0e44ba95 and later): each end is a
@@ -1481,10 +1495,10 @@ if any(strcmp(did2.build.timeSlots('datetime'), 'approximate'))
     t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
         'StartApproximate', true, 'EndDatetime', '2024-03-01T10:00:00.000Z', ...
         'EndSourceValue', '1 Mar 2024 11:00', 'SessionId', sid);
-    verifyTrue(testCase, t.time_reference.value.start.approximate);
-    verifyEqual(testCase, t.time_reference.value.end.source_value, '1 Mar 2024 11:00');
-    verifyFalse(testCase, isfield(t.time_reference.value.end, 'approximate') ...
-        && isequal(t.time_reference.value.end.approximate, true), 'the end is exact');
+    verifyTrue(testCase, did2.document.blockOf(t, 'time_reference').value.start.approximate);
+    verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.end.source_value, '1 Mar 2024 11:00');
+    verifyFalse(testCase, isfield(did2.document.blockOf(t, 'time_reference').value.end, 'approximate') ...
+        && isequal(did2.document.blockOf(t, 'time_reference').value.end.approximate, true), 'the end is exact');
 else
     verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
         struct('start', struct('datetime', '2024-03-01T09:00:00.000Z', 'approximate', true))), ...
@@ -1527,7 +1541,7 @@ if any(strcmp(did2.build.timeSlots('seconds'), 'tolerance'))
     t = did2.build.timeReference('Frame', newId(), 'StartSeconds', 10, ...
         'StartTolerance', [300 0], 'EndSeconds', 20, 'EndTolerance', [0 0], ...
         'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-    v = t.time_reference.value;
+    v = did2.document.blockOf(t, 'time_reference').value;
     verifyEqual(testCase, v.start.tolerance, struct('minus', 300, 'plus', 0));
     verifyTrue(testCase, v.start.approximate, 'a non-zero bound sets approximate');
     verifyEqual(testCase, v.end.tolerance, struct('minus', 0, 'plus', 0));
@@ -1540,7 +1554,7 @@ else
 end
 t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00.000Z', ...
     'ClockTolerance', 5, 'SessionId', sid);
-verifyEqual(testCase, t.time_reference.clock_tolerance.seconds, 5);
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').clock_tolerance.seconds, 5);
 % one row per cell is the old numeric shape; the new shape's series has one
 % tolerance ([one shape for measured numbers], plan section 8, answer 4)
 oldMass = @() did2.build.valueCell('mass', [1.5 2.5], 'Tolerance', [0.05 0.05; 0 0.1], 'Shape', 'old');

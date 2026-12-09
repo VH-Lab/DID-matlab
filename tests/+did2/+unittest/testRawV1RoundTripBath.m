@@ -635,7 +635,7 @@ for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
         'SessionId', char(v1.base.session_id), 'CreationTimestamp', char(v1.base.datestamp));
     assertNotEmpty(testCase, et, [label ': premise: the epoch''s time builds']);
     out.migrated{end+1} = did2.document(et);
-    keep{end+1} = char(et.base.id);
+    keep{end+1} = char(did2.document.idOf(et));
     % the session's shared time the bath named before epochMint is no
     % longer this bath's (it names the epoch's time now)
     ids = setdiff(ids, {char(out.deferred_bath_anchors(1).anchor_id)}, 'stable');
@@ -1065,7 +1065,7 @@ for c = {{'no time on the clock', {}}, {'two times on the clock', {'stim_1', 'st
     e = epochEntity(v1);
     out.migrated{end+1} = did2.document(e);
     for j = 1:numel(owners)
-        t = did2.convert.epochTime(e.base.id, 'dev_local_time', 0, 100, 'Owner', owners{j}, ...
+        t = did2.convert.epochTime(did2.document.idOf(e), 'dev_local_time', 0, 100, 'Owner', owners{j}, ...
             'SessionId', v1.base.session_id);
         out.migrated{end+1} = did2.document(t);
     end

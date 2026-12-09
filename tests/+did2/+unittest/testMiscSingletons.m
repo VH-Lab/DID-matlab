@@ -290,12 +290,14 @@ if did2.schema.cache.shared().isFlat()
     % the same document in the layout the schema says, did-schema #414 [flat
     % document layout is the target] (Jess Haley, 2026-11-30): every block's
     % fields at the top level, `base`'s id and creation timestamp among them
+    % (the block is taken out first: `purpose` declares a field `purpose`)
     for blk = {'base', cls}
-        fns = fieldnames(body.(blk{1}));
-        for k = 1:numel(fns)
-            body.(fns{k}) = body.(blk{1}).(fns{k});
-        end
+        b = body.(blk{1});
         body = rmfield(body, blk{1});
+        fns = fieldnames(b);
+        for k = 1:numel(fns)
+            body.(fns{k}) = b.(fns{k});
+        end
     end
 end
 end

@@ -856,9 +856,9 @@ assertEqual(testCase, rep.archive_docs_retired, 2, 'premise: both archives retir
 final = cellfun(@(d) asStruct(d), result.migrated, 'UniformOutput', false);
 times = final(cellfun(@(b) strcmp(b.document_class.class_name, 'time_reference') ...
     && ~isempty(edgeOf(b, 'clock_owner_id')) && ~isempty(edgeOf(b, 'frame_id')) ...
-    && isfield(b.time_reference, 'value') && isfield(b.time_reference.value, 'start') ...
-    && isfield(b.time_reference.value.start, 'seconds') ...
-    && ~isempty(b.time_reference.value.start.seconds), final));
+    && isfield(did2.document.blockOf(b, 'time_reference'), 'value') && isfield(did2.document.blockOf(b, 'time_reference').value, 'start') ...
+    && isfield(did2.document.blockOf(b, 'time_reference').value.start, 'seconds') ...
+    && ~isempty(did2.document.blockOf(b, 'time_reference').value.start.seconds), final));
 owners = cellfun(@(b) edgeOf(b, 'clock_owner_id'), times, 'UniformOutput', false);
 assertGreaterThanOrEqual(testCase, numel(unique(owners)), 2, ...
     'premise: the epoch''s device-clock time is held once per device');
@@ -1033,11 +1033,11 @@ assertNumElements(testCase, logs, 2);
 for k = 1:numel(logs)
     verifyEqual(testCase, ownerIdsOf(logs{k}), {'wb_sl_pres1'}, ...
         'the presentation (its v1 id, kept by NDI''s second pass) owns the log');
-    verifyTrue(testCase, startsWith(char(logs{k}.data_body.notes), ...
+    verifyTrue(testCase, startsWith(char(did2.document.blockOf(logs{k}, 'data_body').notes), ...
         'The stimulus log of epoch t0001, read by the NDI reader rdr_wb_sl_daq. '), ...
         'the notes open with the key NDI-matlab finds the log by');
 end
-verifyEqual(testCase, sort(cellfun(@(b) char(b.data_body.filename), logs, ...
+verifyEqual(testCase, sort(cellfun(@(b) char(did2.document.blockOf(b, 'data_body').filename), logs, ...
     'UniformOutput', false)), {'channel_list.bin', 'evmktx_group1_seg.nbf_#'});
 verifyEmpty(testCase, result.quarantine);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -1398,8 +1398,8 @@ logs = {};
 for k = 1:numel(docs)
     d = docs{k};
     if strcmp(char(d.document_class.class_name), 'opaque_body') && ...
-            isfield(d.data_body, 'notes') && ...
-            startsWith(char(d.data_body.notes), 'The stimulus log of epoch ')
+            isfield(did2.document.blockOf(d, 'data_body'), 'notes') && ...
+            startsWith(char(did2.document.blockOf(d, 'data_body').notes), 'The stimulus log of epoch ')
         logs{end+1} = d; %#ok<AGROW>
     end
 end
@@ -1967,11 +1967,11 @@ verifyEqual(testCase, result.quarantine(1).identifier, 'did2:convert:needsEpochC
 [result, rep] = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 assertEqual(testCase, rep.pyraview_deferred_resolved, 1, 'epochMint folds it');
 assertTrue(testCase, isfield(result, 'batch_pass_outputs'));
-k = find(strcmp({result.batch_pass_outputs.id}, pv.base.id));
+k = find(strcmp({result.batch_pass_outputs.id}, did2.document.idOf(pv)));
 assertNumElements(testCase, k, 1, 'the pass records what the pyraview became');
 rec = result.batch_pass_outputs(k);
 verifyGreaterThan(testCase, numel(rec.output_ids), 1, 'more than the observation');
-verifyTrue(testCase, any(strcmp(rec.output_ids, pv.base.id)), 'the observation keeps the v1 id');
+verifyTrue(testCase, any(strcmp(rec.output_ids, did2.document.idOf(pv))), 'the observation keeps the v1 id');
 verifyNumElements(testCase, rec.context_ids, 1, 'the epoch its anchor names');
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
 verifyTrue(testCase, isfield(r.resolved_by_batch_pass_by_class, 'pyraview'), describe(r));
@@ -1988,8 +1988,8 @@ lv = '';
 for j = 1:numel(result.migrated)
     s = result.migrated{j}.toStruct();
     if strcmp(char(s.document_class.class_name), 'sampled_body') ...
-            && any(strcmp(rec.output_ids, char(s.base.id)))
-        lv = char(s.base.id);
+            && any(strcmp(rec.output_ids, char(did2.document.idOf(s))))
+        lv = char(did2.document.idOf(s));
         break;
     end
 end

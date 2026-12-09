@@ -341,7 +341,7 @@ verifyEqual(testCase, edge(val, 'key_id'), {listA, listB});
 verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(val));
 % the body: mapping.tsv unchanged, TSV, owned by the value
 verifyEqual(testCase, edge(body, 'owner_id'), {did2.document.idOf(val)});
-verifyEqual(testCase, body.data_body.format.node, 'EDAM:format_3475');
+verifyEqual(testCase, did2.document.blockOf(body, 'data_body').format.node, 'EDAM:format_3475');
 verifyEqual(testCase, body.files.file_info.name, 'mapping.tsv');
 % [gene list mapping value kind]: the score's scale is a gap in the run's
 % migration report ([migration record]), not in the document

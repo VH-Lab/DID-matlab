@@ -187,7 +187,7 @@ assertEqual(testCase, classNameOfBody(bodyWithId(out, 'tc_mf1')), 'tuning_curve_
 calc = bodyWithId(out, 'od_mf1');
 assertEqual(testCase, classNameOfBody(calc), 'orientation_direction_tuning_calculation', ...
     'the orientation document converts');
-value = calc.tuning_curve.value;
+value = did2.unittest.helpers.valueCell(calc);
 verifyFalse(testCase, isfield(value, 'response_type'), 'no response type is written');
 verifyFalse(testCase, contains(jsonencode(calc), 'mean+F1'), 'no bare ''mean+F1'' label');
 verifyEqual(testCase, edgeIds(calc, 'input_id'), {'tc_mf1', 'resp_mf1'}, ...
@@ -208,7 +208,7 @@ batch{5}.orientation_direction_tuning.properties.response_type = 'mean';
 out = runRaw(batch);
 calc = bodyWithId(out, 'od_m');
 assertEqual(testCase, classNameOfBody(calc), 'orientation_direction_tuning_calculation');
-verifyEqual(testCase, char(calc.tuning_curve.value.response_type.node), 'NCIT:C53319');
+verifyEqual(testCase, char(did2.unittest.helpers.valueCell(calc).response_type.node), 'NCIT:C53319');
 verifyEqual(testCase, edgeIds(calc, 'input_id'), {'tc_m'});
 r = did2.convert.roundtrip.check(batch{5}, sourceDocs(out, 'od_m'));
 verifyRoundTrip(testCase, r, 'orientation tuning from mean', {});
@@ -240,7 +240,7 @@ verifyEmpty(testCase, out.quarantine);
 calc = bodyWithId(out, 'csf_mf1');
 assertEqual(testCase, classNameOfBody(calc), 'contrast_sensitivity_calculation', ...
     'the contrast sensitivity converts');
-verifyFalse(testCase, isfield(calc.contrast_sensitivity.value, 'response_type'), ...
+verifyFalse(testCase, isfield(did2.unittest.helpers.valueCell(calc), 'response_type'), ...
     'no response type is written');
 verifyFalse(testCase, contains(jsonencode(calc), 'mean+F1'), 'no bare ''mean+F1'' label');
 ins = edgeIds(calc, 'input_id');

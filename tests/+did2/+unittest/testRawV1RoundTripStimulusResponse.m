@@ -257,7 +257,7 @@ out = runFold(testCase, {stamped, v1}, {spikeTrain('el_unit_1', did2.document.id
 m = bodyWithId(out, 'par_1');
 assertEqual(testCase, classNameOfBody(m), 'method');
 verifyFalse(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'), ...
-    asCellOf(m.method.parameters))), 'isspike is not written');
+    asCellOf(did2.document.blockOf(m, 'method').parameters))), 'isspike is not written');
 calc = bodyWithId(out, 'resp_c3');
 obs = bodyWithId(out, 'spk_c3');
 % the spike input's subject (the unit) is read from the batch: [spike times
@@ -317,7 +317,7 @@ assertTrue(testCase, any(strcmp(edgeIds(calc, 'input_id'), 'spk_a1')), 'linked a
 % the same batch with the train's subject an organism
 docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 for k = 1:numel(docs)
-    if strcmp(char(docs{k}.base.id), 'el_unit_1')
+    if strcmp(char(did2.document.idOf(docs{k})), 'el_unit_1')
         docs{k}.entity.type = did2.convert.registeredTerm('COB:0000022', 'organism');
     end
 end
@@ -430,7 +430,7 @@ verifyEqual(testCase, rep.isspike_rebuilt_from_inputs, 1);
 names = {};
 if ~isempty(rows); names = {rows.name}; end
 verifyFalse(testCase, any(strcmp(names, 'isspike')), 'no isspike term is built');
-params = asCellOf(m.method.parameters);
+params = asCellOf(did2.document.blockOf(m, 'method').parameters);
 verifyFalse(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'), params)));
 verifyTrue(testCase, any(cellfun(@(e) isfield(e.variable, 'node') ...
     && strcmp(char(e.variable.node), 'EMPTY:0000308'), params)), ...

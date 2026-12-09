@@ -37,6 +37,7 @@ did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 kind-cell tests
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 nested = did2.schema.cache.shared();
+testCase.TestData.nestedIsFlat = nested.isFlat();
 ids = struct();
 for n = {'sid', 'subject', 'timeref', 'voltage', 'external', 'term', 'logical', ...
         'chemical', 'alignment', 'a', 'b', 'config', 'policy'}
@@ -62,6 +63,7 @@ end
 % ===================== the schema ============================================
 
 function testTheCopyNamesEachCellForItsKind(testCase)
+assumeLoadedSchemaIsNested(testCase);
 c = testCase.TestData.flat;
 kinds = testCase.TestData.kinds;
 verifyNotEmpty(testCase, kinds, 'no value kind renamed: nothing was measured');
@@ -139,6 +141,7 @@ end
 end
 
 function testTheCellIsNamedForItsKind(testCase)
+assumeLoadedSchemaIsNested(testCase);
 [w, nd, fd] = built(testCase);
 for k = 1:numel(w)
     f = fd{k};
@@ -162,6 +165,7 @@ end
 end
 
 function testValueCellInReadsBothSchemas(testCase)
+assumeLoadedSchemaIsNested(testCase);
 [w, nd, fd] = built(testCase);
 for k = 1:numel(w)
     [nv, nx, nn] = testCase.TestData.nested.valueCellIn(nd{k});
@@ -333,4 +337,16 @@ m = '';
 if isa(x, 'MException')
     m = sprintf('%s: %s', x.identifier, x.message);
 end
+end
+
+function assumeLoadedSchemaIsNested(testCase)
+%ASSUMELOADEDSCHEMAISNESTED Skip a test whose premise is a nested loaded schema.
+%   On a schema that already says flat (did-schema #469) the "nested" side of
+%   this file is flat too, so the test has nothing to compare; it is
+%   filtered (assumeFalse) with the reason, never passed or deleted.
+assumeFalse(testCase, testCase.TestData.nestedIsFlat, ...
+    ['the loaded schema already says "layout": "flat" (did-schema #469, the ' ...
+     'switch): this test measures the nested layout beside the flat one, and ' ...
+     'there is no nested v2 layout to measure ([no nested v2; layout switch ' ...
+     'is temporary])']);
 end

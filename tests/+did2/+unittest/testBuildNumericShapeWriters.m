@@ -163,16 +163,16 @@ if any(strcmp(did2.build.timeSlots('seconds'), 'source_numeric'))
         'StartSeconds', 12.5, 'StartSourceNumeric', 12500, 'StartSourceUnit', ms, ...
         'EndSeconds', 14.5, 'EndSourceNumeric', 14500, 'EndSourceUnit', ms, ...
         'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-    verifyEqual(testCase, t.time_reference.value.start.source_numeric, 12500);
-    verifyEqual(testCase, t.time_reference.value.end.source_numeric, 14500);
-    verifyEqual(testCase, t.time_reference.value.start.source_unit, ms);
+    verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.start.source_numeric, 12500);
+    verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.end.source_numeric, 14500);
+    verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.start.source_unit, ms);
 else
     verifyError(testCase, @() did2.build.document('time_reference', struct('value', ...
         struct('start', struct('seconds', 12.5, 'source_numeric', 12500))), ...
         'SessionId', sid), 'did2:build:unknownField');
 end
 t = did2.build.timeReference('Frame', did.ido.unique_id(), 'StartSeconds', 12.5, 'EndSeconds', 14.5, 'OriginRelation', did2.convert.originRelation(), 'SessionId', sid);
-verifyEqual(testCase, t.time_reference.value.start.seconds, 12.5);
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.start.seconds, 12.5);
 end
 
 function testAbsoluteDurationWritesSourceNumericAndTheTimestampKeepsItsText(testCase)
@@ -187,7 +187,7 @@ verifyError(testCase, @() did2.build.document('time_reference', struct('value', 
     struct('start', struct('seconds', 12.5, 'source_value', '1 Mar 2024 10:00'))), ...
     'SessionId', sid), 'did2:build:unknownField');
 t = did2.build.timeReference('StartDatetime', '2024-03-01T09:00:00Z', 'SessionId', sid);
-verifyEqual(testCase, t.time_reference.value.start.datetime, '2024-03-01T09:00:00Z');
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.start.datetime, '2024-03-01T09:00:00Z');
 end
 
 % ===================== [numeric shape details] (3) =========================

@@ -163,11 +163,11 @@ verifyEqual(testCase, numel(unique(anchorIds)), 1);
 anchors = bodiesNamed(out, 'migrated_probemap_epoch_anchor');
 verifyEqual(testCase, numel(anchors), 1);
 a = anchors{1};
-verifyEqual(testCase, a.base.id, anchorIds{1});
+verifyEqual(testCase, did2.document.idOf(a), anchorIds{1});
 verifyEqual(testCase, char(a.relative_time_reference.value.relation.name), 'intervalDuring');
 epochs = bodiesOfClass(out, 'epoch');
 verifyEqual(testCase, numel(epochs), 1);
-verifyEqual(testCase, depVal(a, 'referent_id'), epochs{1}.base.id);
+verifyEqual(testCase, depVal(a, 'referent_id'), did2.document.idOf(epochs{1}));
 verifyEqual(testCase, numel(bodiesNamed(out, 'migrated_recording_observation')), 0);
 % the source passes through intact: its third row has no home on #88
 verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 0);
@@ -245,7 +245,7 @@ ing  = ingestedWithRows('ing_v', 'sess_v', 't0000v', { ...
 [out, ~] = decompose({sessionBody('sd_v', 'sess_v', 'ref'), subj, elV, elI, ing});
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 verifyEqual(testCase, numel(obs), 2);
-got = sort(cellfun(@(b) [char(b.statement.variable.node) '|' char(b.statement.variable.name)], ...
+got = sort(cellfun(@(b) [char(did2.document.blockOf(b, 'statement').variable.node) '|' char(did2.document.blockOf(b, 'statement').variable.name)], ...
     obs, 'UniformOutput', false));
 verifyEqual(testCase, got, sort({'AFO:AFR_0001916|voltage', 'NCIT:C48434|Electrical Current'}));
 end
@@ -302,7 +302,7 @@ bodies = bodiesOfClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 2);
 seen = 0;
 for i = 1:numel(bodies)
-    db = bodies{i}.data_body;
+    db = did2.document.blockOf(bodies{i}, 'data_body');
     hasComp = isfield(db, 'compression') && ~isempty(db.compression);
     switch char(db.filename)
         case 'seg.nbf.tgz'
@@ -405,7 +405,7 @@ for i = 1:numel(bodies)
     key = [n e];
     if ~isKey(want, key); continue; end
     seen{end+1} = key; %#ok<AGROW>
-    f = bodies{i}.data_body.format;
+    f = did2.document.blockOf(bodies{i}, 'data_body').format;
     verifyEqual(testCase, char(f.node), want(key), key);
     verifyEqual(testCase, char(f.name), names(want(key)), key);
 end
@@ -447,7 +447,7 @@ verifyEqual(testCase, rep.observations_emitted, 2);
 nImg = 0; nVolt = 0;
 for b = bodiesNamed(out, 'migrated_probemap_observation')
     k = char(did2.unittest.helpers.classKey(b{1}));
-    v = b{1}.statement.variable;
+    v = did2.document.blockOf(b{1}, 'statement').variable;
     switch k
         case 'observation+intensity'
             nImg = nImg + 1;
@@ -509,7 +509,7 @@ bodies = bodiesOfClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 2);
 for i = 1:numel(bodies)
     fi = bodies{i}.files.file_info;
-    switch char(bodies{i}.data_body.filename)
+    switch char(did2.document.blockOf(bodies{i}, 'data_body').filename)
         case 'ai_group1_seg.nbf_#'
             verifyEqual(testCase, {fi.name}, {'body_data_0', 'body_data_1'});
             verifyEqual(testCase, {fi(1).locations.uid, fi(2).locations.uid}, {'u1', 'u2'});
@@ -836,8 +836,8 @@ verifyEqual(testCase, char(did2.unittest.helpers.classKey(ref)), 'relative_time_
 % in today's shape its referent is that clock's owner, the device
 ep = docById(out, depVal(ref, 'frame_id'));
 assertNotEmpty(testCase, ep, 'the referent is in the batch');
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ep.entity.type), 'epoch');
-verifyEqual(testCase, char(ep.entity.local_identifier), 't00sx');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(ep, 'entity').type), 'epoch');
+verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't00sx');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');   % by node [clock terms get nodes]
 verifyEqual(testCase, ref.relative_time_reference.value.start.seconds, 2, 'AbsTol', 1e-12);
 verifyEqual(testCase, ref.relative_time_reference.value.end.seconds, 579.85, 'AbsTol', 1e-9);
@@ -1281,7 +1281,7 @@ verifyEqual(testCase, rep.pyraview_kept_no_recording_observation, 0);
 verifyEmpty(testCase, docById(out, 'pv_1'), 'the separate pyraview observation is retired');
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 assertEqual(testCase, numel(obs), 1);
-recId = char(obs{1}.base.id);
+recId = char(did2.document.idOf(obs{1}));
 levels = bodiesOfClass(out, 'sampled_body');
 verifyEqual(testCase, numel(levels), 2);
 for i = 1:numel(levels)
@@ -1453,7 +1453,7 @@ verifyEqual(testCase, char(did2.unittest.helpers.classKey(calc)), 'calculation+l
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 recIds = {};
 for i = 1:numel(obs)
-    if strcmp(depVal(obs{i}, 'instrument_id'), 'el_js'); recIds{end+1} = char(obs{i}.base.id); end %#ok<AGROW>
+    if strcmp(depVal(obs{i}, 'instrument_id'), 'el_js'); recIds{end+1} = char(did2.document.idOf(obs{i})); end %#ok<AGROW>
 end
 verifyEqual(testCase, numel(recIds), 2);
 verifyEqual(testCase, sort(depVals(calc, 'input_id')), sort(recIds));
@@ -2653,7 +2653,7 @@ verifyNumElements(testCase, q, 1);
 if isscalar(q)
     verifyTrue(testCase, contains(q.reason, 'el_qrec') && contains(q.reason, '"patch-Vm"'), q.reason);
     body = jsondecode(q.original_body);
-    verifyEqual(testCase, char(body.base.id), ...
+    verifyEqual(testCase, char(did2.document.idOf(body)), ...
         recs(strcmp({recs.element_id}, 'el_qrec')).statement_id, 'the reserved id');
 end
 end

@@ -109,7 +109,7 @@ for moved = [false true]
         end
         assertNotEmpty(testCase, leaf, [label ': no ' leafClass]);
         for n = names
-            inV = isfield(leaf.tuning_curve.value, n{1});
+            inV = isfield(did2.unittest.helpers.valueCell(leaf), n{1});
             onCalc = isfield(leaf, leafClass) && isstruct(leaf.(leafClass)) ...
                 && isfield(leaf.(leafClass), n{1});
             verifyEqual(testCase, inV, inValue, sprintf('%s: %s in the value?', label, n{1}));
@@ -221,7 +221,7 @@ for renamed = [false true]
         if isfield(s, 'contrast_sensitivity'); leaf = s; break; end
     end
     assertNotEmpty(testCase, leaf, [label ': no contrast_sensitivity leaf']);
-    val = leaf.contrast_sensitivity.value;
+    val = did2.unittest.helpers.valueCell(leaf);
     [iv, ~, nIv] = did2.unittest.helpers.interpolatedEntries(val.interpolated_values);
     verifyEqual(testCase, nIv, 1, label);
     verifyTrue(testCase, isfield(iv, want), [label ': interpolated_values has no ' want]);
@@ -340,7 +340,7 @@ docs = structs(runRaw(v1).migrated);
 for k = 1:numel(docs)
     d = docs{k};
     if strcmp(d.document_class.class_name, 'assertion') && isfield(d, 'text') ...
-            && strcmp(char(d.text.value.text), v1.app.version)
+            && strcmp(char(did2.unittest.helpers.valueCell(d).text), v1.app.version)
         docs(k) = [];
         break;
     end
@@ -353,7 +353,13 @@ end
 function testAChangedResponseIsReportedLost(testCase)
 v1 = writerOutput('oridirtuning_calc');
 docs = structs(runRaw(v1).migrated);
-docs{1}.tuning_curve.value.mean(3) = docs{1}.tuning_curve.value.mean(3) + 1;
+v = did2.unittest.helpers.valueCell(docs{1});
+v.mean(3) = v.mean(3) + 1;
+if isfield(docs{1}.tuning_curve, 'value')
+    docs{1}.tuning_curve.value = v;   % nested: the cell is tuning_curve.value
+else
+    docs{1}.tuning_curve = v;         % flat: the cell is named for its kind
+end
 r = did2.convert.roundtrip.check(v1, docs);
 verifyFalse(testCase, r.ok);
 verifyEqual(testCase, {r.lost.path}, {'orientation_direction_tuning.tuning_curve.mean'});

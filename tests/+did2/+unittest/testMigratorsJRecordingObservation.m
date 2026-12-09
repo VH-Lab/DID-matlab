@@ -181,9 +181,9 @@ for i = 1:numel(bodies)
     verifyEqual(testCase, char(fi(1).locations.location_type), 'file');
     verifyEqual(testCase, double(fi(1).locations.ingest), 0);
     locs{end+1} = char(fi(1).locations.location); %#ok<AGROW>
-    verifyFalse(testCase, isfield(b.data_body, 'size_bytes') && ~isempty(b.data_body.size_bytes) ...
-        && b.data_body.size_bytes > 0, 'a size was invented for a file nobody read');
-    verifyTrue(testCase, ~isfield(b.data_body, 'content_hash') || isempty(b.data_body.content_hash));
+    verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'size_bytes') && ~isempty(did2.document.blockOf(b, 'data_body').size_bytes) ...
+        && did2.document.blockOf(b, 'data_body').size_bytes > 0, 'a size was invented for a file nobody read');
+    verifyTrue(testCase, ~isfield(did2.document.blockOf(b, 'data_body'), 'content_hash') || isempty(did2.document.blockOf(b, 'data_body').content_hash));
 end
 verifyEqual(testCase, sort(locs), sort(files));
 verifyEqual(testCase, countOfClass(out, 'sampled_body'), 0);

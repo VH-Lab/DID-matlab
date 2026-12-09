@@ -3633,12 +3633,12 @@ verifyEqual(testCase, out.epoch_mint.bath_anchors_handed_over, 1);
 verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1);
 m = firstOfClassJ(out.migrated, 'manipulation+formulation');
 assertNotEmpty(testCase, m, 'the bath left the batch');
-verifyEqual(testCase, depVal(m, 'time_reference_id'), char(et.base.id), ...
+verifyEqual(testCase, depVal(m, 'time_reference_id'), char(did2.document.idOf(et)), ...
     'the bath does not name the epoch''s time');
 viewed = did2.unittest.helpers.viewResultTimes(out).migrated;
 anchor = [];
 for k = 1:numel(viewed)
-    if strcmp(viewed{k}.get('base.id'), char(et.base.id)); anchor = viewed{k}; end
+    if strcmp(viewed{k}.get('base.id'), char(did2.document.idOf(et))); anchor = viewed{k}; end
 end
 assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
 verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
@@ -5344,11 +5344,11 @@ verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_9');
 verifyEqual(testCase, paramTextJ(leaf, 'independent label'), 'direction');
 sw = entityByNameJ(out, 'ndi.calc.vis.oridir');
 verifyEqual(testCase, sw.entity.local_identifier, 'ndi.calc.vis.oridir@1.2');
-verifyEqual(testCase, depValue(leaf, 'software_id'), sw.base.id);
+verifyEqual(testCase, depValue(leaf, 'software_id'), did2.document.idOf(sw));
 os = entityByNameJ(out, 'Linux');
-verifyEqual(testCase, depValue(leaf, 'operating_system_id'), os.base.id);
+verifyEqual(testCase, depValue(leaf, 'operating_system_id'), did2.document.idOf(os));
 it = entityByNameJ(out, 'MATLAB');
-verifyEqual(testCase, depValue(leaf, 'interpreter_id'), it.base.id);
+verifyEqual(testCase, depValue(leaf, 'interpreter_id'), did2.document.idOf(it));
 verifyEqual(testCase, leaf.data.covariates(1).numeric, [0 90 180 270]);
 end
 
@@ -5505,7 +5505,7 @@ v = leaf.statement.variable;
 verifyEqual(testCase, char(v.node), 'EMPTY:0000398');
 verifyEqual(testCase, char(v.name), 'neural response');
 sw = entityByNameJ(out, 'ndi.calc.vis.contrast_sensitivity');
-verifyEqual(testCase, depValue(leaf, 'software_id'), sw.base.id);
+verifyEqual(testCase, depValue(leaf, 'software_id'), did2.document.idOf(sw));
 end
 
 
@@ -5611,9 +5611,9 @@ verifyEqual(testCase, paramTextJ(leaf, 'Algorithm'), 'empirical_maximum');
 verifyEqual(testCase, leaf.tuning_curve.value.mean, [1 4 8 11]);
 verifyEqual(testCase, leaf.data.covariates(1).numeric, [0 0.25 0.5 1]);
 sw = entityByNameJ(out, 'ndi.calc.stimulus.tuningcurve');
-verifyEqual(testCase, depValue(leaf, 'software_id'), sw.base.id);
+verifyEqual(testCase, depValue(leaf, 'software_id'), did2.document.idOf(sw));
 os = entityByNameJ(out, 'Linux');
-verifyEqual(testCase, depValue(leaf, 'operating_system_id'), os.base.id);
+verifyEqual(testCase, depValue(leaf, 'operating_system_id'), did2.document.idOf(os));
 end
 
 
@@ -5649,7 +5649,7 @@ verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_rt');
 % is not a fit is EDAM:operation_2945 "Data analysis"; the calculator is the software.
 verifyEqual(testCase, char(leaf.interaction.method.term.node), 'EDAM:operation_2945');
 verifyEqual(testCase, depValue(leaf, 'software_id'), ...
-    entityByNameJ(out, 'ndi.app.stimulus.tuning_response').base.id);
+    did2.document.idOf(entityByNameJ(out, 'ndi.app.stimulus.tuning_response')));
 verifyEqual(testCase, leaf.tuning_curve.value.mean, [10 2 9 3]);
 verifyEqual(testCase, nParamsJ(leaf), 0);
 end
@@ -7543,7 +7543,7 @@ out = did2.convert.migrators_j.contrast_tuning(body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 assertTrue(testCase, any(strcmp(names, 'contrast_tuning_calculation')), strjoin(names, ', '));
 leaf = out{find(strcmp(names, 'contrast_tuning_calculation'), 1)};
-verifyEqual(testCase, leaf.base.id, 'ct_1', 'id preserved');
+verifyEqual(testCase, did2.document.idOf(leaf), 'ct_1', 'id preserved');
 verifyEmpty(testCase, depValue(leaf, 'operating_system_id'));
 verifyNotEmpty(testCase, depValue(leaf, 'software_id'), ...
     'the calculator is still named, from its method name');
@@ -7567,9 +7567,9 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 at = find(strcmp(names, leafClass), 1);
 assertNotEmpty(testCase, at, sprintf('no %s leaf; got: %s', leafClass, strjoin(names, ', ')));
 leaf = out{at};
-verifyEqual(testCase, leaf.base.id, id);
+verifyEqual(testCase, did2.document.idOf(leaf), id);
 verifyEqual(testCase, depValue(leaf, 'entity_id'), entityId);
-ids = cellfun(@(b) char(b.base.id), out, 'UniformOutput', false);
+ids = cellfun(@(b) char(did2.document.idOf(b)), out, 'UniformOutput', false);
 tr = depValue(leaf, 'time_reference_id');
 verifyNotEmpty(testCase, tr);
 verifyTrue(testCase, any(strcmp(ids, tr)), 'the time reference is not among the emitted documents');
