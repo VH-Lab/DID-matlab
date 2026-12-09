@@ -89,18 +89,18 @@ function steps = pipelineSteps(testCase, out, v1Id)
 %   [the pipeline carries the v1 id] (Jess Haley, 2026-12-02): the pipeline
 %   group keeps the v1 document's id; its steps' ids are minted.
 docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
-ids = cellfun(@(b) char(b.base.id), docs, 'UniformOutput', false);
+ids = cellfun(@(b) char(did2.document.idOf(b)), docs, 'UniformOutput', false);
 hit = strcmp(ids, v1Id);
 assertEqual(testCase, nnz(hit), 1, sprintf('one document has the v1 id %s', v1Id));
 g = docs{hit};
-assertTrue(testCase, isfield(g, 'entity'), sprintf('%s is not the pipeline entity', v1Id));
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', g.entity.type), 'group');
+assertTrue(testCase, ~isempty(did2.document.blockOf(g, 'entity')), sprintf('%s is not the pipeline entity', v1Id));
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(g, 'entity').type), 'group');
 orders = [];
 steps = {};
 for k = 1:numel(docs)
     b = docs{k};
-    if isfield(b, 'directed_relation') ...
-            && strcmp(did2.build.vocabularyHandle('relation', b.directed_relation.relation), 'member_of') ...
+    if ~isempty(did2.document.blockOf(b, 'directed_relation')) ...
+            && strcmp(did2.build.vocabularyHandle('relation', did2.document.blockOf(b, 'directed_relation').relation), 'member_of') ...
             && strcmp(depValue(b, 'parent_id'), v1Id)
         orders(end+1) = b.directed_relation.order; %#ok<AGROW>
         steps{end+1} = docs{strcmp(ids, depValue(b, 'child_id'))}; %#ok<AGROW>

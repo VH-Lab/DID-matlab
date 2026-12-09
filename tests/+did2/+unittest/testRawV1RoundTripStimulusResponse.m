@@ -253,7 +253,7 @@ verifyRoundTrip(testCase, r, 'parameters as a method, no converted user', ...
 % response is on its epoch and computed from its unit's spike times there, so
 % isspike 1 is not written and is rebuilt from that input
 [stamped, epoch] = onEpoch(convertibleResponse('resp_c3', 'F1', 't00003', 'par_1'));
-out = runFold(testCase, {stamped, v1}, {spikeTrain('el_unit_1', epoch.base.id, 'spk_c3')});
+out = runFold(testCase, {stamped, v1}, {spikeTrain('el_unit_1', did2.document.idOf(epoch), 'spk_c3')});
 m = bodyWithId(out, 'par_1');
 assertEqual(testCase, classNameOfBody(m), 'method');
 verifyFalse(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'), ...
@@ -282,7 +282,7 @@ function testTheResponseWithItsSpikeInputRoundTrips(testCase)
 v1 = convertibleResponse('resp_s1', 'F1', 't00003', 'par_s1');
 [stamped, epoch] = onEpoch(v1);
 out = runFold(testCase, {stamped, writerParameters('par_s1', 1)}, ...
-    {spikeTrain('el_unit_1', epoch.base.id, 'spk_s1')});
+    {spikeTrain('el_unit_1', did2.document.idOf(epoch), 'spk_s1')});
 calc = bodyWithId(out, 'resp_s1');
 verifyTrue(testCase, any(strcmp(edgeIds(calc, 'input_id'), 'spk_s1')), 'the spike input');
 emitted = {};
@@ -291,7 +291,7 @@ for k = 1:numel(out.migrated)
     % the response's own documents, and the spike train it reads (its anchor
     % is the spike train's source's, the method is the parameters', and the
     % unit is the train's subject, read from the batch)
-    if ~any(strcmp(char(b.base.id), {'par_s1', 'spk_s1_anchor', 'el_unit_1'}))
+    if ~any(strcmp(char(did2.document.idOf(b)), {'par_s1', 'spk_s1_anchor', 'el_unit_1'}))
         emitted{end+1} = b; %#ok<AGROW>
     end
 end
@@ -310,7 +310,7 @@ function testASpikeTimeRecordingAboutAnAnimalDoesNotRebuildIsspikeOne(testCase)
 % rebuilds isspike 1).
 [stamped, epoch] = onEpoch(convertibleResponse('resp_a1', 'F1', 't00003', 'par_a1'));
 out = runFold(testCase, {stamped, writerParameters('par_a1', 1)}, ...
-    {spikeTrain('el_unit_1', epoch.base.id, 'spk_a1')});
+    {spikeTrain('el_unit_1', did2.document.idOf(epoch), 'spk_a1')});
 calc = bodyWithId(out, 'resp_a1');
 obs = bodyWithId(out, 'spk_a1');
 assertTrue(testCase, any(strcmp(edgeIds(calc, 'input_id'), 'spk_a1')), 'linked about the cell');
@@ -356,7 +356,7 @@ for c = 1:size(cases, 1)
     [stamped, epoch] = onEpoch(convertibleResponse(sprintf('resp_d%d', c), 'F1', 't00003', pid));
     trains = {};
     if withSpikes
-        trains = {spikeTrain('el_unit_1', epoch.base.id, sprintf('spk_d%d', c))};
+        trains = {spikeTrain('el_unit_1', did2.document.idOf(epoch), sprintf('spk_d%d', c))};
     end
     out = runFold(testCase, {stamped, v1}, trains);
     verifyEqual(testCase, out.response_parameters_fold.refused_isspike_disagrees, 1, label);
@@ -421,7 +421,7 @@ testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevCollect));
 testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
 [stamped, epoch] = onEpoch(convertibleResponse('resp_b1', 'F1', 't00003', 'par_b1'));
 out = runFold(testCase, {stamped, writerParameters('par_b1', 1)}, ...
-    {spikeTrain('el_unit_1', epoch.base.id, 'spk_b1')});
+    {spikeTrain('el_unit_1', did2.document.idOf(epoch), 'spk_b1')});
 rows = did2.build.unregisteredTerms();
 rep = out.response_parameters_fold;
 m = bodyWithId(out, 'par_b1');
@@ -464,7 +464,7 @@ m = bodyWithId(out, 'par_t');
 verifyEqual(testCase, classNameOfBody(m), 'method');
 verifyEqual(testCase, rep.methods_minted, 1);
 verifyFalse(testCase, any(cellfun(@(e) strcmp(char(e.variable.name), 'isspike'), ...
-    asCellOf(m.method.parameters))), 'isspike is not written');
+    asCellOf(did2.document.blockOf(m, 'method').parameters))), 'isspike is not written');
 verifyEqual(testCase, rep.refused_isspike_no_converted_user, 0);
 % recorded on the result ...
 verifyEqual(testCase, numel(out.not_migrated), 1);
@@ -629,7 +629,7 @@ v1.base.name = 'my response settings';
 out = runFold(testCase, {convertibleResponse('resp_cn', 'F1', '', 'par_n'), v1});
 m = bodyWithId(out, 'par_n');
 assertEqual(testCase, classNameOfBody(m), 'method');
-verifyEqual(testCase, char(m.method.name), 'my response settings');
+verifyEqual(testCase, char(did2.document.blockOf(m, 'method').name), 'my response settings');
 calc = bodyWithId(out, 'resp_cn');
 r = did2.convert.roundtrip.check(v1, {m, calc});
 verifyRoundTrip(testCase, r, 'named parameters as a method', {});
@@ -789,7 +789,7 @@ anchor = did2.convert.epochTime(epochId, 'dev_local_time', 0, 12, ...
 assert(~isempty(anchor), 'the spike train fixture''s epoch time did not build');
 obs = did2.build.statement('observation', unitId, ...
     did2.convert.registeredTerm('GO:0001508', 'action potential'), [], ...
-    'ValueKind', 'time', 'DataBody', true, 'TimeReferenceIds', {anchor.base.id}, ...
+    'ValueKind', 'time', 'DataBody', true, 'TimeReferenceIds', {did2.document.idOf(anchor)}, ...
     'SessionId', sid, 'CreationTimestamp', ts, 'Id', obsId, 'Validate', false);
 % the unit it is about, as +migrators_j/element.m writes a single unit
 unit = did2.build.document('entity', struct('type', ...
@@ -809,7 +809,7 @@ ctx = struct('docs', {docs}, ...
     'byId', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
     'referrers', containers.Map('KeyType', 'char', 'ValueType', 'any'));
 for k = 1:numel(docs)
-    id = char(docs{k}.base.id);
+    id = char(did2.document.idOf(docs{k}));
     if ~isKey(ctx.byId, id); ctx.byId(id) = k; end
 end
 end

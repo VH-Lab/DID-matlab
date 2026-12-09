@@ -376,11 +376,11 @@ function testTheBuiltPathStillReadsARealTimestamp(testCase)
 % lands], Jess Haley, 2026-12-02), and no anchor document is written
 s = obs.toStruct();
 verifyEmpty(testCase, anchor, 'an anchor document on the time model');
-verifyFalse(testCase, isfield(s.statement, 'conditions') && ~isempty(s.statement.conditions), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'conditions') && ~isempty(did2.document.blockOf(s, 'statement').conditions), ...
     'the acquisition time is still a condition');
 [iso, ok] = did2.convert.isoOfDatenum(739038.5, '');
 assertTrue(testCase, ok, 'premise: the datenum reads exactly');
-t = s.interaction.time_reference;
+t = did2.document.blockOf(s, 'interaction').time_reference;
 verifyEqual(testCase, char(t.value.start.datetime), iso, 'the datenum as the reading');
 deps = s.depends_on;
 if iscell(deps); deps = [deps{:}]; end
@@ -398,15 +398,15 @@ function testAUtcTimestampIsTheObservationsTimeReference(testCase)
 % (start = datenum x 86400 s on clock utc) until then.
 [obs, anchor] = builtStack(testCase, 739038.5, 'utc');
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.statement, 'conditions') && ~isempty(s.statement.conditions));
-verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(s.base.id)));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'conditions') && ~isempty(did2.document.blockOf(s, 'statement').conditions));
+verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(did2.document.idOf(s))));
 verifyEqual(testCase, anchor.get('document_class.class_name'), 'absolute_time_reference');
 st = anchor.get('absolute_time_reference.value.start');
 verifyEqual(testCase, char(st.utc), '2023-06-01T12:00:00.000Z');
 verifyEqual(testCase, str2double(st.source_value), 739038.5);
 a = anchor.toStruct();
-verifyFalse(testCase, isfield(a, 'time_reference') && isfield(a.time_reference, 'clock_tolerance') ...
-    && ~isempty(a.time_reference.clock_tolerance));
+verifyFalse(testCase, isfield(did2.document.blockOf(a, 'time_reference'), 'clock_tolerance') ...
+    && ~isempty(did2.document.blockOf(a, 'time_reference').clock_tolerance));
 end
 
 function testAnApproxUtcTimestampKeepsItsFiveSeconds(testCase)
@@ -468,7 +468,7 @@ names = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), out.migrated, ...
     'UniformOutput', false);
 obs = out.migrated{find(strcmp(names, 'observation+intensity'), 1)};
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.statement, 'conditions') && ~isempty(s.statement.conditions), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'statement'), 'conditions') && ~isempty(did2.document.blockOf(s, 'statement').conditions), ...
     'an absent timestamp must not become a condition (a 0 would read as a real datenum)');
 verifyTrue(testCase, any(strcmp(names, 'sampled_body')));
 end

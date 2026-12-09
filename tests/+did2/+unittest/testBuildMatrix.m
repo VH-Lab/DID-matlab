@@ -102,7 +102,7 @@ end
 function testTheNoiseMethodDocumentValidates(testCase)
 m = noiseMethod(testCase);   % did2.build.method validates by default
 verifyEqual(testCase, m.document_class.class_name, 'method');
-params = m.method.parameters;
+params = did2.document.blockOf(m, 'method').parameters;
 verifyEqual(testCase, numel(params), 5);
 verifyEqual(testCase, entry(params, 'colour palette').numeric, palette());
 verifyEqual(testCase, entry(params, 'colour weights').numeric, weights());
@@ -235,7 +235,7 @@ testCase.addTeardown(@() db.close());
 
 m = noiseMethod(testCase);
 db.add(did2.document(m), 'Validate', true);
-back = db.get(m.base.id);
+back = db.get(did2.document.idOf(m));
 params = back.get('method.parameters');
 fprintf('DENOMINATOR: 1 method document written to and read from a did2 sqlite db, %d parameter(s)\n', ...
     numel(params));

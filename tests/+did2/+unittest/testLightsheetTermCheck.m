@@ -44,8 +44,8 @@ verifyEmpty(testCase, refusedTerms(out), 'a term the armed check refuses');
 n = 0;
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
-    if isfield(s, 'statement') && isfield(s.statement, 'variable') ...
-            && strcmpi(char(s.statement.variable.node), 'IAO:0000129')
+    if isfield(did2.document.blockOf(s, 'statement'), 'variable') ...
+            && strcmpi(char(did2.document.blockOf(s, 'statement').variable.node), 'IAO:0000129')
         n = n + 1;
     end
 end
@@ -69,8 +69,8 @@ for k = 1:size(cases, 1)
     n = 0;
     for j = 1:numel(out.migrated)
         s = out.migrated{j}.toStruct();
-        if ~isfield(s, 'data_body') || ~isfield(s.data_body, 'conditions'); continue; end
-        c = s.data_body.conditions;
+        if ~isfield(did2.document.blockOf(s, 'data_body'), 'conditions'); continue; end
+        c = did2.document.blockOf(s, 'data_body').conditions;
         if iscell(c); c = c{1}; end
         verifyEqual(testCase, upper(char(c(1).variable.node)), 'STATO:0000039', cases{k, 1});
         verifyEqual(testCase, char(c(1).variable.name), 'statistic', cases{k, 1});
@@ -92,8 +92,8 @@ assertEmpty(testCase, out.quarantine, reasonsOf(out));
 n = 0;
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
-    if ~isfield(s, 'data') || ~isstruct(s.data); continue; end
-    ax = did2.unittest.helpers.axesOf(s.data);
+    if ~isstruct(did2.document.blockOf(s, 'data')); continue; end
+    ax = did2.unittest.helpers.axesOf(did2.document.blockOf(s, 'data'));
     for j = 1:numel(ax)
         if strcmp(did2.convert.axisLetter(ax(j).term), 'C')
             t = ax(j).term;
@@ -127,8 +127,8 @@ verifyEqual(testCase, rep.level_bodies_completed, 1);
 n = 0;
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
-    if ~isfield(s, 'data') || ~isstruct(s.data); continue; end
-    ax = did2.unittest.helpers.axesOf(s.data);
+    if ~isstruct(did2.document.blockOf(s, 'data')); continue; end
+    ax = did2.unittest.helpers.axesOf(did2.document.blockOf(s, 'data'));
     if isempty(ax); continue; end
     letters = arrayfun(@(a) did2.convert.axisLetter(a.term), ax, 'UniformOutput', false);
     c = ax(strcmp(letters, 'C'));

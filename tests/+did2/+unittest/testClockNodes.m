@@ -88,8 +88,8 @@ if ~c.hasClass('clock_alignment_configuration')
 end
 cfg = did2.build.document('clock_alignment_configuration', ...
     struct('clock', 'exp_global_time'), 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, cfg.clock_alignment_configuration.clock.node, 'EMPTY:0000405');
-verifyEqual(testCase, did2.build.vocabularyHandle('clock', cfg.clock_alignment_configuration.clock), ...
+verifyEqual(testCase, did2.document.blockOf(cfg, 'clock_alignment_configuration').clock.node, 'EMPTY:0000405');
+verifyEqual(testCase, did2.build.vocabularyHandle('clock', did2.document.blockOf(cfg, 'clock_alignment_configuration').clock), ...
     'exp_global_time');
 end
 

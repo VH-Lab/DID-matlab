@@ -1116,7 +1116,7 @@ for k = 1:numel(out)
     b = out{k};
     if isa(b, 'did2.document'); b = b.toStruct(); end
     if isstruct(b) && isfield(b, 'tuning_curve') && isstruct(b.tuning_curve) ...
-            && isfield(b.tuning_curve, 'value')
+            && ~isempty(did2.unittest.helpers.valueCell(b))
         leaf = b;
         return;
     end
