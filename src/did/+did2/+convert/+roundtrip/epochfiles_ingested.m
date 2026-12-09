@@ -65,11 +65,19 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
     % the file list, under `file_paths` (v1's leading 'epochid://<epoch_id>'
     % entry dropped, so rebuilt from the epoch string) or `files` (as v1 held
     % it): [manifest file list is file_paths], Jess Haley, 2026-12-01
-    files = {};
-    if isstruct(blk) && isfield(blk, 'file_paths')
-        files = [{['epochid://' char(epochString)]}; asColumn(blk.file_paths)];
-    elseif isstruct(blk) && isfield(blk, 'files') && ~isempty(blk.files)
+    % A manifest written with `file_paths` and no path (v1's list held only
+    % the 'epochid://' entry) has an empty `file_paths`, which the builder
+    % leaves out, so the leading entry is rebuilt whenever `files` is not
+    % stated: every v1 epochfiles_ingested list starts with it
+    % (ndi.file.navigator ingest).
+    if isstruct(blk) && isfield(blk, 'files') && ~isempty(blk.files)
         files = asColumn(blk.files);
+    else
+        paths = {};
+        if isstruct(blk) && isfield(blk, 'file_paths')
+            paths = asColumn(blk.file_paths);
+        end
+        files = [{['epochid://' char(epochString)]}; paths];
     end
     spec.unplaced = [spec.unplaced, why];
     % [no observes relation in v2] (Jess Haley, 2026-11-26): a wiring row of
