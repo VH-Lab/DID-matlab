@@ -77,6 +77,7 @@ for k = 1:n
 end
 [~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
 testCase.TestData.flatCache = flat;
+testCase.TestData.nestedCache = nested;
 for k = 1:n
     if isempty(C.docs{k})
         continue;
@@ -241,6 +242,40 @@ for k = 1:numel(C.label)
     end
 end
 verifyGreaterThan(testCase, seen, 0, 'no source names a session: nothing was measured');
+end
+
+% ===================== the validator refuses the same in both layouts ===========
+
+function testALogicalCellIsRefusedAlikeInBothLayouts(testCase)
+% logical's cell is the block {logical: boolean}, one block, nothing else
+% (did-schema did_v2_numeric_shape_plan.md section 3). The validator refused
+% a wrong cell on a nested document and accepted it on a flat one, where the
+% cell is the field `logical`, not `value` (did2.build tests run
+% 48394453933 on did-schema #469: testBuildNumericShape/
+% testLogicalValueInBothShapes). Each wrong cell is now refused in both.
+caches = {testCase.TestData.nestedCache, testCase.TestData.flatCache};
+names = {'nested', 'flat'};
+sid = did.ido.unique_id();
+wrong = {struct('logical', {true, false}), 'two blocks'; ...
+    struct('logical', true, 'extra', 1), 'an extra field'; ...
+    struct('logical', 'yes'), 'text for the boolean'};
+for c = 1:2
+    doc = did2.build.statement('observation', did.ido.unique_id(), ...
+        did2.build.term('', 'data validity'), did2.build.valueCell('logical', true), ...
+        'TimeReferenceIds', {did.ido.unique_id()}, 'SessionId', sid, ...
+        'ValueKind', 'logical', 'SchemaCache', caches{c});
+    caches{c}.validateDocument(doc);   % the built cell is valid
+    for w = 1:size(wrong, 1)
+        bad = doc;
+        if isfield(bad, 'base')
+            bad.logical.value = wrong{w, 1};
+        else
+            bad.logical = wrong{w, 1};
+        end
+        verifyError(testCase, @() caches{c}.validateDocument(bad), ...
+            'did2:validation:typeMismatch', sprintf('%s: %s', names{c}, wrong{w, 2}));
+    end
+end
 end
 
 % ===================== helpers ================================================
