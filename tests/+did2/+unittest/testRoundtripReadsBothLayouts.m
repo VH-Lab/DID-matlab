@@ -18,8 +18,12 @@ function tests = testRoundtripReadsBothLayouts
 %       to a flat copy with kind cells (did2.unittest.helpers.flatLayoutSchema).
 %   The tests check that
 %     - every fixture migrates and its nested round trip inspects something;
-%     - every flat document validates on the flat schema, and none keeps a
-%       `base` block (a document stamped did_v1 excepted: it stays nested);
+%     - no flat document keeps a `base` block (a document stamped did_v1
+%       excepted: it stays nested), and each validates on the flat schema
+%       exactly when its nested form validates on the loaded one, refused by
+%       the same rule when both are (the migration here runs with
+%       'Validate', false, as testRawV1RoundTrip* do, so a nested document
+%       may be one its writer's shape leaves invalid);
 %     - the two round trips report the same thing: carried or not, the
 %       number of fields inspected, and the same paths matched, not set,
 %       restated, equivalent, exempt, lost, invented and unplaced;
@@ -40,6 +44,7 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 roundtrip read-both tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+nested = did2.schema.cache.shared();
 fx = fixtures();
 n = size(fx, 1);
 C = struct();
@@ -50,6 +55,7 @@ C.docs = cell(1, n);
 C.nested = cell(1, n);
 C.flatDocs = cell(1, n);
 C.flat = cell(1, n);
+C.nestedValid = cell(1, n);
 nDocs = 0;
 for k = 1:n
     try
@@ -57,6 +63,8 @@ for k = 1:n
         C.out{k} = out;
         C.docs{k} = cellfun(@structOf, out.migrated, 'UniformOutput', false);
         nDocs = nDocs + numel(C.docs{k});
+        C.nestedValid{k} = cellfun(@(d) validationOf(nested, d), C.docs{k}, ...
+            'UniformOutput', false);
         C.nested{k} = did2.convert.roundtrip.check(fx{k, 2}, C.docs{k});
     catch err
         C.nested{k} = err;
@@ -105,11 +113,13 @@ end
 
 % ===================== the flat documents ====================================
 
-function testEveryFlatDocumentValidatesOnTheFlatSchema(testCase)
+function testEachFlatDocumentValidatesAsItsNestedFormDoes(testCase)
 C = testCase.TestData.C;
 flat = testCase.TestData.flatCache;
 verifyTrue(testCase, flat.isFlat());
 nFlat = 0;
+nValid = 0;
+nRefusedBoth = 0;
 for k = 1:numel(C.label)
     docs = C.flatDocs{k};
     if isempty(docs)
@@ -128,14 +138,24 @@ for k = 1:numel(C.label)
         verifyFalse(testCase, isfield(d, 'base'), [label ': flat has no `base`']);
         verifyEqual(testCase, did2.document.idOf(d), did2.document.idOf(C.docs{k}{j}), ...
             [label ': the same id']);
-        try
-            flat.validateDocument(d);
-        catch err
-            verifyFail(testCase, sprintf('%s: does not validate flat: %s', label, err.message));
+        vn = C.nestedValid{k}{j};
+        vf = validationOf(flat, d);
+        verifyEqual(testCase, vf.ok, vn.ok, sprintf( ...
+            '%s: validates nested %d, flat %d; nested: %s; flat: %s', ...
+            label, vn.ok, vf.ok, vn.message, vf.message));
+        if vn.ok && vf.ok
+            nValid = nValid + 1;
+        elseif ~vn.ok && ~vf.ok
+            nRefusedBoth = nRefusedBoth + 1;
+            verifyEqual(testCase, vf.identifier, vn.identifier, sprintf( ...
+                '%s: refused by another rule; nested: %s; flat: %s', label, vn.message, vf.message));
         end
     end
 end
+fprintf(['testEachFlatDocumentValidatesAsItsNestedFormDoes: %d flat document(s); ' ...
+    '%d validate in both layouts, %d are refused in both\n'], nFlat, nValid, nRefusedBoth);
 verifyGreaterThan(testCase, nFlat, 0, 'no flat document was made: nothing was measured');
+verifyGreaterThan(testCase, nValid, 0, 'no document validates in either layout: nothing was measured');
 end
 
 % ===================== the round trips agree =================================
@@ -239,6 +259,16 @@ for f = {'creation_timestamp', 'document_creation_timestamp'}
         name = f{1};
         return;
     end
+end
+end
+
+function v = validationOf(cache, d)
+% did CACHE validate D, and if not, the error's identifier and message
+v = struct('ok', true, 'identifier', '', 'message', '');
+try
+    cache.validateDocument(d);
+catch err
+    v = struct('ok', false, 'identifier', err.identifier, 'message', err.message);
 end
 end
 
