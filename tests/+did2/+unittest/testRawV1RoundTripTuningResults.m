@@ -416,33 +416,17 @@ end
 end
 
 function tf = schemaDeclaresHalfHeight()
-tf = false;
 % [tuning summaries in the value] (Jess Haley, 2026-11-10): in
-% tuning_curve.value once did-schema moves it there
+% tuning_curve.value once did-schema moves it there. schemaDeclares reads the
+% cell under the name the schema gives it (`value`, or `tuning_curve` on a
+% flat schema)
 cls = 'orientation_direction_tuning_calculation';
 path = {'interpolated_values', 'full_width_half_height'};
 if did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'interpolated_values'})
     cls = 'tuning_curve';
     path = [{'value'}, path];
 end
-try
-    s = did2.schema.cache.shared().getClass(cls);
-catch
-    return;
-end
-f = s;
-for k = 1:numel(path)
-    if ~isfield(f, 'fields'); return; end
-    fs = f.fields;
-    if isstruct(fs); fs = num2cell(fs); end
-    hit = [];
-    for j = 1:numel(fs)
-        if strcmp(fs{j}.name, path{k}); hit = fs{j}; break; end
-    end
-    if isempty(hit); return; end
-    f = hit;
-end
-tf = true;
+tf = did2.unittest.helpers.schemaDeclares(cls, path);
 end
 
 function [iv, leaf] = halfHeightOf(out, id)

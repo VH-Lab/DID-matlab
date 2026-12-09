@@ -2029,25 +2029,10 @@ end
 end
 
 function tf = schemaHasContrastMetrics()
-tf = false;
-try
-    s = did2.schema.cache.shared().getClass('tuning_curve');
-catch
-    return;
-end
-path = {'value', 'model_fit', 'metrics', 'relative_max_gain'};
-f = s;
-for k = 1:numel(path)
-    fs = f.fields;
-    if isstruct(fs); fs = num2cell(fs); end
-    hit = [];
-    for j = 1:numel(fs)
-        if strcmp(fs{j}.name, path{k}); hit = fs{j}; break; end
-    end
-    if isempty(hit); return; end
-    f = hit;
-end
-tf = true;
+% does the schema declare the fit entry's metrics in tuning_curve's cell
+% (`value`, or the field named for the kind on a flat schema; schemaDeclares)
+tf = did2.unittest.helpers.schemaDeclares('tuning_curve', ...
+    {'value', 'model_fit', 'metrics', 'relative_max_gain'});
 end
 
 function s = fitSymbolT(x)
