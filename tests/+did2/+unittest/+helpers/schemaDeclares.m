@@ -14,9 +14,24 @@ arguments
 end
 tf = false;
 try
-    f = did2.schema.cache.shared().getClass(className);
+    cache = did2.schema.cache.shared();
+    f = cache.getClass(className);
 catch
     return;
+end
+if ~isempty(steps) && strcmp(steps{1}, 'value')
+    % 'value' names the class's value cell, under whatever name the schema
+    % gives it: `value` today, the kind's own name once the cell is named for
+    % its kind ([a quantity cell is named for its kind], Jess Haley,
+    % 2026-12-02; did-schema #414), as did2.build.gapPath reads it
+    try
+        cellName = cache.valueCellField(className);
+    catch
+        cellName = '';
+    end
+    if ~isempty(cellName)
+        steps{1} = cellName;
+    end
 end
 for k = 1:numel(steps)
     if ~isfield(f, 'fields') || isempty(f.fields)

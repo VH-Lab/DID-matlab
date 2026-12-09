@@ -286,6 +286,18 @@ body.(cls) = struct( ...
     'purpose', struct('node', 'NDIC:00000012', ...
                       'name', 'Assessing spatial frequency tuning'), ...
     noteField, '');
+if did2.schema.cache.shared().isFlat()
+    % the same document in the layout the schema says, did-schema #414 [flat
+    % document layout is the target] (Jess Haley, 2026-11-30): every block's
+    % fields at the top level, `base`'s id and creation timestamp among them
+    for blk = {'base', cls}
+        fns = fieldnames(body.(blk{1}));
+        for k = 1:numel(fns)
+            body.(fns{k}) = body.(blk{1}).(fns{k});
+        end
+        body = rmfield(body, blk{1});
+    end
+end
 end
 
 % ===================== binaryseries_parameters =============================
