@@ -7,15 +7,34 @@ function tf = jSchemaHasPath(className, steps)
 %   the field is written only once the schema declares it, so a run against a
 %   schema without it carries the document as before instead of writing a
 %   document the validator refuses. FALSE when the class or any step is not
-%   declared, or the schema cannot be read.
+%   declared, or the schema cannot be read. A first step 'value' names the
+%   class's value cell, under whatever name the schema gives it ('value' on
+%   did-schema main; the kind's own name, e.g. 'tuning_curve', once the cell
+%   is named for its kind).
 
 tf = false;
 try
-    s = did2.schema.cache.shared().getClass(className);
+    cache = did2.schema.cache.shared();
+    s = cache.getClass(className);
 catch
     return;
 end
 fields = fieldsOf(s);
+if ~isempty(steps) && strcmp(steps{1}, 'value')
+    % STEPS names a value kind's cell as `value` (today's role field). A
+    % schema that names the cell for its kind ([a quantity cell is named for
+    % its kind], Jess Haley, 2026-12-02; did-schema #414) declares it under
+    % that name, so the first step is the name the schema gives the cell,
+    % as did2.build.gapPath reads it
+    try
+        cellName = cache.valueCellField(className);
+    catch
+        cellName = '';
+    end
+    if ~isempty(cellName)
+        steps{1} = cellName;
+    end
+end
 for k = 1:numel(steps)
     hit = [];
     for j = 1:numel(fields)

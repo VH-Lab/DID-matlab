@@ -1031,7 +1031,8 @@ classdef cache < handle
             %   this is for a CALLER that has to decide what to pass or how to
             %   read a stored value, as sessionIdIsEdge is for the session id.
             %
-            %   ASKED OF THE SCHEMA: the `value.source_unit` of the first of a
+            %   ASKED OF THE SCHEMA: the cell's `source_unit` (the cell is
+            %   `value`, or the field named for the kind) of the first of a
             %   few dimensioned value classes the schema has (time, length,
             %   mass, voltage, duration). The plan changed every declaration
             %   at once, so one answers for all. False when none is readable.
@@ -1050,7 +1051,11 @@ classdef cache < handle
                 fields = did2.schema.cache.asCellOfDefs(s.fields);
                 for k = 1:numel(fields)
                     f = fields{k};
-                    if ~(isstruct(f) && isfield(f, 'name') && strcmp(char(f.name), 'value') ...
+                    % the value cell: `value` today, or the field named for
+                    % the kind ([a quantity cell is named for its kind], Jess
+                    % Haley, 2026-12-02; did-schema #414)
+                    if ~(isstruct(f) && isfield(f, 'name') ...
+                            && any(strcmp(char(f.name), {'value', c{1}})) ...
                             && isfield(f, 'fields') && ~isempty(f.fields))
                         continue;
                     end
