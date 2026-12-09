@@ -368,7 +368,7 @@ args = {'SessionId', testCase.TestData.sid, 'TimeReferenceIds', {did.ido.unique_
 if ~isempty(gaps)
     args = [args, {'Gaps', gaps}];
 end
-doc = did2.build.statement('observation', did.ido.unique_id(), 'voltage', ...
+doc = did2.build.statement('observation', did.ido.unique_id(), reg('voltage'), ...
     did2.build.valueCell('voltage', 0.01), args{:});
 end
 
@@ -386,4 +386,12 @@ if ~isempty(gaps)
     args = [args, {'Gaps', gaps}];
 end
 doc = did2.build.document('coordinate_system', fields, args{:});
+end
+
+function t = reg(name)
+% a registered term ({node, name}, did2.unittest.helpers.registeredTerm): a
+% bound variable or a dimension's term is one, so these documents build with
+% BindingConformance armed ([nested check lands before arming], did-schema
+% did_v2_go_forward_class_audit.md)
+t = did2.unittest.helpers.registeredTerm(name);
 end
