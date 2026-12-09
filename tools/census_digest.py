@@ -675,6 +675,10 @@ POST_PASSES = [
         # did-schema #88 (#73 item 39): no serialized probemap on the manifest,
         # so a document with ANY row that did not decompose keeps its tombstone.
         ("rename_skipped_rows_without_home", "  rename SKIPPED: a probemap row has no home (tombstone kept)"),
+        ("rename_skipped_non_path_entry", "  not renamed: a file entry that is not a path ([manifest file list is file_paths]; carry-190)"),
+        ("manifest_entries_epochid", "file-list entries: the leading epochid:// entry"),
+        ("manifest_entries_path", "file-list entries: paths"),
+        ("manifest_entries_not_a_path", "file-list entries: NOT A PATH (refused, never dropped)"),
         ("epochfiles_kept_carry_noted", "  kept whole with a carried_as_v1 note citing carry-190 ([kept epoch-file documents cite carry rows])"),
         # [probe wiring is a relation] (Jess Haley 2026-11-01): one `connected to`
         # directed_relation per (probe, rig, epoch, channels); replaces #73 item
