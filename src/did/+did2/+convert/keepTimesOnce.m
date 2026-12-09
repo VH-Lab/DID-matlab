@@ -24,7 +24,7 @@ for k = 1:numel(docs)
     try
         if isa(d, 'did2.document')
             if ~strcmp(d.className(), 'time_reference'); continue; end
-            id = char(d.get('base.id'));
+            id = did2.document.idOf(d);
         else
             if ~strcmp(char(d.document_class.class_name), 'time_reference'); continue; end
             id = char(did2.document.idOf(d));

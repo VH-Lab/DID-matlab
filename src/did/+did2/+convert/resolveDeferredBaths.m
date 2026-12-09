@@ -493,7 +493,7 @@ result = carryBaths(result, carriedBodies, carriedNotes);
 landed = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(sub.migrated)
     try
-        landed(char(sub.migrated{k}.get('base.id'))) = true;
+        landed(did2.document.idOf(sub.migrated{k})) = true;
     catch
     end
 end
@@ -578,7 +578,7 @@ for k = 1:numel(migrated)
         if strcmp(cn, 'element') || strcmp(cn, 'entity')
             % #88: an element migrates to an `entity` (its lineage to the
             % specimen is a relation, read below)
-            id = char(doc.get('base.id'));
+            id = did2.document.idOf(doc);
             if ~isempty(id); idx.elements(id) = doc; end
         elseif strcmp(cn, 'directed_relation')
             deps = docDeps(doc);

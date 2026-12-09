@@ -235,7 +235,7 @@ for k = 1:n
     % unreadable id threw, and the throw landed between the post-passes and
     % writeCorpusReport, which costs the corpus its entire census.
     try
-        id = char(docs{k}.get('base.id'));
+        id = did2.document.idOf(docs{k});
         className = docs{k}.className();
     catch
         report.documents_unreadable = report.documents_unreadable + 1;
@@ -285,7 +285,7 @@ report.distinct_dataset_ids = double(bestDatasetIdx.Count);
 for k = 1:n
     if ~keep(k); continue; end
     try
-        id = char(docs{k}.get('base.id'));
+        id = did2.document.idOf(docs{k});
         className = docs{k}.className();
     catch
         continue;   % counted in `documents_unreadable` above

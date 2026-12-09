@@ -958,7 +958,7 @@ for k = 1:numel(bodies)
         srcClass{k} = className;
         [srcId{k}, srcDepNames{k}, srcDepIds{k}] = sourceEdges(preBody);
         srcOut{k} = nBefore + 1:numel(migrated);
-        srcOutIds{k} = cellfun(@(d) char(d.get('base.id')), migrated(srcOut{k}), ...
+        srcOutIds{k} = cellfun(@(d) did2.document.idOf(d), migrated(srcOut{k}), ...
             'UniformOutput', false);
         if ~isempty(sharedHere)
             srcOutIds{k} = [reshape(srcOutIds{k}, 1, []), unique(sharedHere, 'stable')];

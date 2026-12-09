@@ -2025,7 +2025,7 @@ end
 producedById = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(out.migrated)
     try
-        producedById(char(out.migrated{k}.get('base.id'))) = k;
+        producedById(did2.document.idOf(out.migrated{k})) = k;
     catch
         % a produced body with no readable id cannot be matched; it is still
         % counted in out.migrated and appended below if it is a mint.
@@ -2727,7 +2727,7 @@ report.bath_anchors_handed_over = numel(anchors);
 present = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(result.migrated)
     try
-        present(char(result.migrated{k}.get('base.id'))) = k;
+        present(did2.document.idOf(result.migrated{k})) = k;
     catch
     end
 end
@@ -2885,7 +2885,7 @@ if ~isempty(changed)
     got = containers.Map('KeyType', 'char', 'ValueType', 'any');
     for k = 1:numel(out.migrated)
         try
-            got(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
+            got(did2.document.idOf(out.migrated{k})) = out.migrated{k};
         catch
         end
     end

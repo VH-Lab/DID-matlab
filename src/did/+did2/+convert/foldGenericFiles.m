@@ -735,7 +735,7 @@ out = did2.convert.v1_to_v2(rebuilt, ...
 produced = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(out.migrated)
     try
-        produced(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
+        produced(did2.document.idOf(out.migrated{k})) = out.migrated{k};
     catch
     end
 end
@@ -1018,7 +1018,7 @@ out = did2.convert.v1_to_v2(rebuilt, ...
 produced = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(out.migrated)
     try
-        produced(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
+        produced(did2.document.idOf(out.migrated{k})) = out.migrated{k};
     catch
     end
 end

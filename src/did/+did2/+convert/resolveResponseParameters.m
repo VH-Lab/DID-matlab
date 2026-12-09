@@ -691,7 +691,7 @@ if ~isempty(changedIdx)
     producedById = containers.Map('KeyType', 'char', 'ValueType', 'double');
     for j = 1:numel(out.migrated)
         try
-            producedById(char(out.migrated{j}.get('base.id'))) = j;
+            producedById(did2.document.idOf(out.migrated{j})) = j;
         catch
         end
     end
@@ -961,7 +961,7 @@ out = did2.convert.v1_to_v2(linked, ...
 producedById = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for j = 1:numel(out.migrated)
     try
-        producedById(char(out.migrated{j}.get('base.id'))) = j;
+        producedById(did2.document.idOf(out.migrated{j})) = j;
     catch
     end
 end
