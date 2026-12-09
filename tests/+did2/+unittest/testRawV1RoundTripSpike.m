@@ -344,7 +344,7 @@ v1 = neuron();
 docs = structs(runRaw({v1}).migrated);
 for k = 1:numel(docs)
     if isfield(docs{k}, 'voltage')
-        v = docs{k}.voltage.value;
+        v = did2.unittest.helpers.valueCell(docs{k});
         % the new numeric shape: the waveform is ONE cell whose source_numeric
         % is the array (plan section 8, answer 4); sample 3 changed
         if iscell(v)

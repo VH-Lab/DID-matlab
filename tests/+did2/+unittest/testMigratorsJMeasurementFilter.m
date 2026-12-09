@@ -221,7 +221,7 @@ end
 
 function [p, vars] = methodParams(m)
 % the method's parameters and their variable names
-p = m.method.parameters;
+p = did2.document.blockOf(m, 'method').parameters;
 vars = arrayfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
 end
 
@@ -458,7 +458,7 @@ v1 = measurementBody('NCIT:C14250', 'Organism', [], 'NCBITaxon:10090');
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 obs = docOfClass(testCase, out, 'observation+term');
-verifyEqual(testCase, obs.get('term.value.node'), 'NCBITaxon:10090');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(obs).node, 'NCBITaxon:10090');
 verifyEqual(testCase, obs.get('statement.variable.node'), 'NCIT:C14250');
 verifyTrue(testCase, any(strcmp(classNames(out), did2.unittest.helpers.timeClassName())));
 end
@@ -540,11 +540,11 @@ did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kep
 blk = predFilterBlock();
 blk.label = 'my high-pass';
 m = filterMethodOf(testCase, blk);
-verifyEqual(testCase, m.method.name, 'my high-pass');
-verifyEqual(testCase, m.method.term.node, 'EMPTY:0000387');   % chebyshev_1, from the algorithm
+verifyEqual(testCase, did2.document.blockOf(m, 'method').name, 'my high-pass');
+verifyEqual(testCase, did2.document.blockOf(m, 'method').term.node, 'EMPTY:0000387');   % chebyshev_1, from the algorithm
 blk.label = blk.type;
 m = filterMethodOf(testCase, blk);
-verifyTrue(testCase, ~isfield(m.method, 'name') || isempty(m.method.name), ...
+verifyTrue(testCase, ~isfield(did2.document.blockOf(m, 'method'), 'name') || isempty(did2.document.blockOf(m, 'method').name), ...
     'a label that restates the type is not written');
 end
 
@@ -574,9 +574,9 @@ names = classNames(out);
 verifyEqual(testCase, sum(strcmp(names, 'frequency_filter')), 0, 'no frequency_filter');
 verifyEqual(testCase, sum(strcmp(names, 'method')), 1, 'one method document');
 m = out.migrated{strcmp(names, 'method')}.toStruct();
-verifyEqual(testCase, m.method.term.node, 'EMPTY:0000387');
-verifyEqual(testCase, m.method.term.name, 'Chebyshev type I filter');
-p = m.method.parameters;
+verifyEqual(testCase, did2.document.blockOf(m, 'method').term.node, 'EMPTY:0000387');
+verifyEqual(testCase, did2.document.blockOf(m, 'method').term.name, 'Chebyshev type I filter');
+p = did2.document.blockOf(m, 'method').parameters;
 vars = arrayfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
 % registry terms (V_eta_frequency_filter_model_plan.md [filter terms from
 % Wikidata], [passband edges paired])
@@ -620,7 +620,7 @@ bodies = out.migrated(strcmp(names, 'sampled_body'));
 verifyEqual(testCase, numel(bodies), 2);
 for k = 1:numel(bodies)
     sb = bodies{k}.toStruct();
-    verifyEqual(testCase, depValue(sb, 'method_id'), m.base.id);
+    verifyEqual(testCase, depValue(sb, 'method_id'), did2.document.idOf(m));
     verifyEmpty(testCase, depValue(sb, 'filter_id'));
 end
 end
@@ -644,8 +644,8 @@ for d = 1:size(designs, 1)
     blk = predFilterBlock();
     blk.algorithm = designs{d, 1};
     m = filterMethodOf(testCase, blk);
-    verifyEqual(testCase, m.method.term.node, designs{d, 2}, designs{d, 1});
-    verifyEqual(testCase, m.method.term.name, designs{d, 3}, designs{d, 1});
+    verifyEqual(testCase, did2.document.blockOf(m, 'method').term.node, designs{d, 2}, designs{d, 1});
+    verifyEqual(testCase, did2.document.blockOf(m, 'method').term.name, designs{d, 3}, designs{d, 1});
 end
 
 % band values, and the edge variables each band writes
@@ -662,7 +662,7 @@ for b = 1:size(bands, 1)
     blk.parameters.filterFrequency = bands{b, 2};
     blk.parameters.stopbandAttentuation = 40;
     m = filterMethodOf(testCase, blk);
-    p = m.method.parameters;
+    p = did2.document.blockOf(m, 'method').parameters;
     vars = arrayfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
     band = p(strcmp(vars, 'filter band'));
     verifyEqual(testCase, band.variable.node, 'EMPTY:0000389', bands{b, 1});
@@ -819,8 +819,8 @@ verifyFalse(testCase, any(strcmp(classNames(out), 'frequency_filter')));
 m = methodOf(testCase, out);
 [p, vars] = methodParams(m);
 % algorithm -> the method's term (the design); type -> the band parameter
-verifyEqual(testCase, m.method.term.node, 'EMPTY:0000387');
-verifyEqual(testCase, m.method.term.name, 'Chebyshev type I filter');
+verifyEqual(testCase, did2.document.blockOf(m, 'method').term.node, 'EMPTY:0000387');
+verifyEqual(testCase, did2.document.blockOf(m, 'method').term.name, 'Chebyshev type I filter');
 band = p(strcmp(vars, 'filter band'));
 assertNumElements(testCase, band, 1);
 verifyEqual(testCase, band.term.name, 'high-pass filter');
@@ -857,7 +857,7 @@ bodies = did2.convert.migrators_j.pyraview(pyraviewBody(predFilterBlock()));
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), bodies, 'UniformOutput', false);
 idx = find(strcmp(names, 'method'), 1);
 assertNotEmpty(testCase, idx);
-p = bodies{idx}.method.parameters;
+p = did2.document.blockOf(bodies{idx}, 'method').parameters;
 if iscell(p); p = [p{:}]; end
 vars = arrayfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
 verifyEqual(testCase, p(strcmp(vars, 'filter band')).term.name, 'high-pass filter');
@@ -882,7 +882,7 @@ blk.algorithm = 'chebyshev_2';
 blk.parameters.passBandRipple = NaN;
 blk.parameters.stopbandAttentuation = 40;
 m = methodOf(testCase, runJ(pyraviewBody(blk)));
-verifyEqual(testCase, m.method.term.name, 'Chebyshev type II filter');
+verifyEqual(testCase, did2.document.blockOf(m, 'method').term.name, 'Chebyshev type II filter');
 [p, vars] = methodParams(m);
 att = p(strcmp(vars, 'stopband attenuation'));
 assertNumElements(testCase, att, 1);
@@ -900,7 +900,7 @@ did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kep
 useMethodSchema(testCase);
 m = methodOf(testCase, runJ(pyraviewBody(predFilterBlock())));
 [~, vars] = methodParams(m);
-verifyFalse(testCase, isfield(m.method, 'label'));
+verifyFalse(testCase, isfield(did2.document.blockOf(m, 'method'), 'label'));
 verifyFalse(testCase, any(strcmp(vars, 'label')));
 end
 
@@ -916,7 +916,7 @@ bodies = out.migrated(strcmp(names, 'sampled_body'));
 verifyEqual(testCase, numel(bodies), 2);
 for k = 1:numel(bodies)
     s = bodies{k}.toStruct();
-    verifyEqual(testCase, depValue(s, 'method_id'), m.base.id);
+    verifyEqual(testCase, depValue(s, 'method_id'), did2.document.idOf(m));
     verifyEmpty(testCase, depValue(s, 'filter_id'));
     verifyEqual(testCase, depValue(s, 'owner_id'), 'pv_1');
 end

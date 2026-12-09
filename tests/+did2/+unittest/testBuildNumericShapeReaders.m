@@ -70,7 +70,7 @@ verifyEqual(testCase, out.electrode_offset_voltage.temperature, 22);
 % depend on the schema declaring it: each old part alone is refused, and both
 % together
 oldValue = oldCell('volts', 0.005, 0.005, V);
-c = obs.statement.conditions;
+c = did2.document.blockOf(obs, 'statement').conditions;
 oldCondition = struct('variable', c.variable, 'unit', c.unit, ...
     'quantity', struct('value', 22));
 cases = {{'value', oldValue, []}, {'condition', [], oldCondition}, ...

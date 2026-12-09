@@ -85,8 +85,8 @@ function testANewTimeBuilds(testCase)
 ep = entity(testCase, 'epoch');
 dev = entity(testCase, 'device');
 t = newTime(testCase, struct('start', secs(0), 'end', secs(930.34795)), ...
-    {'frame_id', ep.base.id; 'origin_id', ep.base.id; 'clock_owner_id', dev.base.id});
-verifyEqual(testCase, t.time_reference.value.end.seconds, 930.34795);
+    {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(ep); 'clock_owner_id', did2.document.idOf(dev)});
+verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.end.seconds, 930.34795);
 verifyEqual(testCase, t.document_class.class_name, 'time_reference');
 did2.build.checkTimeOrigins(t, {ep, dev});   % no error
 end
@@ -99,7 +99,7 @@ verifyRule(testCase, @() newTime(testCase, struct('start', secs(2), 'end', secs(
 verifyRule(testCase, @() newTime(testCase, struct('start', secs(0), 'end', secs(1)), ...
     {'frame_id', {did.ido.unique_id(), did.ido.unique_id()}}), 'reading_one_epoch_frame');
 ep = entity(testCase, 'epoch');
-t = newTime(testCase, struct('start', secs(0), 'end', secs(1)), {'frame_id', ep.base.id});
+t = newTime(testCase, struct('start', secs(0), 'end', secs(1)), {'frame_id', did2.document.idOf(ep)});
 verifyRule(testCase, @() did2.build.checkTimeOrigins(t, {ep}), 'relative_reading_owner');
 end
 
@@ -111,7 +111,7 @@ end
 function testAnInlineTimeOnTheRealInteraction(testCase)
 doc = observation(testCase, 'Fields', struct('time_reference', ...
     struct('value', struct('start', secs(2), 'end', secs(3)))));
-verifyEqual(testCase, doc.interaction.time_reference.value.end.seconds, 3);
+verifyEqual(testCase, did2.document.blockOf(doc, 'interaction').time_reference.value.end.seconds, 3);
 verifyRule(testCase, @() observation(testCase, 'TimeReferenceIds', {did.ido.unique_id()}, ...
     'Fields', struct('time_reference', struct('value', struct('start', secs(2))))), ...
     'time_shared_or_inline');
@@ -124,12 +124,12 @@ function testADeviceClockReadingReadsAsDevLocalTime(testCase)
 ep = entity(testCase, 'epoch');
 dev = entity(testCase, 'device');
 t = newTime(testCase, struct('start', secs(0), 'end', secs(930.34795)), ...
-    {'frame_id', ep.base.id; 'origin_id', ep.base.id; 'clock_owner_id', dev.base.id});
+    {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(ep); 'clock_owner_id', did2.document.idOf(dev)});
 [v, n] = did2.convert.roundtrip.timeReferenceView({t}, {ep, dev});
 verifyEqual(testCase, n, 1);
 r = v{1};
 verifyEqual(testCase, r.document_class.class_name, 'relative_time_reference');
-verifyEqual(testCase, r.base.id, t.base.id, 'the id is kept');
+verifyEqual(testCase, did2.document.idOf(r), did2.document.idOf(t), 'the id is kept');
 did2.unittest.helpers.verifyClock(testCase, r.relative_time_reference.value.clock, 'dev_local_time');
 verifyEqual(testCase, r.relative_time_reference.value.start.seconds, 0);
 verifyEqual(testCase, r.relative_time_reference.value.duration.seconds, 930.34795);
@@ -140,8 +140,8 @@ verifyEqual(testCase, r.relative_time_reference.value.duration.seconds, 930.3479
 % into it, and the view reads it as the extent: referent the clock's owner.
 % Its epoch is the time's frame (kept on the view), which the inverse reads
 % (did2.convert.roundtrip.element_epoch).
-verifyEqual(testCase, edge(r, 'referent_id'), {dev.base.id});
-verifyEqual(testCase, edge(r, 'frame_id'), {ep.base.id});
+verifyEqual(testCase, edge(r, 'referent_id'), {did2.document.idOf(dev)});
+verifyEqual(testCase, edge(r, 'frame_id'), {did2.document.idOf(ep)});
 end
 
 function testALocalDateReadsAsExpGlobalTimeInDays(testCase)
@@ -152,17 +152,17 @@ ep = entity(testCase, 'epoch');
 d0 = 739289.668060123;
 d1 = 739289.669297891;
 t = newTime(testCase, struct('start', dateCell(isoOf(d0)), 'end', dateCell(isoOf(d1))), ...
-    {'frame_id', ep.base.id});
+    {'frame_id', did2.document.idOf(ep)});
 v = did2.convert.roundtrip.timeReferenceView({t}, {ep});
 did2.unittest.helpers.verifyClock(testCase, v{1}.relative_time_reference.value.clock, 'exp_global_time');
 verifyEqual(testCase, v{1}.relative_time_reference.value.start.seconds, d0);
 verifyEqual(testCase, v{1}.relative_time_reference.value.end.seconds, d1);
-verifyEqual(testCase, edge(v{1}, 'referent_id'), {ep.base.id});
+verifyEqual(testCase, edge(v{1}, 'referent_id'), {did2.document.idOf(ep)});
 end
 
 function testAnInstantReadsAsUtc(testCase)
 ep = entity(testCase, 'epoch');
-t = newTime(testCase, struct('start', dateCell('2021-11-16T15:00:00.000000Z')), {'frame_id', ep.base.id});
+t = newTime(testCase, struct('start', dateCell('2021-11-16T15:00:00.000000Z')), {'frame_id', did2.document.idOf(ep)});
 v = did2.convert.roundtrip.timeReferenceView({t});
 did2.unittest.helpers.verifyClock(testCase, v{1}.relative_time_reference.value.clock, 'utc');
 verifyEqual(testCase, v{1}.relative_time_reference.value.start.seconds, ...
@@ -172,16 +172,16 @@ end
 function testAFrameWithNoReadingReadsAsDuring(testCase)
 % [no epoch is during the session]: a time with a frame and no numbers
 ses = entity(testCase, 'session');
-t = newTime(testCase, [], {'frame_id', ses.base.id});
+t = newTime(testCase, [], {'frame_id', did2.document.idOf(ses)});
 v = did2.convert.roundtrip.timeReferenceView({t});
 verifyEqual(testCase, v{1}.relative_time_reference.value.relation.name, 'intervalDuring');
-verifyEqual(testCase, edge(v{1}, 'referent_id'), {ses.base.id});
+verifyEqual(testCase, edge(v{1}, 'referent_id'), {did2.document.idOf(ses)});
 end
 
 function testAnUndecidedClockIsNotPlaced(testCase)
 % seconds from a session: no v1 clock is decided, so the view leaves it
 ses = entity(testCase, 'session');
-t = newTime(testCase, struct('start', secs(12)), {'frame_id', ses.base.id});
+t = newTime(testCase, struct('start', secs(12)), {'frame_id', did2.document.idOf(ses)});
 [v, n] = did2.convert.roundtrip.timeReferenceView({t}, {ses});
 verifyEqual(testCase, n, 0);
 verifyEqual(testCase, v{1}, t);

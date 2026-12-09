@@ -166,7 +166,7 @@ function s = docWithId(out, id)
 s = [];
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
-    if strcmp(char(b.base.id), id)
+    if strcmp(char(did2.document.idOf(b)), id)
         s = b;
         return;
     end

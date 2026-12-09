@@ -84,8 +84,8 @@ try
     else
         b = jsondecode(char(txt));
     end
-    if isfield(b, 'base') && isfield(b.base, 'id')
-        id = char(b.base.id);
+    if ~isempty(did2.document.idOf(b))
+        id = char(did2.document.idOf(b));
     end
 catch
 end
