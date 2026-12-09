@@ -326,6 +326,10 @@ function f = flatten(s)
 % block's fields merged into the top level. A name two blocks hold is an
 % error (the test's premise, testEveryDocumentChainIsOneNamespace).
 envelope = {'document_class', 'depends_on', 'file', 'files'};
+if ~isfield(s, 'base') && isfield(s, 'id')
+    f = s;   % already flat: built on a schema that says flat (did-schema #469)
+    return;
+end
 f = struct();
 names = fieldnames(s);
 for k = 1:numel(names)
