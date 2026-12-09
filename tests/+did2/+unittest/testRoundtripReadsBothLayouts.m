@@ -21,7 +21,9 @@ function tests = testRoundtripReadsBothLayouts
 %     - no flat document keeps a `base` block (a document stamped did_v1
 %       excepted: it stays nested), and each validates on the flat schema
 %       exactly when its nested form validates on the loaded one, refused by
-%       the same rule when both are (the migration here runs with
+%       the same rule when both are, a document whose run report lists gaps
+%       excepted (those rows name nested paths; counted and printed) (the
+%       migration here runs with
 %       'Validate', false, as testRawV1RoundTrip* do, so a nested document
 %       may be one its writer's shape leaves invalid);
 %     - the two round trips report the same thing: carried or not, the
@@ -56,6 +58,7 @@ C.nested = cell(1, n);
 C.flatDocs = cell(1, n);
 C.flat = cell(1, n);
 C.nestedValid = cell(1, n);
+C.nestedGaps = cell(1, n);
 nDocs = 0;
 for k = 1:n
     try
@@ -64,6 +67,8 @@ for k = 1:n
         C.docs{k} = cellfun(@structOf, out.migrated, 'UniformOutput', false);
         nDocs = nDocs + numel(C.docs{k});
         C.nestedValid{k} = cellfun(@(d) validationOf(nested, d), C.docs{k}, ...
+            'UniformOutput', false);
+        C.nestedGaps{k} = cellfun(@(d) did2.schema.reportedGaps(d), C.docs{k}, ...
             'UniformOutput', false);
         C.nested{k} = did2.convert.roundtrip.check(fx{k, 2}, C.docs{k});
     catch err
@@ -120,6 +125,7 @@ verifyTrue(testCase, flat.isFlat());
 nFlat = 0;
 nValid = 0;
 nRefusedBoth = 0;
+nGapped = 0;
 for k = 1:numel(C.label)
     docs = C.flatDocs{k};
     if isempty(docs)
@@ -139,6 +145,15 @@ for k = 1:numel(C.label)
         verifyEqual(testCase, did2.document.idOf(d), did2.document.idOf(C.docs{k}{j}), ...
             [label ': the same id']);
         vn = C.nestedValid{k}{j};
+        if ~isempty(C.nestedGaps{k}{j})
+            % the run's report lists gaps of this document under nested paths
+            % ('formulation.value...'), which excuse a blank on the nested
+            % schema; did2.build names them flat on a flat schema, and this
+            % test moves fields, not report rows, so the two validations are
+            % not comparable for it (counted, printed)
+            nGapped = nGapped + 1;
+            continue;
+        end
         vf = validationOf(flat, d);
         verifyEqual(testCase, vf.ok, vn.ok, sprintf( ...
             '%s: validates nested %d, flat %d; nested: %s; flat: %s', ...
@@ -153,7 +168,8 @@ for k = 1:numel(C.label)
     end
 end
 fprintf(['testEachFlatDocumentValidatesAsItsNestedFormDoes: %d flat document(s); ' ...
-    '%d validate in both layouts, %d are refused in both\n'], nFlat, nValid, nRefusedBoth);
+    '%d validate in both layouts, %d are refused in both, %d not compared ' ...
+    '(gaps the report lists under nested paths)\n'], nFlat, nValid, nRefusedBoth, nGapped);
 verifyGreaterThan(testCase, nFlat, 0, 'no flat document was made: nothing was measured');
 verifyGreaterThan(testCase, nValid, 0, 'no document validates in either layout: nothing was measured');
 end
