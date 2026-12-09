@@ -159,11 +159,11 @@ function testTheSourceIdIsPRESERVEDOnTheLeafAndOnNothingElse(testCase)
 % and every inbound reference dangles. Soph went red with 11,448 such orphans.
 % The id lands on EXACTLY ONE emitted body, or a follower cannot tell which.
 out = did2.convert.migrators_j.hartley_calc(hartleyCalcV1());
-verifyEqual(testCase, staLeaf(out).base.id, 'hc_1');
+verifyEqual(testCase, did2.document.idOf(staLeaf(out)), 'hc_1');
 carriers = 0;
 for k = 1:numel(out)
-    if isfield(out{k}, 'base') && isfield(out{k}.base, 'id') ...
-            && strcmp(out{k}.base.id, 'hc_1')
+    if ~isempty(did2.document.idOf(out{k})) ...
+            && strcmp(did2.document.idOf(out{k}), 'hc_1')
         carriers = carriers + 1;
     end
 end
@@ -288,14 +288,12 @@ function testTheValueIsInItsBodiesAndCarriesTheEncoding(testCase)
 % says their type (`data_type`), with the source spelling beside it.
 out = did2.convert.migrators_j.hartley_calc(hartleyCalcV1());
 leaf = staLeaf(out);
-verifyTrue(testCase, logical(leaf.value.data_body));
-verifyEqual(testCase, leaf.value.data_type, 'float64');
-verifyEqual(testCase, leaf.value.source_data_type, 'double');
-if isfield(leaf, 'receptive_field') && isfield(leaf.receptive_field, 'value')
-    v = leaf.receptive_field.value;
-    verifyTrue(testCase, isempty(v) || (isstruct(v) && isempty(fieldnames(v))), ...
-        'the inline value must stay empty: the volume is in the bodies');
-end
+[v, external] = did2.schema.cache.shared().valueCellIn(leaf);   % `data_body` (nested) or `external` (flat)
+verifyTrue(testCase, external);
+verifyEqual(testCase, did2.document.blockOf(leaf, 'value').data_type, 'float64');
+verifyEqual(testCase, did2.document.blockOf(leaf, 'value').source_data_type, 'double');
+verifyTrue(testCase, isempty(v) || (isstruct(v) && isempty(fieldnames(v))), ...
+    'the inline value must stay empty: the volume is in the bodies');
 end
 
 % ===================== the two plane bodies ================================
@@ -531,8 +529,8 @@ for k = 1:numel(out)
     verifyFalse(testCase, isfield(out{k}, 'ngrid'));
     verifyFalse(testCase, isfield(out{k}, 'reverse_correlation'));
     verifyFalse(testCase, isfield(out{k}, 'hartley_reverse_correlation'));
-    if isfield(out{k}, 'sampled_body')
-        verifyFalse(testCase, isfield(out{k}.sampled_body, 'data_size'));
+    if ~isempty(did2.document.blockOf(out{k}, 'sampled_body'))
+        verifyFalse(testCase, isfield(did2.document.blockOf(out{k}, 'sampled_body'), 'data_size'));
     end
 end
 end

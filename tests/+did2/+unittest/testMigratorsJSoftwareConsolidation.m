@@ -68,7 +68,7 @@ end
 function testSyncSoftwareGlobalIdentifierStaysEmpty(testCase)
 out = runJ(syncruleBody('ndi.time.syncrule.randomPulses'));
 sw = firstOfClass(testCase, out, 'software');
-e = sw.get('entity');
+e = did2.document.blockOf(sw, 'entity');
 verifyTrue(testCase, ~isfield(e, 'global_identifier') || isempty(e.global_identifier));
 end
 
@@ -97,7 +97,7 @@ verifyEqual(testCase, sw.get('entity.name'), 'ndi.app.spikeextractor');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.app.spikeextractor@2.1');
 ver = firstOfClass(testCase, out, 'assertion+text');
 verifyEqual(testCase, depValue(ver.toStruct(), 'entity_id'), sw.get('base.id'));
-verifyEqual(testCase, ver.get('text.value').text, '2.1');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(ver).text, '2.1');
 mp = firstOfClass(testCase, out, 'method');
 verifyEqual(testCase, depValue(mp.toStruct(), 'software_id'), sw.get('base.id'));
 % [the pipeline carries the v1 id] (Jess Haley, 2026-12-02): the filter makes
@@ -333,7 +333,7 @@ function n = nameOf(out, id)
 n = '';
 for k = 1:numel(out.migrated)
     if strcmp(out.migrated{k}.get('base.id'), id)
-        e = out.migrated{k}.get('entity');
+        e = did2.document.blockOf(out.migrated{k}, 'entity');
         if isfield(e, 'name'); n = char(e.name); end
         return;
     end
