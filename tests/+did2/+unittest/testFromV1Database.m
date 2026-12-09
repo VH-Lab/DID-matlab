@@ -231,7 +231,7 @@ verifyNumElements(testCase, records, 2);
 verifyEqual(testCase, report.counts.documents, 2);
 m = records{1}.toStruct();
 verifyEqual(testCase, m.document_class.class_name, 'migration');
-p = m.migration.method.parameters;
+p = did2.document.blockOf(m, 'migration').method.parameters;
 if isstruct(p); p = num2cell(p); end
 names = cellfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
 verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});

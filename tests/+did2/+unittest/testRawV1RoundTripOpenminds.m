@@ -163,7 +163,7 @@ for k = 1:numel(names)
     verifyEmpty(testCase, out.quarantine, names{k});
     verifyEmpty(testCase, out.passthrough, [names{k} ': converted, not carried whole']);
     assertNumElements(testCase, out.migrated, 1, names{k});
-    t = out.migrated{1}.get('term.value');
+    t = did2.unittest.helpers.valueCell(out.migrated{1});
     verifyEqual(testCase, char(t.name), names{k}, [names{k} ': written by name']);
     verifyTrue(testCase, ~isfield(t, 'node') || isempty(t.node), [names{k} ': no node']);
     f = did2.convert.migrationReport('carriedFields', id);
@@ -223,8 +223,8 @@ for k = 1:size(cases, 1)
     verifyNumElements(testCase, out.migrated, 1, name);
     a = out.migrated{1};
     verifyEqual(testCase, char(a.get('statement.variable').name), 'genetic strain type', name);
-    verifyEqual(testCase, char(a.get('term.value').node), node, [name ': the node from the IRI']);
-    verifyNotEmpty(testCase, char(a.get('term.value').name), name);
+    verifyEqual(testCase, char(did2.unittest.helpers.valueCell(a).node), node, [name ': the node from the IRI']);
+    verifyNotEmpty(testCase, char(did2.unittest.helpers.valueCell(a).name), name);
     r = did2.convert.roundtrip.check(v1, out.migrated);
     verifyFalse(testCase, r.carried, name);
     did2.unittest.helpers.verifyRoundTrip(testCase, r, ['openminds_subject, ' name], {});
@@ -293,7 +293,7 @@ for k = 1:size(cases, 1)
     verifyEmpty(testCase, out.passthrough, [type ': converted, not carried']);
     verifyNumElements(testCase, out.migrated, 1, type);
     a = out.migrated{1};
-    verifyEqual(testCase, char(a.get('term.value').node), node, type);
+    verifyEqual(testCase, char(did2.unittest.helpers.valueCell(a).node), node, type);
     r = did2.convert.roundtrip.check(v1, out.migrated);
     verifyEqual(testCase, {r.lost.path}, {'openminds.openminds_id'}, ...
         [type ': the minted id is the one value not kept']);
@@ -413,7 +413,7 @@ v1 = labStrain(id, staged, '');
 verifyEmpty(testCase, out.quarantine, 'staged strain');
 verifyFalse(testCase, carried, ['the staged strain is carried: ' notes]);
 assertNumElements(testCase, out.migrated, 1, 'staged strain');
-verifyEqual(testCase, char(out.migrated{1}.get('term.value').name), staged);
+verifyEqual(testCase, char(did2.unittest.helpers.valueCell(out.migrated{1}).name), staged);
 f = did2.convert.migrationReport('carriedFields', id);
 assertNumElements(testCase, f, 1, 'the staged strain records one carried field');
 verifyEqual(testCase, f(1).carry, 'carry-178');
@@ -468,7 +468,7 @@ for k = 1:size(cases, 1)
     verifyEmpty(testCase, out.quarantine, v1Name);
     verifyEmpty(testCase, out.passthrough, [v1Name ': converted, not carried']);
     assertNumElements(testCase, out.migrated, 1, v1Name);
-    t = out.migrated{1}.get('term.value');
+    t = did2.unittest.helpers.valueCell(out.migrated{1});
     verifyEqual(testCase, char(t.node), node, v1Name);
     verifyEqual(testCase, char(t.name), registered, ...
         [v1Name ': not written with its registered name']);
@@ -487,7 +487,7 @@ v1 = labStrain('41268b6f5c6a3d4e_0e00000000000073', 'XY', '');
 v1.openminds.fields.ontologyIdentifier = unheld;
 out = runRaw(v1);
 assertNumElements(testCase, out.migrated, 1, 'unheld node');
-t = out.migrated{1}.get('term.value');
+t = did2.unittest.helpers.valueCell(out.migrated{1});
 verifyEqual(testCase, char(t.name), 'XY', 'a node the registry does not hold keeps its v1 name');
 verifyFalse(testCase, did2.schema.termRegistered(t));
 labName = 'lab strain XQ-1';
@@ -495,7 +495,7 @@ assertFalse(testCase, isKey(ix.byName, did2.schema.termNameKey(labName)), 'the c
 v1 = labStrain('41268b6f5c6a3d4e_0e00000000000074', labName, '');
 out = runRaw(v1);
 assertNumElements(testCase, out.migrated, 1, 'name-only strain');
-t = out.migrated{1}.get('term.value');
+t = did2.unittest.helpers.valueCell(out.migrated{1});
 verifyEqual(testCase, char(t.name), labName, 'a name-only strain keeps its v1 name');
 % a name-only term may omit `node` altogether, or hold an empty one
 verifyTrue(testCase, ~isfield(t, 'node') || isempty(t.node), ...
@@ -505,7 +505,7 @@ verifyTrue(testCase, ~isfield(t, 'node') || isempty(t.node), ...
 v1 = labStrain('41268b6f5c6a3d4e_0e00000000000075', 'SD', '');
 out = runRaw(v1);
 assertNumElements(testCase, out.migrated, 1, 'SD without a node');
-verifyEqual(testCase, char(out.migrated{1}.get('term.value').name), 'SD', ...
+verifyEqual(testCase, char(did2.unittest.helpers.valueCell(out.migrated{1}).name), 'SD', ...
     'a name with no node is not renamed');
 end
 
@@ -701,7 +701,7 @@ out = runRaw(v1);
 verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'converted, not carried');
 verifyNumElements(testCase, out.migrated, 1);
-t = out.migrated{1}.get('term.value');
+t = did2.unittest.helpers.valueCell(out.migrated{1});
 verifyEqual(testCase, char(t.node), 'NCBITaxon:9669', 'the bare number is read as NCBITaxon');
 verifyEqual(testCase, char(t.name), 'Mustela putorius furo');
 ix = did2.schema.termIndex();
@@ -741,7 +741,7 @@ for k = 1:size(cases, 1)
     out = runRaw(v1);
     verifyEmpty(testCase, out.quarantine, label);
     verifyNumElements(testCase, out.migrated, 1, label);
-    t = out.migrated{1}.get('term.value');
+    t = did2.unittest.helpers.valueCell(out.migrated{1});
     verifyEqual(testCase, char(t.node), want, label);
 end
 end

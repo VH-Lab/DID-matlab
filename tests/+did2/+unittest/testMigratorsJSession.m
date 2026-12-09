@@ -82,8 +82,9 @@ s = doc.toStruct();
 % #88: the session is an `entity` of type session; its block is `entity`.
 % `entity.type` is #88's own KIND field (always 'session' here), not the V_zeta
 % `session.type` invention the test hunts, so it is set aside before the check.
-if isfield(s, 'entity')
-    s.session = s.entity;
+ent = did2.document.blockOf(s, 'entity');   % its block (nested), the document (flat)
+if ~isempty(ent)
+    s.session = ent;
     if isfield(s.session, 'type') && isstruct(s.session.type) ...
             && did2.build.isVocabulary(s.session.type, 'entity_type', 'session')   % by node
         s.session = rmfield(s.session, 'type');
@@ -199,16 +200,16 @@ out = runJ(sessionV1('ts_2024'));
 assertEqual(testCase, numel(out.migrated), 1, 'nothing emitted');
 s = out.migrated{1}.toStruct();
 if did2.schema.cache.shared().sessionIdIsEdge()
-    verifyEqual(testCase, s.base.id, 'sess_09');
-    verifyFalse(testCase, isfield(s.base, 'session_id'), ...
+    verifyEqual(testCase, did2.document.idOf(s), 'sess_09');
+    verifyFalse(testCase, isfield(did2.document.blockOf(s, 'base'), 'session_id'), ...
         'base.session_id survived beside the session_id edge');
     edges = s.depends_on(strcmp({s.depends_on.name}, 'session_id'));
     assertEqual(testCase, numel(edges), 1, 'expected exactly one session_id edge');
-    verifyEqual(testCase, did2.schema.cache.sessionIdOf(s), s.base.id, ...
+    verifyEqual(testCase, did2.schema.cache.sessionIdOf(s), did2.document.idOf(s), ...
         'the session entity must point at itself');
 else
-    verifyEqual(testCase, s.base.id, 'sess_doc_1');
-    verifyEqual(testCase, s.base.session_id, 'sess_09');
+    verifyEqual(testCase, did2.document.idOf(s), 'sess_doc_1');
+    verifyEqual(testCase, did2.document.blockOf(s, 'base').session_id, 'sess_09');
 end
 end
 
@@ -263,7 +264,7 @@ verifyEmpty(testCase, out.quarantine, ...
 assertNotEmpty(testCase, out.migrated, 'the session was not migrated');
 s = out.migrated{1}.toStruct();
 lid = '';
-if isfield(s.entity, 'local_identifier'); lid = char(s.entity.local_identifier); end
+if isfield(did2.document.blockOf(s, 'entity'), 'local_identifier'); lid = char(did2.document.blockOf(s, 'entity').local_identifier); end
 verifyEmpty(testCase, strtrim(lid), 'nothing may invent a handle');
 rep = did2.validate.entityRequires(out.migrated);
 verifyEqual(testCase, rep.entities_inspected, 1);
