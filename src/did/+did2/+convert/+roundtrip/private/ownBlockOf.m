@@ -17,7 +17,16 @@ blk = did2.document.blockOf(doc, className);
 if isempty(blk) || isfield(doc, 'base') || ~isfield(doc, 'id')
     return;   % nested, or not in the chain
 end
-own = did2.schema.cache.shared().ownFields(className);
+cache = did2.schema.cache.shared();
+if ~cache.hasClass(className) && did2.convert.isAcquisitionConfiguration(className)
+    % the configuration under its other name ([acquisition configuration
+    % renamed]): its own fields are those of the class the schema holds
+    className = did2.convert.acquisitionConfigurationClass();
+end
+if ~cache.hasClass(className)
+    return;   % a class the schema does not hold: the document as given
+end
+own = cache.ownFields(className);
 view = struct();
 for k = 1:numel(own)
     if ~isstruct(own{k}) || ~isfield(own{k}, 'name')
