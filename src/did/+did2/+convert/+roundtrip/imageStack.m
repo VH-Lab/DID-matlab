@@ -137,7 +137,7 @@ end
 
 % ---- imageStack: label, formatOntology
 stack = struct();
-stack.label = fieldText(getIn(obs, 'statement'), 'notes');
+stack.label = fieldText(did2.document.blockOf(obs, 'statement'), 'notes');
 [fnode, fname] = termParts(getIn(body, 'data_body', 'format'));
 stack.formatOntology = fnode;
 if isempty(fnode)
@@ -150,8 +150,8 @@ spec.same(end+1) = struct('path', 'imageStack.formatOntology', 'fn', @sameCurie,
 
 % ---- imageStack_parameters
 p = struct();
-dims = asCell(getIn(body, 'data', 'dimensions'));
-covs = asCell(getIn(body, 'data', 'covariates'));
+dims = asCell(getIn(did2.document.blockOf(body, 'data'), 'dimensions'));
+covs = asCell(getIn(did2.document.blockOf(body, 'data'), 'covariates'));
 n = numel(dims);
 sizes = zeros(n, 1);
 names = cell(1, n);
@@ -230,7 +230,7 @@ else
             'unwritten ([image file details placed], Jess Haley, 2026-10-26)']);
     end
 end
-[ts, clk, extra] = acquisitionTime(getIn(obs, 'statement', 'conditions'), anchor, obs);
+[ts, clk, extra] = acquisitionTime(getIn(did2.document.blockOf(obs, 'statement'), 'conditions'), anchor, obs);
 spec.unplaced = [spec.unplaced, extra];
 if ~isempty(ts)
     p.timestamp = ts;
@@ -387,7 +387,7 @@ end
 % exp_global_time (v1's datenum, exactly; approx_ when its clock_tolerance
 % is 5 s). (A UTC inline time reaches here as an absolute anchor, the view's.)
 if isempty(ts)
-    tr = getIn(obs, 'interaction', 'time_reference');
+    tr = getIn(did2.document.blockOf(obs, 'interaction'), 'time_reference');
     s0 = getIn(tr, 'value', 'start');
     tol = numberOf(getIn(tr, 'clock_tolerance', 'seconds'));
     if isempty(tol); tol = 0; end
@@ -440,7 +440,7 @@ if isempty(anchor)
     return;
 end
 clk = clockText(getIn(anchor, 'relative_time_reference', 'value', 'clock'));   % by node first [clock terms get nodes]
-t = numberOf(getIn(anchor, 'time_reference', 'clock_tolerance', 'seconds'));
+t = numberOf(getIn(did2.document.blockOf(anchor, 'time_reference'), 'clock_tolerance', 'seconds'));
 if ~isempty(t)
     tol = t;
 end
@@ -471,7 +471,7 @@ end
 
 function id = idOf(b)
 id = '';
-[v, ok] = getIn(b, 'base', 'id');
+[v, ok] = getIn(did2.document.blockOf(b, 'base'), 'id');
 if ok
     id = char(v);
 end

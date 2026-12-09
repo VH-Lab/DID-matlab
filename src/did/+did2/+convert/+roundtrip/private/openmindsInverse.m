@@ -68,7 +68,7 @@ for k = find(~used)
         k, classNameOf(bodies{k}), v1Class);
 end
 base = rebuildBase(st);
-[~, variable] = termParts(getIn(st, 'statement', 'variable'));
+[~, variable] = termParts(getIn(did2.document.blockOf(st, 'statement'), 'variable'));
 [kind, value] = statementValue(st);
 if ~strcmp(kind, 'term')
     spec.unplaced{end+1} = sprintf('the assertion''s value kind is "%s", not term', kind);

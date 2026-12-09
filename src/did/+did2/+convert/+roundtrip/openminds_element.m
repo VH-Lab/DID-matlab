@@ -30,7 +30,7 @@ end
 notes = '';
 for k = 1:numel(bodies)
     if strcmp(classNameOf(bodies{k}), 'assertion')
-        notes = getIn(bodies{k}, 'statement', 'notes');
+        notes = getIn(did2.document.blockOf(bodies{k}, 'statement'), 'notes');
         break;
     end
 end

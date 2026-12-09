@@ -91,7 +91,7 @@ if ~isempty(ctx)
     dsOwn = [dsOwn, {'global_identifier', 'local_identifier', 'name'}];   % shared (above)
 end
 spec.unplaced = [spec.unplaced, others(dsEntity, dsOwn, 'dataset entity')];
-handle = did2.build.vocabularyHandle('relation', getIn(rel, 'directed_relation', 'relation'));
+handle = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(rel, 'directed_relation'), 'relation'));
 if ~any(strcmp(handle, {'included_in', 'part_of'}))
     spec.unplaced{end+1} = sprintf('the relation is "%s", not included_in', handle);
 end
@@ -124,7 +124,7 @@ for k = 1:numel(params)
 end
 reference = '';
 for k = find(~used)
-    if isEntityOfType(bodies{k}, 'session') && strcmp(char(getIn(bodies{k}, 'base', 'id')), child)
+    if isEntityOfType(bodies{k}, 'session') && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), child)
         used(k) = true;
         if ~isempty(linked)
             [~, se] = rebuildBase(bodies{k});

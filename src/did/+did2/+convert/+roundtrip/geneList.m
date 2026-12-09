@@ -75,7 +75,7 @@ else
         spec.unplaced{end+1} = 'the opaque_body is not owned by the term';
     end
     blk.label = fieldText(getIn(ob, 'data_body'), 'notes');
-    dims = getIn(ob, 'data', 'dimensions');
+    dims = getIn(did2.document.blockOf(ob, 'data'), 'dimensions');
     if isstruct(dims) && isscalar(dims) && isfield(dims, 'n')
         blk.n_genes = double(dims.n);
     else
@@ -100,7 +100,7 @@ else
 end
 % the history chain: term -> annotation -> assembly, each step one relation
 % whose one parameter keeps the v1 text
-entIds = cellfun(@(e) char(getIn(e, 'base', 'id')), ents, 'UniformOutput', false);
+entIds = cellfun(@(e) char(getIn(did2.document.blockOf(e, 'base'), 'id')), ents, 'UniformOutput', false);
 used = false(1, numel(ents));
 child = base.id;
 done = false(1, numel(rels));

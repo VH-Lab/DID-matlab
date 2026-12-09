@@ -724,8 +724,9 @@ for k = 1:n
     switch classOf{k}
         case 'epoch'
             lid = '';
-            if isfield(b, 'entity') && isstruct(b.entity)
-                lid = charField(b.entity, {'local_identifier'});
+            e = did2.document.blockOf(b, 'entity');   % either layout
+            if ~isempty(e)
+                lid = charField(e, {'local_identifier'});
             end
             if ~isempty(lid) && ~isempty(docIds{k})
                 key = epochKey(sessionIds{k}, lid);
@@ -786,11 +787,12 @@ for k = 1:n
             % class told apart by `type`; any entity that is not a record
             % (session, dataset, software, ...) can be a probemap subject or
             % the probe itself, found by its local_identifier.
-            if isfield(b, 'entity') && isstruct(b.entity) ...
+            e = did2.document.blockOf(b, 'entity');   % either layout
+            if ~isempty(e) ...
                     && ~any(strcmp(classOf{k}, {'session', 'dataset', 'software', ...
                     'operating_system', 'organization', 'person', 'protocol'})) ...
                     && ~isKey(rigDeviceIds, docIds{k})
-                lid = charField(b.entity, {'local_identifier'});
+                lid = charField(e, {'local_identifier'});
                 if ~isempty(lid) && ~isempty(docIds{k})
                     key = epochKey(sessionIds{k}, lid);
                     if ~isKey(subjectIdByKey, key); subjectIdByKey(key) = docIds{k}; end
@@ -997,7 +999,7 @@ for k = 1:n
                 end
                 ids = cell(1, numel(crefs));
                 for c = 1:numel(crefs)
-                    ids{c} = char(crefs{c}.base.id);
+                    ids{c} = char(did2.document.idOf(crefs{c}));
                     clockBodyById(ids{c}) = crefs{c};
                 end
                 clockIdsByArchive(cak) = ids;
@@ -1138,7 +1140,7 @@ for k = 1:n
             anchorId = anchorByEpochId(epochDocId);
         else
             anchor = mkEpochAnchor(epochDocId, sid, datestamp);
-            anchorId = anchor.base.id;
+            anchorId = did2.document.idOf(anchor);
             anchorByEpochId(epochDocId) = anchorId;
             anchorBodyById(anchorId) = anchor;
             report.epoch_anchors_minted = report.epoch_anchors_minted + 1;
@@ -1210,7 +1212,7 @@ for k = 1:n
                     report.wiring_parent_device = report.wiring_parent_device + 1;
                     acBody = mkWiring(instrumentId, wiringParent, channels, ...
                         anchorId, sid, datestamp);
-                    acId = acBody.base.id;
+                    acId = did2.document.idOf(acBody);
                     acIdByKey(ak) = acId;
                     acBodyById(acId) = acBody;
                     acSubjectById(acId) = char(subjectId);
@@ -1297,12 +1299,12 @@ for k = 1:n
             obs = mkObservation(entries(e), subjectId, instrumentId, ...
                 oneTime([{anchorId}, clockIds]), sid, datestamp, acqSystemId, modeMethod);
             newBodies{end+1} = obs;                 %#ok<AGROW>
-            specObsIds{end+1} = obs.base.id;        %#ok<AGROW>
+            specObsIds{end+1} = did2.document.idOf(obs);        %#ok<AGROW>
             if ~isempty(instrumentId)
-                obsPairById(obs.base.id) = [char(instrumentId) '|' char(subjectId)];
-                modeNodeByObsId(obs.base.id) = modeNodeOf(modeMethod);
+                obsPairById(did2.document.idOf(obs)) = [char(instrumentId) '|' char(subjectId)];
+                modeNodeByObsId(did2.document.idOf(obs)) = modeNodeOf(modeMethod);
                 rk = recKey(instrumentId, epochDocId, entries(e).class, entries(e).mixin);
-                if ~isKey(recByInstrEpoch, rk); recByInstrEpoch(rk) = obs.base.id; end
+                if ~isKey(recByInstrEpoch, rk); recByInstrEpoch(rk) = did2.document.idOf(obs); end
             end
             newGroupAnchor{end+1} = anchorId;       %#ok<AGROW>
             newGroupAc{end+1} = acId;               %#ok<AGROW>
@@ -1316,14 +1318,14 @@ for k = 1:n
                         obs30Id = docIds{hits{1}};
                         if ~isempty(obs30Id) && ~any(strcmp(obs30Id, retire30Ids))
                             retire30Ids{end+1} = obs30Id;         %#ok<AGROW>
-                            retireReplacementIds(obs30Id) = {obs.base.id};
+                            retireReplacementIds(obs30Id) = {did2.document.idOf(obs)};
                             anchorId30 = depValueOf(bodies{hits{1}}, 'time_reference_id');
                             if ~isempty(anchorId30)
                                 retire30AnchorCand(anchorId30) = {obs30Id};
                             end
                         elseif ~isempty(obs30Id) && isKey(retireReplacementIds, obs30Id)
                             retireReplacementIds(obs30Id) = ...
-                                [retireReplacementIds(obs30Id), {obs.base.id}];
+                                [retireReplacementIds(obs30Id), {did2.document.idOf(obs)}];
                         end
                     elseif numel(hits) > 1
                         report.retire_skipped_ambiguous = ...
@@ -1362,8 +1364,8 @@ for k = 1:n
         newGroupAnchor{end+1} = mAnchor;       %#ok<AGROW>
         newGroupAc{end+1} = mAc;               %#ok<AGROW>
         newGroupClock{end+1} = {};             %#ok<AGROW>
-        specManipIds{end+1} = manip.base.id;   %#ok<AGROW>
-        manipSrcById(char(manip.base.id)) = char(docIds{k});
+        specManipIds{end+1} = did2.document.idOf(manip);   %#ok<AGROW>
+        manipSrcById(char(did2.document.idOf(manip))) = char(docIds{k});
     end
 
     if ~isempty(specObsIds)
@@ -1536,7 +1538,7 @@ for i = 1:numel(acqEpochIdx)
         report.acquisition_epoch_kept_clock = report.acquisition_epoch_kept_clock + 1;
         continue;
     end
-    anchorId = anchor.base.id;
+    anchorId = did2.document.idOf(anchor);
     % keyed per series (its own extent), so the group carry below treats it as
     % any other anchor: alive only if validated, emitted only if referenced
     anchorByEpochId(['element_epoch|' docIds{k}]) = anchorId;
@@ -1562,10 +1564,10 @@ for i = 1:numel(acqEpochIdx)
         newGroupAnchor{end+1} = anchorId;    %#ok<AGROW>
         newGroupAc{end+1} = '';              %#ok<AGROW> no channels
         newGroupClock{end+1} = {};           %#ok<AGROW> its own anchor states its clock
-        spikeObsIds(stmt.base.id) = k;
-        spikeAnchorByObs(stmt.base.id) = anchorId;
-        seriesKindById(stmt.base.id) = st.counter;
-        group{end+1} = stmt.base.id; %#ok<AGROW>
+        spikeObsIds(did2.document.idOf(stmt)) = k;
+        spikeAnchorByObs(did2.document.idOf(stmt)) = anchorId;
+        seriesKindById(did2.document.idOf(stmt)) = st.counter;
+        group{end+1} = did2.document.idOf(stmt); %#ok<AGROW>
     end
     seriesGroups(k) = group;
     if ~isempty(instrumentId)
@@ -1756,7 +1758,7 @@ for a = 1:numel(aKeys)
 end
 appended = {};
 for j = 1:numel(newBodies)
-    id = newBodies{j}.base.id;
+    id = did2.document.idOf(newBodies{j});
     aid = newGroupAnchor{j};
     if ~anchorAlive(aid); continue; end          % group withheld: anchor died
     if ~isKey(producedById, id); continue; end    % this body quarantined
@@ -1958,7 +1960,7 @@ for j = 1:numel(groupKs)
             sb = spikeBodies{m};
             if isa(sb, 'did2.document'); sb = sb.toStruct(); end
             if any(ismember(depValuesOf(sb, 'owner_id'), g))
-                withdraw(char(sb.base.id)) = true;
+                withdraw(char(did2.document.idOf(sb))) = true;
                 report.spike_bodies = report.spike_bodies - 1;
             end
         catch
@@ -1969,7 +1971,7 @@ if withdraw.Count > 0
     keepA = true(1, numel(appended));
     for j = 1:numel(appended)
         a = appended{j};
-        if isa(a, 'did2.document'); aid = char(a.get('base.id')); else; aid = char(a.base.id); end
+        aid = did2.document.idOf(a);   % either layout, struct or did2.document
         keepA(j) = ~isKey(withdraw, aid);
     end
     appended = appended(keepA);
@@ -2184,13 +2186,13 @@ recIdsDt = dtByRec.keys;
 for c = 1:numel(recIdsDt)
     for m = 1:numel(appended)
         a = appended{m};
-        if isa(a, 'did2.document'); aid = char(a.get('base.id')); else; aid = char(a.base.id); end
+        aid = did2.document.idOf(a);   % either layout, struct or did2.document
         if ~strcmp(aid, recIdsDt{c}); continue; end
         pair = dtByRec(recIdsDt{c});
         st = a;
         if isa(st, 'did2.document'); st = st.toStruct(); end
-        st.value.data_type = pair{1};
-        if ~isempty(pair{2}); st.value.source_data_type = pair{2}; end
+        st = setBlockField(st, 'value', 'data_type', pair{1});
+        if ~isempty(pair{2}); st = setBlockField(st, 'value', 'source_data_type', pair{2}); end
         res = did2.convert.v1_to_v2({st}, ...
             'Validate',      options.Validate, ...
             'SchemaCache',   options.SchemaCache, ...
@@ -2818,10 +2820,10 @@ function t = elementTypeOfAssertionExact(b)
 % the value name of an `element type` term assertion, exactly as written
 % (edge blanks aside); '' for any other document
 t = '';
-if ~isfield(b, 'term') || ~isstruct(b.term) || ~isscalar(b.term) || ~isfield(b.term, 'value')
+v = kindCellOf(b, 'term');   % either layout
+if isempty(v)
     return;
 end
-v = b.term.value;
 if isstruct(v) && isscalar(v) && isfield(v, 'name') && ~isempty(v.name)
     t = strtrim(char(v.name));
 end
@@ -2916,14 +2918,13 @@ function [variableName, valueNode] = assertionTerms(b)
 % an assertion's variable name and its term value's node ('' when absent)
 variableName = '';
 valueNode = '';
-if isfield(b, 'statement') && isstruct(b.statement) && isfield(b.statement, 'variable')
-    v = b.statement.variable;
+st = did2.document.blockOf(b, 'statement');   % either layout
+if ~isempty(st) && isfield(st, 'variable')
+    v = st.variable;
     if isstruct(v) && isfield(v, 'name'); variableName = char(v.name); end
 end
-if isfield(b, 'term') && isstruct(b.term) && isfield(b.term, 'value')
-    v = b.term.value;
-    if isstruct(v) && isfield(v, 'node'); valueNode = char(v.node); end
-end
+v = kindCellOf(b, 'term');
+if isstruct(v) && isfield(v, 'node'); valueNode = char(v.node); end
 end
 
 function rel = mkWiring(probeId, acqSystemId, channels, anchorId, sessionId, datestamp)
@@ -3129,8 +3130,8 @@ for k = 1:numel(ids)
             'SessionId', sid, 'Validate', false);
         if isa(t, 'did2.document'); t = t.toStruct(); end
         out{end+1} = t; %#ok<AGROW>
-        made(gKey) = char(t.base.id);
-        docsOfTime(char(t.base.id)) = cellfun(@docIdOf, out(first:end), 'UniformOutput', false);
+        made(gKey) = char(did2.document.idOf(t));
+        docsOfTime(char(did2.document.idOf(t))) = cellfun(@docIdOf, out(first:end), 'UniformOutput', false);
     end
     acBodyById(acId) = withTime(acBodyById(acId), made(gKey));
     timeOfAc(acId) = made(gKey);
@@ -3140,7 +3141,7 @@ end
 
 function id = docIdOf(d)
 % a built document's base.id
-if isa(d, 'did2.document'); id = char(d.get('base.id')); else; id = char(d.base.id); end
+id = did2.document.idOf(d);   % either layout, struct or did2.document
 end
 
 function s = epochLabel(epochStringById, epochId)
@@ -3550,7 +3551,7 @@ for s = 1:numel(specs)
             [made, nMembers, memberNames, groupOwners, report] = archiveBodies( ...
                 archive, owners, sp, ownerCtx, report);
             for mi = 1:numel(made)
-                carriedById(char(made{mi}.base.id)) = {archiveIdx, memberNames{mi}};
+                carriedById(char(did2.document.idOf(made{mi}))) = {archiveIdx, memberNames{mi}};
             end
             if ~isempty(made)
                 report.epochs_from_archive = report.epochs_from_archive + 1;
@@ -3585,7 +3586,7 @@ for s = 1:numel(specs)
     end
     pending = [pending, groupOwners, made]; %#ok<AGROW>
     for gi = 1:numel(groupOwners)
-        ownerIdOfBody(char(groupOwners{gi}.base.id)) = true;
+        ownerIdOfBody(char(did2.document.idOf(groupOwners{gi}))) = true;
     end
 end
 if isempty(pending); return; end
@@ -3858,8 +3859,8 @@ for k = 1:numel(bodies)
         % the time model: the epoch a time is onto is its frame
         r = depValueOf(b, 'frame_id');
         if ~isempty(r); referentOf(docIds{k}) = r; end
-    elseif strcmp(classOf{k}, 'epoch') && isfield(b, 'entity') && isstruct(b.entity)
-        lid = charField(b.entity, {'local_identifier'});
+    elseif strcmp(classOf{k}, 'epoch') && ~isempty(did2.document.blockOf(b, 'entity'))
+        lid = charField(did2.document.blockOf(b, 'entity'), {'local_identifier'});
         if ~isempty(lid); epochLidOf(docIds{k}) = lid; end
     end
 end
@@ -4001,7 +4002,7 @@ for i = 1:numel(archiveIdxAll)
                 'InstrumentId', char(stimId), 'AcquisitionSystemId', char(sysId), ...
                 'Id', did2.convert.mintId('stimulus log owner', baseField(b, 'id')), ...
                 'SessionId', sid, 'CreationTimestamp', ds, 'Validate', false);
-            ownerId = char(man.base.id);
+            ownerId = char(did2.document.idOf(man));
             made{end+1} = man; %#ok<AGROW>
         end
         % a log holds no digital, auxiliary or analog-output group, so
@@ -4010,9 +4011,10 @@ for i = 1:numel(archiveIdxAll)
         [files, ~, memberNames] = archiveBodies(b, {ownerId}, sp, [], report);
         key = stimulusLogKey(es, rdr);
         for m = 1:numel(files)
-            files{m}.data_body.notes = [key ' ' char(files{m}.data_body.notes) ...
+            files{m} = setBlockField(files{m}, 'data_body', 'notes', [key ' ' ...
+                char(did2.document.blockOf(files{m}, 'data_body').notes) ...
                 ' Owned by the epoch''s ' kindText(kind) ...
-                ' ([stimulus log owned by its presentation], Jess Haley, 2026-11-19).'];
+                ' ([stimulus log owned by its presentation], Jess Haley, 2026-11-19).']);
         end
         made = [made, files]; %#ok<AGROW>
     catch err
@@ -4026,7 +4028,7 @@ for i = 1:numel(archiveIdxAll)
         report.stimulus_log_kept_not_built = report.stimulus_log_kept_not_built + 1;
         continue;
     end
-    ids = cellfun(@(d) char(d.base.id), made, 'UniformOutput', false);
+    ids = cellfun(@(d) char(did2.document.idOf(d)), made, 'UniformOutput', false);
     plans(end+1) = struct('k', k, 'ids', {ids}, 'names', {[memberNames{:}]}, ...
         'clocks', {cids}, 'anchor', anchorId, 'kind', kind); %#ok<AGROW>
     pending = [pending, made]; %#ok<AGROW>
@@ -4174,7 +4176,7 @@ for L = 1:numel(list)
         [ownerStmt, report] = groupOwner(prefix, group, slot, archive, sp, ownerCtx, report);
         if ~isempty(ownerStmt)
             groupOwners{end+1} = ownerStmt; %#ok<AGROW>
-            bodyOwners = {char(ownerStmt.base.id)};
+            bodyOwners = {char(did2.document.idOf(ownerStmt))};
         end
     elseif strcmp(prefix, 'ai')
         report.archive_series_specimen = report.archive_series_specimen + 1;
@@ -4338,7 +4340,7 @@ switch prefix
         if isscalar(devices)
             subs = {};
             for w = 1:numel(wirings)
-                wid = char(wirings{w}.base.id);
+                wid = char(did2.document.idOf(wirings{w}));
                 if isKey(ctx.wiringSubject, wid) && ~isempty(ctx.wiringSubject(wid))
                     subs{end+1} = ctx.wiringSubject(wid); %#ok<AGROW>
                 end
@@ -4390,8 +4392,9 @@ for w = 1:numel(wirings)
         continue;
     end
     conds = {};
-    if isfield(b, 'directed_relation') && isfield(b.directed_relation, 'conditions')
-        conds = b.directed_relation.conditions;
+    dr = did2.document.blockOf(b, 'directed_relation');   % either layout
+    if ~isempty(dr) && isfield(dr, 'conditions')
+        conds = dr.conditions;
     elseif isfield(b, 'conditions')
         conds = b.conditions;
     end
@@ -4462,10 +4465,18 @@ function t = elementTypeOfAssertion(b)
 % The value of +migrators_j/element.m's `element type` term assertion (the v1
 % element.type, e.g. 'spikes'), lower-cased; '' for any other document.
 t = '';
-if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-        || ~isfield(b.statement, 'variable'); return; end
-v = b.statement.variable;
+st = did2.document.blockOf(b, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable'); return; end
+v = st.variable;
 if ~(isstruct(v) && isfield(v, 'name') && strcmp(char(v.name), 'element type')); return; end
+if isFlatBody(b)
+    % a flat document's value cell is the one field named for its kind
+    x = kindCellOf(b, '');
+    if isstruct(x) && isscalar(x) && isfield(x, 'name') && ~isempty(x.name)
+        t = lower(strtrim(char(x.name)));
+    end
+    return;
+end
 fn = fieldnames(b);
 for i = 1:numel(fn)
     x = b.(fn{i});
@@ -4481,13 +4492,13 @@ function node = equipmentKindOfAssertion(b)
 % The node of +migrators_j/element.m's Equipment Type (NCIT:C178920) term
 % assertion (a device's kind); '' for any other document.
 node = '';
-if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-        || ~isfield(b.statement, 'variable'); return; end
-v = b.statement.variable;
+st = did2.document.blockOf(b, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable'); return; end
+v = st.variable;
 if ~(isstruct(v) && isscalar(v) && isfield(v, 'node') && strcmp(char(v.node), 'NCIT:C178920')); return; end
-if isfield(b, 'term') && isstruct(b.term) && isscalar(b.term) && isfield(b.term, 'value') ...
-        && isstruct(b.term.value) && isscalar(b.term.value) && isfield(b.term.value, 'node')
-    node = char(b.term.value.node);
+c = kindCellOf(b, 'term');
+if isstruct(c) && isscalar(c) && isfield(c, 'node')
+    node = char(c.node);
 end
 end
 
@@ -4717,9 +4728,10 @@ end
 function [dt, sdt] = valueDataType(b)
 % the statement's value.data_type / source_data_type, '' when absent
 dt = ''; sdt = '';
-if isstruct(b) && isfield(b, 'value') && isstruct(b.value)
-    if isfield(b.value, 'data_type'); dt = char(b.value.data_type); end
-    if isfield(b.value, 'source_data_type'); sdt = char(b.value.source_data_type); end
+vb = did2.document.blockOf(b, 'value');   % either layout
+if isstruct(vb) && ~isempty(vb)
+    if isfield(vb, 'data_type'); dt = char(vb.data_type); end
+    if isfield(vb, 'source_data_type'); sdt = char(vb.source_data_type); end
 end
 end
 
@@ -4747,8 +4759,7 @@ if isempty(refIds)
     % Haley, 2026-12-02): the epoch names no time; its extents are the
     % time_reference documents framed by it (did2.convert.epochTime), other
     % than the anchor itself
-    anchorId = '';
-    if isfield(bodies{pv.anchorIdx}, 'base'); anchorId = char(bodies{pv.anchorIdx}.base.id); end
+    anchorId = did2.document.idOf(bodies{pv.anchorIdx});   % '' when it has none
     ab = bodies{pv.anchorIdx};
     if strcmp(classNameOf(ab), 'time_reference') && ~isempty(depValueOf(ab, 'clock_owner_id')) ...
             && strcmp(depValueOf(ab, 'frame_id'), pv.epochDocId)
@@ -4821,11 +4832,11 @@ function [clk, startSec, dur] = timeModelRefValue(b)
 % exp_global_time, or utc with `Z` (did2.convert.epochTime). A time with no
 % reading states no clock (clk ''), as today's "during" anchor.
 clk = ''; startSec = []; dur = [];
-if ~isfield(b, 'time_reference') || ~isstruct(b.time_reference) ...
-        || ~isfield(b.time_reference, 'value') || ~isstruct(b.time_reference.value)
+tr = did2.document.blockOf(b, 'time_reference');   % either layout
+if isempty(tr) || ~isfield(tr, 'value') || ~isstruct(tr.value)
     return;
 end
-v = b.time_reference.value;
+v = tr.value;
 if ~isfield(v, 'start') || ~isstruct(v.start) || isempty(v.start); return; end
 s0 = v.start;
 if isfield(s0, 'seconds') && ~isempty(s0.seconds)
@@ -4856,8 +4867,9 @@ function o = timeKeyOrigin(b)
 % regular time covariate, along its time dimension); the dimension itself is
 % not consulted, since the origin lives only on the covariate.
 o = [];
-if ~isstruct(b) || ~isfield(b, 'data') || ~isstruct(b.data) || ~isfield(b.data, 'covariates'); return; end
-cs = b.data.covariates;
+db = did2.document.blockOf(b, 'data');   % either layout
+if isempty(db) || ~isfield(db, 'covariates'); return; end
+cs = db.covariates;
 if iscell(cs); cs = [cs{:}]; end
 for k = 1:numel(cs)
     if ~isfield(cs(k), 'variable'); continue; end
@@ -4895,9 +4907,9 @@ function tf = isSorterVariable(b)
 % picks batch 1] (2), Jess Haley, 2026-11-03), compared by node first, or, in a
 % batch migrated before it, the label 'spike cluster assignment'
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-        || ~isfield(b.statement, 'variable'); return; end
-v = b.statement.variable;
+st = did2.document.blockOf(b, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable'); return; end
+v = st.variable;
 if isstruct(v) && isfield(v, 'node') && strcmpi(strtrim(char(v.node)), 'OBI:0000648')
     tf = true;
 elseif isstruct(v) && isfield(v, 'name')
@@ -5001,11 +5013,11 @@ end
 function r = relationOf(b)
 % the relation term, {node, name} (a bare name from an older writer as {'', name})
 r = struct('node', '', 'name', '');
-if ~isfield(b, 'directed_relation') || ~isstruct(b.directed_relation) ...
-        || ~isfield(b.directed_relation, 'relation')
+dr = did2.document.blockOf(b, 'directed_relation');   % either layout
+if isempty(dr) || ~isfield(dr, 'relation')
     return;
 end
-v = b.directed_relation.relation;
+v = dr.relation;
 if isstruct(v) && isscalar(v)
     if isfield(v, 'node'); r.node = char(v.node); end
     if isfield(v, 'name'); r.name = char(v.name); end
@@ -5049,6 +5061,18 @@ if ~hasInstrument
     return;
 end
 kinds = {'voltage', 'current', 'time', 'acceleration', 'temperature', 'intensity'};
+if isFlatBody(body)
+    % flat: the kind is in the class chain, and its cell is written only when
+    % the value is inline ([the one-kind-cell rule], Jess Haley, 2026-12-03)
+    for k = 1:numel(kinds)
+        if ~isempty(did2.document.blockOf(body, kinds{k}))
+            c = kindCellOf(body, kinds{k});
+            tf = isempty(c);
+            return;
+        end
+    end
+    return;
+end
 for k = 1:numel(kinds)
     if isfield(body, kinds{k})
         blk = body.(kinds{k});
@@ -5097,11 +5121,14 @@ if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     cn = char(b.document_class.class_name);
 end
-if strcmp(cn, 'entity') && isfield(b, 'entity') && isstruct(b.entity) ...
-        && isfield(b.entity, 'type')
+e = [];
+if strcmp(cn, 'entity')
+    e = did2.document.blockOf(b, 'entity');   % either layout
+end
+if strcmp(cn, 'entity') && ~isempty(e) && isfield(e, 'type')
     % by node: the stored name is the ontology label ("recording epoch",
     % "Session"; [vocabulary nodes] L1, L2), the handle is 'epoch', 'session'
-    t = did2.build.vocabularyHandle('entity_type', b.entity.type);
+    t = did2.build.vocabularyHandle('entity_type', e.type);
     if ~isempty(t); cn = t; end
 elseif ~isempty(cn)
     cn = did2.convert.statementKind(b);
@@ -5109,10 +5136,65 @@ end
 end
 
 function v = baseField(b, name)
+% B's `base` field NAME as char, '' when absent. A FLAT document (isFlatBody)
+% keeps the two fields `base` declares, `id` and `creation_timestamp`, at its
+% top level (did-schema #414, [flat document layout is the target], Jess
+% Haley, 2026-11-30); any other name ('name', 'datestamp') is not a base
+% field there and reads as '' (a flat entity's own `name` is not base.name).
 v = '';
-if isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
+if isFlatBody(b)
+    names = {name};
+    if strcmp(name, 'creation_timestamp')
+        % both names: [document_creation_timestamp] renames it (siblings first)
+        names = {'creation_timestamp', 'document_creation_timestamp'};
+    end
+    if any(strcmp(name, {'id', 'creation_timestamp'}))
+        for f = names
+            if isfield(b, f{1}) && ~isempty(b.(f{1}))
+                x = b.(f{1});
+                if ischar(x) || isstring(x); v = char(x); end
+                break;
+            end
+        end
+    end
+elseif isstruct(b) && isfield(b, 'base') && isstruct(b.base) && isfield(b.base, name)
     x = b.base.(name);
     if ischar(x) || isstring(x); v = char(x); end
+end
+end
+
+function tf = isFlatBody(b)
+% a FLAT v2 document: top-level `id` and no `base` block, the shape
+% did2.document.idOf reads as flat (did-schema #414). Every did_v1 document,
+% and every v2 document while did-schema has no "layout": "flat", is nested.
+tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
+end
+
+function c = kindCellOf(b, kind)
+% the value cell of B's value kind KIND ('term', 'voltage', ...), [] when B
+% holds none. NESTED: B.(KIND).value, as before. FLAT: the cell
+% did2.schema.cache/valueCellIn reads, the field named for the kind ([a
+% quantity cell is named for its kind], Jess Haley, 2026-12-02; [no kind
+% value alias], 2026-12-03), when KIND is in B's class chain; KIND '' takes
+% the cell of whatever kind B has.
+c = [];
+if ~isstruct(b) || ~isscalar(b); return; end
+if isFlatBody(b)
+    if ~isempty(kind) && isempty(did2.document.blockOf(b, kind)); return; end
+    c = did2.schema.cache.shared().valueCellIn(b);
+elseif ~isempty(kind) && isfield(b, kind) && isstruct(b.(kind)) && isscalar(b.(kind)) ...
+        && isfield(b.(kind), 'value')
+    c = b.(kind).value;
+end
+end
+
+function b = setBlockField(b, block, field, v)
+% B with class BLOCK's FIELD set to V where B keeps it: at the top level of a
+% FLAT document (isFlatBody), else in the block, as before
+if isFlatBody(b)
+    b.(field) = v;
+else
+    b.(block).(field) = v;
 end
 end
 
@@ -5221,11 +5303,11 @@ function tf = isSpikeVariable(b)
 % a statement whose variable is GO:0001508 "action potential" (by node), the
 % variable +migrators_j/spikewaves writes on both its calculations
 tf = false;
-if ~isstruct(b) || ~isfield(b, 'statement') || ~isstruct(b.statement) ...
-        || ~isfield(b.statement, 'variable')
+st = did2.document.blockOf(b, 'statement');   % either layout
+if isempty(st) || ~isfield(st, 'variable')
     return;
 end
-v = b.statement.variable;
+v = st.variable;
 tf = isstruct(v) && isfield(v, 'node') && strcmpi(char(v.node), 'GO:0001508');
 end
 
@@ -5262,9 +5344,9 @@ for k = find(strcmp(classOf, 'time_reference'))
     b = bodies{k};
     f = depValueOf(b, 'frame_id');
     o = depValueOf(b, 'clock_owner_id');
-    if isempty(f) || isempty(o) || ~isfield(b, 'time_reference') ...
-            || ~isfield(b.time_reference, 'value'); continue; end
-    key = readingKeyOf(f, b.time_reference.value);
+    tr = did2.document.blockOf(b, 'time_reference');   % either layout
+    if isempty(f) || isempty(o) || isempty(tr) || ~isfield(tr, 'value'); continue; end
+    key = readingKeyOf(f, tr.value);
     if isempty(key); continue; end
     if isKey(owners, key)
         owners(key) = unique([owners(key), {o}]);
@@ -5286,7 +5368,7 @@ for j = 1:numel(appended)
     a = appended{j};
     if isa(a, 'did2.document'); a = a.toStruct(); end
     if ~strcmp(classNameOf(a), 'time_reference'); continue; end
-    id = char(a.base.id);
+    id = char(did2.document.idOf(a));
     if isKey(seen, id)
         keep(j) = false;
     else
@@ -5326,7 +5408,7 @@ function crefs = ownedByExtent(crefs, owners, epochId, sessionId)
 for c = 1:numel(crefs)
     t = crefs{c};
     if ~isempty(depValueOf(t, 'clock_owner_id')); continue; end
-    key = readingKeyOf(epochId, t.time_reference.value);
+    key = readingKeyOf(epochId, did2.document.blockOf(t, 'time_reference').value);
     if isempty(key) || ~isKey(owners, key) || ~isscalar(owners(key)); continue; end
     o = owners(key);
     t = setClockOwner(t, o{1});
@@ -5337,15 +5419,15 @@ end
 function t = setClockOwner(t, owner)
 % the same time with clock_owner_id OWNER, under the id did2.convert.epochTime
 % gives (epoch, clock, owner)
-v = t.time_reference.value;
+v = did2.document.blockOf(t, 'time_reference').value;   % either layout
 frame = depValueOf(t, 'frame_id');
 clk = 'dev_local_time';
 if isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
     clk = 'exp_global_time';
     if endsWith(char(v.start.datetime), 'Z'); clk = 'utc'; end
 end
-t.base.id = did2.convert.contentId(sprintf('epoch time %s on %s', clk, owner), ...
-    struct('base', struct('id', frame)));
+t = did2.document.setIdOf(t, did2.convert.contentId( ...
+    sprintf('epoch time %s on %s', clk, owner), struct('base', struct('id', frame))));
 d = reshape(t.depends_on, 1, []);
 row = d(1);
 for f = reshape(fieldnames(row), 1, [])

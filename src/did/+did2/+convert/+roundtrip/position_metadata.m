@@ -53,7 +53,7 @@ if isempty(obs)
     spec.unplaced{end+1} = 'no observation was emitted';
     return;
 end
-[vnode, vname] = termParts(getIn(obs, 'statement', 'variable'));
+[vnode, vname] = termParts(getIn(did2.document.blockOf(obs, 'statement'), 'variable'));
 if ~(sameCurie(vnode, 'PATO:0000140') || (isempty(vnode) && strcmp(vname, 'position')))
     spec.unplaced{end+1} = sprintf('the observation''s variable is "%s", not position', vnode);
 end
@@ -66,7 +66,7 @@ if numel(tr) ~= 1
 else
     hit = 0;
     for k = 1:numel(bodies)
-        if ~used(k) && strcmp(char(getIn(bodies{k}, 'base', 'id')), tr{1})
+        if ~used(k) && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), tr{1})
             hit = k;
             break;
         end

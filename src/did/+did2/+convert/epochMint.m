@@ -1139,7 +1139,8 @@ for m = 1:numel(minted)
 end
 for m = 1:numel(minted)
     epochBody = minted{m};
-    key = pairKey(did2.schema.cache.sessionIdOf(epochBody), epochBody.entity.local_identifier);
+    key = pairKey(did2.schema.cache.sessionIdOf(epochBody), ...
+        did2.document.blockOf(epochBody, 'entity').local_identifier);   % either layout
     if ~isKey(clocksByKey, key); continue; end
     sessionDocumentId = depValueOf(epochBody, 'session_id');
     if isempty(sessionDocumentId)
@@ -1250,14 +1251,14 @@ for k = 1:n
     % The parked string leaves in the same step the edge arrives. Leaving both
     % would store one fact twice with nothing saying which is authoritative --
     % the defect open item #69 exists for.
-    if isfield(b, 'method') && isstruct(b.method) && isscalar(b.method) ...
-            && isfield(b.method, 'parameters') ...
-            && (isstruct(b.method.parameters) || iscell(b.method.parameters))
+    mb = did2.document.blockOf(b, 'method');   % either layout (a standalone method)
+    if ~isempty(mb) && isfield(mb, 'parameters') ...
+            && (isstruct(mb.parameters) || iscell(mb.parameters))
         % #88: the parked string is the 'epochid' parameter entry; the edge
         % now says it, so the entry goes. The list is a struct array when
         % built and may be a cell of structs once it has been through a
         % document round trip (ragged entries), so both are read.
-        ps = b.method.parameters;
+        ps = mb.parameters;
         keepP = true(1, numel(ps));
         for ii = 1:numel(ps)
             if iscell(ps); e = ps{ii}; else; e = ps(ii); end
@@ -1265,9 +1266,17 @@ for k = 1:n
                 && isfield(e.variable, 'name') ...
                 && strcmp(char(e.variable.name), 'epochid'));
         end
-        b.method.parameters = ps(keepP);
-        if isempty(b.method.parameters)
-            b.method = rmfield(b.method, 'parameters');
+        if isFlatBody(b)
+            % flat: the method's fields are the document's top level
+            b.parameters = ps(keepP);
+            if isempty(b.parameters)
+                b = rmfield(b, 'parameters');
+            end
+        else
+            b.method.parameters = ps(keepP);
+            if isempty(b.method.parameters)
+                b.method = rmfield(b.method, 'parameters');
+            end
         end
     end
     bodies{k} = b;
@@ -2737,8 +2746,9 @@ for k = 1:numel(result.migrated)
         b = result.migrated{k}.toStruct();
         if ~strcmp(classNameOf(b), 'epoch'); continue; end
         lid = '';
-        if isfield(b, 'entity') && isstruct(b.entity)
-            lid = charField(b.entity, {'local_identifier'});
+        e = did2.document.blockOf(b, 'entity');   % either layout
+        if ~isempty(e)
+            lid = charField(e, {'local_identifier'});
         end
         sid = baseField(b, 'session_id');
         if isempty(sid); sid = depValueOf(b, 'session_id'); end
@@ -2804,8 +2814,9 @@ for k = 1:numel(result.migrated)
     docIdx(char(did2.document.idOf(b))) = k;
     if ~strcmp(classNameOf(b), 'time_reference'); continue; end
     f = depValueOf(b, 'frame_id');
-    if isempty(f) || ~isfield(b, 'time_reference') || ~isfield(b.time_reference, 'value'); continue; end
-    v = b.time_reference.value;
+    tr = did2.document.blockOf(b, 'time_reference');   % either layout
+    if isempty(f) || isempty(tr) || ~isfield(tr, 'value'); continue; end
+    v = tr.value;
     if ~isfield(v, 'start') || ~isstruct(v.start); continue; end
     clk = '';
     if isfield(v.start, 'seconds') && ~isempty(v.start.seconds) && strcmp(depValueOf(b, 'origin_id'), f)
@@ -2816,10 +2827,10 @@ for k = 1:numel(result.migrated)
     end
     if isempty(clk); continue; end
     tol = 0;
-    if isfield(b.time_reference, 'clock_tolerance') && isstruct(b.time_reference.clock_tolerance) ...
-            && isfield(b.time_reference.clock_tolerance, 'seconds') ...
-            && ~isempty(b.time_reference.clock_tolerance.seconds)
-        tol = double(b.time_reference.clock_tolerance.seconds);
+    if isfield(tr, 'clock_tolerance') && isstruct(tr.clock_tolerance) ...
+            && isfield(tr.clock_tolerance, 'seconds') ...
+            && ~isempty(tr.clock_tolerance.seconds)
+        tol = double(tr.clock_tolerance.seconds);
     end
     e = struct('id', char(did2.document.idOf(b)), 'clock', clk, 'tol', tol);
     if isKey(times, f); times(f) = [times(f), e]; else; times(f) = e; end
@@ -3208,7 +3219,7 @@ owned = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(batch)
     b = bodyOf(batch{k});
     if ~isTimeWithReading(b) || isempty(depValueOf(b, 'clock_owner_id')); continue; end
-    key = readingKey(depValueOf(b, 'frame_id'), b.time_reference.value);
+    key = readingKey(depValueOf(b, 'frame_id'), did2.document.blockOf(b, 'time_reference').value);
     if isempty(key); continue; end
     id = char(did2.document.idOf(b));
     if isKey(owned, key)
@@ -3223,7 +3234,7 @@ drop = false(1, numel(added));
 for k = 1:numel(added)
     b = bodyOf(added{k});
     if ~isTimeWithReading(b) || ~isempty(depValueOf(b, 'clock_owner_id')); continue; end
-    key = readingKey(depValueOf(b, 'frame_id'), b.time_reference.value);
+    key = readingKey(depValueOf(b, 'frame_id'), did2.document.blockOf(b, 'time_reference').value);
     if isempty(key) || ~isKey(owned, key) || ~isscalar(owned(key)); continue; end
     target = owned(key);
     renamed(char(did2.document.idOf(b))) = target{1};
@@ -3265,9 +3276,10 @@ end
 
 function tf = isTimeWithReading(b)
 % a time-model time_reference holding a value
-tf = isstruct(b) && strcmp(classNameOf(b), 'time_reference') ...
-    && isfield(b, 'time_reference') && isfield(b.time_reference, 'value') ...
-    && isstruct(b.time_reference.value);
+tf = false;
+if ~isstruct(b) || ~strcmp(classNameOf(b), 'time_reference'); return; end
+tr = did2.document.blockOf(b, 'time_reference');   % either layout
+tf = ~isempty(tr) && isfield(tr, 'value') && isstruct(tr.value);
 end
 
 function key = readingKey(frame, v)
@@ -3350,15 +3362,17 @@ renamed = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:numel(bodies)
     t = bodies{k};
     if ~isstruct(t) || ~strcmp(classNameOf(t), 'time_reference') ...
-            || ~isempty(depValueOf(t, 'clock_owner_id')) ...
-            || ~isfield(t, 'time_reference') || ~isfield(t.time_reference, 'value') ...
-            || ~isstruct(t.time_reference.value) || ~isfield(t.time_reference.value, 'start')
+            || ~isempty(depValueOf(t, 'clock_owner_id'))
+        continue;
+    end
+    tr = did2.document.blockOf(t, 'time_reference');   % either layout
+    if isempty(tr) || ~isfield(tr, 'value') || ~isstruct(tr.value) || ~isfield(tr.value, 'start')
         continue;
     end
     f = depValueOf(t, 'frame_id');
     if isempty(f) || ~isKey(ownerOfEpoch, f) || isempty(ownerOfEpoch(f)); continue; end
     owner = ownerOfEpoch(f);
-    v = t.time_reference.value;
+    v = tr.value;
     clk = 'dev_local_time';
     if isstruct(v.start) && isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
         clk = 'exp_global_time';
@@ -3405,11 +3419,14 @@ if isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     cn = char(b.document_class.class_name);
 end
-if strcmp(cn, 'entity') && isfield(b, 'entity') && isstruct(b.entity) ...
-        && isfield(b.entity, 'type')
+e = [];
+if strcmp(cn, 'entity')
+    e = did2.document.blockOf(b, 'entity');   % either layout
+end
+if strcmp(cn, 'entity') && ~isempty(e) && isfield(e, 'type')
     % by node: the stored name is the ontology label ("recording epoch",
     % "Session"; [vocabulary nodes] L1, L2), the handle is 'epoch', 'session'
-    t = did2.build.vocabularyHandle('entity_type', b.entity.type);
+    t = did2.build.vocabularyHandle('entity_type', e.type);
     if ~isempty(t); cn = t; end
 elseif strcmp(cn, 'method')
     % its own name (did-schema #88); no alias to the pre-#88 class
@@ -3813,11 +3830,11 @@ for k = 1:n
     subjBlock = '';
     if isstruct(bodies{k}) && isfield(bodies{k}, 'subject') && isstruct(bodies{k}.subject)
         subjBlock = 'subject';                       % pre-#73
-    elseif isstruct(bodies{k}) && isfield(bodies{k}, 'entity') && isstruct(bodies{k}.entity)
-        subjBlock = 'entity';                        % did-schema #88
+    elseif ~isempty(did2.document.blockOf(bodies{k}, 'entity'))
+        subjBlock = 'entity';                        % did-schema #88, either layout
     end
     if ~isempty(subjBlock)
-        lid = charField(bodies{k}.(subjBlock), {'local_identifier'});
+        lid = charField(did2.document.blockOf(bodies{k}, subjBlock), {'local_identifier'});
         if ~isempty(lid)
             if ~isKey(subjectLocalById, id);  subjectLocalById(id) = lid; end
             if ~isKey(subjectIdByLocal, lid); subjectIdByLocal(lid) = id; end
@@ -4049,6 +4066,17 @@ if ~hasInstrument
     return;
 end
 kinds = {'voltage', 'current', 'time', 'acceleration', 'temperature', 'intensity'};
+if isFlatBody(body)
+    % flat: the kind is in the class chain, and its cell is written only when
+    % the value is inline ([the one-kind-cell rule], Jess Haley, 2026-12-03)
+    for k = 1:numel(kinds)
+        if ~isempty(did2.document.blockOf(body, kinds{k}))
+            tf = isempty(did2.schema.cache.shared().valueCellIn(body));
+            return;
+        end
+    end
+    return;
+end
 for k = 1:numel(kinds)
     if isfield(body, kinds{k})
         blk = body.(kinds{k});
@@ -4134,9 +4162,32 @@ if strcmp(name, 'id') && ~isempty(did2.document.idOf(b))
     return;
 end
 v = '';
+if isFlatBody(b)
+    % a flat document keeps base's `creation_timestamp` at its top level; any
+    % other name ('session_id', 'datestamp', 'name') is not a base field there
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    if strcmp(name, 'creation_timestamp')
+        for f = {'creation_timestamp', 'document_creation_timestamp'}
+            if isfield(b, f{1}) && ~isempty(b.(f{1}))
+                x = b.(f{1});
+                if ischar(x) || isstring(x); v = char(x); end
+                break;
+            end
+        end
+    end
+    return;
+end
 if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
 x = b.base.(name);
 if ischar(x) || isstring(x); v = char(x); end
+end
+
+function tf = isFlatBody(b)
+% a FLAT v2 document: top-level `id` and no `base` block, the shape
+% did2.document.idOf reads as flat (did-schema #414, [flat document layout is
+% the target], Jess Haley, 2026-11-30). Every did_v1 document, and every v2
+% document while did-schema has no "layout": "flat", is nested.
+tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
 function b = setDep(b, name, value)
@@ -4382,15 +4433,16 @@ for k = 1:n
                 idx.systems(key) = {id};
             end
         case 'entity'
-            if isfield(b, 'entity') && isstruct(b.entity) && ~isempty(id)
-                lid = charField(b.entity, {'local_identifier'});
+            e = did2.document.blockOf(b, 'entity');   % either layout
+            if ~isempty(e) && ~isempty(id)
+                lid = charField(e, {'local_identifier'});
                 if ~isempty(lid); idx.lidOf(id) = lid; end
             end
         case 'directed_relation'
             r = [];
-            if isfield(b, 'directed_relation') && isstruct(b.directed_relation) ...
-                    && isfield(b.directed_relation, 'relation')
-                r = b.directed_relation.relation;
+            dr = did2.document.blockOf(b, 'directed_relation');   % either layout
+            if ~isempty(dr) && isfield(dr, 'relation')
+                r = dr.relation;
             end
             if ~isempty(r) && did2.build.isVocabulary(r, 'relation', 'derived_from')
                 ch = depValueOf(b, 'child_id');
@@ -4523,6 +4575,17 @@ function ts = creationTime(body)
 %   Returns '' when neither key is present, so callers keep their own
 %   fallback rather than having one imposed here.
 ts = '';
+if isFlatBody(body)
+    % flat (did-schema #414): base's creation_timestamp is at the top level
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(body, f{1}) && ~isempty(body.(f{1}))
+            ts = body.(f{1});
+            break;
+        end
+    end
+    return;
+end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
@@ -4640,10 +4703,11 @@ end
 function [clk, startV, durV] = timeModelExtent(ref)
 %TIMEMODELEXTENT A time-model epoch time's v1 clock and reading in v1's units.
 clk = ''; startV = NaN; durV = NaN;
-if ~isfield(ref, 'time_reference') || ~isfield(ref.time_reference, 'value')
+tr = did2.document.blockOf(ref, 'time_reference');   % either layout
+if isempty(tr) || ~isfield(tr, 'value')
     return;
 end
-v = ref.time_reference.value;
+v = tr.value;
 if ~isfield(v, 'start') || ~isstruct(v.start); return; end
 if isfield(v.start, 'datetime') && ~isempty(v.start.datetime)
     r0 = did2.build.datetimeReading(v.start);

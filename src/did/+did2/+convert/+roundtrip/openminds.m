@@ -64,7 +64,7 @@ arguments
 end
 
 if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'assertion')
-    [node, ~] = termParts(getIn(bodies{1}, 'statement', 'variable'));
+    [node, ~] = termParts(getIn(did2.document.blockOf(bodies{1}, 'statement'), 'variable'));
     if sameCurie(node, 'schema:copyrightYear')
         [v1, spec] = copyrightInverse(bodies{1}, ctx);
         return;
@@ -97,7 +97,7 @@ if ~isempty(dataset)
             continue;
         end
         if strcmp(did2.build.vocabularyHandle('relation', ...
-                getIn(b, 'directed_relation', 'relation')), 'copyright_holder')
+                getIn(did2.document.blockOf(b, 'directed_relation'), 'relation')), 'copyright_holder')
             p = edgeIds(b, 'parent_id');
             holders = [holders, p]; %#ok<AGROW>
             orders = [orders, repmat(relationOrder(b), 1, numel(p))]; %#ok<AGROW>
@@ -140,7 +140,7 @@ end
 function o = relationOrder(b)
 % a directed_relation's `order`, -1 (unordered) when it states none
 o = -1;
-v = getIn(b, 'directed_relation', 'order');
+v = getIn(did2.document.blockOf(b, 'directed_relation'), 'order');
 if isnumeric(v) && isscalar(v) && isfinite(v)
     o = double(v);
 end

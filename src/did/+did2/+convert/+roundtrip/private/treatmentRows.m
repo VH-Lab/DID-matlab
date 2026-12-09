@@ -36,7 +36,7 @@ for k = 1:numel(p.chemicals)
     end
     if isempty(value)
         cid = '';
-        [v, ok] = getIn(c, 'base', 'id');
+        [v, ok] = getIn(did2.document.blockOf(c, 'base'), 'id');
         if ok; cid = char(v); end
         j = find(strcmp(doseIngIds, cid), 1);
         if ~isempty(j) && j <= numel(doseIng)
