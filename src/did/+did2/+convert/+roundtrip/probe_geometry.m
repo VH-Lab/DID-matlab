@@ -62,7 +62,7 @@ for k = 1:numel(bodies)
     if ~strcmp(classNameOf(b), 'observation')
         continue;
     end
-    [vnode, vname] = termParts(getIn(b, 'statement', 'variable'));
+    [vnode, vname] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     row = axisRow(AXES, vnode, vname);
     if isempty(row) || isfield(blk, AXES{row, 1})
         continue;
@@ -97,7 +97,7 @@ for k = find(~used)
     b = bodies{k};
     if strcmp(classNameOf(b), 'coordinate_system')
         used(k) = true;
-        frameIds{end+1} = char(getIn(b, 'base', 'id')); %#ok<AGROW>
+        frameIds{end+1} = char(getIn(did2.document.blockOf(b, 'base'), 'id')); %#ok<AGROW>
         frameReferents = [frameReferents, edgeIds(b, 'referent_id')]; %#ok<AGROW>
     end
 end
@@ -118,7 +118,7 @@ for k = find(~used)
     b = bodies{k};
     % [variable terms batch 1] (Jess Haley, 2026-11-19): NCIT:C99285 "Model
     % Number", by node; 'probe model' (no node) before that decision
-    [vnode, vname] = termParts(getIn(b, 'statement', 'variable'));
+    [vnode, vname] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     vnode = strtrim(char(vnode));
     isModel = strcmpi(vnode, 'NCIT:C99285') ...
         || (isempty(vnode) && any(strcmpi(vname, {'probe model', 'Model Number'})));

@@ -449,7 +449,7 @@ for k = 1:numel(q)
     pendingAnchors(end+1) = anchorInfo; %#ok<AGROW>
     ids = {};
     for j = 1:numel(bathBodies)
-        if isstruct(bathBodies{j}) && isfield(bathBodies{j}, 'base') ...
+        if isstruct(bathBodies{j}) && ~isempty(did2.document.idOf(bathBodies{j})) ...
                 && ~strcmp(char(did2.document.idOf(bathBodies{j})), anchorInfo.anchor_id)
             ids{end+1} = char(did2.document.idOf(bathBodies{j})); %#ok<AGROW>
         end

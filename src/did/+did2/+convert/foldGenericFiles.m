@@ -1589,10 +1589,18 @@ body = did2.build.opaqueBody(ownerId, format, ...
     'Id', recId, 'SessionId', sessionId, 'CreationTimestamp', created, ...
     'Validate', false);
 if isOmeZarr && ~isempty(keys) && ~isempty(keys.dimensions)
-    if ~isfield(body, 'data') || ~isstruct(body.data); body.data = struct(); end
-    body.data.dimensions = keys.dimensions;
-    if ~isempty(keys.covariates)
-        body.data.covariates = keys.covariates;
+    if isstruct(body) && ~isfield(body, 'base') && isfield(body, 'id')
+        % a FLAT body (did-schema #414): `data`'s fields are its top level
+        body.dimensions = keys.dimensions;
+        if ~isempty(keys.covariates)
+            body.covariates = keys.covariates;
+        end
+    else
+        if ~isfield(body, 'data') || ~isstruct(body.data); body.data = struct(); end
+        body.data.dimensions = keys.dimensions;
+        if ~isempty(keys.covariates)
+            body.data.covariates = keys.covariates;
+        end
     end
 end
 % NOT HELD: the one member is recorded BY LOCATION, ingest 0, exactly as
@@ -1765,7 +1773,9 @@ end
 function base = freshBase(src, id)
 % no `name`: V2 `base` has none ([base.name kept until retire classes leave])
 sessionId = ''; ds = did2.convert.migrationTime();
-if isstruct(src) && isfield(src, 'base') && isstruct(src.base)
+% the source's session and creation time, nested or flat (a flat source has
+% top-level `id` and no `base` block; creationTime reads either)
+if isstruct(src) && ((isfield(src, 'base') && isstruct(src.base)) || isfield(src, 'id'))
     sessionId = did2.schema.cache.sessionIdOf(src);
     ds0 = creationTime(src);
     if ~isempty(ds0)
@@ -1876,6 +1886,18 @@ function ts = creationTime(body)
 %   Returns '' when neither key is present, so callers keep their own
 %   fallback rather than having one imposed here.
 ts = '';
+if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
+    % a FLAT document (did-schema #414, [flat document layout is the target],
+    % Jess Haley, 2026-11-30): base's creation_timestamp is at the top level
+    % both names: [document_creation_timestamp] renames it (siblings first)
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(body, f{1}) && ~isempty(body.(f{1}))
+            ts = body.(f{1});
+            break;
+        end
+    end
+    return;
+end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end

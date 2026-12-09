@@ -31,7 +31,7 @@ end
 id = char(id);
 d = [];
 for j = 1:numel(bodies)
-    if strcmp(char(getIn(bodies{j}, 'base', 'id')), id)
+    if strcmp(char(getIn(did2.document.blockOf(bodies{j}, 'base'), 'id')), id)
         d = bodies{j};
         k = j;
         break;

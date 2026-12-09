@@ -101,7 +101,7 @@ if ~isscalar(devIds)
 end
 rigName = fieldText(getIn(bodies{k}, sysClass), 'name');
 j = find(cellfun(@(b) isEntityOfType(b, 'device') ...
-    && strcmp(char(getIn(b, 'base', 'id')), devIds{1}), bodies), 1);
+    && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), devIds{1}), bodies), 1);
 if isempty(j)
     spec.unplaced{end+1} = sprintf('the device %s the acquisition_system names was not emitted', devIds{1});
     return;

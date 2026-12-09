@@ -51,7 +51,7 @@ if isempty(ob)
     spec.unplaced{end+1} = 'no opaque_body was emitted';
 else
     owner = edgeIds(ob, 'owner_id');
-    if ~isequal(owner, {char(getIn(leaf, 'base', 'id'))})
+    if ~isequal(owner, {char(getIn(did2.document.blockOf(leaf, 'base'), 'id'))})
         spec.unplaced{end+1} = 'the opaque_body is not owned by the calculation';
     end
     d = fieldText(getIn(ob, 'data_body'), 'notes');   % [one free-text field: notes]

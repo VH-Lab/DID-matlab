@@ -69,7 +69,7 @@ if numel(sw) ~= 1
     spec.unplaced{end+1} = sprintf('the observation names %d software entities, not one', numel(sw));
 else
     for k = 1:n
-        if ~used(k) && strcmp(char(getIn(bodies{k}, 'base', 'id')), sw{1})
+        if ~used(k) && strcmp(char(getIn(did2.document.blockOf(bodies{k}, 'base'), 'id')), sw{1})
             used(k) = true;
         end
     end

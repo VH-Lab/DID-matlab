@@ -41,7 +41,7 @@ used = false(1, n);
 ids = cell(1, n);
 for k = 1:n
     ids{k} = '';
-    [v, ok] = getIn(bodies{k}, 'base', 'id');
+    [v, ok] = getIn(did2.document.blockOf(bodies{k}, 'base'), 'id');
     if ok && ~isempty(v); ids{k} = char(v); end
 end
 
@@ -100,7 +100,7 @@ if isscalar(entity)
                     end
                 case 'assertion'
                     if ~isequal(edgeIds(b, 'entity_id'), entity); continue; end
-                    [node, ~] = termParts(getIn(b, 'statement', 'variable'));
+                    [node, ~] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
                     if isempty(p.site) && sameCurie(node, 'UBERON:0000061')
                         p.site = b;
                         used(k) = true;
@@ -121,7 +121,7 @@ for k = 1:n
     b = bodies{k};
     switch classNameOf(b)
         case 'observation'
-            [node, ~] = termParts(getIn(b, 'statement', 'variable'));
+            [node, ~] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
             if isempty(p.site) && sameCurie(node, 'NCIT:C13717') ...
                     && isequal(edgeIds(b, 'entity_id'), subject)
                 p.site = b;

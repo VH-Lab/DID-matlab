@@ -71,9 +71,9 @@ for k = 1:numel(rels)
     r = rels{k};
     child = edgeOf(r, 'child_id');
     parent = edgeOf(r, 'parent_id');
-    isMember = isfield(r, 'directed_relation') && isstruct(r.directed_relation) ...
-        && isfield(r.directed_relation, 'relation') ...
-        && strcmp(did2.build.vocabularyHandle('relation', r.directed_relation.relation), 'member_of');
+    dr = did2.document.blockOf(r, 'directed_relation');   % either layout (did-schema #414)
+    isMember = ~isempty(dr) && isfield(dr, 'relation') ...
+        && strcmp(did2.build.vocabularyHandle('relation', dr.relation), 'member_of');
     if isMember && strcmp(parent, base.id) && ~isempty(child)
         members{end+1} = child; %#ok<AGROW>
     else

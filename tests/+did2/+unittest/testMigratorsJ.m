@@ -3772,7 +3772,10 @@ verifyEqual(testCase, did2.unittest.helpers.notesOf(ds.documentProperties.entity
     'A dataset of worms.');   % `notes` ([one free-text field: notes])
 verifyEqual(testCase, textAboutJ(out.migrated, id, 'Abbreviation'), {'BigWorm'});
 verifyEqual(testCase, textAboutJ(out.migrated, id, 'version number'), {'1.0.0'});
-verifyEqual(testCase, textAboutJ(out.migrated, id, 'version innovation'), {'first release'});
+% [version innovation is release notes] (Jess Haley, 2026-12-08): the variable
+% is schema:releaseNotes, written with the registry's label when it holds one
+rn = did2.convert.registeredTerm('schema:releaseNotes', 'version innovation');
+verifyEqual(testCase, textAboutJ(out.migrated, id, rn.name), {'first release'});
 lic = assertionAboutJ(out.migrated, id, 'License');
 % [migrator writes the registry spelling] (Jess Haley, 2026-10-26): the SPDX id
 % is the node, and a licence the registry holds carries the registry's label

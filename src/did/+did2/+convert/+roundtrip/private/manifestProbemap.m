@@ -126,8 +126,8 @@ for k = ctxReferrers(ctx, nav)
     b = ctx.docs{k};
     if did2.convert.isAcquisitionConfiguration(classNameOf(b)) ...
             && any(strcmp(edgeIds(b, 'epoch_file_pattern_id'), nav))
-        systems{end+1} = char(b.base.id); %#ok<AGROW>
-        wiredTo = [wiredTo, {char(b.base.id)}, edgeIds(b, 'device_id')]; %#ok<AGROW>
+        systems{end+1} = char(did2.document.idOf(b)); %#ok<AGROW>
+        wiredTo = [wiredTo, {char(did2.document.idOf(b))}, edgeIds(b, 'device_id')]; %#ok<AGROW>
     end
 end
 
@@ -142,14 +142,14 @@ for a = ctxReferrers(ctx, epochId)
             || ~any(strcmp(edgeIds(anchor, 'referent_id'), epochId))
         continue;
     end
-    for s = ctxReferrers(ctx, char(anchor.base.id))
+    for s = ctxReferrers(ctx, char(did2.document.idOf(anchor)))
         st = ctx.docs{s};
-        if isWiring(st, char(anchor.base.id), wiredTo)
+        if isWiring(st, char(did2.document.idOf(anchor)), wiredTo)
             wirings(end+1) = s; %#ok<AGROW>
             continue;
         end
         if ~any(strcmp(classNameOf(st), {'observation', 'manipulation'})) ...
-                || ~any(strcmp(edgeIds(st, 'time_reference_id'), char(anchor.base.id)))
+                || ~any(strcmp(edgeIds(st, 'time_reference_id'), char(did2.document.idOf(anchor))))
             continue;
         end
         if ~any(strcmp(systemIdOf(st, ctx), systems))
@@ -225,7 +225,7 @@ end
 
 function tf = isChannelGroupOwner(st, prefixes)
 % a statement whose variable is a channel-type term (NOT A ROW, above)
-[node, ~] = termParts(getIn(st, 'statement', 'variable'));
+[node, ~] = termParts(getIn(did2.document.blockOf(st, 'statement'), 'variable'));
 tf = ~isempty(prefixOf(prefixes, node));
 end
 
@@ -237,7 +237,7 @@ tf = false;
 if ~strcmp(classNameOf(b), 'directed_relation')
     return;
 end
-[node, ~] = termParts(getIn(getIn(b, 'directed_relation'), 'relation'));
+[node, ~] = termParts(getIn(did2.document.blockOf(b, 'directed_relation'), 'relation'));
 tf = strcmp(curieKeyOf(node), curieKeyOf('RO:0002170')) ...
     && any(strcmp(edgeIds(b, 'time_reference_id'), anchorId)) ...
     && any(ismember(edgeIds(b, 'parent_id'), systems));
@@ -257,8 +257,8 @@ instrumentId = firstEdge(w, 'child_id');
 % (the rig: the parent, or the acquisition_system whose device the parent is)
 sysId = firstEdge(w, 'parent_id');
 sys = rigSystem(sysId, {}, ctx);
-if ~isempty(sys); sysId = char(sys.base.id); end
-st = struct('base', struct('id', getIn(w, 'base', 'id')), ...
+if ~isempty(sys); sysId = char(did2.document.idOf(sys)); end
+st = struct('base', struct('id', getIn(did2.document.blockOf(w, 'base'), 'id')), ...
     'depends_on', struct('name', {'instrument_id', 'acquisition_system_id', ...
     'time_reference_id'}, 'value', {instrumentId, sysId, ...
     firstEdge(w, 'time_reference_id')}));
@@ -272,9 +272,9 @@ if isempty(subjectId) && isDeviceEntity(ctxDoc(ctx, instrumentId))
     isDeferred = true;   % NDI's second pass reads the v1 subject_id
 elseif isempty(subj)
     why{end+1} = sprintf('wiring %s: its element %s names no subject in the batch', ...
-        char(getIn(w, 'base', 'id')), instrumentId);
+        char(getIn(did2.document.blockOf(w, 'base'), 'id')), instrumentId);
 else
-    subject = fieldText(getIn(subj, 'entity'), 'local_identifier');
+    subject = fieldText(did2.document.blockOf(subj, 'entity'), 'local_identifier');
 end
 cols = strsplit(rowText, tab, 'CollapseDelimiters', false);
 cols{5} = subject;
@@ -301,7 +301,7 @@ for k = ctxReferrers(ctx, elementId)
     end
     parent = edgeIds(b, 'parent_id');
     if ~isscalar(parent); continue; end
-    handle = did2.build.vocabularyHandle('relation', getIn(b, 'directed_relation', 'relation'));
+    handle = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(b, 'directed_relation'), 'relation'));
     if strcmp(handle, 'derived_from') && isempty(derived)
         derived = parent{1};
     end
@@ -321,9 +321,9 @@ ref = '';
 instrumentId = firstEdge(st, 'instrument_id');
 inst = ctxDoc(ctx, instrumentId);
 if isempty(inst)
-    why{end+1} = sprintf('statement %s: its instrument is not in the batch', char(st.base.id));
+    why{end+1} = sprintf('statement %s: its instrument is not in the batch', char(did2.document.idOf(st)));
 else
-    instEntity = getIn(inst, 'entity');
+    instEntity = did2.document.blockOf(inst, 'entity');
     [name, r] = did2.convert.elementNameReferenceApart(fieldText(instEntity, 'name'), ...
         fieldText(instEntity, 'local_identifier'));
     if isnumeric(r) && isscalar(r) && isfinite(r) && r == round(r)
@@ -344,7 +344,7 @@ dev = '';
 ac = ctxDoc(ctx, firstEdge(st, 'acquisition_channels_id'));
 sys = ctxDoc(ctx, systemIdOf(st, ctx));
 if isempty(sys)
-    why{end+1} = sprintf('statement %s: its acquisition system is not in the batch', char(st.base.id));
+    why{end+1} = sprintf('statement %s: its acquisition system is not in the batch', char(did2.document.idOf(st)));
 else
     % its own name field, under either class name ([acquisition
     % configuration renamed]); its block is named after its class
@@ -357,7 +357,7 @@ else
     if ~isempty(ac)
         [groups, bad] = channelText(getIn(ac, 'acquisition_channels'), prefixes);
     else
-        [groups, bad] = wiringText(st, ctx, [{char(sys.base.id)}, edgeIds(sys, 'device_id')], prefixes);
+        [groups, bad] = wiringText(st, ctx, [{char(did2.document.idOf(sys))}, edgeIds(sys, 'device_id')], prefixes);
     end
     why = [why, bad];
     if ~isempty(groups)
@@ -368,9 +368,9 @@ end
 subj = ctxDoc(ctx, firstEdge(st, 'entity_id'));
 subject = '';
 if isempty(subj)
-    why{end+1} = sprintf('statement %s: its entity is not in the batch', char(st.base.id));
+    why{end+1} = sprintf('statement %s: its entity is not in the batch', char(did2.document.idOf(st)));
 else
-    subject = fieldText(getIn(subj, 'entity'), 'local_identifier');
+    subject = fieldText(did2.document.blockOf(subj, 'entity'), 'local_identifier');
 end
 rowText = strjoin({name, ref, elType, dev, subject}, tab);
 end
@@ -388,7 +388,7 @@ for k = ctxReferrers(ctx, instrumentId)
             || ~any(strcmp(edgeIds(b, 'entity_id'), instrumentId))
         continue;
     end
-    [~, variable] = termParts(getIn(b, 'statement', 'variable'));
+    [~, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     if strcmpi(variable, 'element type')
         [~, elType] = termParts(getIn(b, 'term', 'value'));
         return;
@@ -407,7 +407,7 @@ if isscalar(kindNodes)
     % term the row's observation carries; with none, the kind's general type
     % (a bare patch or sharp row)
     mode = '';
-    m = getIn(st, 'interaction', 'method');
+    m = getIn(did2.document.blockOf(st, 'interaction'), 'method');
     if isstruct(m) && isscalar(m) && isfield(m, 'term')
         [mode, ~] = termParts(m.term);
     end
@@ -419,7 +419,7 @@ if isscalar(kindNodes)
         return;
     end
 end
-why = sprintf('statement %s: its instrument states no element type', char(st.base.id));
+why = sprintf('statement %s: its instrument states no element type', char(did2.document.idOf(st)));
 end
 
 function id = systemIdOf(st, ctx)
@@ -464,7 +464,7 @@ for tt = times
         if any(seen == k); continue; end
         b = ctx.docs{k};
         if ~strcmp(classNameOf(b), 'directed_relation'); continue; end
-        blk = getIn(b, 'directed_relation');
+        blk = did2.document.blockOf(b, 'directed_relation');
         [node, ~] = termParts(getIn(blk, 'relation'));
         if ~strcmp(curieKeyOf(node), curieKeyOf('RO:0002170')); continue; end
         if ~any(strcmp(edgeIds(b, 'child_id'), instrumentId)) ...
@@ -481,7 +481,7 @@ if isempty(hits)
 end
 if numel(hits) > 1
     why{end+1} = sprintf('statement %s: its probe has %d wiring relations to its rig in this epoch', ...
-        char(st.base.id), numel(hits));
+        char(did2.document.idOf(st)), numel(hits));
 end
 conds = getIn(hits{1}, 'conditions');
 if isempty(conds)
@@ -605,7 +605,9 @@ end
 
 function tf = isDeviceEntity(b)
 % an `entity` of type device (by node, [vocabulary nodes] L2)
-tf = ~isempty(b) && strcmp(classNameOf(b), 'entity') && isfield(b, 'entity') ...
-    && isstruct(b.entity) && isfield(b.entity, 'type') ...
-    && did2.build.isVocabulary(b.entity.type, 'entity_type', 'device');
+tf = false;
+if isempty(b) || ~strcmp(classNameOf(b), 'entity'); return; end
+e = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
+tf = ~isempty(e) && isfield(e, 'type') ...
+    && did2.build.isVocabulary(e.type, 'entity_type', 'device');
 end
