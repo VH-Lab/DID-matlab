@@ -378,9 +378,9 @@ for k = 1:numel(planes)
     % producing machine and not its endianness.
     where = did2.schema.cache.shared().datumOrderBlock();
     if isempty(where); where = 'sampled_body'; end
-    verifyEqual(testCase, planes{k}.(where).datum_order, 'F');
-    verifyFalse(testCase, isfield(planes{k}.(where), 'byte_order') ...
-        && ~isempty(planes{k}.(where).byte_order));
+    verifyEqual(testCase, did2.document.blockOf(planes{k}, where).datum_order, 'F');
+    verifyFalse(testCase, isfield(did2.document.blockOf(planes{k}, where), 'byte_order') ...
+        && ~isempty(did2.document.blockOf(planes{k}, where).byte_order));
 end
 end
 
@@ -1179,7 +1179,7 @@ end
 
 function t = paramText(leaf, varName)
 t = '';
-p = leaf.interaction.method.parameters;
+p = did2.document.blockOf(leaf, 'interaction').method.parameters;
 for k = 1:numel(p)
     if strcmp(char(p(k).variable.name), varName)
         t = char(p(k).text);

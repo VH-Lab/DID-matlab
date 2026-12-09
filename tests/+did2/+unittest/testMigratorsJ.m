@@ -7582,8 +7582,8 @@ function e = entityByNameJ(out, name)
 e = [];
 for k = 1:numel(out)
     b = out{k};
-    if strcmp(b.document_class.class_name, 'entity') && isfield(b.entity, 'name') ...
-            && strcmp(char(b.entity.name), name)
+    if strcmp(b.document_class.class_name, 'entity') && isfield(did2.document.blockOf(b, 'entity'), 'name') ...
+            && strcmp(char(did2.document.blockOf(b, 'entity').name), name)
         e = b; return;
     end
 end
@@ -7684,7 +7684,7 @@ end
 
 function n = nParamsJ(leaf)
 n = 0;
-m = leaf.interaction.method;
+m = did2.document.blockOf(leaf, 'interaction').method;
 if ~isfield(m, 'parameters') || ~isstruct(m.parameters); return; end
 for k = 1:numel(m.parameters)
     v = m.parameters(k).variable;

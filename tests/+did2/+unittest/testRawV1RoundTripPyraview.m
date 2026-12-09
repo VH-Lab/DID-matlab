@@ -190,8 +190,13 @@ rebuilt = did2.convert.roundtrip.pyraview(ctx);
 verifyEqual(testCase, rebuilt.pyraview.label, 'high');
 old = docs;
 o = old{isObs};
-o.statement.variable = struct('node', '', 'name', 'high');
-o.statement = rmfield(o.statement, 'notes');
+if isfield(o, 'statement')   % nested: the statement block
+    o.statement.variable = struct('node', '', 'name', 'high');
+    o.statement = rmfield(o.statement, 'notes');
+else                         % flat (did-schema #414): the top level
+    o.variable = struct('node', '', 'name', 'high');
+    o = rmfield(o, 'notes');
+end
 old{isObs} = o;
 rebuiltOld = did2.convert.roundtrip.pyraview([old, {epochEntity(v1)}]);
 verifyEqual(testCase, rebuiltOld.pyraview.label, 'high', 'the old spelling is read too');

@@ -1324,8 +1324,8 @@ verifyEqual(testCase, rep.pyraview_kept_data_type_conflict, 0);
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 assertEqual(testCase, numel(obs), 1);
 % the v1 'double', normalised; the source spelling kept beside it
-verifyEqual(testCase, char(obs{1}.value.data_type), 'float64');
-verifyEqual(testCase, char(obs{1}.value.source_data_type), 'double');
+verifyEqual(testCase, char(did2.document.blockOf(obs{1}, 'value').data_type), 'float64');
+verifyEqual(testCase, char(did2.document.blockOf(obs{1}, 'value').source_data_type), 'double');
 % "a sampled_body never repeats it": no new body field
 levels = bodiesOfClass(out, 'sampled_body');
 verifyEqual(testCase, numel(levels), 2);
@@ -1382,7 +1382,7 @@ verifyNotEmpty(testCase, docById(out, 'pv_f'));
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 rec = obs(cellfun(@(b) strcmp(depVal(b, 'instrument_id'), 'el_pf'), obs));
 assertEqual(testCase, numel(rec), 1);
-verifyTrue(testCase, ~isfield(rec{1}.value, 'data_type') || isempty(rec{1}.value.data_type), ...
+verifyTrue(testCase, ~isfield(did2.document.blockOf(rec{1}, 'value'), 'data_type') || isempty(did2.document.blockOf(rec{1}, 'value').data_type), ...
     'nothing moved, so the recording observation gains no data type');
 end
 

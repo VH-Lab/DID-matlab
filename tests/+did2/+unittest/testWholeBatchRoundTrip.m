@@ -189,7 +189,11 @@ function testADocumentABatchPassChangedIsReported(testCase)
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
     if strcmp(char(did2.document.idOf(s)), 'wb_subj_1')
-        s.entity.local_identifier = 'someone else';
+        if isfield(s, 'entity')   % nested: the entity block; flat: the top level
+            s.entity.local_identifier = 'someone else';
+        else
+            s.local_identifier = 'someone else';
+        end
         result.migrated{k} = did2.document(s);
     end
 end
@@ -357,7 +361,11 @@ function testAFailureSampleNamesTheLostValues(testCase)
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
     if strcmp(char(did2.document.idOf(s)), 'wb_subj_1')
-        s.entity.local_identifier = 'someone else';
+        if isfield(s, 'entity')   % nested: the entity block; flat: the top level
+            s.entity.local_identifier = 'someone else';
+        else
+            s.local_identifier = 'someone else';
+        end
         result.migrated{k} = did2.document(s);
     end
 end
