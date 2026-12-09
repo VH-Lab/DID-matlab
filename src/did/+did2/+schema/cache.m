@@ -4016,9 +4016,14 @@ classdef cache < handle
             end
             value = block.(fieldName);
             fieldType = char(fieldDef.type);
-            logicalBlock = strcmp(fieldName, 'value') ...
+            % logical's value cell: `value` today, or the field named for the
+            % kind on a schema that names the cell so ([a quantity cell is
+            % named for its kind], Jess Haley, 2026-12-02; did-schema #414),
+            % so a flat document's cell is refused exactly as a nested one's
+            isLogicalCell = any(strcmp(fieldName, {'value', 'logical'}));
+            logicalBlock = isLogicalCell ...
                 && did2.schema.cache.declaresLogicalBlock(fieldDef);
-            if strcmp(fieldName, 'value') && isstruct(value) ...
+            if isLogicalCell && isstruct(value) ...
                     && (strcmp(fieldType, 'boolean') || logicalBlock)
                 % logical's `value`: the block {logical: true/false} ([one
                 % shape for measured numbers], Jess Haley, 2026-11-17, plan
