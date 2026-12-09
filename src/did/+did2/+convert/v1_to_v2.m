@@ -1375,6 +1375,20 @@ for k = 1:numel(bodies)
     if ~isstruct(b) || ~isscalar(b)
         continue;
     end
+    if ~isfield(b, 'base') && isfield(b, 'id')
+        % a FLAT document (did-schema #414): its classes' fields are its top
+        % level; a statement's `notes` are still not its name
+        own = {'name'};
+        if isempty(did2.document.blockOf(b, 'statement')); own{end+1} = 'notes'; end
+        for f = own
+            if isfield(b, f{1}) && (ischar(b.(f{1})) || (isstring(b.(f{1})) ...
+                    && isscalar(b.(f{1})))) && strcmp(char(b.(f{1})), name)
+                tf = true;
+                return;
+            end
+        end
+        continue;
+    end
     fns = fieldnames(b);
     for j = 1:numel(fns)
         if any(strcmp(fns{j}, skip)) || ~isstruct(b.(fns{j})) || ~isscalar(b.(fns{j}))
