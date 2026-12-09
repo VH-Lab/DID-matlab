@@ -58,6 +58,30 @@ classdef query
     %   meaningful inside a sub-query. did2.database.sqlitedb compiles it to
     %   json_each over the array (see did2.database.compileQuery).
     %
+    %   member_of_session (Proposed (not decided); did-schema #414,
+    %   flat-layout plan step 6): a document-level term that matches the
+    %   documents STATED to belong to a session, answered from a database's
+    %   session index, never from a field of the document (did-schema
+    %   docs/plans/did_v2_go_forward_class_audit.md, Jess Haley,
+    %   [session membership is stated, not stored], [a relation's
+    %   sessions], [session membership is its own table]). field is '';
+    %   param1 is a session id, or a list of them (a member of any one
+    %   matches):
+    %
+    %       q = did2.query('', 'member_of_session', sid);
+    %
+    %   A did_v1 document carried whole is a member of its own
+    %   base.session_id, which the index reads ([session membership is
+    %   stated, not stored]), so one term finds v1 and v2 documents
+    %   together ([a query may join v1 and v2 documents]).
+    %   `~member_of_session` matches a document that is a member of none of
+    %   them. What a document is a member of is known only to a database:
+    %   did2.database.sqlitedb answers the term from its `session_membership`
+    %   table and binds it (see bindMembership) for its in-memory recheck. On
+    %   one document an unbound term is an error. It is document-level, like
+    %   isa: inside a hasanyelement sub-query an element has no id and is a
+    %   member of nothing.
+    %
     %   did2.query Properties:
     %       searchstructure - struct array of the four-tuple form above.
     %
@@ -68,11 +92,13 @@ classdef query
     %       matches  - logical scalar; does this query match one document?
     %       filter   - subset (or logical mask) over a list of documents.
     %       hasNested, resolveNested - depends_on whose target is a query
+    %       hasMembership, bindMembership - member_of_session terms
     %
     %   did2.query Static Methods:
     %       all    - match every document (`isa base`).
     %       none   - match no document.
     %       searchstruct - build a single search structure.
+    %       sessionIdList - the session ids of a member_of_session term.
     %       evaluate - low-level: evaluate a searchstructure against a struct.
     %       resolvePath - low-level: resolve a `[*]`-aware dot-path.
     %
@@ -89,6 +115,7 @@ classdef query
     %       q = did2.query('s.parameters', 'hasanyelement', ...      % ONE entry
     %               and(did2.query('variable.name', 'exact_string', 'orientation'), ...
     %                   did2.query('quantity.value', 'exact_number', 45)));
+    %       q = did2.query('', 'member_of_session', sid);   % stated members
     %       q = and(q1, q2);  q = or(q1, q2);
     %       tf = q.matches(doc);
     %       hits = q.filter(docList);
@@ -216,6 +243,33 @@ classdef query
             q = obj;
             q.searchstructure = did2.query.resolveArray(obj.searchstructure, idsOf);
         end
+
+        function tf = hasMembership(obj)
+            % hasMembership - does this query hold a member_of_session term?
+            %
+            %   Such a term needs a database to evaluate (see
+            %   bindMembership). Inside `or` branches too.
+            tf = did2.query.anyMembership(obj.searchstructure);
+        end
+
+        function q = bindMembership(obj, isMember)
+            % bindMembership - give each member_of_session term its database
+            %
+            %   Q2 = q.bindMembership(ISMEMBER) returns the query with every
+            %   member_of_session term (and its negation) bound to the
+            %   function handle ISMEMBER, so Q2 can be evaluated on one
+            %   document: ISMEMBER(ID, SIDS) returns true when the document
+            %   with id ID is a member of any session in SIDS (a cellstr).
+            %   did2.database.sqlitedb binds it to a lookup in its
+            %   session_membership table. Inside `or` branches too; the
+            %   term's param2 holds the handle.
+            arguments
+                obj
+                isMember (1,1) function_handle
+            end
+            q = obj;
+            q.searchstructure = did2.query.bindArray(obj.searchstructure, isMember);
+        end
     end
 
     methods (Static)
@@ -239,6 +293,9 @@ classdef query
             end
             if any(strcmp(operation, {'hasanyelement', '~hasanyelement'}))
                 did2.query.subquerySearchstruct(param1);   % errors if not a sub-query
+            end
+            if any(strcmp(operation, {'member_of_session', '~member_of_session'}))
+                did2.query.sessionIdList(param1);   % errors if not a session id or list
             end
             ss = struct( ...
                 'field', field, ...
@@ -286,6 +343,27 @@ classdef query
             % evaluate - low-level evaluator over a single search struct
             %   or a search-struct array (AND-ed).
             tf = did2.query.evaluateAll(ss, docStruct);
+        end
+
+        function sids = sessionIdList(param1)
+            % sessionIdList - the session ids of a member_of_session term
+            %
+            %   SIDS = did2.query.sessionIdList(PARAM1): PARAM1, a text or a
+            %   list of texts (cellstr or string array), as a 1xN cellstr;
+            %   an error for anything else. did2.database.compileQuery reads
+            %   a term's sessions with it.
+            if ischar(param1) && (isrow(param1) || isempty(param1))
+                sids = {param1};
+            elseif isstring(param1) && all(~ismissing(param1(:)))
+                sids = reshape(cellstr(param1), 1, []);
+            elseif iscell(param1) && all(cellfun(@(x) ischar(x) ...
+                    || (isstring(x) && isscalar(x) && ~ismissing(x)), param1(:)))
+                sids = reshape(cellfun(@char, param1, 'UniformOutput', false), 1, []);
+            else
+                error('did2:query:badMembership', ...
+                    ['member_of_session takes a session id (text) or a list of ' ...
+                     'session ids as param1; got %s.'], class(param1));
+            end
         end
 
         function values = resolvePath(s, fieldPath)
@@ -414,6 +492,8 @@ classdef query
                     tf = ~isempty(did2.query.walkPath(doc, ss.field));
                 case 'hasmember'
                     tf = did2.query.opHasMember(doc, ss.field, ss.param1);
+                case 'member_of_session'
+                    tf = did2.query.opMemberOfSession(doc, ss.param1, ss.param2);
                 case {'exact_string', 'exact_string_anycase', 'wildcard', ...
                       'contains_string', 'regexp', ...
                       'exact_number', 'lessthan', 'lessthaneq', ...
@@ -442,6 +522,48 @@ classdef query
                     tf = isa(ss(k).param2, 'did2.query');
                 end
                 if tf, return; end
+            end
+        end
+
+        function tf = anyMembership(ss)
+            arguments
+                ss struct
+            end
+
+            tf = false;
+            for k = 1:numel(ss)
+                op = char(ss(k).operation);
+                if strcmp(op, 'or')
+                    tf = did2.query.anyMembership(ss(k).param1) ...
+                        || did2.query.anyMembership(ss(k).param2);
+                elseif any(strcmp(op, {'hasanyelement', '~hasanyelement'}))
+                    tf = did2.query.anyMembership(did2.query.subquerySearchstruct(ss(k).param1));
+                else
+                    tf = any(strcmp(op, {'member_of_session', '~member_of_session'}));
+                end
+                if tf, return; end
+            end
+        end
+
+        function ss = bindArray(ss, isMember)
+            arguments
+                ss struct
+                isMember (1,1) function_handle
+            end
+
+            for k = 1:numel(ss)
+                op = char(ss(k).operation);
+                if strcmp(op, 'or')
+                    ss(k).param1 = did2.query.bindArray(ss(k).param1, isMember);
+                    ss(k).param2 = did2.query.bindArray(ss(k).param2, isMember);
+                elseif any(strcmp(op, {'hasanyelement', '~hasanyelement'}))
+                    % bound there too: an element has no id, so it is a
+                    % member of nothing (the term is document-level)
+                    ss(k).param1 = did2.query.bindArray( ...
+                        did2.query.subquerySearchstruct(ss(k).param1), isMember);
+                elseif any(strcmp(op, {'member_of_session', '~member_of_session'}))
+                    ss(k).param2 = isMember;
+                end
             end
         end
 
@@ -552,6 +674,26 @@ classdef query
                     return;
                 end
             end
+        end
+
+        function tf = opMemberOfSession(doc, sessions, isMember)
+            % member_of_session: the database's answer (bindMembership) for
+            % this document's id
+            if ~isa(isMember, 'function_handle')
+                error('did2:query:membershipNeedsDatabase', ...
+                    ['member_of_session cannot be evaluated on one document: what ' ...
+                     'a document is stated to belong to is only known to a ' ...
+                     'database''s session index. Search a database ' ...
+                     '(did2.database.sqlitedb binds it), or bind it first with ' ...
+                     'q.bindMembership(@(id, sids) <is id a member of any of sids>).']);
+            end
+            ids = did2.query.walkPath(doc, 'base.id');
+            tf = false;
+            if isempty(ids) || ~(ischar(ids{1}) || (isstring(ids{1}) && isscalar(ids{1}))) ...
+                    || strlength(string(ids{1})) == 0
+                return;
+            end
+            tf = logical(isMember(char(ids{1}), did2.query.sessionIdList(sessions)));
         end
 
         function tf = opHasMember(doc, fieldPath, target)
@@ -872,6 +1014,7 @@ classdef query
                 'hasfield', 'hasmember', ...
                 'hasanysubfield_contains_string', ...
                 'hasanysubfield_exact_string', 'hasanyelement', ...
+                'member_of_session', ...
                 'exact_string', 'exact_string_anycase', 'contains_string', 'wildcard', ...
                 'regexp', 'exact_number', ...
                 'lessthan', 'lessthaneq', 'greaterthan', 'greaterthaneq'};

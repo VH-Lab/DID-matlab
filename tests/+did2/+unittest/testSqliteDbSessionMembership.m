@@ -102,6 +102,40 @@ rows = db.jsonById({a.get('base.id')}, {'base.name'});
 verifyEqual(testCase, rows(1).session_id, 'sess-1');
 end
 
+function testTheMembershipQueryAgreesWithBaseSessionIdToday(testCase)
+% `member_of_session` (Proposed (not decided); did-schema #414, step 6), on
+% today's schema, where each document's one membership row is its
+% documents.session_id: it returns what `base.session_id` returns, alone,
+% AND-ed with isa, and with a carried did_v1 document in the same session,
+% and the `base.session_id` answers are the ones they were
+db = testCase.TestData.db;
+a = demoA('alice', 'aaaa1111bbbb2222_session00000001');
+b = demoA('bob', 'sess-2');
+c = demoA('carol', 'aaaa1111bbbb2222_session00000001');
+v1 = makeV1Body('aaaa1111bbbb2222_sessionquery_v1');   % in aaaa1111bbbb2222_session00000001
+db.add({a, b, c});
+db.add(did2.document(v1));
+s1 = v1.base.session_id;
+bySid = rowSorted(db.searchIds(did2.query('base.session_id', 'exact_string', s1)));
+verifyEqual(testCase, bySid, rowSorted({a.get('base.id'), c.get('base.id'), v1.base.id}), ...
+    'base.session_id answers as before');
+byMembership = rowSorted(db.searchIds(did2.query('', 'member_of_session', s1)));
+fprintf('testTheMembershipQueryAgreesWithBaseSessionIdToday: %d of %d documents in %s by each\n', ...
+    numel(byMembership), db.count(), s1);
+verifyEqual(testCase, byMembership, bySid);
+for sid = {s1, 'sess-2', 'no-such-session'}
+    verifyEqual(testCase, ...
+        rowSorted(db.searchIds(did2.query('', 'member_of_session', sid{1}))), ...
+        rowSorted(db.searchIds(did2.query('base.session_id', 'exact_string', sid{1}))), sid{1});
+    verifyEqual(testCase, ...
+        rowSorted(db.searchIds(and(did2.query('', 'member_of_session', sid{1}), did2.query('', 'isa', 'demoA')))), ...
+        rowSorted(db.searchIds(and(did2.query('base.session_id', 'exact_string', sid{1}), did2.query('', 'isa', 'demoA')))), ...
+        ['isa demoA in ' sid{1}]);
+end
+verifyEqual(testCase, rowSorted(db.searchIds(did2.query('base.session_id', 'exact_string', 'sess-2'))), ...
+    {b.get('base.id')});
+end
+
 function testAV1DocumentIsInItsBaseSessionId(testCase)
 db = testCase.TestData.db;
 v1 = makeV1Body('aaaa1111bbbb2222_sessionindex_v1');
@@ -307,6 +341,11 @@ verifyEqual(testCase, double(n.n), 0);
 end
 
 % ---- helpers ----
+
+function x = rowSorted(x)
+% a cellstr as a sorted row, whatever its orientation
+x = reshape(sort(x), 1, []);
+end
 
 function doc = demoA(name, sid)
 doc = did2.document.blank('demoA');

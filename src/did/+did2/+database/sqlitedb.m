@@ -45,6 +45,14 @@ classdef sqlitedb < handle
     %       checkSessionMembership - report only: stated membership vs documents.session_id
     %       sessionMembershipMode - 'session_id' or 'stated' (what the index is built from)
     %
+    %   QUERYING BY MEMBERSHIP (Proposed (not decided); did-schema #414, step
+    %   6): `did2.query('', 'member_of_session', SID)` matches the documents
+    %   this index records as members of SID (a list: of any), in either
+    %   mode, and a carried did_v1 document by its base.session_id, which the
+    %   index records. It never reads documents.session_id
+    %   (did2.database.compileQuery, MEMBER_OF_SESSION). A `base.session_id`
+    %   query is unchanged: it still reads documents.session_id.
+    %
     %   THE SESSION INDEX (did-schema docs/plans/did_v2_go_forward_class_audit.md,
     %   Decided by Jess Haley, 2026-11-30 [session membership is stated, not
     %   stored]; 2026-12-01 [a relation's sessions], [session membership is its
@@ -3194,6 +3202,13 @@ classdef sqlitedb < handle
 
         function q = resolveNested(obj, q)
             % resolveNested - each nested depends_on target replaced by the ids it matches here
+            %
+            %   and each member_of_session term bound to this database's
+            %   session index (did2.query/bindMembership), so the in-memory
+            %   recheck asks the table the SQL reads (isSessionMember). An
+            %   index another writer left stale is rebuilt first, as
+            %   sessionsOf does. Every search entry point runs this before
+            %   it compiles.
             arguments
                 obj (1,1) did2.database.sqlitedb
                 q (1,1) did2.query
@@ -3202,6 +3217,20 @@ classdef sqlitedb < handle
             if q.hasNested()
                 q = q.resolveNested(@(inner) obj.searchIds(inner));
             end
+            if q.hasMembership()
+                obj.ensureConnection();
+                obj.ensureMembershipCurrent();
+                q = q.bindMembership(@(id, sids) obj.isSessionMember(id, sids));
+            end
+        end
+
+        function tf = isSessionMember(obj, id, sids)
+            % is the document ID a member of any session in SIDS (cellstr)?
+            % One lookup in session_membership (its document_id index).
+            rows = obj.verifiedRead(['SELECT 1 AS m FROM session_membership ' ...
+                'WHERE document_id = ? AND session_id IN (SELECT value FROM json_each(?)) LIMIT 1'], ...
+                {char(id), jsonencode(reshape(cellstr(sids), 1, []))});
+            tf = ~isempty(rows);
         end
 
         function v = valuesOf(~, d, paths, kinds, allElements)
