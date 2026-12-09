@@ -492,7 +492,7 @@ epochString = '';
 readerId = '';
 seen = {};
 for k = 1:numel(bodies)
-    notes = char(getIn(bodies{k}, 'data_body', 'notes'));
+    notes = char(getIn(did2.document.blockOf(bodies{k}, 'data_body'), 'notes'));
     tok = regexp(notes, '^The stimulus log of epoch (.+?), read by the NDI reader (\S+?)\.(\s|$)', ...
         'tokens', 'once');
     if isempty(tok); continue; end

@@ -140,13 +140,13 @@ for k = 1:numel(epochs)
 end
 
 rows = treatmentRows(p);
-props = getIn(p.formulation, 'formulation', 'value');
+props = kindCellOf(p.formulation, 'formulation');
 rows = propertyRow(rows, getIn(props, 'ph'), 'pH');
 rows = propertyRow(rows, getIn(props, 'osmolarity'), 'osm');
 rows = v1Terms(rows);
 block = struct();
 if ~isempty(p.site)
-    [node, name] = termParts(getIn(p.site, 'term', 'value'));
+    [node, name] = termParts(kindCellOf(p.site, 'term'));
     block.location = struct('ontologyNode', node, 'name', name);
     % [term names compare by node] (Jess Haley, 2026-10-29, did-schema
     % V_eta_go_forward_class_audit.md)

@@ -51,6 +51,14 @@ function [bodies, viewed] = timeReferenceView(bodies, others)
 %   where both shapes keep it. A time whose `start` and `end` are of
 %   different kinds, or a date that cannot be read, is not placed.
 %
+%   EITHER LAYOUT (did-schema #414, [flat document layout is the target],
+%   Jess Haley, 2026-11-30). A FLAT `time_reference` (top-level `id`, no
+%   `base` block) is first read as the nested one it states (nestedTime: its
+%   id and creation time as `base`, its other fields as the `time_reference`
+%   block), so the view an inverse reads has one shape; a flat time this view
+%   cannot place is returned as given. An entity's type and an interaction's
+%   inline `time_reference` are read through did2.document.blockOf.
+%
 %   See also did2.convert.roundtrip.check, did2.convert.roundtrip.wholeBatch,
 %            did2.build.datetimeReading.
 
@@ -70,9 +78,10 @@ hasInline = false;
 for k = 1:numel(bodies)
     b = bodies{k};
     if ~isstruct(b) || ~isscalar(b); continue; end
-    if isfield(b, 'interaction') && isstruct(b.interaction) && isfield(b.interaction, 'time_reference')
+    ib = did2.document.blockOf(b, 'interaction');   % either layout
+    if isstruct(ib) && isfield(ib, 'time_reference')
         hasInline = true;
-    elseif ~hasEpoch && isfield(b, 'entity') && isempty(edges(b, 'time_reference_id')) ...
+    elseif ~hasEpoch && ~isempty(did2.document.blockOf(b, 'entity')) && isempty(edges(b, 'time_reference_id')) ...
             && strcmp(entityKind(b), 'epoch')
         hasEpoch = true;
     end
@@ -110,7 +119,7 @@ for k = 1:numel(pool) * hasEpoch
 end
 for k = 1:numel(bodies)
     b = bodies{k};
-    if ~isstruct(b) || ~isfield(b, 'entity') || ~isKey(framedBy, idOf(b)) ...
+    if ~isstruct(b) || isempty(did2.document.blockOf(b, 'entity')) || ~isKey(framedBy, idOf(b)) ...
             || ~isempty(edges(b, 'time_reference_id')) || ~strcmp(entityKind(b), 'epoch')
         continue;
     end
@@ -120,7 +129,7 @@ for k = 1:numel(bodies)
     bodies{k} = b;
 end
 for k = find(isTime)
-    [v, ok] = viewOf(bodies{k}, pool, byId);
+    [v, ok] = viewOf(nestedTime(bodies{k}), pool, byId);
     if ok
         bodies{k} = v;
         viewed = viewed + 1;
@@ -146,6 +155,7 @@ end
 
 function tf = hasReading(b)
 tf = false;
+b = nestedTime(b);
 if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time_reference) ...
         && isfield(b.time_reference, 'value') && isstruct(b.time_reference.value)
     tf = ~isempty(cellOf(b.time_reference.value, 'start'));
@@ -159,12 +169,16 @@ function [b, anchor] = inlineAsAnchor(b)
 % +migrators_j/image_stack.m wrote it), a relative_time_reference for any
 % other reading, by the same rules as a shared time
 anchor = [];
-if ~isstruct(b) || ~isscalar(b) || isNewTime(b) || ~isfield(b, 'interaction') ...
-        || ~isstruct(b.interaction) || ~isfield(b.interaction, 'time_reference') ...
-        || ~isstruct(b.interaction.time_reference) || ~isfield(b.interaction.time_reference, 'value')
+if ~isstruct(b) || ~isscalar(b) || isNewTime(b)
     return;
 end
-v = b.interaction.time_reference.value;
+ib = did2.document.blockOf(b, 'interaction');   % either layout: the block, or a flat document
+if ~isstruct(ib) || ~isfield(ib, 'time_reference') ...
+        || ~isstruct(ib.time_reference) || ~isfield(ib.time_reference, 'value')
+    return;
+end
+itr = ib.time_reference;
+v = itr.value;
 s = cellOf(v, 'start');
 if isempty(s); return; end
 id = [idOf(b) '#time'];
@@ -180,18 +194,22 @@ if kindOf(s) == "datetime" && isempty(edges(b, 'frame_id'))
     anchor = struct('document_class', struct('class_name', 'absolute_time_reference'), ...
         'base', struct('id', id), ...
         'absolute_time_reference', struct('value', struct('start', start)));
-    if isfield(b.interaction.time_reference, 'clock_tolerance') ...
-            && isstruct(b.interaction.time_reference.clock_tolerance) ...
-            && isfield(b.interaction.time_reference.clock_tolerance, 'seconds') ...
-            && ~isempty(b.interaction.time_reference.clock_tolerance.seconds) ...
-            && b.interaction.time_reference.clock_tolerance.seconds > 0
+    if isfield(itr, 'clock_tolerance') ...
+            && isstruct(itr.clock_tolerance) ...
+            && isfield(itr.clock_tolerance, 'seconds') ...
+            && ~isempty(itr.clock_tolerance.seconds) ...
+            && itr.clock_tolerance.seconds > 0
         % approx_utc: today's anchor keeps the 5 s on its time_reference block
-        anchor.time_reference = struct('clock_tolerance', b.interaction.time_reference.clock_tolerance);
+        anchor.time_reference = struct('clock_tolerance', itr.clock_tolerance);
     end
 else
     return;
 end
-b.interaction = rmfield(b.interaction, 'time_reference');
+if isfield(b, 'interaction')
+    b.interaction = rmfield(b.interaction, 'time_reference');
+else
+    b = rmfield(b, 'time_reference');   % a flat interaction keeps it at its top level
+end
 b = addEdge(b, 'time_reference_id', id);
 end
 
@@ -355,10 +373,39 @@ end
 
 function k = entityKind(b)
 k = '';
-if isstruct(b) && isfield(b, 'entity') && isstruct(b.entity) && isscalar(b.entity) ...
-        && isfield(b.entity, 'type')
-    k = char(did2.build.vocabularyHandle('entity_type', b.entity.type));
+e = did2.document.blockOf(b, 'entity');   % either layout
+if isstruct(e) && isscalar(e) && isfield(e, 'type')
+    k = char(did2.build.vocabularyHandle('entity_type', e.type));
 end
+end
+
+function b = nestedTime(b)
+% a FLAT time_reference (top-level `id`, no `base` block) as the nested one
+% it states: `base` its id and creation time (either name,
+% [document_creation_timestamp]), `time_reference` every other field; any
+% other document as given
+if ~isNewTime(b) || isfield(b, 'base') || ~isfield(b, 'id')
+    return;
+end
+rootNames = {'id', 'creation_timestamp', 'document_creation_timestamp'};
+envelope = {'document_class', 'depends_on', 'files', 'file'};
+n = struct('document_class', b.document_class);
+if isfield(b, 'depends_on'); n.depends_on = b.depends_on; end
+n.base = struct();
+n.time_reference = struct();
+fns = fieldnames(b);
+for k = 1:numel(fns)
+    f = fns{k};
+    if any(strcmp(f, rootNames))
+        n.base.(f) = b.(f);
+    elseif ~any(strcmp(f, envelope))
+        n.time_reference.(f) = b.(f);
+    end
+end
+for f = {'files', 'file'}
+    if isfield(b, f{1}); n.(f{1}) = b.(f{1}); end
+end
+b = n;
 end
 
 function ids = edges(b, name)

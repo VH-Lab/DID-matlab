@@ -80,7 +80,7 @@ if ~isempty(ctx)
     used = [used, false(1, numel(bodies) - nOwn)];
 end
 
-coeffs = getIn(ca, 'polynomial', 'value', 'coefficients');
+coeffs = getIn(kindCellOf(ca, 'polynomial'), 'coefficients');
 if isempty(coeffs)
     coeffs = getIn(did2.document.blockOf(ca, 'clock_alignment'), 'value', 'coefficients');
 end
@@ -188,7 +188,7 @@ end
 if isempty(epoch)
     why = 'no epoch entity holds its reference';
 else
-    node.epoch_id = fieldText(epoch.entity, 'local_identifier');
+    node.epoch_id = fieldText(did2.document.blockOf(epoch, 'entity'), 'local_identifier');
     node.epoch_session_id = char(did2.schema.cache.sessionIdOf(epoch));
 end
 
@@ -219,9 +219,9 @@ if isempty(sys) || i == 0
 end
 used(i) = true;
 if iDev > 0; used(iDev) = true; end
-node.objectname = fieldText(getIn(sys, classNameOf(sys)), 'name');
+node.objectname = fieldText(did2.document.blockOf(sys, classNameOf(sys)), 'name');
 if isempty(node.objectname)
-    node.objectname = fieldText(sys.base, 'name');
+    node.objectname = fieldText(baseBlockOf(sys), 'name');
 end
 swIds = edgeIds(sys, 'software_id');
 if ~isempty(swIds)
@@ -291,7 +291,7 @@ for r = 1:numel(refIds)
         if ~isempty(h) && isEntityOfType(h, 'epoch') && ~any(strcmp(epochIds, char(did2.document.idOf(h))))
             [docs, seen] = addDoc(docs, seen, h);
             epochIds{end+1} = char(did2.document.idOf(h)); %#ok<AGROW>
-            epochStrings{end+1} = fieldText(h.entity, 'local_identifier'); %#ok<AGROW>
+            epochStrings{end+1} = fieldText(did2.document.blockOf(h, 'entity'), 'local_identifier'); %#ok<AGROW>
         end
     end
     % the renamed manifests name their epoch

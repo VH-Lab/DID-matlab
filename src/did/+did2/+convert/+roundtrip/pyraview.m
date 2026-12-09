@@ -283,9 +283,9 @@ else
             'why', 'an empty label: the migrator named the signal ''signal''');
     end
 end
-dt = fieldText(getIn(obs, 'value'), 'source_data_type');
+dt = fieldText(did2.document.blockOf(obs, 'value'), 'source_data_type');
 if isempty(dt)
-    dt = fieldText(getIn(obs, 'value'), 'data_type');
+    dt = fieldText(did2.document.blockOf(obs, 'value'), 'data_type');
 end
 pv.dataType = dt;
 if ~isempty(channels)
@@ -387,7 +387,7 @@ designs = { ...
 bands = { ...
     'wikidata:Q262754', 'high'; 'wikidata:Q918242', 'low'; ...
     'wikidata:Q2718101', 'bandpass'};
-dnode = termParts(getIn(m, 'method', 'term'));
+dnode = termParts(getIn(did2.document.blockOf(m, 'method'), 'term'));
 hit = strcmp(designs(:, 1), dnode);
 algorithm = '';
 if any(hit)
@@ -398,7 +398,7 @@ end
 type = '';
 params = struct();
 edges = struct();
-entries = asCell(getIn(m, 'method', 'parameters'));
+entries = asCell(getIn(did2.document.blockOf(m, 'method'), 'parameters'));
 for k = 1:numel(entries)
     e = entries{k};
     [vnode, vname] = termParts(getIn(e, 'variable'));
@@ -454,7 +454,7 @@ end
 % differs is the method's name ([filter label is the method name], Jess Haley,
 % 2026-10-27)
 label = type;
-name = getIn(m, 'method', 'name');
+name = getIn(did2.document.blockOf(m, 'method'), 'name');
 if (ischar(name) || isstring(name)) && strlength(name) > 0
     label = char(name);
 end

@@ -74,7 +74,7 @@ for k = 1:numel(bodies)
     if isempty(f); f = {''}; end
     frames = [frames, f(1)]; %#ok<AGROW>
     % one cell of readings (cellReadings refuses one cell per reading)
-    [col, readingUnits, missing] = cellReadings(getIn(b, 'length', 'value'));
+    [col, readingUnits, missing] = cellReadings(kindCellOf(b, 'length'));
     for j = reshape(find(missing), 1, [])
         spec.unplaced{end+1} = sprintf('%s value %d states no source value', vname, j);
     end
@@ -123,11 +123,11 @@ for k = find(~used)
     isModel = strcmpi(vnode, 'NCIT:C99285') ...
         || (isempty(vnode) && any(strcmpi(vname, {'probe model', 'Model Number'})));
     if strcmp(classNameOf(b), 'assertion') && isModel && isempty(model)
-        [~, model] = termParts(getIn(b, 'term', 'value'));
+        [~, model] = termParts(kindCellOf(b, 'term'));
         if isempty(model)
             % [fixture terms F21-F26] F21 (Jess Haley, 2026-12-01): the model
             % name is the assertion's text (a term before)
-            t = getIn(b, 'text', 'value', 'text');
+            t = getIn(kindCellOf(b, 'text'), 'text');
             if iscell(t) && ~isempty(t); t = t{1}; end
             if ischar(t) || (isstring(t) && isscalar(t)); model = char(t); end
         end

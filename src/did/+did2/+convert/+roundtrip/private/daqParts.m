@@ -43,7 +43,7 @@ if ~isempty(swIds)
         if ~used(k) && isEntityOfType(b, 'software') && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), swIds{1})
             sw = b;
             used(k) = true;
-            swName = fieldText(b.entity, 'name');
+            swName = fieldText(did2.document.blockOf(b, 'entity'), 'name');
             break;
         end
     end
@@ -51,13 +51,13 @@ if ~isempty(swIds)
         b = ctxDoc(ctx, swIds{1});
         if ~isempty(b) && isEntityOfType(b, 'software')
             sw = b;
-            swName = fieldText(b.entity, 'name');
+            swName = fieldText(did2.document.blockOf(b, 'entity'), 'name');
         end
     end
     if isempty(sw)
         spec.unplaced{end+1} = sprintf('the software entity %s the %s names was not emitted', ...
             swIds{1}, className);
-    elseif ~strcmp(fieldText(sw.entity, 'local_identifier'), swName)
+    elseif ~strcmp(fieldText(did2.document.blockOf(sw, 'entity'), 'local_identifier'), swName)
         % pass 1 writes the class name as both name and local identifier (no
         % version); anything else is not what the migrator made
         spec.unplaced{end+1} = 'the software entity''s local identifier is not its name';

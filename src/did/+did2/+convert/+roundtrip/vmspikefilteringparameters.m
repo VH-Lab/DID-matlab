@@ -158,7 +158,7 @@ end
 medianSteps = {};
 sgolay = {};
 for k = 1:numel(steps.after)
-    [node, name] = termParts(getIn(steps.after{k}, 'method', 'term'));
+    [node, name] = termParts(getIn(did2.document.blockOf(steps.after{k}, 'method'), 'term'));
     if strcmpi(node, 'wikidata:Q1228952')
         sgolay{end+1} = steps.after{k}; %#ok<AGROW>
     elseif strcmpi(name, 'median filter')
@@ -175,7 +175,7 @@ if isempty(medianSteps)
     equivalents(end+1) = struct('path', [P '.filter_algorithm'], 'values', {{'0'}}, 'why', why);
 else
     f.filter_algorithm = 'medfilt1';
-    for e = asCell(getIn(medianSteps{1}, 'method', 'parameters'))
+    for e = asCell(getIn(did2.document.blockOf(medianSteps{1}, 'method'), 'parameters'))
         [~, vname] = termParts(getIn(e{1}, 'variable'));
         c = getIn(e{1}, 'count');
         if strcmpi(vname, 'median filter window width') && isnumeric(c) && isscalar(c)
@@ -193,7 +193,7 @@ else
     % vlt.signal.remove60hz's sgolay method: 60 Hz, polynomial order 1, its
     % own values, so only those are rm60Hz 1
     seen = struct('line', false, 'order', false);
-    for e = asCell(getIn(sgolay{1}, 'method', 'parameters'))
+    for e = asCell(getIn(did2.document.blockOf(sgolay{1}, 'method'), 'parameters'))
         [vnode, vname] = termParts(getIn(e{1}, 'variable'));
         if strcmpi(vnode, 'wikidata:Q1361387') && ~seen.line ...
                 && isequal(numberOf(itemNumbers(e{1})), 60)

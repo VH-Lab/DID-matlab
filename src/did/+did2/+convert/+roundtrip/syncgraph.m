@@ -32,7 +32,7 @@ end
 if isempty(doc)
     return;
 end
-spec.unplaced = [spec.unplaced, others(getIn(doc, 'clock_alignment_policy'), {}, ...
+spec.unplaced = [spec.unplaced, others(ownBlockOf(doc, 'clock_alignment_policy'), {}, ...
     'clock_alignment_policy')];
 base = rebuildBase(doc);
 rules = edgeIds(doc, 'clock_alignment_configuration_id');

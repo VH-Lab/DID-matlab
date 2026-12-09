@@ -19,16 +19,16 @@ function rows = treatmentRows(p)
 %   ... with a finite source_value) belongs to a row it does not name; it is
 %   not attributed here, and the round trip reports that row's value lost.
 rows = struct('node', {}, 'name', {}, 'value', {}, 'unode', {}, 'uname', {});
-ingredients = asCell(getIn(p.formulation, 'formulation', 'value', 'ingredients'));
+ingredients = asCell(getIn(kindCellOf(p.formulation, 'formulation'), 'ingredients'));
 doseIng = {};
 doseIngIds = {};
 if strcmp(p.kind, 'dose')
-    doseIng = asCell(getIn(p.manip, 'dose', 'value', 'ingredients'));
+    doseIng = asCell(getIn(kindCellOf(p.manip, 'dose'), 'ingredients'));
     doseIngIds = edgeIds(p.manip, 'ingredient_id');
 end
 for k = 1:numel(p.chemicals)
     c = p.chemicals{k};
-    [node, name] = termParts(getIn(c, 'chemical', 'value', 'substance'));
+    [node, name] = termParts(getIn(kindCellOf(c, 'chemical'), 'substance'));
     value = [];
     unit = [];
     if k <= numel(ingredients)

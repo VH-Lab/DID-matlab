@@ -63,7 +63,7 @@ bad = {};
 blk = struct();
 absFitless = struct();
 absFits = struct();
-value = getIn(leaf, 'tuning_curve', 'value');
+value = kindCellOf(leaf, 'tuning_curve');
 if ~isstruct(value)
     bad{end+1} = 'the calculation has no tuning_curve.value';
     return;
@@ -271,6 +271,14 @@ end
 function own = calcBlock(leaf)
 % the named calculation's own block (circular_statistics / interpolated_values)
 own = struct();
+if ~isfield(leaf, 'base') && isfield(leaf, 'id')
+    % a FLAT document (did-schema #414): no blocks; the calculator's own
+    % fields are at its top level beside every other class's
+    for n = {'circular_statistics', 'interpolated_values'}
+        if isfield(leaf, n{1}); own.(n{1}) = leaf.(n{1}); end
+    end
+    return;
+end
 fns = fieldnames(leaf);
 for k = 1:numel(fns)
     b = leaf.(fns{k});

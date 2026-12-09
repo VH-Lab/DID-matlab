@@ -119,7 +119,7 @@ userIdx = [];
 for k = 1:numel(bodies)
     if used(k); continue; end
     b = bodies{k};
-    if strcmp(classNameOf(b), 'calculation') && isfield(b, 'harmonic_component') ...
+    if strcmp(classNameOf(b), 'calculation') && ~isempty(did2.document.blockOf(b, 'harmonic_component')) ...
             && isequal(edgeIds(b, 'method_id'), {base.id})
         used(k) = true;
         % [mean+F1 is derived from mean and F1] (Jess Haley, 2026-12-01): a
@@ -128,7 +128,7 @@ for k = 1:numel(bodies)
         if did2.convert.isDerivedResponse(b)
             continue;
         end
-        h = numberOf(getIn(b, 'harmonic_component', 'value', 'harmonic'));
+        h = numberOf(getIn(kindCellOf(b, 'harmonic_component'), 'harmonic'));
         if ~isempty(h)
             harmonics(end+1) = h; %#ok<AGROW>
         end
@@ -142,10 +142,10 @@ end
 % ... and, in the whole batch, the responses of other sources (CTX)
 for k = ctxReferrers(ctx, base.id)
     b = ctx.docs{k};
-    if strcmp(classNameOf(b), 'calculation') && isfield(b, 'harmonic_component') ...
+    if strcmp(classNameOf(b), 'calculation') && ~isempty(did2.document.blockOf(b, 'harmonic_component')) ...
             && isequal(edgeIds(b, 'method_id'), {base.id}) ...
             && ~did2.convert.isDerivedResponse(b)
-        h = numberOf(getIn(b, 'harmonic_component', 'value', 'harmonic'));
+        h = numberOf(getIn(kindCellOf(b, 'harmonic_component'), 'harmonic'));
         if ~isempty(h)
             harmonics(end+1) = h; %#ok<AGROW>
         end
@@ -158,7 +158,7 @@ for k = find(~used)
 end
 
 blk = struct();
-entries = asCell(getIn(m, 'method', 'parameters'));
+entries = asCell(getIn(did2.document.blockOf(m, 'method'), 'parameters'));
 for k = 1:numel(entries)
     e = entries{k};
     [~, name] = termParts(getIn(e, 'variable'));
@@ -216,7 +216,7 @@ v1.base = struct('id', base.id, 'session_id', base.session_id, ...
     'datestamp', base.datestamp);
 % [v1 name goes to the class's own name field] (Jess Haley, 2026-10-27):
 % resolveResponseParameters writes a non-empty v1 base.name to method.name
-methodName = fieldText(getIn(m, 'method'), 'name');
+methodName = fieldText(did2.document.blockOf(m, 'method'), 'name');
 if ~isempty(methodName)
     v1.base.name = methodName;
 end

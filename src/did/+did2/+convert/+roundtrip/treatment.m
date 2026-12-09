@@ -52,7 +52,7 @@ numeric = [];
 if any(strcmp(p.kind, {'dose', 'formulation'}))
     numeric = conditionNumber(getIn(did2.document.blockOf(p.manip, 'statement'), 'conditions'));
 elseif ~isempty(p.kind)
-    numeric = numberOf(cellSource(getIn(p.manip, p.kind, 'value')));
+    numeric = numberOf(cellSource(kindCellOf(p.manip, p.kind)));
 end
 
 stringValue = '';
@@ -60,7 +60,7 @@ stringValue = '';
 if hasNotes && ~isempty(notes)
     stringValue = char(notes);
 elseif ~isempty(p.site)
-    stringValue = termParts(getIn(p.site, 'term', 'value'));
+    stringValue = termParts(kindCellOf(p.site, 'term'));
 elseif strcmp(p.kind, 'formulation')
     stringValue = 'NCIm:C0179246';
 end

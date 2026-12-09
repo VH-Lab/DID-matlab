@@ -44,14 +44,14 @@ if numel(steps.before) ~= 1
     return;
 end
 m = steps.before{1};
-[node, ~] = termParts(getIn(m, 'method', 'term'));
+[node, ~] = termParts(getIn(did2.document.blockOf(m, 'method'), 'term'));
 if ~strcmpi(node, 'EMPTY:0000387')
     bad{end+1} = sprintf('the filter step''s term is "%s", not Chebyshev type I', node);
     return;
 end
 f.do_filter = 1;
 f.filter_type = 'cheby1high';
-for e = asCell(getIn(m, 'method', 'parameters'))
+for e = asCell(getIn(did2.document.blockOf(m, 'method'), 'parameters'))
     p = e{1};
     [vnode, vname] = termParts(getIn(p, 'variable'));
     switch upper(vnode)

@@ -37,7 +37,7 @@ else
     if ~isequal(edgeIds(ob, 'owner_id'), {char(getIn(did2.document.blockOf(leaf, 'base'), 'id'))})
         spec.unplaced{end+1} = 'the opaque_body is not owned by the calculation';
     end
-    db = getIn(ob, 'data_body');   % the block that declares filename / content_hash
+    db = did2.document.blockOf(ob, 'data_body');   % the block that declares filename / content_hash
     if ~isfield(db, 'content_hash') && ~isfield(db, 'filename')
         db = did2.document.blockOf(ob, 'opaque_body');
     end

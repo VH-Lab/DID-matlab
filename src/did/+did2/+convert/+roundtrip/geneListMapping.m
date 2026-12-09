@@ -73,11 +73,11 @@ if numel(ends) ~= 2
 end
 v1.depends_on = struct('name', {'geneList_id_a', 'geneList_id_b'}, 'value', ends(1:2));
 
-blk = struct('label', fieldText(getIn(rel, 'relation'), 'notes'), ...
+blk = struct('label', fieldText(did2.document.blockOf(rel, 'relation'), 'notes'), ...
     'mapping_type', '', 'method', '', 'symmetric', double(symmetric), ...
     'n_pairs', [], 'n_genes_mapped_a', [], 'n_genes_mapped_b', [], ...
     'has_score', double(strcmp(classNameOf(val), 'score')));
-relBlock = getIn(rel, classNameOf(rel));
+relBlock = did2.document.blockOf(rel, classNameOf(rel));
 node = '';
 term = getIn(relBlock, 'relation');
 if isstruct(term) && isfield(term, 'node')
@@ -91,7 +91,7 @@ switch node
     otherwise
         spec.unplaced{end+1} = sprintf('relation term "%s" is not a gene-list mapping', node);
 end
-params = getIn(rel, 'relation', 'method', 'parameters');
+params = getIn(did2.document.blockOf(rel, 'relation'), 'method', 'parameters');
 if isstruct(params) && ~isempty(params)
     if numel(params) == 1 && isfield(params, 'text')
         blk.method = char(params.text);

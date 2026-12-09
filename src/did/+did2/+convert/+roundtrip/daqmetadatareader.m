@@ -34,7 +34,7 @@ end
 if isempty(doc)
     return;
 end
-blk = getIn(doc, 'epoch_parameter_reader');
+blk = ownBlockOf(doc, 'epoch_parameter_reader');
 spec.unplaced = [spec.unplaced, others(blk, {'file_regex'}, 'epoch_parameter_reader')];
 base = rebuildBase(doc);
 v1.document_class = struct('class_name', CLASS);

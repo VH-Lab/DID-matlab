@@ -89,7 +89,7 @@ for k = find(~used)
     spec.unplaced{end+1} = sprintf('emitted document %d (%s) has no role in a position metadata', ...
         k, classNameOf(bodies{k}));
 end
-[node, ~] = termParts(getIn(obs, 'term', 'value'));
+[node, ~] = termParts(kindCellOf(obs, 'term'));
 element = edgeIds(obs, 'entity_id');
 if isempty(element); element = {''}; end
 v1.document_class = struct('class_name', 'position_metadata');

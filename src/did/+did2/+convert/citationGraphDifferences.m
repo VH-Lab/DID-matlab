@@ -166,7 +166,7 @@ vals = {};
 for k = 1:numel(bodies)
     b = bodies{k};
     if ~isStatementAbout(b, entityId); continue; end
-    [vnode, vname] = termParts(getIn(b, 'statement', 'variable'));
+    [vnode, vname] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     if skipFormOnly && isFormOnly(vnode, vname); continue; end
     key = lower(strtrim(vname));
     if ~isempty(vnode); key = curieKey(vnode); end
@@ -246,7 +246,7 @@ function out = identifiersOf(bodies, k)
 % the entity's global identifiers, spelled one way (SPELLING IS NOTATION)
 out = {};
 if isempty(k); return; end
-g = getIn(bodies{k}, 'entity', 'global_identifier');
+g = getIn(did2.document.blockOf(bodies{k}, 'entity'), 'global_identifier');
 if ischar(g) || (isstring(g) && isscalar(g)); g = {char(g)}; end
 if ~iscell(g); return; end
 for j = 1:numel(g)
@@ -271,12 +271,12 @@ function t = valueTexts(b)
 % the values of an assertion as text: text values, a term's label (its node
 % when it has none), a date's instant
 t = {};
-for v = asCell(getIn(b, 'text', 'value'))
+for v = asCell(kindCellOf(b, 'text'))
     x = v{1};
     if isstruct(x) && isfield(x, 'text'); x = x.text; end
     if ischar(x) || (isstring(x) && isscalar(x)); t{end+1} = char(x); end %#ok<AGROW>
 end
-for v = asCell(getIn(b, 'term', 'value'))
+for v = asCell(kindCellOf(b, 'term'))
     [node, name] = termParts(v{1});
     if ~isempty(name)
         t{end+1} = lower(strtrim(name)); %#ok<AGROW>
@@ -285,8 +285,8 @@ for v = asCell(getIn(b, 'term', 'value'))
     end
 end
 % either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
-dv = getIn(b, 'datetime', 'value');
-if isempty(dv); dv = getIn(b, 'date', 'value'); end
+dv = kindCellOf(b, 'datetime');
+if isempty(dv); dv = kindCellOf(b, 'date'); end
 [d, ok] = did2.convert.dateText(dv);
 if ok; t{end+1} = d; end
 end
@@ -306,16 +306,16 @@ end
 
 function s = entityText(b, name)
 s = '';
-e = getIn(b, 'entity', name);
+e = getIn(did2.document.blockOf(b, 'entity'), name);   % either layout
 if ischar(e) || (isstring(e) && isscalar(e)); s = strtrim(char(e)); end
 end
 
 function n = relationName(b)
-n = char(did2.build.vocabularyHandle('relation', getIn(b, 'directed_relation', 'relation')));
+n = char(did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(b, 'directed_relation'), 'relation')));
 end
 
 function o = relationOrder(b)
-o = getIn(b, 'directed_relation', 'order');
+o = getIn(did2.document.blockOf(b, 'directed_relation'), 'order');
 if isempty(o) || ~isnumeric(o); o = -1; end
 o = double(o(1));
 end
@@ -358,6 +358,23 @@ if isstruct(t) && ~isempty(t)
 elseif ischar(t) || (isstring(t) && isscalar(t))
     name = char(t);
 end
+end
+
+function c = kindCellOf(b, kind)
+% the value cell of value kind KIND ('term', 'text', ...) in B, [] when B
+% holds none. NESTED: getIn(B, KIND, 'value'), as before. FLAT (top-level `id`,
+% no `base` block; did-schema #414): the cell did2.schema.cache/valueCellIn
+% reads, named for the kind ([a quantity cell is named for its kind], Jess
+% Haley, 2026-12-02; [no kind value alias], 2026-12-03), when KIND is in B's
+% class chain.
+c = [];
+if ~isstruct(b) || ~isscalar(b); return; end
+if ~isfield(b, 'base') && isfield(b, 'id')
+    if isempty(did2.document.blockOf(b, kind)); return; end
+    c = did2.schema.cache.shared().valueCellIn(b);
+    return;
+end
+c = getIn(b, kind, 'value');
 end
 
 function v = getIn(s, varargin)

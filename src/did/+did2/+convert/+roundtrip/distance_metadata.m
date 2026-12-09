@@ -55,12 +55,12 @@ if isempty(doc)
     return;
 end
 base = rebuildBase(doc);
-[name, ok] = getIn(doc, 'base', 'name');
+[name, ok] = getIn(baseBlockOf(doc), 'name');
 if ~ok; name = ''; end
 element = edgeIds(doc, 'element_id');
 if isempty(element); element = {''}; end
 block = struct();
-endpoints = asCell(getIn(doc, 'distance_metadata', 'endpoints'));
+endpoints = asCell(getIn(did2.document.blockOf(doc, 'distance_metadata'), 'endpoints'));
 for k = 1:numel(endpoints)
     ep = endpoints{k};
     L = char(getIn(ep, 'label'));
@@ -74,7 +74,7 @@ for k = 1:numel(endpoints)
     end
     block.(['ontologyStringValues_' L]) = char(ids);
 end
-[unode, ~] = termParts(getIn(doc, 'distance_metadata', 'units'));
+[unode, ~] = termParts(getIn(did2.document.blockOf(doc, 'distance_metadata'), 'units'));
 block.units = unode;
 v1.document_class = struct('class_name', 'distance_metadata');
 v1.depends_on = struct('name', 'element_id', 'value', element{1});

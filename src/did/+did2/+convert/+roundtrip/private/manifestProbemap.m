@@ -113,7 +113,7 @@ epoch = ctxDoc(ctx, epochId);
 if isempty(epoch) || ~isEntityOfType(epoch, 'epoch')
     why{end+1} = sprintf('its epoch %s is not in the batch', epochId);
 else
-    epochString = fieldText(epoch.entity, 'local_identifier');
+    epochString = fieldText(did2.document.blockOf(epoch, 'entity'), 'local_identifier');
 end
 
 % the acquisition systems that read the manifest's files, and what their
@@ -349,10 +349,10 @@ else
     % its own name field, under either class name ([acquisition
     % configuration renamed]); its block is named after its class
     if did2.convert.isAcquisitionConfiguration(classNameOf(sys))
-        dev = fieldText(getIn(sys, classNameOf(sys)), 'name');
+        dev = fieldText(did2.document.blockOf(sys, classNameOf(sys)), 'name');
     end
     if isempty(dev)
-        dev = fieldText(sys.base, 'name');
+        dev = fieldText(baseBlockOf(sys), 'name');
     end
     if ~isempty(ac)
         [groups, bad] = channelText(getIn(ac, 'acquisition_channels'), prefixes);
@@ -390,10 +390,10 @@ for k = ctxReferrers(ctx, instrumentId)
     end
     [~, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     if strcmpi(variable, 'element type')
-        [~, elType] = termParts(getIn(b, 'term', 'value'));
+        [~, elType] = termParts(kindCellOf(b, 'term'));
         return;
     elseif strcmpi(variable, 'equipment type')
-        [kindNode, ~] = termParts(getIn(b, 'term', 'value'));
+        [kindNode, ~] = termParts(kindCellOf(b, 'term'));
         kindNodes{end+1} = kindNode; %#ok<AGROW>
     end
 end

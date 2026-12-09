@@ -1163,7 +1163,7 @@ function v = blockField(b, name)
 % a body field, from `data_body` or `data` (where did2.build puts it)
 v = [];
 for blk = {'data_body', 'data', 'opaque_body', 'sampled_body'}
-    x = getPath(getPath(b, blk{1}), name);
+    x = getPath(did2.document.blockOf(b, blk{1}), name);   % either layout (did-schema #414)
     if ~isempty(x); v = x; break; end
 end
 if ischar(v) || isstring(v); v = char(v); end

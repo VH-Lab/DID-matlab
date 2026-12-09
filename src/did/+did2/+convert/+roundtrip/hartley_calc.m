@@ -192,7 +192,7 @@ if ~isempty(planes)
         end
     end
 end
-dataType = char(getIn(leaf, 'value', 'source_data_type'));
+dataType = char(getIn(did2.document.blockOf(leaf, 'value'), 'source_data_type'));
 if ~isempty(dataType)
     ng.data_type = dataType;
     bytes = bytesOf(dataType);

@@ -140,7 +140,7 @@ for k = 1:n
     for r = 1:numel(roles)
         if ents(r).found && isscalar(owner) && any(strcmp(owner{1}, roleIds{r})) ...
                 && isempty(ents(r).version)
-            ents(r).version = char(getIn(b, 'text', 'value', 'text'));
+            ents(r).version = char(getIn(kindCellOf(b, 'text'), 'text'));
             used(k) = true;
             break;
         end

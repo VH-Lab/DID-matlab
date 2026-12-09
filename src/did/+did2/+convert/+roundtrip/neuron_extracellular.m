@@ -116,11 +116,11 @@ for c = 1:numel(calcs)
     b = calcs(c).body;
     switch [calcs(c).kind '|' calcs(c).variable]
         case 'label|cluster identifier'
-            ne.cluster_index = str2double(char(getIn(b, 'label', 'value', 'name')));
+            ne.cluster_index = str2double(char(getIn(kindCellOf(b, 'label'), 'name')));
         case 'label|unit isolation quality'
-            ne.quality_label = char(getIn(b, 'label', 'value', 'name'));
+            ne.quality_label = char(getIn(kindCellOf(b, 'label'), 'name'));
         case 'score|unit isolation quality'
-            ne.quality_number = numberOf(getIn(b, 'score', 'value', 'score'));
+            ne.quality_number = numberOf(getIn(kindCellOf(b, 'score'), 'score'));
         case 'voltage|spike waveform'
             [w, t, bad] = waveform(b);
             spec.unplaced = [spec.unplaced, meanMethod(b)];
@@ -200,7 +200,7 @@ end
 nT = numberOf(getIn(dims{1}, 'n'));
 nC = numberOf(getIn(dims{2}, 'n'));
 % one cell of readings (cellReadings refuses one cell per reading)
-x = cellReadings(getIn(b, 'voltage', 'value'));
+x = cellReadings(kindCellOf(b, 'voltage'));
 if numel(x) ~= nT * nC
     bad{end+1} = sprintf('%d waveform values for %d x %d', numel(x), nT, nC);
     return;

@@ -59,7 +59,7 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
     base = rebuildBase(m);
     nav = edgeIds(m, 'epoch_file_pattern_id');
     if isempty(nav); nav = {''}; end
-    blk = getIn(m, 'ingestion_manifest');
+    blk = ownBlockOf(m, 'ingestion_manifest');
     spec.unplaced = [spec.unplaced, others(blk, {'files'}, 'ingestion_manifest')];
     files = {};
     if isstruct(blk) && isfield(blk, 'files') && ~isempty(blk.files)

@@ -107,7 +107,7 @@ if ~isempty(org) || ~isempty(rel)
                 || ~isequal(edgeIds(rel, 'parent_id'), {char(getIn(did2.document.blockOf(org, 'base'), 'id'))})
             spec.unplaced{end+1} = 'the relation is not dataset -hosted_by-> organization';
         end
-        spec.unplaced = [spec.unplaced, others(getIn(rel, 'directed_relation'), ...
+        spec.unplaced = [spec.unplaced, others(ownBlockOf(rel, 'directed_relation'), ...
             {'relation', 'order'}, 'directed_relation')];
     end
 end

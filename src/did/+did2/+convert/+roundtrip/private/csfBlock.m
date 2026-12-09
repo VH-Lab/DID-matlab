@@ -42,7 +42,7 @@ function [blk, bad] = csfBlock(leaf)
 
 bad = {};
 blk = struct();
-value = getIn(leaf, 'contrast_sensitivity', 'value');
+value = kindCellOf(leaf, 'contrast_sensitivity');
 if ~isstruct(value)
     bad{end+1} = 'the calculation has no contrast_sensitivity.value';
     return;

@@ -28,7 +28,7 @@ last = ins{end};
 if ~found || ~strcmp(r.response_type, 'mean+F1')
     return;
 end
-value = getIn(leaf, 'tuning_curve', 'value');
+value = kindCellOf(leaf, 'tuning_curve');
 if isstruct(value) && isfield(value, 'response_type')
     bad{end+1} = sprintf(['the mean+F1 input %s beside a stated response type ' ...
         '([a tuning curve from mean+F1 names its calculation])'], last);

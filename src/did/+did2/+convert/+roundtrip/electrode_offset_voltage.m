@@ -63,7 +63,7 @@ for k = find(~used)
         k, classNameOf(bodies{k}));
 end
 
-values = asCell(getIn(obs, 'voltage', 'value'));
+values = asCell(kindCellOf(obs, 'voltage'));
 offset = [];
 if numel(values) ~= 1
     spec.unplaced{end+1} = sprintf('the observation holds %d voltage values (the offset is one)', ...

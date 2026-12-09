@@ -144,7 +144,7 @@ switch family
         % did_v2_go_forward_class_audit.md): no response type is written when
         % the response input (the first, v1 stimulus_response_scalar_id) is
         % the mean+F1 response; it restates response_type 'mean+F1'
-        if ~isempty(ins) && ~isfield(getIn(leaf, 'contrast_sensitivity', 'value'), 'response_type')
+        if ~isempty(ins) && ~isfield(kindCellOf(leaf, 'contrast_sensitivity'), 'response_type')
             [r, found] = did2.convert.tuningBatchIndex('response', ins{1});
             if found && strcmp(r.response_type, 'mean+F1')
                 blk.response_type = 'mean+F1';

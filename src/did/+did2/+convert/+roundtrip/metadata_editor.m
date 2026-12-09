@@ -147,31 +147,31 @@ for k = 1:n
     form = find(cellfun(@(c) sameCurie(vnode, c), formFields(:, 1)), 1);
     if ~isempty(form)
         f = formFields{form, 2};
-        [tnode, tname] = termParts(getIn(b, 'term', 'value'));
+        [tnode, tname] = termParts(kindCellOf(b, 'term'));
         if ~isfield(formTerms, f); formTerms.(f) = struct('node', {}, 'name', {}); end
         formTerms.(f)(end+1) = struct('node', tnode, 'name', tname);
         continue;
     end
     if sameCurie(vnode, 'NCIT:C43611')
-        [tnode, tname] = termParts(getIn(b, 'term', 'value'));
+        [tnode, tname] = termParts(kindCellOf(b, 'term'));
         if startsWith(lower(tnode), 'spdx:')
             ms.License = tnode(6:end);
         else
             ms.License = tname;
         end
     elseif sameCurie(vnode, 'NCIT:C175887')
-        [~, tname] = termParts(getIn(b, 'term', 'value'));
+        [~, tname] = termParts(kindCellOf(b, 'term'));
         ms.Accessibility = tname;
     elseif sameCurie(vnode, 'EMPTY:0000359')
-        [tnode, ~] = termParts(getIn(b, 'term', 'value'));
+        [tnode, ~] = termParts(kindCellOf(b, 'term'));
         ms.EthicsAssessment = ethicsText(tnode);
         if isempty(ms.EthicsAssessment)
             spec.unplaced{end+1} = sprintf('ethics jurisdiction "%s" has no v1 text', tnode);
         end
     elseif sameCurie(vnode, 'EMPTY:0000346')
         % either date leaf ([the date leaf becomes datetime], Jess Haley, 2026-12-03)
-        dv = getIn(b, 'datetime', 'value');
-        if isempty(dv); dv = getIn(b, 'date', 'value'); end
+        dv = kindCellOf(b, 'datetime');
+        if isempty(dv); dv = kindCellOf(b, 'date'); end
         ms.ReleaseDate = did2.convert.dateText(dv);
     else
         spec.unplaced{end+1} = sprintf('an assertion about the dataset with variable "%s %s"', ...
@@ -360,13 +360,13 @@ end
 % ===================== helpers ==============================================
 
 function tf = isStatementAbout(b, id)
-tf = isstruct(b) && isfield(b, 'statement') ...
+tf = isstruct(b) && ~isempty(did2.document.blockOf(b, 'statement')) ...
     && isequal(edgeIds(b, 'entity_id'), {id});
 end
 
 function t = textsOf(b)
 t = {};
-vals = asCell(getIn(b, 'text', 'value'));
+vals = asCell(kindCellOf(b, 'text'));
 for k = 1:numel(vals)
     if isstruct(vals{k}) && isfield(vals{k}, 'text')
         t{end+1} = char(vals{k}.text); %#ok<AGROW>

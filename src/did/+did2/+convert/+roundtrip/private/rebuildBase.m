@@ -1,7 +1,8 @@
 function [base, entity] = rebuildBase(body)
 %REBUILDBASE The v1 `base` block (id, session_id, datestamp) of an emitted
 %   v2 document BODY, and its `entity` block (struct() when it has none;
-%   did2.document.blockOf, so a flat entity document is its own block).
+%   on a flat entity document, the top-level fields `entity` declares itself,
+%   ownBlockOf).
 %
 %   id          base.id (nested), or top-level `id` (flat)
 %   session_id  base.session_id, or the `session_id` edge when `base` has no
@@ -38,7 +39,10 @@ elseif isfield(b, 'datestamp')
     base.datestamp = char(b.datestamp);
 end
 base.session_id = char(did2.schema.cache.sessionIdOf(body));
-e = did2.document.blockOf(body, 'entity');
+% the entity's own fields: its block (nested), or on a flat document only
+% the top-level fields `entity` declares (ownBlockOf), so a caller that hands
+% it to others() is not shown the document's id, class and edges
+e = ownBlockOf(body, 'entity');
 if isstruct(e) && isscalar(e)
     entity = e;
 end

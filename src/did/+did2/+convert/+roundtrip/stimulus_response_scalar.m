@@ -98,7 +98,7 @@ used = false(1, numel(bodies));
 calc = [];
 for k = 1:numel(bodies)
     b = bodies{k};
-    if strcmp(classNameOf(b), 'calculation') && isfield(b, 'harmonic_component')
+    if strcmp(classNameOf(b), 'calculation') && ~isempty(did2.document.blockOf(b, 'harmonic_component'))
         calc = b;
         used(k) = true;
         break;
@@ -202,7 +202,7 @@ for k = 1:numel(inputs)
         isResponseIn(k) = true;
         inputTypes{k} = r.response_type;
     elseif ~isempty(hit) && strcmp(classNameOf(bodies{hit}), 'calculation') ...
-            && isfield(bodies{hit}, 'harmonic_component')
+            && ~isempty(did2.document.blockOf(bodies{hit}, 'harmonic_component'))
         isResponseIn(k) = true;
     end
     if isResponseIn(k) && ~isempty(hit)
@@ -244,7 +244,7 @@ if ischar(epochString)
 end
 v1.stimulus_response = sr;
 
-value = getIn(calc, 'harmonic_component', 'value');
+value = kindCellOf(calc, 'harmonic_component');
 h = numberOf(getIn(value, 'harmonic'));
 responseType = '';
 if isequal(h, 0)
