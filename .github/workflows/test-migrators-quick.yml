@@ -370,6 +370,7 @@ jobs:
           # T19, strictMode 'TermRegistry') is off here, and
           # testBuildTermRegistry turns it on for the tests that are about it.
           DID_ENFORCE_TERM_REGISTRY: '0'
+          DID_ENFORCE_BINDING_CONFORMANCE: '1'   # MEASUREMENT ONLY, not for merge
         with:
           command: |
             addpath(genpath("src"));
