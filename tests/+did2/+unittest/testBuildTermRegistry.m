@@ -216,63 +216,68 @@ verifyNumElements(testCase, c, 1);
 verifyEqual(testCase, c.field, 'chemical.value.substance');
 end
 
-% ============ a fit's coefficient and constraint symbols ====================
-% did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
-% Haley: [unbound term fields sorted] (2026-11-10) item (2), a model fit's
-% `coefficients.variable` and `constraints.variable` are open by design (a
-% model's own symbols, a term or a label); [tuning fit coefficients named by
-% symbol] (2026-11-11), a fit names "each coefficient (and each constraint)
-% by its symbol in the writer's equation". So a symbol such as 's' or 'C' is
-% not looked up in the term registry in those two slots, and only there.
+% ============ a fit's coefficient, constraint and variable names ============
+% INVERTED 2026-12-08: these tests pinned an exemption. Until then a fit's
+% `coefficients.variable`, `constraints.variable`,
+% `independent_variables.variable` and `dependent_variable.variable` were
+% open ([unbound term fields sorted] (2), 2026-11-10; [tuning fit
+% coefficients named by symbol], 2026-11-11), so a symbol such as 's' or 'C'
+% was not looked up there. [fit symbols need term nodes] (Jess Haley,
+% 2026-12-03, did-schema #474) changes that: each holds a registered term for
+% what it means, the writer's symbol goes in `symbol`, and did-schema binds
+% the four fields `required` (#516). So a bare symbol in those slots is now
+% refused like any unregistered term, and the census lists it.
 
-function testAFitsConstraintSymbolPassesArmed(testCase)
+function testAFitsConstraintSymbolIsRefusedArmed(testCase)
 needRegistry(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 nr = did2.convert.tuningFitModels('contrast', 'naka_rushton_RB');
-% a standalone model_fit: Naka-Rushton RB, constraints n = 1 and s = 1
-f = did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
+verifyError(testCase, @() did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
     'Target', 'model_fit.value', ...
-    'Coefficients', {symbol('Rm'), 12.1; symbol('c50'), 0.3}, ...
-    'Fields', struct('constraints', did2.build.list(item('n', 1), item('s', 1))));
-verifyEqual(testCase, f.constraints(2).variable.name, 's');
-verifyEqual(testCase, f.coefficients(1).variable.name, 'Rm');
-% one constraint, on a tuning curve's fit (movshon: C = 0)
-mv = did2.convert.tuningFitModels('sf', 'movshon');
-g = did2.build.fitEntry(did2.build.term(mv.node, mv.name), ...
-    'Coefficients', {symbol('k'), 1; symbol('fc'), 2}, ...
-    'Fields', struct('constraints', did2.build.list(item('C', 0))));
-verifyEqual(testCase, g.constraints(1).variable.name, 'C');
+    'Fields', struct('constraints', did2.build.list(item('s', 1)))), ...
+    'did2:build:unregisteredTerm');
 end
 
-function testAFitsCoefficientSymbolStillPassesArmed(testCase)
+function testAFitsCoefficientSymbolIsRefusedArmed(testCase)
+needRegistry(testCase);
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+nr = did2.convert.tuningFitModels('contrast', 'naka_rushton_RBNS');
+verifyError(testCase, @() did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
+    'Target', 'model_fit.value', ...
+    'Coefficients', {symbol('Rm'), 12.1}), ...
+    'did2:build:unregisteredTerm');
+end
+
+function testAFitsRegisteredCoefficientTermPassesArmed(testCase)
+% the decided form: the coefficient's registered term ([fit symbol terms
+% list 1]: EMPTY:0000469 "response scale" for Naka-Rushton Rm)
 needRegistry(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 nr = did2.convert.tuningFitModels('contrast', 'naka_rushton_RBNS');
 f = did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
     'Target', 'model_fit.value', ...
-    'Coefficients', {symbol('Rm'), 12.1; symbol('c50'), 0.3; symbol('n'), 2; symbol('s'), 1});
-verifyEqual(testCase, f.coefficients(4).variable.name, 's');
+    'Coefficients', {did2.build.term('EMPTY:0000469', 'response scale'), 12.1});
+verifyEqual(testCase, f.coefficients(1).variable.node, 'EMPTY:0000469');
 end
 
-function testTheSameSymbolInANonExemptSlotIsStillRefused(testCase)
-% control: the exemption is the two fit paths, not the name. 's' as a fit's
-% model or as a condition's variable is still looked up, and refused.
+function testTheSameSymbolInAnotherSlotIsRefused(testCase)
+% 's' as a fit's model or as a condition's variable is refused as before
 needRegistry(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 verifyError(testCase, @() did2.build.fitEntry(symbol('s'), ...
-    'Target', 'model_fit.value', ...
-    'Fields', struct('constraints', did2.build.list(item('s', 1)))), ...
+    'Target', 'model_fit.value'), ...
     'did2:build:unregisteredTerm');
 verifyError(testCase, @() did2.build.condition(symbol('s'), 'Value', 1), ...
     'did2:build:unregisteredTerm');
 end
 
-function testTheCensusDoesNotListAFitsSymbols(testCase)
-% the unregistered-terms census is filled by the same check, so it lists
-% the control and not the exempt symbols
+function testTheCensusListsAFitsSymbols(testCase)
+% the unregistered-terms census is filled by the same check, so it lists a
+% fit's bare symbols too, with the model
 needRegistry(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
@@ -284,77 +289,39 @@ did2.build.fitEntry(symbol('a model nobody registered'), ...
     'Target', 'model_fit.value', ...
     'Coefficients', {symbol('Rm'), 12.1; symbol('c50'), 0.3}, ...
     'Fields', struct('constraints', did2.build.list(item('n', 1), item('s', 1))));
-did2.build.fitEntry(symbol('a model nobody registered'), ...
-    'Fields', struct('constraints', did2.build.list(item('C', 0))));
 L = did2.build.unregisteredTerms();
-verifyEqual(testCase, unique({L.name}), {'a model nobody registered'}, ...
-    'only the model is recorded, not Rm, c50, n, s or C');
-verifyFalse(testCase, any(contains({L.field}, 'constraints')));
-verifyFalse(testCase, any(contains({L.field}, 'coefficients')));
+verifyEqual(testCase, sort(unique({L.name})), ...
+    sort({'a model nobody registered', 'Rm', 'c50', 'n', 's'}));
+verifyTrue(testCase, any(contains({L.field}, 'constraints')));
+verifyTrue(testCase, any(contains({L.field}, 'coefficients')));
 end
 
-% ============ a fit's independent and dependent variables ===================
-% [unbound term fields sorted] (2026-11-10) item (2) opens a fit's
-% `independent_variables.variable` and `dependent_variable.variable` too (on
-% model_fit and its copies in tuning_curve and contrast_sensitivity): they
-% name the model's own symbols, a term or a label. Their `unit` is not opened.
-
-function testAFitsVariableSymbolsPassArmed(testCase)
-needRegistry(testCase);
-prev = did2.schema.cache.strictMode('TermRegistry', true);
-testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nr = did2.convert.tuningFitModels('contrast', 'naka_rushton_RBNS');
-vars = struct('independent_variables', did2.build.list( ...
-        struct('variable', symbol('c')), struct('variable', symbol('x2'))), ...
-    'dependent_variable', struct('variable', symbol('R')));
-% a standalone model_fit
-f = did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
-    'Target', 'model_fit.value', 'Fields', vars);
-verifyEqual(testCase, f.independent_variables(2).variable.name, 'x2');
-verifyEqual(testCase, f.dependent_variable.variable.name, 'R');
-% a tuning curve's fit (an array of fits)
-g = did2.build.fitEntry(did2.build.term(nr.node, nr.name), 'Fields', vars);
-verifyEqual(testCase, g.independent_variables(1).variable.name, 'c');
-verifyEqual(testCase, g.dependent_variable.variable.name, 'R');
-end
-
-function testAFitsVariableUnitIsStillRefused(testCase)
-% control: the exemption is the variable's name, not its block. An
-% unregistered unit beside it, or 'R' as a condition's variable, is refused.
+function testAFitsVariableSymbolsAreRefusedArmed(testCase)
 needRegistry(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 nr = did2.convert.tuningFitModels('contrast', 'naka_rushton_RBNS');
 verifyError(testCase, @() did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
     'Target', 'model_fit.value', 'Fields', struct('independent_variables', ...
-        struct('variable', symbol('c'), 'unit', symbol('a unit nobody registered')))), ...
+        struct('variable', symbol('c')))), ...
     'did2:build:unregisteredTerm');
 verifyError(testCase, @() did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
     'Target', 'model_fit.value', 'Fields', struct('dependent_variable', ...
-        struct('variable', symbol('R'), 'unit', symbol('a unit nobody registered')))), ...
-    'did2:build:unregisteredTerm');
-verifyError(testCase, @() did2.build.condition(symbol('R'), 'Value', 1), ...
+        struct('variable', symbol('R')))), ...
     'did2:build:unregisteredTerm');
 end
 
-function testTheCensusDoesNotListAFitsVariableSymbols(testCase)
+function testAFitsVariableUnitIsStillRefused(testCase)
+% an unregistered unit beside a registered variable is refused
 needRegistry(testCase);
-prev = did2.schema.cache.strictMode('TermRegistry', false);
+prev = did2.schema.cache.strictMode('TermRegistry', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-prevC = did2.build.unregisteredTerms('-collect', true);
-testCase.addTeardown(@() did2.build.unregisteredTerms('-collect', prevC));
-did2.build.unregisteredTerms('-reset');
-testCase.addTeardown(@() did2.build.unregisteredTerms('-reset'));
 nr = did2.convert.tuningFitModels('contrast', 'naka_rushton_RBNS');
-did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
-    'Target', 'model_fit.value', 'Fields', struct( ...
-        'independent_variables', struct('variable', symbol('c'), ...
-            'unit', symbol('a unit nobody registered')), ...
-        'dependent_variable', struct('variable', symbol('R'))));
-L = did2.build.unregisteredTerms();
-verifyEqual(testCase, unique({L.name}), {'a unit nobody registered'}, ...
-    'only the unit is recorded, not c or R');
-verifyFalse(testCase, any(endsWith({L.field}, '.variable')));
+verifyError(testCase, @() did2.build.fitEntry(did2.build.term(nr.node, nr.name), ...
+    'Target', 'model_fit.value', 'Fields', struct('independent_variables', ...
+        struct('variable', did2.build.term('NCIT:C70754', 'Contrast'), ...
+            'unit', symbol('a unit nobody registered')))), ...
+    'did2:build:unregisteredTerm');
 end
 
 % ===================== helpers ==============================================

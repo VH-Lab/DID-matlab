@@ -88,7 +88,13 @@ variableNodes = struct('accessibility', 'NCIT:C175887', 'given_name', 'IAO:00200
     'family_name', 'IAO:0020017', 'email', 'NCIT:C42775', 'keyword', 'EDAM:data_0968', ...
     'license', 'NCIT:C43611', 'short_name', 'NCIT:C42610', 'version', 'IAO:0000129', ...
     'release_date', 'EMPTY:0000346', ...
-    'experimental_approach', 'EMPTY:0000356');
+    'experimental_approach', 'EMPTY:0000356', ...
+    'version_innovation', 'schema:releaseNotes', ...          % [version innovation is release notes]
+    'how_to_cite', 'dcterms:bibliographicCitation', ...       % [how to cite is a bibliographic citation]
+    'support_channel', 'dcat:contactPoint');                  % [support channel is a contact point]
+% the three openMINDS citation terms: Jess Haley, 2026-12-08, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md; registered by did-schema #518,
+% so the binding check sees no name-only variable here (did-schema #89)
 names = setdiff(fieldnames(blockStruct), identity, 'stable');
 for k = 1:numel(names)
     f = names{k};

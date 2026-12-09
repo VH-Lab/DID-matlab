@@ -186,7 +186,8 @@ end
 
 function tf = isFormOnly(node, name)
 % the dataset variables the graph build never writes (header: NOT COMPARED)
-nodes = {'EDAM:data_0968', 'NCIT:C175887', 'EMPTY:0000359', 'NCIT:C16847', 'NCIT:C175886'};
+nodes = {'EDAM:data_0968', 'NCIT:C175887', 'EMPTY:0000359', 'NCIT:C16847', 'NCIT:C175886', ...
+    'dcat:contactPoint', 'dcterms:bibliographicCitation'};   % support channel, how to cite (did-schema #518)
 labels = {'keyword', 'support channel', 'how to cite', 'accessibility', ...
     'ethics jurisdiction', 'technique', 'scientific data type'};
 tf = any(cellfun(@(c) strcmp(curieKey(node), curieKey(c)), nodes)) ...

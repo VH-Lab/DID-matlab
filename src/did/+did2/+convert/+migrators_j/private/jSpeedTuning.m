@@ -25,6 +25,23 @@ if ~isempty(collision)
     bodies = {preBody};
     return;
 end
+% DECIDED BEFORE BUILDING since [fit symbols need term nodes] (did-schema
+% #474): only `fit_no_speed` and `fit_fullspeed` carry a constraint; `fit` and
+% any other fit block carry none, so two or more of those would be model_fit
+% entries no constraint tells apart (carry-056, below). Such a document is
+% carried before its blocks are built, because a block the writer does not
+% name has no registered terms for its coefficients and would be refused
+% (VH-Lab/DID-matlab#619) instead of carried.
+blocks = fitBlocksOf(body);
+unconstrained = setdiff(blocks, {'speed_tuning.fit_no_speed', 'speed_tuning.fit_fullspeed'}, 'stable');
+if numel(unconstrained) > 1
+    % carry-register: carry-056 (the fit block names have no home)
+    did2.convert.reportNote('carried_as_v1', classNameOf(preBody), char(did2.document.idOf(body)), ...
+        sprintf('unplaced: [carry-056] %s (%d fit blocks become model_fit entries all named ''%s'')', ...
+        strjoin(blocks, ', '), numel(unconstrained), 'Priebe fit'));
+    bodies = {preBody};
+    return;
+end
 bodies = jCalculation(body, 'speed_tuning_calculation', 'speed', ...
     'speed_tuning', 'speed tuning', 'ndi.calc.vis.speed', ...
     'AccountForEveryField', true);
