@@ -83,7 +83,7 @@ for k = 1:size(cases, 1)
     verifyEqual(testCase, char(term.node), 'OBI:0200072', label);
     verifyEqual(testCase, parameterCount(leaf, 'function'), 0, ...
         [label ': [fit model stated once] writes no function parameter']);
-    mf = asCell(leaf.tuning_curve.value.model_fit);
+    mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
     models = cellfun(@(e) char(e.model.name), mf, 'UniformOutput', false);
     verifyTrue(testCase, all(cellfun(@(m) ~isempty(m), models)), ...
         [label ': each fit entry states its model']);
@@ -131,7 +131,7 @@ for k = 1:size(cases, 1)
     calcs = allOfClass(out, leafClass);
     mine = calcs(cellfun(@(c) strcmp(char(did2.document.idOf(c)), v1.base.id), calcs));
     assertEqual(testCase, numel(mine), 1, [label ': one calculation holds the v1 id']);
-    mf = asCell(mine{1}.tuning_curve.value.model_fit);
+    mf = asCell(did2.unittest.helpers.valueCell(mine{1}).model_fit);
     mf = mf(cellfun(@(e) isempty(fitTransform(e)), mf));
     verifyEqual(testCase, numel(mf), nFits, [label ': every fit is an entry']);
     verifyTrue(testCase, all(cellfun(@(e) ~isempty(char(e.model.name)), mf)), ...
@@ -1367,7 +1367,7 @@ for cls = {'spatial_frequency_tuning_calc', 'temporal_frequency_tuning_calc'}
     verifyEqual(testCase, char(did2.document.idOf(calcs{1})), char(v1.base.id), cls{1});
     verifyEqual(testCase, parameterText(calcs{1}, 'response transform'), '', ...
         [cls{1} ': the transform is on the fit entries, not the method']);
-    mf = asCell(calcs{1}.tuning_curve.value.model_fit);
+    mf = asCell(did2.unittest.helpers.valueCell(calcs{1}).model_fit);
     transforms = cellfun(@fitTransform, mf, 'UniformOutput', false);
     verifyEqual(testCase, transforms, [repmat({''}, 1, 5), repmat({'absolute value'}, 1, 5)], ...
         [cls{1} ': the fits as stated, then the abs fits']);

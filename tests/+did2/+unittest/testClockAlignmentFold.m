@@ -323,7 +323,7 @@ result = migrate(bodies);
 removed = false;
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
-    if strcmp(char(d.base.id), 'sys_1')
+    if strcmp(char(did2.document.idOf(d)), 'sys_1')
         keep = ~strcmp({d.depends_on.name}, 'device_id');
         removed = any(~keep);
         d.depends_on = d.depends_on(keep);

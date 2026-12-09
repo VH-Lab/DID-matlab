@@ -102,7 +102,7 @@ for k = 1:numel(docs)
     if ~isempty(did2.document.blockOf(b, 'directed_relation')) ...
             && strcmp(did2.build.vocabularyHandle('relation', did2.document.blockOf(b, 'directed_relation').relation), 'member_of') ...
             && strcmp(depValue(b, 'parent_id'), v1Id)
-        orders(end+1) = b.directed_relation.order; %#ok<AGROW>
+        orders(end+1) = did2.document.blockOf(b, 'directed_relation').order; %#ok<AGROW>
         steps{end+1} = docs{strcmp(ids, depValue(b, 'child_id'))}; %#ok<AGROW>
     end
 end
@@ -367,7 +367,7 @@ verifyEqual(testCase, d.get('document_class.schema_version'), 'did_v2');
 % settings method keeps the name
 steps = pipelineSteps(testCase, out, 'sep_1');
 verifyNotEqual(testCase, d.get('base.id'), 'sep_1');
-verifyEqual(testCase, char(steps{2}.base.id), char(d.get('base.id')));
+verifyEqual(testCase, char(did2.document.idOf(steps{2})), char(d.get('base.id')));
 verifyEqual(testCase, d.get('method.name'), 'default');
 % and again on the declared field that exists for that query
 verifyEqual(testCase, d.get('method.name'), 'default');
@@ -386,10 +386,10 @@ verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
 steps = pipelineSteps(testCase, out, 'sep_p');
 assertNumElements(testCase, steps, 2);
-verifyEqual(testCase, char(steps{2}.base.id), char(d.get('base.id')), 'the detection settings run second');
+verifyEqual(testCase, char(did2.document.idOf(steps{2})), char(d.get('base.id')), 'the detection settings run second');
 f = steps{1};
-verifyEqual(testCase, char(f.method.term.node), 'EMPTY:0000387');
-ps = f.method.parameters;
+verifyEqual(testCase, char(did2.document.blockOf(f, 'method').term.node), 'EMPTY:0000387');
+ps = did2.document.blockOf(f, 'method').parameters;
 if isstruct(ps); ps = num2cell(ps); end
 byNode = containers.Map();
 for k = 1:numel(ps)
@@ -427,7 +427,7 @@ d = settingsMethod(testCase, out);
 verifyFalse(testCase, any(contains(paramVariables(d), 'filter')), 'do_filter is not stored');
 steps = pipelineSteps(testCase, out, 'sep_df1');
 assertNumElements(testCase, steps, 2, 'the filter step, then the settings');
-verifyEqual(testCase, upper(char(steps{1}.method.term.node)), 'EMPTY:0000387');
+verifyEqual(testCase, upper(char(did2.document.blockOf(steps{1}, 'method').term.node)), 'EMPTY:0000387');
 end
 
 function testFilterTypeNoneIsOneMethod(testCase)

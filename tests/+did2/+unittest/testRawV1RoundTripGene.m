@@ -199,8 +199,8 @@ verifyEqual(testCase, did2.document.blockOf(fromTerm, 'relation').method.paramet
 verifyEqual(testCase, did2.document.blockOf(fromTerm, 'relation').method.parameters.text, 'Xenium panel v1');
 fromAnn = rels{cellfun(@(r) isequal(edge(r, 'child_id'), {did2.document.idOf(ann)}), rels)};
 verifyEqual(testCase, edge(fromAnn, 'parent_id'), {did2.document.idOf(asm)});
-verifyEqual(testCase, fromAnn.relation.method.parameters.variable.node, 'NCIT:C164815');
-verifyEqual(testCase, fromAnn.relation.method.parameters.text, 'GRCm39');
+verifyEqual(testCase, did2.document.blockOf(fromAnn, 'relation').method.parameters.variable.node, 'NCIT:C164815');
+verifyEqual(testCase, did2.document.blockOf(fromAnn, 'relation').method.parameters.text, 'GRCm39');
 end
 
 function testGeneListWithOnlyAnAssembly(testCase)

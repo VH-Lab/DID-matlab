@@ -573,19 +573,19 @@ if isscalar(trs) && isempty(clocked)
     if isempty(epochId); epochId = depVal(r, 'referent_id'); end
     ep = docById(out, epochId);
     assertNotEmpty(testCase, ep, 'the observation''s time is not on the epoch');
-    verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
+    verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't0i');
     read = {};
     for k = 1:numel(out.migrated)
         t = out.migrated{k}.toStruct();
         if strcmp(char(t.document_class.class_name), 'time_reference') ...
-                && strcmp(depVal(t, 'frame_id'), epochId) && isfield(t.time_reference, 'value') ...
-                && isfield(t.time_reference.value, 'start') && isfield(t.time_reference.value.start, 'seconds')
+                && strcmp(depVal(t, 'frame_id'), epochId) && isfield(did2.document.blockOf(t, 'time_reference'), 'value') ...
+                && isfield(did2.document.blockOf(t, 'time_reference').value, 'start') && isfield(did2.document.blockOf(t, 'time_reference').value.start, 'seconds')
             read{end+1} = t; %#ok<AGROW>
         end
     end
     assertNumElements(testCase, read, 1, 'the epoch''s one clock time');
-    verifyEqual(testCase, read{1}.time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
-    verifyEqual(testCase, read{1}.time_reference.value.end.seconds, 10, 'AbsTol', 1e-12);
+    verifyEqual(testCase, did2.document.blockOf(read{1}, 'time_reference').value.start.seconds, 0, 'AbsTol', 1e-12);
+    verifyEqual(testCase, did2.document.blockOf(read{1}, 'time_reference').value.end.seconds, 10, 'AbsTol', 1e-12);
     verifyEmpty(testCase, out.quarantine);
     return;
 end
@@ -595,7 +595,7 @@ ref = clocked{1};
 % linked from the time, not the epoch], Jess Haley, 2026-12-02)
 ep = docById(out, depVal(ref, 'frame_id'));
 assertNotEmpty(testCase, ep, 'the clock reference is onto the epoch');
-verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
+verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't0i');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');
 verifyEqual(testCase, ref.relative_time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
 verifyEqual(testCase, ref.relative_time_reference.value.duration.seconds, 10, 'AbsTol', 1e-12);
@@ -1330,8 +1330,8 @@ verifyEqual(testCase, char(obs{1}.value.source_data_type), 'double');
 levels = bodiesOfClass(out, 'sampled_body');
 verifyEqual(testCase, numel(levels), 2);
 for i = 1:numel(levels)
-    verifyFalse(testCase, isfield(levels{i}.sampled_body, 'data_type'));
-    verifyFalse(testCase, isfield(levels{i}.sampled_body, 'source_data_type'));
+    verifyFalse(testCase, isfield(did2.document.blockOf(levels{i}, 'sampled_body'), 'data_type'));
+    verifyFalse(testCase, isfield(did2.document.blockOf(levels{i}, 'sampled_body'), 'source_data_type'));
 end
 end
 

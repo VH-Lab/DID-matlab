@@ -185,7 +185,7 @@ function testTheTriggerChannelsRoundTripUnderEitherLabel(testCase)
 rule = channelRule();
 batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
 out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, rule.base.id);
+docs = foldDocs(out, did2.document.idOf(rule));
 assertNotEmpty(testCase, docs);
 bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 names = parameterNames(bodies{1});
@@ -263,7 +263,7 @@ function testErrorOnFailureRoundTripsUnderEitherLabel(testCase)
 rule = channelRule();
 batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
 out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, rule.base.id);
+docs = foldDocs(out, did2.document.idOf(rule));
 assertNotEmpty(testCase, docs);
 bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 c = methodParameters(bodies{1});
@@ -290,7 +290,7 @@ rule = channelRule();
 rule.syncrule.parameters.errorOnFailure = 1;
 batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
 out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, rule.base.id);
+docs = foldDocs(out, did2.document.idOf(rule));
 assertNotEmpty(testCase, docs);
 bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 c = methodParameters(bodies{1});
@@ -307,7 +307,7 @@ verifyTrue(testCase, any(strcmp('syncrule.parameters.errorOnFailure', r.matched)
 end
 
 function c = methodParameters(body)
-c = body.clock_alignment_configuration.method.parameters;
+c = did2.document.blockOf(body, 'clock_alignment_configuration').method.parameters;
 if isstruct(c); c = num2cell(reshape(c, 1, [])); end
 end
 

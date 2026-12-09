@@ -161,11 +161,11 @@ v1 = oridirHalfHeight();
 out = runRaw(v1);
 [~, leaf] = halfHeightOf(out, v1.base.id);
 assertNotEmpty(testCase, fieldnames(leaf));
-verifyTrue(testCase, isfield(leaf.tuning_curve.value, 'interpolated_values'), ...
+verifyTrue(testCase, isfield(did2.unittest.helpers.valueCell(leaf), 'interpolated_values'), ...
     'the half-height values are in tuning_curve.value');
 verifyFalse(testCase, isfield(leaf, 'orientation_direction_tuning_calculation') ...
-    && isstruct(leaf.orientation_direction_tuning_calculation) ...
-    && isfield(leaf.orientation_direction_tuning_calculation, 'interpolated_values'), ...
+    && isstruct(did2.document.blockOf(leaf, 'orientation_direction_tuning_calculation')) ...
+    && isfield(did2.document.blockOf(leaf, 'orientation_direction_tuning_calculation'), 'interpolated_values'), ...
     'and not on the calculator');
 end
 
@@ -186,13 +186,13 @@ verifyEmpty(testCase, out.quarantine);
 [iv, leaf] = halfHeightOf(out, v1.base.id);
 for f = {'half_maximum_below', 'half_maximum_above', 'full_width_half_height'}
     verifyTrue(testCase, isnan(iv.(f{1})), [f{1} ' is NaN']);
-    verifyTrue(testCase, contains(leaf.statement.notes, [f{1} ' is NaN']), ...
-        sprintf('T14: the reason is in notes: %s', leaf.statement.notes));
+    verifyTrue(testCase, contains(did2.document.blockOf(leaf, 'statement').notes, [f{1} ' is NaN']), ...
+        sprintf('T14: the reason is in notes: %s', did2.document.blockOf(leaf, 'statement').notes));
 end
 % [bandwidth accepted, not stored]: the writer's Inf is what the NaN half
 % points give, so it is accepted, not written, and restated
 verifyFalse(testCase, isfield(iv, 'bandwidth'), 'bandwidth is not stored');
-verifyFalse(testCase, contains(leaf.statement.notes, 'bandwidth'), leaf.statement.notes);
+verifyFalse(testCase, contains(did2.document.blockOf(leaf, 'statement').notes, 'bandwidth'), did2.document.blockOf(leaf, 'statement').notes);
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'oridir half-height points not found', {});
@@ -435,7 +435,7 @@ iv = struct();
 leaf = struct();
 for k = 1:numel(out.migrated)
     s = out.migrated{k}.toStruct();
-    if strcmp(char(s.base.id), char(id)) && strcmp(char(s.document_class.class_name), ...
+    if strcmp(char(did2.document.idOf(s)), char(id)) && strcmp(char(s.document_class.class_name), ...
             'orientation_direction_tuning_calculation')
         leaf = s;
     end

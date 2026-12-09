@@ -235,7 +235,7 @@ leaf = staLeaf(out);
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
 % V_eta_go_forward_class_audit.md, G29): the method term of a calculation that
 % is not a fit is EDAM:operation_2945 "Data analysis"; the calculator is the software.
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'EDAM:operation_2945');
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'EDAM:operation_2945');
 leaves = allOf(out, 'receptive_field_calculation');
 verifyEqual(testCase, numel(leaves), 2, 'one statement per plane');
 verifyEqual(testCase, cellfun(@(b) char(did2.document.blockOf(b, 'statement').variable.name), leaves, ...
@@ -243,18 +243,18 @@ verifyEqual(testCase, cellfun(@(b) char(did2.document.blockOf(b, 'statement').va
 verifyEqual(testCase, cellfun(@(b) char(did2.document.blockOf(b, 'statement').variable.node), leaves, ...
     'UniformOutput', false), {'wikidata:Q7577165', 'EMPTY:0000448'}, ...
     '[hartley plane terms]: each plane''s variable carries its node');
-verifyEqual(testCase, leaves{1}.base.id, 'hc_1', 'the source id is the spike-triggered average''s');
-verifyNotEqual(testCase, leaves{2}.base.id, 'hc_1');
+verifyEqual(testCase, did2.document.idOf(leaves{1}), 'hc_1', 'the source id is the spike-triggered average''s');
+verifyNotEqual(testCase, did2.document.idOf(leaves{2}), 'hc_1');
 verifyEqual(testCase, depValueOf(leaves{2}, 'entity_id'), depValueOf(leaves{1}, 'entity_id'));
 verifyEqual(testCase, depValueOf(leaves{2}, 'input_id'), depValueOf(leaves{1}, 'input_id'));
 planes = planeBodies(out);
 verifyEqual(testCase, numel(planes), 2);
-verifyEqual(testCase, depValueOf(planes{1}, 'owner_id'), leaves{1}.base.id);
-verifyEqual(testCase, depValueOf(planes{2}, 'owner_id'), leaves{2}.base.id);
+verifyEqual(testCase, depValueOf(planes{1}, 'owner_id'), did2.document.idOf(leaves{1}));
+verifyEqual(testCase, depValueOf(planes{2}, 'owner_id'), did2.document.idOf(leaves{2}));
 sb = allOf(out, 'sampled_body');
 for k = 1:numel(sb)
-    verifyFalse(testCase, isfield(sb{k}.data_body, 'conditions') ...
-        && ~isempty(sb{k}.data_body.conditions), 'no body carries a condition');
+    verifyFalse(testCase, isfield(did2.document.blockOf(sb{k}, 'data_body'), 'conditions') ...
+        && ~isempty(did2.document.blockOf(sb{k}, 'data_body').conditions), 'no body carries a condition');
 end
 end
 
@@ -439,7 +439,7 @@ labelled = out;
 for k = 1:numel(out)
     if strcmp(did2.unittest.helpers.classKey(out{k}), 'sampled_body') ...
             && isequal(did2.document.idOf(out{k}), did2.document.idOf(numbersBody(out)))
-        covs = labelled{k}.data.covariates;
+        covs = did2.document.blockOf(labelled{k}, 'data').covariates;
         wasCell = iscell(covs);
         if wasCell; covs = [covs{:}]; end
         for c = 1:numel(covs)
@@ -1171,7 +1171,7 @@ end
 
 function names = paramNames(leaf)
 names = {};
-p = leaf.interaction.method.parameters;
+p = did2.document.blockOf(leaf, 'interaction').method.parameters;
 for k = 1:numel(p)
     names{end+1} = char(p(k).variable.name); %#ok<AGROW>
 end

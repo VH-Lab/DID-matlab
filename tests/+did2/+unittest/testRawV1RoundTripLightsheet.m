@@ -367,7 +367,7 @@ function m = byId(docs)
 m = struct();
 for k = 1:numel(docs)
     s = docs{k}.toStruct();
-    m.(matlab.lang.makeValidName(char(s.base.id))) = s;
+    m.(matlab.lang.makeValidName(char(did2.document.idOf(s)))) = s;
 end
 m = orderfields(m);
 end

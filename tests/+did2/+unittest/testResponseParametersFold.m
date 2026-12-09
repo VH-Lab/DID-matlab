@@ -148,8 +148,8 @@ verifyEqual(testCase, did2.document.idOf(m), 'param_77c19b');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
 % V_eta_go_forward_class_audit.md, G29): the method term of a calculation that
 % is not a fit is EDAM:operation_2945 "Data analysis"; the calculator is the software.
-verifyEqual(testCase, char(m.method.term.node), 'EDAM:operation_2945');
-p = m.method.parameters;
+verifyEqual(testCase, char(did2.document.blockOf(m, 'method').term.node), 'EDAM:operation_2945');
+p = did2.document.blockOf(m, 'method').parameters;
 % INVERTED 2026-11-03 ([fixed writer values not written], Decided by Jess
 % Haley): `temporalfreqfunc` 'ndi.fun.stimulustemporalfrequency' and an empty
 % `prestimulus_normalization` are the writer's fixed defaults and are not
@@ -256,7 +256,7 @@ function testFreqResponseIsNotCopiedBecauseTheHarmonicAlreadyHasIt(testCase)
 verifyEmpty(testCase, knob(did2.document.blockOf(bodyOfClass(testCase, out, 'method'), 'method').parameters, ...
     'freq response'));
 % ...and the fact itself is NOT lost -- it is on the composite.
-verifyEqual(testCase, leaf.harmonic_component.value.harmonic, 1);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 1);
 end
 
 function testTheOtherFourEdgesAreUntouched(testCase)
@@ -488,7 +488,7 @@ end
 assertEqual(testCase, numel(methods), 2);
 verifyEqual(testCase, sort(cellfun(@(m) did2.document.idOf(m), methods, 'UniformOutput', false)), ...
     sort({'param_77c19b', 'param_cont01'}));
-verifyEqual(testCase, methods{1}.method.parameters, methods{2}.method.parameters, ...
+verifyEqual(testCase, did2.document.blockOf(methods{1}, 'method').parameters, did2.document.blockOf(methods{2}, 'method').parameters, ...
     'the same written parameters');
 uses = {};
 for k = 1:numel(out.migrated)
@@ -696,10 +696,10 @@ verifyEqual(testCase, depValue(leaf, 'method_id'), 'param_77c19b');
 verifyEqual(testCase, knob(did2.document.blockOf(bodyOfClass(testCase, out, 'method'), 'method').parameters, ...
     'bin width').numeric, ...
     0.001, 'AbsTol', 1e-12);
-verifyEqual(testCase, leaf.harmonic_component.value.harmonic, 2);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 2);
 % The id is untouched, so every inbound `stimulus_response_scalar_id` reference
 % still resolves -- the property the whole calculator family rests on.
-verifyEqual(testCase, leaf.base.id, 'resp_412fa1');
+verifyEqual(testCase, did2.document.idOf(leaf), 'resp_412fa1');
 end
 
 % ===================== helpers =============================================

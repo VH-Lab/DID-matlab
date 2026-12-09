@@ -862,7 +862,7 @@ times = final(cellfun(@(b) strcmp(b.document_class.class_name, 'time_reference')
 owners = cellfun(@(b) edgeOf(b, 'clock_owner_id'), times, 'UniformOutput', false);
 assertGreaterThanOrEqual(testCase, numel(unique(owners)), 2, ...
     'premise: the epoch''s device-clock time is held once per device');
-assertFalse(testCase, any(cellfun(@(b) strcmp(char(b.base.creation_timestamp), stamps{1}), times)), ...
+assertFalse(testCase, any(cellfun(@(b) strcmp(char(did2.document.blockOf(b, 'base').creation_timestamp), stamps{1}), times)), ...
     'premise: no epoch time carries the first archive''s own stamp');
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
@@ -1064,13 +1064,13 @@ assertNumElements(testCase, logs, 2);
 owner = ownerIdsOf(logs{1});
 assertNumElements(testCase, owner, 1);
 verifyEqual(testCase, ownerIdsOf(logs{2}), owner, 'one owner for the log''s files');
-k = find(cellfun(@(d) strcmp(char(d.base.id), owner{1}), docs), 1);
+k = find(cellfun(@(d) strcmp(char(did2.document.idOf(d)), owner{1}), docs), 1);
 assertNotEmpty(testCase, k, 'the owner is in the batch');
 man = docs{k};
 verifyEqual(testCase, char(man.document_class.class_name), 'manipulation', ...
     'the log records what was done to the animal, not a measurement of the rig');
-verifyEqual(testCase, char(man.statement.variable.node), 'NCIT:C41210');
-verifyEqual(testCase, char(man.statement.variable.name), 'Stimulus');
+verifyEqual(testCase, char(did2.document.blockOf(man, 'statement').variable.node), 'NCIT:C41210');
+verifyEqual(testCase, char(did2.document.blockOf(man, 'statement').variable.name), 'Stimulus');
 verifyEqual(testCase, edgeValue(man, 'entity_id'), 'wb_sf_spec', ...
     'the manipulation is of the epoch''s subject');
 verifyEqual(testCase, edgeValue(man, 'instrument_id'), 'wb_sf_stim', ...
@@ -1150,14 +1150,14 @@ logs = stimLogBodies(docs);
 assertNumElements(testCase, logs, 2);
 owner = ownerIdsOf(logs{1});
 assertNumElements(testCase, owner, 1);
-k = find(cellfun(@(d) strcmp(char(d.base.id), owner{1}), docs), 1);
+k = find(cellfun(@(d) strcmp(char(did2.document.idOf(d)), owner{1}), docs), 1);
 assertNotEmpty(testCase, k, 'the owner is in the batch');
 man = docs{k};
 verifyEqual(testCase, char(man.document_class.class_name), 'manipulation');
 verifyEqual(testCase, edgeValue(man, 'entity_id'), [stem '_spec'], ...
     'the manipulation is of the stimulator''s own subject, not the other animal');
 verifyEqual(testCase, edgeValue(man, 'instrument_id'), [stem '_stim']);
-ids = cellfun(@(d) char(d.base.id), docs, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
 verifyFalse(testCase, any(strcmp(ids, [stem '_arc'])), 'the archive goes');
 verifyEmpty(testCase, stimLogCarryNotes(result, [stem '_arc']), 'no carry note');
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
