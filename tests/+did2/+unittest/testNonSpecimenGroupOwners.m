@@ -193,6 +193,66 @@ verifyNumElements(testCase, extra, 1, 'the instrument misses an unwired channel'
 verifyFalse(testCase, any(strcmp(sprintf('%s %g', ax.node, 3), wired)));
 end
 
+function testAWiringHeldForSeveralEpochsStillNamesItsDevice(testCase)
+% [a wiring names its epoch group through its time] (Jess Haley, 2026-12-02;
+% DID-matlab #484 W1): a wiring held for two or more epochs is timed by its
+% epoch group's time, not by an epoch's anchor. The group owners still read
+% it from each of its epochs: the same batch over two epochs (t0001, t0002,
+% one manifest and one archive each, the same probe map), so the wirings of
+% p and vis are each grouped, and every epoch's ao group is still a
+% manipulation of the subject by the wired stimulator and its di group an
+% observation of the stimulator. Before the fix the ao owners fell back to
+% observations of the acquisition system's output with no instrument (Dab:
+% 1579 voltage manipulations lost, VH-Lab/NDI-matlab#1382).
+[~, result, rep] = groupBatch(testCase, 'ns_f', 'c6', true, {'t0001', 't0002'});
+% denominators first
+assertGreaterThan(testCase, numel(result.migrated), 0, 'the batch migrated nothing');
+assertEqual(testCase, rep.channel_groups_non_specimen, 6, 'premise: di, ax and ao groups of two epochs');
+assertEqual(testCase, rep.wiring_relations_grouped, 2, ...
+    'premise: the wirings of p and vis are each held for both epochs, so group-timed');
+verifyEqual(testCase, rep.group_owners_digital, 2);
+verifyEqual(testCase, rep.group_owners_auxiliary, 2);
+verifyEqual(testCase, rep.group_owners_analog_output_manipulations, 2);
+verifyEqual(testCase, rep.group_owners_analog_output_observations, 0, ...
+    'an ao group whose wiring is group-timed fell back to the acquisition system');
+verifyEqual(testCase, rep.group_owner_entity_wired_device, 4, 'di and ao of each epoch: the stimulator');
+verifyEqual(testCase, rep.group_owner_entity_acquisition_system_unwired, 2, 'ax: nothing wired');
+verifyEmpty(testCase, result.quarantine);
+sys = 'ns_f_daq';
+ao = ownerDocs(result, 'ao_group1_seg.nbf_#');
+verifyNumElements(testCase, ao, 2, 'one ao owner per epoch');
+for k = 1:numel(ao)
+    verifyEqual(testCase, did2.unittest.helpers.classKey(ao{k}), 'manipulation+voltage');
+    verifyEqual(testCase, depVal(ao{k}, 'entity_id'), 'ns_f_spec');
+    verifyEqual(testCase, depVal(ao{k}, 'instrument_id'), 'ns_f_vis');
+    verifyEqual(testCase, depVal(ao{k}, 'acquisition_system_id'), sys);
+end
+di = ownerDocs(result, 'di_group1_seg.nbf_#');
+verifyNumElements(testCase, di, 2, 'one di owner per epoch');
+for k = 1:numel(di)
+    verifyEqual(testCase, depVal(di{k}, 'entity_id'), 'ns_f_vis');
+end
+end
+
+function docs = ownerDocs(result, slot)
+% the owner documents of every opaque_body carrying the v1 series SLOT
+ids = {};
+for k = 1:numel(result.migrated)
+    d = result.migrated{k}.toStruct();
+    if strcmp(char(d.document_class.class_name), 'opaque_body') ...
+            && strcmp(char(did2.document.blockOf(d, 'data_body').filename), slot)
+        ids = [ids, depVals(d, 'owner_id')]; %#ok<AGROW>
+    end
+end
+docs = {};
+for k = 1:numel(result.migrated)
+    d = result.migrated{k}.toStruct();
+    if any(strcmp(char(d.base.id), ids))
+        docs{end+1} = d; %#ok<AGROW>
+    end
+end
+end
+
 function out = recordedChannels(result)
 % every channel number in the migrated documents: a struct, at any depth,
 % whose `variable.node` is a channel-type term (did2.convert.channelType)
@@ -235,21 +295,29 @@ end
 
 % ===================== the batch ========================================
 
-function [bodies, result, rep] = groupBatch(testCase, stem, tail, withDevice)
+function [bodies, result, rep] = groupBatch(testCase, stem, tail, withDevice, epochs)
 % the batch of this file's header; WITHDEVICE false removes the rig's
-% `device_id` edge before resolveEpochProbemap runs
+% `device_id` edge before resolveEpochProbemap runs; EPOCHS (default
+% {'t0001'}) the epochs, each with its manifest and archive (the first named
+% <stem>_efi and <stem>_arc, a later one <stem>_efi_<epoch> and
+% <stem>_arc_<epoch>)
+if nargin < 5; epochs = {'t0001'}; end
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 sid = ['41268b6f5c6a3d4e_00000000000000' tail];
 bodies = {sessionV1([stem '_sess'], sid), subjectV1([stem '_spec'], sid, 'L'), ...
     elementV1([stem '_probe'], sid, 'p', 1, 'n-trode', [stem '_spec']), ...
     elementV1([stem '_vis'], sid, 'vis', 1, 'stimulator', [stem '_spec']), ...
-    daqsystemV1([stem '_daq'], sid, 'intan1', [stem '_nav']), ...
-    manifestV1([stem '_efi'], sid, 't0001', [stem '_nav'], ...
+    daqsystemV1([stem '_daq'], sid, 'intan1', [stem '_nav'])};
+for e = 1:numel(epochs)
+    sfx = '';
+    if e > 1; sfx = ['_' epochs{e}]; end
+    bodies = [bodies, {manifestV1([stem '_efi' sfx], sid, epochs{e}, [stem '_nav'], ...
         sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
         'p\t1\tn-trode\tintan1:ai1-2\tL\n' ...
         'vis\t1\tstimulator\tintan1:ao1;di1\tL\n'])), ...
-    archiveV1([stem '_arc'], sid, 't0001', ['rdr_' stem '_daq'])};
+        archiveV1([stem '_arc' sfx], sid, epochs{e}, ['rdr_' stem '_daq'])}]; %#ok<AGROW>
+end
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
 result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
