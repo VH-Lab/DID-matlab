@@ -150,6 +150,37 @@ verifyEqual(testCase, got, sort({'MT|S1|method'; 'V|S1|value'; 'CS|S1|coordinate
 verifyEqual(testCase, report.without_membership.migration, 1, 'a migration has no session');
 end
 
+function testABareDateManipulationBelongsToEverySessionOfItsEntity(testCase)
+% [a bare-date manipulation belongs to its entity's sessions] (Jess Haley,
+% 2026-12-10, option b): a manipulation whose time is a calendar date on no
+% frame belongs to every session of the entity it acts on (M: S1 and S2), as
+% an assertion does; the entity's own sessions do not change, and a
+% manipulation whose time is framed is read by its time as before
+docs = [instantGraph(), ...
+    fact('TD', {'time_reference', 'base'}, {}, 'timeValue', ...
+        struct('start', struct('datetime', '2024-01-01'))), ...
+    fact('MX', {'manipulation', 'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'M', 'time_reference_id', 'TD'}), ...
+    fact('MF', {'manipulation', 'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'M', 'time_reference_id', 'T1'})];
+[base, ~] = did2.database.deriveSessionMembership(instantGraph(), passes());
+[rows, report] = did2.database.deriveSessionMembership(docs, passes());
+got = keysOf(rows);
+verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'MX'))), ...
+    sort({'MX|S1|bare_date_manipulation'; 'MX|S2|bare_date_manipulation'}));
+verifyEqual(testCase, got(strcmp(rows.document_id, 'MF')), {'MF|S1|time_reference'});
+baseKeys = keysOf(base);
+verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'M'))), ...
+    sort(baseKeys(strcmp(base.document_id, 'M'))), 'the entity''s sessions do not change');
+verifyEqual(testCase, report.by_kind.dated_manipulation, 1);
+verifyFalse(testCase, any(strcmp(rows.document_id, 'TD')), 'the date stays unframed');
+% derived alone, given every other document as stored, each gives the same rows
+for one = {'MX', 'M'}
+    alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, one));
+    verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, one{1}))), one{1});
+end
+end
+
 % ---- helpers ----
 
 function preset = presetFrom(rows, docs, derive)
