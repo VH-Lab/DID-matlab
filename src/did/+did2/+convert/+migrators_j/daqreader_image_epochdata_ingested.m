@@ -353,6 +353,20 @@ refs = did2.convert.epochClockReferences(getSubStruct(blk, 'epochtable'), epochD
 % writing retired classes as V2 documents"; [handed-on are v1 as written],
 % 2026-11-03). Until 2026-11-19 this branch re-stamped the source with the
 % retire class's superclass list and v1_to_v2 wrote it as that V2 class.
+%
+% WHERE IT ENDS, AND WHAT COUNTS IT (Decided by Jess Haley, 2026-12-10
+% [camera recordings carried until a dataset holds them], did-schema
+% did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#527):
+% no batch pass converts a camera recording, so every one is stored as its
+% v1 source at the end of the batch and counted under the carry register
+% row below until a dataset with camera recordings is migrated. NDI's
+% end-of-batch carry counts it by that row
+% (ndi.migrate.internal.carryUnchangedAsV1, `carried_with_class_row`;
+% VH-Lab/NDI-matlab#1381); here it is counted as handed on, by class
+% (v1_to_v2's `handed_on_as_v1.by_class`). Its conversion (the epoch
+% sign-off's frame times, sampled body and intensity observation) and whose
+% subject a camera frame is are settled against that dataset.
+% carry-register: carry-205
 bodies = [{preBody}, refs];
 end
 
