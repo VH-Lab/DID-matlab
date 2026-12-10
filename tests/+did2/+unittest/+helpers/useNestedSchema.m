@@ -11,7 +11,7 @@ function nested = useNestedSchema(testCase)
 %
 %   For the tests whose premise is a nested schema beside a flat copy of it
 %   (testBuildFlatLayoutReadBoth, testBuildFlatLayoutWriters,
-%   testBuildKindCells): they compare the nested layout with the flat one,
+%   testBuildKindCells, testConvertReadsBothLayouts): they compare the nested layout with the flat one,
 %   so on a flat run they load the nested set they need instead of being
 %   filtered. The CI workflows assemble did-schema `main` (nested until the
 %   switch, step 8 of did-schema #414) into DID_NESTED_SCHEMA_PATH. With the
