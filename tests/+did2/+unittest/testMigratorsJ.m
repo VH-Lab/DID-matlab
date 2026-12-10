@@ -4503,14 +4503,12 @@ v1.session = struct('reference', reference);
 end
 
 function [name, node] = membershipRelation()
-% the record-membership relation as the schema in use spells it: `included_in`
-% (schema:isPartOf) where `session_id` is an edge -- the two arrived together
-% (did-schema V_eta_relation_inheritance_plan.md, 2026-10-20) -- else `part_of`
-if did2.schema.cache.shared().sessionIdIsEdge()
-    name = 'included_in'; node = 'schema:isPartOf';
-else
-    name = 'part_of'; node = '';
-end
+% the record-membership relation: always `included_in` (schema:isPartOf), on
+% every schema (did-schema did_v2_tenets.md T5; [membership is included_in on
+% every schema], Jess Haley, 2026-12-10). It used to read `part_of` wherever
+% `session_id` was not an edge, a premise the code shared, so this helper could
+% not catch the fallback; the expectation is now fixed, not asked of the schema.
+name = 'included_in'; node = 'schema:isPartOf';
 end
 
 function testSessionInADatasetMembership(testCase)
