@@ -331,7 +331,6 @@ jobs:
         run: python3 tools/test_check_migrator_roster.py
 
       - name: Every carry note cites a carry register row (python, <1s)
-        continue-on-error: true   # THROWAWAY DIAGNOSTIC BRANCH: the flat schema branch predates carry-203/204
         # [carry register] (Jess Haley, 2026-10-26, did-schema
         # V_eta_go_forward_class_audit.md): every carry note a migrator writes
         # cites its row of did-schema schemas/V_eta_carry_register.json, read
