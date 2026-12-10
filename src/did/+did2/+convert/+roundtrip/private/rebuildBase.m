@@ -38,7 +38,7 @@ elseif ~isfield(body, 'base') && isfield(b, 'document_creation_timestamp')
 elseif isfield(b, 'datestamp')
     base.datestamp = char(b.datestamp);
 end
-base.session_id = char(did2.schema.cache.sessionIdOf(body));
+base.session_id = char(did2.convert.sessionOf(body));
 % the entity's own fields: its block (nested), or on a flat document only
 % the top-level fields `entity` declares (ownBlockOf), so a caller that hands
 % it to others() is not shown the document's id, class and edges

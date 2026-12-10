@@ -12,7 +12,7 @@ if isfield(preBody, 'base') && isstruct(preBody.base) && isscalar(preBody.base) 
     return;
 end
 try
-    sid = char(did2.schema.cache.sessionIdOf(preBody));
+    sid = char(did2.convert.sessionOf(preBody));
 catch
     sid = '';
 end

@@ -245,7 +245,7 @@ function v1 = passedThrough(body)
 %PASSEDTHROUGH A passed-through v1 document as v1 stated it (v1_to_v2's
 %   outbound renames undone: the session edge, creation_timestamp).
 v1 = body;
-sid = char(did2.schema.cache.sessionIdOf(body));
+sid = char(did2.convert.sessionOf(body));
 if isfield(v1, 'depends_on') && isstruct(v1.depends_on) && ~isempty(v1.depends_on)
     keep = true(1, numel(v1.depends_on));
     for k = 1:numel(v1.depends_on)

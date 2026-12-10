@@ -768,7 +768,7 @@ for k = 1:n
             'class_name',   classNameOf(b), ...
             'value_kind',   valueKind, ...
             'epoch_string', first, ...
-            'session_id',   did2.schema.cache.sessionIdOf(b), ...
+            'session_id',   did2.convert.sessionOf(b), ...
             'doc_id',       baseField(b, 'id'), ...
             'datestamp',    creationTime(b));
     catch
@@ -1140,10 +1140,16 @@ for m = 1:numel(minted)
 end
 for m = 1:numel(minted)
     epochBody = minted{m};
-    key = pairKey(did2.schema.cache.sessionIdOf(epochBody), ...
+    key = pairKey(did2.convert.sessionOf(epochBody), ...
         did2.document.blockOf(epochBody, 'entity').local_identifier);   % either layout
     if ~isKey(clocksByKey, key); continue; end
     sessionDocumentId = depValueOf(epochBody, 'session_id');
+    if isempty(sessionDocumentId)
+        % a stated session ([session membership is stated, not stored]):
+        % mintEpoch wrote no edge, and the session it was given -- what the
+        % edge would name -- is noted outside the body
+        sessionDocumentId = did2.convert.sessionLedger('lookup', epochBody);
+    end
     if isempty(sessionDocumentId)
         % Cannot happen through mintEpoch, which sets it unconditionally --
         % asserted rather than assumed, because a silently unanchored
@@ -1159,7 +1165,7 @@ for m = 1:numel(minted)
         end
     end
     [refs, stats] = epochExtentReferences(entriesHere, ...
-        sessionDocumentId, did2.schema.cache.sessionIdOf(epochBody), creationTime(epochBody), ...
+        sessionDocumentId, did2.convert.sessionOf(epochBody), creationTime(epochBody), ...
         did2.document.idOf(epochBody));
     report.epoch_extent_dev_global_time_carried = ...
         report.epoch_extent_dev_global_time_carried + stats.dev_global_time;
@@ -2753,6 +2759,8 @@ for k = 1:numel(result.migrated)
         end
         sid = baseField(b, 'session_id');
         if isempty(sid); sid = depValueOf(b, 'session_id'); end
+        % a stated session: noted outside the body (did2.convert.sessionLedger)
+        if isempty(sid); sid = did2.convert.sessionLedger('lookup', b); end
         key = pairKey(char(sid), lid);
         if ~isempty(lid) && ~isKey(epochByPair, key)
             epochByPair(key) = char(did2.document.idOf(b));
@@ -4618,7 +4626,7 @@ if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
         || isfield(b.base, 'session_id')
     return;
 end
-sid = did2.schema.cache.sessionIdOf(b);
+sid = did2.convert.sessionOf(b);
 if ~isempty(sid)
     b.base.session_id = sid;
 end

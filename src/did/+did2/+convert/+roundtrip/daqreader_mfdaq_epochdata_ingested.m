@@ -267,7 +267,7 @@ for k = 1:numel(R.members)
         continue;
     end
     if isempty(sessionId)
-        sessionId = char(did2.schema.cache.sessionIdOf(b));
+        sessionId = char(did2.convert.sessionOf(b));
     end
     for o = edgeIds(b, 'owner_id')
         if ~any(strcmp(owners, o{1})); owners{end+1} = o{1}; end %#ok<AGROW>

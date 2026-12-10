@@ -1509,7 +1509,7 @@ id = '';
 if isstruct(s) && ((isfield(s, 'base') && isstruct(s.base)) || isfield(s, 'id'))
     % the field, or the `session_id` edge that replaced it (did2.schema.cache.sessionIdOf);
     % nested or flat (idOf reads `base.id` or the top-level `id`)
-    id = did2.schema.cache.sessionIdOf(s);
+    id = did2.convert.sessionOf(s);
     if isempty(id) && ~isempty(did2.document.idOf(s))
         id = char(did2.document.idOf(s));
     end

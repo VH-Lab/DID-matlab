@@ -593,7 +593,7 @@ for k = 1:n
         b = docs{k}.toStruct();
         bodies{k} = b;
         classes{k} = classNameOf(b);
-        sessionIds{k} = did2.schema.cache.sessionIdOf(b);
+        sessionIds{k} = did2.convert.sessionOf(b);
         docIds{k} = baseField(b, 'id');
     catch
         report.documents_unreadable = report.documents_unreadable + 1;
@@ -1167,7 +1167,7 @@ sessionId = ''; ds = did2.convert.migrationTime();
 % the source's session and creation time, nested or flat (a flat source has
 % top-level `id` and no `base` block; creationTime reads either)
 if isstruct(src) && ((isfield(src, 'base') && isstruct(src.base)) || isfield(src, 'id'))
-    sessionId = did2.schema.cache.sessionIdOf(src);
+    sessionId = did2.convert.sessionOf(src);
     ds0 = creationTime(src);
     if ~isempty(ds0)
         ds = ds0;

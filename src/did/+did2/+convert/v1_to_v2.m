@@ -1628,6 +1628,8 @@ function body = renameOutboundBaseFields(body, targetVersion, sessionEdge, sessi
 %   Jess Haley, 2026-11-30 [session membership is stated, not stored]): the
 %   v1 field and any `session_id` edge are removed, and the document's
 %   sessions come from its stated links (did2.database.deriveSessionMembership).
+%   The id it had is noted in did2.convert.sessionLedger under the body's
+%   id, for the batch passes (did2.convert.sessionOf); never in the body.
 arguments
     body
     targetVersion (1,:) char
@@ -1638,6 +1640,10 @@ if ~did2.convert.isV2Set(targetVersion)
     return;
 end
 if sessionStated
+    % the session the body is dropping is kept OUTSIDE it, for the batch
+    % passes that group by session (did2.convert.sessionOf)
+    did2.convert.sessionLedger('record', did2.document.idOf(body), ...
+        did2.schema.cache.sessionIdOf(body));
     body = dropSessionId(body);
 end
 if ~isfield(body, 'base') || ~isstruct(body.base) || ~isscalar(body.base)

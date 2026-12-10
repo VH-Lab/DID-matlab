@@ -451,9 +451,14 @@ if isfield(s, 'depends_on') && isstruct(s.depends_on) && isfield(s.depends_on, '
         end
     end
 end
-if isfield(s.base, 'session_id') && (ischar(s.base.session_id) || isstring(s.base.session_id))
+if isfield(s, 'base') && isstruct(s.base) ...
+        && isfield(s.base, 'session_id') && (ischar(s.base.session_id) || isstring(s.base.session_id))
     sid = char(s.base.session_id);
+    return;
 end
+% a stated session ([session membership is stated, not stored]): noted
+% outside the document during the migration (did2.convert.sessionLedger)
+sid = did2.convert.sessionLedger('lookup', s);
 end
 
 function [commit, why] = toolCommit()
