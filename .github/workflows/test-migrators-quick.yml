@@ -41,7 +41,7 @@ jobs:
         # against the V_eta shape they were retargeted for; only if that too
         # is missing (PR merged into main), fall back to main.
         run: |
-          want="${{ github.head_ref || github.ref_name }}"
+          want="claude/flat-kind-cells"   # THROWAWAY DIAGNOSTIC BRANCH: measure on the flat schema
           # did-schema #88 (the shape the migrators are ported to) merged into
           # main on 2026-10-23, so its branch is no longer a fallback.
           if git ls-remote --exit-code --heads \
