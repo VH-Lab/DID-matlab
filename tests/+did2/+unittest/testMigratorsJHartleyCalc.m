@@ -446,7 +446,7 @@ for k = 1:numel(out)
             covs(c).variable = struct('node', '', 'name', OLD{c});
         end
         if wasCell; covs = num2cell(covs); end
-        labelled{k}.data.covariates = covs;
+        labelled{k} = did2.unittest.helpers.withField(labelled{k}, 'data', 'covariates', covs);   % either layout
     end
 end
 [rebuiltOld, specOld] = did2.convert.roundtrip.hartley_calc(labelled);

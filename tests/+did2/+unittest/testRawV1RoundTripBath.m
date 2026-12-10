@@ -1101,7 +1101,9 @@ for k = 1:numel(docs)
         else
             ing(1).concentration.source_numeric = 1e-6;
         end
-        docs{k}.formulation.value.ingredients = ing;
+        c = did2.unittest.helpers.valueCell(docs{k});
+        c.ingredients = ing;
+        docs{k} = did2.unittest.helpers.withValueCell(docs{k}, c, 'formulation');   % either layout
     end
 end
 r = did2.convert.roundtrip.check(v1, docs);

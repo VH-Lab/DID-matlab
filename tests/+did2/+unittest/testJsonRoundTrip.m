@@ -206,8 +206,15 @@ s = doc.toStruct();
 out = cache.rehydrate(s);
 verifyTrue(testCase, isstruct(out), ...
     'rehydrate did not return a struct for a class with a fieldless block.');
-verifyTrue(testCase, isfield(out, cls), ...
-    'rehydrate dropped the fieldless block it was iterating over.');
+if cache.isFlat()
+    % a flat blank has no class blocks (did-schema #414): rehydrate keeps
+    % every top-level field the blank has
+    verifyEmpty(testCase, setdiff(fieldnames(s), fieldnames(out)), ...
+        'rehydrate dropped a top-level field of the flat document.');
+else
+    verifyTrue(testCase, isfield(out, cls), ...
+        'rehydrate dropped the fieldless block it was iterating over.');
+end
 end
 
 function testRehydrateIsANoOpForAnUnknownClass(testCase)

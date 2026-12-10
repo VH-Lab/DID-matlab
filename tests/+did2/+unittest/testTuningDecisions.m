@@ -369,7 +369,12 @@ d = out.migration_report.known_v1_defects;
 assertEqual(testCase, numel(d), 1, 'one entry per affected document');
 verifyEqual(testCase, d(1).document_id, char(repeated.base.id));
 verifyEqual(testCase, d(1).class, 'contrast_sensitivity_calculation');
-verifyEqual(testCase, d(1).field, 'contrast_sensitivity.value.model_fit');
+% the path as did2.build names it on the schema in use (did2.build.gapPath)
+ls = leaf;
+if isa(ls, 'did2.document'); ls = ls.toStruct(); end
+[~, leafKind] = did2.convert.statementKind(ls);
+verifyEqual(testCase, d(1).field, did2.build.gapPath('contrast_sensitivity.value.model_fit', ...
+    char(ls.document_class.class_name), 'ValueKind', leafKind));
 verifyTrue(testCase, contains(d(1).reason, '49a875c94') ...
     && contains(d(1).reason, 'tuningcurve.m'), d(1).reason);
 verifyEqual(testCase, out.migration_report.counts.known_v1_defects, 1);
@@ -1397,7 +1402,9 @@ assertNotEmpty(testCase, k);
 mf = did2.unittest.helpers.valueCell(docs{k}).model_fit;
 if iscell(mf); mf = [mf{:}]; end
 mf(end).response_transform = 'logarithm';
-docs{k}.tuning_curve.value.model_fit = mf;
+c = did2.unittest.helpers.valueCell(docs{k});
+c.model_fit = mf;
+docs{k} = did2.unittest.helpers.withValueCell(docs{k}, c, 'tuning_curve');   % either layout
 r = did2.convert.roundtrip.check(v1, docs);
 verifyNotEmpty(testCase, r.unplaced, 'an unknown transform is unplaced');
 end
@@ -1463,9 +1470,12 @@ for cls = {'spatial_frequency_tuning_calc', 'temporal_frequency_tuning_calc'}
     odd.response_transform = 'logarithm';
     % where the document holds it ([tuning summaries in the value])
     if isfield(did2.unittest.helpers.valueCell(docs{mainK}), 'interpolated_values')
-        docs{mainK}.tuning_curve.value.interpolated_values = [num2cell(iv), {odd}];
+        c = did2.unittest.helpers.valueCell(docs{mainK});
+        c.interpolated_values = [num2cell(iv), {odd}];
+        docs{mainK} = did2.unittest.helpers.withValueCell(docs{mainK}, c, 'tuning_curve');   % either layout
     else
-        docs{mainK}.(leafClass).interpolated_values = [num2cell(iv), {odd}];
+        docs{mainK} = did2.unittest.helpers.withField(docs{mainK}, leafClass, ...
+            'interpolated_values', [num2cell(iv), {odd}]);   % either layout
     end
     r = did2.convert.roundtrip.check(v1, docs);
     verifyNotEmpty(testCase, r.unplaced, [cls{1} ': an unknown transform is unplaced']);
