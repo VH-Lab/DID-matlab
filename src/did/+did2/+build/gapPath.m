@@ -28,7 +28,8 @@ function path = gapPath(path, className, options)
 %
 %   Options:
 %     'ValueKind'    the document's value kind, as given to did2.build ('')
-%     'SchemaCache'  a did2.schema.cache (default: the shared cache)
+%     'SchemaCache'  a did2.schema.cache (default: the migration's registered
+%                    cache, did2.schema.migrationCache, else the shared cache)
 %
 %   See also did2.build.document, did2.schema.cache/valueCellField.
 arguments
@@ -46,6 +47,9 @@ if isstruct(path)
 end
 path = char(path);
 cache = options.SchemaCache;
+if isempty(cache)
+    cache = did2.schema.migrationCache();   % the migration's SchemaCache, if any
+end
 if isempty(cache)
     cache = did2.schema.cache.shared();
 end

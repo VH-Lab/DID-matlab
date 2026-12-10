@@ -265,7 +265,7 @@ if ~isempty(problems)
     error('did2:build:badGap', '%s.', strjoin(problems, '; '));
 end
 
-checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain, blocks);
+checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain, blocks, doc);
 if options.Validate
     cache.validateDocument(doc);
 end
