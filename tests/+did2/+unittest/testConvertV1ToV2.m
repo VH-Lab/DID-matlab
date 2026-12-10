@@ -555,6 +555,25 @@ for c = {'hartley_reverse_correlation', 'reverse_correlation'}
 end
 end
 
+function testTheBootstrapClassesAreCarriedWholeNotQuarantined(testCase)
+% [bootstrap classes carried for now] (Jess Haley, 2026-12-09, did-schema
+% #503): a v1 `speed_tuning_bootstrap` or `speedtuning_bootstrap_calc`
+% (NDIcalc-vis-matlab ca03e33) has no migrator; it is carried unchanged as v1
+% (carry-203, carry-204), not quarantined
+for c = {'speed_tuning_bootstrap', 'speedtuning_bootstrap_calc'}
+    v1 = makeV1Skeleton(c{1});
+    v1.(c{1}) = struct('foo', 'bar');
+    v1 = jsondecode(jsonencode(v1));
+    result = did2.convert.v1_to_v2(v1, 'Validate', true);
+    verifyEmpty(testCase, result.quarantine, c{1});
+    verifyTrue(testCase, result.source_outputs(1).carried, c{1});
+    emitted = result.migrated{1}.toStruct();
+    emitted.document_class = rmfield(emitted.document_class, 'schema_version');
+    verifyTrue(testCase, isequaln(emitted, v1), [c{1} ': the carry is not the v1 source']);
+    verifyEqual(testCase, result.summary.legacy_ndi_document.bodies_carried_no_migrator, 1, c{1});
+end
+end
+
 function restore = setTemplates(testCase)
 prev = getenv('DID_NDI_TEMPLATE_PATH');
 testCase.addTeardown(@() setenv('DID_NDI_TEMPLATE_PATH', prev));

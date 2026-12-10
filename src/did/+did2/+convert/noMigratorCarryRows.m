@@ -37,6 +37,14 @@ function [names, rows] = noMigratorCarryRows(v1Name)
 %   carry row. Their V2 home is tracked in did-schema #260." Their rows are
 %   carry-168 and carry-169 (OPEN_WORK #165).
 %
+%   AND the two NDIcalc-vis-matlab bootstrap classes added at ca03e33
+%   (VH-Lab/NDIcalc-vis-matlab#109), speed_tuning_bootstrap and
+%   speedtuning_bootstrap_calc: Decided by Jess Haley, 2026-12-09 [bootstrap
+%   classes carried for now], "I think #503 being carried for now makes
+%   sense": both are carried whole as v1 and counted (carry-203, carry-204)
+%   until a V_eta target is decided (did-schema #503). Without a row here
+%   v1_to_v2 quarantined them (no migrator).
+%
 %   See also did2.convert.v1_to_v2, did2.convert.rawV1Classes.
 
 arguments
@@ -52,7 +60,9 @@ table = { ...
     'stimulus_parameter_table', '[carry-163]'; ...
     'valid_interval',           '[carry-164]'; ...
     'hartley_reverse_correlation', '[carry-168]'; ...
-    'reverse_correlation',      '[carry-169]'};
+    'reverse_correlation',      '[carry-169]'; ...
+    'speed_tuning_bootstrap',   '[carry-203]'; ...
+    'speedtuning_bootstrap_calc', '[carry-204]'};
 
 if nargin > 0
     i = find(strcmp(table(:, 1), char(v1Name)), 1);
