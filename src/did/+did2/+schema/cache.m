@@ -808,10 +808,11 @@ classdef cache < handle
                 obj
             end
             tf = false;
-            if ~obj.hasClass('base')
+            root = obj.rootClassName();
+            if isempty(root)
                 return;
             end
-            s = obj.getClass('base');
+            s = obj.getClass(root);
             if ~isfield(s, 'depends_on') || isempty(s.depends_on)
                 return;
             end
@@ -820,6 +821,29 @@ classdef cache < handle
                 d = deps{k};
                 if isstruct(d) && isfield(d, 'name') && strcmp(char(d.name), 'session_id')
                     tf = true;
+                    return;
+                end
+            end
+        end
+
+        function name = rootClassName(obj)
+            % rootClassName - the schema's root class: `document` (did-schema
+            %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+            %   Haley, 2026-11-30 [flat document layout is the target]: "the
+            %   root class is `document`, declaring `id` and
+            %   `creation_timestamp` as top-level fields"), else `base` (the
+            %   name before the switch), whichever the loaded set holds with
+            %   no superclass. '' when neither is readable.
+            %
+            %   ASKED OF THE SCHEMA, as isFlat is, so one code base reads the
+            %   root of either schema.
+            arguments
+                obj
+            end
+            name = '';
+            for c = {'document', 'base'}
+                if obj.hasClass(c{1}) && isempty(obj.superclasses(c{1}))
+                    name = c{1};
                     return;
                 end
             end
@@ -3955,7 +3979,7 @@ classdef cache < handle
                     end
                 end
             end
-            if strcmp(blockClass, 'base')
+            if any(strcmp(blockClass, {'base', 'document'}))   % the root (rootClassName)
                 if isfield(block, 'id')
                     block.id = did.ido.unique_id();
                 end

@@ -370,7 +370,7 @@ function tf = isDatasetEntity(doc, className)
 tf = strcmp(className, 'dataset');
 if tf || ~strcmp(className, 'entity'); return; end
 try
-    t = blockField(doc, 'entity', 'type');
+    t = did2.document.entityTypeOf(doc);   % either layout, `entity_type` or `type`
     tf = isstruct(t) && did2.build.isVocabulary(t, 'entity_type', 'dataset');   % by node (L2)
 catch
     tf = false;
@@ -392,7 +392,7 @@ function tf = isSessionEntity(doc, className)
 tf = strcmp(className, 'session');
 if tf || ~strcmp(className, 'entity'); return; end
 try
-    t = blockField(doc, 'entity', 'type');
+    t = did2.document.entityTypeOf(doc);   % either layout, `entity_type` or `type`
     tf = isstruct(t) && did2.build.isVocabulary(t, 'entity_type', 'session');   % by node (L2)
 catch
     tf = false;

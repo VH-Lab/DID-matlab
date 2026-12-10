@@ -3420,14 +3420,14 @@ if isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     cn = char(b.document_class.class_name);
 end
-e = [];
+et = [];
 if strcmp(cn, 'entity')
-    e = did2.document.blockOf(b, 'entity');   % either layout
+    et = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
 end
-if strcmp(cn, 'entity') && ~isempty(e) && isfield(e, 'type')
+if strcmp(cn, 'entity') && ~isempty(et)
     % by node: the stored name is the ontology label ("recording epoch",
     % "Session"; [vocabulary nodes] L1, L2), the handle is 'epoch', 'session'
-    t = did2.build.vocabularyHandle('entity_type', e.type);
+    t = did2.build.vocabularyHandle('entity_type', et);
     if ~isempty(t); cn = t; end
 elseif strcmp(cn, 'method')
     % its own name (did-schema #88); no alias to the pre-#88 class

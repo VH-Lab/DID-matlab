@@ -391,10 +391,11 @@ lid = '';
 switch classNameOf(b)
     case 'entity'
         ent = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
-        if ~(isstruct(ent) && isscalar(ent) && isfield(ent, 'type'))
+        et = did2.document.entityTypeOf(b);   % `entity_type`, or `type` before the rename
+        if ~(isstruct(ent) && isscalar(ent) && ~isempty(et))
             return;
         end
-        if ~strcmp(did2.build.vocabularyHandle('entity_type', ent.type), 'epoch')
+        if ~strcmp(did2.build.vocabularyHandle('entity_type', et), 'epoch')
             return;
         end
         tf = true;

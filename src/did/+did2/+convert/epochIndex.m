@@ -515,10 +515,9 @@ classdef epochIndex < handle
                 % local_identifier on the entity block); before #88 it was its
                 % own class `epoch`. Both are read.
                 cn = did2.convert.epochIndex.classNameOf(b);
-                ent = did2.document.blockOf(b, 'entity');   % either layout
-                isEntityEpoch = strcmp(cn, 'entity') && ~isempty(ent) ...
-                    && isfield(ent, 'type') && isstruct(ent.type) ...
-                    && did2.build.isVocabulary(ent.type, 'entity_type', 'epoch');   % by node (L2)
+                entType = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+                isEntityEpoch = strcmp(cn, 'entity') && isstruct(entType) ...
+                    && did2.build.isVocabulary(entType, 'entity_type', 'epoch');   % by node (L2)
                 if ~strcmp(cn, 'epoch') && ~isEntityEpoch; continue; end
                 obj.report.epoch_documents_seen = obj.report.epoch_documents_seen + 1;
                 docId = did2.convert.epochIndex.baseField(b, 'id');

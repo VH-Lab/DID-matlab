@@ -69,7 +69,7 @@ if isempty(ds)
     return;
 end
 [base, entity] = rebuildBase(ds);
-dsOwn = {'type', 'global_identifier', 'name'};
+dsOwn = {'type', 'entity_type', 'global_identifier', 'name'};   % the type: `entity_type` after did-schema renames it
 if ~isempty(ctx)
     dsOwn{end+1} = 'local_identifier';   % shared (above)
 end
@@ -90,7 +90,7 @@ if ~isempty(org) || ~isempty(rel)
         spec.unplaced{end+1} = 'an organization without its hosted_by relation, or the reverse';
     else
         [~, oe] = rebuildBase(org);
-        spec.unplaced = [spec.unplaced, others(oe, {'type', 'global_identifier'}, ...
+        spec.unplaced = [spec.unplaced, others(oe, {'type', 'entity_type', 'global_identifier'}, ...
             'organization entity')];
         ogids = asCell(getIn(did2.document.blockOf(org, 'entity'), 'global_identifier'));
         for k = 1:numel(ogids)

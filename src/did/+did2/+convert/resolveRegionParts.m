@@ -336,11 +336,10 @@ end
 
 function tf = isTissue(s)
 tf = false;
-e = did2.document.blockOf(s, 'entity');   % either layout
-if isempty(e) || ~isfield(e, 'type')
+t = did2.document.entityTypeOf(s);   % either layout, `entity_type` or `type`
+if isempty(t)
     return;
 end
-t = e.type;
 if isstruct(t)
     nm = ''; nd = '';
     if isfield(t, 'name'); nm = char(t.name); end
