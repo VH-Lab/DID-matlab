@@ -248,7 +248,7 @@ end
 docs = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
-    if any(strcmp(char(d.base.id), ids))
+    if any(strcmp(char(did2.document.idOf(d)), ids))   % either layout
         docs{end+1} = d; %#ok<AGROW>
     end
 end
