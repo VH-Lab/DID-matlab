@@ -216,6 +216,27 @@ verifyNumElements(testCase, c, 1);
 verifyEqual(testCase, c.field, 'chemical.value.substance');
 end
 
+function testTheBuilderTestTermsAreRegistered(testCase)
+% [nested check lands before arming] (did-schema
+% did_v2_go_forward_class_audit.md, Waltham-Data-Science/did-schema#89), step
+% 3: the did2.build tests write the terms of
+% did2.unittest.helpers.registeredTerm_table, so each must be one the loaded
+% registry holds, node and name. Denominator first.
+ix = needRegistry(testCase);
+rows = did2.unittest.helpers.registeredTerm_table();
+fprintf('testTheBuilderTestTermsAreRegistered: %d term(s) checked against a registry of %d\n', ...
+    size(rows, 1), ix.count);
+verifyNotEmpty(testCase, rows, 'the table holds no term: nothing was checked');
+for k = 1:size(rows, 1)
+    t = did2.unittest.helpers.registeredTerm(rows{k, 2});
+    verifyEqual(testCase, t.node, rows{k, 1});
+    [tf, why] = did2.schema.termRegistered(t, ix);
+    verifyTrue(testCase, tf, sprintf('%s "%s": %s', rows{k, 1}, rows{k, 2}, why));
+end
+verifyError(testCase, @() did2.unittest.helpers.registeredTerm('a term nobody registered'), ...
+    'did2:unittest:unregisteredTestTerm');
+end
+
 % ============ a fit's coefficient, constraint and variable names ============
 % INVERTED 2026-12-08: these tests pinned an exemption. Until then a fit's
 % `coefficients.variable`, `constraints.variable`,

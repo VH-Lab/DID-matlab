@@ -78,9 +78,9 @@ useDeclaringSchema(testCase);
 cases = {0.03, '0.030'};
 for k = 1:numel(cases)
     src = cases{k};
-    c = did2.build.condition('threshold', 'Value', 0.03, 'SourceValue', src, ...
+    c = did2.build.condition(reg('Threshold'), 'Value', 0.03, 'SourceValue', src, ...
         'Unit', 'volt', 'Shape', 'new');
-    p = did2.build.parameter('threshold', 'Value', 0.03, 'SourceValue', src, ...
+    p = did2.build.parameter(reg('Threshold'), 'Value', 0.03, 'SourceValue', src, ...
         'Unit', 'volt', 'Shape', 'new');
     verifyEqual(testCase, c.source_numeric, src, class(src));
     verifyEqual(testCase, p.source_numeric, src, class(src));
@@ -97,7 +97,7 @@ for k = 1:numel(cases)
     verifyWarningFree(testCase, @() back.validate('SchemaCache', cache));
 end
 % a string scalar is text
-c = did2.build.condition('threshold', 'Value', 0.03, 'SourceValue', "0.030", 'Shape', 'new');
+c = did2.build.condition(reg('Threshold'), 'Value', 0.03, 'SourceValue', "0.030", 'Shape', 'new');
 verifyEqual(testCase, c.source_numeric, '0.030');
 end
 
@@ -253,7 +253,7 @@ end
 end
 
 function doc = statementWith(testCase, c, p)
-doc = did2.build.statement('observation', did.ido.unique_id(), 'voltage', ...
+doc = did2.build.statement('observation', did.ido.unique_id(), reg('voltage'), ...
     did2.build.valueCell('voltage', 0.01, 'Shape', 'new'), 'Conditions', c, ...
     'MethodParameters', p, 'TimeReferenceIds', {did.ido.unique_id()}, ...
     'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage');
@@ -263,4 +263,12 @@ function writeText(file, t)
 fid = fopen(file, 'w', 'n', 'UTF-8');
 fwrite(fid, t, 'char');
 fclose(fid);
+end
+
+function t = reg(name)
+% a registered term ({node, name}, did2.unittest.helpers.registeredTerm): a
+% bound variable or a dimension's term is one, so these documents build with
+% BindingConformance armed ([nested check lands before arming], did-schema
+% did_v2_go_forward_class_audit.md)
+t = did2.unittest.helpers.registeredTerm(name);
 end

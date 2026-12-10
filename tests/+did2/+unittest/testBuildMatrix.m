@@ -104,10 +104,10 @@ m = noiseMethod(testCase);   % did2.build.method validates by default
 verifyEqual(testCase, m.document_class.class_name, 'method');
 params = did2.document.blockOf(m, 'method').parameters;
 verifyEqual(testCase, numel(params), 5);
-verifyEqual(testCase, entry(params, 'colour palette').numeric, palette());
-verifyEqual(testCase, entry(params, 'colour weights').numeric, weights());
+verifyEqual(testCase, entry(params, 'grid color set').numeric, palette());
+verifyEqual(testCase, entry(params, 'grid color weights').numeric, weights());
 verifyEqual(testCase, entry(params, 'Random Seed').numeric, seed());
-verifyEqual(testCase, entry(params, 'bit depth').count, 8);
+verifyEqual(testCase, entry(params, 'color depth').count, 8);
 % and the cache's own validator agrees, independently of the builder
 verifyWarningFree(testCase, @() did2.document(m).validate( ...
     'SchemaCache', did2.schema.cache.shared()));
@@ -199,10 +199,10 @@ back = did2.document.fromJSON(did2.document(m).toJSON('SchemaCache', cache), ...
 params = back.get('method.parameters');
 fprintf('DENOMINATOR: 1 method document, %d parameter(s) round-tripped through JSON\n', ...
     numel(params));
-verifyMatrix(testCase, entry(params, 'colour palette').numeric, palette(), 'palette (4 x 3)');
-verifyMatrix(testCase, entry(params, 'colour weights').numeric, weights(), 'weights (1 x 4)');
+verifyMatrix(testCase, entry(params, 'grid color set').numeric, palette(), 'palette (4 x 3)');
+verifyMatrix(testCase, entry(params, 'grid color weights').numeric, weights(), 'weights (1 x 4)');
 verifyMatrix(testCase, entry(params, 'Random Seed').numeric, seed(), 'seed (35 x 1)');
-verifyEqual(testCase, entry(params, 'bit depth').count, 8);
+verifyEqual(testCase, entry(params, 'color depth').count, 8);
 verifyWarningFree(testCase, @() back.validate('SchemaCache', cache));
 end
 
@@ -210,16 +210,16 @@ function testJsonRoundTripOfScalarAndNDimensionalMatrices(testCase)
 cache = did2.schema.cache.shared();
 nd = reshape([1:11 pi], 2, 3, 2);
 m = did2.build.method([], did2.build.list( ...
-        did2.build.parameter('one', 'Matrix', 7), ...
-        did2.build.parameter('cube', 'Matrix', nd), ...
-        did2.build.parameter('awkward', 'Matrix', [1/3 0.1 -2.5e-17 NaN])), ...
+        did2.build.parameter(reg('Unit Conversion Factor'), 'Matrix', 7), ...
+        did2.build.parameter(reg('Random Seed'), 'Matrix', nd), ...
+        did2.build.parameter(reg('Amplitude'), 'Matrix', [1/3 0.1 -2.5e-17 NaN])), ...
     'SessionId', testCase.TestData.sid);
 back = did2.document.fromJSON(did2.document(m).toJSON('SchemaCache', cache), ...
     'SchemaCache', cache);
 params = back.get('method.parameters');
-verifyMatrix(testCase, entry(params, 'one').numeric, 7, 'scalar');
-verifyMatrix(testCase, entry(params, 'cube').numeric, nd, '2 x 3 x 2');
-verifyMatrix(testCase, entry(params, 'awkward').numeric, [1/3 0.1 -2.5e-17 NaN], ...
+verifyMatrix(testCase, entry(params, 'Unit Conversion Factor').numeric, 7, 'scalar');
+verifyMatrix(testCase, entry(params, 'Random Seed').numeric, nd, '2 x 3 x 2');
+verifyMatrix(testCase, entry(params, 'Amplitude').numeric, [1/3 0.1 -2.5e-17 NaN], ...
     'non-terminating decimals and NaN');
 end
 
@@ -239,12 +239,12 @@ back = db.get(did2.document.idOf(m));
 params = back.get('method.parameters');
 fprintf('DENOMINATOR: 1 method document written to and read from a did2 sqlite db, %d parameter(s)\n', ...
     numel(params));
-verifyMatrix(testCase, entry(params, 'colour palette').numeric, palette(), 'palette (4 x 3)');
-verifyMatrix(testCase, entry(params, 'colour weights').numeric, weights(), 'weights (1 x 4)');
+verifyMatrix(testCase, entry(params, 'grid color set').numeric, palette(), 'palette (4 x 3)');
+verifyMatrix(testCase, entry(params, 'grid color weights').numeric, weights(), 'weights (1 x 4)');
 verifyMatrix(testCase, entry(params, 'Random Seed').numeric, seed(), 'seed (35 x 1)');
 verifyEqual(testCase, entry(params, 'Random Seed').variable.node, 'NCIT:C64220');
-verifyEqual(testCase, entry(params, 'colour palette').unit.node, 'NCIT:C75765');
-verifyEqual(testCase, entry(params, 'bit depth').count, 8);
+verifyEqual(testCase, entry(params, 'grid color set').unit.node, 'NCIT:C75765');
+verifyEqual(testCase, entry(params, 'color depth').count, 8);
 verifyWarningFree(testCase, @() back.validate('SchemaCache', cache));
 end
 
@@ -254,11 +254,11 @@ function m = noiseMethod(testCase)
 % a sparse-noise stimulus as a method document (V_eta_method_plan.md)
 au = arbitraryUnit();
 m = did2.build.method('sparse noise', did2.build.list( ...
-        did2.build.parameter('colour palette', 'Matrix', palette(), 'Unit', au), ...
-        did2.build.parameter('colour weights', 'Matrix', weights()), ...
-        did2.build.parameter('background colour', 'Matrix', [128 128 128], 'Unit', au), ...
+        did2.build.parameter(reg('grid color set'), 'Matrix', palette(), 'Unit', au), ...
+        did2.build.parameter(reg('grid color weights'), 'Matrix', weights()), ...
+        did2.build.parameter(reg('stimulus background color'), 'Matrix', [128 128 128], 'Unit', au), ...
         did2.build.parameter(randomSeed(), 'Matrix', seed()), ...
-        did2.build.parameter('bit depth', 'Count', 8)), ...
+        did2.build.parameter(reg('color depth'), 'Count', 8)), ...
     'SessionId', testCase.TestData.sid);
 end
 
@@ -332,4 +332,12 @@ function deleteIfThere(f)
 if isfile(f)
     delete(f);
 end
+end
+
+function t = reg(name)
+% a registered term ({node, name}, did2.unittest.helpers.registeredTerm): a
+% bound variable or a dimension's term is one, so these documents build with
+% BindingConformance armed ([nested check lands before arming], did-schema
+% did_v2_go_forward_class_audit.md)
+t = did2.unittest.helpers.registeredTerm(name);
 end
