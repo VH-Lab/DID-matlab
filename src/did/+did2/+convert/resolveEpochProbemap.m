@@ -1892,8 +1892,19 @@ end
 % digital, auxiliary or analog output group is read from -- the wiring
 % relations that survived (with the subject of the row that minted each), the
 % system reading each filenavigator's files, and each system's rig device
+% A wiring held for several epochs is timed by its epoch group's time
+% (groupWirings), not by an epoch's anchor, so each wiring's epoch anchors are
+% kept here for wiredDevices to find it from any of its epochs
+wiringAnchors = containers.Map('KeyType', 'char', 'ValueType', 'any');
+acHeld = acEpochsById.keys;
+for a = 1:numel(acHeld)
+    held = acEpochsById(acHeld{a});
+    held = held(isKey(anchorByEpochId, held));
+    wiringAnchors(acHeld{a}) = cellfun(@(e) anchorByEpochId(e), held, 'UniformOutput', false);
+end
 groupOwnerCtx = struct('wirings', {{}}, 'wiringSubject', acSubjectById, ...
-    'systemIdByNavId', systemIdByNavId, 'deviceOfSystem', deviceOfSystem);
+    'systemIdByNavId', systemIdByNavId, 'deviceOfSystem', deviceOfSystem, ...
+    'wiringAnchors', wiringAnchors);
 acAlive = acHasSurvivor.keys;
 for a = 1:numel(acAlive)
     if isKey(acBodyById, acAlive{a})
@@ -4390,7 +4401,7 @@ switch prefix
     case 'ao', types = {'ao'};       perGroup = 400;
 end
 [devices, wirings] = wiredDevices(ctx.wirings, {rigDevice}, sp.anchorId, ...
-    types, group, perGroup);
+    types, group, perGroup, ctx.wiringAnchors);
 entity = rigDevice;
 switch numel(devices)
     case 1
@@ -4456,11 +4467,15 @@ stmt = did2.build.statement(className, char(entity), variable, [], ...
     'Validate', false);
 end
 
-function [devices, hits] = wiredDevices(wirings, parents, anchorId, types, group, perGroup)
+function [devices, hits] = wiredDevices(wirings, parents, anchorId, types, group, perGroup, wiringAnchors)
 % the children of WIRINGS (`connected to` relations) timed by ANCHORID whose
 % parent is one of PARENTS and that hold a condition of one of the channel
 % TYPES (v1 prefixes) listing a channel of GROUP (NDI's 1 + floor(n /
-% PERGROUP)); HITS the relations themselves
+% PERGROUP)); HITS the relations themselves. A wiring held for several
+% epochs is timed by its epoch group's time (groupWirings, [a wiring names
+% its epoch group through its time]); it is timed by ANCHORID when ANCHORID
+% is the anchor of one of its epochs (WIRINGANCHORS: wiring id -> those
+% anchors).
 nodes = cell(1, numel(types));
 for t = 1:numel(types)
     tt = did2.convert.channelType(types{t});
@@ -4470,8 +4485,10 @@ devices = {};
 hits = {};
 for w = 1:numel(wirings)
     b = wirings{w};
-    if ~any(strcmp(depValuesOf(b, 'time_reference_id'), anchorId)) ...
-            || ~any(ismember(depValuesOf(b, 'parent_id'), parents))
+    wid = char(did2.document.idOf(b));
+    timed = any(strcmp(depValuesOf(b, 'time_reference_id'), anchorId)) ...
+        || (isKey(wiringAnchors, wid) && any(strcmp(wiringAnchors(wid), anchorId)));
+    if ~timed || ~any(ismember(depValuesOf(b, 'parent_id'), parents))
         continue;
     end
     conds = {};
