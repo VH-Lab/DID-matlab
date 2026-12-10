@@ -2,12 +2,12 @@ function v2Body = session_in_a_dataset(preBody)
 %SESSION_IN_A_DATASET Brainstorm-J migrator: did_v1 session_in_a_dataset -> the
 %   session<->dataset membership as a first-class relation. Now that `session` is
 %   an `entity`, a session belonging to a dataset is a `directed_relation`
-%   (session -part_of-> dataset), not a bookkeeping record.
+%   (session -included_in-> dataset), not a bookkeeping record.
 %
 %   1 -> N:
 %     - dataset            the bare canonical dataset entity (id = D.id() =
 %                          base.session_id); deduped by resolveDatasetEntities.
-%     - directed_relation  session -part_of-> dataset, where the member session is
+%     - directed_relation  session -included_in-> dataset, where the member session is
 %                          the block's `session_id`. Tagged
 %                          `migrated_session_membership`: the member session may be
 %                          a LINKED session whose documents are not in this batch,

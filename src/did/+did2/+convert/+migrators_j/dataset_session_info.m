@@ -5,7 +5,7 @@ function v2Body = dataset_session_info(preBody)
 %   a `dataset_session_info` structure (scalar or array), one entry per member
 %   session, each with the same fields (session_id, is_linked, session_creator,
 %   session_creator_input1..6, session_reference). It dissolves exactly like
-%   session_in_a_dataset — a bare dataset entity + one session -part_of-> dataset
+%   session_in_a_dataset — a bare dataset entity + one session -included_in-> dataset
 %   edge per member session (best-effort; dropped by resolveDatasetEntities when a
 %   linked member session is not in the batch). The assembly/reconstruction fields
 %   are dropped as NDI-internal handles.
