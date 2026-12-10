@@ -84,11 +84,11 @@ verifyEqual(testCase, efp.get('base.session_id'), 'sess_1');
 verifyEqual(testCase, efp.get('document_class.schema_version'), 'did_v2');
 
 % the two eval'd strings became declared LISTS -- parsed, never eval'd
-verifyEqual(testCase, efp.get('epoch_file_pattern.file_pattern'), ...
+verifyEqual(testCase, efp.get(did2.unittest.helpers.renamedPath('epoch_file_pattern', 'file_pattern')), ...
     {'#\.rhd\>', '#\.tsv\>'});
-verifyEqual(testCase, efp.get('epoch_file_pattern.epoch_map_pattern'), ...
+verifyEqual(testCase, efp.get(did2.unittest.helpers.renamedPath('epoch_file_pattern', 'epoch_map_pattern')), ...
     {'(.*)epochprobemap.ndi'});
-verifyEqual(testCase, efp.get('epoch_file_pattern.epoch_map_format'), ...
+verifyEqual(testCase, efp.get(did2.unittest.helpers.renamedPath('epoch_file_pattern', 'epoch_map_format')), ...
     'ndi.epoch.epochprobemap_daqsystem');
 
 % the implementation class name became an EDGE, not a string field
@@ -154,10 +154,11 @@ function testFilenavigatorSinglePatternStaysAList(testCase)
 out = runJ(navBody('{ ''.*\.rhd\>'' }', 'ndi.epoch.epochprobemap_daqsystem', ''));
 verifyEmpty(testCase, out.quarantine);
 efp = firstOfClass(out, 'epoch_file_pattern');
-verifyEqual(testCase, efp.get('epoch_file_pattern.file_pattern'), {'.*\.rhd\>'});
+verifyEqual(testCase, efp.get(did2.unittest.helpers.renamedPath('epoch_file_pattern', 'file_pattern')), {'.*\.rhd\>'});
 % nothing was declared for the probe-map file, so the field is ABSENT rather
 % than blank -- a blank required-ish field is what silentLoss counts as vacuous.
-verifyFalse(testCase, isfield(did2.document.blockOf(efp, 'epoch_file_pattern'), 'epoch_map_pattern'));
+verifyFalse(testCase, isfield(did2.document.blockOf(efp, 'epoch_file_pattern'), ...
+    did2.schema.renamedField('epoch_file_pattern', 'epoch_map_pattern')));
 end
 
 function testFilenavigatorUnbracedParameterIsOneLiteralPattern(testCase)
@@ -168,7 +169,7 @@ function testFilenavigatorUnbracedParameterIsOneLiteralPattern(testCase)
 out = runJ(navBody('.*\.rhd\>', '', ''));
 verifyEmpty(testCase, out.quarantine);
 efp = firstOfClass(out, 'epoch_file_pattern');
-verifyEqual(testCase, efp.get('epoch_file_pattern.file_pattern'), {'.*\.rhd\>'});
+verifyEqual(testCase, efp.get(did2.unittest.helpers.renamedPath('epoch_file_pattern', 'file_pattern')), {'.*\.rhd\>'});
 end
 
 function testFilenavigatorEmptyListTextDeclaresNoPatterns(testCase)
@@ -178,9 +179,10 @@ out = runJ(navBody('{}', 'ndi.epoch.epochprobemap_daqsystem', '{}'));
 verifyEmpty(testCase, out.quarantine);
 efp = firstOfClass(out, 'epoch_file_pattern');
 blk = did2.document.blockOf(efp, 'epoch_file_pattern');
-verifyFalse(testCase, isfield(blk, 'file_pattern'));
-verifyFalse(testCase, isfield(blk, 'epoch_map_pattern'));
-verifyEqual(testCase, blk.epoch_map_format, 'ndi.epoch.epochprobemap_daqsystem');
+verifyFalse(testCase, isfield(blk, did2.schema.renamedField('epoch_file_pattern', 'file_pattern')));
+verifyFalse(testCase, isfield(blk, did2.schema.renamedField('epoch_file_pattern', 'epoch_map_pattern')));
+verifyEqual(testCase, blk.(did2.schema.renamedField('epoch_file_pattern', 'epoch_map_format')), ...
+    'ndi.epoch.epochprobemap_daqsystem');
 end
 
 function testFilenavigatorWithNothingToDeclareIsCarried(testCase)
@@ -217,7 +219,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 1);          % no software body
 efp = firstOfClass(out, 'epoch_file_pattern');
 verifyEqual(testCase, depValue(efp.toStruct(), 'software_id'), '');
-verifyEqual(testCase, efp.get('epoch_file_pattern.file_pattern'), {'#.rhd'});
+verifyEqual(testCase, efp.get(did2.unittest.helpers.renamedPath('epoch_file_pattern', 'file_pattern')), {'#.rhd'});
 end
 
 function testFilenavigatorSubclassNamesItsOwnSoftware(testCase)
@@ -282,7 +284,7 @@ verifyEqual(testCase, sw.get('entity.name'), 'ndi.calc.vis.oridir');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.calc.vis.oridir@1.2');
 % the homepage rides on entity.global_identifier, scheme URL
 % (#88: a plain global identifier string)
-verifyEqual(testCase, cellstr(sw.get('entity.global_identifier')), {'https://github.com/VH-Lab/NDI-matlab'});
+verifyEqual(testCase, cellstr(sw.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier'))), {'https://github.com/VH-Lab/NDI-matlab'});
 
 leaf = out.migrated{find(strcmp(names, 'orientation_direction_tuning_calculation'), 1)};
 verifyEqual(testCase, depValue(leaf.toStruct(), 'software_id'), sw.get('base.id'));
@@ -422,7 +424,7 @@ names = classNames(out);
 verifyTrue(testCase, any(strcmp(names, 'epoch_file_pattern')));
 % the LIST survived as a list -- not joined, not padded, not drifted to a char
 efp = out.migrated{find(strcmp(names, 'epoch_file_pattern'), 1)};
-verifyEqual(testCase, efp.get('epoch_file_pattern.file_pattern'), ...
+verifyEqual(testCase, efp.get(did2.unittest.helpers.renamedPath('epoch_file_pattern', 'file_pattern')), ...
     {'#\.rhd\>', '#\.tsv\>'});
 end
 

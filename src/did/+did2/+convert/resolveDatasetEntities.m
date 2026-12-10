@@ -462,11 +462,11 @@ function v = blockField(doc, className, field)
 % the switch (did-schema #414 step 10). Errors as get() did when the block or
 % the field is missing; every caller catches.
 b = did2.document.blockOf(doc, className);
-if ~isstruct(b) || ~isscalar(b) || ~isfield(b, field)
+if ~isstruct(b) || ~isscalar(b) || ~isfield(b, did2.schema.renamedFieldOf(b, field))
     error('did2:convert:resolveDatasetEntities:noField', ...
         'the document has no %s.%s', className, field);
 end
-v = b.(field);
+v = b.(did2.schema.renamedFieldOf(b, field));   % either name ([field renames for consistency])
 end
 
 function v = depValueOf(doc, name)

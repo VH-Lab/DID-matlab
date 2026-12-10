@@ -163,6 +163,31 @@ if isempty(implClass) && isempty(readerString)
     return;
 end
 
+% [field renames for consistency] (Jess Haley, 2026-12-01, did-schema #414):
+% on a flat schema that declares it, the reader string is written as
+% `format`, a file-format term (did2.convert.readerFormat); the char
+% `reader_string` otherwise, as before (did2.schema.renamedField).
+readerField = 'reader_string';
+readerValue = readerString;
+if ~isempty(readerString)
+    readerField = did2.schema.renamedField('acquisition_reader', 'reader_string');
+    if ~strcmp(readerField, 'reader_string')
+        [readerValue, hasTerm] = did2.convert.readerFormat('toTerm', readerString);
+        if ~hasTerm
+            % no format term for this reader string (readerFormat lists the
+            % search): writing the reader without it would lose the string,
+            % so the document is carried whole as v1, listed
+            % carry-register: none (a reason the team has not registered yet: a reader string with no file-format term, on a flat schema that names the format by term only)
+            did2.convert.reportNote('carried_as_v1', 'daqreader', jCarryId(src), ...
+                sprintf(['no file-format term for the reader string ''%s'' ' ...
+                '(did2.convert.readerFormat), and the schema names the format by term only'], ...
+                readerString));
+            bodies = {src};
+            return;
+        end
+    end
+end
+
 sessionId = jSid(preBody);
 datestamp = jStamp(preBody);
 srcId = '';
@@ -173,7 +198,7 @@ end
 edges = struct();
 if ~isempty(swId); edges.software_id = swId; end
 f = struct();
-if ~isempty(readerString); f.reader_string = readerString; end
+if ~isempty(readerString); f.(readerField) = readerValue; end
 o = jOpts(preBody, 'Edges', edges, 'Id', srcId);
 reader = did2.build.document('acquisition_reader', f, o{:});
 bodies = [{reader}, software];

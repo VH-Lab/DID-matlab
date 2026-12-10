@@ -304,7 +304,7 @@ seen = 0;
 for i = 1:numel(bodies)
     db = did2.document.blockOf(bodies{i}, 'data_body');
     hasComp = isfield(db, 'compression') && ~isempty(db.compression);
-    switch char(db.filename)
+    switch char(db.(did2.schema.renamedField('data_body', 'filename')))
         case 'seg.nbf.tgz'
             verifyTrue(testCase, hasComp, 'a .tgz file body states its compression');
             % either shape: the char, or the {term, parameters} block
@@ -509,7 +509,7 @@ bodies = bodiesOfClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 2);
 for i = 1:numel(bodies)
     fi = bodies{i}.files.file_info;
-    switch char(did2.document.blockOf(bodies{i}, 'data_body').filename)
+    switch char(did2.document.blockOf(bodies{i}, 'data_body').(did2.schema.renamedField('data_body', 'filename')))
         case 'ai_group1_seg.nbf_#'
             verifyEqual(testCase, {fi.name}, {'body_data_0', 'body_data_1'});
             verifyEqual(testCase, {fi(1).locations.uid, fi(2).locations.uid}, {'u1', 'u2'});
@@ -799,7 +799,7 @@ for i = 1:numel(ob)
     if any(strcmp(depVals(ob{i}, 'owner_id'), char(did2.document.idOf(o)))); b{end+1} = ob{i}; end %#ok<AGROW>
 end
 assertEqual(testCase, numel(b), 1, 'the spike train owns exactly one body');
-verifyEqual(testCase, char(did2.document.blockOf(b{1}, 'data_body').filename), 'epoch_binary_data.vhsb');
+verifyEqual(testCase, char(did2.document.blockOf(b{1}, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), 'epoch_binary_data.vhsb');
 verifyEqual(testCase, char(b{1}.files.file_info(1).locations.location), '/data/t00sp/neuron.vhsb');
 % F1 (Jess Haley, 2026-10-22 [epoch dissolution before merge]): the observation
 % IS the v1 element_epoch, id preserved, and the acquisition_epoch is gone

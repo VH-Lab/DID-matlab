@@ -73,7 +73,7 @@ for r = 1:numel(rows)
         req = cellstr(rows{r}.requires);
     end
     req = reshape(req, 1, []);
-    alt = ALTERNATIVES();
+    alt = ALTERNATIVES(opts.SchemaCache);
     ty = lower(char(rows{r}.type));
     for a = 1:size(alt, 1)
         if strcmp(ty, alt{a, 1})
@@ -144,9 +144,17 @@ for k = 1:numel(bodies)
 end
 end
 
-function a = ALTERNATIVES()
-% {entity type, required field, the fields any one of which satisfies it}
-a = {'organization', 'name', {'name', 'global_identifier'}};
+function a = ALTERNATIVES(cache)
+% {entity type, required field, the fields any one of which satisfies it}.
+% The identifier field is named as the schema names it: `global_identifiers`
+% on a flat schema that declares it ([field renames for consistency], Jess
+% Haley, 2026-12-01, did-schema #414; did2.schema.renamedField).
+gid = 'global_identifier';
+try
+    gid = did2.schema.renamedField('entity', gid, cache);
+catch
+end
+a = {'organization', 'name', {'name', gid}};
 end
 
 function rows = registryRows(cache)

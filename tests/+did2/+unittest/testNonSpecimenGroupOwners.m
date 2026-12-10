@@ -241,7 +241,7 @@ ids = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if strcmp(char(d.document_class.class_name), 'opaque_body') ...
-            && strcmp(char(did2.document.blockOf(d, 'data_body').filename), slot)
+            && strcmp(char(did2.document.blockOf(d, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), slot)
         ids = [ids, depVals(d, 'owner_id')]; %#ok<AGROW>
     end
 end
@@ -448,7 +448,7 @@ ids = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if strcmp(char(d.document_class.class_name), 'opaque_body') ...
-            && strcmp(char(did2.document.blockOf(d, 'data_body').filename), slot)
+            && strcmp(char(did2.document.blockOf(d, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), slot)
         ids = depVals(d, 'owner_id');
         return;
     end

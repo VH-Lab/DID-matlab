@@ -158,11 +158,11 @@ verifyEqual(testCase, b.data_body.format.node, 'EMPTY:0000259');
 verifyEqual(testCase, b.data_body.format.name, 'OME-Zarr');
 verifyEqual(testCase, rep.stores_folded_ome_zarr, 1);
 verifyEqual(testCase, rep.stores_folded_tiff_folder, 0);
-verifyEqual(testCase, b.data_body.filename, 'brain7.ome.zarr');
+verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'filename')), 'brain7.ome.zarr');
 verifyFalse(testCase, isfield(b.data_body, 'size_bytes') && ~isequal(b.data_body.size_bytes, 0), ...
     'file_size 0 means unrecorded: no size_bytes');
-verifyEqual(testCase, b.data_body.file_created, '2024-01-02T03:04:05.000');
-verifyEqual(testCase, b.data_body.file_modified, '2024-01-03T03:04:05.000');
+verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'file_created')), '2024-01-02T03:04:05.000');
+verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'file_modified')), '2024-01-03T03:04:05.000');
 verifyFalse(testCase, isfield(b.data_body, 'content_hash') && ~isempty(b.data_body.content_hash), ...
     'the .zattrs MD5 is not a payload hash (L3(e) / L4)');
 verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), '0123456789abcdef0123456789abcdef'));

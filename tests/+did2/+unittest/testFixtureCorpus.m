@@ -535,7 +535,7 @@ if isscalar(bodyIdx)
     fmt = ob.get('data_body.format');
     if isstruct(fmt); fmt = fmt.node; end
     verifyEqual(testCase, char(fmt), 'EMPTY:0000253');
-    verifyEqual(testCase, char(ob.get('data_body.filename')), ...
+    verifyEqual(testCase, char(ob.get(did2.unittest.helpers.renamedPath('data_body', 'filename'))), ...
         'plasmids/pXY-12.gb');
 end
 
