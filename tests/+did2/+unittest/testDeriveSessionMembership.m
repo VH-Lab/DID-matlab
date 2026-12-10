@@ -181,6 +181,41 @@ for one = {'MX', 'M'}
 end
 end
 
+function testAnInlineTimeNamesItsFrame(testCase)
+% [an interaction's time is shared or inline, and names its frame] (Jess
+% Haley, 2026-12-10): an interaction with an inline time (no
+% `time_reference_id`) names its frame by its own `frame_id`, and belongs to
+% the frame's session -- an epoch's session (OE on EP, included_in S1), or
+% the session itself (OS on S2) -- on either schema (STATED true or false);
+% one framed on the dataset belongs to none
+ep = fact('EP', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383'));
+inc = fact('RI', {'directed_relation', 'relation', 'base'}, {'child_id', 'EP', 'parent_id', 'S1'}, ...
+    'relation', term('schema:isPartOf'));
+ds = fact('DS', {'entity', 'base'}, {}, 'type', term('NCIT:C47824'));
+obs = {'observation', 'interaction', 'statement', 'base'};
+oe = fact('OE', obs, {'entity_id', 'M', 'frame_id', 'EP'}, 'timeValue', ...
+    struct('start', struct('seconds', 1), 'end', struct('seconds', 2)));
+os = fact('OS', obs, {'entity_id', 'M', 'frame_id', 'S2'});
+od = fact('OD', obs, {'entity_id', 'M', 'frame_id', 'DS'});
+docs = [instantGraph(), ep, inc, ds, oe, os, od];
+for stated = [false, true]
+    [rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], stated);
+    got = keysOf(rows);
+    verifyEqual(testCase, got(strcmp(rows.document_id, 'OE')), {'OE|S1|frame'}, ...
+        sprintf('an epoch frame gives the epoch''s session (stated %d)', stated));
+    verifyEqual(testCase, got(strcmp(rows.document_id, 'OS')), {'OS|S2|frame'});
+    verifyFalse(testCase, any(strcmp(rows.document_id, 'OD')), 'the dataset gives no session');
+    verifyEqual(testCase, report.dataset_frames, 1);
+    % derived alone, given the rest as stored, each gives the same rows
+    for one = {'OE', 'OS'}
+        alone = did2.database.deriveSessionMembership(docs, passes(), ...
+            presetFrom(rows, docs, one), stated);
+        verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, one{1}))), ...
+            one{1});
+    end
+end
+end
+
 function testARelationReadsTheSessionsOfABareDateManipulationItNames(testCase)
 % the order of the steps: a bare-date manipulation is derived before the
 % relations, so an untimed relation whose end is one (RD: child MX) takes its

@@ -517,6 +517,29 @@ verifyEqual(testCase, db.searchIds(did2.query('base.session_id', 'exact_string',
     {'aaaa1111bbbb2222_sessionstated_v1'});
 end
 
+% ---- an inline time's frame ----
+
+function testAnInlineFramedInteractionIsFoundByItsFrame(testCase)
+% [an interaction's time is shared or inline, and names its frame] (Jess
+% Haley, 2026-12-10): an interaction with an inline time names its frame by
+% its own `frame_id`; it belongs to the frame's session (O2, O3 in S2; O5
+% on the epoch EP1, so in EP1's session S1) and a frame query finds it
+% beside the shared times framed there
+db = testCase.TestData.db;
+db.add([graph(), {flat('O5', 'observation', {'interaction', 'statement', 'base'}, ...
+    {'entity_id', 'M', 'frame_id', 'EP1'}, 'time_reference', ...
+    struct('value', reading(1, 2)))}], 'Validate', false);
+verifyEqual(testCase, db.sessionsOf('O5'), {'S1'}, 'an epoch frame: the epoch''s session');
+verifyEqual(testCase, db.sessionsOf('O2'), {'S2'}, 'a session frame: that session');
+onS2 = sort(db.searchIds(did2.query('', 'depends_on', 'frame_id', 'S2')));
+verifyEqual(testCase, rowSorted(onS2), {'O2', 'O3', 'T_S2'}, ...
+    'the inline-framed interactions and the shared time framed by S2');
+onEp = sort(db.searchIds(did2.query('', 'depends_on', 'frame_id', 'EP1')));
+verifyEqual(testCase, rowSorted(onEp), {'O5', 'T_e'});
+inS1 = db.searchIds(did2.query('', 'member_of_session', 'S1'));
+verifyTrue(testCase, any(strcmp(inS1, 'O5')), 'the session query finds it too');
+end
+
 % ---- report only ----
 
 function testTheCheckComparesWithSessionId(testCase)
