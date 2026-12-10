@@ -32,7 +32,8 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 flat-layout writer tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nested = did2.schema.cache.shared();
+% the nested set this file compares with its flat copy, on either loaded schema
+nested = did2.unittest.helpers.useNestedSchema(testCase);
 testCase.TestData.nestedIsFlat = nested.isFlat();
 ids = struct();
 for n = {'sid', 'entity', 'subject', 'observation', 'timeref', 'instrument', ...
