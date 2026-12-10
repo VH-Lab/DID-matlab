@@ -210,11 +210,11 @@ for k = 1:size(cases, 1)
     docs = elementOutputs(out, id);
     if isempty(docs); continue; end
     ent = docs{1};
-    verifyEqual(testCase, char(ent.entity.local_identifier), localId, label);
+    verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').local_identifier), localId, label);
     if isempty(name)
-        verifyFalse(testCase, isfield(ent.entity, 'name'), [label ': an empty name wrote entity.name']);
+        verifyFalse(testCase, isfield(did2.document.blockOf(ent, 'entity'), 'name'), [label ': an empty name wrote entity.name']);
     else
-        verifyEqual(testCase, char(ent.entity.name), name, [label ': entity.name']);
+        verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').name), name, [label ': entity.name']);
     end
     r = did2.convert.roundtrip.check(v1, docs);
     verifyFalse(testCase, r.carried, label);
@@ -237,8 +237,13 @@ v1 = probeDoc('el_old', 'leftcortex', 2, 'n-trode', 'ndi.probe.timeseries.mfdaq'
 docs = elementOutputs(runRaw(v1), 'el_old');
 for form = {'leftcortex | 2', 'leftcortex (ref 2)'}
     old = docs;
-    old{1}.entity = rmfield(old{1}.entity, 'name');
-    old{1}.entity.local_identifier = form{1};
+    if isfield(old{1}, 'entity')   % nested: the entity block
+        old{1}.entity = rmfield(old{1}.entity, 'name');
+        old{1}.entity.local_identifier = form{1};
+    else                           % flat (did-schema #414): the top level
+        old{1} = rmfield(old{1}, 'name');
+        old{1}.local_identifier = form{1};
+    end
     r = did2.convert.roundtrip.check(v1, old);
     verifyEmpty(testCase, r.lost, sprintf('%s: %s', form{1}, describeLost(r)));
     verifyEmpty(testCase, r.invented, sprintf('%s: invented: %s', form{1}, strjoin(r.invented, ', ')));
@@ -279,7 +284,7 @@ verifyTrue(testCase, r.ok, describeLost(r));
 % base.name '' (the writer's) converts, and the entity's name is element.name
 v0 = probeDoc('el_unnamed', 'leftcortex', 2, 'n-trode', 'ndi.probe.timeseries.mfdaq');
 e0 = runRaw(v0).migrated{1}.toStruct();
-verifyEqual(testCase, char(e0.entity.name), 'leftcortex');
+verifyEqual(testCase, char(did2.document.blockOf(e0, 'entity').name), 'leftcortex');
 r0 = did2.convert.roundtrip.check(v0, elementOutputs(runRaw(v0), 'el_unnamed'));
 verifyEmpty(testCase, r0.lost, describeLost(r0));
 verifyTrue(testCase, any(strcmp('base.name', [r0.matched, r0.not_set])), 'base.name '''' not rebuilt');
@@ -343,8 +348,8 @@ for k = 1:size(cases, 1)
     kinds = assertionsAbout(out, id, 'Equipment Type');
     verifyNumElements(testCase, kinds, 1, ty);
     if numel(kinds) == 1
-        verifyEqual(testCase, char(kinds{1}.statement.variable.node), 'NCIT:C178920', ty);
-        verifyEqual(testCase, char(kinds{1}.term.value.node), node, ty);
+        verifyEqual(testCase, char(did2.document.blockOf(kinds{1}, 'statement').variable.node), 'NCIT:C178920', ty);
+        verifyEqual(testCase, char(did2.unittest.helpers.valueCell(kinds{1}).node), node, ty);
     end
 end
 end
@@ -483,8 +488,8 @@ verifyNumElements(testCase, cls, 1);
 % did_v2_go_forward_class_audit.md): its variable is EMPTY:0000401 "software
 % class", looked up by node; the old label 'ndi element class' is not written
 if ~isempty(cls)
-    verifyEqual(testCase, char(cls{1}.statement.variable.node), 'EMPTY:0000401');
-    verifyEqual(testCase, char(cls{1}.statement.variable.name), 'software class', ...
+    verifyEqual(testCase, char(did2.document.blockOf(cls{1}, 'statement').variable.node), 'EMPTY:0000401');
+    verifyEqual(testCase, char(did2.document.blockOf(cls{1}, 'statement').variable.name), 'software class', ...
         'the registry label (did2.convert.registeredTerm)');
     % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01), F19: the
     % class name is the assertion's TEXT, not a term
@@ -512,7 +517,7 @@ v1 = probeDoc('el_c_sp', 'p', 1, 'n-trode', 'ndi.probe.timeseries');
 out = runRaw(v1);
 docs = elementOutputs(out, 'el_c_sp');
 ix = find(cellfun(@(b) strcmp(char(b.document_class.class_name), 'assertion') ...
-    && isClassVariable(b.statement.variable), docs));
+    && isClassVariable(did2.document.blockOf(b, 'statement').variable), docs));
 assertNumElements(testCase, ix, 1, 'the kept class assertion');
 spellings = { ...
     'node and registry label', struct('node', 'EMPTY:0000401', 'name', 'software class'); ...
@@ -703,7 +708,7 @@ for k = 1:size(rows, 1)
         sprintf('%s: premise, converted (%s)', ty, carryNoteFor(out, id)));
     docs = elementOutputs(out, id);
     isType = cellfun(@(b) strcmp(char(b.document_class.class_name), 'assertion') ...
-        && strcmpi(char(b.statement.variable.name), 'element type'), docs);
+        && strcmpi(char(did2.document.blockOf(b, 'statement').variable.name), 'element type'), docs);
     assertEqual(testCase, nnz(isType), 0, [ty ': premise, no element type assertion']);
     [rebuilt, spec] = did2.convert.roundtrip.element(docs);
     verifyEqual(testCase, rebuilt.element.type, want, ty);
@@ -767,8 +772,8 @@ function testGroupIsWrittenAsTheRegistryNamesIt(testCase)
 % NCIT:C43359, not `group`
 out = runRaw({unitDoc('el_unit_m', 'leftcortex_18', 1), neuronDoc('ne_2', 'el_unit_m', 'multi'), unitProbe()});
 ent = elementOutputs(out, 'el_unit_m');
-verifyEqual(testCase, char(ent{1}.entity.type.name), 'Group');
-verifyEqual(testCase, char(ent{1}.entity.type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(did2.document.blockOf(ent{1}, 'entity').type.name), 'Group');
+verifyEqual(testCase, char(did2.document.blockOf(ent{1}, 'entity').type.node), 'NCIT:C43359');
 end
 
 function testAUnitThatDisagreesWithItsProbeIsCarried(testCase)
@@ -1018,10 +1023,10 @@ docs = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     cn = char(b.document_class.class_name);
-    if strcmp(char(b.base.id), elementId)
+    if strcmp(char(did2.document.idOf(b)), elementId)
         docs = [{b}, docs]; %#ok<AGROW>
     elseif strcmp(cn, 'assertion') && strcmp(edgeOf(b, 'entity_id'), elementId)
-        v = b.statement.variable;
+        v = did2.document.blockOf(b, 'statement').variable;
         if isstruct(v) && (isClassVariable(v) || any(strcmpi(char(v.name), {'element type', ...
                 'modality unresolved', 'Equipment Type'})))
             docs{end+1} = b; %#ok<AGROW>
@@ -1039,7 +1044,7 @@ docs = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     if strcmp(char(b.document_class.class_name), 'assertion') && strcmp(edgeOf(b, 'entity_id'), elementId) ...
-            && isClassVariable(b.statement.variable)
+            && isClassVariable(did2.document.blockOf(b, 'statement').variable)
         docs{end+1} = b; %#ok<AGROW>
     end
 end
@@ -1063,7 +1068,7 @@ docs = {};
 for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     if strcmp(char(b.document_class.class_name), 'assertion') && strcmp(edgeOf(b, 'entity_id'), elementId) ...
-            && (isempty(variableName) || strcmp(char(b.statement.variable.name), variableName))
+            && (isempty(variableName) || strcmp(char(did2.document.blockOf(b, 'statement').variable.name), variableName))
         docs{end+1} = b; %#ok<AGROW>
     end
 end

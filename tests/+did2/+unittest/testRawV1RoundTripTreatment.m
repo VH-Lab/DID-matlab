@@ -235,11 +235,11 @@ for k = 1:size(cases, 1)
     end
     assertNotEmpty(testCase, manip, [label ': no manipulation']);
     assertNotEmpty(testCase, age, [label ': no age observation']);
-    verifyEqual(testCase, char(age.statement.variable.node), 'NCIT:C25150', label);
-    verifyEqual(testCase, age.time.value(1).source_numeric, days, label);   % the new numeric shape
-    verifyEqual(testCase, age.time.value(1).seconds, days * 86400, label);
-    verifyEqual(testCase, char(age.time.value(1).source_unit.name), 'day', label);
-    verifyEqual(testCase, char(age.time.value(1).source_unit.node), 'om:day', label);
+    verifyEqual(testCase, char(did2.document.blockOf(age, 'statement').variable.node), 'NCIT:C25150', label);
+    verifyEqual(testCase, getfield(did2.unittest.helpers.valueCell(age), {1}, 'source_numeric'), days, label);   % the new numeric shape
+    verifyEqual(testCase, getfield(did2.unittest.helpers.valueCell(age), {1}, 'seconds'), days * 86400, label);
+    verifyEqual(testCase, char(getfield(did2.unittest.helpers.valueCell(age), {1}, 'source_unit', 'name')), 'day', label);
+    verifyEqual(testCase, char(getfield(did2.unittest.helpers.valueCell(age), {1}, 'source_unit', 'node')), 'om:day', label);
     % the age is the injected SUBJECT's; a dose at a body site is about the
     % site's region part, `part_of` that subject ([region part ids computed],
     % VH-Lab/DID-matlab #488), so the age is compared with the v1 subject
@@ -603,7 +603,7 @@ for k = 1:numel(out.migrated)
     b = out.migrated{k}.toStruct();
     if strcmp(b.document_class.class_name, 'formulation')
         n = n + 1;
-        ing = b.formulation.value.ingredients;
+        ing = did2.unittest.helpers.valueCell(b).ingredients;
         if iscell(ing); e = ing{1}; else; e = ing(1); end
         conc = e.concentration;
     end
@@ -691,8 +691,8 @@ for k = 1:numel(out.migrated)
         nObs = nObs + 1;
     end
     if strcmp(b.document_class.class_name, 'assertion') && isfield(b, 'term') ...
-            && strcmpi(b.statement.variable.node, 'UBERON:0000061')
-        sites{end+1} = char(b.term.value.node); %#ok<AGROW>
+            && strcmpi(did2.document.blockOf(b, 'statement').variable.node, 'UBERON:0000061')
+        sites{end+1} = char(did2.unittest.helpers.valueCell(b).node); %#ok<AGROW>
     end
 end
 verifyEqual(testCase, numel(sites), 1, 'one region part kind assertion');
@@ -797,7 +797,7 @@ for k = 1:size(cases, 1)
     inline = false;
     for d = 1:numel(out.migrated)
         b = out.migrated{d}.toStruct();
-        inline = inline || (isfield(b, 'interaction') && isfield(b.interaction, 'time_reference'));
+        inline = inline || isfield(did2.document.blockOf(b, 'interaction'), 'time_reference');
     end
     verifyTrue(testCase, any(strcmp(classes, 'time_reference')) || inline, ...
         [label ': no time_reference and no inline time']);

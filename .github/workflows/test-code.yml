@@ -38,6 +38,11 @@ concurrency:
 # The concurrency group above is unchanged: it is workflow-level, so it still
 # serialises whole runs per ref and still never cancels one in progress.
 
+# MEASUREMENT ONLY (not for merge): the binding check armed for the unit
+# suite and every corpus job ([binding check armed after a corpus count])
+env:
+  DID_ENFORCE_BINDING_CONFORMANCE: '1'
+
 jobs:
   plan:
     name: "plan corpus jobs"
@@ -703,6 +708,26 @@ jobs:
           fetch-depth: 1
           sparse-checkout: src/ndi/+ndi/+migrate
           sparse-checkout-cone-mode: true
+
+      - name: Check out NDIcalc-vis-matlab at the locked commit (read by coverage.py)
+        # did-schema's coverage.py reads NDIcalc-vis-matlab's templates into
+        # its v1 class list (did-schema #524, #522): without this checkout it
+        # prints them NOT MEASURED and writes 4 fewer rows than the committed
+        # ledger, which the rung step below reports as an instrument fault.
+        # The commit is did-schema's lock (tools/sibling_lock.json), and the
+        # folder sits beside did-schema, where coverage.py's find_repo looks.
+        continue-on-error: true
+        run: |
+          lock=did-schema/tools/sibling_lock.json
+          sha=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['siblings']['NDIcalc-vis-matlab']['main'])" "$lock")
+          echo "NDIcalc-vis-matlab locked main: $sha"
+          dir="${GITHUB_WORKSPACE}/NDIcalc-vis-matlab"
+          git init -q "$dir"
+          git -C "$dir" remote add origin https://github.com/VH-Lab/NDIcalc-vis-matlab.git
+          git -C "$dir" fetch -q --no-tags --depth=1 origin "$sha"
+          git -C "$dir" checkout -q --detach "$sha"
+          git -C "$dir" update-ref refs/remotes/origin/main "$sha"
+          echo "NDIcalc-vis-matlab at $(git -C "$dir" rev-parse --short HEAD)"
 
       - name: Download every corpus report
         # merge-multiple into one tree. upload-artifact roots each zip at the

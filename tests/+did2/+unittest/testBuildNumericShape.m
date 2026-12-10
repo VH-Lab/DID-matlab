@@ -470,7 +470,7 @@ docs = struct();
 fitDoc = @(shape) fitStatement(testCase, shape);
 docs.new = fitDoc('new');
 cache.validateDocument(docs.new);
-newCoef = docs.new.tuning_curve.value.model_fit.coefficients;
+newCoef = did2.unittest.helpers.valueCell(docs.new).model_fit.coefficients;
 verifyEqual(testCase, [newCoef.numeric], [12.1 30]);
 verifyFalse(testCase, isfield(newCoef, 'value'));
 if did2.unittest.helpers.oldListShapeDeclared()

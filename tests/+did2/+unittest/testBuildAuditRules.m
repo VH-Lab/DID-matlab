@@ -66,12 +66,21 @@ requireRule(testCase, 'interaction', 'method_shared_and_own');
 sid = testCase.TestData.sid;
 m = did2.build.method('whole-cell patch clamp', did2.build.parameter(reg('Threshold'), 'Value', 100), ...
     'SessionId', sid);
+<<<<<<< HEAD
 doc = did2.build.statement('observation', newId(), reg('voltage'), ...
     did2.build.valueCell('voltage', 0.01), 'MethodId', m.base.id, ...
     'MethodParameters', did2.build.parameter(reg('voltage'), 'Value', -70, 'Unit', 'millivolt'), ...
     'TimeReferenceIds', {newId()}, 'SessionId', sid, 'ValueKind', 'voltage');
 verifyEqual(testCase, doc.interaction.method.parameters.variable.name, 'voltage');   % the holding potential
 verifyFalse(testCase, isfield(doc.interaction.method, 'term'));
+=======
+doc = did2.build.statement('observation', newId(), 'voltage', ...
+    did2.build.valueCell('voltage', 0.01), 'MethodId', did2.document.idOf(m), ...
+    'MethodParameters', did2.build.parameter('holding potential', 'Value', -70, 'Unit', 'millivolt'), ...
+    'TimeReferenceIds', {newId()}, 'SessionId', sid, 'ValueKind', 'voltage');
+verifyEqual(testCase, did2.document.blockOf(doc, 'interaction').method.parameters.variable.name, 'holding potential');
+verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'interaction').method, 'term'));
+>>>>>>> origin/V2
 % the across-document half: the shared method's variables are not repeated
 did2.build.checkMethodSharedAndOwn(doc, m);
 end
@@ -89,9 +98,15 @@ requireRule(testCase, 'interaction', 'method_shared_and_own');
 sid = testCase.TestData.sid;
 m = did2.build.method('whole-cell patch clamp', did2.build.parameter(reg('Threshold'), 'Value', 100), ...
     'SessionId', sid);
+<<<<<<< HEAD
 doc = did2.build.statement('observation', newId(), reg('voltage'), ...
     did2.build.valueCell('voltage', 0.01), 'MethodId', m.base.id, ...
     'MethodParameters', did2.build.parameter(reg('Threshold'), 'Value', 200), ...
+=======
+doc = did2.build.statement('observation', newId(), 'voltage', ...
+    did2.build.valueCell('voltage', 0.01), 'MethodId', did2.document.idOf(m), ...
+    'MethodParameters', did2.build.parameter('gain', 'Value', 200), ...
+>>>>>>> origin/V2
     'TimeReferenceIds', {newId()}, 'SessionId', sid, 'ValueKind', 'voltage');
 % a changed shared setting is a variant method document with parent_id
 verifyRule(testCase, @() did2.build.checkMethodSharedAndOwn(doc, m), 'method_shared_and_own');
@@ -109,7 +124,11 @@ doc = did2.build.statement('assertion', newId(), reg('voltage'), ...
     'Dimensions', did2.build.dimension(reg('Channel'), 3), ...
     'Covariates', did2.build.covariate(reg('Z-Coordinate'), 0, 'Unit', 'micrometer', 'Value', [10 20 30]), ...
     'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage');
+<<<<<<< HEAD
 verifyEqual(testCase, doc.data.dimensions.term.name, 'Channel');
+=======
+verifyEqual(testCase, did2.document.blockOf(doc, 'data').dimensions.term.name, 'channel');
+>>>>>>> origin/V2
 end
 
 function testAnAssertionWithATimeDimensionIsRefused(testCase)
@@ -144,7 +163,7 @@ doc = did2.build.statement('observation', newId(), reg('voltage'), ...
     did2.build.valueCell('voltage', zeros(1, 3)), ...
     'Dimensions', did2.build.dimension(reg('time'), 3), 'TimeReferenceIds', {newId()}, ...
     'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage');
-verifyEqual(testCase, doc.data.dimensions.term.name, 'time');
+verifyEqual(testCase, did2.document.blockOf(doc, 'data').dimensions.term.name, 'time');
 end
 
 % ===================== datum_order_multidimensional =========================
@@ -154,7 +173,7 @@ requireRule(testCase, 'sampled_body', 'datum_order_multidimensional');
 sid = testCase.TestData.sid;
 two = did2.build.list(did2.build.dimension(reg('time'), 2), did2.build.dimension(reg('Channel'), 2));
 body = did2.build.sampledBody(newId(), two, 'DatumOrder', 'F', 'SessionId', sid);
-verifyEqual(testCase, body.data.datum_order, 'F');
+verifyEqual(testCase, did2.document.blockOf(body, 'data').datum_order, 'F');
 verifyRule(testCase, @() did2.build.sampledBody(newId(), two, 'SessionId', sid), ...
     'datum_order_multidimensional');
 end
@@ -164,7 +183,7 @@ requireRule(testCase, 'sampled_body', 'datum_order_multidimensional');
 sid = testCase.TestData.sid;
 one = did2.build.dimension(reg('time'), 4);
 body = did2.build.sampledBody(newId(), one, 'SessionId', sid);
-verifyFalse(testCase, isfield(body.data, 'datum_order') && ~isempty(body.data.datum_order));
+verifyFalse(testCase, isfield(did2.document.blockOf(body, 'data'), 'datum_order') && ~isempty(did2.document.blockOf(body, 'data').datum_order));
 verifyRule(testCase, @() did2.build.sampledBody(newId(), one, 'DatumOrder', 'C', 'SessionId', sid), ...
     'datum_order_multidimensional');
 end
@@ -174,7 +193,7 @@ end
 function testAFitMetricInTheCovariatesUnitBuilds(testCase)
 requireRule(testCase, 'tuning_curve', 'fit_metric_unit');
 doc = buildCurve(testCase, 'degree');
-verifyEqual(testCase, doc.tuning_curve.value.model_fit.metrics.preferred_value, 90);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(doc).model_fit.metrics.preferred_value, 90);
 end
 
 function testAFitMetricInAnotherUnitIsRefused(testCase)
@@ -207,7 +226,7 @@ doc = did2.build.statement('observation', newId(), reg('voltage'), ...
     did2.build.valueCell('voltage', 0.01), ...
     'MethodParameters', did2.build.parameter(reg('filter order'), 'Count', NaN), ...
     'TimeReferenceIds', {newId()}, 'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage');
-verifyTrue(testCase, isnan(doc.interaction.method.parameters.count));
+verifyTrue(testCase, isnan(did2.document.blockOf(doc, 'interaction').method.parameters.count));
 did2.schema.cache.shared().validateDocument(doc);
 verifyError(testCase, @() did2.build.statement('observation', newId(), reg('voltage'), ...
     did2.build.valueCell('voltage', 0.01), ...
@@ -229,8 +248,8 @@ doc = did2.build.statement('observation', newId(), reg('voltage'), ...
     did2.build.valueCell('voltage', 0.01), 'Conditions', c, ...
     'MethodParameters', p, 'TimeReferenceIds', {newId()}, ...
     'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage');
-verifyEqual(testCase, doc.statement.conditions.logical, true);
-verifyEqual(testCase, doc.interaction.method.parameters.logical, false);
+verifyEqual(testCase, did2.document.blockOf(doc, 'statement').conditions.logical, true);
+verifyEqual(testCase, did2.document.blockOf(doc, 'interaction').method.parameters.logical, false);
 % one value, and only one form
 verifyError(testCase, @() did2.build.condition('x', 'Logical', [true false]), ...
     'did2:build:ruleViolated');

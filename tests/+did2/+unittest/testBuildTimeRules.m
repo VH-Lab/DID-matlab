@@ -90,7 +90,7 @@ end
 function testADateReadingWithNoOriginBuilds(testCase)
 doc = probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), dateCell('2021-11-16T11:00:00Z')), ...
     {'frame_id', newId()});
-verifyEqual(testCase, doc.time_rule_probe.value.start.datetime, '2021-11-16T10:00:00Z');
+verifyEqual(testCase, did2.document.blockOf(doc, 'time_rule_probe').value.start.datetime, '2021-11-16T10:00:00Z');
 end
 
 function testADateReadingWithAnOriginIsRefused(testCase)
@@ -110,33 +110,33 @@ function testARelativeReadingFromAnEpochWithItsOwnerPasses(testCase)
 ep = entity(testCase, 'epoch');
 dev = entity(testCase, 'device');
 t = probe(testCase, reading(secs(0), secs(930.34795)), ...
-    {'frame_id', ep.base.id; 'origin_id', ep.base.id; 'clock_owner_id', dev.base.id});
+    {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(ep); 'clock_owner_id', did2.document.idOf(dev)});
 did2.build.checkTimeOrigins(t, {ep, dev});   % no error
 end
 
 function testARelativeReadingFromAnEpochWithNoOwnerIsRefused(testCase)
 ep = entity(testCase, 'epoch');
-t = probe(testCase, reading(secs(0), secs(10)), {'frame_id', ep.base.id; 'origin_id', ep.base.id});
+t = probe(testCase, reading(secs(0), secs(10)), {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(ep)});
 verifyRule(testCase, @() did2.build.checkTimeOrigins(t, {ep}), 'relative_reading_owner');
 end
 
 function testARelativeReadingFromADeviceWithNoOwnerIsRefused(testCase)
 ep = entity(testCase, 'epoch');
 dev = entity(testCase, 'device');
-t = probe(testCase, reading(secs(5), []), {'frame_id', ep.base.id; 'origin_id', dev.base.id});
+t = probe(testCase, reading(secs(5), []), {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(dev)});
 verifyRule(testCase, @() did2.build.checkTimeOrigins(t, {ep, dev}), 'relative_reading_owner');
 end
 
 function testTheOriginDefaultsToTheFrame(testCase)
 % no origin_id: the reading counts from its one frame, here an epoch
 ep = entity(testCase, 'epoch');
-t = probe(testCase, reading(secs(0), secs(10)), {'frame_id', ep.base.id});
+t = probe(testCase, reading(secs(0), secs(10)), {'frame_id', did2.document.idOf(ep)});
 verifyRule(testCase, @() did2.build.checkTimeOrigins(t, {ep}), 'relative_reading_owner');
 end
 
 function testARelativeReadingFromASessionNeedsNoOwner(testCase)
 ses = entity(testCase, 'session');
-t = probe(testCase, reading(secs(12), secs(14)), {'frame_id', ses.base.id});
+t = probe(testCase, reading(secs(12), secs(14)), {'frame_id', did2.document.idOf(ses)});
 did2.build.checkTimeOrigins(t, {ses});   % no error
 end
 
@@ -172,9 +172,9 @@ end
 
 function testAReadingOnAGroupOfEpochsIsRefused(testCase)
 grp = entity(testCase, 'group');
-t = probe(testCase, reading(secs(0), secs(10)), {'frame_id', grp.base.id});
+t = probe(testCase, reading(secs(0), secs(10)), {'frame_id', did2.document.idOf(grp)});
 verifyRule(testCase, @() did2.build.checkTimeOrigins(t, {grp}), 'reading_one_epoch_frame');
-noReading = probe(testCase, [], {'frame_id', grp.base.id});
+noReading = probe(testCase, [], {'frame_id', did2.document.idOf(grp)});
 did2.build.checkTimeOrigins(noReading, {grp});   % no error
 end
 
@@ -183,10 +183,10 @@ end
 function testAnEndEqualToItsStartBuilds(testCase)
 % [interval ends are inclusive]: an end is the last instant covered
 doc = probe(testCase, reading(secs(3.25), secs(3.25)), {'frame_id', newId()});
-verifyEqual(testCase, doc.time_rule_probe.value.end.seconds, 3.25);
+verifyEqual(testCase, did2.document.blockOf(doc, 'time_rule_probe').value.end.seconds, 3.25);
 doc = probe(testCase, reading(dateCell('2021-11-16T10:00:00.500Z'), dateCell('2021-11-16T10:00:00.500Z')), ...
     {'frame_id', newId()});
-verifyEqual(testCase, doc.time_rule_probe.value.end.datetime, '2021-11-16T10:00:00.500Z');
+verifyEqual(testCase, did2.document.blockOf(doc, 'time_rule_probe').value.end.datetime, '2021-11-16T10:00:00.500Z');
 end
 
 function testAnEndAfterItsStartBuilds(testCase)
@@ -237,7 +237,7 @@ function testAnInstantAndALocalTimeAreNotCompared(testCase)
 % against a UTC start, whatever its digits
 doc = probe(testCase, reading(dateCell('2021-11-16T10:00:00Z'), ...
     dateCell('2021-11-16T09:00:00')), {'frame_id', newId()});
-verifyEqual(testCase, doc.time_rule_probe.value.end.datetime, '2021-11-16T09:00:00');
+verifyEqual(testCase, did2.document.blockOf(doc, 'time_rule_probe').value.end.datetime, '2021-11-16T09:00:00');
 end
 
 function testANamedZoneIsAnInstant(testCase)
@@ -295,8 +295,8 @@ function testAChainOfOriginsEndingAtAnEpochPasses(testCase)
 ep = entity(testCase, 'epoch');
 dev = entity(testCase, 'device');
 stim = probe(testCase, reading(secs(5), secs(6)), ...
-    {'frame_id', ep.base.id; 'origin_id', ep.base.id; 'clock_owner_id', dev.base.id});
-later = probe(testCase, reading(secs(0.25), []), {'frame_id', ep.base.id; 'origin_id', stim.base.id});
+    {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(ep); 'clock_owner_id', did2.document.idOf(dev)});
+later = probe(testCase, reading(secs(0.25), []), {'frame_id', did2.document.idOf(ep); 'origin_id', did2.document.idOf(stim)});
 did2.build.checkTimeOrigins(later, {stim, ep, dev});   % no error
 end
 
@@ -310,7 +310,7 @@ end
 function testAnInlineTimeBuilds(testCase)
 doc = observation(testCase, 'Fields', struct('time_reference', ...
     struct('value', reading(secs(2), secs(2)))));
-verifyEqual(testCase, doc.interaction.time_reference.value.start.seconds, 2);
+verifyEqual(testCase, did2.document.blockOf(doc, 'interaction').time_reference.value.start.seconds, 2);
 end
 
 function testASharedAndAnInlineTimeAreRefused(testCase)
@@ -352,7 +352,7 @@ function testAFramedTimeStatesItsOriginRelation(testCase)
 % [a time states its relation to its origin], as amended 2026-12-02
 doc = orProbe(testCase, struct('origin_relation', within(), ...
     'value', reading(secs(0), secs(1))), {'frame_id', newId()});
-verifyEqual(testCase, doc.origin_relation_probe.origin_relation.node, 'RO:0002092');
+verifyEqual(testCase, did2.document.blockOf(doc, 'origin_relation_probe').origin_relation.node, 'RO:0002092');
 orProbe(testCase, struct('origin_relation', within(), 'value', reading(secs(2), [])), ...
     {'origin_id', newId()});   % an origin alone also takes one
 end

@@ -317,7 +317,7 @@ verifyEqual(testCase, sw.get('entity.name'), 'ndi.app.spikesorter');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.app.spikesorter@1.4.2');
 ver = versionOf(testCase, out, sw.get('base.id'));
 verifyEqual(testCase, ver.get('statement.variable').name, 'version number');
-verifyEqual(testCase, ver.get('text.value').text, '1.4.2');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(ver).text, '1.4.2');
 verifyEqual(testCase, depValue(sw, 'session_id'), 'sess_09');
 obs = onlyClass(testCase, out, 'calculation+label');
 verifyEqual(testCase, depValue(obs, 'software_id'), sw.get('base.id'));
@@ -341,7 +341,7 @@ verifyEqual(testCase, depValue(obs, 'interpreter_id'), ...
     softwareNamed(testCase, out, 'MATLAB').get('base.id'));
 verifyFalse(testCase, hasClass(out, 'runtime_environment'));
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s, 'interaction') && isfield(s.interaction, 'execution_environment'));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'execution_environment'));
 end
 
 
@@ -376,9 +376,9 @@ function testSorterObservationValueIsInItsOpaqueBody(testCase)
 out = runJ(sorterBody('kilosort_clusters', 'kilosort_directory', true));
 verifyEmpty(testCase, out.quarantine);
 obs = onlyClass(testCase, out, 'calculation+label');
-verifyTrue(testCase, logical(obs.get('value.data_body')));
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 s = obs.toStruct();
-verifyFalse(testCase, isfield(s.value, 'data_type') && ~isempty(s.value.data_type));
+verifyFalse(testCase, isfield(did2.document.blockOf(s, 'value'), 'data_type') && ~isempty(did2.document.blockOf(s, 'value').data_type));
 onlyClass(testCase, out, 'opaque_body');
 end
 
@@ -595,7 +595,7 @@ end
 function n = entityNameOf(d)
 n = '';
 if strcmp(d.get('document_class.class_name'), 'entity')
-    e = d.get('entity');
+    e = did2.document.blockOf(d, 'entity');
     if isfield(e, 'name'); n = char(e.name); end
 end
 end

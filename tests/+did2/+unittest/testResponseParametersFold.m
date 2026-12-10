@@ -142,7 +142,7 @@ function testTheFiveRunKnobsLandInlineOnTheLeaf(testCase)
 % `prestimulus_time` [] is no baseline period, left out -- counted in
 % `knobs_empty_ndi_defined`, never NaN.
 [out, leaf, rep] = foldPair(testCase, 'F1');
-verifyFalse(testCase, isfield(leaf.interaction, 'method'));
+verifyFalse(testCase, isfield(did2.document.blockOf(leaf, 'interaction'), 'method'));
 m = bodyOfClass(testCase, out, 'method');
 verifyEqual(testCase, m.base.id, 'param_77c19b');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
@@ -242,7 +242,7 @@ function testTheEdgeIsDroppedBecauseTheSchemaSaysNeverBoth(testCase)
 % in the batch, or keeping it would be keeping a dangling pointer.
 [out, leaf] = foldPair(testCase, 'F1');
 verifyEqual(testCase, depValue(leaf, 'method_id'), 'param_77c19b');
-verifyFalse(testCase, isfield(leaf.interaction, 'method'));
+verifyFalse(testCase, isfield(did2.document.blockOf(leaf, 'interaction'), 'method'));
 verifyEqual(testCase, bodyOfClass(testCase, out, 'method').base.id, ...
     depValue(leaf, 'method_id'));
 end
@@ -432,7 +432,7 @@ p.stimulus_response_scalar_parameters_basic.isspike = 0;
 verifyEqual(testCase, rep.spike_input_not_found, 1);
 verifyEqual(testCase, rep.methods_minted, 1);
 verifyEqual(testCase, rep.isspike_rebuilt_from_inputs, 1);
-verifyEmpty(testCase, knob(bodyOfClass(testCase, out, 'method').method.parameters, 'isspike'));
+verifyEmpty(testCase, knob(did2.document.blockOf(bodyOfClass(testCase, out, 'method'), 'method').parameters, 'isspike'));
 r = did2.convert.migrationReport('collect', out.migrated);
 verifyEqual(testCase, r.counts.inputs_not_found, 1);
 end
@@ -521,7 +521,7 @@ verifyEqual(testCase, rep.refused_total, 1);
 verifyEqual(testCase, rep.methods_minted, 0);
 leaf = findHarmonicCalc(testCase, out).toStruct();
 verifyEqual(testCase, depValue(leaf, 'method_id'), 'param_77c19b');
-verifyFalse(testCase, isfield(leaf.interaction, 'method'));
+verifyFalse(testCase, isfield(did2.document.blockOf(leaf, 'interaction'), 'method'));
 end
 
 function testADisagreeingHarmonicIsRefusedRatherThanReconciled(testCase)
@@ -538,7 +538,7 @@ verifyEqual(testCase, rep.refused_total, 1);
 verifyEqual(testCase, rep.methods_minted, 0);
 leaf = findHarmonicCalc(testCase, out).toStruct();
 verifyEqual(testCase, depValue(leaf, 'method_id'), 'param_77c19b');
-verifyFalse(testCase, isfield(leaf.interaction, 'method'));
+verifyFalse(testCase, isfield(did2.document.blockOf(leaf, 'interaction'), 'method'));
 end
 
 function testAnAgreeingHarmonicIsCountedAsCheckedNotMerelyNotRefused(testCase)
@@ -691,7 +691,7 @@ verifyEqual(testCase, rep.methods_minted, 1);
 verifyEqual(testCase, rep.fold_quarantined, 0);
 verifyEmpty(testCase, out.quarantine);
 leaf = findHarmonicCalc(testCase, out).toStruct();
-verifyFalse(testCase, isfield(leaf.interaction, 'method'));   % "b": never inline
+verifyFalse(testCase, isfield(did2.document.blockOf(leaf, 'interaction'), 'method'));   % "b": never inline
 verifyEqual(testCase, depValue(leaf, 'method_id'), 'param_77c19b');
 verifyEqual(testCase, knob(bodyOfClass(testCase, out, 'method').method.parameters, ...
     'bin width').numeric, ...
@@ -750,7 +750,7 @@ anchor = did2.convert.epochTime(epochId, 'dev_local_time', 0, 12, ...
 assert(~isempty(anchor), 'the spike train fixture''s epoch time did not build');
 obs = did2.build.statement('observation', entityId, ...
     did2.convert.registeredTerm('GO:0001508', 'action potential'), [], ...
-    'ValueKind', 'time', 'DataBody', true, 'TimeReferenceIds', {anchor.base.id}, ...
+    'ValueKind', 'time', 'DataBody', true, 'TimeReferenceIds', {did2.document.idOf(anchor)}, ...
     'SessionId', sid, 'CreationTimestamp', ts, 'Id', obsId, 'Validate', false);
 add = {obs, anchor};
 have = cellfun(@(d) char(d.get('base.id')), out.migrated, 'UniformOutput', false);

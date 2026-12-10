@@ -212,8 +212,8 @@ verifyNotEmpty(testCase, strfind(txt, '[[1,2],[3,4]]'), 'an array keeps its dime
 verifyNotEmpty(testCase, strfind(txt, '[[0.2,0.3,0.5]]'), 'a row keeps its dimensions');
 back = did2.document.fromJSON(txt, 'SchemaCache', cache);
 s = back.toStruct();
-verifyEqual(testCase, s.statement.conditions.numeric, 37);
-params = s.interaction.method.parameters;
+verifyEqual(testCase, did2.document.blockOf(s, 'statement').conditions.numeric, 37);
+params = did2.document.blockOf(s, 'interaction').method.parameters;
 if iscell(params); params = [params{:}]; end
 verifyEqual(testCase, params(1).numeric, 4.5);
 verifyEqual(testCase, params(2).numeric, [1 2; 3 4]);
