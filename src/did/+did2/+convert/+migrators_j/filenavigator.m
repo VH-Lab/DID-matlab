@@ -183,7 +183,7 @@ edges = struct();
 if ~isempty(swId); edges.software_id = swId; end
 % [field renames for consistency] (Jess Haley, 2026-12-01, did-schema #414):
 % on a flat schema that declares them, file_patterns, probe_map_patterns and
-% probe_map_format (did2.schema.renamedField); the old names otherwise.
+% probe_map_class (did2.schema.renamedField); the old names otherwise.
 efp = struct();
 if ~isempty(dataList)
     efp.(did2.schema.renamedField('epoch_file_pattern', 'file_pattern')) = dataList;

@@ -14,7 +14,7 @@ function [v1, spec] = filenavigator(bodies)
 %                                        writer's cell2str ('' for none)
 %     epochprobemap_fileparameters       epoch_map_pattern, the same
 %     epochprobemap_class                epoch_map_format
-%   (file_patterns, probe_map_patterns, probe_map_format on a flat schema that
+%   (file_patterns, probe_map_patterns, probe_map_class on a flat schema that
 %   renames them, [field renames for consistency]; either name is read)
 %
 %   Or the pass-1 passthrough (a navigator with nothing to declare), its
@@ -41,7 +41,7 @@ end
 blk = ownBlockOf(doc, 'epoch_file_pattern');
 spec.unplaced = [spec.unplaced, others(blk, ...
     {'file_pattern', 'epoch_map_pattern', 'epoch_map_format', ...
-     'file_patterns', 'probe_map_patterns', 'probe_map_format'}, 'epoch_file_pattern')];
+     'file_patterns', 'probe_map_patterns', 'probe_map_class'}, 'epoch_file_pattern')];
 base = rebuildBase(doc);
 v1.document_class = struct('class_name', CLASS);
 v1.base = struct('id', base.id, 'session_id', base.session_id, 'name', '', ...

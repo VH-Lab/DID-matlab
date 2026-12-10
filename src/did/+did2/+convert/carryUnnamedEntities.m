@@ -60,9 +60,9 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %   `needs_mapping`. The v2 documents it became leave RESULT.migrated.
 %
 %   Options:
-%     CarryRow     the carry register row (default the placeholder
-%                  'carry-TBD-unnamed-entity': the row is not yet in the carry
-%                  register; replace it once did-schema adds the row).
+%     CarryRow     the carry register row (default 'carry-206', did-schema's
+%                  row for [an entity no interaction names is carried for
+%                  mapping]).
 %     SessionOf    function handle SID = F(DOC) (default
 %                  @did2.convert.sessionOf).
 %     SourceOutputs  pass 1's source_outputs, when RESULT no longer holds them
@@ -82,7 +82,7 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 arguments
     result (1,1) struct
     v1Bodies = {}
-    options.CarryRow (1,:) char = 'carry-TBD-unnamed-entity'
+    options.CarryRow (1,:) char = 'carry-206'
     options.SessionOf = @did2.convert.sessionOf
     options.SourceOutputs = []
 end
@@ -324,11 +324,10 @@ end
 function tf = isStandingEntity(b)
 % a session, dataset or epoch entity: never carried here (see the header)
 tf = false;
-e = did2.document.blockOf(b, 'entity');   % either layout
-if isempty(e) || ~isfield(e, 'type')
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+if isempty(t)
     return;
 end
-t = e.type;
 if iscell(t) && ~isempty(t); t = t{1}; end
 if ~(isstruct(t) || ischar(t) || isstring(t))
     return;
