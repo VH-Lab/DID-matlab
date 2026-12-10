@@ -1,4 +1,4 @@
-function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
+function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, stated)
 %DERIVESESSIONMEMBERSHIP Each document's sessions, from its stated links.
 %
 %   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES)
@@ -26,6 +26,14 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   sessions of the documents they read. The result for a derived document
 %   is the same as in a run over every document, provided DOCS holds every
 %   document its DEPS name (sqlitedb widens DOCS until it does).
+%
+%   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES, PRESET, STATED)
+%   with STATED true also applies the two rules of the flat switch, which
+%   hold only once membership is stated (the schema's root declares no
+%   `session_id`; sqlitedb's 'stated' mode): A BARE-DATE MANIPULATION, and a
+%   session's extent found by the times it frames (THE RELATION RULE).
+%   STATED false (the default; PRESET may be []) derives exactly as before
+%   the switch, so did-schema main's output does not change.
 %
 %   DOCS is a struct array, one element per document, with fields
 %     id          the document's id
@@ -101,8 +109,10 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   to those its relations' `passes` carry it to, as an assertion does: over-
 %   include rather than drop, like [a timed relation falls back to all its
 %   ends' sessions]. The time itself stays unframed. It is derived after the
-%   assertions (its own kind, `dated_manipulation`), so it gives no entity
-%   sessions; a manipulation whose time is not in DOCS is not read as bare.
+%   entities and before the relations (its own kind, `dated_manipulation`),
+%   so it gives no entity sessions and a relation naming it as an end reads
+%   its sessions; a manipulation whose time is not in DOCS is not read as
+%   bare. Only with STATED true.
 %
 %   A SUPPORTING DOCUMENT ([a supporting document belongs to the sessions
 %   that use it]) has no membership of its own; it belongs to the sessions of
@@ -130,13 +140,13 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   to every session of its ends, and VIA says so ([a timed relation falls
 %   back to all its ends' sessions]: the fallback is per relation). A
 %   session's readings are those of the times it names by
-%   `time_reference_id` and of the times whose `frame_id` is the session ([a
-%   session's extent is framed by the session], 2026-12-03).
+%   `time_reference_id` and, with STATED true, of the times whose `frame_id`
+%   is the session ([a session's extent is framed by the session],
+%   2026-12-03).
 %
 %   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
-%   epochs, times, interactions, entities, relations, assertions, bare-date
-%   manipulations, standalone
-%   values, data bodies, then methods, coordinate_systems and purposes, then
+%   epochs, times, interactions, entities, bare-date manipulations,
+%   relations, assertions, standalone values, data bodies, then methods, coordinate_systems and purposes, then
 %   v1 documents. A document reads another's
 %   sessions only when the other comes earlier: an earlier kind, or the same
 %   kind earlier in ORDER; otherwise it reads none (a relation whose end is
@@ -167,6 +177,10 @@ end
 if nargin < 3 || isempty(preset)
     preset = containers.Map('KeyType', 'char', 'ValueType', 'any');
 end
+if nargin < 4 || isempty(stated)
+    stated = false;
+end
+stated = logical(stated);
 % The parent's own variables end in X unless a nested function is meant to
 % share them: MATLAB shares a variable between a nested function and its
 % parent whenever both use the name, so the helpers below use none of these.
@@ -212,8 +226,9 @@ for kX = 1:n
 end
 reads = repmat({{}}, 1, n);   % what each derived document read (DEPS)
 % [a bare-date manipulation belongs to its entity's sessions]: its own kind,
-% derived after the entities it reads (see A BARE-DATE MANIPULATION)
-for kX = find(strcmp(kinds, 'interaction'))
+% derived after the entities it reads (see A BARE-DATE MANIPULATION); only
+% when membership is stated
+for kX = find(strcmp(kinds, 'interaction') & stated)
     if isBareDateManipulation(kX)
         kinds{kX} = 'dated_manipulation';
         steps(kX) = stepOf('dated_manipulation');
@@ -266,7 +281,7 @@ for kX = find(ismember(kinds, {'interaction', 'dated_manipulation'}))
         end
         eX = lookup(char(edX(jX).target));
         if eX > 0 && strcmp(kinds{eX}, 'entity')
-            if any(strcmp(cellstr(docs(kX).chain), 'manipulation'))
+            if stated && any(strcmp(cellstr(docs(kX).chain), 'manipulation'))
                 % whether it is a bare-date manipulation (which gives the
                 % entity nothing) is read from its times
                 readTimes(eX, kX);
@@ -282,29 +297,11 @@ for kX = find(ismember(kinds, {'interaction', 'dated_manipulation'}))
     end
 end
 
-% 6. a relation
-readings = cell(1, n);   % each document's reading, filled on first use
-framedBy = framedTimes();   % a session's times, found by their frame_id
-for kX = find(strcmp(kinds, 'relation') & compute)
-    relationSessions(kX);
-end
-
-% 7. an assertion: its entity's, and those its relations pass it to
-children = passChildren();
-for kX = find(strcmp(kinds, 'assertion') & compute)
-    entX = edgeTargets(docs(kX), 'entity_id');
-    for jX = 1:numel(entX)
-        addSessions(kX, endSessions(kX, entX{jX}), 'entity');
-        reachedX = reach(kX, entX{jX}, logical(docs(kX).distributive));
-        for rX = 1:numel(reachedX)
-            addSessions(kX, endSessions(kX, reachedX{rX}), 'passes');
-        end
-    end
-end
-
-% 7b. a bare-date manipulation: its entity's, and those its relations pass
+% 5b. a bare-date manipulation: its entity's, and those its relations pass
 % it to, as an assertion's ([a bare-date manipulation belongs to its entity's
-% sessions])
+% sessions]); before the relations, so a relation naming it as an end reads
+% its sessions
+children = passChildren();
 for kX = find(strcmp(kinds, 'dated_manipulation') & compute)
     entX = edgeTargets(docs(kX), 'entity_id');
     for jX = 1:numel(entX)
@@ -312,6 +309,25 @@ for kX = find(strcmp(kinds, 'dated_manipulation') & compute)
         reachedX = reach(kX, entX{jX}, logical(docs(kX).distributive));
         for rX = 1:numel(reachedX)
             addSessions(kX, endSessions(kX, reachedX{rX}), 'bare_date_manipulation');
+        end
+    end
+end
+
+% 6. a relation
+readings = cell(1, n);   % each document's reading, filled on first use
+framedBy = framedTimes();   % a session's times, found by their frame_id (stated only)
+for kX = find(strcmp(kinds, 'relation') & compute)
+    relationSessions(kX);
+end
+
+% 7. an assertion: its entity's, and those its relations pass it to
+for kX = find(strcmp(kinds, 'assertion') & compute)
+    entX = edgeTargets(docs(kX), 'entity_id');
+    for jX = 1:numel(entX)
+        addSessions(kX, endSessions(kX, entX{jX}), 'entity');
+        reachedX = reach(kX, entX{jX}, logical(docs(kX).distributive));
+        for rX = 1:numel(reachedX)
+            addSessions(kX, endSessions(kX, reachedX{rX}), 'passes');
         end
     end
 end
@@ -390,7 +406,7 @@ depAllX = vertcat(cell(0, 2), depCellsX{:});
 deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
 
 % ---- nested helpers (they share mem, docs, kinds, steps, order, compute,
-% reads, ids, byId, report, readings, children and passes with the parent) ----
+% reads, ids, byId, report, readings, children, passes and stated with the parent) ----
 
     function usedBy(edgeName, userKinds, want)
         % every document of a USERKINDS kind naming a WANT document by
@@ -609,8 +625,10 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 % those framed by it ([a session's extent is framed by the
                 % session]; as [times are linked from the time, not the
                 % epoch] finds an epoch's)
-                read(k, ['in:' sids{i}]);
                 own = edgeTargets(docs(s), 'time_reference_id');
+                if stated
+                    read(k, ['in:' sids{i}]);
+                end
                 if isKey(framedBy, sids{i})
                     own = unique([own, framedBy(sids{i})], 'stable');
                 end
@@ -701,8 +719,9 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
 
     function m = framedTimes()
         % frame id -> the ids of the time_reference documents framed by it
+        % (empty unless membership is stated)
         m = containers.Map('KeyType', 'char', 'ValueType', 'any');
-        for i = find(strcmp(kinds, 'time_reference'))
+        for i = find(strcmp(kinds, 'time_reference') & stated)
             f = edgeTargets(docs(i), 'frame_id');
             for j = 1:numel(f)
                 if isKey(m, f{j})
@@ -845,7 +864,7 @@ switch kind
     case 'assertion'
         s = 7;
     case 'dated_manipulation'
-        s = 7.5;   % after the entities and relations it reads
+        s = 5.5;   % after the entities it reads, before the relations that read it
     case 'value'
         s = 8;
     case 'data_body'

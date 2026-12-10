@@ -46,7 +46,7 @@ for k = 1:numel(docs)
         docs(k).edges = struct('name', {}, 'target', {});
     end
 end
-rows = did2.database.deriveSessionMembership(docs, passes());
+rows = did2.database.deriveSessionMembership(docs, passes(), [], true);
 got = keysOf(rows);
 verifyTrue(testCase, any(strcmp(got, 'R|S2|relation_time')));
 verifyFalse(testCase, any(strcmp(got, 'R|S1|relation_time')), ...
@@ -163,8 +163,8 @@ docs = [instantGraph(), ...
         {'entity_id', 'M', 'time_reference_id', 'TD'}), ...
     fact('MF', {'manipulation', 'interaction', 'statement', 'base'}, ...
         {'entity_id', 'M', 'time_reference_id', 'T1'})];
-[base, ~] = did2.database.deriveSessionMembership(instantGraph(), passes());
-[rows, report] = did2.database.deriveSessionMembership(docs, passes());
+[base, ~] = did2.database.deriveSessionMembership(instantGraph(), passes(), [], true);
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], true);
 got = keysOf(rows);
 verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'MX'))), ...
     sort({'MX|S1|bare_date_manipulation'; 'MX|S2|bare_date_manipulation'}));
@@ -176,9 +176,49 @@ verifyEqual(testCase, report.by_kind.dated_manipulation, 1);
 verifyFalse(testCase, any(strcmp(rows.document_id, 'TD')), 'the date stays unframed');
 % derived alone, given every other document as stored, each gives the same rows
 for one = {'MX', 'M'}
-    alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, one));
+    alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, one), true);
     verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, one{1}))), one{1});
 end
+end
+
+function testARelationReadsTheSessionsOfABareDateManipulationItNames(testCase)
+% the order of the steps: a bare-date manipulation is derived before the
+% relations, so an untimed relation whose end is one (RD: child MX) takes its
+% sessions (S1 and S2), in a full run and derived alone
+docs = [instantGraph(), bareDated(), ...
+    fact('RD', {'directed_relation', 'relation', 'base'}, {'child_id', 'MX', 'parent_id', 'G'}, ...
+        'relation', term('RO:0000057'))];
+rows = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'RD'))), ...
+    sort({'RD|S1|relation_untimed'; 'RD|S2|relation_untimed'}));
+alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, {'RD'}), true);
+verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, 'RD'))));
+end
+
+function testWithoutStatedMembershipTheSwitchRulesDoNotApply(testCase)
+% did-schema main (membership from session_id; STATED false, the default):
+% a bare-date manipulation is an interaction with no session from its
+% unframed time, and a session's extent is only the times it names, so the
+% output is the one before the switch
+docs = [instantGraph(), bareDated()];
+[rows, report] = did2.database.deriveSessionMembership(docs, passes());
+verifyFalse(testCase, any(strcmp(rows.document_id, 'MX')));
+verifyFalse(testCase, isfield(report.by_kind, 'dated_manipulation'));
+verifyEqual(testCase, report.by_kind.interaction, 3);
+[same, ~] = did2.database.deriveSessionMembership(docs, passes(), [], false);
+verifyEqual(testCase, keysOf(same), keysOf(rows));
+docs = instantGraph();
+for k = 1:numel(docs)
+    if any(strcmp(docs(k).id, {'S1', 'S2'}))
+        docs(k).edges = struct('name', {}, 'target', {});
+    end
+end
+[rows, report] = did2.database.deriveSessionMembership(docs, passes());
+got = keysOf(rows);
+verifyFalse(testCase, any(strcmp(got, 'R|S2|relation_time')), ...
+    'a session''s extent is not found by its frame unless membership is stated');
+verifyEqual(testCase, report.relation_fallbacks, 1);
 end
 
 % ---- helpers ----
@@ -217,6 +257,14 @@ rm = fact('Rm', {'directed_relation', 'relation', 'base'}, {'child_id', 'M', 'pa
 a = fact('A', {'assertion', 'statement', 'base'}, {'entity_id', 'G'}, 'distributive', true);
 a0 = fact('A0', {'assertion', 'statement', 'base'}, {'entity_id', 'G'});
 docs = [s1, s2, t1, t2, m, o1, o2, tr, r, g, rm, a, a0];
+end
+
+function d = bareDated()
+% TD a calendar date on no frame; MX a manipulation of M at TD
+d = [fact('TD', {'time_reference', 'base'}, {}, 'timeValue', ...
+        struct('start', struct('datetime', '2024-01-01'))), ...
+    fact('MX', {'manipulation', 'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'M', 'time_reference_id', 'TD'})];
 end
 
 function p = passes()

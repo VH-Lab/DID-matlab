@@ -986,7 +986,7 @@ classdef sqlitedb < handle
             nDocs = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
             if strcmp(mode, 'stated')
                 [rows, ~, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(), obj.passesMap());
+                    obj.membershipFacts(), obj.passesMap(), [], true);
                 rebuiltRows = strcat(rows.document_id, '|', rows.session_id, '|', rows.via);
                 rebuiltDeps = strcat(deps.document_id, '|', deps.dep);
             else
@@ -1087,8 +1087,10 @@ classdef sqlitedb < handle
                 opts.Quiet (1,1) logical = false
             end
             obj.ensureConnection();
+            % the flat switch's rules only when the schema states membership
             [rows, derivation] = did2.database.deriveSessionMembership( ...
-                obj.membershipFacts(), obj.passesMap());
+                obj.membershipFacts(), obj.passesMap(), [], ...
+                strcmp(obj.effectiveMembershipMode(), 'stated'));
             derived = containers.Map('KeyType', 'char', 'ValueType', 'any');
             for k = 1:numel(rows.document_id)
                 id = rows.document_id{k};
@@ -2709,7 +2711,7 @@ classdef sqlitedb < handle
             mksqlite(obj.dbid, 'DELETE FROM session_membership_deps');
             if strcmp(mode, 'stated')
                 [rows, derivation, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(), obj.passesMap());
+                    obj.membershipFacts(), obj.passesMap(), [], true);
                 obj.writeMembership(rows, deps);
             else
                 mksqlite(obj.dbid, ['INSERT OR IGNORE INTO session_membership' ...
@@ -2830,7 +2832,7 @@ classdef sqlitedb < handle
                     end
                 end
                 [rows, ~, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(region), passes, preset);
+                    obj.membershipFacts(region), passes, preset, true);
                 isIn = strncmp(deps.dep, 'in:', 3);
                 inIds = cellfun(@(x) x(4:end), deps.dep(isIn), 'UniformOutput', false);
                 wanted = [reshape(deps.dep(~isIn), 1, []), obj.edgeSourcesOf(reshape(inIds, 1, []))];
