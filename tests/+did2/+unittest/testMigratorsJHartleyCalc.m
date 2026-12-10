@@ -269,8 +269,8 @@ labelled = out;
 wrong = out;
 for k = 1:numel(out)
     if strcmp(did2.unittest.helpers.classKey(out{k}), 'receptive_field_calculation')
-        labelled{k}.statement.variable.node = '';
-        wrong{k}.statement.variable.node = 'EMPTY:0000001';
+        labelled{k} = withVariableNode(labelled{k}, '');
+        wrong{k} = withVariableNode(wrong{k}, 'EMPTY:0000001');
     end
 end
 [~, specLabelled] = did2.convert.roundtrip.hartley_calc(labelled);
@@ -720,7 +720,21 @@ for k = 1:numel(out)
         end
     end
     if wasCell; p = num2cell(p); end
-    out{k}.interaction.method.parameters = p;
+    if isfield(out{k}, 'interaction')
+        out{k}.interaction.method.parameters = p;
+    else
+        out{k}.method.parameters = p;   % a flat document (did-schema #414)
+    end
+end
+end
+
+function b = withVariableNode(b, node)
+% B with its statement variable's node set to NODE, in either layout: the
+% `statement` block (nested), or the top-level `variable` (flat, did-schema #414)
+if isfield(b, 'statement')
+    b.statement.variable.node = node;
+else
+    b.variable.node = node;
 end
 end
 

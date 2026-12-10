@@ -18,9 +18,24 @@ if ~(isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'demo'))
         numel(bodies));
     return;
 end
-v1 = undoOutbound(bodies{1});
-demo = struct();
-if isfield(v1, 'demo'); demo = v1.demo; v1 = rmfield(v1, 'demo'); end
+body = bodies{1};
+if ~isfield(body, 'base') && isfield(body, 'id')
+    % a FLAT demo (did-schema #414, [flat document layout is the target],
+    % Jess Haley, 2026-11-30): the demo's own fields are its top-level ones
+    % (ownBlockOf), and base is rebuilt from `id`, the creation timestamp and
+    % the session edge (rebuildBase); any other top-level field is the
+    % document's own leftover, read below as a block like a nested one's
+    demo = ownBlockOf(body, 'demo');
+    if ~isstruct(demo); demo = struct(); end
+    rest = rmfield(body, intersect(fieldnames(body), [fieldnames(demo); ...
+        {'id'; 'creation_timestamp'; 'document_creation_timestamp'}]));
+    v1 = undoOutbound(rest);
+    v1.base = rebuildBase(body);
+else
+    v1 = undoOutbound(body);
+    demo = struct();
+    if isfield(v1, 'demo'); demo = v1.demo; v1 = rmfield(v1, 'demo'); end
+end
 v1.document_class = struct('class_name', v1Class);
 % [demo keeps its name] (Jess Haley, 2026-11-19): the v1 base.name is the
 % demo's own name ('' when the demo has none)

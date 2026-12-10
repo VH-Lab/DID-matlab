@@ -346,7 +346,7 @@ verifyEqual(testCase, body.files.file_info.name, 'mapping.tsv');
 % [gene list mapping value kind]: the score's scale is a gap in the run's
 % migration report ([migration record]), not in the document
 gaps = did2.convert.migrationReport('gaps', did2.document.idOf(val));
-verifyEqual(testCase, {gaps.field}, {'value.scale'});
+verifyEqual(testCase, {gaps.field}, {gapNamed(val, 'value.scale')});
 % round trip: nothing lost (the three counts are recomputed from the file)
 r = did2.convert.roundtrip.check(v1, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'geneListMapping ortholog', {});
@@ -634,4 +634,12 @@ label = sprintf('%s (%s)', v1.document_class.class_name, part);
 verifyEmpty(testCase, out.quarantine, label);
 verifyTrue(testCase, carried, [label ': not carried as the untouched v1 source']);
 verifyTrue(testCase, contains(notes, part), sprintf('%s: the note does not name it: %s', label, notes));
+end
+
+function g = gapNamed(doc, path)
+% the gap PATH (written as on today's nested schema) as did2.build names it
+% for DOC on the schema in use (did2.build.gapPath; did-schema #414)
+if isa(doc, 'did2.document'); doc = doc.toStruct(); end
+[~, kind] = did2.convert.statementKind(doc);
+g = did2.build.gapPath(path, char(doc.document_class.class_name), 'ValueKind', kind);
 end

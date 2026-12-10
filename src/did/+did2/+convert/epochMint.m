@@ -844,8 +844,9 @@ for k = 1:n
     if ~strcmp(rows(k).class_name, 'epoch'); continue; end
     lid = '';
     for blk = {'entity', 'epoch'}   % #88: the entity block; `epoch` before
-        if isfield(bodies{k}, blk{1}) && isstruct(bodies{k}.(blk{1})) && isempty(lid)
-            lid = charField(bodies{k}.(blk{1}), {'local_identifier'});
+        e = did2.document.blockOf(bodies{k}, blk{1});   % either layout
+        if ~isempty(e) && isempty(lid)
+            lid = charField(e, {'local_identifier'});
         end
     end
     if isempty(lid) || isempty(rows(k).doc_id); continue; end

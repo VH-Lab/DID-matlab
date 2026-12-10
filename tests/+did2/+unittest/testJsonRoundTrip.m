@@ -83,17 +83,17 @@ end
 function testRehydrateRestoresAnEmptyStructArrayField(testCase)
 cache = localCache(testCase);
 s = localStructArrayBody(testCase, cache);
-s.coordinate_system.axes = [];     % what jsondecode hands back
+s = withAxes(s, []);     % what jsondecode hands back
 
 out = cache.rehydrate(s);
 
-verifyTrue(testCase, isstruct(out.coordinate_system.axes), sprintf( ...
+verifyTrue(testCase, isstruct(axesOf(out)), sprintf( ...
     ['rehydrate left coordinate_system.axes a %s. That is the exact ' ...
      'shape that made seven documents unreadable.'], ...
-    class(out.coordinate_system.axes)));
-verifyEqual(testCase, numel(out.coordinate_system.axes), 0, ...
+    class(axesOf(out))));
+verifyEqual(testCase, numel(axesOf(out)), 0, ...
     'An empty field must rehydrate to ZERO elements, not one blank one.');
-verifyEqual(testCase, sort(fieldnames(out.coordinate_system.axes)), ...
+verifyEqual(testCase, sort(fieldnames(axesOf(out))), ...
     {'axis'; 'positive_direction'; 'spacing'}, ...
     'The declared subfield names come from the schema, not from the data.');
 end
@@ -103,12 +103,12 @@ cache = localCache(testCase);
 s = localStructArrayBody(testCase, cache);
 x = struct('node', '', 'name', 'x');
 up = struct('node', '', 'name', 'up');
-s.coordinate_system.axes = { struct('axis', x), ...
-                             struct('positive_direction', up) };
+s = withAxes(s, { struct('axis', x), ...
+                   struct('positive_direction', up) });
 
 out = cache.rehydrate(s);
 
-g = out.coordinate_system.axes;
+g = axesOf(out);
 verifyTrue(testCase, isstruct(g), sprintf( ...
     'A ragged array stayed a %s after rehydrate.', class(g)));
 verifyEqual(testCase, numel(g), 2);
@@ -125,13 +125,14 @@ cache = localCache(testCase);
 s = localStructArrayBody(testCase, cache);
 x = struct('node', '', 'name', 'x');
 up = struct('node', '', 'name', 'up');
-s.coordinate_system.axes = struct('axis', x, 'positive_direction', up);
+s = withAxes(s, struct('axis', x, 'positive_direction', up));
 
 out = cache.rehydrate(s);
 
-verifyEqual(testCase, numel(out.coordinate_system.axes), 1);
-verifyEqual(testCase, out.coordinate_system.axes(1).axis, x);
-verifyEqual(testCase, out.coordinate_system.axes(1).positive_direction, up);
+a = axesOf(out);
+verifyEqual(testCase, numel(a), 1);
+verifyEqual(testCase, a(1).axis, x);
+verifyEqual(testCase, a(1).positive_direction, up);
 end
 
 function testRehydrateDoesNotInventAnAbsentField(testCase)
@@ -141,13 +142,11 @@ function testRehydrateDoesNotInventAnAbsentField(testCase)
 % silently and wrongly.
 cache = localCache(testCase);
 s = localStructArrayBody(testCase, cache);
-if isfield(s.coordinate_system, 'axes')
-    s.coordinate_system = rmfield(s.coordinate_system, 'axes');
-end
+s = withoutAxes(s);
 
 out = cache.rehydrate(s);
 
-verifyFalse(testCase, isfield(out.coordinate_system, 'axes'), ...
+verifyFalse(testCase, hasAxes(out), ...
     'rehydrate materialised a field the document did not carry.');
 end
 
@@ -157,11 +156,11 @@ function testRehydrateLeavesARealTypeErrorForTheValidator(testCase)
 % repair exists to remove, reintroduced by the repair.
 cache = localCache(testCase);
 s = localStructArrayBody(testCase, cache);
-s.coordinate_system.axes = 42;
+s = withAxes(s, 42);
 
 out = cache.rehydrate(s);
 
-verifyEqual(testCase, out.coordinate_system.axes, 42, ...
+verifyEqual(testCase, axesOf(out), 42, ...
     'rehydrate silently reshaped a value that is genuinely wrong.');
 end
 
@@ -354,6 +353,48 @@ assertTrue(testCase, cache.hasClass('coordinate_system'), ...
     'coordinate_system is not in this schema set; pick another non-scalar structure field.');
 doc = did2.document.blank('coordinate_system', 'SchemaCache', cache);
 s = doc.toStruct();
+end
+
+% `axes` is read and written where the blank keeps it: in its
+% `coordinate_system` block (nested), or at its top level (a flat schema,
+% did-schema #414, [flat document layout is the target], Jess Haley,
+% 2026-11-30). rehydrate repairs the field in either layout.
+function tf = isNestedBody(s)
+tf = isfield(s, 'coordinate_system') && isstruct(s.coordinate_system);
+end
+
+function v = axesOf(s)
+if isNestedBody(s)
+    v = s.coordinate_system.axes;
+else
+    v = s.axes;
+end
+end
+
+function tf = hasAxes(s)
+if isNestedBody(s)
+    tf = isfield(s.coordinate_system, 'axes');
+else
+    tf = isfield(s, 'axes');
+end
+end
+
+function s = withAxes(s, v)
+if isNestedBody(s)
+    s.coordinate_system.axes = v;
+else
+    s.axes = v;
+end
+end
+
+function s = withoutAxes(s)
+if isNestedBody(s)
+    if isfield(s.coordinate_system, 'axes')
+        s.coordinate_system = rmfield(s.coordinate_system, 'axes');
+    end
+elseif isfield(s, 'axes')
+    s = rmfield(s, 'axes');
+end
 end
 
 function c = localCache(testCase)

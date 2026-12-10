@@ -805,7 +805,7 @@ verifyEqual(testCase, ing{2}.concentration.source_numeric, 3);
 verifyFalse(testCase, isfield(ing{2}.concentration, 'molar') ...
     && ~isempty(ing{2}.concentration.molar), 'a molar for a number with no unit');
 g = did2.convert.migrationReport('gaps', did2.document.idOf(f));
-verifyEqual(testCase, {g.field}, {'formulation.value.ingredients(2).concentration.canonical'});
+verifyEqual(testCase, {g.field}, {gapNamed(f, 'formulation.value.ingredients(2).concentration.canonical')});
 end
 
 function testAnOsmolarityInOsmolesPerLitreGetsItsOsmolar(testCase)
@@ -845,7 +845,7 @@ for u = {'mOsm', 'mOsm/kg', ''}
     verifyEqual(testCase, o.source_numeric, 290, label);
     verifyFalse(testCase, isfield(o, 'osmolar') && ~isempty(o.osmolar), [label ': an osmolar']);
     g = did2.convert.migrationReport('gaps', did2.document.idOf(f));
-    verifyEqual(testCase, {g.field}, {'formulation.value.osmolarity.osmolar'}, label);
+    verifyEqual(testCase, {g.field}, {gapNamed(f, 'formulation.value.osmolarity.osmolar')}, label);
     did2.convert.migrationReport('end');
 end
 end
@@ -1390,4 +1390,12 @@ function tpl = loadTemplate(name)
 thisDir = fileparts(mfilename('fullpath'));
 f = fullfile(fileparts(thisDir), 'fixtures', 'ndi_templates', [name '.json']);
 tpl = jsondecode(fileread(f));
+end
+
+function g = gapNamed(doc, path)
+% the gap PATH (written as on today's nested schema) as did2.build names it
+% for DOC on the schema in use (did2.build.gapPath; did-schema #414)
+if isa(doc, 'did2.document'); doc = doc.toStruct(); end
+[~, kind] = did2.convert.statementKind(doc);
+g = did2.build.gapPath(path, char(doc.document_class.class_name), 'ValueKind', kind);
 end

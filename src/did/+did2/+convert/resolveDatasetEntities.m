@@ -412,9 +412,15 @@ function r = datasetRichness(doc)
 %DATASETRICHNESS Non-empty dataset fields + global_identifier entries.
 r = 0;
 try
-    ds = doc.get('entity');
+    % either layout: the `entity` block, or a flat document's top level,
+    % without the keys every document has there (did-schema #414)
+    ds = did2.document.blockOf(doc, 'entity');
     if isstruct(ds)
         fn = fieldnames(ds);
+        if ~isfield(doc.toStruct(), 'entity')
+            fn = setdiff(fn, {'id', 'document_class', 'depends_on', 'files', ...
+                'file', 'creation_timestamp', 'document_creation_timestamp'}, 'stable');
+        end
         for i = 1:numel(fn)
             v = ds.(fn{i});
             if (ischar(v) || isstring(v)) && ~isempty(char(v)); r = r + 1; end

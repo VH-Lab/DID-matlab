@@ -63,8 +63,9 @@ for v1 = {demo(), demoMock()}
     out = runRaw(d);
     verifyEmpty(testCase, out.quarantine, d.document_class.class_name);
     s = out.migrated{1}.toStruct();
-    verifyEqual(testCase, s.demo.name, 'demo run 3');
-    verifyFalse(testCase, isfield(s.base, 'name'));
+    verifyEqual(testCase, did2.document.blockOf(s, 'demo').name, 'demo run 3');   % either layout
+    % only a nested document has a `base` block; a flat one's `name` is the demo's
+    verifyFalse(testCase, isfield(s, 'base') && isfield(s.base, 'name'));
     verifyEqual(testCase, out.summary.v1_name.with_v1_name, 1);
     verifyEqual(testCase, out.summary.v1_name.not_kept, 0);
     r = did2.convert.roundtrip.check(d, out.migrated);

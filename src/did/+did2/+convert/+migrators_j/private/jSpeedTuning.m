@@ -76,7 +76,15 @@ function dup = duplicateFitModels(leaf)
 %   entries share, or {} when every entry's model is its own.
 dup = {};
 mf = {};
-if isfield(leaf, 'tuning_curve') && isfield(leaf.tuning_curve, 'value') ...
+if ~isfield(leaf, 'base') && isfield(leaf, 'id')
+    % a FLAT leaf (did-schema #414): the kind cell, read through valueCellIn
+    if ~isempty(did2.document.blockOf(leaf, 'tuning_curve'))
+        c = did2.schema.cache.shared().valueCellIn(leaf);
+        if isstruct(c) && isscalar(c) && isfield(c, 'model_fit')
+            mf = c.model_fit;
+        end
+    end
+elseif isfield(leaf, 'tuning_curve') && isfield(leaf.tuning_curve, 'value') ...
         && isfield(leaf.tuning_curve.value, 'model_fit')
     mf = leaf.tuning_curve.value.model_fit;
 end

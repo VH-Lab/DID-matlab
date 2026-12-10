@@ -1222,7 +1222,11 @@ for i = 1:numel(la)
     end
 end
 if changed
-    lvl.(blockName).covariates = packKeys(lc);
+    if isempty(blockName)
+        lvl.covariates = packKeys(lc);   % a flat body: its fields are its top level
+    else
+        lvl.(blockName).covariates = packKeys(lc);
+    end
 end
 end
 
@@ -1434,6 +1438,16 @@ arguments
 end
 
 blockName = 'data'; v = [];
+if isFlatBody(s)
+    % a FLAT document keeps its fields at its top level (did-schema #414,
+    % [flat document layout is the target], Jess Haley, 2026-11-30):
+    % BLOCKNAME '' says so to a caller that writes back
+    if isfield(s, field)
+        blockName = '';
+        v = s.(field);
+    end
+    return;
+end
 fns = fieldnames(s);
 for k = 1:numel(fns)
     b = s.(fns{k});
@@ -1480,6 +1494,11 @@ if ~keepLink && isfield(obs, 'depends_on') && ~isempty(obs.depends_on)
     end
     obs.depends_on = deps(keep);
 end
+if isFlatBody(obs)
+    % a FLAT observation carries them at its top level (did-schema #414)
+    [obs, keys, notes] = stripFlatCarrier(obs, keepLink);
+    return;
+end
 names = fieldnames(obs);
 for k = 1:numel(names)
     blk = obs.(names{k});
@@ -1508,6 +1527,39 @@ for k = 1:numel(names)
         end
     end
 end
+end
+
+function [obs, keys, notes] = stripFlatCarrier(obs, keepLink)
+%STRIPFLATCARRIER stripCarrier's dimensions, covariates and notes on a FLAT
+%   observation, whose fields are its top level (did-schema #414). The same
+%   rules as stripCarrier's nested loop; the edge is handled by the caller.
+keys = []; notes = '';
+if isfield(obs, 'dimensions')
+    covs = [];
+    if isfield(obs, 'covariates'); covs = obs.covariates; end
+    keys = struct('dimensions', {obs.dimensions}, 'covariates', {covs});
+    obs = rmfield(obs, intersect({'dimensions', 'covariates'}, fieldnames(obs)));
+end
+if isfield(obs, 'notes') && ~keepLink
+    allNotes = obs.notes;
+    if ~ischar(allNotes); allNotes = char(string(allNotes)); end
+    at = strfind(allNotes, NOTES_SEPARATOR());
+    if isempty(at); return; end
+    label = allNotes(1:at(end) - 1);
+    notes = allNotes(at(end) + numel(NOTES_SEPARATOR()):end);
+    if isempty(strtrim(label))
+        obs = rmfield(obs, 'notes');
+    else
+        obs.notes = label;
+    end
+end
+end
+
+function tf = isFlatBody(b)
+% a FLAT v2 document: top-level `id` and no `base` block, the shape
+% did2.document.idOf reads as flat (did-schema #414, [flat document layout is
+% the target], Jess Haley, 2026-11-30). Every did_v1 document is nested.
+tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
 function s = NOTES_SEPARATOR()

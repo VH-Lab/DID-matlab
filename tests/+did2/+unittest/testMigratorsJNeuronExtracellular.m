@@ -329,7 +329,7 @@ out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 w = pick(out, 'calculation+voltage');
 g = did2.convert.migrationReport('gaps', char(did2.document.idOf(w)));
 verifyNumElements(testCase, g, 1, 'one gap for the waveform, not one per sample');
-verifyEqual(testCase, g(1).field, 'voltage.value.volts');
+verifyEqual(testCase, g(1).field, gapNamed(w, 'voltage.value.volts'));
 verifyTrue(testCase, contains(g(1).reason, 'unit not stated'), g(1).reason);
 verifyTrue(testCase, contains(g(1).reason, '672 samples'), g(1).reason);
 end
@@ -730,4 +730,12 @@ if isfield(e, 'document_id') && ~isempty(e.document_id)
 elseif isfield(e, 'value')
     v = e.value;
 end
+end
+
+function g = gapNamed(doc, path)
+% the gap PATH (written as on today's nested schema) as did2.build names it
+% for DOC on the schema in use (did2.build.gapPath; did-schema #414)
+if isa(doc, 'did2.document'); doc = doc.toStruct(); end
+[~, kind] = did2.convert.statementKind(doc);
+g = did2.build.gapPath(path, char(doc.document_class.class_name), 'ValueKind', kind);
 end
