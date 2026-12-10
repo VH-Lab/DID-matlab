@@ -1,4 +1,4 @@
-function [v1, spec] = daqmetadatareader(bodies)
+function [v1, spec] = daqmetadatareader(bodies, ctx)
 %DAQMETADATAREADER Rebuild a v1 `daqmetadatareader` from what the migration
 %   made of it.
 %
@@ -22,6 +22,15 @@ function [v1, spec] = daqmetadatareader(bodies)
 
 arguments
     bodies cell
+    ctx = []
+end
+
+% [DAQ setup is statements about the rig] (Decided by Jess Haley,
+% 2026-12-10; did-schema#414): a rig written as its device and assertions
+% about it is read back by rigInverse; the configuration classes below.
+[v1, spec, isRig] = rigInverse('daqmetadatareader', bodies, ctx);
+if isRig
+    return;
 end
 
 CLASS = 'daqmetadatareader';

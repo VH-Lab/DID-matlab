@@ -694,6 +694,42 @@ archiveIdxAll = [];
 metaArchiveIdxByKey = containers.Map('KeyType', 'char', 'ValueType', 'double');
 paramReadersByNavId = containers.Map('KeyType', 'char', 'ValueType', 'any');
 metaArchiveIdxAll = [];
+% (h) [DAQ setup is statements about the rig] (Decided by Jess Haley,
+%     2026-12-10, did-schema did_v2_go_forward_class_audit.md; #414): on a
+%     schema with no configuration classes the rig IS its device (the v1
+%     daqsystem id), named by its `name`, and its navigator, reader and
+%     metadata readers are the device's recording file pattern, recording
+%     file format and stimulus parameter file format assertions (the v1 ids,
+%     did2.convert.rigStatementIndex). The same maps (c), (c'), (e) and (g)
+%     are filled from them, so everything below reads either shape.
+rigIx = did2.convert.rigStatementIndex(bodies);
+rigDevs = rigIx.byDevice.keys();
+for r = 1:numel(rigDevs)
+    dev = rigDevs{r};
+    e = rigIx.byDevice(dev);
+    deviceOfSystem(dev) = dev;
+    rigDeviceIds(dev) = true;
+    kd = find(strcmp(docIds, dev), 1);
+    if ~isempty(kd)
+        ent = did2.document.blockOf(bodies{kd}, 'entity');
+        nm = '';
+        if isstruct(ent); nm = charField(ent, {'name'}); end
+        if ~isempty(nm)
+            key = epochKey(sessionIds{kd}, nm);
+            if ~isKey(acqSystemIdByName, key); acqSystemIdByName(key) = dev; end
+        end
+    end
+    if ~isfield(e, 'recording_file_pattern'); continue; end
+    navId = e.recording_file_pattern{1};
+    if ~isKey(systemIdByNavId, navId); systemIdByNavId(navId) = dev; end
+    if isfield(e, 'recording_file_format') && ~isKey(readerIdByNavId, navId)
+        readerIdByNavId(navId) = e.recording_file_format{1};
+    end
+    if isfield(e, 'stimulus_parameter_file_format') && ~isKey(paramReadersByNavId, navId)
+        paramReadersByNavId(navId) = e.stimulus_parameter_file_format;
+    end
+end
+report.rig_devices_indexed = double(rigDeviceIds.Count);
 for k = 1:n
     if isempty(bodies{k}); continue; end
     b = bodies{k};
@@ -3238,10 +3274,33 @@ if isempty(srcId)
 end
 m = did2.build.document('ingestion_manifest', ...
     manifestFileFields(srcBody), ...
-    'Edges', struct('epoch_file_pattern_id', char(filenavigatorId), ...
+    'Edges', struct(manifestPatternEdge(), char(filenavigatorId), ...
                     'epoch_id', char(epochDocId)), ...
     'Id', srcId, 'SessionId', char(sessionId), ...
     'CreationTimestamp', char(datestamp), 'Validate', false);
+end
+
+function name = manifestPatternEdge()
+%MANIFESTPATTERNEDGE The manifest's edge to its file pattern, as the schema names it.
+%   [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10): the
+%   v1 filenavigator id is the rig's recording file pattern assertion; the
+%   edge is `file_pattern_id` (Proposed in daq_B_spec, not decided) where the
+%   schema in use declares it on ingestion_manifest, `epoch_file_pattern_id`
+%   otherwise (did-schema `main`).
+name = 'epoch_file_pattern_id';
+try
+    c = did2.schema.migrationCache();
+    if isempty(c); c = did2.schema.cache.shared(); end
+    s = c.getClass('ingestion_manifest');
+    if isstruct(s) && isfield(s, 'depends_on') && ~isempty(s.depends_on)
+        d = s.depends_on;
+        if iscell(d); d = [d{:}]; end
+        if any(strcmp({d.name}, 'file_pattern_id'))
+            name = 'file_pattern_id';
+        end
+    end
+catch
+end
 end
 
 function f = manifestFileFields(srcBody)

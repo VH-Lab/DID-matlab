@@ -153,8 +153,10 @@ end
 % statements about the rig] (did-schema did_v2_go_forward_class_audit.md,
 % Waltham-Data-Science/did-schema#414): on a schema without the configuration
 % classes (did2.convert.rigStatementShape) the v1 daqmetadatareader id goes
-% to the rig's `stimulus parameter file pattern` assertion, and its class to
-% a `stimulus parameter file format` (id from did2.convert.rigStatementId).
+% to the rig's `stimulus parameter file format` assertion (its class, as a
+% format term), whose `file name pattern` condition holds the v1 file
+% parameter (daq_B_spec OPEN-4: one assertion per parser, so pattern and
+% format stay paired when a rig has several).
 % Pass 1 hands it on; did2.convert.resolveRigStatements calls back with RIG.
 if did2.convert.rigStatementShape()
     if isempty(rig)
@@ -211,7 +213,8 @@ if ~isempty(why)
     bodies = {src};
     return;
 end
-bodies = {jRigStatement(rig, 'stimulus_parameter_file_pattern', {filePattern}, rig.id), ...
-    jRigStatement(rig, 'stimulus_parameter_file_format', T.metadata(k), ...
-        did2.convert.rigStatementId(rig.id, 'stimulus_parameter_file_format'))};
+pv = T.variables.file_name_pattern;
+cond = did2.build.condition(did2.build.term(pv.node, pv.name), 'Text', filePattern);
+bodies = {jRigStatement(rig, 'stimulus_parameter_file_format', T.metadata(k), rig.id, ...
+    'Conditions', cond)};
 end
