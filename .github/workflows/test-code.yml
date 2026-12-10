@@ -156,7 +156,7 @@ jobs:
         # matched -- "we compared against production" and "we compared against
         # main" are different claims and must not print the same.
         run: |
-          want="claude/flat-switch-complete"  # CI-ONLY PIN: the NDI twin of the flat switch
+          want="${{ github.head_ref || github.ref_name }}"; want="${want/#claude\/flat-switch-ci-did/claude/flat-switch-complete}"  # CI-ONLY PIN: the NDI twin of the flat switch (keeps tools/test_corpus_matrix.py's stubbed resolver test meaningful)
           # Jess Haley, 2026-10-22 [NDI ref fallback] (did-schema
           # V_eta_go_forward_class_audit.md): the same-name branch,
           # then V2, then main. The integration branch claude/v2-object-layer
