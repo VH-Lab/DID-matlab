@@ -20,9 +20,9 @@ function report = epochStringRetention(v1Bodies, migratedBodies)
 %   tautology recorded in 203c1f7 / V_eta_OPEN_WORK.md #86a.
 %
 %   IT IS REPORT-ONLY AND STAYS REPORT-ONLY. Nothing has measured the drop yet;
-%   arming a gate on a number that does not exist is the mistake
-%   did2.schema.cache.strictMode('BindingConformance') is deliberately not
-%   making. The wiring is gated statically by
+%   arming a gate on a number that does not exist is a mistake
+%   did2.schema.cache.strictMode('BindingConformance') was armed only after
+%   its corpus count to avoid. The wiring is gated statically by
 %   tools/test_batch_pass_wiring.py (CALLED / SITED / PERSISTED / PRINTED),
 %   which runs without MATLAB and is green. The function body itself is still
 %   unexecuted.
