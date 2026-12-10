@@ -108,9 +108,9 @@ end
 function tf = isMethodPipelineRelation(rel, parent, byId, bodies)
 % a Group parent and a `method` child ([multi-step methods are pipelines])
 tf = false;
-ent = did2.document.blockOf(parent, 'entity');   % either layout
-if ~isstruct(ent) || ~isfield(ent, 'type') ...
-        || ~strcmp(did2.build.vocabularyHandle('entity_type', ent.type), 'group')
+et = did2.document.entityTypeOf(parent);   % either layout, `entity_type` or `type`
+if isempty(et) ...
+        || ~strcmp(did2.build.vocabularyHandle('entity_type', et), 'group')
     return;
 end
 child = edgeValues(rel, 'child_id');
@@ -125,11 +125,11 @@ end
 
 function tf = isSoftwareEntity(b)
 tf = false;
-ent = did2.document.blockOf(b, 'entity');   % either layout
-if ~isstruct(ent) || ~isfield(ent, 'type')
+et = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+if isempty(et)
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('entity_type', ent.type), 'software');
+tf = strcmp(did2.build.vocabularyHandle('entity_type', et), 'software');
 end
 
 function tf = isMemberOf(b)

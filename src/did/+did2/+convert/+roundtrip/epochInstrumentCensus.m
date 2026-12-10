@@ -220,7 +220,7 @@ for k = 1:numel(refs)
             whys{end+1} = 'relative to an epoch of another session'; %#ok<AGROW>
         elseif strcmp(classNameOf(e), 'entity')
             try
-                h = char(did2.build.vocabularyHandle('entity_type', getIn(did2.document.blockOf(e, 'entity'), 'type')));
+                h = char(did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(e)));   % `entity_type` or `type`
             catch
                 h = '?';
             end

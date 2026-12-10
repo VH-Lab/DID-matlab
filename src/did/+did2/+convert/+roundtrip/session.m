@@ -60,7 +60,7 @@ if isempty(ent)
 end
 [base, entity] = rebuildBase(ent);
 if ~asDataset
-    spec.unplaced = [spec.unplaced, others(entity, {'type', 'local_identifier', 'name'}, 'entity')];
+    spec.unplaced = [spec.unplaced, others(entity, {'type', 'entity_type', 'local_identifier', 'name'}, 'entity')];
 end
 v1.document_class = struct('class_name', 'session');
 v1.depends_on = [];

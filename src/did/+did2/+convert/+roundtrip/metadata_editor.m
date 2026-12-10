@@ -97,7 +97,7 @@ used(ds) = true;
 [base, dsEntity] = rebuildBase(bodies{ds});
 dsId = base.id;
 ms = struct();
-dsOwn = {'type', 'name', 'notes'};
+dsOwn = {'type', 'entity_type', 'name', 'notes'};   % the type: `entity_type` after did-schema renames it
 if ~isempty(ctx)
     % shared: the rest of the batch's ([metadata editor id and datestamp not
     % kept], Jess Haley, 2026-11-19; as did2.convert.roundtrip.dataset_remote)
@@ -227,7 +227,7 @@ for k = 1:n
             [~, e] = rebuildBase(bodies{p});
             g = asCell(getIn(did2.document.blockOf(bodies{p}, 'entity'), 'global_identifier'));
             if ~isempty(g); ms.FullDocumentation = char(g{1}); end
-            spec.unplaced = [spec.unplaced, others(e, {'type', 'name', 'global_identifier'}, ...
+            spec.unplaced = [spec.unplaced, others(e, {'type', 'entity_type', 'name', 'global_identifier'}, ...
                 'documentation entity')];
         otherwise
             spec.unplaced{end+1} = sprintf('a %s relation from the dataset', rname);

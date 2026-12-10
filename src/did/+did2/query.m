@@ -274,8 +274,11 @@ classdef query
 
     methods (Static)
         function q = all()
-            % all - match every document.
-            q = did2.query('', 'isa', 'base', '');
+            % all - match every document: one whose class chain holds the
+            %   root class, `base` (every did_v1 document, and v2 before the
+            %   switch) or `document` (the root after it; did-schema [flat
+            %   document layout is the target], Jess Haley, 2026-11-30).
+            q = did2.query('', 'isa', 'base', '') | did2.query('', 'isa', 'document', '');
         end
 
         function q = none()

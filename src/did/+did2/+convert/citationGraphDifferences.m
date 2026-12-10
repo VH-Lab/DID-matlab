@@ -299,9 +299,9 @@ end
 function tf = isEntityOfType(b, handle)
 tf = false;
 if ~strcmp(classNameOf(b), 'entity'); return; end
-e = did2.document.blockOf(b, 'entity');   % either layout
-tf = ~isempty(e) && isfield(e, 'type') ...
-    && strcmp(did2.build.vocabularyHandle('entity_type', e.type), handle);
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+tf = ~isempty(t) ...
+    && strcmp(did2.build.vocabularyHandle('entity_type', t), handle);
 end
 
 function s = entityText(b, name)

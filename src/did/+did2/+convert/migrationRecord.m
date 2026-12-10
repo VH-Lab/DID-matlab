@@ -419,11 +419,10 @@ if any(strcmp(cls, {'dataset', 'session'}))
     kind = cls;
     return;
 end
-e = did2.document.blockOf(s, 'entity');   % either layout (did-schema #414)
-if ~strcmp(cls, 'entity') || ~isfield(e, 'type')
+t = did2.document.entityTypeOf(s);   % either layout, `entity_type` or `type` (did-schema #414)
+if ~strcmp(cls, 'entity') || isempty(t)
     return;
 end
-t = e.type;
 if ~isstruct(t)
     return;
 end

@@ -105,13 +105,14 @@ for k = 1:numel(bodies)
         continue;
     end
     ent = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
+    et = did2.document.entityTypeOf(b);   % `entity_type`, or `type` before the rename
     report.entities_inspected = report.entities_inspected + 1;
     t = '';
-    if isfield(ent, 'type') && isstruct(ent.type) && isfield(ent.type, 'node') ...
-            && isKey(typeByNode, lower(strtrim(char(ent.type.node))))
-        t = typeByNode(lower(strtrim(char(ent.type.node))));
-    elseif isfield(ent, 'type') && isstruct(ent.type) && isfield(ent.type, 'name')
-        t = lower(strtrim(char(ent.type.name)));
+    if isstruct(et) && isfield(et, 'node') ...
+            && isKey(typeByNode, lower(strtrim(char(et.node))))
+        t = typeByNode(lower(strtrim(char(et.node))));
+    elseif isstruct(et) && isfield(et, 'name')
+        t = lower(strtrim(char(et.name)));
     end
     if isempty(t)
         report.entities_untyped = report.entities_untyped + 1;
