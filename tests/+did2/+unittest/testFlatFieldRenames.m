@@ -7,14 +7,15 @@ function tests = testFlatFieldRenames
 %   (global_identifier -> global_identifiers; file_pattern -> file_patterns;
 %   epoch_map_pattern -> probe_map_patterns; epoch_map_format ->
 %   probe_map_class; filename -> file_name; epoch_parameter_reader.file_regex
-%   -> file_patterns, a one-entry list; acquisition_reader.reader_string ->
-%   format, a file-format term) and [timestamps, entity_type and text_kind]
-%   (file_created -> file_creation_timestamp, file_modified ->
-%   file_modification_timestamp).
+%   -> file_patterns, a one-entry list) and [timestamps, entity_type and
+%   text_kind] (file_created -> file_creation_timestamp, file_modified ->
+%   file_modification_timestamp). acquisition_reader.reader_string is NOT
+%   renamed: the did-schema switch keeps it (the reader design is
+%   undecided), so it is written as on V2 on every schema.
 %
 %   The tests check that
-%     - did2.schema.fieldRenames holds exactly those nine names (written out
-%       here, not read from the code under test);
+%     - did2.schema.fieldRenames holds exactly those eight names (written out
+%       here, not read from the code under test), and not reader_string;
 %     - did2.schema.renamedField gives the old name on a nested schema and on
 %       a flat copy of it that declares the old names, and the new name on a
 %       flat copy whose class files declare the new names (made here by
@@ -63,7 +64,6 @@ expected = struct( ...
     'epoch_map_format', 'probe_map_class', ...
     'filename', 'file_name', ...
     'file_regex', 'file_patterns', ...
-    'reader_string', 'format', ...
     'file_created', 'file_creation_timestamp', ...
     'file_modified', 'file_modification_timestamp');
 verifyEqual(testCase, did2.schema.fieldRenames(), expected);
@@ -99,6 +99,8 @@ verifyEqual(testCase, did2.schema.renamedField('data_body', 'file_created'), 'fi
 verifyEqual(testCase, did2.schema.renamedField('data_body', 'file_modified'), 'file_modification_timestamp');
 % a name outside the table is returned as it is
 verifyEqual(testCase, did2.schema.renamedField('entity', 'name'), 'name');
+% the reader string keeps its name on the switched schema too
+verifyEqual(testCase, did2.schema.renamedField('acquisition_reader', 'reader_string'), 'reader_string');
 end
 
 % ===================== the reader's name ======================================

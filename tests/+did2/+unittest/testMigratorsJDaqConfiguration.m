@@ -338,19 +338,10 @@ v1 = daqreaderV1('ndi.daq.reader.mfdaq.ndr');
 v1.daqreader.reader_string = 'intan';
 out = runJ(v1);
 names = classNames(out);
-ex = did2.unittest.helpers.readerFieldExpected('intan');
-if ex.carried
-    % the schema names the format by term only ([field renames for
-    % consistency]) and no file-format term exists for 'intan' yet
-    % (did2.convert.readerFormat): carried whole as v1, noted, never dropped
-    verifyEqual(testCase, names, {'daqreader'});
-    verifyTrue(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'));
-    return;
-end
 verifyEqual(testCase, numel(names), 2);
 verifyTrue(testCase, any(strcmp(names, 'acquisition_reader')));
 reader = firstOfClass(out, 'acquisition_reader');
-verifyEqual(testCase, reader.get(['acquisition_reader.' ex.field]), ex.value);
+verifyEqual(testCase, reader.get('acquisition_reader.reader_string'), 'intan');
 % The id still rides on the reader -- that is what keeps daqsystem.reader_id
 % resolving, and it is asserted separately in testDaqreaderPreservesItsBaseId.
 verifyEqual(testCase, reader.get('base.id'), 'reader_id_1');
@@ -370,17 +361,9 @@ function testDaqreaderWithAReaderStringButNoClassEmitsNoEmptyEdge(testCase)
 v1 = daqreaderV1('');
 v1.daqreader.reader_string = 'intan';
 out = runJ(v1);
-ex = did2.unittest.helpers.readerFieldExpected('intan');
-if ex.carried
-    % no file-format term for 'intan' on a schema that names the format by
-    % term only (did2.convert.readerFormat): carried whole as v1, noted
-    verifyEqual(testCase, classNames(out), {'daqreader'});
-    verifyTrue(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'));
-    return;
-end
 verifyEqual(testCase, classNames(out), {'acquisition_reader'});
 reader = firstOfClass(out, 'acquisition_reader');
-verifyEqual(testCase, reader.get(['acquisition_reader.' ex.field]), ex.value);
+verifyEqual(testCase, reader.get('acquisition_reader.reader_string'), 'intan');
 verifyEmpty(testCase, depValue(reader, 'software_id'), ...
     'software_id must be ABSENT when there is no software, never blank');
 end

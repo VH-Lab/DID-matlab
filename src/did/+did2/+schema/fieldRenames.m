@@ -15,9 +15,10 @@ function map = fieldRenames()
 %       filename          -> file_name            (data_body)
 %       file_regex        -> file_patterns        (epoch_parameter_reader; the
 %                                                  char becomes a one-entry list)
-%       reader_string     -> format               (acquisition_reader; the text
-%                                                  becomes a file-format term,
-%                                                  did2.convert.readerFormat)
+%     acquisition_reader.reader_string is NOT renamed: the did-schema switch
+%     keeps it (the reader design is undecided), so the migrators write it as
+%     on V2 on every schema. A `format` term is still read back as a
+%     fallback (did2.convert.roundtrip.daqreader, did2.convert.readerFormat).
 %     Decided by Jess Haley, 2026-12-01 [timestamps, entity_type and text_kind]:
 %       file_created      -> file_creation_timestamp      (data_body)
 %       file_modified     -> file_modification_timestamp  (data_body)
@@ -36,7 +37,6 @@ map = struct( ...
     'epoch_map_format',  'probe_map_class', ...
     'filename',          'file_name', ...
     'file_regex',        'file_patterns', ...
-    'reader_string',     'format', ...
     'file_created',      'file_creation_timestamp', ...
     'file_modified',     'file_modification_timestamp');
 end

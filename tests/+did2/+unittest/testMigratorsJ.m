@@ -4818,16 +4818,6 @@ out = did2.convert.migrators_j.daqreader_ndr(body);
 % now delegates, so the de-encode and the fold are one step and the output is a
 % CELL of bodies rather than one struct.
 verifyClass(testCase, out, 'cell');
-ex = did2.unittest.helpers.readerFieldExpected('intan');
-if ex.carried
-    % the schema names the format by term only ([field renames for
-    % consistency], did-schema #414) and no file-format term exists for
-    % 'intan' yet (did2.convert.readerFormat): the v1 source, carried whole
-    verifyEqual(testCase, numel(out), 1);
-    verifyEqual(testCase, did2.unittest.helpers.classKey(out{1}), 'daqreader_ndr');
-    verifyEqual(testCase, out{1}.daqreader_ndr.ndr_reader_string, 'intan');
-    return;
-end
 verifyEqual(testCase, numel(out), 2, ...
     'expected the acquisition_reader + its software entity');
 reader = out{1};
@@ -4838,7 +4828,7 @@ software = out{2};
 verifyEqual(testCase, did2.unittest.helpers.classKey(reader), 'acquisition_reader');
 verifyEqual(testCase, did2.document.idOf(reader), 'ndr_1', ...
     'base.id must be preserved on the reader or reader_id edges dangle');
-verifyEqual(testCase, did2.document.blockOf(reader, 'acquisition_reader').(ex.field), ex.value);
+verifyEqual(testCase, did2.document.blockOf(reader, 'acquisition_reader').reader_string, 'intan');
 % The implementation class became a `software` entity with its OWN id -- which
 % is what lets the deferred dedup pass merge rigs sharing one class (#25).
 verifyEqual(testCase, did2.unittest.helpers.classKey(software), 'software');

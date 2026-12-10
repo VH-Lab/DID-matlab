@@ -12,8 +12,8 @@ function [v1, spec] = daqreader_ndr(bodies)
 %     base.name                             '' (the writers set none)
 %     daqreader.ndi_daqreader_class         the software entity's name
 %     daqreader_ndr.ndr_reader_string       acquisition_reader.reader_string
-%                                           (on a flat schema, the reader
-%                                           string of its `format` term)
+%                                           (else the reader string of a
+%                                           `format` term, a fallback)
 %     daqreader_ndr.ndi_daqreader_ndr_class the software entity's name again:
 %                                           the migrator converts only a
 %                                           document where the two are equal
@@ -36,8 +36,9 @@ end
 blk = ownBlockOf(doc, 'acquisition_reader');
 spec.unplaced = [spec.unplaced, others(blk, {'reader_string', 'format'}, 'acquisition_reader')];
 % either field ([field renames for consistency], did-schema #414): the char
-% `reader_string`, or the `format` term the migrator writes from it on a flat
-% schema, mapped back by did2.convert.readerFormat (by node first)
+% `reader_string` (what the migrator writes, on every schema), or, as a
+% fallback for a document that holds one, a `format` term, mapped back by
+% did2.convert.readerFormat (by node first)
 rs = fieldText(blk, 'reader_string');
 if isempty(rs) && isstruct(blk) && isscalar(blk) && isfield(blk, 'format') ...
         && ~isempty(blk.format)

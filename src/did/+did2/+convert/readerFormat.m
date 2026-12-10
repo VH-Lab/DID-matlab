@@ -14,7 +14,10 @@ function [out, found] = readerFormat(direction, value)
 %   (did-schema docs/plans/did_v2_go_forward_class_audit.md, did-schema
 %   #414): acquisition_reader.reader_string -> format, "a file-format term
 %   (EDAM where it exists, else a new EMPTY term; code maps the term to NDR's
-%   reader string, siblings first)". This is that map.
+%   reader string, siblings first)". This is that map. The did-schema switch
+%   keeps `reader_string` for now (the reader design is undecided), so the
+%   migrators write the string on every schema; the map is used only to read
+%   a `format` term back (did2.convert.roundtrip.daqreader, _ndr).
 %
 %   ONE READER STRING PER TERM, BOTH WAYS. NDR (VH-Lab/NDR-matlab
 %   resource/ndr_reader_types.json) accepts several strings for one reader
