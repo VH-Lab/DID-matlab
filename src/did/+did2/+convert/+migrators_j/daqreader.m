@@ -1,4 +1,4 @@
-function bodies = daqreader(preBody)
+function bodies = daqreader(preBody, rig)
 %DAQREADER Brainstorm-J migrator: did_v1 daqreader folds to an
 %   `acquisition_reader` + a `software` entity. 1 -> 2, base.id PRESERVED ON
 %   THE READER.
@@ -121,6 +121,7 @@ function bodies = daqreader(preBody)
 
 arguments
     preBody (1,1) struct
+    rig = []   % did2.convert.resolveRigStatements: {id, device_id, session_id, datestamp}
 end
 
 % THE RAW READ (see READS RAW v1 above). `reader_string` is not a field of
@@ -163,6 +164,24 @@ if isempty(implClass) && isempty(readerString)
     return;
 end
 
+% THE RIG AS STATEMENTS. Decided by Jess Haley, 2026-12-10 [DAQ setup is
+% statements about the rig] (did-schema did_v2_go_forward_class_audit.md,
+% Waltham-Data-Science/did-schema#414): on a schema without the configuration
+% classes (did2.convert.rigStatementShape) the v1 daqreader id goes to the
+% rig's `recording file format` assertion, and the device is 'read by' the
+% real reading program. A reader does not name its rig, so pass 1 hands the
+% document on unchanged and did2.convert.resolveRigStatements calls back
+% with RIG once the daqsystem that names it is read. Not taken on did-schema
+% `main`.
+if did2.convert.rigStatementShape()
+    if isempty(rig)
+        bodies = {src};
+    else
+        bodies = readerStatements(src, implClass, readerString, rig);
+    end
+    return;
+end
+
 sessionId = jSid(preBody);
 datestamp = jStamp(preBody);
 srcId = '';
@@ -177,4 +196,40 @@ if ~isempty(readerString); f.reader_string = readerString; end
 o = jOpts(preBody, 'Edges', edges, 'Id', srcId);
 reader = did2.build.document('acquisition_reader', f, o{:});
 bodies = [{reader}, software];
+end
+
+function bodies = readerStatements(src, implClass, readerString, rig)
+%READERSTATEMENTS The rig's recording file format (RIG.id), its reading
+%   program and the device -> program 'read by' relation. A reader the term
+%   table (did2.convert.rigStatementTerms, `readers`) does not hold is carried
+%   whole as v1: its class could not be rebuilt.
+T = did2.convert.rigStatementTerms();
+row = [];
+for k = 1:numel(T.readers)
+    r = T.readers(k);
+    if strcmp(r.v1_class, implClass) && (isempty(r.reader_string) ...
+            || strcmpi(r.reader_string, readerString))
+        row = r;
+        break;
+    end
+end
+if isempty(row)
+    did2.convert.reportNote('carried_as_v1', 'daqreader', jCarryId(src), ...
+        sprintf(['[DAQ setup is statements about the rig] reader "%s" (reader string "%s") ' ...
+        'has no recording file format in did2.convert.rigStatementTerms'], implClass, readerString));
+    bodies = {src};
+    return;
+end
+fmt = jRigStatement(rig, 'recording_file_format', row, rig.id);
+swName = T.software(strcmp({T.software.key}, row.software)).name;
+pre = struct('base', struct('session_id', char(rig.session_id), 'datestamp', char(rig.datestamp)));
+sw = jEntity(pre, 'software', struct('name', swName, 'local_identifier', swName), ...
+    'Id', did2.convert.contentId('rig software', struct('name', swName, ...
+    'session', char(rig.session_id))));
+rel = did2.build.directedRelation(rig.device_id, char(did2.document.idOf(sw)), ...
+    did2.build.term(T.read_by.node, T.read_by.name), ...
+    'Id', did2.convert.rigStatementId(rig.id, 'read_by'), ...
+    'SessionId', char(rig.session_id), 'CreationTimestamp', char(rig.datestamp), ...
+    'Validate', false);
+bodies = {fmt, sw, rel};
 end

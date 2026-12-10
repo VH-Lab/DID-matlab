@@ -1,4 +1,4 @@
-function bodies = filenavigator(preBody)
+function bodies = filenavigator(preBody, rig)
 %FILENAVIGATOR Brainstorm-J migrator: did_v1 filenavigator -> epoch_file_pattern
 %   (+ the `software` entity for the implementation class). 1 -> 1 or 1 -> 2.
 %
@@ -138,6 +138,7 @@ function bodies = filenavigator(preBody)
 
 arguments
     preBody (1,1) struct
+    rig = []   % did2.convert.resolveRigStatements: {id, device_id, session_id, datestamp}
 end
 
 % THE RAW READ (see READS RAW v1 above)
@@ -174,6 +175,24 @@ if isempty(implClass) && isempty(mapFormat) && isempty(dataList) && isempty(mapL
     return;
 end
 
+% THE RIG AS STATEMENTS. Decided by Jess Haley, 2026-12-10 [DAQ setup is
+% statements about the rig] (did-schema did_v2_go_forward_class_audit.md,
+% Waltham-Data-Science/did-schema#414): on a schema without the configuration
+% classes (did2.convert.rigStatementShape) the v1 filenavigator id goes to the
+% rig's `recording file pattern` assertion; the navigator class becomes an
+% `epoch file grouping` term, and the probe-map patterns and probe-map class
+% a `probe map file pattern` and a `probe map file format` (ids from
+% did2.convert.rigStatementId). A navigator does not name its rig, so pass 1
+% hands it on and did2.convert.resolveRigStatements calls back with RIG.
+if did2.convert.rigStatementShape()
+    if isempty(rig)
+        bodies = {src};
+    else
+        bodies = navigatorStatements(src, implClass, dataList, mapList, mapFormat, rig);
+    end
+    return;
+end
+
 sessionId = jSid(preBody);
 datestamp = jStamp(preBody);
 [software, swId] = jSoftware(implClass, '', '', sessionId, datestamp);
@@ -200,6 +219,43 @@ bodies = [{pattern}, software];
 end
 
 % ===================== helpers =============================================
+
+function bodies = navigatorStatements(src, implClass, dataList, mapList, mapFormat, rig)
+%NAVIGATORSTATEMENTS The rig statements a v1 filenavigator becomes. A class
+%   the term table does not hold, or a document with no data-file pattern
+%   (the statement that keeps the v1 id), is carried whole as v1.
+T = did2.convert.rigStatementTerms();
+g = find(strcmp({T.navigators.v1_class}, implClass), 1);
+m = [];
+if ~isempty(mapFormat)
+    m = find(strcmp({T.probe_maps.v1_class}, mapFormat), 1);
+end
+why = '';
+if isempty(dataList)
+    why = 'no data-file pattern, so no statement can keep the v1 id';
+elseif isempty(g)
+    why = sprintf('navigator class "%s" has no epoch file grouping term', implClass);
+elseif ~isempty(mapFormat) && isempty(m)
+    why = sprintf('probe map class "%s" has no probe map file format term', mapFormat);
+end
+if ~isempty(why)
+    did2.convert.reportNote('carried_as_v1', 'filenavigator', jCarryId(src), ...
+        ['[DAQ setup is statements about the rig] ' why ' in did2.convert.rigStatementTerms']);
+    bodies = {src};
+    return;
+end
+bodies = {jRigStatement(rig, 'recording_file_pattern', dataList, rig.id), ...
+    jRigStatement(rig, 'epoch_file_grouping', T.navigators(g), ...
+        did2.convert.rigStatementId(rig.id, 'epoch_file_grouping'))};
+if ~isempty(mapList)
+    bodies{end+1} = jRigStatement(rig, 'probe_map_file_pattern', mapList, ...
+        did2.convert.rigStatementId(rig.id, 'probe_map_file_pattern'));
+end
+if ~isempty(m)
+    bodies{end+1} = jRigStatement(rig, 'probe_map_file_format', T.probe_maps(m), ...
+        did2.convert.rigStatementId(rig.id, 'probe_map_file_format'));
+end
+end
 
 function v = rawField(block, name)
 %RAWFIELD The field value untouched (jGetChar would coerce a cell away).

@@ -1,4 +1,4 @@
-function v2Body = daqreader_ndr(preBody)
+function v2Body = daqreader_ndr(preBody, rig)
 %DAQREADER_NDR Chunk-c de-encode: daqreader_ndr folds into an acquisition_reader.
 %   The reader subtype ('ndr') was encoded in the CLASS NAME, but it is already
 %   discriminated by ndi_daqreader_class, so the distinguishing fields de-encode
@@ -44,6 +44,7 @@ function v2Body = daqreader_ndr(preBody)
 
 arguments
     preBody (1,1) struct
+    rig = []   % did2.convert.resolveRigStatements (see daqreader.m)
 end
 
 % THE RAW READ (see READS RAW v1 above)
@@ -79,6 +80,14 @@ if ~isempty(unplaced)
     % carry-register: carry-017 (the reader class item); carry-039 (file_extension)
     did2.convert.reportNote('carried_as_v1', 'daqreader_ndr', char(did2.document.idOf(preBody)), ...
         ['unplaced: ' strjoin(unplaced, ', ')]);
+    v2Body = {src};
+    return;
+end
+
+% [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10): on a
+% schema without the configuration classes, pass 1 hands the document on
+% unchanged; did2.convert.resolveRigStatements calls back with RIG.
+if did2.convert.rigStatementShape() && isempty(rig)
     v2Body = {src};
     return;
 end
@@ -154,7 +163,7 @@ end
 % and if it decides there is nothing to say it returns the body unchanged.
 % Both PRED `daqreader_ndr` documents carry reader_string 'intan', which is
 % precisely the case the old guard passed through.
-v2Body = did2.convert.migrators_j.daqreader(v2Body);
+v2Body = did2.convert.migrators_j.daqreader(v2Body, rig);
 % daqreader.m carries a document it cannot declare (carry-130: no reader class
 % and no reader string) by returning the body it was handed, which is this
 % function's READING COPY (its daqreader_ndr block folded away), not the v1
@@ -179,7 +188,7 @@ for k = 1:numel(out)
             && isfield(b.document_class, 'class_name')
         cn = char(b.document_class.class_name);
     end
-    if strcmp(cn, 'acquisition_reader')
+    if strcmp(cn, 'acquisition_reader') || strcmp(cn, 'assertion')   % assertion: the rig shape
         tf = false;
         return;
     end

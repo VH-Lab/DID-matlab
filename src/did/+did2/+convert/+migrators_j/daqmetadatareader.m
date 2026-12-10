@@ -1,4 +1,4 @@
-function bodies = daqmetadatareader(preBody)
+function bodies = daqmetadatareader(preBody, rig)
 %DAQMETADATAREADER Brainstorm-J migrator: did_v1 daqmetadatareader ->
 %   `acquisition_metadata_reader` (+ the `software` entity for the
 %   implementation class). 1 -> 2, or 1 -> 1, or a guarded passthrough.
@@ -115,6 +115,7 @@ function bodies = daqmetadatareader(preBody)
 
 arguments
     preBody (1,1) struct
+    rig = []   % did2.convert.resolveRigStatements: {id, device_id, session_id, datestamp}
 end
 
 % THE RAW READ (see READS RAW v1 above)
@@ -148,6 +149,22 @@ if isempty(implClass) && isempty(filePattern)
     return;
 end
 
+% THE RIG AS STATEMENTS. Decided by Jess Haley, 2026-12-10 [DAQ setup is
+% statements about the rig] (did-schema did_v2_go_forward_class_audit.md,
+% Waltham-Data-Science/did-schema#414): on a schema without the configuration
+% classes (did2.convert.rigStatementShape) the v1 daqmetadatareader id goes
+% to the rig's `stimulus parameter file pattern` assertion, and its class to
+% a `stimulus parameter file format` (id from did2.convert.rigStatementId).
+% Pass 1 hands it on; did2.convert.resolveRigStatements calls back with RIG.
+if did2.convert.rigStatementShape()
+    if isempty(rig)
+        bodies = {src};
+    else
+        bodies = metadataStatements(src, implClass, filePattern, rig);
+    end
+    return;
+end
+
 sessionId = jSid(preBody);
 datestamp = jStamp(preBody);
 software = {};
@@ -174,4 +191,27 @@ end
 o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 reader = did2.build.document('epoch_parameter_reader', f, o{:});
 bodies = [{reader}, software];
+end
+
+function bodies = metadataStatements(src, implClass, filePattern, rig)
+%METADATASTATEMENTS The rig statements a v1 daqmetadatareader becomes. A class
+%   the term table does not hold, or no file pattern (the statement that
+%   keeps the v1 id), carries the document whole as v1.
+T = did2.convert.rigStatementTerms();
+k = find(strcmp({T.metadata.v1_class}, implClass), 1);
+why = '';
+if isempty(filePattern)
+    why = 'no file pattern, so no statement can keep the v1 id';
+elseif isempty(k)
+    why = sprintf('metadata reader class "%s" has no stimulus parameter file format term', implClass);
+end
+if ~isempty(why)
+    did2.convert.reportNote('carried_as_v1', 'daqmetadatareader', jCarryId(src), ...
+        ['[DAQ setup is statements about the rig] ' why ' in did2.convert.rigStatementTerms']);
+    bodies = {src};
+    return;
+end
+bodies = {jRigStatement(rig, 'stimulus_parameter_file_pattern', {filePattern}, rig.id), ...
+    jRigStatement(rig, 'stimulus_parameter_file_format', T.metadata(k), ...
+        did2.convert.rigStatementId(rig.id, 'stimulus_parameter_file_format'))};
 end

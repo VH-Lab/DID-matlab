@@ -254,6 +254,16 @@ end
 % The migrators write the field names of the schema this call validates
 % against (did2.schema.renamedField asks did2.schema.migrationCache).
 restoreMigrationCache = did2.schema.migrationCache('use', options.SchemaCache); %#ok<NASGU>
+% [DAQ setup is statements about the rig] (Decided by Jess Haley, 2026-12-10,
+% did-schema did_v2_go_forward_class_audit.md; did-schema#414): on a schema
+% without the configuration classes, a v1 navigator, reader or metadata
+% reader is handed on unchanged and stated by did2.convert.resolveRigStatements
+% after the loop (applyRigStatements, below). Not on did-schema `main`.
+rigShape = did2.convert.rigStatementShape();
+if rigShape
+    HAND_ON_CLASSES = [HAND_ON_CLASSES, {'filenavigator', 'daqreader', ...
+        'daqreader_ndr', 'daqmetadatareader'}];
+end
 
 bodies = normaliseInput(v1Bodies);
 
@@ -1039,6 +1049,17 @@ end
     classCountValues, srcDone, srcCarried, srcTarget, srcClass, srcId, ...
     srcDepIds);
 
+% [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10): the
+% handed-on navigators, readers and metadata readers become assertions on
+% their rig's device, or are carried as v1 with their rig (before
+% carryDependents, which then carries the rig's daqsystem with them).
+if rigShape
+    [migrated, passthrough, classCountNames, classCountValues, srcCarried, srcOut, srcOutIds] = ...
+        applyRigStatements(bodies, migrated, passthrough, classCountNames, classCountValues, ...
+        srcClass, srcId, srcDepNames, srcDepIds, srcCarried, srcDone, srcOut, srcOutIds, ...
+        options, sessionEdge, sessionStated);
+end
+
 % [dependents of a carried document carry] (Jess Haley, 2026-10-26, did-schema
 % V_eta_go_forward_class_audit.md): a document whose edge names a document
 % carried as v1 is carried too, down the chain (carry-064).
@@ -1241,6 +1262,70 @@ end
 
 if options.Verbose
     printSummary(result);
+end
+end
+
+function [migrated, passthrough, names, counts, srcCarried, srcOut, srcOutIds] = ...
+        applyRigStatements(bodies, migrated, passthrough, names, counts, srcClass, srcId, ...
+        srcDepNames, srcDepIds, srcCarried, srcDone, srcOut, srcOutIds, options, ...
+        sessionEdge, sessionStated)
+%APPLYRIGSTATEMENTS Put did2.convert.resolveRigStatements' plan into the batch.
+%   Each planned source was handed on as one v1 document (stamped did_v1).
+%   Carried: it stays that document, now counted carried. Stated: its first
+%   output (the v1 id) replaces it in place, the rest are appended, and the
+%   source's outputs and the class counters follow. An output that fails
+%   validation carries the source as v1 instead (never a quarantine of a
+%   lossless v1 document).
+plan = did2.convert.resolveRigStatements(bodies, srcClass, srcId, srcDepNames, ...
+    srcDepIds, srcCarried, srcDone);
+% one reading program per session is shared by its rigs: written once
+written = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for r = 1:numel(plan)
+    j = plan(r).index;
+    if isempty(srcOut{j}); continue; end
+    at = srcOut{j}(1);
+    docs = {};
+    note = plan(r).note;
+    if ~plan(r).carried
+        try
+            for q = 1:numel(plan(r).outputs)
+                b = renameOutboundBaseFields(plan(r).outputs{q}, options.TargetVersion, ...
+                    sessionEdge, sessionStated);
+                if isfield(b, 'document_class') && isstruct(b.document_class)
+                    b.document_class.schema_version = did2.convert.targetStamp(options.TargetVersion);
+                end
+                d = did2.document(b);
+                if options.Validate
+                    d.validate('SchemaCache', options.SchemaCache);
+                end
+                docs{end+1} = d; %#ok<AGROW>
+            end
+        catch vErr
+            docs = {};
+            note = ['[DAQ setup is statements about the rig] not stated: ' vErr.message];
+        end
+    end
+    if isempty(docs)
+        did2.convert.reportNote('carried_as_v1', srcClass{j}, srcId{j}, note);
+        srcCarried(j) = true;
+        continue;
+    end
+    keep = arrayfun(@(p) p.input_index ~= j, passthrough);
+    passthrough = passthrough(keep);
+    [names, counts] = dropClassCounter(names, counts, srcClass{j});
+    migrated{at} = docs{1};
+    idx = at;
+    [names, counts] = bumpClassCounter(names, counts, char(docs{1}.className()));
+    for q = 2:numel(docs)
+        id = char(did2.document.idOf(docs{q}));
+        if isKey(written, id); continue; end
+        written(id) = true;
+        migrated{end+1} = docs{q}; %#ok<AGROW>
+        idx(end+1) = numel(migrated); %#ok<AGROW>
+        [names, counts] = bumpClassCounter(names, counts, char(docs{q}.className()));
+    end
+    srcOut{j} = idx;
+    srcOutIds{j} = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
 end
 end
 
