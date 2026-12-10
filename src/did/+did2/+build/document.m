@@ -60,11 +60,15 @@ function doc = document(className, fields, options)
 %   'SessionId' writes whichever the loaded `base` declares
 %   (did2.schema.cache/sessionIdIsEdge), so a caller is unchanged on either
 %   schema. On the edge shape it is the only way to give that edge: naming
-%   `session_id` in 'Edges' as well is a repeated edge.
+%   `session_id` in 'Edges' as well is a repeated edge. On a flat schema
+%   whose root declares no `session_id` (did2.schema.cache/sessionIsStated;
+%   [session membership is stated, not stored]) 'SessionId' is optional and
+%   writes nothing: the document's sessions come from its stated links.
 %
 %   Options:
-%     'SessionId'          (required) the session id: base.session_id, or
-%                          the `session_id` edge on a schema that declares one
+%     'SessionId'          (required unless the session is stated) the
+%                          session id: base.session_id, or the `session_id`
+%                          edge on a schema that declares one
 %     'Edges'              the depends_on edges, as either
 %                            - a struct: field name = edge name, value = the
 %                              document id (char), or a cellstr of ids for an
@@ -170,12 +174,18 @@ if isfield(dc, 'abstract') && isequal(dc.abstract, true)
     error('did2:build:abstractClass', ...
         'Class "%s" is abstract; build one of its concrete subclasses.', className);
 end
-if isempty(options.SessionId)
+% [session membership is stated, not stored] (Decided by Jess Haley,
+% 2026-11-30): on a flat schema whose root declares no `session_id`
+% (did2.schema.cache/sessionIsStated) a document's sessions are stated by its
+% links, so 'SessionId' is accepted and nothing is written for it; on every
+% other schema it is required and written as the root declares it.
+stated = cache.sessionIsStated();
+if isempty(options.SessionId) && ~stated
     error('did2:build:missingField', ...
         ['''SessionId'' is required: every document belongs to a session ' ...
          '(base.session_id, or the session_id edge).']);
 end
-sessionEdge = cache.sessionIdIsEdge();
+sessionEdge = cache.sessionIdIsEdge() && ~stated;
 
 rule = cache.valueKindRule(className);
 if isempty(kind) && ~isempty(rule) && ~any(strcmp(cache.superclasses(className), char(rule.root)))
@@ -225,7 +235,7 @@ clearScope = onCleanup(@() gapScope('-clear'));
 for k = 1:numel(info.blocksContributed)
     blockName = info.blocksContributed{k};
     if strcmp(blockName, root)
-        doc.(root) = rootBlock(info, root, options, sessionEdge, className);
+        doc.(root) = rootBlock(info, root, options, sessionEdge, className, stated);
         continue;
     end
     doc.(blockName) = fillBlock(info, blockName, givenByBlock, flat);
@@ -487,7 +497,7 @@ error('did2:build:badSchema', ...
     strjoin(chain, ', '));
 end
 
-function blk = rootBlock(info, root, options, sessionEdge, className)
+function blk = rootBlock(info, root, options, sessionEdge, className, stated)
 % The root class's block: the id, the creation timestamp under the name the
 % root declares (creation_timestamp, or document_creation_timestamp), and
 % the session id when the root declares it as a field.
@@ -508,8 +518,9 @@ stamps = {'creation_timestamp', 'document_creation_timestamp'};
 supplied = struct('id', id, 'session_id', options.SessionId, ...
     stamps{1}, ts, stamps{2}, ts);
 need = {'id', 'session_id'};
-if sessionEdge
-    supplied = rmfield(supplied, 'session_id');   % written as the root's edge instead
+if sessionEdge || stated
+    % written as the root's edge instead, or (stated) not written at all
+    supplied = rmfield(supplied, 'session_id');
     need = {'id'};
 end
 blk = struct();
