@@ -183,6 +183,20 @@ verifyEqual(testCase, rep.docs_unreadable, 2);
 verifyEqual(testCase, rep.docs_classified, 0);
 end
 
+function testAFlatDocumentIsIndexedByItsId(testCase)
+% did-schema #414: a flat document holds its id at the top level, not in
+% `base`. The referent lookup indexed `base.id` only, so on did-schema
+% claude/flat-kind-cells DID-matlab's Test code (run 48536552203) indexed
+% 823 of 20211116's 4516 pass-1 documents (the ones carried as v1), where
+% did-schema main (run 48534501830) indexed 4516.
+nested = bodyOf('subject', 'sub_1');
+flat = rmfield(nested, 'base');
+flat.id = 'sub_2';
+rep = did2.validate.timeReferenceFamilies({did2.document(nested), did2.document(flat)});
+verifyEqual(testCase, rep.docs_inspected, 2, 'the denominator');
+verifyEqual(testCase, rep.docs_with_an_id, 2, 'both layouts are indexed');
+end
+
 % ===================== scope and schema-driven discovery ===================
 
 function testTheDiscriminatorLabelIsReadFromTheSchema(testCase)

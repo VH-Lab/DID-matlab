@@ -31,6 +31,14 @@ function rep = variableTermsInFinal(docs, ix)
 %
 %   IX is a did2.schema.termIndex ([] = the shared schema cache's).
 %
+%   EITHER LAYOUT. A flat v2 document (did-schema #414: a class's fields at
+%   the top level, `id` there too, no `base` block) is read at the nested
+%   paths above: each top-level field is put back under the block that holds
+%   it on a nested body (did2.schema.cache/resolvePlacement of the document's
+%   class, on the shared schema), so one corpus reads the same slots on
+%   either schema. A did_v1 document and a class the schema does not hold are
+%   read as they are.
+%
 %   A variable is UNREGISTERED when its node is not empty and the registry holds
 %   no term with that node (did2.schema.termIndex byNode, compared by
 %   did2.schema.curieKey). A variable with an EMPTY node (no `node` field, an
@@ -84,6 +92,15 @@ if isa(docs, 'did2.document') || isstruct(docs)
     docs = num2cell(docs(:));
 end
 off = containers.Map('KeyType', 'char', 'ValueType', 'any');
+placed = containers.Map('KeyType', 'char', 'ValueType', 'any');   % class -> field -> block
+cache = [];
+try
+    c = did2.schema.cache.shared();
+    if c.isFlat()
+        cache = c;
+    end
+catch
+end
 for d = 1:numel(docs)
     s = docs{d};
     try
@@ -99,6 +116,7 @@ for d = 1:numel(docs)
         continue;
     end
     rep.docs_walked = rep.docs_walked + 1;
+    [s, placed] = nestedView(s, cache, placed);
     top = fieldnames(s);
     for k = 1:size(decl, 1)
         if any(strcmp(top, decl{k, 3}))
@@ -152,6 +170,89 @@ end
 if off.Count > 0
     vals = values(off);
     rep.offenders = [vals{:}];
+end
+end
+
+function [s, placed] = nestedView(s, cache, placed)
+% a flat v2 document read at its nested paths: each top-level field under the
+% block that holds it on a nested body, for the document's class and every
+% class it lists in document_class.superclasses (the value-kind mixins and
+% `data` are listed there, not reached from the class itself); every block
+% those classes contribute is present, as on a nested body, so the per-slot
+% `block docs` denominators match. Anything else is returned as it is.
+if isempty(cache) || ~isstruct(s) || ~isscalar(s) || isfield(s, 'base') ...
+        || ~isfield(s, 'id') || ~isfield(s, 'document_class') ...
+        || did2.schema.isV1Stamp(s, 'Explicit', true)
+    return;
+end
+classes = {char(s.document_class.class_name)};
+if isfield(s.document_class, 'superclasses')
+    sc = s.document_class.superclasses;
+    if isstruct(sc); sc = num2cell(sc); end
+    for k = 1:numel(sc)
+        if isstruct(sc{k}) && isfield(sc{k}, 'class_name')
+            classes{end+1} = char(sc{k}.class_name); %#ok<AGROW>
+        end
+    end
+end
+blockOfField = containers.Map('KeyType', 'char', 'ValueType', 'char');
+blocks = {};
+for c = 1:numel(classes)
+    if ~isKey(placed, classes{c})
+        placed(classes{c}) = placementOf(cache, classes{c});
+    end
+    pl = placed(classes{c});
+    blocks = [blocks, pl.blocks]; %#ok<AGROW>
+    f = pl.fields.keys();
+    for k = 1:numel(f)
+        if ~isKey(blockOfField, f{k})
+            blockOfField(f{k}) = pl.fields(f{k});
+        end
+    end
+end
+if blockOfField.Count == 0
+    return;
+end
+envelope = {'document_class', 'depends_on', 'files', 'file'};
+out = struct();
+f = fieldnames(s);
+for k = 1:numel(f)
+    if ~any(strcmp(f{k}, envelope)) && isKey(blockOfField, f{k})
+        blk = blockOfField(f{k});
+        if ~isfield(out, blk) || isstruct(out.(blk))
+            out.(blk).(f{k}) = s.(f{k});
+            continue;
+        end
+    end
+    if ~isfield(out, f{k})
+        out.(f{k}) = s.(f{k});
+    end
+end
+blocks = unique(blocks, 'stable');
+for b = 1:numel(blocks)
+    if ~isfield(out, blocks{b})
+        out.(blocks{b}) = struct();
+    end
+end
+s = out;
+end
+
+function pl = placementOf(cache, cls)
+% field -> nested block, and the blocks CLS contributes ({} for a class the
+% schema does not hold)
+pl = struct('fields', containers.Map('KeyType', 'char', 'ValueType', 'char'), ...
+    'blocks', {{}});
+try
+    info = cache.resolvePlacement(cls);
+    names = info.fieldsByBlock.keys();
+    for b = 1:numel(names)
+        e = info.fieldsByBlock(names{b});
+        for k = 1:numel(e)
+            pl.fields(char(e(k).fieldDef.name)) = names{b};
+        end
+    end
+    pl.blocks = reshape(cellstr(info.blocksContributed), 1, []);
+catch
 end
 end
 
