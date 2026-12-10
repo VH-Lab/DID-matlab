@@ -18,7 +18,7 @@ function out = sessionLedger(action, id, sessionId)
 %   id it drops on the way out (the v1 source's base.session_id, or a session
 %   edge a pass wrote), and did2.build.document, for each document it is given
 %   a 'SessionId' for and writes none, while a migration is in progress
-%   (did2.convert.migrationReport('active')). Both record ONLY on a stated
+%   (did2.convert.migrationReport('inProgress')). Both record ONLY on a stated
 %   schema, so on every other schema (did-schema `main`) the ledger stays
 %   empty.
 %
