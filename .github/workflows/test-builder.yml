@@ -60,7 +60,7 @@ jobs:
             echo "ref=${{ inputs.did_schema_ref }}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          want="${{ github.head_ref || github.ref_name }}"
+          want="claude/flat-switch-complete"  # CI-ONLY PIN: did-schema flat-switch branch (a dispatch input still overrides)
           if git ls-remote --exit-code --heads \
                https://github.com/Waltham-Data-Science/did-schema.git "$want" >/dev/null 2>&1; then
             echo "did-schema HAS branch '$want' -- using it."

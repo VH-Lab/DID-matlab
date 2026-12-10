@@ -123,7 +123,7 @@ jobs:
           # docs) now lives on main. Validate against main.
           # did-schema #88 (the shape the migrators are ported to) merged into
           # `main` on 2026-10-23, so the #88 branch pin moved to main.
-          ref: main
+          ref: claude/flat-switch-complete  # CI-ONLY PIN (throwaway branch claude/flat-switch-ci-did): flat-switch test round
           path: did-schema
 
       # ---------------------------------------------------------------
@@ -156,7 +156,7 @@ jobs:
         # matched -- "we compared against production" and "we compared against
         # main" are different claims and must not print the same.
         run: |
-          want="${{ github.head_ref || github.ref_name }}"
+          want="claude/flat-switch-complete"  # CI-ONLY PIN: the NDI twin of the flat switch
           # Jess Haley, 2026-10-22 [NDI ref fallback] (did-schema
           # V_eta_go_forward_class_audit.md): the same-name branch,
           # then V2, then main. The integration branch claude/v2-object-layer
@@ -469,7 +469,7 @@ jobs:
           # docs) now lives on main. Validate against main.
           # did-schema #88 (the shape the migrators are ported to) merged into
           # `main` on 2026-10-23, so the #88 branch pin moved to main.
-          ref: main
+          ref: claude/flat-switch-complete  # CI-ONLY PIN: flat-switch test round
           path: did-schema
 
       - name: Assemble the did_v2 schema set (did-schema main, no tiers)
@@ -657,7 +657,7 @@ jobs:
           # docs) now lives on main. Validate against main.
           # did-schema #88 (the shape the migrators are ported to) merged into
           # `main` on 2026-10-23, so the #88 branch pin moved to main.
-          ref: main
+          ref: claude/flat-switch-complete  # CI-ONLY PIN: flat-switch test round
           path: did-schema
 
       # ---------------------------------------------------------------
@@ -680,7 +680,7 @@ jobs:
         env:
           WANT: ${{ github.head_ref || github.ref_name }}
         run: |
-          want="$WANT"
+          want="claude/flat-switch-complete"  # CI-ONLY PIN: the NDI twin of the flat switch
           # Jess Haley, 2026-10-22 [NDI ref fallback] (did-schema
           # V_eta_go_forward_class_audit.md): the same-name branch,
           # then V2, then main. The integration branch claude/v2-object-layer

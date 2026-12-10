@@ -41,7 +41,7 @@ jobs:
         # against the V_eta shape they were retargeted for; only if that too
         # is missing (PR merged into main), fall back to main.
         run: |
-          want="${{ github.head_ref || github.ref_name }}"
+          want="claude/flat-switch-complete"  # CI-ONLY PIN: did-schema flat-switch branch (this branch has no did-schema twin)
           # did-schema #88 (the shape the migrators are ported to) merged into
           # main on 2026-10-23, so its branch is no longer a fallback.
           if git ls-remote --exit-code --heads \
@@ -79,7 +79,7 @@ jobs:
         # matched -- "we compared against production" and "we compared against
         # main" are different claims and must not print the same.
         run: |
-          want="${{ github.head_ref || github.ref_name }}"
+          want="claude/flat-switch-complete"  # CI-ONLY PIN: the NDI twin of the flat switch
           # Jess Haley, 2026-10-22 [NDI ref fallback] (did-schema
           # V_eta_go_forward_class_audit.md): the same-name branch,
           # then V2, then main. The integration branch claude/v2-object-layer

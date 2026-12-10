@@ -105,7 +105,7 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.select.outputs.matrix) }}
     env:
-      DID_SCHEMA_REF: ${{ inputs.did_schema_ref || 'main' }}
+      DID_SCHEMA_REF: ${{ inputs.did_schema_ref || 'claude/flat-switch-complete' }}
       DID_RUN_SOPH_TEST: '1'
     steps:
       - name: Check out repository
