@@ -54,11 +54,13 @@ id = did.ido.unique_id();
 end
 
 function doc = mapping(testCase, covs, n)
-% a value with one `row` dimension of N positions and the given covariates,
-% keyed to two documents (the two gene lists of a gene-list mapping)
-doc = did2.build.statement('observation', newId(), 'voltage', ...
+% a value with one gene-pair dimension (NCIT:C48046 Pair, as
+% did2.convert.migrators_j.gene_list_mapping writes it) of N positions and
+% the given covariates, keyed to two documents (the two gene lists of a
+% gene-list mapping)
+doc = did2.build.statement('observation', newId(), reg('voltage'), ...
     did2.build.valueCell('voltage', zeros(1, n)), ...
-    'Dimensions', did2.build.dimension('row', n), ...
+    'Dimensions', did2.build.dimension(reg('Pair'), n), ...
     'Covariates', covs, 'KeyIds', {newId(), newId()}, ...
     'TimeReferenceIds', {newId()}, 'SessionId', testCase.TestData.sid, ...
     'ValueKind', 'voltage');
@@ -112,8 +114,8 @@ function testTheTwoGeneColumnsOfAMapping(testCase)
 % the sketch Jess Haley approved: {variable: Gene, along: [0], key: 0,
 % index: [5, 5, 9]} and {..., key: 1, index: [12, 30, 4]}
 covs = did2.build.list( ...
-    did2.build.covariate('gene', 0, 'Key', 0, 'Index', [5 5 9]), ...
-    did2.build.covariate('gene', 0, 'Key', 1, 'Index', [12 30 4]));
+    did2.build.covariate(reg('Gene'), 0, 'Key', 0, 'Index', [5 5 9]), ...
+    did2.build.covariate(reg('Gene'), 0, 'Key', 1, 'Index', [12 30 4]));
 doc = mapping(testCase, covs, 3);
 verifyEqual(testCase, did2.document.blockOf(doc, 'data').covariates(1).index, [5 5 9]);
 verifyEqual(testCase, did2.document.blockOf(doc, 'data').covariates(2).index, [12 30 4]);
@@ -122,13 +124,13 @@ end
 
 function testIndexHasOneEntryPerPosition(testCase)
 verifyRule(testCase, @() mapping(testCase, ...
-    did2.build.covariate('gene', 0, 'Key', 0, 'Index', [5 5]), 3), 'covariate_shape');
+    did2.build.covariate(reg('Gene'), 0, 'Key', 0, 'Index', [5 5]), 3), 'covariate_shape');
 verifyRule(testCase, @() mapping(testCase, ...
-    did2.build.covariate('gene', 0, 'Key', 0, 'Index', [5 5 9 1]), 3), 'covariate_shape');
+    did2.build.covariate(reg('Gene'), 0, 'Key', 0, 'Index', [5 5 9 1]), 3), 'covariate_shape');
 end
 
 function testAKeyWithoutIndexStillBuilds(testCase)
-doc = mapping(testCase, did2.build.covariate('gene', 0, 'Key', 0), 3);
+doc = mapping(testCase, did2.build.covariate(reg('Gene'), 0, 'Key', 0), 3);
 verifyEqual(testCase, did2.document.blockOf(doc, 'data').covariates.key, 0);
 verifyTrue(testCase, ~isfield(did2.document.blockOf(doc, 'data').covariates, 'index') || isempty(did2.document.blockOf(doc, 'data').covariates.index));
 end
@@ -218,4 +220,12 @@ txt = [txt(1:at) ', ' indexDef txt(at+1:end)];
 fid = fopen(f, 'w');
 fwrite(fid, txt);
 fclose(fid);
+end
+
+function t = reg(name)
+% a registered term ({node, name}, did2.unittest.helpers.registeredTerm): a
+% bound variable or a dimension's term is one, so these documents build with
+% BindingConformance armed ([nested check lands before arming], did-schema
+% did_v2_go_forward_class_audit.md)
+t = did2.unittest.helpers.registeredTerm(name);
 end
