@@ -81,6 +81,17 @@ for k = 1:numel(out.quarantine)
 end
 end
 
+function assumeDemoFolds(testCase)
+%ASSUMEDEMOFOLDS Skip unless the loaded schema holds a buildable V2 `demo`.
+%   The fold runs only there (did-schema `main` until it retires the class).
+%   On a schema that retires it, [demo stays v1] (Jess Haley, 2026-12-10)
+%   carries the documents whole as v1 instead; testDemoStaysV1 tests that on
+%   a copy with no `demo` and on the loaded schema, in every run.
+assumeTrue(testCase, did2.unittest.helpers.demoIsV2(), ...
+    ['the loaded schema holds no buildable V2 `demo` ([demo stays v1]): ' ...
+     'the demo documents are carried whole as v1 (testDemoStaysV1)']);
+end
+
 function assumeVEtaSchemas(testCase)
 %ASSUMEVETASCHEMAS Skip unless the schema cache can resolve `demo`.
 %   installSchemaPath only checks that SOME folder of *.json exists, so a
@@ -96,6 +107,7 @@ catch err
         ['DID_SCHEMA_PATH does not resolve the V_eta `demo` class (' ...
          err.message ').']);
 end
+assumeDemoFolds(testCase);
 end
 
 % ===================== fixtures, built from the writer ======================
@@ -135,6 +147,7 @@ end
 function testDemoNdiFoldsToDemoWithIsMockFalse(testCase)
 % 1 -> 1, id PRESERVED. Every fold in this project that changed a document id
 % created dangling references, so base.id is asserted before anything else.
+assumeDemoFolds(testCase);
 out = runJ(demoNdiV1(5));
 % ASSERT, not verify: everything below reads out.migrated{1}, and a verify on
 % the count would let an empty result set pass the rest vacuously.
@@ -167,6 +180,7 @@ function testDemoNdiMockFoldsToDemoWithTheInheritedValue(testCase)
 % The value lives on the INHERITED demoNDI block, because demoNDIMock declares
 % no fields of its own -- ndi.calc.example.simple.m:105-107 passes a demoNDI
 % block into a demoNDIMock document for exactly that reason.
+assumeDemoFolds(testCase);
 out = runJ(demoNdiMockV1(10, 1));
 verifyEmpty(testCase, out.quarantine);
 assertEqual(testCase, numel(out.migrated), 1, ...
@@ -201,6 +215,7 @@ function testDemoMockReadsAStoredIsMockRatherThanAssumingIt(testCase)
 % files on origin/main), so the template's own 1 is the only value that occurs in
 % practice -- which is exactly why the read path needs a test of its own: it is
 % otherwise indistinguishable from hard-coding true.
+assumeDemoFolds(testCase);
 out = runJ(demoNdiMockV1(3, 0));
 verifyEmpty(testCase, out.quarantine);
 assertEqual(testCase, numel(out.migrated), 1, ...
@@ -216,6 +231,7 @@ function testDemoUnsetValueIsOmittedNeverInvented(testCase)
 % OMITTED -- `mustBeNonEmpty` is false, so an absent field is valid, and it says
 % exactly what the source said. Writing the schema's blank_value 0.0 instead
 % would invent a measurement that reads as real in every later query.
+assumeDemoFolds(testCase);
 out = runJ(demoNdiV1(''));
 verifyEmpty(testCase, out.quarantine);
 assertEqual(testCase, numel(out.migrated), 1, ...
@@ -236,6 +252,7 @@ function testDemoRefusesAValueItCannotHold(testCase)
 % demo_ndi / demo_ndi_mock / mock from the built set, so a passed-through
 % document has no schema and quarantines with missingClass anyway. Failing by
 % name at least puts the field and the shape in the quarantine reason.
+assumeDemoFolds(testCase);
 out = runJ(demoNdiV1('a string nobody declared'));
 verifyEmpty(testCase, out.migrated);
 assertEqual(testCase, numel(out.quarantine), 1, ...

@@ -46,7 +46,9 @@ for k = 1:size(f, 1)
     out = runRaw(v1);
     verifyEmpty(testCase, out.quarantine, label);
     r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyFalse(testCase, r.carried, label);
+    % [demo stays v1] (Jess Haley, 2026-12-10): where the loaded schema holds
+    % no V2 `demo`, the document is carried whole as v1 (testDemoStaysV1)
+    verifyEqual(testCase, r.carried, ~did2.unittest.helpers.demoIsV2(), label);
     did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {});
 end
 verifyEqual(testCase, n, 2, 'DENOMINATOR: the two demo fixtures');
@@ -63,12 +65,18 @@ for v1 = {demo(), demoMock()}
     out = runRaw(d);
     verifyEmpty(testCase, out.quarantine, d.document_class.class_name);
     s = out.migrated{1}.toStruct();
-    verifyEqual(testCase, did2.document.blockOf(s, 'demo').name, 'demo run 3');   % either layout
-    % only a nested document has a `base` block; a flat one's `name` is the demo's
-    verifyFalse(testCase, isfield(s, 'base') && isfield(s.base, 'name'));
-    verifyEqual(testCase, out.summary.v1_name.with_v1_name, 1);
-    verifyEqual(testCase, out.summary.v1_name.not_kept, 0);
     r = did2.convert.roundtrip.check(d, out.migrated);
+    if did2.unittest.helpers.demoIsV2()
+        verifyEqual(testCase, did2.document.blockOf(s, 'demo').name, 'demo run 3');   % either layout
+        % only a nested document has a `base` block; a flat one's `name` is the demo's
+        verifyFalse(testCase, isfield(s, 'base') && isfield(s.base, 'name'));
+        verifyEqual(testCase, out.summary.v1_name.with_v1_name, 1);
+        verifyEqual(testCase, out.summary.v1_name.not_kept, 0);
+    else
+        % [demo stays v1]: carried whole as v1, so the name stays v1's base.name
+        verifyTrue(testCase, r.carried, d.document_class.class_name);
+        verifyEqual(testCase, s.base.name, 'demo run 3');
+    end
     did2.unittest.helpers.verifyRoundTrip(testCase, r, [d.document_class.class_name ' named'], {});
 end
 end
