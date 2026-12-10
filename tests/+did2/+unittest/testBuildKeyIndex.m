@@ -130,15 +130,9 @@ verifyRule(testCase, @() mapping(testCase, ...
 end
 
 function testAKeyWithoutIndexStillBuilds(testCase)
-<<<<<<< HEAD
 doc = mapping(testCase, did2.build.covariate(reg('Gene'), 0, 'Key', 0), 3);
-verifyEqual(testCase, doc.data.covariates.key, 0);
-verifyTrue(testCase, ~isfield(doc.data.covariates, 'index') || isempty(doc.data.covariates.index));
-=======
-doc = mapping(testCase, did2.build.covariate('gene', 0, 'Key', 0), 3);
 verifyEqual(testCase, did2.document.blockOf(doc, 'data').covariates.key, 0);
 verifyTrue(testCase, ~isfield(did2.document.blockOf(doc, 'data').covariates, 'index') || isempty(did2.document.blockOf(doc, 'data').covariates.index));
->>>>>>> origin/V2
 end
 
 function testCheckRulesRefusesAnIndexBesideAnotherForm(testCase)

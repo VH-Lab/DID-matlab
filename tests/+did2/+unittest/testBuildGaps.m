@@ -390,18 +390,17 @@ end
 doc = did2.build.document('coordinate_system', fields, args{:});
 end
 
-<<<<<<< HEAD
 function t = reg(name)
 % a registered term ({node, name}, did2.unittest.helpers.registeredTerm): a
 % bound variable or a dimension's term is one, so these documents build with
 % BindingConformance armed ([nested check lands before arming], did-schema
 % did_v2_go_forward_class_audit.md)
 t = did2.unittest.helpers.registeredTerm(name);
-=======
+end
+
 function p = csPath(p)
 %CSPATH A coordinate_system gap path (or 'Gaps' struct) written as on the
 %   nested schema, named as did2.build names it on the loaded schema
 %   (did2.build.gapPath; did-schema #414, [flat accessor names])
 p = did2.build.gapPath(p, 'coordinate_system');
->>>>>>> origin/V2
 end

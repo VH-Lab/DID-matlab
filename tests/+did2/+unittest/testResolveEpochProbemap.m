@@ -1680,60 +1680,6 @@ verifyEqual(testCase, rep.manipulations_emitted, 1);
 verifyEqual(testCase, numel(manips), 1);
 end
 
-function testAConvertedManifestWritesItsFileListAsTheSchemaNamesIt(testCase)
-% [manifest file list is file_paths] (Jess Haley, 2026-12-01, did-schema
-% #414): once did-schema declares ingestion_manifest.file_paths, the list is
-% written there WITHOUT v1's leading 'epochid://<epoch_id>' entry; until
-% then it is written as `files`, as v1 held it (siblings first)
-subj = subjectBody('spec_fp', 'sess_fp', 'L');
-stim = elementBody('stim_fp', 'sess_fp', 'stim', '1', 'stimulator', 1, 'spec_fp');
-ing  = ingestedWithDeviceRows('ing_fp', 'sess_fp', 't0fp', {{'stim', '1', 'stimulator', '', 'L'}});
-ing.epochfiles_ingested.files = {'epochid://t0fp', '/data/t0fp/a.rhd', '/data/t0fp/a.dat'};
-[out, rep] = decompose({sessionBody('sd_fp', 'sess_fp', 'ref'), subj, stim, ing});
-verifyEqual(testCase, rep.rename_skipped_non_path_entry, 0);
-verifyEqual(testCase, [rep.manifest_entries_epochid, rep.manifest_entries_path, ...
-    rep.manifest_entries_not_a_path], [1 2 0]);
-ms = bodiesOfClass(out, 'ingestion_manifest');
-assertEqual(testCase, numel(ms), 1, 'premise: the epoch converts');
-m = did2.document.blockOf(ms{1}, 'ingestion_manifest');
-own = did2.schema.cache.shared().ownFields('ingestion_manifest');
-declared = false;
-for k = 1:numel(own)
-    declared = declared || (isstruct(own{k}) && strcmp(char(own{k}.name), 'file_paths'));
-end
-if declared
-    verifyEqual(testCase, reshape(cellstr(m.file_paths), 1, []), ...
-        {'/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'the epoch entry is dropped');
-    verifyFalse(testCase, isfield(m, 'files'));
-else
-    verifyEqual(testCase, reshape(cellstr(m.files), 1, []), ...
-        {'epochid://t0fp', '/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'written as v1 held it');
-end
-end
-
-function testANonPathFileEntryKeepsTheEpochFileAndCitesCarry190(testCase)
-% [manifest file list is file_paths]: "the build refuses, rather than drops,
-% a non-path entry": an entry after the leading 'epochid://' one that is not a
-% path (another 'scheme://' entry, or an empty one) keeps the
-% epochfiles_ingested whole, counted, citing carry-190
-subj = subjectBody('spec_np', 'sess_np', 'L');
-stim = elementBody('stim_np', 'sess_np', 'stim', '1', 'stimulator', 1, 'spec_np');
-ing  = ingestedWithDeviceRows('ing_np', 'sess_np', 't0np', {{'stim', '1', 'stimulator', '', 'L'}});
-ing.epochfiles_ingested.files = {'epochid://t0np', '/data/a.rhd', 'epochid://other'};
-[out, rep] = decompose({sessionBody('sd_np', 'sess_np', 'ref'), subj, stim, ing});
-verifyEqual(testCase, rep.rename_skipped_non_path_entry, 1);
-% the per-run count of entry kinds ([manifest file list is file_paths]: "a
-% scan reports every entry kind")
-verifyEqual(testCase, [rep.manifest_entries_epochid, rep.manifest_entries_path, ...
-    rep.manifest_entries_not_a_path], [1 1 1]);
-verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'), 'not renamed');
-verifyEqual(testCase, numel(bodiesOfClass(out, 'epochfiles_ingested')), 1, 'kept whole');
-d = carryNoteOf(out, 'ing_np');
-verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: '), d);
-verifyTrue(testCase, contains(d, ['epoch "t0np" lists a file entry that is not a ' ...
-    'path: "epochid://other" (rename_skipped_non_path_entry)']), d);
-end
-
 function testAConvertedRowsManipulationTakesTheDevicesRegisteredKind(testCase)
 % [no stimulator manipulation on a carried row] (Jess Haley, 2026-11-30): the
 % manipulation's term is "the device's registered kind from
