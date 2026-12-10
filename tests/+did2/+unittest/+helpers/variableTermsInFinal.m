@@ -175,30 +175,41 @@ end
 
 function [s, placed] = nestedView(s, cache, placed)
 % a flat v2 document read at its nested paths: each top-level field under the
-% block that holds it on a nested body; anything else is returned as it is
+% block that holds it on a nested body, for the document's class and every
+% class it lists in document_class.superclasses (the value-kind mixins and
+% `data` are listed there, not reached from the class itself); every block
+% those classes contribute is present, as on a nested body, so the per-slot
+% `block docs` denominators match. Anything else is returned as it is.
 if isempty(cache) || ~isstruct(s) || ~isscalar(s) || isfield(s, 'base') ...
         || ~isfield(s, 'id') || ~isfield(s, 'document_class') ...
         || did2.schema.isV1Stamp(s, 'Explicit', true)
     return;
 end
-cls = char(s.document_class.class_name);
-if ~isKey(placed, cls)
-    blockOfField = containers.Map('KeyType', 'char', 'ValueType', 'char');
-    try
-        info = cache.resolvePlacement(cls);
-        blocks = info.fieldsByBlock.keys();
-        for b = 1:numel(blocks)
-            e = info.fieldsByBlock(blocks{b});
-            for k = 1:numel(e)
-                blockOfField(char(e(k).fieldDef.name)) = blocks{b};
-            end
+classes = {char(s.document_class.class_name)};
+if isfield(s.document_class, 'superclasses')
+    sc = s.document_class.superclasses;
+    if isstruct(sc); sc = num2cell(sc); end
+    for k = 1:numel(sc)
+        if isstruct(sc{k}) && isfield(sc{k}, 'class_name')
+            classes{end+1} = char(sc{k}.class_name); %#ok<AGROW>
         end
-    catch
-        % a class the schema does not hold: read as it is
     end
-    placed(cls) = blockOfField;
 end
-blockOfField = placed(cls);
+blockOfField = containers.Map('KeyType', 'char', 'ValueType', 'char');
+blocks = {};
+for c = 1:numel(classes)
+    if ~isKey(placed, classes{c})
+        placed(classes{c}) = placementOf(cache, classes{c});
+    end
+    pl = placed(classes{c});
+    blocks = [blocks, pl.blocks]; %#ok<AGROW>
+    f = pl.fields.keys();
+    for k = 1:numel(f)
+        if ~isKey(blockOfField, f{k})
+            blockOfField(f{k}) = pl.fields(f{k});
+        end
+    end
+end
 if blockOfField.Count == 0
     return;
 end
@@ -217,7 +228,32 @@ for k = 1:numel(f)
         out.(f{k}) = s.(f{k});
     end
 end
+blocks = unique(blocks, 'stable');
+for b = 1:numel(blocks)
+    if ~isfield(out, blocks{b})
+        out.(blocks{b}) = struct();
+    end
+end
 s = out;
+end
+
+function pl = placementOf(cache, cls)
+% field -> nested block, and the blocks CLS contributes ({} for a class the
+% schema does not hold)
+pl = struct('fields', containers.Map('KeyType', 'char', 'ValueType', 'char'), ...
+    'blocks', {{}});
+try
+    info = cache.resolvePlacement(cls);
+    names = info.fieldsByBlock.keys();
+    for b = 1:numel(names)
+        e = info.fieldsByBlock(names{b});
+        for k = 1:numel(e)
+            pl.fields(char(e(k).fieldDef.name)) = names{b};
+        end
+    end
+    pl.blocks = reshape(cellstr(info.blocksContributed), 1, []);
+catch
+end
 end
 
 function [vars, paths] = collect(x, path, vars, paths)
