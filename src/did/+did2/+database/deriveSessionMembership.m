@@ -91,6 +91,15 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %     base.session_id         a document carried whole as v1
 %   A migration document has no session.
 %
+%   AN INLINE TIME NAMES ITS FRAME ([an interaction's time is shared or
+%   inline, and names its frame], Jess Haley, 2026-12-10): an interaction's
+%   time is shared (`time_reference_id`, read through the time document) or
+%   inline, whose `frame_id` edge is on the interaction itself; both are read
+%   (step 4: VIA `frame` for an inline frame, `time_reference` for a shared
+%   time), on either schema. A frame query (did2.query depends_on
+%   `frame_id`) finds an inline-framed interaction beside the shared times
+%   framed there, since the inline frame is the interaction's own edge.
+%
 %   WHAT NAMES AN ENTITY. An interaction names the entities its edges point at,
 %   except the edges of its time (`time_reference_id`, `frame_id`,
 %   `origin_id`, `clock_owner_id`), which say when, not about what. A

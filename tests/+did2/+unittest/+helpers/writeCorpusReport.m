@@ -40,6 +40,21 @@ report = struct( ...
     'by_class',          result.summary.by_class, ...
     'quarantine_reasons', reasons);
 
+% THE LAYOUT THE REPORTED DOCUMENTS WERE WRITTEN IN, at the top level.
+% did-schema tools/bar2_gap.py reads `layout` here for FLAT LAYOUT, which
+% GENERIC MIGRATION DONE requires ([flat layout is part of generic migration],
+% Jess Haley, 2026-12-01, did-schema did_v2_go_forward_class_audit.md): "flat"
+% passes, absent or anything else reads as nested and fails. It is asked of
+% the schema the run loaded (did2.schema.cache/layout: 'flat' when
+% did_schema_meta.json says "layout": "flat", else 'nested'), the same switch
+% every writer reads. A cache that cannot be made writes no `layout`, and the
+% reason under `layout_not_measured`; it is never guessed.
+try
+    report.layout = char(did2.schema.cache.shared().layout);
+catch layoutErr
+    report.layout_not_measured = layoutErr.message;
+end
+
 % did-schema #88: an epoch, an animal, a probe are all ONE `entity` class told
 % apart by `type`, so `by_class` counts them all under `entity`. The census
 % digest's epoch-population cross-check needs the epoch count, so the entity

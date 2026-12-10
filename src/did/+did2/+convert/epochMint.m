@@ -476,6 +476,8 @@ report = struct( ...
     'pairs_minus_strings',            0, ...
     'epochs_found_existing',          0, ...
     'epochs_minted',                  0, ...
+    'epoch_session_links_emitted',    0, ...
+    'epoch_session_links_lost',       0, ...
     'skipped_synthetic',              0, ...
     'skipped_no_session_id',          0, ...
     'skipped_no_session_document',    0, ...
@@ -869,6 +871,7 @@ end
 % first place. So the loop is over every hit, not over `rows(k).epoch_string`.
 refusedKeys = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 minted = {};
+epochLinks = {};   % epochSessionLink: each minted epoch's included_in, where membership is stated
 for k = 1:n
     sid = rows(k).session_id;
     for j = 1:numel(epochValues{k})
@@ -903,6 +906,9 @@ for k = 1:n
         body = mintEpoch(es, sid, sessionDocId(sid), rows(k).datestamp);
         epochIdByKey(key) = did2.document.idOf(body);
         minted{end+1} = body; %#ok<AGROW>
+        % the epoch's session link, where membership is stated: validated and
+        % emitted beside the mints, never in `minted` (every entry there is an epoch)
+        epochLinks = [epochLinks, epochSessionLink(body, sessionDocId(sid), sid, rows(k).datestamp)]; %#ok<AGROW>
         indexRows(end+1) = struct('session_id', sid, 'local_identifier', es, ...
             'epoch_document_id', did2.document.idOf(body)); %#ok<AGROW>
     end
@@ -2009,7 +2015,7 @@ end
 % They are new documents, so they are appended rather than replacing anything,
 % but they must be validated exactly like a mint: an unvalidated extra is a
 % document nobody checked, referenced by a document that did validate.
-rebuildIn = [bodies(changedIdx), extraBodies, minted];
+rebuildIn = [bodies(changedIdx), extraBodies, minted, epochLinks];
 out = did2.convert.v1_to_v2(rebuildIn, ...
     'Validate',      options.Validate, ...
     'SchemaCache',   options.SchemaCache, ...
@@ -2199,6 +2205,18 @@ for j = 1:numel(extentRefIds)
             report.epoch_extent_references_lost + 1;
     end
 end
+% --- append each minted epoch's session link (epochSessionLink) ----------
+% Emitted as the mints are; one that did not survive is counted, since an
+% epoch without it is a member of no session where membership is stated.
+for j = 1:numel(epochLinks)
+    lid = did2.document.idOf(epochLinks{j});
+    if isKey(producedById, lid)
+        docs{end+1} = out.migrated{producedById(lid)}; %#ok<AGROW>
+        report.epoch_session_links_emitted = report.epoch_session_links_emitted + 1;
+    else
+        report.epoch_session_links_lost = report.epoch_session_links_lost + 1;
+    end
+end
 % Keep the index honest: an epoch that did not survive validation is not an
 % epoch anything may point at. Entries that were FOUND (already in the batch)
 % were never rebuilt, so they are kept unconditionally; only the minted ones are
@@ -2303,6 +2321,7 @@ for k = 1:numel(q)
         e = mintEpoch(es, sid, sid, ds);
         epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
+        stamped = [stamped, epochSessionLink(e, sid, sid, ds)]; %#ok<AGROW>
         report.pyraview_deferred_epochs_minted = ...
             report.pyraview_deferred_epochs_minted + 1;
     end
@@ -2479,6 +2498,7 @@ for k = 1:numel(q)
         e = mintEpoch(es, sid, sid, ds);
         epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
+        stamped = [stamped, epochSessionLink(e, sid, sid, ds)]; %#ok<AGROW>
         report.spikewaves_deferred_epochs_minted = ...
             report.spikewaves_deferred_epochs_minted + 1;
     end
@@ -2589,6 +2609,7 @@ for k = 1:numel(q)
         e = mintEpoch(es, sid, sid, ds);
         epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
+        stamped = [stamped, epochSessionLink(e, sid, sid, ds)]; %#ok<AGROW>
         report.methods_deferred_epochs_minted = report.methods_deferred_epochs_minted + 1;
     end
     if isempty(es) || ~isKey(epochIdByKey, key)
@@ -2986,6 +3007,34 @@ body = did2.build.document('entity', ...
 if ~strcmp(sessionDocumentId, sessionId) && ~did2.schema.cache.shared().sessionIdIsEdge()
     body = setDep(body, 'session_id', sessionDocumentId);
 end
+end
+
+function rels = epochSessionLink(epochBody, sessionDocumentId, sessionId, datestamp)
+%EPOCHSESSIONLINK The epoch's `included_in` relation to its session, where membership is stated.
+%   {} on a schema that stores the session (did-schema `main`: the epoch's
+%   `session_id` edge says it). Where membership is stated
+%   (did2.schema.cache/sessionIsStated: the flat root declares no
+%   `session_id`), an epoch belongs to the session it is `included_in`
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-11-30 [session membership is stated, not stored]: "other
+%   documents follow their links (a data body its owner, an epoch
+%   `included_in`, an entity its relations)"; the session index reads it,
+%   did2.database.deriveSessionMembership rule 2). Without it a minted epoch
+%   is a member of no session, and every session-scoped read of it
+%   (member_of_session) finds nothing. `included_in` is schema:isPartOf, as
+%   for a session in a dataset ([membership is included_in on every
+%   schema], 2026-12-10). Its id is derived from the epoch's, so two runs
+%   mint the same relation.
+rels = {};
+if ~did2.schema.cache.shared().sessionIsStated()
+    return;
+end
+epochId = char(did2.document.idOf(epochBody));
+if isempty(datestamp); datestamp = did2.convert.migrationTime(); end
+rels = {did2.build.directedRelation(epochId, char(sessionDocumentId), ...
+    did2.build.term('schema:isPartOf', 'included_in'), ...
+    'Id', did2.convert.mintId('epoch included_in', epochId), ...
+    'SessionId', char(sessionId), 'CreationTimestamp', datestamp, 'Validate', false)};
 end
 
 % ===================== the arming path =================================

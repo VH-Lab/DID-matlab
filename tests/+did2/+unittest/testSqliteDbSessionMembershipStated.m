@@ -517,6 +517,29 @@ verifyEqual(testCase, db.searchIds(did2.query('base.session_id', 'exact_string',
     {'aaaa1111bbbb2222_sessionstated_v1'});
 end
 
+% ---- an inline time's frame ----
+
+function testAnInlineFramedInteractionIsFoundByItsFrame(testCase)
+% [an interaction's time is shared or inline, and names its frame] (Jess
+% Haley, 2026-12-10): an interaction with an inline time names its frame by
+% its own `frame_id`; it belongs to the frame's session (O2, O3 in S2; O5
+% on the epoch EP1, so in EP1's session S1) and a frame query finds it
+% beside the shared times framed there
+db = testCase.TestData.db;
+db.add([graph(), {flat('O5', 'observation', {'interaction', 'statement', 'base'}, ...
+    {'entity_id', 'M', 'frame_id', 'EP1'}, 'time_reference', ...
+    struct('value', reading(1, 2)))}], 'Validate', false);
+verifyEqual(testCase, db.sessionsOf('O5'), {'S1'}, 'an epoch frame: the epoch''s session');
+verifyEqual(testCase, db.sessionsOf('O2'), {'S2'}, 'a session frame: that session');
+onS2 = sort(db.searchIds(did2.query('', 'depends_on', 'frame_id', 'S2')));
+verifyEqual(testCase, rowSorted(onS2), {'O2', 'O3', 'T_S2'}, ...
+    'the inline-framed interactions and the shared time framed by S2');
+onEp = sort(db.searchIds(did2.query('', 'depends_on', 'frame_id', 'EP1')));
+verifyEqual(testCase, rowSorted(onEp), {'O5', 'T_e'});
+inS1 = db.searchIds(did2.query('', 'member_of_session', 'S1'));
+verifyTrue(testCase, any(strcmp(inS1, 'O5')), 'the session query finds it too');
+end
+
 % ---- report only ----
 
 function testTheCheckComparesWithSessionId(testCase)
@@ -530,6 +553,36 @@ verifyEqual(testCase, report.agree, 1);
 verifyEqual(testCase, report.derived_only, numel(unique(rowKeysDocs(expectedRows()))) - 1);
 verifyEqual(testCase, report.agree + report.agree_and_more + report.differ + ...
     report.derived_none + report.derived_only + report.neither, report.documents);
+% [dataset-level documents have no session membership] (Jess Haley,
+% 2026-12-10): a v2 document with no session is an orphan unless its kind
+% is on the registry's closed list. Of the graph's documents with none, DS
+% (the dataset) is listed; P (a device no interaction names), O4 (an
+% interaction framed on the dataset) and the times on the dataset or on no
+% frame (T_d, T_r, T_x) are not
+o = report.orphans;
+verifyTrue(testCase, o.measured, 'the fixture registry lists the kinds');
+verifyEqual(testCase, o.documents, numel(g), 'the denominator');
+verifyEqual(testCase, o.v1_not_checked, 1);
+verifyEqual(testCase, o.session_less, 1);
+verifyEqual(testCase, rowSorted(o.orphan_ids), {'O4', 'P', 'T_d', 'T_r', 'T_x'});
+verifyEqual(testCase, o.orphans, 5);
+verifyEqual(testCase, o.with_membership + o.session_less + o.orphans, o.checked);
+end
+
+function testDatasetLevelKindsAreNotOrphans(testCase)
+% a person, software and a method no session uses are dataset-level, not
+% orphans; an organism no interaction names is an orphan
+db = testCase.TestData.db;
+ent = {'base'};
+docs = [graph(), {flat('PER', 'entity', ent, {}, 'type', term('NCIT:C25190', 'Person')), ...
+    flat('SWX', 'entity', ent, {}, 'type', term('IAO:0000010', 'software')), ...
+    flat('MTX', 'method', ent, {}), ...
+    flat('ORG', 'entity', ent, {}, 'type', term('COB:0000022', 'organism'))}];
+db.add(docs, 'Validate', false);
+o = db.checkSessionMembership('Quiet', true).orphans;
+verifyEqual(testCase, o.session_less, 4, 'DS, PER, SWX, MTX');
+verifyTrue(testCase, any(strcmp(o.orphan_ids, 'ORG')));
+verifyFalse(testCase, any(ismember({'DS', 'PER', 'SWX', 'MTX'}, o.orphan_ids)));
 end
 
 % ---- the random sequence ----
@@ -820,7 +873,15 @@ rows = {
     };
 rb = struct('relation', cellfun(@(n, m) struct('node', n, 'name', m), rows(:, 1), rows(:, 2), ...
     'UniformOutput', false), 'class', 'directed_relation', 'passes', rows(:, 3));
-txt = jsonencode(struct('relation_bindings', {reshape(rb, 1, [])}), 'PrettyPrint', true);
+% did-schema's closed list of session-less kinds ([dataset-level documents
+% have no session membership], Jess Haley, 2026-12-10)
+t = @(node, name) struct('entity_type', struct('node', node, 'name', name));
+sl = {t('NCIT:C47824', 'Data Set'), t('NCIT:C25190', 'Person'), ...
+    t('OBI:0000245', 'organization'), t('NCIT:C16644', 'Grant'), ...
+    t('IAO:0000311', 'publication'), t('IAO:0000010', 'software'), ...
+    struct('class_name', 'method')};
+txt = jsonencode(struct('relation_bindings', {reshape(rb, 1, [])}, ...
+    'session_less_kinds', {sl}), 'PrettyPrint', true);
 end
 
 function b = makeV1Body(id, sid)

@@ -330,6 +330,11 @@ POST_PASSES = [
         ("pairs_minus_strings", "epochs the string key would have FUSED"),
         ("epochs_found_existing", "epochs already present"),
         ("epochs_minted", "epochs minted"),
+        # [session membership is stated, not stored]: a minted epoch's
+        # `included_in` link to its session (epochSessionLink), counted where
+        # membership is stated; LOST is an epoch that is in no session.
+        ("epoch_session_links_emitted", "  epoch session links emitted"),
+        ("epoch_session_links_lost", "  epoch session links LOST"),
         # [one bath shape]: resolveBathAnchors, epochAnchorFold's DID twin
         ("bath_anchors_handed_over", "bath anchors handed over  <- denominator"),
         ("bath_anchors_on_epoch_time", "  re-pointed at the epoch's time on its clock"),
