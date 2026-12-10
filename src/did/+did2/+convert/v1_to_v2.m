@@ -241,7 +241,16 @@ end
 % lists it], Jess Haley, 2026-11-01): a run writer begins one around the whole
 % run; a call with none held begins its own and leaves it held after it
 % returns, until the next such call (migrationReport 'call').
-closeReportCall = did2.convert.migrationReport('call'); %#ok<NASGU>
+[closeReportCall, beganRun] = did2.convert.migrationReport('call'); %#ok<ASGLU>
+% A new migration starts with an empty did2.convert.sessionLedger (it is
+% process-wide): when this call began its own run and is not the call a
+% batch pass makes inside its own context (did2.convert.mintId depth 0), so
+% a pass never forgets the sessions noted for the documents it is given. A
+% run writer clears it when it begins (fromV1Database; NDI's
+% ndi.migrate.local).
+if beganRun && did2.convert.mintId('-depth') == 0
+    did2.convert.sessionLedger('clear');
+end
 % The migrators write the field names of the schema this call validates
 % against (did2.schema.renamedField asks did2.schema.migrationCache).
 restoreMigrationCache = did2.schema.migrationCache('use', options.SchemaCache); %#ok<NASGU>

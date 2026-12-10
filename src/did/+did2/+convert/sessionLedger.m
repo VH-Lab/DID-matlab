@@ -17,8 +17,10 @@ function out = sessionLedger(action, id, sessionId)
 %   Two writers record it: did2.convert.v1_to_v2, for each body whose session
 %   id it drops on the way out (the v1 source's base.session_id, or a session
 %   edge a pass wrote), and did2.build.document, for each document it is given
-%   a 'SessionId' for and writes none. Both record ONLY on a stated schema, so
-%   on every other schema (did-schema `main`) the ledger stays empty.
+%   a 'SessionId' for and writes none, while a migration is in progress
+%   (did2.convert.migrationReport('active')). Both record ONLY on a stated
+%   schema, so on every other schema (did-schema `main`) the ledger stays
+%   empty.
 %
 %   SID = did2.convert.sessionLedger('lookup', ID) returns the session noted
 %   for ID, or '' when none is. ID may also be a body struct or a
@@ -27,8 +29,10 @@ function out = sessionLedger(action, id, sessionId)
 %   did2.convert.sessionLedger('clear') empties it; N =
 %   did2.convert.sessionLedger('count') is the number of ids it holds.
 %
-%   Ids are unique, so a note from an earlier run in the same process is
-%   still true; 'clear' is there for a caller that wants a run on its own.
+%   It is cleared when a migration begins: by did2.convert.v1_to_v2 when it
+%   begins a run of its own (not a call a batch pass makes), by
+%   did2.convert.fromV1Database, and by NDI's ndi.migrate.local, so it holds
+%   one migration's notes, not every one the process ran.
 %
 %   Read it through did2.convert.sessionOf, which asks the document first.
 %

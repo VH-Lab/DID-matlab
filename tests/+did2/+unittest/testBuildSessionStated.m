@@ -71,12 +71,27 @@ end
 
 function testOnAStatedSchemaTheGivenSessionIsNotedOutsideTheDocument(testCase)
 % the session given is kept for a migration's batch passes
-% (did2.convert.sessionLedger), never in the document
+% (did2.convert.sessionLedger), never in the document: while a migration
+% is in progress (here a run writer's 'begin')
 c = testCase.TestData.stated;
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
 sid = did.ido.unique_id();
 doc = entity(c, {'SessionId', sid});
 verifyEqual(testCase, did2.schema.cache.sessionIdOf(doc), '');
 verifyEqual(testCase, did2.convert.sessionOf(doc), sid);
+end
+
+function testOutsideAMigrationTheGivenSessionIsNotNoted(testCase)
+% the ledger is for a migration's batch passes: a document built when no
+% migration is in progress is not noted (the ledger is process-wide)
+c = testCase.TestData.stated;
+did2.convert.migrationReport('end');
+n0 = did2.convert.sessionLedger('count');
+doc = entity(c, {'SessionId', did.ido.unique_id()});
+verifyEqual(testCase, did2.schema.cache.sessionIdOf(doc), '');
+verifyEqual(testCase, did2.convert.sessionOf(doc), '');
+verifyEqual(testCase, did2.convert.sessionLedger('count'), n0, 'nothing is noted');
 end
 
 function testOnAStatedSchemaSessionIdMayBeLeftOut(testCase)

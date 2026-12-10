@@ -89,6 +89,48 @@ verifyEqual(testCase, did2.convert.sessionLedger('lookup', 'x'), '', ...
     'an empty session is never noted');
 end
 
+% ---- the ledger holds one migration's notes ------------------------------------
+
+function testANewMigrationStartsWithAnEmptyLedger(testCase)
+% did2.convert.v1_to_v2 beginning a run of its own clears the process-wide
+% ledger, so it does not grow with every migration the process runs
+useSchema(testCase, 'stated');
+did2.convert.migrationReport('end');   % no run writer: the call begins its own run
+did2.convert.sessionLedger('record', 'stale_doc', 'sess_Z');
+out = migrate(probe('probe_1', 'sess_A'));
+verifyEqual(testCase, did2.convert.sessionOf(out.migrated{1}), 'sess_A');
+verifyEqual(testCase, did2.convert.sessionLedger('lookup', 'stale_doc'), '', ...
+    'a note of an earlier migration is gone');
+verifyEqual(testCase, did2.convert.sessionLedger('count'), 1);
+end
+
+function testACallInsideABatchPassKeepsTheLedger(testCase)
+% a batch pass calls v1_to_v2 inside its own did2.convert.mintId context; that
+% call must not forget the sessions noted for the documents the pass was given
+useSchema(testCase, 'stated');
+did2.convert.migrationReport('end');
+out1 = migrate(probe('a_1', 'sess_A'));
+depth = did2.convert.mintId('-depth');
+did2.convert.mintId('-push', '');
+popMint = onCleanup(@() did2.convert.mintId('-popto', depth));
+out2 = migrate(probe('b_1', 'sess_B'));
+clear popMint
+verifyEqual(testCase, did2.convert.sessionOf(out1.migrated{1}), 'sess_A');
+verifyEqual(testCase, did2.convert.sessionOf(out2.migrated{1}), 'sess_B');
+end
+
+function testARunWritersMigrationIsNotClearedByItsCalls(testCase)
+% under a run writer's 'begin' (NDI's ndi.migrate.local, fromV1Database) the
+% calls do not clear: the writer clears when it begins
+useSchema(testCase, 'stated');
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
+out1 = migrate(probe('a_1', 'sess_A'));
+out2 = migrate(probe('b_1', 'sess_B'));
+verifyEqual(testCase, did2.convert.sessionOf(out1.migrated{1}), 'sess_A');
+verifyEqual(testCase, did2.convert.sessionOf(out2.migrated{1}), 'sess_B');
+end
+
 % ---- a batch pass groups the same on both -------------------------------------
 
 function testMintSessionDuringGroupsTheSameOnBothSchemas(testCase)

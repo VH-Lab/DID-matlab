@@ -1,4 +1,4 @@
-function out = migrationReport(action, varargin)
+function [out, began] = migrationReport(action, varargin)
 %MIGRATIONREPORT The migration run's report: every gap, carry and known v1 defect, by document.
 %
 %   Decided by Jess Haley, 2026-11-01 (did-schema
@@ -92,7 +92,9 @@ function out = migrationReport(action, varargin)
 %       pass) never replaces the run of the call around it. Two calls made one
 %       after the other with no run writer are two runs: a gap of the first
 %       is not read against the documents of the second, which may share its
-%       (deterministic) ids.
+%       (deterministic) ids. [CLEANUP, BEGAN] = ...('call') also says
+%       whether this call began a run of its own (v1_to_v2 then clears
+%       did2.convert.sessionLedger).
 %   did2.convert.migrationReport('end')
 %       forget the run.
 %   TF = did2.convert.migrationReport('active')
@@ -234,6 +236,7 @@ if isempty(st)
     st = emptyState(false);
 end
 out = [];
+began = false;
 switch char(action)
     case 'begin'
         st = emptyState(true);
@@ -241,6 +244,7 @@ switch char(action)
         if ~st.active || (st.own && st.depth == 0)
             st = emptyState(true);
             st.own = true;
+            began = true;
         end
         st.depth = st.depth + 1;
         out = onCleanup(@() did2.convert.migrationReport('-leave'));
