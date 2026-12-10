@@ -40,6 +40,14 @@ report = struct( ...
     'by_class',          result.summary.by_class, ...
     'quarantine_reasons', reasons);
 
+% THE CORPUS FILTER (VH-Lab/DID-matlab#637): which documents of the zip this
+% run read. `total` above counts the KEPT documents; this block carries
+% documents_read / documents_kept / documents_excluded beside it, so a filtered
+% total is never read as the zip's. ABSENT when the corpus ran unfiltered.
+if isfield(result, 'corpus_filter')
+    report.corpus_filter = result.corpus_filter;
+end
+
 % did-schema #88: an epoch, an animal, a probe are all ONE `entity` class told
 % apart by `type`, so `by_class` counts them all under `entity`. The census
 % digest's epoch-population cross-check needs the epoch count, so the entity
