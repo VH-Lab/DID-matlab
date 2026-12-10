@@ -669,7 +669,7 @@
 %         `dataset_session_info` structure (scalar or array), one entry per member
 %         session, each with the same fields (session_id, is_linked, session_creator,
 %         session_creator_input1..6, session_reference). It dissolves exactly like
-%         session_in_a_dataset — a bare dataset entity + one session -part_of->
+%         session_in_a_dataset — a bare dataset entity + one session -included_in->
 %         dataset edge per member session (best-effort; dropped by
 %         resolveDatasetEntities when a linked member session is not in the batch).
 %         The assembly/reconstruction fields are dropped as NDI-internal handles.
@@ -875,8 +875,8 @@
 %     session_in_a_dataset
 %         Brainstorm-J migrator: did_v1 session_in_a_dataset -> the session<->dataset
 %         membership as a first-class relation. Now that `session` is an `entity`, a
-%         session belonging to a dataset is a `directed_relation` (session -part_of->
-%         dataset), not a bookkeeping record.
+%         session belonging to a dataset is a `directed_relation` (session
+%         -included_in-> dataset), not a bookkeeping record.
 %     simple_calc
 %         Brainstorm-J migrator: did_v1 simple_calc -- CARRIED whole as v1 under a
 %         needs-home register row (the document is returned UNCHANGED).

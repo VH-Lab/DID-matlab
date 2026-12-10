@@ -3,12 +3,12 @@ function bodies = jMembershipBodies(preBody, entries)
 %   `entries` is a struct array of membership records (each carrying a member
 %   `session_id`) — one element for the flat session_in_a_dataset, N for the
 %   nested dataset_session_info aggregate. Emits the bare canonical dataset entity
-%   plus one `session -part_of-> dataset` directed_relation per member session.
-%   On a schema where `session_id` is an edge the relation is `included_in`
-%   (schema:isPartOf) instead: did-schema V_eta_relation_inheritance_plan.md
+%   plus one `session -included_in-> dataset` directed_relation (schema:isPartOf)
+%   per member session: did-schema V_eta_relation_inheritance_plan.md
 %   (2026-10-20) gave records their own relation, which passes nothing, and
-%   made `part_of` physical only. The same did-schema change, so one question
-%   (sessionIdIsEdge) decides both.
+%   made `part_of` physical only. It no longer depends on whether the schema
+%   declares `session_id` as an edge ([membership is included_in on every
+%   schema], 2026-12-10; see the relation choice below).
 %
 %   HOW THE SESSION JOINED (Decided by Jess Haley, 2026-10-25 [session membership
 %   records linked or ingested]; terms [census terms], 2026-10-26; did-schema
@@ -53,10 +53,15 @@ function bodies = jMembershipBodies(preBody, entries)
 datasetId = jDatasetId(preBody);
 bodies = {jBareDataset(preBody, datasetId)};
 if ~isstruct(entries); return; end
-relation = {'', 'part_of'};
-if sessionIdIsEdge()
-    relation = {'schema:isPartOf', 'included_in'};
-end
+% ALWAYS included_in (schema:isPartOf): a session is a record filed under the
+% dataset record (did-schema did_v2_tenets.md T5, amended 2026-10-20: "a record
+% filed under a record ... -> included_in"; Decided by Jess Haley, 2026-12-10
+% [membership is included_in on every schema], did-schema
+% did_v2_go_forward_class_audit.md). Until then this chose `part_of` whenever
+% the schema did not declare `session_id` as an edge, so removing that edge
+% ([session membership is stated, not stored], did-schema#414) would have
+% turned every membership into `part_of` without a word.
+relation = {'schema:isPartOf', 'included_in'};
 unplaced = {};
 rels = {};
 relId = '';
@@ -220,18 +225,5 @@ v = e.(f);
 if ischar(v); s = v;
 elseif isstring(v) && isscalar(v); s = char(v);
 elseif isnumeric(v) && isscalar(v); s = num2str(v);
-end
-end
-
-function tf = sessionIdIsEdge()
-% Does the loaded schema store the session id as an EDGE (did-schema
-% V_eta_relation_inheritance_plan.md, 2026-10-20)? A migrator holds no cache
-% handle, so it asks the shared one -- the cache did2.convert.v1_to_v2 also
-% falls back to. False when no schema can be loaded: the historical field shape.
-tf = false;
-try
-    tf = did2.schema.cache.shared().sessionIdIsEdge();
-catch
-    % no schema to ask
 end
 end
