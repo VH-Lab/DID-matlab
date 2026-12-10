@@ -620,6 +620,7 @@ for k = 1:n
     if isfield(bodies{k}, 'epoch') && isstruct(bodies{k}.epoch)
         lid = charField(bodies{k}.epoch, {'local_identifier'});
     elseif isEpochEntity
+        ent = did2.document.blockOf(bodies{k}, 'entity');   % either layout
         lid = charField(ent, {'local_identifier'});
     end
     if isempty(lid) || isempty(docIds{k}); continue; end
