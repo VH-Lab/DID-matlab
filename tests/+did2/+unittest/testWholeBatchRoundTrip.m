@@ -1045,7 +1045,7 @@ for k = 1:numel(logs)
         'The stimulus log of epoch t0001, read by the NDI reader rdr_wb_sl_daq. '), ...
         'the notes open with the key NDI-matlab finds the log by');
 end
-verifyEqual(testCase, sort(cellfun(@(b) char(did2.document.blockOf(b, 'data_body').filename), logs, ...
+verifyEqual(testCase, sort(cellfun(@(b) char(did2.document.blockOf(b, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), logs, ...
     'UniformOutput', false)), {'channel_list.bin', 'evmktx_group1_seg.nbf_#'});
 verifyEmpty(testCase, result.quarantine);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -1616,7 +1616,7 @@ for k = 1:numel(result2.migrated)
     if strcmp(b.document_class.class_name, 'sampled_body')
         if ~isfield(b, 'base') && isfield(b, 'id')
             % a flat body (did-schema #414): the fields are its top level
-            b = rmfield(b, intersect({'filename', 'conditions'}, fieldnames(b)));
+            b = rmfield(b, intersect({'filename', 'file_name', 'conditions'}, fieldnames(b)));
         else
             for blk = {'data_body', 'opaque_body'}
                 if isfield(b, blk{1}) && isfield(b.(blk{1}), 'filename')
@@ -1713,8 +1713,10 @@ end
 function s = slotOf(b)
 s = '';
 if ~isfield(b, 'base') && isfield(b, 'id')
-    % a flat body (did-schema #414): its filename is at the top level
-    if isfield(b, 'filename') && ~isempty(b.filename); s = char(b.filename); end
+    % a flat body (did-schema #414): its filename is at the top level, named
+    % `file_name` on the switched schema ([field renames for consistency])
+    f = did2.schema.renamedFieldOf(b, 'filename');
+    if isfield(b, f) && ~isempty(b.(f)); s = char(b.(f)); end
     return;
 end
 for blk = {'data_body', 'opaque_body'}

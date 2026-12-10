@@ -1609,14 +1609,14 @@ if ~ischar(created); created = ''; end
 
 fields = struct();
 fn = charField(blk, {'filename'});
-if ~isempty(fn); fields.filename = fn; end
+if ~isempty(fn); fields.(did2.schema.renamedField('data_body', 'filename')) = fn; end   % file_name on a flat schema ([field renames for consistency])
 sizeBytes = numField(blk, {'file_size', 'fileSize'});
 sizeKnown = ~isempty(sizeBytes) && isfinite(sizeBytes) && sizeBytes > 0;
 if sizeKnown; fields.size_bytes = sizeBytes; end
 c = datenumText(numField(blk, {'date_created', 'dateCreated'}));
-if ~isempty(c); fields.file_created = c; end
+if ~isempty(c); fields.(did2.schema.renamedField('data_body', 'file_created')) = c; end   % file_creation_timestamp on a flat schema
 m = datenumText(numField(blk, {'date_updated', 'dateUpdated'}));
-if ~isempty(m); fields.file_modified = m; end
+if ~isempty(m); fields.(did2.schema.renamedField('data_body', 'file_modified')) = m; end   % file_modification_timestamp on a flat schema ([timestamps, entity_type and text_kind])
 
 if isOmeZarr
     parts = {'OME-Zarr store, not held in the database'};
@@ -1794,13 +1794,13 @@ fmt = formatOf(charField(blk, {'format_ontology', 'formatOntology'}));
 [sid, ds] = sessionAndTime(src);
 f = struct();
 fn = charField(blk, {'filename'});
-if ~isempty(fn); f.filename = fn; end
+if ~isempty(fn); f.(did2.schema.renamedField('data_body', 'filename')) = fn; end   % file_name on a flat schema ([field renames for consistency])
 % The datenums are the FILE's times, which #88 data_body now has fields for
 % (file_created / file_modified), so they land there instead of nowhere.
 c = datenumText(numField(blk, {'date_created', 'dateCreated'}));
-if ~isempty(c); f.file_created = c; end
+if ~isempty(c); f.(did2.schema.renamedField('data_body', 'file_created')) = c; end   % file_creation_timestamp on a flat schema
 m = datenumText(numField(blk, {'date_updated', 'dateUpdated'}));
-if ~isempty(m); f.file_modified = m; end
+if ~isempty(m); f.(did2.schema.renamedField('data_body', 'file_modified')) = m; end   % file_modification_timestamp on a flat schema ([timestamps, entity_type and text_kind])
 body = did2.build.opaqueBody(char(statementId), fmt, ...
     'ContentHash', charField(blk, {'checksum'}), 'Fields', f, ...
     'Id', char(bodyId), 'SessionId', sid, 'CreationTimestamp', ds, ...

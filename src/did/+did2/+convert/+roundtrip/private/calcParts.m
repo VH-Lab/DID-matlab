@@ -120,7 +120,7 @@ for k = 1:n
                 if any(strcmp(id, roleIds{r})) && ~ents(r).found
                     ents(r).found = true;
                     ents(r).name = fieldText(did2.document.blockOf(b, 'entity'), 'name');
-                    g = getIn(did2.document.blockOf(b, 'entity'), 'global_identifier');
+                    g = getRenamed(did2.document.blockOf(b, 'entity'), 'global_identifier');
                     if iscell(g) && ~isempty(g); g = g{1}; end
                     if ischar(g) || (isstring(g) && isscalar(g))
                         ents(r).url = char(g);

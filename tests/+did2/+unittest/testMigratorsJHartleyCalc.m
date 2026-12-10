@@ -368,7 +368,7 @@ function testBothPlanesNameTheSourceFileAndSayWhichPlaneTheyAre(testCase)
 out = did2.convert.migrators_j.hartley_calc(hartleyCalcV1());
 planes = planeBodies(out);
 for k = 1:numel(planes)
-    verifyEqual(testCase, did2.document.blockOf(planes{k}, 'data_body').filename, 'hartley_results.ngrid');
+    verifyEqual(testCase, did2.document.blockOf(planes{k}, 'data_body').(did2.schema.renamedField('data_body', 'filename')), 'hartley_results.ngrid');
     verifyEqual(testCase, cellstr(planes{k}.files.file_list), {'hartley_results.ngrid'});
     verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(planes{k}, 'data_body')), ...
         sprintf('plane %d of 2', k)));

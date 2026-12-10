@@ -349,7 +349,7 @@ function testKilosortUrlRidesOnTheEntityGlobalIdentifier(testCase)
 % UPDATED for #88: a global identifier is a plain string (the URL itself).
 out = runJ(sorterBody('kilosort_clusters', 'kilosort_directory', true));
 sw  = softwareNamed(testCase, out, 'ndi.app.spikesorter');
-gid = cellstr(sw.get('entity.global_identifier'));
+gid = cellstr(sw.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier')));
 verifyEqual(testCase, gid, {'https://github.com/VH-Lab/NDI-matlab'});
 end
 

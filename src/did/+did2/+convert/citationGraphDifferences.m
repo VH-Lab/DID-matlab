@@ -246,7 +246,8 @@ function out = identifiersOf(bodies, k)
 % the entity's global identifiers, spelled one way (SPELLING IS NOTATION)
 out = {};
 if isempty(k); return; end
-g = getIn(did2.document.blockOf(bodies{k}, 'entity'), 'global_identifier');
+e = did2.document.blockOf(bodies{k}, 'entity');
+g = getIn(e, did2.schema.renamedFieldOf(e, 'global_identifier'));   % either name ([field renames for consistency])
 if ischar(g) || (isstring(g) && isscalar(g)); g = {char(g)}; end
 if ~iscell(g); return; end
 for j = 1:numel(g)

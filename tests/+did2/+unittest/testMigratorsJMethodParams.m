@@ -676,7 +676,7 @@ verifyEqual(testCase, sw.get('entity.name'), 'ndi_app_spikeextractor');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi_app_spikeextractor@1.2.3');
 verifyEqual(testCase, depValue(sw, 'session_id'), 'sess_A');
 verifyEqual(testCase, depValue(mp, 'software_id'), sw.get('base.id'));
-verifyEqual(testCase, cellstr(sw.get('entity.global_identifier')), ...
+verifyEqual(testCase, cellstr(sw.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier'))), ...
     {'https://github.com/VH-Lab/NDI-matlab'});
 end
 

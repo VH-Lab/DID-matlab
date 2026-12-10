@@ -136,7 +136,7 @@ obs = jStatement(preBody, 'calculation', ...
 % body's checksum (content_hash, hash_algorithm MD5), not free text.
 descr = sprintf('%s sorter output directory', sorterName);
 f = struct();
-if ~isempty(directory); f.filename = directory; end
+if ~isempty(directory); f.(did2.schema.renamedField('data_body', 'filename')) = directory; end   % file_name on a flat schema ([field renames for consistency])
 if ~isempty(md5)
     f.content_hash = lower(strtrim(md5));
     f.hash_algorithm = 'MD5';
