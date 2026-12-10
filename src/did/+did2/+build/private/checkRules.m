@@ -1,4 +1,4 @@
-function checkRules(cache, className, doc, chain, raw)
+function checkRules(cache, className, doc, chain, raw, written)
 %CHECKRULES The cross-field checks a per-field check cannot make.
 %
 %   checkRules(CACHE, CLASSNAME, DOC, CHAIN) raises did2:build:ruleViolated when DOC
@@ -10,6 +10,14 @@ function checkRules(cache, className, doc, chain, raw)
 %   `value` (and `external` to `data_body`) for the rules below; RAW is DOC
 %   when not given. Only one_kind_cell reads it: it is about the cell's own
 %   name.
+%
+%   checkRules(CACHE, CLASSNAME, DOC, CHAIN, RAW, WRITTEN) also gives the
+%   document as it is written (flattened on a flat schema), WRITTEN being DOC
+%   when not given. The migration report's gaps are read from it: they are
+%   filed under the written document's id and in its field paths
+%   (did2.build.gapPath), and on a flat schema DOC is a view of blocks whose
+%   root block is `document`, not `base`, so did2.document.idOf finds no id
+%   in it and every reported gap would read as absent.
 %
 %   1. THE SCHEMA'S OWN `rules`, read from every class in the chain. Each rule
 %      the builder can check is implemented below BY NAME. A rule name the
@@ -224,6 +232,7 @@ arguments
     doc (1,1) struct
     chain = {}
     raw = []
+    written = []
 end
 
 if isempty(chain)
@@ -231,6 +240,9 @@ if isempty(chain)
 end
 if isempty(raw)
     raw = doc;
+end
+if isempty(written)
+    written = doc;
 end
 blocks = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
 edgeNames = {};
@@ -309,7 +321,7 @@ for c = 1:numel(chain)
                 if ~isTrue(findField(doc, blocks, 'data_body')) ...
                         && isBlankValue(findField(doc, blocks, 'value')) ...
                         && ~hasEdge(doc, 'value_id') ...
-                        && ~did2.schema.reportedGapNamesValue(doc)
+                        && ~did2.schema.reportedGapNamesValue(written)
                     violated(ruleName, className, ...
                         ['`value` is empty, `data_body` is not true and ' ...
                          'the migration report lists no gap for it: the value is neither ' ...
@@ -498,7 +510,7 @@ if isstruct(conditions)
             sprintf('%s condition %d', className, k));
         n = valueCount(conditions(k), given{1});
         if n == 0 && strcmp(given{1}, 'quantity') ...
-                && canonicalListedAsGap(doc, conditions(k).quantity, k)
+                && canonicalListedAsGap(written, conditions(k).quantity, k)
             % [missing facts are needs info] (Jess Haley, 2026-10-29),
             % [canonical absent only as needs info] (2026-10-30) and [gap
             % accepted when the report lists it] (2026-11-01), did-schema
@@ -510,7 +522,7 @@ if isstruct(conditions)
             n = 1;
         end
         if n == 0 && strcmp(given{1}, 'numeric') ...
-                && numericListedAsGap(doc, conditions(k), k)
+                && numericListedAsGap(written, conditions(k), k)
             % the same in the new numeric shape: `numeric` absent, the
             % source_numeric kept, the gap <block>.conditions(K).numeric
             n = 1;

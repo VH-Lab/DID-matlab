@@ -11,10 +11,19 @@ function tf = jSchemaHasPath(className, steps)
 %   class's value cell, under whatever name the schema gives it ('value' on
 %   did-schema main; the kind's own name, e.g. 'tuning_curve', once the cell
 %   is named for its kind).
+%
+%   "The schema in use" is the one the migration registered
+%   (did2.schema.migrationCache: v1_to_v2's `SchemaCache`), else
+%   did2.schema.cache.shared() -- the cache did2.build validates against
+%   (+build/private/schemaCache), so the name asked about here is the name
+%   the builder accepts.
 
 tf = false;
 try
-    cache = did2.schema.cache.shared();
+    cache = did2.schema.migrationCache();
+    if isempty(cache)
+        cache = did2.schema.cache.shared();
+    end
     s = cache.getClass(className);
 catch
     return;

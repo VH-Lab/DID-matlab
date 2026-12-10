@@ -22,6 +22,15 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %   after the second pass], Jess Haley, 2026-12-10, as relayed to this build;
 %   the decision line is not yet in the audit).
 %
+%   CALLED BY NDI, NOT BY DID'S CHAIN. It reads the set after NDI's second
+%   pass, which DID's batch chain (did2.unittest.helpers.runCorpusDiscovery,
+%   testCorpusPRED, testFixtureCorpus) never produces, so no DID-side call
+%   site composes it; NDI-matlab's ndi.migrate.local calls it. The line below
+%   is the marker the DID wiring gates read (tools/test_batch_pass_wiring.py,
+%   tools/census_digest.py, testBatchPassWiring.m); the cross-repo side (NDI
+%   only) is its row in testBatchPassWiring's crossRepoDivergenceTable.
+% WIRING-EXEMPT: called by NDI-matlab ndi.migrate.local after NDI's second pass, on the whole migrated set; DID's batch chain never holds that set, so no DID call site composes it (crossRepoDivergenceTable row, NDI side)
+%
 %   WHAT IS READ.
 %     an entity      a document whose class chain holds `entity`, other than
 %                    one of type session, dataset or epoch (a session or

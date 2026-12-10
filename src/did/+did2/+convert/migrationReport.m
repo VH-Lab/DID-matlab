@@ -99,6 +99,12 @@ function [out, began] = migrationReport(action, varargin)
 %       forget the run.
 %   TF = did2.convert.migrationReport('active')
 %       true while a run is held.
+%   TF = did2.convert.migrationReport('inProgress')
+%       true while a migration is running: a run writer's run ('begin') is
+%       held, or a 'call' is open (v1_to_v2 has not returned). False for a
+%       run a finished call left held, a run 'gap' or 'defect' began on
+%       their own, and a loaded report. did2.build.document notes a
+%       session in did2.convert.sessionLedger only while this is true.
 %   did2.convert.migrationReport('gap', DOCID, CLASSNAME, FIELD, REASON)
 %       list one gap: document DOCID (of class CLASSNAME) lacks FIELD
 %       ('<block>.<field>', with (k) after a struct-array field:
@@ -240,6 +246,7 @@ began = false;
 switch char(action)
     case 'begin'
         st = emptyState(true);
+        st.writer = true;
     case 'call'
         if ~st.active || (st.own && st.depth == 0)
             st = emptyState(true);
@@ -254,6 +261,8 @@ switch char(action)
         st = emptyState(false);
     case 'active'
         out = st.active;
+    case 'inProgress'
+        out = st.active && (st.writer || st.depth > 0);
     case 'gap'
         if ~st.active
             st = emptyState(true);
@@ -516,7 +525,7 @@ end
 % =============================================================================
 
 function st = emptyState(active)
-st = struct('active', active, 'own', false, 'depth', 0, ...
+st = struct('active', active, 'own', false, 'writer', false, 'depth', 0, ...
     'gaps', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'carried', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
     'defects', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...

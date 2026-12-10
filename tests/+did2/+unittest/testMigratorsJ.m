@@ -3057,7 +3057,7 @@ for k = 1:numel(migrated)
     end
 end
 assertNotEmpty(testCase, part, 'the manipulation is not about a region part in the batch');
-verifyEqual(testCase, part.get('entity.type').name, 'tissue');
+verifyEqual(testCase, did2.document.entityTypeOf(part).name, 'tissue');
 assertNotEmpty(testCase, kind, 'the region part has no anatomical-structure assertion');
 assertNotEmpty(testCase, rel, 'the region part has no part_of relation');
 verifyEqual(testCase, depVal(rel, 'parent_id'), subjectId);
@@ -4635,7 +4635,7 @@ dup = u(accumarray(j(:), 1) > 1);
 verifyEmpty(testCase, dup, sprintf('duplicate ids: %s', strjoin(dup, ', ')));
 hits = out.migrated(strcmp(ids, 'dsid_1'));
 assertEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(hits{1}, 'entity').type), 'dataset');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(hits{1})), 'dataset');
 verifyEqual(testCase, rep.session_entities_dropped_dataset_id, 1);
 % Decided by Jess Haley, 2026-10-22 [dataset session reference]: the dropped
 % session's reference becomes the dataset entity's local_identifier
