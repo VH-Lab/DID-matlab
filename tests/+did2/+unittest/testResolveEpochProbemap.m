@@ -781,10 +781,10 @@ for i = 1:numel(obsAll)
 end
 assertEqual(testCase, numel(spike), 1, 'one spike-train observation of the neuron');
 o = spike{1};
-verifyTrue(testCase, isfield(o, 'time'), 'the value kind is time');
+verifyEqual(testCase, kindOf(o), 'time', 'the value kind is time');   % either layout
 verifyEqual(testCase, depVal(o, 'instrument_id'), 'el_probe');
-verifyEqual(testCase, char(o.statement.variable.node), 'GO:0001508');
-verifyEqual(testCase, char(o.statement.variable.name), 'action potential');
+verifyEqual(testCase, char(did2.document.blockOf(o, 'statement').variable.node), 'GO:0001508');
+verifyEqual(testCase, char(did2.document.blockOf(o, 'statement').variable.name), 'action potential');
 % [spike times share one variable, the subject decides] (Jess Haley,
 % 2026-11-30): it is a unit's train because its subject is a sorted unit
 % (the neuron, a `cell`), not because of its variable
@@ -1568,20 +1568,22 @@ obs = bodiesNamed(out, 'migrated_probemap_observation');
 verifyEqual(testCase, rep.observations_emitted, 2, 'both rows are recordings');
 verifyEqual(testCase, rep.spike_time_recordings_emitted, 1);
 verifyEqual(testCase, rep.spike_trains_emitted, 0);
-spk = obs(cellfun(@(b) isfield(b, 'time'), obs));
-volt = obs(cellfun(@(b) isfield(b, 'voltage'), obs));
+% by value kind, in either layout: a flat observation whose value is in
+% bodies has no kind cell to test for (did-schema #414)
+spk = obs(cellfun(@(b) strcmp(kindOf(b), 'time'), obs));
+volt = obs(cellfun(@(b) strcmp(kindOf(b), 'voltage'), obs));
 assertEqual(testCase, numel(spk), 1, 'one time observation, the spikes row');
 assertEqual(testCase, numel(volt), 1, 'one voltage observation, the n-trode row');
 o = spk{1};
-verifyEqual(testCase, char(o.statement.variable.node), 'GO:0001508');
-verifyEqual(testCase, char(o.statement.variable.name), 'action potential');
+verifyEqual(testCase, char(did2.document.blockOf(o, 'statement').variable.node), 'GO:0001508');
+verifyEqual(testCase, char(did2.document.blockOf(o, 'statement').variable.name), 'action potential');
 verifyEqual(testCase, depVal(o, 'entity_id'), 'spec_k', 'about the animal');
 entities = entitiesOf(out);
 verifyTrue(testCase, did2.convert.hasSpikeTimesVariable(o));
 verifyFalse(testCase, did2.convert.isSpikeTimesObservation(o, entities), ...
     'about the animal, the spike-time variable is a recording, not a unit''s train');
 % the control: a voltage recording is unchanged
-verifyEqual(testCase, char(volt{1}.statement.variable.node), 'AFO:AFR_0001916');
+verifyEqual(testCase, char(did2.document.blockOf(volt{1}, 'statement').variable.node), 'AFO:AFR_0001916');
 verifyFalse(testCase, did2.convert.isSpikeTimesObservation(volt{1}, entities));
 % the control: the same observation about a sorted unit is a unit's train
 unit = struct('document_class', struct('class_name', 'entity'), ...
@@ -1759,7 +1761,7 @@ for i = 1:size(cases, 1)
     assertEqual(testCase, numel(manips), 1, typ);
     m = manips{1};
     verifyEqual(testCase, char(m.term.value.node), cases{i, 2}, ['value of ' typ]);
-    verifyEqual(testCase, char(m.statement.variable.node), cases{i, 2}, ['variable of ' typ]);
+    verifyEqual(testCase, char(did2.document.blockOf(m, 'statement').variable.node), cases{i, 2}, ['variable of ' typ]);
     if ~strcmp(typ, 'stimulator')
         % the registered kind's name, not the v1 word (for `stimulator` the
         % two coincide: SNOMEDCT:36645008 is named "Stimulator")
@@ -1803,9 +1805,9 @@ function testStimManipulationCarriesTheStimulatorType(testCase)
 [~, ~, manips] = stimConvertedDecompose('stimulator');
 assertNotEmpty(testCase, manips);
 m = manips{1};
-verifyEqual(testCase, char(m.statement.variable.node), 'SNOMEDCT:36645008');
+verifyEqual(testCase, char(did2.document.blockOf(m, 'statement').variable.node), 'SNOMEDCT:36645008');
 verifyEqual(testCase, char(m.term.value.node), 'SNOMEDCT:36645008');
-verifyEqual(testCase, lower(char(m.statement.variable.name)), 'stimulator');
+verifyEqual(testCase, lower(char(did2.document.blockOf(m, 'statement').variable.name)), 'stimulator');
 verifyEqual(testCase, lower(char(m.term.value.name)), 'stimulator');
 end
 
@@ -3437,4 +3439,9 @@ for k = 1:numel(items)
     if isfield(d, 'value') && ~isempty(d.value); v{end+1} = char(d.value); %#ok<AGROW>
     elseif isfield(d, 'document_id') && ~isempty(d.document_id); v{end+1} = char(d.document_id); end %#ok<AGROW>
 end
+end
+
+function k = kindOf(b)
+% the value kind of the statement B (did2.convert.statementKind), either layout
+[~, k] = did2.convert.statementKind(b);
 end
