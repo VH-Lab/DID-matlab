@@ -487,6 +487,61 @@ verifyEqual(testCase, fieldnames(v.control), {'individual'}, ...
     'orientation_direction_tuning emits exactly one control field');
 end
 
+function testAngleConventionIsWrittenUnderTheNameTheSchemaDeclares(testCase)
+% [one type per value slot path] V1 (Decided by Jess Haley, 2026-12-02,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% `tuning_curve.value.coordinates` (the closed list compass | cartesian) is
+% renamed `angle_convention`. The writer is NDI-matlab +app/oridirtuning.m
+% (`properties.coordinates = 'compass'`). On a schema that declares
+% angle_convention (the switch, did-schema #414) the migrator writes it, with a
+% value from its closed list, and never `coordinates`; on one that does not
+% (did-schema main) it writes `coordinates`, as before.
+declared = did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'angle_convention'});
+for conv = {'compass', 'cartesian'}
+    props = emptyUnitsProperties();
+    props.coordinates = conv{1};
+    v = foldedValue('orientation_direction_tuning', oridirCurve(), props);
+    if declared
+        assertTrue(testCase, isfield(v, 'angle_convention'), sprintf( ...
+            'the schema declares tuning_curve angle_convention; the migrator did not write it (%s)', conv{1}));
+        verifyEqual(testCase, char(v.angle_convention), conv{1});
+        verifyFalse(testCase, isfield(v, 'coordinates'), ...
+            'coordinates is renamed angle_convention ([one type per value slot path] V1); never both');
+        allowed = angleConventionList();
+        verifyEqual(testCase, sort(allowed(:)'), {'cartesian', 'compass'}, ...
+            'angle_convention is the closed list compass | cartesian');
+        verifyTrue(testCase, any(strcmp(allowed, char(v.angle_convention))), ...
+            'the written angle_convention is on the schema''s closed list');
+    else
+        assertTrue(testCase, isfield(v, 'coordinates'), sprintf( ...
+            'the schema has no angle_convention; coordinates must still be written (%s)', conv{1}));
+        verifyEqual(testCase, char(v.coordinates), conv{1});
+        verifyFalse(testCase, isfield(v, 'angle_convention'), ...
+            'angle_convention is written only once the schema declares it');
+    end
+end
+end
+
+function list = angleConventionList()
+%ANGLECONVENTIONLIST The closed list the loaded schema declares on the
+%   tuning_curve value cell's angle_convention (its constraints.enum).
+list = {};
+cache = did2.schema.cache.shared();
+[~, def] = cache.valueCellField('tuning_curve');
+if ~isstruct(def) || ~isfield(def, 'fields')
+    return;
+end
+sub = did2.schema.cache.asCellOfDefs(def.fields);
+for j = 1:numel(sub)
+    if strcmp(char(sub{j}.name), 'angle_convention')
+        e = sub{j}.constraints.enum;
+        if ischar(e); e = {e}; end
+        list = cellstr(e);
+        return;
+    end
+end
+end
+
 function testNestedControlFieldsAcceptTheCamelCaseSpelling(testCase)
 % The repo's standing rule for a NESTED read (CLAUDE.md; universalRenames.m
 % snake_cases only the IMMEDIATE field names of a property block and leaves nested
