@@ -77,24 +77,65 @@ verifyEqual(testCase, rep.documents_seen, 0);
 verifyEmpty(testCase, out.migrated);
 end
 
+function testFlatDocumentsWithSessionsFromTheLedger(testCase)
+% The same batch in the FLAT shape the switch writes (did-schema #414, [flat
+% document layout is the target]: top-level `id`, `document_creation_timestamp`
+% and `entity_type`, no `base` block) with NO session_id stored ([session
+% membership is stated, not stored]): each document's session comes from
+% did2.convert.sessionLedger, through the default SessionOf
+% (did2.convert.sessionOf), as it does in a migration on a stated schema.
+% The answer is the nested batch's, document for document.
+did2.convert.sessionLedger('clear');
+testCase.addTeardown(@() did2.convert.sessionLedger('clear'));
+[result, v1, ~, sessions] = fixture(true);
+for k = keys(sessions)
+    did2.convert.sessionLedger('record', k{1}, sessions(k{1}));
+end
+for k = 1:numel(result.migrated)   % the shape is really flat, with no session
+    b = result.migrated{k}.toStruct();
+    assertFalse(testCase, isfield(b, 'base'), 'a flat fixture document has no base block');
+    assertTrue(testCase, isfield(b, 'id'));
+    assertEmpty(testCase, did2.schema.cache.sessionIdOf(b), ...
+        'a flat fixture document stores no session');
+end
+[out, rep] = did2.convert.carryUnnamedEntities(result, v1);
+verifyEqual(testCase, rep.documents_seen, numel(result.migrated));
+verifyEqual(testCase, rep.entities_seen, 5, 'the session entity is not counted');
+verifyEqual(testCase, rep.entities_unnamed, 4);
+verifyEqual(testCase, rep.entities_carried, 1);
+verifyEqual(testCase, rep.carried_entity_ids, {'ent_1'});
+verifyEqual(testCase, rep.assertions_carried, 1);
+verifyEqual(testCase, rep.refused_pointed_at, 2);
+verifyEqual(testCase, rep.refused_no_v1_source, 1);
+ids = idsOf(out);
+verifyFalse(testCase, any(ismember({'ent_1', 'asrt_1'}, ids)));
+verifyTrue(testCase, all(ismember({'ent_2', 'obs_2', 'sess_A', 'ent_3', 'ent_4', 'ent_5'}, ids)));
+carried = out.migrated{strcmp(ids, 'v1_subj_1')};
+verifyEqual(testCase, carried.toStruct().document_class.schema_version, 'did_v1');
+end
+
 % ===================== the fixture =============================================
 
-function [result, v1, sessionOf] = fixture()
+function [result, v1, sessionOf, sessions] = fixture(flat)
+% FLAT true builds the v2 documents in the flat shape (see doc)
+if nargin < 1
+    flat = false;
+end
 ent = {'entity'};
 obs = {'observation', 'interaction', 'statement'};
 asr = {'assertion', 'statement'};
 rel = {'directed_relation'};
 docs = { ...
-    doc('sess_A', ent, {}, 'session'), ...
-    doc('ent_1', ent, {}, 'organism'), ...
-    doc('asrt_1', asr, {'entity_id', 'ent_1'}, ''), ...
-    doc('ent_2', ent, {}, 'organism'), ...
-    doc('obs_2', obs, {'entity_id', 'ent_2'}, ''), ...
-    doc('ent_3', ent, {}, 'organism'), ...
-    doc('rel_3', rel, {'child_id', 'ent_3', 'parent_id', 'sess_A'}, ''), ...
-    doc('ent_4', ent, {}, 'organism'), ...
-    doc('ent_5', ent, {}, 'organism'), ...
-    doc('obs_5', obs, {'entity_id', 'ent_5'}, '')};
+    doc('sess_A', ent, {}, 'session', flat), ...
+    doc('ent_1', ent, {}, 'organism', flat), ...
+    doc('asrt_1', asr, {'entity_id', 'ent_1'}, '', flat), ...
+    doc('ent_2', ent, {}, 'organism', flat), ...
+    doc('obs_2', obs, {'entity_id', 'ent_2'}, '', flat), ...
+    doc('ent_3', ent, {}, 'organism', flat), ...
+    doc('rel_3', rel, {'child_id', 'ent_3', 'parent_id', 'sess_A'}, '', flat), ...
+    doc('ent_4', ent, {}, 'organism', flat), ...
+    doc('ent_5', ent, {}, 'organism', flat), ...
+    doc('obs_5', obs, {'entity_id', 'ent_5'}, '', flat)};
 result = struct('migrated', {docs});
 result.source_outputs = [ ...
     row(1, 'v1_subj_1', {'ent_1', 'asrt_1'}), ...
@@ -112,7 +153,13 @@ sessions = containers.Map( ...
 sessionOf = @(d) lookup(sessions, did2.document.idOf(d));
 end
 
-function d = doc(id, chain, edgePairs, typeName)
+function d = doc(id, chain, edgePairs, typeName, flat)
+% FLAT: the switch's shape (did-schema #414): top-level id and
+% document_creation_timestamp, the entity's type as top-level entity_type, no
+% base or entity block, no session stored. Otherwise the nested shape.
+if nargin < 5
+    flat = false;
+end
 b = struct();
 supers = struct('class_name', chain(2:end), 'class_version', '1.0.0');
 b.document_class = struct('class_name', chain{1}, 'class_version', '1.0.0', ...
@@ -122,9 +169,18 @@ for k = 1:2:numel(edgePairs)
     deps(end+1) = struct('name', edgePairs{k}, 'document_id', edgePairs{k+1}); %#ok<AGROW>
 end
 b.depends_on = deps;
-b.base = struct('id', id, 'creation_timestamp', '2024-06-01T12:00:00.000Z');
-if ~isempty(typeName)
-    b.entity = struct('type', struct('name', typeName), 'local_identifier', id);
+if flat
+    b.id = id;
+    b.document_creation_timestamp = '2024-06-01T12:00:00.000Z';
+    if ~isempty(typeName)
+        b.entity_type = struct('name', typeName);
+        b.local_identifier = id;
+    end
+else
+    b.base = struct('id', id, 'creation_timestamp', '2024-06-01T12:00:00.000Z');
+    if ~isempty(typeName)
+        b.entity = struct('type', struct('name', typeName), 'local_identifier', id);
+    end
 end
 d = did2.document(b);
 end
