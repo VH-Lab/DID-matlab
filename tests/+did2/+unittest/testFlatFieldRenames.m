@@ -38,6 +38,7 @@ prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 nested = did2.unittest.helpers.useNestedSchema(testCase);
 testCase.TestData.nestedNames = namesOn(nested);
+testCase.TestData.nested = nested;   % stays the nested set's cache after the switch below
 [~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
 testCase.TestData.flatCopyNames = namesOn(flat);
 % rename the declarations in the flat copy, as the switched schema names them
@@ -140,6 +141,29 @@ verifyEqual(testCase, back.filenavigator.epochprobemap_class, 'ndi.epoch.epochpr
 verifyEqual(testCase, back.filenavigator.fileparameters, v1.filenavigator.fileparameters);
 verifyEqual(testCase, back.filenavigator.epochprobemap_fileparameters, ...
     v1.filenavigator.epochprobemap_fileparameters);
+end
+
+function testTheMigrationsSchemaCacheChoosesTheNames(testCase)
+% a migrator is called with no cache: did2.schema.renamedField asks the
+% cache the migration was given (did2.schema.migrationCache), not the
+% shared one. Here the shared set declares the new names and the
+% migration's SchemaCache is the nested set, which keeps the old ones.
+nested = testCase.TestData.nested;
+verifyFalse(testCase, nested.isFlat());
+verifyTrue(testCase, did2.schema.cache.shared().isFlat());
+restore = did2.schema.migrationCache('use', nested);
+verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifier');
+clear restore
+verifyEmpty(testCase, did2.schema.migrationCache(), 'the registration ends with its scope');
+verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifiers');
+% v1_to_v2 registers its SchemaCache for the call and no longer (here the
+% shared one: did2.build.document still builds against the shared cache)
+v1 = navBody('{ ''#\.rhd\>'' }', 'ndi.epoch.epochprobemap_daqsystem', ...
+    '{ ''(.*)epochprobemap.ndi'' }');
+out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'SchemaCache', did2.schema.cache.shared());
+verifyEmpty(testCase, out.quarantine);
+verifyEmpty(testCase, did2.schema.migrationCache(), 'v1_to_v2 leaves no registration behind');
 end
 
 % ===================== the reader string's format term ========================

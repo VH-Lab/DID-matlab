@@ -17,8 +17,10 @@ function name = renamedField(className, oldName, cache)
 %
 %   An OLDNAME that is not in did2.schema.fieldRenames is returned unchanged.
 %
-%   NAME = did2.schema.renamedField(CLASSNAME, OLDNAME, CACHE) asks CACHE
-%   instead of did2.schema.cache.shared().
+%   NAME = did2.schema.renamedField(CLASSNAME, OLDNAME, CACHE) asks CACHE.
+%   With no CACHE it asks the cache the migration in progress registered
+%   (did2.schema.migrationCache: v1_to_v2's `SchemaCache`), else
+%   did2.schema.cache.shared().
 %
 %   See also did2.schema.fieldRenames, did2.schema.renamedFieldOf.
 arguments
@@ -30,6 +32,9 @@ name = oldName;
 map = did2.schema.fieldRenames();
 if ~isfield(map, oldName)
     return;
+end
+if isempty(cache)
+    cache = did2.schema.migrationCache();   % the migration's SchemaCache, if any
 end
 if isempty(cache)
     cache = did2.schema.cache.shared();

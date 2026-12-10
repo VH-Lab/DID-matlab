@@ -242,6 +242,9 @@ end
 % run; a call with none held begins its own and leaves it held after it
 % returns, until the next such call (migrationReport 'call').
 closeReportCall = did2.convert.migrationReport('call'); %#ok<NASGU>
+% The migrators write the field names of the schema this call validates
+% against (did2.schema.renamedField asks did2.schema.migrationCache).
+restoreMigrationCache = did2.schema.migrationCache('use', options.SchemaCache); %#ok<NASGU>
 
 bodies = normaliseInput(v1Bodies);
 

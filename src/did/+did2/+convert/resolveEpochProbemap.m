@@ -324,6 +324,8 @@ end
 mintDepth = did2.convert.mintId('-depth');
 did2.convert.mintId('-push', '');
 restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
+% field names follow options.SchemaCache (did2.schema.migrationCache)
+restoreMigrationCache = did2.schema.migrationCache('use', options.SchemaCache); %#ok<NASGU>
 
 % The T19 TermRegistry check is left as the caller set it (armed by default),
 % so a term this pass builds that the registry does not hold is an error,
