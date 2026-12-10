@@ -71,7 +71,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(di), 'observation+logical')
 verifyEqual(testCase, depVal(di, 'entity_id'), 'ns_a_vis');
 verifyEmpty(testCase, depVal(di, 'instrument_id'), 'the system is named by acquisition_system_id');
 verifyEqual(testCase, depVal(di, 'acquisition_system_id'), sys);
-verifyEqual(testCase, char(di.statement.variable.node), 'EMPTY:0000372');
+verifyEqual(testCase, char(did2.document.blockOf(di, 'statement').variable.node), 'EMPTY:0000372');
 verifyEqual(testCase, sort(depVals(di, 'time_reference_id')), sort(anchors), ...
     'timed as the recording: the epoch anchor and its clock');
 
@@ -81,7 +81,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(ax), 'observation+voltage')
 verifyEqual(testCase, depVal(ax, 'entity_id'), rig);
 verifyEmpty(testCase, depVal(ax, 'instrument_id'));
 verifyEqual(testCase, depVal(ax, 'acquisition_system_id'), sys);
-verifyEqual(testCase, char(ax.statement.variable.node), 'EMPTY:0000375');
+verifyEqual(testCase, char(did2.document.blockOf(ax, 'statement').variable.node), 'EMPTY:0000375');
 
 % ao: a manipulation of the subject by the wired stimulator
 ao = ownerDoc(testCase, result, 'ao_group1_seg.nbf_#');
@@ -89,7 +89,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(ao), 'manipulation+voltage'
 verifyEqual(testCase, depVal(ao, 'entity_id'), 'ns_a_spec');
 verifyEqual(testCase, depVal(ao, 'instrument_id'), 'ns_a_vis');
 verifyEqual(testCase, depVal(ao, 'acquisition_system_id'), sys);
-verifyEqual(testCase, char(ao.statement.variable.node), 'EMPTY:0000371');
+verifyEqual(testCase, char(did2.document.blockOf(ao, 'statement').variable.node), 'EMPTY:0000371');
 end
 
 function testWithoutTheRigsDeviceTheRecordingKeepsEveryGroup(testCase)
@@ -176,7 +176,7 @@ for r = reshape(recorded, 1, [])
 end
 for w = reshape(recorded, 1, [])
     d = docById(result, w.id);
-    verifyEqual(testCase, char(d.directed_relation.relation.node), 'RO:0002170', ...
+    verifyEqual(testCase, char(did2.document.blockOf(d, 'directed_relation').relation.node), 'RO:0002170', ...
         'the channels are on a connected to relation');
 end
 

@@ -1653,11 +1653,12 @@ for k = 1:numel(final)
             keep(k) = any(strcmp(slot, kept));
         case 'ai_group1_seg.nbf_#'
             owners = {b.depends_on(strcmp({b.depends_on.name}, 'owner_id')).document_id};
-            rec = final{find(cellfun(@(x) strcmp(x.base.id, owners{1}), final), 1)};
+            rec = final{find(cellfun(@(x) strcmp(did2.document.idOf(x), owners{1}), final), 1)};
+            flat = ~isfield(b, 'base') && isfield(b, 'id');   % did-schema #414: fields at the top level
             tref = {rec.depends_on(strcmp({rec.depends_on.name}, 'time_reference_id')).document_id};
             b.document_class.class_name = 'sampled_body';
             cov = @(v, f, x) setfield(struct('variable', v, 'along', 1), f, x); %#ok<SFLD>
-            b.data = struct('dimensions', {{struct('term', T('om:Time', 'time'), 'n', 1500000, ...
+            dataBlk = struct('dimensions', {{struct('term', T('om:Time', 'time'), 'n', 1500000, ...
                 'chunk', 1e6), struct('term', T('NCIT:C44170', 'Channel'), 'n', 2)}}, ...
                 'covariates', {{struct('variable', T('om:Time', 'time'), 'along', 0, ...
                 'origin', 0, 'spacing', 1/30000), ...
@@ -1665,14 +1666,23 @@ for k = 1:numel(final)
                 cov(T('AFO:AFQ_0000202', 'signal offset configuration'), 'numeric', [0 0]), ...
                 cov(T('NCIT:C70774', 'Unit Conversion Factor'), 'numeric', [1 1]), ...
                 cov(T('EMPTY:0000374', 'time channel'), 'numeric', [1 1])}});
-            b.data_body.conditions = struct('variable', T('NCIT:C44170', 'Channel'), ...
+            bodyConditions = struct('variable', T('NCIT:C44170', 'Channel'), ...
                 'term', T('EMPTY:0000370', 'analog input channel'));
+            if flat
+                b.dimensions = dataBlk.dimensions;
+                b.covariates = dataBlk.covariates;
+                b.conditions = bodyConditions;
+            else
+                b.data = dataBlk;
+                b.data_body.conditions = bodyConditions;
+            end
             if ownOwner
                 acq = {rec.depends_on(strcmp({rec.depends_on.name}, 'acquisition_system_id')).document_id};
                 o = struct('document_class', struct('class_name', 'observation'), ...
                     'base', struct('id', 'own_owner'), ...
                     'depends_on', struct('name', [repmat({'time_reference_id'}, 1, numel(tref)), ...
                         repmat({'acquisition_system_id'}, 1, numel(acq))], 'document_id', [tref, acq]));
+                if flat; o = rmfield(o, 'base'); o.id = 'own_owner'; end
                 added{end+1} = o; %#ok<AGROW>
                 i = find(strcmp({b.depends_on.name}, 'owner_id'));
                 b.depends_on(i(1)).document_id = 'own_owner';
@@ -1684,6 +1694,11 @@ for k = 1:numel(final)
                 'observation', struct('conditions', struct('variable', ...
                     T('EMPTY:0000377', 'marker channel'), 'count', 1)), ...
                 'depends_on', struct('name', 'time_reference_id', 'document_id', tref(1)));
+            if flat
+                mk.id = 'mk_obs';
+                mk.conditions = mk.observation.conditions;
+                mk = rmfield(mk, {'base', 'observation'});
+            end
             added{end+1} = mk; %#ok<AGROW>
     end
 end
@@ -1692,6 +1707,11 @@ end
 
 function s = slotOf(b)
 s = '';
+if ~isfield(b, 'base') && isfield(b, 'id')
+    % a flat body (did-schema #414): its filename is at the top level
+    if isfield(b, 'filename') && ~isempty(b.filename); s = char(b.filename); end
+    return;
+end
 for blk = {'data_body', 'opaque_body'}
     if isfield(b, blk{1}) && isstruct(b.(blk{1})) && isfield(b.(blk{1}), 'filename') ...
             && ~isempty(b.(blk{1}).filename)
