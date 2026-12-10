@@ -265,6 +265,23 @@ jobs:
           echo "DID_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas" \
             >> "$GITHUB_ENV"
 
+      - name: Assemble did-schema main as the nested schema set (DID_NESTED_SCHEMA_PATH)
+        # The flat-layout tests (testBuildFlatLayoutReadBoth,
+        # testBuildFlatLayoutWriters, testBuildKindCells,
+        # testConvertReadsBothLayouts) compare a nested schema with a flat copy
+        # of it. When the did-schema ref above is flat (did-schema #469), they
+        # load this nested set instead (did2.unittest.helpers.useNestedSchema),
+        # as in test-builder.yml and test-migrators-quick.yml. Without it a flat
+        # run errors those 42 tests (useNestedSchema:noNestedSchema; run
+        # 48536552203 on did-schema claude/flat-kind-cells). did-schema main is
+        # nested until the switch (did-schema #414 step 8).
+        run: |
+          git clone -q --depth 1 https://github.com/Waltham-Data-Science/did-schema.git did-schema-main
+          mkdir -p "${GITHUB_WORKSPACE}/eta-schemas-nested"
+          python3 tools/assemble_schema_set.py did-schema-main/schemas "${GITHUB_WORKSPACE}/eta-schemas-nested"
+          echo "DENOMINATOR: $(ls "${GITHUB_WORKSPACE}/eta-schemas-nested" | wc -l) nested schema file(s) from did-schema main@$(git -C did-schema-main rev-parse --short HEAD)"
+          echo "DID_NESTED_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas-nested" >> "$GITHUB_ENV"
+
       - name: Set up MATLAB
         uses: matlab-actions/setup-matlab@v2
         with:
