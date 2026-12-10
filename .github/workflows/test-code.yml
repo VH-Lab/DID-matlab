@@ -123,7 +123,7 @@ jobs:
           # docs) now lives on main. Validate against main.
           # did-schema #88 (the shape the migrators are ported to) merged into
           # `main` on 2026-10-23, so the #88 branch pin moved to main.
-          ref: main
+          ref: claude/flat-kind-cells
           path: did-schema
 
       # ---------------------------------------------------------------
@@ -452,7 +452,7 @@ jobs:
           # docs) now lives on main. Validate against main.
           # did-schema #88 (the shape the migrators are ported to) merged into
           # `main` on 2026-10-23, so the #88 branch pin moved to main.
-          ref: main
+          ref: claude/flat-kind-cells
           path: did-schema
 
       - name: Assemble the did_v2 schema set (did-schema main, no tiers)
@@ -640,7 +640,7 @@ jobs:
           # docs) now lives on main. Validate against main.
           # did-schema #88 (the shape the migrators are ported to) merged into
           # `main` on 2026-10-23, so the #88 branch pin moved to main.
-          ref: main
+          ref: claude/flat-kind-cells
           path: did-schema
 
       # ---------------------------------------------------------------
