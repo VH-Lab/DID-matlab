@@ -158,6 +158,20 @@ jobs:
           # twice and finding no class (tools/assemble_schema_set.py).
           python3 tools/assemble_schema_set.py did-schema/schemas "${GITHUB_WORKSPACE}/eta-schemas"
 
+      - name: Assemble did-schema main as the nested schema set (DID_NESTED_SCHEMA_PATH)
+        # The flat-layout tests (testBuildFlatLayoutReadBoth,
+        # testBuildFlatLayoutWriters, testBuildKindCells) compare a nested schema
+        # with a flat copy of it. When the did-schema ref above is flat
+        # (did-schema #469), they load this nested set instead
+        # (did2.unittest.helpers.useNestedSchema). did-schema main is nested
+        # until the switch (did-schema #414 step 8).
+        run: |
+          git clone -q --depth 1 https://github.com/Waltham-Data-Science/did-schema.git did-schema-main
+          mkdir -p "${GITHUB_WORKSPACE}/eta-schemas-nested"
+          python3 tools/assemble_schema_set.py did-schema-main/schemas "${GITHUB_WORKSPACE}/eta-schemas-nested"
+          echo "DENOMINATOR: $(ls "${GITHUB_WORKSPACE}/eta-schemas-nested" | wc -l) nested schema file(s) from did-schema main@$(git -C did-schema-main rev-parse --short HEAD)"
+          echo "DID_NESTED_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas-nested" >> "$GITHUB_ENV"
+
       - name: Check out NDI-matlab's v1 templates at the locked main
         # [carried v1 validates against NDI templates] (Decided by Jess Haley,
         # 2026-10-27, did-schema V_eta_go_forward_class_audit.md): a document
