@@ -995,6 +995,47 @@ _EXPECTED_ROW = re.compile(r"'(\w+)'\s*,\s*'did2\.convert\.(\w+)'")
 
 _FATAL_LIST = re.compile(r"for\s+passField\s*=\s*\{(.*?)\}", re.S)
 
+_EXEMPT_LIST = re.compile(r"batchPassExempt\s*=\s*\{(.*?)\}", re.S)
+
+# THE EXEMPTIONS EACH PRODUCER RECORDS, pinned so they can only SHRINK
+# (VH-Lab/DID-matlab#640). The gate reads every field of the result, so a pass
+# is fatal unless its producer names it in `batchPassExempt`; these are the
+# exemptions the producers' own comments recorded when the gate was a hand-kept
+# list (runCorpusDiscovery: "FIVE PASSES ARE DELIBERATELY NOT IN THIS LIST";
+# testCorpusPRED: "NOTE, not a change"). Adding one here is a change of gate
+# and needs the team, not an edit.
+RECORDED_EXEMPT = {
+    "runCorpusDiscovery": {"response_parameters_fold", "openminds_citations",
+                           "generic_file_fold", "valid_interval_decompose",
+                           "region_part_resolution"},
+    "testCorpusPRED": {"response_parameters_fold", "openminds_citations"},
+}
+
+
+def _exempt_fields(text):
+    """The report fields TEXT names in `batchPassExempt = {...}`; None if none."""
+    blocks = _EXEMPT_LIST.findall(_strip_matlab_comments(text))
+    if not blocks:
+        return None
+    out = set()
+    for block in blocks:
+        out |= set(re.findall(r"'(\w+)'", block))
+    return out
+
+
+def _fatal_fields(text):
+    """The report fields whose failure fails the run at this producer: every
+    guarded call not named in `batchPassExempt`, when the producer calls the
+    every-field gate; else the old hand-kept `for passField` list."""
+    body = _strip_matlab_comments(text)
+    if "requireBatchPassesSucceeded" in body:
+        exempt = _exempt_fields(text) or set()
+        return set(f for f, _fn in _guarded_calls(text)) - exempt
+    fatal = set()
+    for block in _FATAL_LIST.findall(body):
+        fatal |= set(re.findall(r"'(\w+)'", block))
+    return fatal
+
 
 def _strip_matlab_comments(text):
     """Drop whole-line %-comments. DELIBERATELY CRUDE, and the direction of the
@@ -1098,9 +1139,7 @@ def test_the_two_mutating_passes_are_guarded_and_fatal_at_both_producers():
     for site in producers:
         text = _read(CALL_SITES[site])
         calls = _guarded_calls(text)
-        fatal = set()
-        for block in _FATAL_LIST.findall(_strip_matlab_comments(text)):
-            fatal |= set(re.findall(r"'(\w+)'", block))
+        fatal = _fatal_fields(text)
         for field, fn in sorted(wanted.items()):
             guarded = (field, fn) in calls
             is_fatal = field in fatal
@@ -1120,6 +1159,64 @@ def test_the_two_mutating_passes_are_guarded_and_fatal_at_both_producers():
                     "already fatal; guarding them without this is a silent "
                     "downgrade" % (field, site))
     assert not problems, "\n  ".join(["mutating-pass wiring:"] + problems)
+
+
+def test_every_guarded_pass_is_fatal_unless_recorded_exempt():
+    """VH-Lab/DID-matlab#640: a thrown batch pass must fail the corpus run.
+
+    In corpus run 48655007217 `resolveValidIntervals` threw on every corpus and
+    JH, B, Dab and PRED passed, because each producer gated a hand-kept list of
+    report fields and that pass was in neither the list nor (at PRED) any
+    recorded exemption. Each producer must now (a) call the every-field gate
+    `requireBatchPassesSucceeded` with its `batchPassExempt` and assert on its
+    message, (b) keep no hand-kept `for passField` list, (c) exempt only passes
+    it composes, and (d) exempt nothing beyond what it had recorded.
+    """
+    print("\n--- every-field batch-pass gate: %d producer(s) ---"
+          % len(RECORDED_EXEMPT))
+    problems = []
+    for site in sorted(RECORDED_EXEMPT):
+        text = _read(CALL_SITES[site])
+        body = _strip_matlab_comments(text)
+        calls = set(f for f, _fn in _guarded_calls(text))
+        exempt = _exempt_fields(text)
+        gate = re.search(
+            r"requireBatchPassesSucceeded\s*\([^;]*?batchPassExempt\s*\)",
+            body, re.S)
+        asserted = re.search(r"verifyEmpty\s*\(\s*testCase\s*,\s*"
+                             r"batchPassGateFailure", body)
+        print("  %-20s %d guarded pass(es), %s exempt, gate:%s asserted:%s"
+              % (site, len(calls),
+                 "NO LIST" if exempt is None else len(exempt),
+                 "yes" if gate else "NO", "yes" if asserted else "NO"))
+        for field in sorted(calls - (exempt or set())):
+            print("    fatal   %s" % field)
+        for field in sorted(exempt or set()):
+            print("    exempt  %s" % field)
+        if not calls:
+            problems.append("%s: no guarded call found -- 'did not look', not "
+                            "'all gated'" % site)
+        if exempt is None:
+            problems.append("%s: no `batchPassExempt = {...}` list" % site)
+            exempt = set()
+        if not gate:
+            problems.append("%s does not call requireBatchPassesSucceeded(..., "
+                            "batchPassExempt)" % site)
+        if not asserted:
+            problems.append("%s does not verifyEmpty the gate's message "
+                            "(batchPassGateFailure)" % site)
+        if _FATAL_LIST.search(body):
+            problems.append("%s still holds a hand-kept `for passField` list; "
+                            "a pass missing from it is not gated" % site)
+        phantom = exempt - calls
+        if phantom:
+            problems.append("%s exempts report field(s) it does not compose: %s"
+                            % (site, sorted(phantom)))
+        widened = exempt - RECORDED_EXEMPT[site]
+        if widened:
+            problems.append("%s exempts field(s) beyond its recorded "
+                            "exemption: %s" % (site, sorted(widened)))
+    assert not problems, "\n  ".join(["batch-pass gate:"] + problems)
 
 
 def test_no_pass_is_left_without_a_report():

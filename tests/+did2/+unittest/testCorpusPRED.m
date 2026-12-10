@@ -484,14 +484,29 @@ did2.unittest.helpers.writeCorpusReport('PRED', result, reasons);
 % where a throw was already fatal. Guarding them 2026-08-11 protects the
 % artifact; omitting them from this list would have silently downgraded two
 % hard failures to log lines.
-for passField = {'deferred_bath_resolution', 'dataset_entity_resolution', ...
-                 'epoch_mint', 'generic_file_fold'}
-    failMsg = did2.unittest.helpers.batchPassFailure(result, passField{1});
-    verifyEmpty(testCase, failMsg, sprintf( ...
-        ['PRED: batch post-pass `%s` FAILED; its documents are in pass-1 ' ...
-         'form and the corpus report records this under %s.pass_failed: %s'], ...
-        passField{1}, passField{1}, failMsg));
+% THE GATE READS EVERY FIELD OF RESULT (VH-Lab/DID-matlab#640). It used to read
+% a hand-kept list of four fields, so a pass in neither that list nor the note
+% above was not gated at all: in corpus run 48655007217
+% `did2.convert.resolveValidIntervals` threw here and PRED passed. Now every
+% guarded pass is fatal unless it is named in `batchPassExempt`, which holds the
+% passes the note above names, unchanged (changing them is the team's call).
+% `lawn_plate_subjects` is named there but is not a pass this file composes, so
+% it is not in `batchPassExempt` (an exemption must name a composed pass,
+% tools/test_batch_pass_wiring.py).
+batchPassExempt = {'response_parameters_fold', 'openminds_citations'};
+batchPassGateFailure = '';
+try
+    did2.unittest.helpers.requireBatchPassesSucceeded('PRED', result, ...
+        batchPassExempt);
+catch bpErr
+    if ~strcmp(bpErr.identifier, 'did2:unittest:batchPassFailed')
+        rethrow(bpErr);
+    end
+    batchPassGateFailure = bpErr.message;
 end
+verifyEmpty(testCase, batchPassGateFailure, sprintf( ...
+    ['PRED: %s (the corpus report records each under ' ...
+     '<field>.pass_failed)'], batchPassGateFailure));
 % [unaccounted source fails the run] (Jess Haley, 2026-11-30; DID-matlab
 % #536): a v1 source the whole-batch round trip counted under no reason
 verifyEmpty(testCase, sourcesUnaccountedFailure, sprintf( ...

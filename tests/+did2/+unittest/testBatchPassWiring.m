@@ -1196,6 +1196,74 @@ verifyEmpty(testCase, did2.unittest.helpers.batchPassFailure( ...
     struct('fake_report', struct('ran', true)), 'fake_report'));
 end
 
+% ===================== the corpus-run gate (VH-Lab/DID-matlab#640) =======
+%
+% In corpus run 48655007217 `did2.convert.resolveValidIntervals` threw on every
+% corpus and JH, B, Dab and PRED passed: the drivers asserted on a hand-kept
+% list of report fields and this pass was not in it. The drivers now call
+% requireBatchPassesSucceeded, which reads every field of the result. These
+% tests inject a throwing pass through the same guard the drivers use and
+% assert the gate fails the run, naming the pass.
+
+function testAThrowingPassFailsTheRunAndIsNamed(testCase)
+r = struct('migrated', {{}});
+r = did2.unittest.helpers.runBatchPass(r, 'did2.convert.okFake', ...
+    'ok_report', @okFakePass);
+% A report field no driver list ever named: the gate must find it unaided.
+r = did2.unittest.helpers.runBatchPass(r, 'did2.convert.unlistedFake', ...
+    'never_listed_report', @throwingPass);
+verifyError(testCase, ...
+    @() did2.unittest.helpers.requireBatchPassesSucceeded('fake', r, {}), ...
+    'did2:unittest:batchPassFailed');
+try
+    did2.unittest.helpers.requireBatchPassesSucceeded('fake', r, ...
+        {'some_other_report'});
+    verifyFail(testCase, 'a thrown batch pass did not fail the gate');
+catch err
+    verifyEqual(testCase, err.identifier, 'did2:unittest:batchPassFailed');
+    verifySubstring(testCase, err.message, 'did2.convert.unlistedFake');
+    verifySubstring(testCase, err.message, 'never_listed_report');
+    verifySubstring(testCase, err.message, 'deliberate failure');
+    % The pass that succeeded is not named.
+    verifyFalse(testCase, contains(err.message, 'did2.convert.okFake'));
+end
+end
+
+function testAPassThatReportsNothingFailsTheRun(testCase)
+r = did2.unittest.helpers.runBatchPass(struct('migrated', {{}}), ...
+    'did2.convert.silentFake', 'silent_report', @silentPass);
+verifyError(testCase, ...
+    @() did2.unittest.helpers.requireBatchPassesSucceeded('fake', r, {}), ...
+    'did2:unittest:batchPassFailed');
+end
+
+function testTheGateIsQuietWhenEveryPassSucceeded(testCase)
+r = did2.unittest.helpers.runBatchPass(struct('migrated', {{}}), ...
+    'did2.convert.okFake', 'ok_report', @okFakePass);
+failed = did2.unittest.helpers.requireBatchPassesSucceeded('fake', r, {});
+verifyEmpty(testCase, failed);
+end
+
+function testAnExemptPassIsReportedButNotFatal(testCase)
+% Exemptions are the callers' recorded decisions; the gate honours exactly the
+% fields it is given and no others.
+r = did2.unittest.helpers.runBatchPass(struct('migrated', {{}}), ...
+    'did2.convert.exemptFake', 'exempt_report', @throwingPass);
+failed = did2.unittest.helpers.requireBatchPassesSucceeded('fake', r, ...
+    {'exempt_report'});
+verifyEqual(testCase, failed, {'did2.convert.exemptFake'});
+r = did2.unittest.helpers.runBatchPass(r, 'did2.convert.unlistedFake', ...
+    'never_listed_report', @throwingPass);
+verifyError(testCase, ...
+    @() did2.unittest.helpers.requireBatchPassesSucceeded('fake', r, ...
+        {'exempt_report'}), ...
+    'did2:unittest:batchPassFailed');
+end
+
+function r = okFakePass(r)
+r.ok_report = struct('ran', true);
+end
+
 % ===================== the passes refuse another target ==================
 
 function testEpochMintRefusesANonVEtaTarget(testCase)
