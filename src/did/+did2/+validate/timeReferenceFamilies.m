@@ -943,11 +943,11 @@ end
 
 function id = trfBodyId(body)
 %TRFBODYID The document's own id, or '' -- the key the batch index is built on.
+%   `base.id` on a nested body, `id` on a flat one (did-schema #414;
+%   did2.document.idOf reads either).
 id = '';
-if ~isstruct(body) || ~isscalar(body) || ~isfield(body, 'base'); return; end
-bs = body.base;
-if ~isstruct(bs) || ~isscalar(bs) || ~isfield(bs, 'id'); return; end
-id = trfChar(bs.id);
+if ~isstruct(body) || ~isscalar(body); return; end
+id = trfChar(did2.document.idOf(body));
 end
 
 function nm = trfBaseName(body)
