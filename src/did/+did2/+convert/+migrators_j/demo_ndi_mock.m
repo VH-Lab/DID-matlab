@@ -77,13 +77,6 @@ function v2Body = demo_ndi_mock(preBody)
 %   document, carry-100 (private/jRawAccount, jRawCarry), where the fold
 %   refused it before (an error, so a quarantine). did2.convert.roundtrip.demoNDIMock
 %   rebuilds the v1 document; testRawV1RoundTripDemo compares the two.
-%
-%   CARRIED WHOLE AS v1 WHERE V2 HAS NO `demo` (Decided by Jess Haley,
-%   2026-12-10 [demo stays v1], did-schema did_v2_go_forward_class_audit.md):
-%   on a schema that retires the V2 `demo` class the document is returned
-%   unchanged, citing its carry register row (private/jDemoCarried); on a
-%   schema that still holds `demo` (did-schema `main` until it retires) the
-%   fold below runs as before.
 arguments
     preBody (1,1) struct
 end
@@ -95,12 +88,6 @@ end
     'demoNDI', {{'value'}}, 'demoNDIMock', {{}}, 'mock', {{'ismock'}}, ...
     'files', {{'file_list', 'file_info'}}), {});
 if jRawCarry('demo_ndi_mock', preBody, collision, unplaced, 'carry-100')
-    v2Body = {preBody};
-    return;
-end
-% [demo stays v1]: no V2 `demo` in the loaded schema -> carried whole as v1
-% (after the raw read, so a field outside the template still cites carry-100)
-if jDemoCarried(preBody, 'demo_ndi_mock')
     v2Body = {preBody};
     return;
 end
