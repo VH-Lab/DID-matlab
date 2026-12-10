@@ -35,6 +35,26 @@ verifyFalse(testCase, any(strcmp(got, 'R|S1|relation_time')), ...
 verifyEqual(testCase, report.relation_fallbacks, 0);
 end
 
+function testASessionsExtentIsFoundByItsFrame(testCase)
+% [a session's extent is framed by the session] (Jess Haley, 2026-12-03): a
+% session entity names no time (T1: entities hold identity); its extent is
+% the time whose frame_id is the session, and a timed relation is compared
+% with that
+docs = instantGraph();
+for k = 1:numel(docs)
+    if any(strcmp(docs(k).id, {'S1', 'S2'}))
+        docs(k).edges = struct('name', {}, 'target', {});
+    end
+end
+rows = did2.database.deriveSessionMembership(docs, passes());
+got = keysOf(rows);
+verifyTrue(testCase, any(strcmp(got, 'R|S2|relation_time')));
+verifyFalse(testCase, any(strcmp(got, 'R|S1|relation_time')), ...
+    'the relation is on day 2 only; S1''s extent, found by its frame, is day 1');
+verifyFalse(testCase, any(startsWith(got, 'R|') & endsWith(got, '|relation_time_fallback')), ...
+    'both extents are on the relation''s clock, so there is no fallback');
+end
+
 function testADistributiveAssertionReachesTheMembers(testCase)
 rows = did2.database.deriveSessionMembership(instantGraph(), passes());
 got = keysOf(rows);
