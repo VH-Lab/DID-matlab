@@ -61,24 +61,22 @@ classdef cache < handle
     %          MEMBERSHIP is still out of scope (NDIC.txt lives in
     %          VH-Lab/ndi-ontology-matlab).
     %
-    %   TWO ARE ARMED BY DEFAULT (2026-08-10, team's call) AND THE THIRD IS
-    %   NOT. This header read "BOTH DEFAULT TO OFF" for as long as that was
-    %   true and for a while after it was not -- the same header-vs-state
-    %   staleness the schema repo documents. The authority for the defaults
-    %   is `strictMode` below, and it is where the reasoning lives:
+    %   ALL THREE ARE ARMED BY DEFAULT. The authority for the defaults is
+    %   `strictMode` below, and it is where the reasoning lives:
     %
-    %     #38 NonVacuousFields      ARMED    -- 0 measured cost
-    %     #37 RequiredDependencies  ARMED    -- 7,233 measured cost, ON PURPOSE
-    %     #32 BindingConformance    DISARMED -- cost NEVER MEASURED
+    %     #38 NonVacuousFields      ARMED  -- 0 measured cost
+    %     #37 RequiredDependencies  ARMED  -- 7,233 measured cost, ON PURPOSE
+    %     #32 BindingConformance    ARMED  -- 0 measured cost (2026-12)
     %
-    %   The third default is the odd one out on purpose. Its cost is now
-    %   counted: 0 refused on the six corpora (B1), but armed it refuses
-    %   name-only variables that NDI's writers, DID passes and the builder
-    %   tests write. It stays off until every such variable has a
-    %   registered term ([nested check lands before arming], Decided by
-    %   Jess Haley, 2026-12-03, did-schema did_v2_go_forward_class_audit.md;
-    %   see strictMode). It reaches nested bound fields too
-    %   (validateNestedBindings).
+    %   #32 was armed under two decisions of Jess Haley, 2026-12-03
+    %   (did-schema did_v2_go_forward_class_audit.md): [binding check armed
+    %   after a corpus count] ("if it refuses nothing, it is armed by
+    %   default") and [nested check lands before arming] step (4) (armed
+    %   once every name-only variable writers emit has a registered term).
+    %   Measured armed: 0 quarantined on every DID corpus (DID-matlab#601,
+    %   94ecf18e), and NDI-matlab V2 green with it armed (see strictMode).
+    %   Tracked in Waltham-Data-Science/did-schema#89. It reaches nested
+    %   bound fields too (validateNestedBindings).
     %
     %   THE TWO ARMED ONES WERE ARMED ON OPPOSITE EVIDENCE, and that
     %   distinction must not be flattened back out. #38 costs nothing
@@ -101,9 +99,8 @@ classdef cache < handle
     %   Set them per-process with did2.schema.cache.strictMode, or per-CI-
     %   job with the environment variables DID_ENFORCE_REQUIRED_DEPENDENCIES,
     %   DID_ENFORCE_NONVACUOUS_FIELDS and DID_ENFORCE_BINDING_CONFORMANCE.
-    %   The first two are armed, so an explicit 0/false/no/off DISARMS them;
-    %   the third is disarmed, so an explicit 1/true/yes/on ARMS it. In both
-    %   directions an unset or misspelled value leaves the switch as it was.
+    %   All three are armed, so an explicit 0/false/no/off DISARMS one; an
+    %   unset or misspelled value leaves it armed.
     %
     %   did2.schema.cache Static Methods:
     %       shared          - return the process-wide singleton cache.
@@ -2023,16 +2020,10 @@ classdef cache < handle
             %     DID_ENFORCE_REQUIRED_DEPENDENCIES
             %     DID_ENFORCE_NONVACUOUS_FIELDS
             %     DID_ENFORCE_BINDING_CONFORMANCE
-            %   For the first two -- which are ARMED by default -- '0',
-            %   'false', 'no' or 'off' (any case) DISARM, and anything
-            %   else, including unset and a typo, leaves them armed.
-            %   BindingConformance is the other way round because it is
-            %   DISARMED by default: '1', 'true', 'yes' or 'on' arm it,
-            %   anything else including unset leaves it off. The two
-            %   readers are envFlagIsOff and envFlag respectively, and
-            %   each is written so that the SAFE reading survives a typo:
-            %   a default-on switch stays on, a default-off switch stays
-            %   off.
+            %   All three are ARMED by default: '0', 'false', 'no' or 'off'
+            %   (any case) DISARM one, and anything else, including unset
+            %   and a typo, leaves it armed (envFlagIsOff: a default-on
+            %   switch stays on through a typo).
             %
             %     BindingConformance   #32 (T8). A `constraints.binding`
             %                          that states BOTH strength:required
@@ -2040,30 +2031,10 @@ classdef cache < handle
             %                          value that does not conform, with
             %                          did2:validation:bindingValueMissing,
             %                          :bindingNodeMalformed or
-            %                          :bindingValueNotInSet.
-            %
-            %                          DISARMED BY DEFAULT, and unlike the
-            %                          two above this is NOT a cost that has
-            %                          been measured -- it is a cost that is
-            %                          KNOWN to be non-zero in at least one
-            %                          direction. `epoch_clock` and the two
-            %                          clock/relation fields carry
-            %                          strength:required inline value sets,
-            %                          and no census has ever counted how
-            %                          many migrated documents hold a value
-            %                          outside them. Arming it blind would be
-            %                          the 2,484-quarantine mistake again.
-            %                          Arm it on a DISCOVERY run, read the
-            %                          per-class/per-reason quarantine
-            %                          rollup, then decide.
-            %
-            %                          NOTHING HERE HAS BEEN EXECUTED. There
-            %                          is no MATLAB in the environment this
-            %                          switch was written in, so the
-            %                          behaviour described above is the
-            %                          intended design and is UNVERIFIED;
-            %                          tests/+did2/+unittest/testBindingConformance.m
-            %                          is its written-but-unrun specification.
+            %                          :bindingValueNotInSet. Armed by
+            %                          default since 2026-12 on a measured
+            %                          cost of 0; see the comment on its
+            %                          entry below.
             persistent state
             if isempty(state) || (nargin == 1 && isequal(varargin{1}, '-reset'))
                 state = struct( ...
@@ -2118,54 +2089,43 @@ classdef cache < handle
                     ... than a document that validates while saying nothing.
                     'NonVacuousFields', ...
                         ~did2.schema.cache.envFlagIsOff('DID_ENFORCE_NONVACUOUS_FIELDS'), ...
-                    ... #32 (T8). DISARMED BY DEFAULT, and deliberately the
-                    ... OPPOSITE of the two switches above -- envFlag, not
-                    ... ~envFlagIsOff -- so that unset and a typo both leave it
-                    ... OFF.
+                    ... #32 (T8). ARMED BY DEFAULT (2026-12), the same
+                    ... ~envFlagIsOff shape as the two switches above: only an
+                    ... explicit 0/false/no/off disarms it, and a typo leaves it
+                    ... armed. It reaches bound fields at any depth
+                    ... (validateNestedBindings).
                     ...
-                    ... ARMING WAITS FOR [nested check lands before arming]
-                    ... (Decided by Jess Haley, 2026-12-03, did-schema
-                    ... did_v2_go_forward_class_audit.md): the check now reaches
-                    ... bound fields at any depth ([binding check reaches
-                    ... nested fields]) and lands OFF; it is armed only once
-                    ... every name-only variable production code writes has a
-                    ... registered term. Measured: on the six corpora it
-                    ... refuses nothing (B1 count, Test code 47174724428 and
-                    ... Soph 47174728919; armed again on DID-matlab#601 head
-                    ... 94ecf18e, 0 quarantined on every corpus), but armed it
-                    ... refused name-only variables in DID's builder tests,
-                    ... two DID passes and NDI's writers (DID-matlab#601).
-                    ... The paragraphs below predate that count.
+                    ... Armed under two decisions of Jess Haley, 2026-12-03
+                    ... (did-schema did_v2_go_forward_class_audit.md):
+                    ... [binding check armed after a corpus count] -- "if it
+                    ... refuses nothing, it is armed by default" -- and
+                    ... [nested check lands before arming] step (4) -- armed
+                    ... once every name-only variable writers emit has a
+                    ... registered term. Tracked in
+                    ... Waltham-Data-Science/did-schema#89.
                     ...
-                    ... THE JUSTIFICATION IS EVIDENCE, NOT CAUTION. The two
-                    ... switches above were armed on a MEASURED cost (0 vacuous
-                    ... fields) or on an explicit team instruction to accept a
-                    ... measured one (7,233 empty edges). This one has neither:
-                    ... NO census has ever counted a binding violation, because
-                    ... nothing has ever read `binding`. The corpus is green on
-                    ... 627,526 documents across six corpora -- corpus run
-                    ... 31441923369 (`caf710b`), the rollup quoted in
-                    ... +did2/+convert/resolveSessionAnchors.m:14-15 -- and that
-                    ... green says nothing whatever about this rule: it was not
-                    ... being checked. Arming an unmeasured gate on a
-                    ... 600k-document corpus is precisely the mistake the
-                    ... RequiredDependencies comment above records.
+                    ... MEASURED COST, armed:
+                    ...  - DID corpora: 0 quarantined on every corpus
+                    ...    (DID-matlab#601 head 94ecf18e; earlier B1 count
+                    ...    Test code 47174724428, Soph 47174728919).
+                    ...  - NDI-matlab V2 with DID_ENFORCE_BINDING_CONFORMANCE=1
+                    ...    (branch claude/armed-binding-final-ndi): NDI test
+                    ...    suite run 48584628192 success, Haley import
+                    ...    48584640960 success, end-to-end 48612795566
+                    ...    success, Dab 48601307548 with 0
+                    ...    bindingNodeMalformed (its two failures were
+                    ...    unrelated and are fixed on V2 by NDI-matlab#1390
+                    ...    and #1383). The last name-only writer was fixed by
+                    ...    NDI-matlab#1391 (51fda4cf).
                     ...
-                    ... AND THE COST IS KNOWN TO BE NON-ZERO SOMEWHERE. Seven
-                    ... V_eta fields declare strength:required WITH an inline
-                    ... admissible set (the four did_clocktype carriers, the two
-                    ... frequency_filter fields, relative_reference's OWL-Time
-                    ... relation). Whether a migrated document ever holds a value
-                    ... outside those sets is UNKNOWN, which is exactly the state
-                    ... in which a gate must not be armed.
-                    ...
-                    ... The three fields #32 increment 2 bound -- variable,
-                    ... method, purpose -- are `preferred`, and checkBinding
-                    ... rejects only on `required`. So even armed, they do not
-                    ... reject today: the strength on the field and this switch
-                    ... are two independent brakes.
+                    ... The same caveat as NonVacuousFields: the corpora are a
+                    ... SAMPLE, so "0 measured" is weaker than "0 possible". A
+                    ... dataset still to migrate, or a writer outside these
+                    ... suites, could trip it; the intended outcome then is a
+                    ... loud refusal, and DID_ENFORCE_BINDING_CONFORMANCE=0
+                    ... turns it off if an operator needs to.
                     'BindingConformance', ...
-                        did2.schema.cache.envFlag('DID_ENFORCE_BINDING_CONFORMANCE'), ...
+                        ~did2.schema.cache.envFlagIsOff('DID_ENFORCE_BINDING_CONFORMANCE'), ...
                     ... Tenet T19 (DID-schema V_eta_term_registry_plan.md,
                     ... Jess Haley 2026-10-20: "error until the term is
                     ... registered"). ARMED BY DEFAULT: did2.build refuses an
@@ -2782,15 +2742,11 @@ classdef cache < handle
             %
             %   THREE GATES, ALL OF WHICH MUST OPEN, so that a binding that
             %   says nothing checkable cannot reject anything:
-            %     1. strictMode('BindingConformance') -- DISARMED by
-            %        default. See strictMode for why: no census has ever
-            %        measured a binding violation, so the cost is unknown,
-            %        and seven fields carry strength:required inline sets.
+            %     1. strictMode('BindingConformance') -- ARMED by default
+            %        since 2026-12 (0 measured cost; see strictMode).
             %     2. strength == 'required'. `preferred` and `suggested`
             %        are advisory BY DEFINITION; a validator that rejected
-            %        them would make the word meaningless. This is why the
-            %        three fields #32 bound (variable/method/purpose,
-            %        `preferred`) do not reject even with the switch armed.
+            %        them would make the word meaningless.
             %     3. the binding names something checkable. A binding of
             %        {strength: required} alone, or one whose only content
             %        is `keyed_by` or `term_set`, has nothing behind it --
@@ -4423,9 +4379,9 @@ classdef cache < handle
                     case 'binding'
                         % #32 (T8). The SIXTH constraint keyword, and the
                         % first one that is gated: see checkBinding, and
-                        % strictMode('BindingConformance') which is
-                        % DISARMED by default. With the switch off this
-                        % call returns before it looks at the value.
+                        % strictMode('BindingConformance') (armed by
+                        % default). With the switch off this call returns
+                        % before it looks at the value.
                         % Bound fields nested inside this one are checked
                         % by validateNestedBindings, through the same
                         % checkBinding.
