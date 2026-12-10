@@ -11,7 +11,8 @@ function out = migrationCache(action, cache)
 %   RESTORE = did2.schema.migrationCache('use', CACHE) registers CACHE for
 %   as long as RESTORE (an onCleanup) lives, then puts back the cache
 %   registered before (so a batch pass called inside v1_to_v2 nests). An
-%   empty CACHE registers nothing: the one registered around it stays.
+%   empty or missing CACHE registers nothing: the one registered around it
+%   stays.
 %   did2.convert.v1_to_v2, did2.convert.foldGenericFiles and
 %   did2.convert.resolveEpochProbemap register their `SchemaCache`.
 %
@@ -23,6 +24,9 @@ if nargin < 1
 end
 switch action
     case 'use'
+        if nargin < 2
+            cache = [];
+        end
         prev = current;
         if ~isempty(cache)
             current = cache;

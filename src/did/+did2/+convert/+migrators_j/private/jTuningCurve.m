@@ -284,7 +284,17 @@ if ischar(rt) && ~isempty(rt)
     if ~isempty(h); value.harmonic = h; end
 end
 co = getf(props, {'coordinates'});
-if ischar(co) && ~isempty(co); value.coordinates = co; end
+if ischar(co) && ~isempty(co)
+    % [one type per value slot path] V1 (Decided by Jess Haley, 2026-12-02,
+    % did-schema did_v2_go_forward_class_audit.md): the closed list
+    % compass | cartesian is `angle_convention` once the schema in use
+    % declares it (did-schema #414); `coordinates` before
+    if jSchemaHasPath('tuning_curve', {'value', 'angle_convention'})
+        value.angle_convention = co;
+    else
+        value.coordinates = co;
+    end
+end
 % every other `properties` field was read by nothing and listed nowhere: it is
 % unplaced too ([generic stage is lossless], Jess Haley, 2026-10-25)
 readProps = {'response_units', 'responseUnits', 'response_type', 'responseType', 'coordinates'};
