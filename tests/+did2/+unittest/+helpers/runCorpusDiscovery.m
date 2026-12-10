@@ -56,6 +56,16 @@ arguments
     % Used by testFailureFixtures for fixtures tools/extract_failure_fixtures.py
     % wrote; the corpus driver is otherwise unchanged.
     options.CorpusDir char = ''
+    % A function handle [BODIES, INFO] = F(BODIES) that keeps a subset of the
+    % documents read, applied before anything else sees them. Empty (the
+    % default) keeps every document, so a corpus that does not pass one runs
+    % exactly as before. testCorpusDab passes
+    % did2.unittest.helpers.keepDabrowskaBodies (VH-Lab/DID-matlab#637; Decided
+    % by Jess Haley, 2026-12-10, did-schema did_v2_go_forward_class_audit.md
+    % [DID Dab test reads only Dabrowska]). INFO must carry documents_read,
+    % documents_kept and documents_excluded; it is printed as a DENOMINATOR
+    % line and persisted in the corpus report as `corpus_filter`.
+    options.BodyFilter = []
 end
 
 did2.unittest.helpers.installSchemaPath(testCase, sprintf('skipping %s corpus test', corpusName));
@@ -81,6 +91,29 @@ verifyGreaterThan(testCase, numel(files), 0, ...
 bodies = cell(numel(files), 1);
 for k = 1:numel(files)
     bodies{k} = fileread(fullfile(files(k).folder, files(k).name));
+end
+
+% THE CORPUS FILTER (VH-Lab/DID-matlab#637), when the caller passed one. The
+% denominator is printed first and unconditionally: documents read, kept and
+% excluded. Every count below this point (the summary `total`, the source
+% census, the round trip) is over the KEPT documents only.
+corpusFilter = [];
+if ~isempty(options.BodyFilter)
+    nRead = numel(bodies);
+    [bodies, corpusFilter] = options.BodyFilter(bodies);
+    fprintf(['  DENOMINATOR (%s corpus filter %s): documents read %d, kept %d, ' ...
+             'excluded %d\n'], corpusName, corpusFilter.name, nRead, ...
+        numel(bodies), nRead - numel(bodies));
+    if isfield(corpusFilter, 'sessions_kept')
+        fprintf('  %s sessions kept: %s\n', corpusName, ...
+            strjoin(cellstr(corpusFilter.sessions_kept), ', '));
+    end
+    verifyEqual(testCase, corpusFilter.documents_read, nRead, ...
+        'corpus filter reports a different documents_read than the driver read');
+    verifyEqual(testCase, corpusFilter.documents_kept + corpusFilter.documents_excluded, ...
+        nRead, 'corpus filter kept + excluded does not equal documents read');
+    verifyGreaterThan(testCase, numel(bodies), 0, ...
+        sprintf('corpus filter %s kept no document of %d read', corpusFilter.name, nRead));
 end
 
 % T19 COLLECTION (did-schema #88 port, 2026-10-21): v1_to_v2 disarms the
@@ -757,6 +790,11 @@ catch diErr
     fprintf('dose ingredient census skipped: %s\n', diErr.message);
 end
 
+% Set here, just before the write, so no batch pass that rebuilds `result` can
+% drop it (VH-Lab/DID-matlab#637).
+if ~isempty(corpusFilter)
+    result.corpus_filter = corpusFilter;
+end
 reasons = did2.unittest.helpers.topQuarantineReasons(result.quarantine);
 reportPath = did2.unittest.helpers.writeCorpusReport(corpusName, result, reasons);
 
