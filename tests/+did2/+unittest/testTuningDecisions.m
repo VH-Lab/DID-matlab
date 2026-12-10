@@ -382,7 +382,7 @@ verifyEmpty(testCase, out.migration_report.gaps, 'a defect is not a gap');
 verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(repeated.base.id)));
 % the document is the same as with distinct frequencies but for the
 % frequencies themselves: the fits are written as v1 wrote them
-mf = asCell(leaf.contrast_sensitivity.value.model_fit);
+mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
 verifyEqual(testCase, numel(mf), 3 * numel(sf));
 r = did2.convert.roundtrip.check(repeated, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'contrast sensitivity, repeated frequency', {});
