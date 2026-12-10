@@ -11,16 +11,15 @@ function name = dateLeaf(cache)
 %   UTC), it gains an optional `zone`, and its `precision` field is dropped
 %   (the text carries it). Writers change first (did-schema CLAUDE.md,
 %   "Changes the siblings must follow land in the siblings first"), so a
-%   writer asks the schema which leaf it declares, as did2.convert.timeModel
-%   does for the time model: 'datetime' when the schema has that class,
-%   else 'date' (today's did-schema `main`).
+%   writer asked the schema which leaf it declared while both shapes were
+%   live. Every did-schema branch DID-matlab reads now declares `datetime`
+%   (did-schema #449), so the `date` fallback is removed, as the old-shape
+%   time writers were (c547ee85): NAME is always 'datetime'. CACHE is
+%   accepted and unused, so callers are unchanged.
 %
 %   See also did2.convert.dateValue, did2.convert.dateText.
-if nargin < 1 || isempty(cache)
-    cache = did2.schema.cache.shared();
+if nargin < 1
+    cache = []; %#ok<NASGU>
 end
-name = 'date';
-if cache.hasClass('datetime')
-    name = 'datetime';
-end
+name = 'datetime';
 end
