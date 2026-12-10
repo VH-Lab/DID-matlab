@@ -811,9 +811,14 @@ function testNoMigratorCarryTableHoldsTheNineClasses(testCase)
 verifyEqual(testCase, sort(names), sort({'animalsubject', 'demoNDISeries', ...
     'demoNDISeriesMixed', 'imageCollection', 'projectvar', ...
     'stimulus_parameter_table', 'valid_interval', ...
-    'hartley_reverse_correlation', 'reverse_correlation'}));
+    'hartley_reverse_correlation', 'reverse_correlation', ...
+    'speed_tuning_bootstrap', 'speedtuning_bootstrap_calc'}));
 verifyEqual(testCase, numel(unique(rows)), numel(rows), 'one row per class');
-verifyEqual(testCase, numel(rows), 9);
+% the two bootstrap classes: [bootstrap classes carried for now] (Jess Haley,
+% 2026-12-09), carry-203 and carry-204
+verifyEqual(testCase, numel(rows), 11);
+verifyEqual(testCase, did2.convert.noMigratorCarryRows('speed_tuning_bootstrap'), '[carry-203]');
+verifyEqual(testCase, did2.convert.noMigratorCarryRows('speedtuning_bootstrap_calc'), '[carry-204]');
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('projectvar'), '[carry-162]');
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('hartley_reverse_correlation'), '[carry-168]');
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('reverse_correlation'), '[carry-169]');
