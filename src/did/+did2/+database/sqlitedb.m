@@ -1081,6 +1081,15 @@ classdef sqlitedb < handle
             %     derived_none_by_class, differ_by_class
             %                      N x 2 cells {class name, count}
             %     derivation       deriveSessionMembership's report
+            %     orphans          did2.database.sessionOrphans' report: the
+            %                      v2 documents with no derived session
+            %                      whose kind is not a dataset-level kind
+            %                      the binding registry lists
+            %                      (did2.database.sessionLessKinds; did-schema
+            %                      [dataset-level documents have no session
+            %                      membership], Jess Haley, 2026-12-10); its
+            %                      count is NaN (not measured) when the
+            %                      registry has no list
             %   Printed (denominator first) unless Quiet is true.
             arguments
                 obj
@@ -1088,9 +1097,16 @@ classdef sqlitedb < handle
             end
             obj.ensureConnection();
             % the flat switch's rules only when the schema states membership
+            facts = obj.membershipFacts();
             [rows, derivation] = did2.database.deriveSessionMembership( ...
-                obj.membershipFacts(), obj.passesMap(), [], ...
+                facts, obj.passesMap(), [], ...
                 strcmp(obj.effectiveMembershipMode(), 'stated'));
+            kinds = did2.database.sessionLessKinds('');
+            try
+                kinds = did2.database.sessionLessKinds(obj.resolveSchemaCache().schemaPath);
+            catch
+            end
+            orphans = did2.database.sessionOrphans(facts, rows, kinds);
             derived = containers.Map('KeyType', 'char', 'ValueType', 'any');
             for k = 1:numel(rows.document_id)
                 id = rows.document_id{k};
@@ -1137,6 +1153,7 @@ classdef sqlitedb < handle
             report.derived_none_by_class = [noneBy.keys()', noneBy.values()'];
             report.differ_by_class = [differBy.keys()', differBy.values()'];
             report.derivation = derivation;
+            report.orphans = orphans;
             if ~opts.Quiet
                 fprintf(['session membership check (report only): %d documents, %d with ' ...
                     'documents.session_id; stated membership derived for %d (%d rows)\n'], ...
@@ -1148,6 +1165,19 @@ classdef sqlitedb < handle
                 fprintf(['  relation fallbacks %d   dataset frames %d   unresolved frames %d   ' ...
                     'passes rows read %d\n'], derivation.relation_fallbacks, ...
                     derivation.dataset_frames, derivation.unresolved_frames, derivation.passes_rows);
+                if orphans.measured
+                    fprintf(['  orphans: %d v2 documents checked (%d carried v1 not checked); ' ...
+                        '%d with a session, %d dataset-level, %d ORPHANS\n'], orphans.checked, ...
+                        orphans.v1_not_checked, orphans.with_membership, orphans.session_less, ...
+                        orphans.orphans);
+                    for k = 1:size(orphans.orphans_by_kind, 1)
+                        fprintf('  orphan       %-40s %d\n', orphans.orphans_by_kind{k, 1}, ...
+                            orphans.orphans_by_kind{k, 2});
+                    end
+                else
+                    fprintf(['  orphans: NOT MEASURED (%d v2 documents; the binding registry ' ...
+                        'lists no session_less_kinds)\n'], orphans.checked);
+                end
                 for k = 1:size(report.derived_none_by_class, 1)
                     fprintf('  derived_none %-40s %d\n', report.derived_none_by_class{k, 1}, ...
                         report.derived_none_by_class{k, 2});

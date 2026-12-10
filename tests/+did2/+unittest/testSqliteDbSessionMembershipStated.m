@@ -553,6 +553,36 @@ verifyEqual(testCase, report.agree, 1);
 verifyEqual(testCase, report.derived_only, numel(unique(rowKeysDocs(expectedRows()))) - 1);
 verifyEqual(testCase, report.agree + report.agree_and_more + report.differ + ...
     report.derived_none + report.derived_only + report.neither, report.documents);
+% [dataset-level documents have no session membership] (Jess Haley,
+% 2026-12-10): a v2 document with no session is an orphan unless its kind
+% is on the registry's closed list. Of the graph's documents with none, DS
+% (the dataset) is listed; P (a device no interaction names), O4 (an
+% interaction framed on the dataset) and the times on the dataset or on no
+% frame (T_d, T_r, T_x) are not
+o = report.orphans;
+verifyTrue(testCase, o.measured, 'the fixture registry lists the kinds');
+verifyEqual(testCase, o.documents, numel(g), 'the denominator');
+verifyEqual(testCase, o.v1_not_checked, 1);
+verifyEqual(testCase, o.session_less, 1);
+verifyEqual(testCase, rowSorted(o.orphan_ids), {'O4', 'P', 'T_d', 'T_r', 'T_x'});
+verifyEqual(testCase, o.orphans, 5);
+verifyEqual(testCase, o.with_membership + o.session_less + o.orphans, o.checked);
+end
+
+function testDatasetLevelKindsAreNotOrphans(testCase)
+% a person, software and a method no session uses are dataset-level, not
+% orphans; an organism no interaction names is an orphan
+db = testCase.TestData.db;
+ent = {'base'};
+docs = [graph(), {flat('PER', 'entity', ent, {}, 'type', term('NCIT:C25190', 'Person')), ...
+    flat('SWX', 'entity', ent, {}, 'type', term('IAO:0000010', 'software')), ...
+    flat('MTX', 'method', ent, {}), ...
+    flat('ORG', 'entity', ent, {}, 'type', term('COB:0000022', 'organism'))}];
+db.add(docs, 'Validate', false);
+o = db.checkSessionMembership('Quiet', true).orphans;
+verifyEqual(testCase, o.session_less, 4, 'DS, PER, SWX, MTX');
+verifyTrue(testCase, any(strcmp(o.orphan_ids, 'ORG')));
+verifyFalse(testCase, any(ismember({'DS', 'PER', 'SWX', 'MTX'}, o.orphan_ids)));
 end
 
 % ---- the random sequence ----
@@ -843,7 +873,15 @@ rows = {
     };
 rb = struct('relation', cellfun(@(n, m) struct('node', n, 'name', m), rows(:, 1), rows(:, 2), ...
     'UniformOutput', false), 'class', 'directed_relation', 'passes', rows(:, 3));
-txt = jsonencode(struct('relation_bindings', {reshape(rb, 1, [])}), 'PrettyPrint', true);
+% did-schema's closed list of session-less kinds ([dataset-level documents
+% have no session membership], Jess Haley, 2026-12-10)
+t = @(node, name) struct('entity_type', struct('node', node, 'name', name));
+sl = {t('NCIT:C47824', 'Data Set'), t('NCIT:C25190', 'Person'), ...
+    t('OBI:0000245', 'organization'), t('NCIT:C16644', 'Grant'), ...
+    t('IAO:0000311', 'publication'), t('IAO:0000010', 'software'), ...
+    struct('class_name', 'method')};
+txt = jsonencode(struct('relation_bindings', {reshape(rb, 1, [])}, ...
+    'session_less_kinds', {sl}), 'PrettyPrint', true);
 end
 
 function b = makeV1Body(id, sid)
