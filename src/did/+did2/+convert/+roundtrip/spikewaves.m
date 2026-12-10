@@ -123,7 +123,7 @@ v1.epochid = struct('epochid', epochString);
 extractionName = '';
 m = ctxDoc(ctx, firstOf(methodIds));
 if ~isempty(m)
-    extractionName = char(getIn(m, 'base', 'name'));
+    extractionName = char(getIn(baseBlockOf(m), 'name'));
 end
 v1.spikewaves = struct('extraction_name', extractionName);
 

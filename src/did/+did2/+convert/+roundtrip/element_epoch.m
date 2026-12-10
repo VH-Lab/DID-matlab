@@ -196,7 +196,7 @@ for k = ctxReferrers(ctx, base.id)
     end
 end
 if isscalar(owned)
-    name = fieldText(getIn(owned{1}, 'data_body'), 'filename');
+    name = fieldText(did2.document.blockOf(owned{1}, 'data_body'), 'filename');
     if isempty(name)
         spec.unplaced{end+1} = 'the data body states no file name';
     else
@@ -241,7 +241,7 @@ if ~isEntityOfType(ep, 'epoch') && isscalar(edgeIds(ref, 'frame_id'))
     ep = ctxDoc(ctx, f{1});
 end
 if isEntityOfType(ep, 'epoch')
-    v1.epochid = struct('epochid', fieldText(ep.entity, 'local_identifier'));
+    v1.epochid = struct('epochid', fieldText(did2.document.blockOf(ep, 'entity'), 'local_identifier'));
 else
     spec.unplaced{end+1} = 'the time reference is not relative to an epoch entity in the batch';
     ep = [];

@@ -235,26 +235,26 @@ leaf = staLeaf(out);
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
 % V_eta_go_forward_class_audit.md, G29): the method term of a calculation that
 % is not a fit is EDAM:operation_2945 "Data analysis"; the calculator is the software.
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'EDAM:operation_2945');
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'EDAM:operation_2945');
 leaves = allOf(out, 'receptive_field_calculation');
 verifyEqual(testCase, numel(leaves), 2, 'one statement per plane');
-verifyEqual(testCase, cellfun(@(b) char(b.statement.variable.name), leaves, ...
+verifyEqual(testCase, cellfun(@(b) char(did2.document.blockOf(b, 'statement').variable.name), leaves, ...
     'UniformOutput', false), {'spike-triggered average', 'null cumulative probability'});
-verifyEqual(testCase, cellfun(@(b) char(b.statement.variable.node), leaves, ...
+verifyEqual(testCase, cellfun(@(b) char(did2.document.blockOf(b, 'statement').variable.node), leaves, ...
     'UniformOutput', false), {'wikidata:Q7577165', 'EMPTY:0000448'}, ...
     '[hartley plane terms]: each plane''s variable carries its node');
-verifyEqual(testCase, leaves{1}.base.id, 'hc_1', 'the source id is the spike-triggered average''s');
-verifyNotEqual(testCase, leaves{2}.base.id, 'hc_1');
+verifyEqual(testCase, did2.document.idOf(leaves{1}), 'hc_1', 'the source id is the spike-triggered average''s');
+verifyNotEqual(testCase, did2.document.idOf(leaves{2}), 'hc_1');
 verifyEqual(testCase, depValueOf(leaves{2}, 'entity_id'), depValueOf(leaves{1}, 'entity_id'));
 verifyEqual(testCase, depValueOf(leaves{2}, 'input_id'), depValueOf(leaves{1}, 'input_id'));
 planes = planeBodies(out);
 verifyEqual(testCase, numel(planes), 2);
-verifyEqual(testCase, depValueOf(planes{1}, 'owner_id'), leaves{1}.base.id);
-verifyEqual(testCase, depValueOf(planes{2}, 'owner_id'), leaves{2}.base.id);
+verifyEqual(testCase, depValueOf(planes{1}, 'owner_id'), did2.document.idOf(leaves{1}));
+verifyEqual(testCase, depValueOf(planes{2}, 'owner_id'), did2.document.idOf(leaves{2}));
 sb = allOf(out, 'sampled_body');
 for k = 1:numel(sb)
-    verifyFalse(testCase, isfield(sb{k}.data_body, 'conditions') ...
-        && ~isempty(sb{k}.data_body.conditions), 'no body carries a condition');
+    verifyFalse(testCase, isfield(did2.document.blockOf(sb{k}, 'data_body'), 'conditions') ...
+        && ~isempty(did2.document.blockOf(sb{k}, 'data_body').conditions), 'no body carries a condition');
 end
 end
 
@@ -269,8 +269,8 @@ labelled = out;
 wrong = out;
 for k = 1:numel(out)
     if strcmp(did2.unittest.helpers.classKey(out{k}), 'receptive_field_calculation')
-        labelled{k}.statement.variable.node = '';
-        wrong{k}.statement.variable.node = 'EMPTY:0000001';
+        labelled{k} = withVariableNode(labelled{k}, '');
+        wrong{k} = withVariableNode(wrong{k}, 'EMPTY:0000001');
     end
 end
 [~, specLabelled] = did2.convert.roundtrip.hartley_calc(labelled);
@@ -368,9 +368,9 @@ function testBothPlanesNameTheSourceFileAndSayWhichPlaneTheyAre(testCase)
 out = did2.convert.migrators_j.hartley_calc(hartleyCalcV1());
 planes = planeBodies(out);
 for k = 1:numel(planes)
-    verifyEqual(testCase, planes{k}.data_body.filename, 'hartley_results.ngrid');
+    verifyEqual(testCase, did2.document.blockOf(planes{k}, 'data_body').filename, 'hartley_results.ngrid');
     verifyEqual(testCase, cellstr(planes{k}.files.file_list), {'hartley_results.ngrid'});
-    verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(planes{k}.data_body), ...
+    verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(planes{k}, 'data_body')), ...
         sprintf('plane %d of 2', k)));
     % Without `datum_order` a 200x200x36 volume cannot be reassembled from the
     % bytes. 'F' is a property of MATLAB (`fwrite` linearises column-major).
@@ -378,9 +378,9 @@ for k = 1:numel(planes)
     % producing machine and not its endianness.
     where = did2.schema.cache.shared().datumOrderBlock();
     if isempty(where); where = 'sampled_body'; end
-    verifyEqual(testCase, planes{k}.(where).datum_order, 'F');
-    verifyFalse(testCase, isfield(planes{k}.(where), 'byte_order') ...
-        && ~isempty(planes{k}.(where).byte_order));
+    verifyEqual(testCase, did2.document.blockOf(planes{k}, where).datum_order, 'F');
+    verifyFalse(testCase, isfield(did2.document.blockOf(planes{k}, where), 'byte_order') ...
+        && ~isempty(did2.document.blockOf(planes{k}, where).byte_order));
 end
 end
 
@@ -393,9 +393,9 @@ leaves = allOf(out, 'receptive_field_calculation');
 bodies = allOf(out, 'sampled_body');
 verifyEqual(testCase, numel(bodies), 4);
 owners = cellfun(@(b) depValueOf(b, 'owner_id'), bodies, 'UniformOutput', false);
-verifyEqual(testCase, sum(strcmp(owners, leaves{1}.base.id)), 3, ...
+verifyEqual(testCase, sum(strcmp(owners, did2.document.idOf(leaves{1}))), 3, ...
     'plane 1, the numbers and the spike times are the spike-triggered average''s');
-verifyEqual(testCase, sum(strcmp(owners, leaves{2}.base.id)), 1, ...
+verifyEqual(testCase, sum(strcmp(owners, did2.document.idOf(leaves{2}))), 1, ...
     'plane 2 is the null cumulative probability''s');
 end
 
@@ -410,12 +410,12 @@ out = did2.convert.migrators_j.hartley_calc(hartleyCalcV1());
 nb = numbersBody(out);
 assertNotEmpty(testCase, nb);
 verifyEqual(testCase, depValueOf(nb, 'owner_id'), 'hc_1');
-dims = nb.data.dimensions;
+dims = did2.document.blockOf(nb, 'data').dimensions;
 if iscell(dims); dims = [dims{:}]; end
 verifyEqual(testCase, numel(dims), 1);
 verifyEqual(testCase, char(dims.term.node), 'EMPTY:0000260');
 verifyEqual(testCase, dims.n, 3360);
-covs = nb.data.covariates;
+covs = did2.document.blockOf(nb, 'data').covariates;
 if iscell(covs); covs = [covs{:}]; end
 verifyEqual(testCase, arrayfun(@(c) char(c.variable.node), covs, 'UniformOutput', false), ...
     {'EMPTY:0000449', 'EMPTY:0000450', 'EMPTY:0000451', 'NCIT:C25390'});
@@ -438,15 +438,15 @@ OLD = {'hartley S', 'hartley KXV', 'hartley KYV', 'hartley ORDER'};
 labelled = out;
 for k = 1:numel(out)
     if strcmp(did2.unittest.helpers.classKey(out{k}), 'sampled_body') ...
-            && isequal(out{k}.base.id, numbersBody(out).base.id)
-        covs = labelled{k}.data.covariates;
+            && isequal(did2.document.idOf(out{k}), did2.document.idOf(numbersBody(out)))
+        covs = did2.document.blockOf(labelled{k}, 'data').covariates;
         wasCell = iscell(covs);
         if wasCell; covs = [covs{:}]; end
         for c = 1:numel(covs)
             covs(c).variable = struct('node', '', 'name', OLD{c});
         end
         if wasCell; covs = num2cell(covs); end
-        labelled{k}.data.covariates = covs;
+        labelled{k} = did2.unittest.helpers.withField(labelled{k}, 'data', 'covariates', covs);   % either layout
     end
 end
 [rebuiltOld, specOld] = did2.convert.roundtrip.hartley_calc(labelled);
@@ -711,7 +711,7 @@ for k = 1:numel(out)
     if ~strcmp(did2.unittest.helpers.classKey(out{k}), 'receptive_field_calculation')
         continue;
     end
-    p = out{k}.interaction.method.parameters;
+    p = did2.document.blockOf(out{k}, 'interaction').method.parameters;
     wasCell = iscell(p);
     if wasCell; p = [p{:}]; end
     for j = 1:numel(p)
@@ -720,14 +720,28 @@ for k = 1:numel(out)
         end
     end
     if wasCell; p = num2cell(p); end
-    out{k}.interaction.method.parameters = p;
+    if isfield(out{k}, 'interaction')
+        out{k}.interaction.method.parameters = p;
+    else
+        out{k}.method.parameters = p;   % a flat document (did-schema #414)
+    end
+end
+end
+
+function b = withVariableNode(b, node)
+% B with its statement variable's node set to NODE, in either layout: the
+% `statement` block (nested), or the top-level `variable` (flat, did-schema #414)
+if isfield(b, 'statement')
+    b.statement.variable.node = node;
+else
+    b.variable.node = node;
 end
 end
 
 function e = paramEntry(leaf, node)
 % the method parameter whose variable has NODE, or []
 e = [];
-p = leaf.interaction.method.parameters;
+p = did2.document.blockOf(leaf, 'interaction').method.parameters;
 if iscell(p); p = [p{:}]; end
 for k = 1:numel(p)
     if isstruct(p(k).variable) && strcmp(char(p(k).variable.node), node)
@@ -1103,7 +1117,7 @@ function b = staLeaf(bodies)
 hits = {};
 leaves = allOf(bodies, 'receptive_field_calculation');
 for k = 1:numel(leaves)
-    if strcmp(char(leaves{k}.statement.variable.node), 'wikidata:Q7577165')
+    if strcmp(char(did2.document.blockOf(leaves{k}, 'statement').variable.node), 'wikidata:Q7577165')
         hits{end+1} = leaves{k}; %#ok<AGROW>
     end
 end
@@ -1171,7 +1185,7 @@ end
 
 function names = paramNames(leaf)
 names = {};
-p = leaf.interaction.method.parameters;
+p = did2.document.blockOf(leaf, 'interaction').method.parameters;
 for k = 1:numel(p)
     names{end+1} = char(p(k).variable.name); %#ok<AGROW>
 end
@@ -1179,7 +1193,7 @@ end
 
 function t = paramText(leaf, varName)
 t = '';
-p = leaf.interaction.method.parameters;
+p = did2.document.blockOf(leaf, 'interaction').method.parameters;
 for k = 1:numel(p)
     if strcmp(char(p(k).variable.name), varName)
         t = char(p(k).text);

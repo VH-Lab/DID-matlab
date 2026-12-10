@@ -79,7 +79,7 @@ for k = find(~used)
     spec.unplaced{end+1} = sprintf('emitted document %d (%s) has no role in a probe location', ...
         k, classNameOf(bodies{k}));
 end
-[node, name] = termParts(getIn(obs, 'term', 'value'));
+[node, name] = termParts(kindCellOf(obs, 'term'));
 probe = edgeIds(obs, 'entity_id');
 if isempty(probe); probe = {''}; end
 v1.document_class = struct('class_name', 'probe_location');

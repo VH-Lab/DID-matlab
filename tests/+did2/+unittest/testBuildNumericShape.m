@@ -251,20 +251,25 @@ else
     % (its first covariate's origin block is refused where a flat number is declared)
     verifyError(testCase, @() recording(testCase, 'old'), 'did2:build:typeMismatch');
     docs.old = docs.new;
-    docs.old.data.covariates = toOldItems(docs.new.data.covariates, true);
-    docs.old.statement.conditions = toOldItems(docs.new.statement.conditions, false);
-    docs.old.interaction.method.parameters = toOldItems(docs.new.interaction.method.parameters, false);
-    docs.old.voltage.value = struct('volts', num2cell(docs.new.voltage.value.volts));
+    docs.old = withField(docs.old, 'data', 'covariates', ...
+        toOldItems(did2.document.blockOf(docs.new, 'data').covariates, true));
+    docs.old = withField(docs.old, 'statement', 'conditions', ...
+        toOldItems(did2.document.blockOf(docs.new, 'statement').conditions, false));
+    m = did2.document.blockOf(docs.new, 'interaction').method;
+    m.parameters = toOldItems(m.parameters, false);
+    docs.old = withField(docs.old, 'interaction', 'method', m);
+    docs.old = withCell(docs.old, 'voltage', struct('volts', num2cell(did2.unittest.helpers.valueCell(docs.new).volts)));
 end
-oldCovs = docs.old.data.covariates;
-newCovs = docs.new.data.covariates;
+oldCovs = did2.document.blockOf(docs.old, 'data').covariates;
+newCovs = did2.document.blockOf(docs.new, 'data').covariates;
 verifyEqual(testCase, numel(newCovs), numel(oldCovs));
 for k = 1:numel(oldCovs)
     verifySameReading(testCase, oldCovs(k), newCovs(k));
 end
-verifySameReading(testCase, docs.old.statement.conditions, docs.new.statement.conditions);
-verifySameReading(testCase, docs.old.interaction.method.parameters, ...
-    docs.new.interaction.method.parameters);
+verifySameReading(testCase, did2.document.blockOf(docs.old, 'statement').conditions, ...
+    did2.document.blockOf(docs.new, 'statement').conditions);
+verifySameReading(testCase, did2.document.blockOf(docs.old, 'interaction').method.parameters, ...
+    did2.document.blockOf(docs.new, 'interaction').method.parameters);
 verifyError(testCase, @() did2.read.canonical(docs.old), OLD, 'the old series is refused');
 verifyEqual(testCase, did2.read.canonical(docs.new).numbers, zeros(1, 6));
 verifyTrue(testCase, isfield(newCovs, 'numeric') && ~isfield(newCovs, 'quantity'));
@@ -339,7 +344,7 @@ else
     % statement is written by hand for the reader
     verifyError(testCase, @() statementOf(old), 'did2:build:unknownField');
     oldDoc = doc;
-    oldDoc.voltage.value = old;
+    oldDoc = withCell(oldDoc, 'voltage', old);
     verifyError(testCase, @() did2.schema.cache.shared().validateDocument(oldDoc), ...
         'did2:validation:quantityShape');
 end
@@ -370,22 +375,22 @@ doc = did2.build.statement('observation', did.ido.unique_id(), reg('voltage'), .
     'ValueKind', 'voltage');
 % an array of cells, one of which holds a series
 bad = doc;
-bad.voltage.value = struct('volts', {[1 2], 3});
+bad = withCell(bad, 'voltage', struct('volts', {[1 2], 3}));
 verifyError(testCase, @() cache.validateDocument(bad), 'did2:validation:quantityShape');
 % source_value and source_numeric in one cell
 bad = doc;
-bad.voltage.value = struct('volts', 1, 'source_value', 1, 'source_numeric', 1);
+bad = withCell(bad, 'voltage', struct('volts', 1, 'source_value', 1, 'source_numeric', 1));
 verifyError(testCase, @() cache.validateDocument(bad), 'did2:validation:quantityShape');
 % a series stating its source as source_value
 bad = doc;
-bad.voltage.value = struct('volts', [1 2], 'source_value', [1 2]);
+bad = withCell(bad, 'voltage', struct('volts', [1 2], 'source_value', [1 2]));
 verifyError(testCase, @() cache.validateDocument(bad), 'did2:validation:quantityShape');
 % the same through the builder
 verifyError(testCase, @() did2.build.composite('voltage', 'value', ...
     struct('volts', {[1 2], 3})), 'did2:build:notScalar');
 % a new-shape series validates
 ok = doc;
-ok.voltage.value = struct('volts', [1 2], 'source_numeric', [1000 2000]);
+ok = withCell(ok, 'voltage', struct('volts', [1 2], 'source_numeric', [1000 2000]));
 cache.validateDocument(ok);
 % a covariate mixing the two shapes
 % (refused by the rule while the schema declares `quantity`; once it does
@@ -439,24 +444,24 @@ if did2.unittest.helpers.logicalBlockDeclared()
         'did2:build:unknownField');
     verifyError(testCase, @() statementOf(true), 'did2:build:typeMismatch');
     docs{1} = docs{2};
-    docs{1}.logical.value = true;
+    docs{1} = withCell(docs{1}, 'logical', true);
     verifyError(testCase, @() cache.validateDocument(docs{1}), 'did2:validation:typeMismatch');
     % one block, not one block per reading
     twoBlocks = docs{2};
-    twoBlocks.logical.value = struct('logical', {true, false});
+    twoBlocks = withCell(twoBlocks, 'logical', struct('logical', {true, false}));
     verifyError(testCase, @() cache.validateDocument(twoBlocks), 'did2:validation:typeMismatch');
 else
     docs{1} = statementOf(true);
     cache.validateDocument(docs{1});
 end
-verifyEqual(testCase, docs{2}.logical.value, struct('logical', true));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(docs{2}), struct('logical', true));
 verifyError(testCase, @() did2.read.canonical(docs{1}), OLD, 'the bare logical is refused');
 verifyEqual(testCase, did2.read.canonical(docs{2}).numbers, true);
 verifyEqual(testCase, did2.read.canonical(docs{2}).field, 'logical');
 bad = docs{2};
-bad.logical.value = struct('logical', true, 'extra', 1);
+bad = withCell(bad, 'logical', struct('logical', true, 'extra', 1));
 verifyError(testCase, @() cache.validateDocument(bad), 'did2:validation:typeMismatch');
-bad.logical.value = struct('logical', 'yes');
+bad = withCell(bad, 'logical', struct('logical', 'yes'));
 verifyError(testCase, @() cache.validateDocument(bad), 'did2:validation:typeMismatch');
 end
 
@@ -476,7 +481,7 @@ verifyFalse(testCase, isfield(newCoef, 'value'));
 if did2.unittest.helpers.oldListShapeDeclared()
     docs.old = fitDoc('old');
     cache.validateDocument(docs.old);
-    oldCoef = docs.old.tuning_curve.value.model_fit.coefficients;
+    oldCoef = did2.unittest.helpers.valueCell(docs.old).model_fit.coefficients;
 else
     % did-schema without the old shape: refused by the builder; the old
     % coefficients {variable, value} written by hand
@@ -667,6 +672,28 @@ end
 
 function id = OLD
 id = 'did2:read:oldNumericShapeReMigrate';
+end
+
+function d = withCell(d, kind, v)
+%WITHCELL D with value kind KIND's cell set to V where D's layout keeps it:
+%   `<kind>.value` (nested), or the field named for the kind (flat,
+%   did-schema #414 [a quantity cell is named for its kind]). For a test
+%   that writes a shape by hand.
+if isfield(d, 'base')
+    d.(kind).value = v;
+else
+    d.(kind) = v;
+end
+end
+
+function d = withField(d, block, field, v)
+%WITHFIELD D with class BLOCK's FIELD set to V where D's layout keeps it: in
+%   the block (nested), or at the top level (flat, did-schema #414).
+if isfield(d, 'base')
+    d.(block).(field) = v;
+else
+    d.(field) = v;
+end
 end
 
 function t = reg(name)

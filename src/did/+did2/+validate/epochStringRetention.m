@@ -390,15 +390,15 @@ tf = false;
 lid = '';
 switch classNameOf(b)
     case 'entity'
-        if ~(isfield(b, 'entity') && isstruct(b.entity) && isscalar(b.entity) ...
-                && isfield(b.entity, 'type'))
+        ent = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
+        if ~(isstruct(ent) && isscalar(ent) && isfield(ent, 'type'))
             return;
         end
-        if ~strcmp(did2.build.vocabularyHandle('entity_type', b.entity.type), 'epoch')
+        if ~strcmp(did2.build.vocabularyHandle('entity_type', ent.type), 'epoch')
             return;
         end
         tf = true;
-        lid = textField(b.entity, 'local_identifier');
+        lid = textField(ent, 'local_identifier');
     case 'epoch'
         tf = true;
         if isfield(b, 'epoch') && isstruct(b.epoch) && isscalar(b.epoch)

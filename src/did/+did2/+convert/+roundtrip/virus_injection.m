@@ -82,7 +82,7 @@ if numel(rows) > 2
 end
 if ~isempty(p.site)
     [block.virusLocation_OntologyName, block.virusLocation_name] = ...
-        termParts(getIn(p.site, 'term', 'value'));
+        termParts(kindCellOf(p.site, 'term'));
     spec = nameByNode(spec, 'virus_injection.virusLocation_name', ...
         block.virusLocation_OntologyName);
 elseif strcmp(p.kind, 'formulation')
@@ -94,8 +94,9 @@ if ~isempty(onset)
     block.virus_AdministrationDate = onset;
 end
 if ~isempty(p.age)
-    days = numberOf(cellSource(getIn(p.age, 'time', 'value')));
-    if isempty(days) && any(strcmp('time.value', did2.schema.reportedGaps(p.age)))
+    days = numberOf(cellSource(kindCellOf(p.age, 'time')));
+    if isempty(days) && any(strcmp(did2.build.gapPath('time.value', classNameOf(p.age), 'ValueKind', 'time'), ...
+            did2.schema.reportedGaps(p.age)))
         % [postnatal day 0 not stated] (Jess Haley, 2026-11-01): the migrator
         % names the age as a gap only for v1's 0, the template default
         block.virus_AdministrationPND = 0;

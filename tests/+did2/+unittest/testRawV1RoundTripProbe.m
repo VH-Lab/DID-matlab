@@ -207,7 +207,7 @@ for k = 1:numel(docs)
         else
             val(1).source_numeric = 0.5;
         end
-        docs{k}.voltage.value = val;
+        docs{k} = did2.unittest.helpers.withValueCell(docs{k}, val, 'voltage');   % either layout
     end
 end
 r = did2.convert.roundtrip.check(v1, docs);
@@ -249,7 +249,8 @@ verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'base'), 'needs_info'));
 gaps = out.migration_report.gaps;
 mine = gaps(strcmp({gaps.document_id}, char(did2.document.idOf(cs))));
 verifyEqual(testCase, sort({mine.field}), sort({ ...
-    'coordinate_system.reference_point', 'coordinate_system.axes(3).positive_direction'}));
+    gapNamed(cs, 'coordinate_system.reference_point'), ...
+    gapNamed(cs, 'coordinate_system.axes(3).positive_direction')}));
 notes = out.summary.migration_notes;
 verifyTrue(testCase, isfield(notes, 'gap'));
 if isfield(notes, 'gap')
@@ -411,4 +412,12 @@ end
 function s = quarantineText(out)
 s = strjoin(arrayfun(@(q) sprintf('%s|%s|%s', q.class_name, q.identifier, q.reason), ...
     out.quarantine, 'UniformOutput', false), '; ');
+end
+
+function g = gapNamed(doc, path)
+% the gap PATH (written as on today's nested schema) as did2.build names it
+% for DOC on the schema in use (did2.build.gapPath; did-schema #414)
+if isa(doc, 'did2.document'); doc = doc.toStruct(); end
+[~, kind] = did2.convert.statementKind(doc);
+g = did2.build.gapPath(path, char(doc.document_class.class_name), 'ValueKind', kind);
 end

@@ -54,7 +54,7 @@ if ~isempty(stripDeviceOf)
     removed = false;
     for k = 1:numel(out.migrated)
         d = out.migrated{k}.toStruct();
-        if strcmp(char(d.base.id), stripDeviceOf)
+        if strcmp(char(did2.document.idOf(d)), stripDeviceOf)
             keep = ~strcmp({d.depends_on.name}, 'device_id');
             removed = any(~keep);
             d.depends_on = d.depends_on(keep);
@@ -163,11 +163,11 @@ verifyEqual(testCase, numel(unique(anchorIds)), 1);
 anchors = bodiesNamed(out, 'migrated_probemap_epoch_anchor');
 verifyEqual(testCase, numel(anchors), 1);
 a = anchors{1};
-verifyEqual(testCase, a.base.id, anchorIds{1});
+verifyEqual(testCase, did2.document.idOf(a), anchorIds{1});
 verifyEqual(testCase, char(a.relative_time_reference.value.relation.name), 'intervalDuring');
 epochs = bodiesOfClass(out, 'epoch');
 verifyEqual(testCase, numel(epochs), 1);
-verifyEqual(testCase, depVal(a, 'referent_id'), epochs{1}.base.id);
+verifyEqual(testCase, depVal(a, 'referent_id'), did2.document.idOf(epochs{1}));
 verifyEqual(testCase, numel(bodiesNamed(out, 'migrated_recording_observation')), 0);
 % the source passes through intact: its third row has no home on #88
 verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 0);
@@ -245,7 +245,7 @@ ing  = ingestedWithRows('ing_v', 'sess_v', 't0000v', { ...
 [out, ~] = decompose({sessionBody('sd_v', 'sess_v', 'ref'), subj, elV, elI, ing});
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 verifyEqual(testCase, numel(obs), 2);
-got = sort(cellfun(@(b) [char(b.statement.variable.node) '|' char(b.statement.variable.name)], ...
+got = sort(cellfun(@(b) [char(did2.document.blockOf(b, 'statement').variable.node) '|' char(did2.document.blockOf(b, 'statement').variable.name)], ...
     obs, 'UniformOutput', false));
 verifyEqual(testCase, got, sort({'AFO:AFR_0001916|voltage', 'NCIT:C48434|Electrical Current'}));
 end
@@ -302,7 +302,7 @@ bodies = bodiesOfClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 2);
 seen = 0;
 for i = 1:numel(bodies)
-    db = bodies{i}.data_body;
+    db = did2.document.blockOf(bodies{i}, 'data_body');
     hasComp = isfield(db, 'compression') && ~isempty(db.compression);
     switch char(db.filename)
         case 'seg.nbf.tgz'
@@ -347,14 +347,14 @@ verifyEqual(testCase, rep.bodies_size_and_checksum_omitted, 2);
 verifyEqual(testCase, rep.body_owner_links, 4);
 verifyEqual(testCase, rep.bodies_quarantined, 0);
 obs = bodiesNamed(out, 'migrated_probemap_observation');
-ids = sort(cellfun(@(b) char(b.base.id), obs, 'UniformOutput', false));
+ids = sort(cellfun(@(b) char(did2.document.idOf(b)), obs, 'UniformOutput', false));
 bodies = bodiesOfClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 2);
 fmts = {};
 for i = 1:numel(bodies)
     verifyEqual(testCase, sort(depVals(bodies{i}, 'owner_id')), ids);
     verifyEqual(testCase, char(bodies{i}.files.file_info(1).locations.location_type), 'file');
-    fmts{end+1} = char(bodies{i}.data_body.format.node); %#ok<AGROW>
+    fmts{end+1} = char(did2.document.blockOf(bodies{i}, 'data_body').format.node); %#ok<AGROW>
 end
 verifyEqual(testCase, sort(fmts), sort({'EDAM:format_2333', 'EDAM:format_2330'}));
 ch1 = channelsOf(out, obs{1}); ch2 = channelsOf(out, obs{2});
@@ -405,7 +405,7 @@ for i = 1:numel(bodies)
     key = [n e];
     if ~isKey(want, key); continue; end
     seen{end+1} = key; %#ok<AGROW>
-    f = bodies{i}.data_body.format;
+    f = did2.document.blockOf(bodies{i}, 'data_body').format;
     verifyEqual(testCase, char(f.node), want(key), key);
     verifyEqual(testCase, char(f.name), names(want(key)), key);
 end
@@ -447,7 +447,7 @@ verifyEqual(testCase, rep.observations_emitted, 2);
 nImg = 0; nVolt = 0;
 for b = bodiesNamed(out, 'migrated_probemap_observation')
     k = char(did2.unittest.helpers.classKey(b{1}));
-    v = b{1}.statement.variable;
+    v = did2.document.blockOf(b{1}, 'statement').variable;
     switch k
         case 'observation+intensity'
             nImg = nImg + 1;
@@ -509,7 +509,7 @@ bodies = bodiesOfClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 2);
 for i = 1:numel(bodies)
     fi = bodies{i}.files.file_info;
-    switch char(bodies{i}.data_body.filename)
+    switch char(did2.document.blockOf(bodies{i}, 'data_body').filename)
         case 'ai_group1_seg.nbf_#'
             verifyEqual(testCase, {fi.name}, {'body_data_0', 'body_data_1'});
             verifyEqual(testCase, {fi(1).locations.uid, fi(2).locations.uid}, {'u1', 'u2'});
@@ -573,19 +573,19 @@ if isscalar(trs) && isempty(clocked)
     if isempty(epochId); epochId = depVal(r, 'referent_id'); end
     ep = docById(out, epochId);
     assertNotEmpty(testCase, ep, 'the observation''s time is not on the epoch');
-    verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
+    verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't0i');
     read = {};
     for k = 1:numel(out.migrated)
         t = out.migrated{k}.toStruct();
         if strcmp(char(t.document_class.class_name), 'time_reference') ...
-                && strcmp(depVal(t, 'frame_id'), epochId) && isfield(t.time_reference, 'value') ...
-                && isfield(t.time_reference.value, 'start') && isfield(t.time_reference.value.start, 'seconds')
+                && strcmp(depVal(t, 'frame_id'), epochId) && isfield(did2.document.blockOf(t, 'time_reference'), 'value') ...
+                && isfield(did2.document.blockOf(t, 'time_reference').value, 'start') && isfield(did2.document.blockOf(t, 'time_reference').value.start, 'seconds')
             read{end+1} = t; %#ok<AGROW>
         end
     end
     assertNumElements(testCase, read, 1, 'the epoch''s one clock time');
-    verifyEqual(testCase, read{1}.time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
-    verifyEqual(testCase, read{1}.time_reference.value.end.seconds, 10, 'AbsTol', 1e-12);
+    verifyEqual(testCase, did2.document.blockOf(read{1}, 'time_reference').value.start.seconds, 0, 'AbsTol', 1e-12);
+    verifyEqual(testCase, did2.document.blockOf(read{1}, 'time_reference').value.end.seconds, 10, 'AbsTol', 1e-12);
     verifyEmpty(testCase, out.quarantine);
     return;
 end
@@ -595,7 +595,7 @@ ref = clocked{1};
 % linked from the time, not the epoch], Jess Haley, 2026-12-02)
 ep = docById(out, depVal(ref, 'frame_id'));
 assertNotEmpty(testCase, ep, 'the clock reference is onto the epoch');
-verifyEqual(testCase, char(ep.entity.local_identifier), 't0i');
+verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't0i');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');
 verifyEqual(testCase, ref.relative_time_reference.value.start.seconds, 0, 'AbsTol', 1e-12);
 verifyEqual(testCase, ref.relative_time_reference.value.duration.seconds, 10, 'AbsTol', 1e-12);
@@ -781,10 +781,10 @@ for i = 1:numel(obsAll)
 end
 assertEqual(testCase, numel(spike), 1, 'one spike-train observation of the neuron');
 o = spike{1};
-verifyTrue(testCase, isfield(o, 'time'), 'the value kind is time');
+verifyEqual(testCase, kindOf(o), 'time', 'the value kind is time');   % either layout
 verifyEqual(testCase, depVal(o, 'instrument_id'), 'el_probe');
-verifyEqual(testCase, char(o.statement.variable.node), 'GO:0001508');
-verifyEqual(testCase, char(o.statement.variable.name), 'action potential');
+verifyEqual(testCase, char(did2.document.blockOf(o, 'statement').variable.node), 'GO:0001508');
+verifyEqual(testCase, char(did2.document.blockOf(o, 'statement').variable.name), 'action potential');
 % [spike times share one variable, the subject decides] (Jess Haley,
 % 2026-11-30): it is a unit's train because its subject is a sorted unit
 % (the neuron, a `cell`), not because of its variable
@@ -796,14 +796,14 @@ verifyEqual(testCase, rep.spike_time_recordings_emitted, 0);
 b = {};
 ob = bodiesOfClass(out, 'opaque_body');
 for i = 1:numel(ob)
-    if any(strcmp(depVals(ob{i}, 'owner_id'), char(o.base.id))); b{end+1} = ob{i}; end %#ok<AGROW>
+    if any(strcmp(depVals(ob{i}, 'owner_id'), char(did2.document.idOf(o)))); b{end+1} = ob{i}; end %#ok<AGROW>
 end
 assertEqual(testCase, numel(b), 1, 'the spike train owns exactly one body');
-verifyEqual(testCase, char(b{1}.data_body.filename), 'epoch_binary_data.vhsb');
+verifyEqual(testCase, char(did2.document.blockOf(b{1}, 'data_body').filename), 'epoch_binary_data.vhsb');
 verifyEqual(testCase, char(b{1}.files.file_info(1).locations.location), '/data/t00sp/neuron.vhsb');
 % F1 (Jess Haley, 2026-10-22 [epoch dissolution before merge]): the observation
 % IS the v1 element_epoch, id preserved, and the acquisition_epoch is gone
-verifyEqual(testCase, char(o.base.id), 'ee_1', 'the element_epoch id is preserved on its observation');
+verifyEqual(testCase, char(did2.document.idOf(o)), 'ee_1', 'the element_epoch id is preserved on its observation');
 verifyEmpty(testCase, sliceBodies(out), 'the acquisition_epoch dissolved');
 verifyEqual(testCase, rep.acquisition_epoch_seen, 1);
 verifyEqual(testCase, rep.acquisition_epoch_dissolved, 1);
@@ -836,8 +836,8 @@ verifyEqual(testCase, char(did2.unittest.helpers.classKey(ref)), 'relative_time_
 % in today's shape its referent is that clock's owner, the device
 ep = docById(out, depVal(ref, 'frame_id'));
 assertNotEmpty(testCase, ep, 'the referent is in the batch');
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ep.entity.type), 'epoch');
-verifyEqual(testCase, char(ep.entity.local_identifier), 't00sx');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(ep, 'entity').type), 'epoch');
+verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't00sx');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');   % by node [clock terms get nodes]
 verifyEqual(testCase, ref.relative_time_reference.value.start.seconds, 2, 'AbsTol', 1e-12);
 verifyEqual(testCase, ref.relative_time_reference.value.end.seconds, 579.85, 'AbsTol', 1e-9);
@@ -933,7 +933,7 @@ verifyEqual(testCase, rep.acquisition_epoch_seen, 0);
 verifyEmpty(testCase, uncarriedSlices(out));
 carried = carriedIds(out);
 for b = [els, ees, {dm}]
-    verifyTrue(testCase, any(strcmp(carried, b{1}.base.id)), [b{1}.base.id ' is not carried']);
+    verifyTrue(testCase, any(strcmp(carried, did2.document.idOf(b{1}))), [did2.document.idOf(b{1}) ' is not carried']);
 end
 verifyEmpty(testCase, bodiesOfClass(out, 'calculation+position'));
 verifyEmpty(testCase, bodiesOfClass(out, 'calculation+length'));
@@ -1036,7 +1036,7 @@ edits = { ...
         {'other.vhsb'}))};
 for how = {'tied', 'untied'}
     [bodies, out] = dissolvedBatch(how{1});
-    k = find(cellfun(@(b) strcmp(b.base.id, 'ee_rt'), bodies));
+    k = find(cellfun(@(b) strcmp(did2.document.idOf(b), 'ee_rt'), bodies));
     for e = 1:size(edits, 1)
         [path, edit] = edits{e, :};
         changed = bodies;
@@ -1153,7 +1153,7 @@ function testAChangedSecondClockT1FailsOnT0T1(testCase)
 % it fails on element_epoch.t0_t1 and nothing else, tied and untied
 for how = {'tied', 'untied'}
     [bodies, out] = dissolvedBatch(how{1}, TWO_CLOCKS(), TWO_CLOCK_T0T1());
-    k = find(cellfun(@(b) strcmp(b.base.id, 'ee_rt'), bodies));
+    k = find(cellfun(@(b) strcmp(did2.document.idOf(b), 'ee_rt'), bodies));
     changed = bodies;
     changed{k}.element_epoch.t0_t1(2, 2) = changed{k}.element_epoch.t0_t1(2, 2) + 1;
     r = did2.convert.roundtrip.wholeBatch(changed, out);
@@ -1281,7 +1281,7 @@ verifyEqual(testCase, rep.pyraview_kept_no_recording_observation, 0);
 verifyEmpty(testCase, docById(out, 'pv_1'), 'the separate pyraview observation is retired');
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 assertEqual(testCase, numel(obs), 1);
-recId = char(obs{1}.base.id);
+recId = char(did2.document.idOf(obs{1}));
 levels = bodiesOfClass(out, 'sampled_body');
 verifyEqual(testCase, numel(levels), 2);
 for i = 1:numel(levels)
@@ -1324,14 +1324,14 @@ verifyEqual(testCase, rep.pyraview_kept_data_type_conflict, 0);
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 assertEqual(testCase, numel(obs), 1);
 % the v1 'double', normalised; the source spelling kept beside it
-verifyEqual(testCase, char(obs{1}.value.data_type), 'float64');
-verifyEqual(testCase, char(obs{1}.value.source_data_type), 'double');
+verifyEqual(testCase, char(did2.document.blockOf(obs{1}, 'value').data_type), 'float64');
+verifyEqual(testCase, char(did2.document.blockOf(obs{1}, 'value').source_data_type), 'double');
 % "a sampled_body never repeats it": no new body field
 levels = bodiesOfClass(out, 'sampled_body');
 verifyEqual(testCase, numel(levels), 2);
 for i = 1:numel(levels)
-    verifyFalse(testCase, isfield(levels{i}.sampled_body, 'data_type'));
-    verifyFalse(testCase, isfield(levels{i}.sampled_body, 'source_data_type'));
+    verifyFalse(testCase, isfield(did2.document.blockOf(levels{i}, 'sampled_body'), 'data_type'));
+    verifyFalse(testCase, isfield(did2.document.blockOf(levels{i}, 'sampled_body'), 'source_data_type'));
 end
 end
 
@@ -1382,7 +1382,7 @@ verifyNotEmpty(testCase, docById(out, 'pv_f'));
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 rec = obs(cellfun(@(b) strcmp(depVal(b, 'instrument_id'), 'el_pf'), obs));
 assertEqual(testCase, numel(rec), 1);
-verifyTrue(testCase, ~isfield(rec{1}.value, 'data_type') || isempty(rec{1}.value.data_type), ...
+verifyTrue(testCase, ~isfield(did2.document.blockOf(rec{1}, 'value'), 'data_type') || isempty(did2.document.blockOf(rec{1}, 'value').data_type), ...
     'nothing moved, so the recording observation gains no data type');
 end
 
@@ -1453,7 +1453,7 @@ verifyEqual(testCase, char(did2.unittest.helpers.classKey(calc)), 'calculation+l
 obs = bodiesNamed(out, 'migrated_probemap_observation');
 recIds = {};
 for i = 1:numel(obs)
-    if strcmp(depVal(obs{i}, 'instrument_id'), 'el_js'); recIds{end+1} = char(obs{i}.base.id); end %#ok<AGROW>
+    if strcmp(depVal(obs{i}, 'instrument_id'), 'el_js'); recIds{end+1} = char(did2.document.idOf(obs{i})); end %#ok<AGROW>
 end
 verifyEqual(testCase, numel(recIds), 2);
 verifyEqual(testCase, sort(depVals(calc, 'input_id')), sort(recIds));
@@ -1568,20 +1568,22 @@ obs = bodiesNamed(out, 'migrated_probemap_observation');
 verifyEqual(testCase, rep.observations_emitted, 2, 'both rows are recordings');
 verifyEqual(testCase, rep.spike_time_recordings_emitted, 1);
 verifyEqual(testCase, rep.spike_trains_emitted, 0);
-spk = obs(cellfun(@(b) isfield(b, 'time'), obs));
-volt = obs(cellfun(@(b) isfield(b, 'voltage'), obs));
+% by value kind, in either layout: a flat observation whose value is in
+% bodies has no kind cell to test for (did-schema #414)
+spk = obs(cellfun(@(b) strcmp(kindOf(b), 'time'), obs));
+volt = obs(cellfun(@(b) strcmp(kindOf(b), 'voltage'), obs));
 assertEqual(testCase, numel(spk), 1, 'one time observation, the spikes row');
 assertEqual(testCase, numel(volt), 1, 'one voltage observation, the n-trode row');
 o = spk{1};
-verifyEqual(testCase, char(o.statement.variable.node), 'GO:0001508');
-verifyEqual(testCase, char(o.statement.variable.name), 'action potential');
+verifyEqual(testCase, char(did2.document.blockOf(o, 'statement').variable.node), 'GO:0001508');
+verifyEqual(testCase, char(did2.document.blockOf(o, 'statement').variable.name), 'action potential');
 verifyEqual(testCase, depVal(o, 'entity_id'), 'spec_k', 'about the animal');
 entities = entitiesOf(out);
 verifyTrue(testCase, did2.convert.hasSpikeTimesVariable(o));
 verifyFalse(testCase, did2.convert.isSpikeTimesObservation(o, entities), ...
     'about the animal, the spike-time variable is a recording, not a unit''s train');
 % the control: a voltage recording is unchanged
-verifyEqual(testCase, char(volt{1}.statement.variable.node), 'AFO:AFR_0001916');
+verifyEqual(testCase, char(did2.document.blockOf(volt{1}, 'statement').variable.node), 'AFO:AFR_0001916');
 verifyFalse(testCase, did2.convert.isSpikeTimesObservation(volt{1}, entities));
 % the control: the same observation about a sorted unit is a unit's train
 unit = struct('document_class', struct('class_name', 'entity'), ...
@@ -1758,12 +1760,12 @@ for i = 1:size(cases, 1)
     assertEqual(testCase, rep.manipulations_emitted, 1, ['one manipulation for ' typ]);
     assertEqual(testCase, numel(manips), 1, typ);
     m = manips{1};
-    verifyEqual(testCase, char(m.term.value.node), cases{i, 2}, ['value of ' typ]);
-    verifyEqual(testCase, char(m.statement.variable.node), cases{i, 2}, ['variable of ' typ]);
+    verifyEqual(testCase, char(did2.unittest.helpers.valueCell(m).node), cases{i, 2}, ['value of ' typ]);
+    verifyEqual(testCase, char(did2.document.blockOf(m, 'statement').variable.node), cases{i, 2}, ['variable of ' typ]);
     if ~strcmp(typ, 'stimulator')
         % the registered kind's name, not the v1 word (for `stimulator` the
         % two coincide: SNOMEDCT:36645008 is named "Stimulator")
-        verifyNotEqual(testCase, lower(char(m.term.value.name)), lower(typ), ...
+        verifyNotEqual(testCase, lower(char(did2.unittest.helpers.valueCell(m).name)), lower(typ), ...
             ['the term of ' typ ' is not its v1 word']);
     end
 end
@@ -1803,10 +1805,10 @@ function testStimManipulationCarriesTheStimulatorType(testCase)
 [~, ~, manips] = stimConvertedDecompose('stimulator');
 assertNotEmpty(testCase, manips);
 m = manips{1};
-verifyEqual(testCase, char(m.statement.variable.node), 'SNOMEDCT:36645008');
-verifyEqual(testCase, char(m.term.value.node), 'SNOMEDCT:36645008');
-verifyEqual(testCase, lower(char(m.statement.variable.name)), 'stimulator');
-verifyEqual(testCase, lower(char(m.term.value.name)), 'stimulator');
+verifyEqual(testCase, char(did2.document.blockOf(m, 'statement').variable.node), 'SNOMEDCT:36645008');
+verifyEqual(testCase, char(did2.unittest.helpers.valueCell(m).node), 'SNOMEDCT:36645008');
+verifyEqual(testCase, lower(char(did2.document.blockOf(m, 'statement').variable.name)), 'stimulator');
+verifyEqual(testCase, lower(char(did2.unittest.helpers.valueCell(m).name)), 'stimulator');
 end
 
 
@@ -1938,23 +1940,23 @@ verifyEmpty(testCase, bodiesOfClass(out, 'acquisition_channels'));
 verifyEqual(testCase, rep.wiring_relations_minted, 1);
 w = wiringOf(out, obs{1});
 verifyNotEmpty(testCase, w, 'the probe has no wiring relation');
-verifyEqual(testCase, char(w.directed_relation.relation.node), 'RO:0002170');
-verifyEqual(testCase, char(w.directed_relation.relation.name), 'connected to');
+verifyEqual(testCase, char(did2.document.blockOf(w, 'directed_relation').relation.node), 'RO:0002170');
+verifyEqual(testCase, char(did2.document.blockOf(w, 'directed_relation').relation.name), 'connected to');
 verifyEqual(testCase, depVal(w, 'child_id'), depVal(obs{1}, 'instrument_id'));
 % the parent is the rig's device entity, not the configuration (Jess Haley
 % 2026-11-19 [acquisition system is a device entity])
 verifyEqual(testCase, depVal(w, 'parent_id'), rigDeviceOf(out, 'acqsys_d'));
 dev = docById(out, rigDeviceOf(out, 'acqsys_d'));
 verifyEqual(testCase, did2.unittest.helpers.classKey(dev), 'device');
-verifyEqual(testCase, char(dev.entity.name), 'intan1');
+verifyEqual(testCase, char(did2.document.blockOf(dev, 'entity').name), 'intan1');
 % [local identifier required only where looked up] (Jess Haley, 2026-11-19):
 % the rig's device writes `name` only
-verifyTrue(testCase, ~isfield(dev.entity, 'local_identifier') || isempty(dev.entity.local_identifier));
+verifyTrue(testCase, ~isfield(did2.document.blockOf(dev, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(dev, 'entity').local_identifier));
 verifyEqual(testCase, rep.wiring_parent_device, 1);
 verifyEqual(testCase, rep.rows_unwirable_rig_no_device, 0);
 verifyEqual(testCase, rep.rig_devices_indexed, 1, 'denominator: the rigs with a device');
 verifyEqual(testCase, depVal(w, 'time_reference_id'), depVal(obs{1}, 'time_reference_id'));
-ch = w.directed_relation.conditions;
+ch = did2.document.blockOf(w, 'directed_relation').conditions;
 verifyEqual(testCase, numel(ch), 2);
 verifyEqual(testCase, char(ch(1).variable.node), 'EMPTY:0000370');   % ai ([channel types])
 verifyEqual(testCase, double(ch(1).numeric(:))', [27 28 45]);
@@ -2036,7 +2038,7 @@ verifyEqual(testCase, numel(obs), 1, 'the rows'' alike statements are one');
 w = wiringOf(out, obs{1});
 verifyNotEmpty(testCase, w);
 verifyEqual(testCase, depVal(w, 'parent_id'), rigDeviceOf(out, 'acqsys_m'));
-ch = w.directed_relation.conditions;
+ch = did2.document.blockOf(w, 'directed_relation').conditions;
 verifyEqual(testCase, numel(ch), 2);
 verifyEqual(testCase, char(ch(1).variable.node), 'EMPTY:0000370');   % ai
 verifyEqual(testCase, double(ch(1).numeric(:))', [2 1], 'row order, never sorted');
@@ -2074,7 +2076,7 @@ assertEqual(testCase, numel(w), 1, 'the stimulator''s one wiring relation is kep
 verifyEqual(testCase, depVal(w{1}, 'parent_id'), rigDeviceOf(out, 'acqsys_k'));
 anchor = docById(out, depVal(w{1}, 'time_reference_id'));
 verifyNotEmpty(testCase, anchor, 'the wiring''s epoch anchor is kept');
-ch = w{1}.directed_relation.conditions;
+ch = did2.document.blockOf(w{1}, 'directed_relation').conditions;
 verifyEqual(testCase, arrayfun(@(c) char(c.variable.node), ch, 'UniformOutput', false), ...
     {'EMPTY:0000377', 'EMPTY:0000376', 'NCIT:C52095'});   % mk, e, md
 verifyEqual(testCase, double(ch(1).numeric(:))', [1 2 3]);
@@ -2275,7 +2277,7 @@ for k = 1:numel(result.migrated)
     if isa(d, 'did2.document'); d = d.toStruct(); end
     if strcmp(char(d.document_class.class_name), 'directed_relation') ...
             && strcmp(depVal(d, 'child_id'), childId) ...
-            && strcmp(did2.build.vocabularyHandle('relation', d.directed_relation.relation), 'observes')
+            && strcmp(did2.build.vocabularyHandle('relation', did2.document.blockOf(d, 'directed_relation').relation), 'observes')
         keep(k) = false;
     end
 end
@@ -2290,7 +2292,7 @@ w = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if ~strcmp(char(d.document_class.class_name), 'directed_relation'); continue; end
-    rel = d.directed_relation.relation;
+    rel = did2.document.blockOf(d, 'directed_relation').relation;
     if ~isstruct(rel) || ~isfield(rel, 'node') || ~strcmp(char(rel.node), 'RO:0002170'); continue; end
     if strcmp(depVal(d, 'child_id'), childId)
         w{end+1} = d; %#ok<AGROW>
@@ -2341,9 +2343,9 @@ for i = 1:numel(obs)
     end
     verifyEqual(testCase, numel(rels), 1);
     if strcmp(sys{i}, 'acqsys_ta')
-        verifyEqual(testCase, double(rels{1}.directed_relation.conditions(1).numeric(:))', [3 2]);
+        verifyEqual(testCase, double(did2.document.blockOf(rels{1}, 'directed_relation').conditions(1).numeric(:))', [3 2]);
     else
-        verifyEqual(testCase, double(rels{1}.directed_relation.conditions(1).numeric(:))', 1);
+        verifyEqual(testCase, double(did2.document.blockOf(rels{1}, 'directed_relation').conditions(1).numeric(:))', 1);
     end
 end
 end
@@ -2707,7 +2709,7 @@ verifyNumElements(testCase, q, 1);
 if isscalar(q)
     verifyTrue(testCase, contains(q.reason, 'el_qrec') && contains(q.reason, '"patch-Vm"'), q.reason);
     body = jsondecode(q.original_body);
-    verifyEqual(testCase, char(body.base.id), ...
+    verifyEqual(testCase, char(did2.document.idOf(body)), ...
         recs(strcmp({recs.element_id}, 'el_qrec')).statement_id, 'the reserved id');
 end
 end
@@ -3059,21 +3061,22 @@ verifyEqual(testCase, rep.wiring_epoch_groups_minted, 1);
 verifyEqual(testCase, rep.wiring_group_memberships, 2);
 g = groupEntities(out);
 assertNumElements(testCase, g, 1);
-verifyEqual(testCase, char(g{1}.entity.type.node), 'NCIT:C43359');
-verifyEqual(testCase, char(g{1}.entity.name), 'epochs t0w1, t0w2');
-members = membersOf(out, char(g{1}.base.id));
+verifyEqual(testCase, char(did2.document.blockOf(g{1}, 'entity').type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(did2.document.blockOf(g{1}, 'entity').name), 'epochs t0w1, t0w2');
+members = membersOf(out, char(did2.document.idOf(g{1})));
 verifyEqual(testCase, numel(members), 2, 'each epoch is member_of the group');
 w = rawWirings(out);
 assertNumElements(testCase, w, 1);
 t = rawDoc(out, depVal(w{1}, 'time_reference_id'));
 assertNotEmpty(testCase, t, 'the wiring names a time in the batch');
-verifyEqual(testCase, depVal(t, 'frame_id'), char(g{1}.base.id), 'the time is framed by the group');
-verifyEqual(testCase, char(t.time_reference.origin_relation.node), 'RO:0002092');
-verifyFalse(testCase, isfield(t.time_reference, 'value') && isstruct(t.time_reference.value) ...
-    && isfield(t.time_reference.value, 'start'), 'no reading');
+verifyEqual(testCase, depVal(t, 'frame_id'), char(did2.document.idOf(g{1})), 'the time is framed by the group');
+tr = did2.document.blockOf(t, 'time_reference');   % either layout
+verifyEqual(testCase, char(tr.origin_relation.node), 'RO:0002092');
+verifyFalse(testCase, isfield(tr, 'value') && isstruct(tr.value) ...
+    && isfield(tr.value, 'start'), 'no reading');
 [out2, ~] = decompose(v1);
 g2 = groupEntities(out2);
-verifyEqual(testCase, char(g2{1}.base.id), char(g{1}.base.id), 'a re-run gives the same group id');
+verifyEqual(testCase, char(did2.document.idOf(g2{1})), char(did2.document.idOf(g{1})), 'a re-run gives the same group id');
 r = did2.convert.roundtrip.wholeBatch(v1, out);
 for id = {'ing_w1', 'ing_w2'}
     verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
@@ -3148,7 +3151,7 @@ m = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if strcmp(char(d.document_class.class_name), 'directed_relation') ...
-            && strcmp(char(d.directed_relation.relation.node), 'RO:0002350') ...
+            && strcmp(char(did2.document.blockOf(d, 'directed_relation').relation.node), 'RO:0002350') ...
             && strcmp(depVal(d, 'parent_id'), groupId)
         m{end+1} = d; %#ok<AGROW>
     end
@@ -3161,7 +3164,7 @@ w = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if ~strcmp(char(d.document_class.class_name), 'directed_relation'); continue; end
-    rel = d.directed_relation.relation;
+    rel = did2.document.blockOf(d, 'directed_relation').relation;
     if isstruct(rel) && isfield(rel, 'node') && strcmp(char(rel.node), 'RO:0002170')
         w{end+1} = d; %#ok<AGROW>
     end
@@ -3173,7 +3176,7 @@ function d = rawDoc(result, id)
 d = [];
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
-    if strcmp(char(s.base.id), id); d = s; return; end
+    if strcmp(char(did2.document.idOf(s)), id); d = s; return; end
 end
 end
 
@@ -3221,7 +3224,7 @@ for k = 1:numel(result.migrated)
     d = result.migrated{k};
     if isa(d, 'did2.document'); d = d.toStruct(); end
     if strcmp(char(d.document_class.class_name), 'directed_relation') ...
-            && strcmp(did2.build.vocabularyHandle('relation', d.directed_relation.relation), handle)
+            && strcmp(did2.build.vocabularyHandle('relation', did2.document.blockOf(d, 'directed_relation').relation), handle)
         out{end+1} = d; %#ok<AGROW>
     end
 end
@@ -3279,7 +3282,7 @@ for k = 1:numel(result.migrated)
     b = result.migrated{k}.toStruct();
     if isfield(b, 'document_class') && isfield(b.document_class, 'schema_version') ...
             && strcmp(char(b.document_class.schema_version), 'did_v1')
-        ids{end+1} = char(b.base.id); %#ok<AGROW>
+        ids{end+1} = char(did2.document.idOf(b)); %#ok<AGROW>
     end
 end
 end
@@ -3295,7 +3298,7 @@ if isfield(result, 'source_outputs') && isfield(result.source_outputs, 'carried'
 end
 out = {};
 for b = sliceBodies(result)
-    if ~any(strcmp(carried, char(b{1}.base.id)))
+    if ~any(strcmp(carried, char(did2.document.idOf(b{1}))))
         out{end+1} = b{1}; %#ok<AGROW>
     end
 end
@@ -3332,7 +3335,7 @@ m = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if strcmp(char(d.document_class.class_name), 'entity')
-        m(char(d.base.id)) = d;
+        m(char(did2.document.idOf(d))) = d;
     end
 end
 end
@@ -3381,7 +3384,7 @@ function ch = channelsOf(result, b)
 % channels are the conditions of its probe's wiring relation
 ch = [];
 w = wiringOf(result, b);
-if ~isempty(w); ch = w.directed_relation.conditions; end
+if ~isempty(w); ch = did2.document.blockOf(w, 'directed_relation').conditions; end
 end
 
 
@@ -3397,7 +3400,7 @@ for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if ~strcmp(char(d.document_class.class_name), 'directed_relation'); continue; end
     % a pass-1 `observes` handle has no node
-    rel = d.directed_relation.relation;
+    rel = did2.document.blockOf(d, 'directed_relation').relation;
     if ~isstruct(rel) || ~isfield(rel, 'node') || ~strcmp(char(rel.node), 'RO:0002170'); continue; end
     if strcmp(depVal(d, 'child_id'), instr) && strcmp(depVal(d, 'time_reference_id'), anchor)
         w = d;
@@ -3437,4 +3440,9 @@ for k = 1:numel(items)
     if isfield(d, 'value') && ~isempty(d.value); v{end+1} = char(d.value); %#ok<AGROW>
     elseif isfield(d, 'document_id') && ~isempty(d.document_id); v{end+1} = char(d.document_id); end %#ok<AGROW>
 end
+end
+
+function k = kindOf(b)
+% the value kind of the statement B (did2.convert.statementKind), either layout
+[~, k] = did2.convert.statementKind(b);
 end

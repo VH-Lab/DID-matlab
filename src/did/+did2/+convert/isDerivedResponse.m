@@ -24,7 +24,14 @@ if ~(strcmp(dir, 'calculation') && strcmp(kind, 'harmonic_component'))
     return;
 end
 v = [];
-if isfield(body, 'harmonic_component') && isstruct(body.harmonic_component) ...
+if ~isfield(body, 'base') && isfield(body, 'id')
+    % a FLAT document (did-schema #414): the kind cell, named for its kind
+    % ([a quantity cell is named for its kind], Jess Haley, 2026-12-02),
+    % read through valueCellIn
+    if ~isempty(did2.document.blockOf(body, 'harmonic_component'))
+        v = did2.schema.cache.shared().valueCellIn(body);
+    end
+elseif isfield(body, 'harmonic_component') && isstruct(body.harmonic_component) ...
         && isscalar(body.harmonic_component) && isfield(body.harmonic_component, 'value')
     v = body.harmonic_component.value;
 end

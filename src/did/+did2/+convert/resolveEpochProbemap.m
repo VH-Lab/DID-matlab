@@ -741,8 +741,9 @@ for k = 1:n
             % Haley 2026-11-19; did2.convert.acquisitionConfigurationNames);
             % the block is named after the class
             nm = '';
-            if isfield(b, classOf{k}) && isstruct(b.(classOf{k}))
-                nm = charField(b.(classOf{k}), {'name'});
+            blk = did2.document.blockOf(b, classOf{k});   % either layout
+            if isstruct(blk)
+                nm = charField(blk, {'name'});
             end
             if isempty(nm); nm = baseField(b, 'name'); end
             if ~isempty(nm) && ~isempty(docIds{k})
@@ -1720,7 +1721,7 @@ if ~isempty(newBodies) || ~isempty(wiringOnlyRows) || haveClockRefs
     % Match on base.id, not position: a quarantined body leaves no slot.
     for k = 1:numel(out.migrated)
         try
-            producedById(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
+            producedById(did2.document.idOf(out.migrated{k})) = out.migrated{k};
         catch
         end
     end
@@ -1741,7 +1742,7 @@ if ~isempty(renameBodies)
         'TargetVersion', options.TargetVersion);
     for k = 1:numel(outRen.migrated)
         try
-            manifestById(char(outRen.migrated{k}.get('base.id'))) = outRen.migrated{k};
+            manifestById(did2.document.idOf(outRen.migrated{k})) = outRen.migrated{k};
         catch
         end
     end
@@ -2115,7 +2116,7 @@ for i = 1:numel(pvKeys)
     end
     lids = {};
     for j = 1:numel(res.migrated)
-        lid = char(res.migrated{j}.get('base.id'));
+        lid = did2.document.idOf(res.migrated{j});
         levelReplace(lid) = res.migrated{j};
         lids{end+1} = lid; %#ok<AGROW>
     end
@@ -3696,7 +3697,7 @@ out = res.migrated(:)';
 survived = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for i = 1:numel(out)
     try
-        survived(char(out{i}.get('base.id'))) = true;
+        survived(did2.document.idOf(out{i})) = true;
     catch
     end
 end
@@ -3723,7 +3724,7 @@ end
 out = out(keepOut);
 for i = 1:numel(out)
     try
-        bid = char(out{i}.get('base.id'));
+        bid = did2.document.idOf(out{i});
     catch
         continue;
     end
@@ -4136,7 +4137,7 @@ report.stimulus_log_quarantined = numel(res.quarantine);
 survived = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for j = 1:numel(res.migrated)
     try
-        survived(char(res.migrated{j}.get('base.id'))) = res.migrated{j};
+        survived(did2.document.idOf(res.migrated{j})) = res.migrated{j};
     catch
     end
 end

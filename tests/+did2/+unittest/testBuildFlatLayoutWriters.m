@@ -32,7 +32,8 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 flat-layout writer tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nested = did2.schema.cache.shared();
+% the nested set this file compares with its flat copy, on either loaded schema
+nested = did2.unittest.helpers.useNestedSchema(testCase);
 testCase.TestData.nestedIsFlat = nested.isFlat();
 ids = struct();
 for n = {'sid', 'entity', 'subject', 'observation', 'timeref', 'instrument', ...
@@ -60,6 +61,7 @@ end
 % ===================== every writer ===========================================
 
 function testEveryWriterBuildsOnBothLayouts(testCase)
+assumeLoadedSchemaIsNested(testCase);
 verifyFalse(testCase, testCase.TestData.nestedIsFlat, ...
     'the loaded schema (did-schema main) has no "layout" key: nested');
 verifyTrue(testCase, testCase.TestData.flat.isFlat());
@@ -76,6 +78,7 @@ end
 end
 
 function testAFlatDocumentHasNoClassBlock(testCase)
+assumeLoadedSchemaIsNested(testCase);
 envelope = {'document_class', 'depends_on', 'file', 'files'};
 [w, nd, fd] = built(testCase);
 for k = 1:numel(w)
@@ -98,6 +101,7 @@ end
 end
 
 function testFlatIsTheNestedDocumentFlattened(testCase)
+assumeLoadedSchemaIsNested(testCase);
 [w, nd, fd] = built(testCase);
 for k = 1:numel(w)
     verifyEqual(testCase, orderfields(fd{k}), orderfields(flatten(nd{k})), w(k).name);
@@ -107,6 +111,7 @@ end
 end
 
 function testEachLayoutValidatesOnItsOwnSchemaOnly(testCase)
+assumeLoadedSchemaIsNested(testCase);
 [w, nd, fd] = built(testCase);
 for k = 1:numel(w)
     testCase.TestData.flat.validateDocument(fd{k});      % no error
@@ -453,6 +458,10 @@ function f = flatten(s)
 % block's fields merged into the top level. A name two blocks hold is an
 % error (one namespace per document, testBuildFlatLayoutReadBoth).
 envelope = {'document_class', 'depends_on', 'file', 'files'};
+if ~isfield(s, 'base') && isfield(s, 'id')
+    f = s;   % already flat: built on a schema that says flat (did-schema #469)
+    return;
+end
 f = struct();
 names = fieldnames(s);
 for k = 1:numel(names)
@@ -523,6 +532,18 @@ function deleteIfThere(file)
 if isfile(file)
     delete(file);
 end
+end
+
+function assumeLoadedSchemaIsNested(testCase)
+%ASSUMELOADEDSCHEMAISNESTED Skip a test whose premise is a nested loaded schema.
+%   On a schema that already says flat (did-schema #469) the "nested" side of
+%   this file is flat too, so the test has nothing to compare; it is
+%   filtered (assumeFalse) with the reason, never passed or deleted.
+assumeFalse(testCase, testCase.TestData.nestedIsFlat, ...
+    ['the loaded schema already says "layout": "flat" (did-schema #469, the ' ...
+     'switch): this test measures the nested layout beside the flat one, and ' ...
+     'there is no nested v2 layout to measure ([no nested v2; layout switch ' ...
+     'is temporary])']);
 end
 
 function t = reg(name)

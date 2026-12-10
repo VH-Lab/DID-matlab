@@ -1081,7 +1081,7 @@ verifyEqual(testCase, did2.unittest.helpers.valueCell(f).ingredients(1).concentr
 fs = f.toStruct();
 assertNotEmpty(testCase, gapFieldsJ(fs), 'the missing canonical is not listed as a gap');
 verifyEqual(testCase, gapFieldsJ(fs), ...
-    {'formulation.value.ingredients(1).concentration.canonical'});
+    {gapJ(fs, 'formulation.value.ingredients(1).concentration.canonical')});
 verifyFalse(testCase, isfield(did2.document.blockOf(fs, 'base'), 'needs_info'), ...
     'the document no longer says what its source left out ([migration record])');
 verifyEqual(testCase, d.get('statement.variable').name, 'haloperidol');
@@ -1120,8 +1120,8 @@ verifyTrue(testCase, ~isfield(ing, 'concentration') || isempty(ing(2).concentrat
     'the unstated amount is left out, not NaN');
 [fields, reasons] = gapFieldsJ(fs);
 verifyEqual(testCase, sort(fields), sort({ ...
-    'formulation.value.ingredients(1).concentration.canonical', ...
-    'formulation.value.ingredients(2).concentration'}));
+    gapJ(fs, 'formulation.value.ingredients(1).concentration.canonical'), ...
+    gapJ(fs, 'formulation.value.ingredients(2).concentration')}));
 verifyTrue(testCase, all(~cellfun(@isempty, reasons)));
 % the dose states no amount of its own either (the row's number is the
 % ingredient's): no value, listed as a gap ('dose.value', jDoseValue; it was
@@ -1253,7 +1253,7 @@ verifyFalse(testCase, isfield(conc, 'source_unit') && isstruct(conc.source_unit)
 verifyFalse(testCase, isfield(conc, 'molar'), 'a dilution has no molar canonical');
 fs = f.toStruct();
 verifyTrue(testCase, any(strcmp(gapFieldsJ(fs), ...
-    'formulation.value.ingredients(1).concentration.canonical')), ...
+    gapJ(fs, 'formulation.value.ingredients(1).concentration.canonical'))), ...
     'the dilution''s canonical is listed as a gap');
 verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
     && isfield(out.summary.migration_notes, 'carried_as_v1'), 'not carried');
@@ -1694,7 +1694,7 @@ for k = 1:size(cases, 1)
         || ~isfield(dv, 'ingredients') || isempty(dv.ingredients), ...
         [label ': an ingredient entry with no amount']);
     [fields, reasons] = gapFieldsJ(ds);
-    hit = find(strcmp(fields, field), 1);
+    hit = find(strcmp(fields, gapJ(ds, field)), 1);
     assertNotEmpty(testCase, hit, sprintf('%s: gaps %s', label, strjoin(fields, ', ')));
     verifyEqual(testCase, reasons{hit}, reason, label);
 end
@@ -1762,9 +1762,9 @@ if ~isempty(form)
         'a dilution of 0 is no amount, not NaN and not a measured 0');
     fs = form.toStruct();
     named = gapFieldsJ(fs);
-    verifyTrue(testCase, any(strcmp(named, 'formulation.value.ingredients(1).concentration')), ...
+    verifyTrue(testCase, any(strcmp(named, gapJ(fs, 'formulation.value.ingredients(1).concentration'))), ...
         'the virus''s missing amount is listed as a gap');
-    verifyTrue(testCase, any(strcmp(named, 'formulation.value.ingredients(2).concentration')), ...
+    verifyTrue(testCase, any(strcmp(named, gapJ(fs, 'formulation.value.ingredients(2).concentration'))), ...
         'the diluent''s missing amount is listed as a gap');
 end
 verifyEqual(testCase, routeUnknownCount(out, 'virus_injection'), 0);
@@ -3633,12 +3633,12 @@ verifyEqual(testCase, out.epoch_mint.bath_anchors_handed_over, 1);
 verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1);
 m = firstOfClassJ(out.migrated, 'manipulation+formulation');
 assertNotEmpty(testCase, m, 'the bath left the batch');
-verifyEqual(testCase, depVal(m, 'time_reference_id'), char(et.base.id), ...
+verifyEqual(testCase, depVal(m, 'time_reference_id'), char(did2.document.idOf(et)), ...
     'the bath does not name the epoch''s time');
 viewed = did2.unittest.helpers.viewResultTimes(out).migrated;
 anchor = [];
 for k = 1:numel(viewed)
-    if strcmp(viewed{k}.get('base.id'), char(et.base.id)); anchor = viewed{k}; end
+    if strcmp(viewed{k}.get('base.id'), char(did2.document.idOf(et))); anchor = viewed{k}; end
 end
 assertNotEmpty(testCase, anchor, 'the epoch''s time left the batch');
 verifyEqual(testCase, depVal(anchor, 'referent_id'), epochId, 'the time is not on the epoch');
@@ -5249,10 +5249,10 @@ out = foldPlaceable(testCase, @did2.convert.migrators_j.contrast_tuning, body);
 verifyEqual(testCase, numel(out), 8);
 leaf = calcLeafJ(testCase, out, 'contrast_tuning_calculation', 'ct_1', 'sub_8');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
-verifyEqual(testCase, leaf.tuning_curve.value.mean, [2 5 9 12]);
-verifyEqual(testCase, leaf.data.covariates(1).numeric, [0 0.25 0.5 1]);
-verifyEqual(testCase, lower(leaf.data.dimensions(1).term.name), 'contrast');
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [2 5 9 12]);
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 0.25 0.5 1]);
+verifyEqual(testCase, lower(did2.document.blockOf(leaf, 'data').dimensions(1).term.name), 'contrast');
 end
 
 
@@ -5289,15 +5289,15 @@ verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));   % not deco
 verifyFalse(testCase, any(strcmp(names, 'observation+angle')));
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'odt_1', 'neuron_1');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
-verifyEqual(testCase, leaf.data.covariates(1).numeric, [0 90 180 270]);
-verifyEqual(testCase, leaf.tuning_curve.value.mean, [10 2 9 3]);
-verifyEqual(testCase, leaf.tuning_curve.value.significance.visual_response_anova_p, ...
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 90 180 270]);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [10 2 9 3]);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
     0.002, 'AbsTol', 1e-9);
 cs = did2.unittest.helpers.tuningSummary(leaf, 'circular_statistics');   % [tuning summaries in the value]
 verifyEqual(testCase, cs.orientation_preference, 47.5, 'AbsTol', 1e-9);
 verifyEqual(testCase, cs.circular_variance, 0.3, 'AbsTol', 1e-9);
-mf = leaf.tuning_curve.value.model_fit;   % [one fit entry], Jess Haley 2026-10-22
+mf = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
 verifyEqual(testCase, numel(mf), 1);
 verifyEqual(testCase, mf(1).metrics.half_width_at_half_maximum, 22.0, 'AbsTol', 1e-9);
 end
@@ -5341,13 +5341,13 @@ leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'oc_
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_9');
 verifyEqual(testCase, paramTextJ(leaf, 'independent label'), 'direction');
 sw = entityByNameJ(out, 'ndi.calc.vis.oridir');
-verifyEqual(testCase, sw.entity.local_identifier, 'ndi.calc.vis.oridir@1.2');
-verifyEqual(testCase, depValue(leaf, 'software_id'), sw.base.id);
+verifyEqual(testCase, did2.document.blockOf(sw, 'entity').local_identifier, 'ndi.calc.vis.oridir@1.2');
+verifyEqual(testCase, depValue(leaf, 'software_id'), did2.document.idOf(sw));
 os = entityByNameJ(out, 'Linux');
-verifyEqual(testCase, depValue(leaf, 'operating_system_id'), os.base.id);
+verifyEqual(testCase, depValue(leaf, 'operating_system_id'), did2.document.idOf(os));
 it = entityByNameJ(out, 'MATLAB');
-verifyEqual(testCase, depValue(leaf, 'interpreter_id'), it.base.id);
-verifyEqual(testCase, leaf.data.covariates(1).numeric, [0 90 180 270]);
+verifyEqual(testCase, depValue(leaf, 'interpreter_id'), did2.document.idOf(it));
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 90 180 270]);
 end
 
 
@@ -5445,11 +5445,11 @@ verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 % 'ndi.calc.vis.contrast_sensitivity'": [method terms are general] (Jess Haley,
 % 2026-10-26, did-schema V_eta_go_forward_class_audit.md) -- the term names the
 % general procedure, a fit (OBI:0200072); the calculator is the software entity.
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'OBI:0200072');
-verifyNotEqual(testCase, lower(char(leaf.interaction.method.term.name)), 'ndi.calc.vis.contrast_sensitivity');
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');
+verifyNotEqual(testCase, lower(char(did2.document.blockOf(leaf, 'interaction').method.term.name)), 'ndi.calc.vis.contrast_sensitivity');
 verifyEqual(testCase, paramValueJ(leaf, 'threshold'), 1);
-verifyEqual(testCase, leaf.data.covariates(1).numeric, [0.5 1 2 4]);
-csv = leaf.contrast_sensitivity.value;
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0.5 1 2 4]);
+csv = did2.unittest.helpers.valueCell(leaf);
 % UPDATED 2026-11-11 ([tuning fit coefficients named by symbol], Decided by
 % Jess Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): one
 % Naka-Rushton fit (EMPTY:0000416) per variant and spatial frequency, the
@@ -5499,11 +5499,11 @@ verifyEqual(testCase, char(csv.response_type.name), 'Arithmetic Mean');
 % measured is not stated: INVERTED 2026-10-23 (Jess Haley [unstated response
 % variable]) -- the variable is the general term EMPTY:0000398 "neural
 % response", not the calculator label 'contrast sensitivity'
-v = leaf.statement.variable;
+v = did2.document.blockOf(leaf, 'statement').variable;
 verifyEqual(testCase, char(v.node), 'EMPTY:0000398');
 verifyEqual(testCase, char(v.name), 'neural response');
 sw = entityByNameJ(out, 'ndi.calc.vis.contrast_sensitivity');
-verifyEqual(testCase, depValue(leaf, 'software_id'), sw.base.id);
+verifyEqual(testCase, depValue(leaf, 'software_id'), did2.document.idOf(sw));
 end
 
 
@@ -5533,14 +5533,14 @@ did2.convert.reportNote('reset');
 cleanup = onCleanup(@() did2.convert.reportNote('reset'));
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_2', 'neuron_cs');
-verifyEqual(testCase, leaf.contrast_sensitivity.value.significance.modulated_response, false);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.modulated_response, false);
 verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 
 body.contrast_sensitivity_calc = rmfield(body.contrast_sensitivity_calc, 'is_modulated_response');
 body.base.id = 'cs_3';
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_3', 'neuron_cs');
-sig = leaf.contrast_sensitivity.value.significance;
+sig = did2.unittest.helpers.valueCell(leaf).significance;
 verifyTrue(testCase, ~isfield(sig, 'modulated_response') || isempty(sig.modulated_response), ...
     'an absent is_modulated_response must not be written (never false)');
 notes = did2.convert.reportNote('collect');
@@ -5602,16 +5602,16 @@ verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_tc');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
 % V_eta_go_forward_class_audit.md, G29): the method term of a calculation that
 % is not a fit is EDAM:operation_2945 "Data analysis"; the calculator is the software.
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'EDAM:operation_2945');
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'EDAM:operation_2945');
 % [term picks batch 3] (Jess Haley, 2026-11-09): best_algorithm is NCIT:C16275
 % Algorithm, its value text
 verifyEqual(testCase, paramTextJ(leaf, 'Algorithm'), 'empirical_maximum');
-verifyEqual(testCase, leaf.tuning_curve.value.mean, [1 4 8 11]);
-verifyEqual(testCase, leaf.data.covariates(1).numeric, [0 0.25 0.5 1]);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [1 4 8 11]);
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 0.25 0.5 1]);
 sw = entityByNameJ(out, 'ndi.calc.stimulus.tuningcurve');
-verifyEqual(testCase, depValue(leaf, 'software_id'), sw.base.id);
+verifyEqual(testCase, depValue(leaf, 'software_id'), did2.document.idOf(sw));
 os = entityByNameJ(out, 'Linux');
-verifyEqual(testCase, depValue(leaf, 'operating_system_id'), os.base.id);
+verifyEqual(testCase, depValue(leaf, 'operating_system_id'), did2.document.idOf(os));
 end
 
 
@@ -5645,10 +5645,10 @@ verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_rt');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
 % V_eta_go_forward_class_audit.md, G29): the method term of a calculation that
 % is not a fit is EDAM:operation_2945 "Data analysis"; the calculator is the software.
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'EDAM:operation_2945');
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'EDAM:operation_2945');
 verifyEqual(testCase, depValue(leaf, 'software_id'), ...
-    entityByNameJ(out, 'ndi.app.stimulus.tuning_response').base.id);
-verifyEqual(testCase, leaf.tuning_curve.value.mean, [10 2 9 3]);
+    did2.document.idOf(entityByNameJ(out, 'ndi.app.stimulus.tuning_response')));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [10 2 9 3]);
 verifyEqual(testCase, nParamsJ(leaf), 0);
 end
 
@@ -5689,18 +5689,18 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 verifyEqual(testCase, numel(out), 8);
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'speed_tuning_calculation', 'sp_1', 'sub_s');
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
-verifyEqual(testCase, leaf.tuning_curve.value.mean, [5 8 6]);
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [5 8 6]);
 % AMENDMENT 6, [tuning grid] (Jess Haley 2026-10-22): the 3 sampled points
 % are not a full grid of the 2 x 2 frequencies, so ONE dimension of 3, its term
 % XCO:0000000 "experimental condition" ([stimulus condition term]; no longer
 % the joined 'spatial frequency x temporal frequency'), with one quantity
 % covariate PER VARIABLE along it
-verifyEqual(testCase, numel(leaf.data.dimensions), 1);
-verifyEqual(testCase, leaf.data.dimensions(1).n, 3);
-verifyEqual(testCase, leaf.data.dimensions(1).term.node, 'XCO:0000000');
-verifyEqual(testCase, leaf.data.dimensions(1).term.name, 'experimental condition');
-covs = leaf.data.covariates;
+verifyEqual(testCase, numel(did2.document.blockOf(leaf, 'data').dimensions), 1);
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').dimensions(1).n, 3);
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').dimensions(1).term.node, 'XCO:0000000');
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').dimensions(1).term.name, 'experimental condition');
+covs = did2.document.blockOf(leaf, 'data').covariates;
 verifyEqual(testCase, numel(covs), 2);
 verifyEqual(testCase, arrayfun(@(c) char(c.variable.name), covs, 'UniformOutput', false), ...
     {regName('spatial frequency'), regName('temporal frequency')});
@@ -6334,8 +6334,8 @@ verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'coordinate_system'), 'r
 % document itself says nothing about them ([migration record])
 verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'base'), 'needs_info'));
 [fields, reasons] = gapFieldsJ(cs);
-verifyEqual(testCase, sort(fields), sort({'coordinate_system.reference_point', ...
-    'coordinate_system.axes(3).positive_direction'}));
+verifyEqual(testCase, sort(fields), sort({gapJ(cs, 'coordinate_system.reference_point'), ...
+    gapJ(cs, 'coordinate_system.axes(3).positive_direction')}));
 verifyTrue(testCase, all(~cellfun(@isempty, reasons)), 'each gap gives a reason');
 [~, problems] = did2.schema.reportedGaps(cs);
 verifyEmpty(testCase, problems);
@@ -6395,7 +6395,7 @@ for k = isObs
         && any(~cellfun(@isempty, {did2.unittest.helpers.valueCell(obs).meters})), ...
         'no unit: no canonical is computed');
     fields = gapFieldsJ(obs);
-    verifyEqual(testCase, fields, {'length.value.meters'}, ...
+    verifyEqual(testCase, fields, {gapJ(obs, 'length.value.meters')}, ...
         'one gap for the value, not one per site');
     did2.schema.cache.shared().validateDocument(obs);
 end
@@ -6610,13 +6610,13 @@ verifyFalse(testCase, any(strcmp(names, 'observation+score')));
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'spatial_frequency_tuning_calculation', 'sf_1', 'neuron_2');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_2');
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
-mf = leaf.tuning_curve.value.model_fit;   % [one fit entry], Jess Haley 2026-10-22
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+mf = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
 verifyEqual(testCase, numel(mf), 1);
 verifyEqual(testCase, char(mf(1).model.node), 'EMPTY:0000442');   % [tuning fit coefficients named by symbol]
 verifyEqual(testCase, mf(1).goodness.r2, 0.95, 'AbsTol', 1e-9);
 verifyEqual(testCase, mf(1).metrics.preferred_value, 0.13, 'AbsTol', 1e-9);
-verifyEqual(testCase, leaf.tuning_curve.value.significance.visual_response_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
     0.01, 'AbsTol', 1e-9);
 % [interpolated values are a list] (Decided by Jess Haley, 2026-10-30): one
 % structure, or a list once the loaded schema declares it; this fixture has no
@@ -6829,24 +6829,24 @@ verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_tf_9');
 verifyEqual(testCase, depValue(leaf, 'session_id'), 'sess_09');
 superNames = {leaf.document_class.superclasses.class_name};
 verifyTrue(testCase, any(strcmp(superNames, 'tuning_curve_calculation')));
-verifyEqual(testCase, char(leaf.interaction.method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 % [one calculation per named calculator output] (Jess Haley, 2026-10-28): the
 % method holds no `function` list; the five fits name their own models
 verifyEqual(testCase, nParamsJ(leaf), 0, ...
     'a bare temporal_frequency_tuning document carries no input_parameters, and its five models write no function list');
 verifyEqual(testCase, paramTextJ(leaf, 'function'), '');
 
-verifyEqual(testCase, leaf.data.covariates(1).numeric, [1 2 4 8]);
-verifyEqual(testCase, lower(leaf.data.dimensions(1).term.name), 'temporal frequency');
-v = leaf.tuning_curve.value;
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [1 2 4 8]);
+verifyEqual(testCase, lower(did2.document.blockOf(leaf, 'data').dimensions(1).term.name), 'temporal frequency');
+v = did2.unittest.helpers.valueCell(leaf);
 verifyEqual(testCase, v.mean, [1; 5; 9; 3]);
 verifyEqual(testCase, v.stddev, [0.1; 0.2; 0.3; 0.4]);
 verifyEqual(testCase, v.stderr, [0.05; 0.1; 0.15; 0.2]);
 verifyEqual(testCase, size(v.individual), [4 2]);   % #88 D3: stimuli x trials
 verifyEqual(testCase, v.control.mean, [0.5; 0.5; 0.5; 0.5]);
-verifyEqual(testCase, leaf.tuning_curve.value.significance.visual_response_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
     0.002, 'AbsTol', 1e-12);
-verifyEqual(testCase, leaf.tuning_curve.value.significance.across_stimuli_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.across_stimuli_anova_p, ...
     0.031, 'AbsTol', 1e-12);
 [iv, ivAbs, nIv] = did2.unittest.helpers.interpolatedEntries( ...
     did2.unittest.helpers.tuningSummary(leaf, 'interpolated_values'));   % [tuning summaries in the value]
@@ -6861,7 +6861,7 @@ verifyTrue(testCase, ~isfield(ivList, 'response_transform') ...
 verifyEqual(testCase, char(ivList(2).response_transform), 'absolute value');
 verifyEqual(testCase, ivAbs.preferred_value, 4.2, 'AbsTol', 1e-12);
 
-mfAll = leaf.tuning_curve.value.model_fit;   % [one fit entry], Jess Haley 2026-10-22
+mfAll = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
 if iscell(mfAll); mfAll = [mfAll{:}]; end
 transforms = arrayfun(@(e) fitTransformJ(e), mfAll, 'UniformOutput', false);
 % [absolute-value fits are fit entries]: the abridged abs block's fit_dog,
@@ -7541,7 +7541,7 @@ out = did2.convert.migrators_j.contrast_tuning(body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 assertTrue(testCase, any(strcmp(names, 'contrast_tuning_calculation')), strjoin(names, ', '));
 leaf = out{find(strcmp(names, 'contrast_tuning_calculation'), 1)};
-verifyEqual(testCase, leaf.base.id, 'ct_1', 'id preserved');
+verifyEqual(testCase, did2.document.idOf(leaf), 'ct_1', 'id preserved');
 verifyEmpty(testCase, depValue(leaf, 'operating_system_id'));
 verifyNotEmpty(testCase, depValue(leaf, 'software_id'), ...
     'the calculator is still named, from its method name');
@@ -7565,9 +7565,9 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 at = find(strcmp(names, leafClass), 1);
 assertNotEmpty(testCase, at, sprintf('no %s leaf; got: %s', leafClass, strjoin(names, ', ')));
 leaf = out{at};
-verifyEqual(testCase, leaf.base.id, id);
+verifyEqual(testCase, did2.document.idOf(leaf), id);
 verifyEqual(testCase, depValue(leaf, 'entity_id'), entityId);
-ids = cellfun(@(b) char(b.base.id), out, 'UniformOutput', false);
+ids = cellfun(@(b) char(did2.document.idOf(b)), out, 'UniformOutput', false);
 tr = depValue(leaf, 'time_reference_id');
 verifyNotEmpty(testCase, tr);
 verifyTrue(testCase, any(strcmp(ids, tr)), 'the time reference is not among the emitted documents');
@@ -7580,8 +7580,8 @@ function e = entityByNameJ(out, name)
 e = [];
 for k = 1:numel(out)
     b = out{k};
-    if strcmp(b.document_class.class_name, 'entity') && isfield(b.entity, 'name') ...
-            && strcmp(char(b.entity.name), name)
+    if strcmp(b.document_class.class_name, 'entity') && isfield(did2.document.blockOf(b, 'entity'), 'name') ...
+            && strcmp(char(did2.document.blockOf(b, 'entity').name), name)
         e = b; return;
     end
 end
@@ -7591,7 +7591,7 @@ end
 
 function e = paramEntryJ(leaf, varName)
 e = [];
-p = leaf.interaction.method;
+p = did2.document.blockOf(leaf, 'interaction').method;
 if ~isfield(p, 'parameters'); return; end
 p = p.parameters;
 for k = 1:numel(p)
@@ -7614,7 +7614,7 @@ verifyFalse(testCase, isfield(v, 'volume') && isstruct(v.volume) && ~isempty(v.v
 ds = d.toStruct();
 named = gapFieldsJ(ds);
 assertNotEmpty(testCase, named, 'the unrecorded amount is not listed as a gap');
-verifyTrue(testCase, any(strcmp(named, 'dose.value.volume')), strjoin(named, ', '));
+verifyTrue(testCase, any(strcmp(named, gapJ(ds, 'dose.value.volume'))), strjoin(named, ', '));
 end
 
 function verifyDoseNoAmountJ(testCase, d)
@@ -7627,7 +7627,15 @@ ds = d.toStruct();
 verifyTrue(testCase, ~isfield(ds, 'dose') ...
     || isempty(did2.unittest.helpers.valueCell(ds)), 'the unrecorded amount is left out, not NaN');
 named = gapFieldsJ(ds);
-verifyTrue(testCase, any(strcmp(named, 'dose.value')), strjoin(named, ', '));
+verifyTrue(testCase, any(strcmp(named, gapJ(ds, 'dose.value'))), strjoin(named, ', '));
+end
+
+function g = gapJ(doc, path)
+% the gap PATH (written as on today's nested schema) as did2.build names it
+% for DOC on the schema in use (did2.build.gapPath; did-schema #414)
+if isa(doc, 'did2.document'); doc = doc.toStruct(); end
+[~, kind] = did2.convert.statementKind(doc);
+g = did2.build.gapPath(path, char(doc.document_class.class_name), 'ValueKind', kind);
 end
 
 function [fields, reasons] = gapFieldsJ(doc)
@@ -7655,7 +7663,7 @@ verifyFalse(testCase, isfield(e, 'concentration') && ~isempty(e.concentration), 
 fs = f.toStruct();
 named = gapFieldsJ(fs);
 verifyTrue(testCase, any(strcmp(named, ...
-    sprintf('formulation.value.ingredients(%d).concentration', k))), strjoin(named, ', '));
+    gapJ(fs, sprintf('formulation.value.ingredients(%d).concentration', k)))), strjoin(named, ', '));
 end
 
 function t = paramTextJ(leaf, varName)
@@ -7674,7 +7682,7 @@ end
 
 function n = nParamsJ(leaf)
 n = 0;
-m = leaf.interaction.method;
+m = did2.document.blockOf(leaf, 'interaction').method;
 if ~isfield(m, 'parameters') || ~isstruct(m.parameters); return; end
 for k = 1:numel(m.parameters)
     v = m.parameters(k).variable;

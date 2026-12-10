@@ -190,8 +190,13 @@ rebuilt = did2.convert.roundtrip.pyraview(ctx);
 verifyEqual(testCase, rebuilt.pyraview.label, 'high');
 old = docs;
 o = old{isObs};
-o.statement.variable = struct('node', '', 'name', 'high');
-o.statement = rmfield(o.statement, 'notes');
+if isfield(o, 'statement')   % nested: the statement block
+    o.statement.variable = struct('node', '', 'name', 'high');
+    o.statement = rmfield(o.statement, 'notes');
+else                         % flat (did-schema #414): the top level
+    o.variable = struct('node', '', 'name', 'high');
+    o = rmfield(o, 'notes');
+end
 old{isObs} = o;
 rebuiltOld = did2.convert.roundtrip.pyraview([old, {epochEntity(v1)}]);
 verifyEqual(testCase, rebuiltOld.pyraview.label, 'high', 'the old spelling is read too');
@@ -314,8 +319,9 @@ verifyTrue(testCase, any(strcmp(r.matched, 'filter.parameters.sampleFrequency'))
 % CONTROL: the same parameter under the old name-only variable ('sample
 % frequency', no node) is not read as the sample frequency: the round trip
 % names it unplaced and does not rebuild the rate
-old = m;
-old.method.parameters(k).variable = struct('node', '', 'name', 'sample frequency');
+p = did2.document.blockOf(m, 'method').parameters;
+p(k).variable = struct('node', '', 'name', 'sample frequency');
+old = did2.unittest.helpers.withField(m, 'method', 'parameters', p);   % either layout
 docsOld = docs;
 docsOld{isMethod} = old;
 r2 = did2.convert.roundtrip.check(v1, [docsOld, {epochEntity(v1)}]);

@@ -326,7 +326,7 @@ producedById = containers.Map('KeyType', 'char', 'ValueType', 'double');
 consumed = false(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
     try
-        producedById(char(out.migrated{k}.get('base.id'))) = k;
+        producedById(did2.document.idOf(out.migrated{k})) = k;
     catch
     end
 end
@@ -383,9 +383,9 @@ for k = 1:n
     b = bodies{k};
     dv = depValueOfDevice(b);
     if ~isempty(dv) && ~isempty(docId{k}); deviceOf(docId{k}) = dv; end
-    blk = classes{k};
-    if isfield(b, blk) && isstruct(b.(blk)) && isfield(b.(blk), 'name')
-        nm = char(b.(blk).name);
+    cb = did2.document.blockOf(b, classes{k});   % either layout (did-schema #414)
+    if isstruct(cb) && isfield(cb, 'name')
+        nm = char(cb.name);
     end
     if isempty(nm) || isempty(sessionId{k}) || isempty(docId{k}); continue; end
     key = systemKey(sessionId{k}, nm);
@@ -517,7 +517,7 @@ quarantine = out.quarantine;
 producedById = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for j = 1:numel(out.migrated)
     try
-        producedById(char(out.migrated{j}.get('base.id'))) = j;
+        producedById(did2.document.idOf(out.migrated{j})) = j;
     catch
     end
 end

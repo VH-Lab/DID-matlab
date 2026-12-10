@@ -791,6 +791,11 @@ classdef epochIndex < handle
 
         function v = baseField(b, name)
             v = '';
+            if strcmp(name, 'id')
+                % either layout: `id` flat, `base.id` nested
+                v = did2.convert.epochIndex.charOf(did2.document.idOf(b));
+                return;
+            end
             if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
                     || ~isfield(b.base, name)
                 return;

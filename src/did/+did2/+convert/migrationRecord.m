@@ -343,10 +343,10 @@ function tf = isIncludedIn(s)
 tf = false;
 if ~isfield(s, 'document_class') || ~isfield(s.document_class, 'class_name') ...
         || ~strcmp(char(s.document_class.class_name), 'directed_relation') ...
-        || ~isfield(s, 'directed_relation') || ~isfield(s.directed_relation, 'relation')
-    return;
+        || ~isfield(did2.document.blockOf(s, 'directed_relation'), 'relation')
+    return;   % either layout (did-schema #414): the block, or a flat relation
 end
-r = s.directed_relation.relation;
+r = did2.document.blockOf(s, 'directed_relation').relation;
 tf = isstruct(r) && did2.build.isVocabulary(r, 'relation', 'included_in');
 end
 
@@ -355,10 +355,10 @@ function tf = isDerivedFrom(s)
 tf = false;
 if ~isfield(s, 'document_class') || ~isfield(s.document_class, 'class_name') ...
         || ~strcmp(char(s.document_class.class_name), 'directed_relation') ...
-        || ~isfield(s, 'directed_relation') || ~isfield(s.directed_relation, 'relation')
-    return;
+        || ~isfield(did2.document.blockOf(s, 'directed_relation'), 'relation')
+    return;   % either layout (did-schema #414): the block, or a flat relation
 end
-r = s.directed_relation.relation;
+r = did2.document.blockOf(s, 'directed_relation').relation;
 tf = isstruct(r) && did2.build.isVocabulary(r, 'relation', 'derived_from');
 end
 
@@ -419,10 +419,11 @@ if any(strcmp(cls, {'dataset', 'session'}))
     kind = cls;
     return;
 end
-if ~strcmp(cls, 'entity') || ~isfield(s, 'entity') || ~isfield(s.entity, 'type')
+e = did2.document.blockOf(s, 'entity');   % either layout (did-schema #414)
+if ~strcmp(cls, 'entity') || ~isfield(e, 'type')
     return;
 end
-t = s.entity.type;
+t = e.type;
 if ~isstruct(t)
     return;
 end

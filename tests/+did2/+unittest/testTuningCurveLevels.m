@@ -653,12 +653,12 @@ body.stimulus_tuningcurve = struct( ...
 % is notation], Jess Haley, 2026-10-26) --
 % testSpikeRateSpellingsMakeTheVariableNeuralFiringRate.
 leaf = tuningLeaf(did2.convert.migrators_j.stimulus_tuningcurve(body));
-v = leaf.tuning_curve.value;
+v = did2.unittest.helpers.valueCell(leaf);
 assertTrue(testCase, isfield(v, 'response_unit'), ...
     'the flat raw curve carries its units at BLOCK level and must keep resolving');
 verifyTrue(testCase, isUnitNamed(v.response_unit, 'mV'), ...
     'value.response_unit is not the source label "mV"');
-verifyTrue(testCase, isTerm(leaf.statement.variable, 'EMPTY:0000398', 'neural response'), ...
+verifyTrue(testCase, isTerm(did2.document.blockOf(leaf, 'statement').variable, 'EMPTY:0000398', 'neural response'), ...
     'statement.variable is not EMPTY:0000398 "neural response"');
 verifyEqual(testCase, keyValues(leaf), [0.1 0.2 0.4 0.8], 'AbsTol', 1e-12);
 end
@@ -782,7 +782,7 @@ function testFlatRawCurveControlRepairDoesNotDisturbTheEmpiricalCurve(testCase)
 % from the control assertions because a regression here would otherwise be reported as
 % a control-block failure and looked for in the wrong place.
 leaf = tuningLeaf(did2.convert.migrators_j.stimulus_tuningcurve(flatRawBody(flatRawCurve())));
-v = leaf.tuning_curve.value;
+v = did2.unittest.helpers.valueCell(leaf);
 verifyEqual(testCase, keyValues(leaf), [0.1 0.2 0.4 0.8], 'AbsTol', 1e-12);
 verifyEqual(testCase, v.mean,   [1 5 9 12], 'AbsTol', 1e-12);
 verifyEqual(testCase, v.stddev, [0.1 0.2 0.3 0.4], 'AbsTol', 1e-12);
@@ -850,9 +850,9 @@ verifyEqual(testCase, reshape(ax(1).cov.numeric, 1, []), [0.1 0.2], 'AbsTol', 1e
 verifyEqual(testCase, ax(2).cov.variable.name, 'Temporal Frequency');
 verifyEqual(testCase, reshape(ax(2).cov.numeric, 1, []), [1 2 4], 'AbsTol', 1e-12);
 verifyEqual(testCase, [ax.nCov], [1 1], 'one covariate along each, nothing else');
-verifyEqual(testCase, numel(leaf.data.covariates), 2);
-verifyEqual(testCase, leaf.data.datum_order, 'F', 'the grid states its order');
-v = leaf.tuning_curve.value;
+verifyEqual(testCase, numel(did2.document.blockOf(leaf, 'data').covariates), 2);
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').datum_order, 'F', 'the grid states its order');
+v = did2.unittest.helpers.valueCell(leaf);
 expect = 10 * S + T;
 verifyEqual(testCase, v.mean, expect, 'AbsTol', 1e-12, 'mean(i, j) is condition (sf_i, tf_j)');
 verifyEqual(testCase, v.stddev, expect / 2, 'AbsTol', 1e-12);
@@ -882,14 +882,14 @@ verifyEqual(testCase, ax(1).term.name, 'experimental condition');
 verifyEqual(testCase, ax(1).term.node, 'XCO:0000000');
 verifyEqual(testCase, ax(1).n, 5);
 verifyEqual(testCase, ax(1).nCov, 2, 'one covariate per variable along the one dimension');
-covs = leaf.data.covariates;
+covs = did2.document.blockOf(leaf, 'data').covariates;
 verifyEqual(testCase, arrayfun(@(c) char(c.variable.name), covs, 'UniformOutput', false), ...
     {'Spatial Frequency', 'Temporal Frequency'});
 verifyEqual(testCase, reshape(covs(1).numeric, 1, []), reshape(sf, 1, []), 'AbsTol', 1e-12);
 verifyEqual(testCase, reshape(covs(2).numeric, 1, []), reshape(tf, 1, []), 'AbsTol', 1e-12);
-verifyTrue(testCase, ~isfield(leaf.data, 'datum_order') || isempty(leaf.data.datum_order), ...
+verifyTrue(testCase, ~isfield(did2.document.blockOf(leaf, 'data'), 'datum_order') || isempty(did2.document.blockOf(leaf, 'data').datum_order), ...
     'one dimension: no order to state');
-v = leaf.tuning_curve.value;
+v = did2.unittest.helpers.valueCell(leaf);
 verifyEqual(testCase, v.mean, reshape(10 * sf + tf, 1, []), 'AbsTol', 1e-12);
 verifyEqual(testCase, size(v.individual), [5 3 2], 'conditions x trials x [real, imaginary]');
 end
@@ -920,8 +920,8 @@ ax = did2.unittest.helpers.axesOf(leaf);
 assertEqual(testCase, numel(ax), 2);
 verifyEqual(testCase, {ax(1).term.name, ax(2).term.name}, {'Spatial Frequency', 'Temporal Frequency'});
 verifyEqual(testCase, [ax.n], [2 2]);
-verifyEqual(testCase, leaf.tuning_curve.value.mean, [1 9; 5 3], 'AbsTol', 1e-12);
-verifyEqual(testCase, leaf.data.datum_order, 'F');
+verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [1 9; 5 3], 'AbsTol', 1e-12);
+verifyEqual(testCase, did2.document.blockOf(leaf, 'data').datum_order, 'F');
 end
 
 % ===================== THE RESPONSE VARIABLE ===============================
@@ -946,10 +946,10 @@ for j = 1:numel(spellings)
     for leaf = responseLeaves(spellings{j})
         L = leaf{1};
         inspected = inspected + 1;
-        verifyTrue(testCase, isTerm(L.statement.variable, 'wikidata:Q71762818', ...
+        verifyTrue(testCase, isTerm(did2.document.blockOf(L, 'statement').variable, 'wikidata:Q71762818', ...
             'neural firing rate'), sprintf('%s, ''%s'': variable is not neural firing rate', ...
             L.document_class.class_name, spellings{j}));
-        verifyTrue(testCase, isTerm(L.tuning_curve.value.response_unit, 'om:hertz', 'hertz'), ...
+        verifyTrue(testCase, isTerm(did2.unittest.helpers.valueCell(L).response_unit, 'om:hertz', 'hertz'), ...
             sprintf('%s, ''%s'': response_unit is not om:hertz', ...
             L.document_class.class_name, spellings{j}));
     end
@@ -967,10 +967,10 @@ for j = 1:numel(spellings)
     for leaf = responseLeaves(spellings{j})
         L = leaf{1};
         inspected = inspected + 1;
-        verifyTrue(testCase, isTerm(L.statement.variable, 'EMPTY:0000397', 'dF/F'), ...
+        verifyTrue(testCase, isTerm(did2.document.blockOf(L, 'statement').variable, 'EMPTY:0000397', 'dF/F'), ...
             sprintf('%s, ''%s'': variable is not EMPTY:0000397 dF/F', ...
             L.document_class.class_name, spellings{j}));
-        verifyTrue(testCase, isTerm(L.tuning_curve.value.response_unit, 'om:one', 'one'), ...
+        verifyTrue(testCase, isTerm(did2.unittest.helpers.valueCell(L).response_unit, 'om:one', 'one'), ...
             sprintf('%s, ''%s'': response_unit is not om:one', ...
             L.document_class.class_name, spellings{j}));
     end
@@ -990,11 +990,11 @@ for u = {[], '', '   ', "", 7}
     for leaf = responseLeaves(u{1})
         L = leaf{1};
         inspected = inspected + 1;
-        verifyTrue(testCase, isTerm(L.statement.variable, 'EMPTY:0000398', ...
+        verifyTrue(testCase, isTerm(did2.document.blockOf(L, 'statement').variable, 'EMPTY:0000398', ...
             'neural response'), sprintf( ...
             '%s: variable is not EMPTY:0000398 "neural response"', ...
             L.document_class.class_name));
-        verifyFalse(testCase, isfield(L.tuning_curve.value, 'response_unit'), sprintf( ...
+        verifyFalse(testCase, isfield(did2.unittest.helpers.valueCell(L), 'response_unit'), sprintf( ...
             '%s: response_unit written although the source gives none', ...
             L.document_class.class_name));
     end
@@ -1012,11 +1012,11 @@ for u = {'mV', 'Spikes', 'a.u.', 'F/F0'}
     for leaf = responseLeaves(u{1})
         L = leaf{1};
         inspected = inspected + 1;
-        verifyTrue(testCase, isTerm(L.statement.variable, 'EMPTY:0000398', ...
+        verifyTrue(testCase, isTerm(did2.document.blockOf(L, 'statement').variable, 'EMPTY:0000398', ...
             'neural response'), sprintf( ...
             '%s, ''%s'': variable is not EMPTY:0000398 "neural response"', ...
             L.document_class.class_name, u{1}));
-        verifyTrue(testCase, isUnitNamed(L.tuning_curve.value.response_unit, u{1}), ...
+        verifyTrue(testCase, isUnitNamed(did2.unittest.helpers.valueCell(L).response_unit, u{1}), ...
             sprintf('%s, ''%s'': the source spelling of the unit was lost', ...
             L.document_class.class_name, u{1}));
     end
@@ -1091,7 +1091,7 @@ end
 function v = flatFoldedValue(tc)
 %FLATFOLDEDVALUE Run the raw curve's own migrator and return the tuning_curve `value`.
 leaf = tuningLeaf(did2.convert.migrators_j.stimulus_tuningcurve(flatRawBody(tc)));
-v = leaf.tuning_curve.value;
+v = did2.unittest.helpers.valueCell(leaf);
 end
 
 function v = foldedValue(className, tc, props)
@@ -1101,7 +1101,7 @@ function v = foldedValue(className, tc, props)
 %   what the migrator emits.
 fn = str2func(['did2.convert.migrators_j.' className]);
 leaf = tuningLeaf(fn(tuningBody(className, tc, props)));
-v = leaf.tuning_curve.value;
+v = did2.unittest.helpers.valueCell(leaf);
 end
 
 function leaf = tuningLeaf(out)

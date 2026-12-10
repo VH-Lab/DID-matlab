@@ -52,7 +52,7 @@ verifyEqual(testCase, out.measurement.numeric_value, 25.1);
 % cell per reading, the number as the source wrote it in `source_value`), so
 % the check does not depend on the schema still declaring the old shape
 old = obs;
-old.mass.value = oldCell('grams', 25.1, 25.1, g);
+old = withCell(old, 'mass', oldCell('grams', 25.1, 25.1, g));
 verifyError(testCase, @() did2.convert.roundtrip.measurement({old}), ...
     'did2:read:oldNumericShapeReMigrate');
 end
@@ -80,8 +80,8 @@ cases = {{'value', oldValue, []}, {'condition', [], oldCondition}, ...
     {'value and condition', oldValue, oldCondition}};
 for k = 1:numel(cases)
     old = obs;
-    if ~isempty(cases{k}{2}); old.voltage.value = cases{k}{2}; end
-    if ~isempty(cases{k}{3}); old.statement.conditions = cases{k}{3}; end
+    if ~isempty(cases{k}{2}); old = withCell(old, 'voltage', cases{k}{2}); end
+    if ~isempty(cases{k}{3}); old = withField(old, 'statement', 'conditions', cases{k}{3}); end
     verifyError(testCase, @() did2.convert.roundtrip.electrode_offset_voltage({old}), ...
         'did2:read:oldNumericShapeReMigrate', ['old shape: ' cases{k}{1}]);
 end
@@ -106,6 +106,28 @@ function c = oldCell(canonical, number, source, unit)
 % `source_numeric` in the new shape), by hand
 c = struct(canonical, number, 'source_unit', unit, 'source_value', source, ...
     'approximate', false);
+end
+
+function d = withCell(d, kind, v)
+%WITHCELL D with value kind KIND's cell set to V where D's layout keeps it:
+%   `<kind>.value` (nested), or the field named for the kind (flat,
+%   did-schema #414 [a quantity cell is named for its kind]). For a test
+%   that writes a shape by hand.
+if isfield(d, 'base')
+    d.(kind).value = v;
+else
+    d.(kind) = v;
+end
+end
+
+function d = withField(d, block, field, v)
+%WITHFIELD D with class BLOCK's FIELD set to V where D's layout keeps it: in
+%   the block (nested), or at the top level (flat, did-schema #414).
+if isfield(d, 'base')
+    d.(block).(field) = v;
+else
+    d.(field) = v;
+end
 end
 
 function t = reg(name)

@@ -57,9 +57,8 @@ end
 
 function testAnInvalidFinalDocumentFailsTheGate(testCase)
 good = buildCS(testCase, csFields(), []);
-bad = good;
-bad.base.id = did.ido.unique_id();
-bad.coordinate_system = rmfield(bad.coordinate_system, 'reference_point');
+bad = did2.document.setIdOf(good, did.ido.unique_id());   % either layout
+bad = withoutReferencePoint(bad);
 docs = {good, bad, v1Doc('v1b')};
 % the drivers' call: it raises
 verifyError(testCase, @() did2.unittest.helpers.validateFinalDocuments('unit', docs), ...
@@ -76,7 +75,7 @@ verifyEqual(testCase, r.failure_groups(1).class_name, 'coordinate_system');
 verifyEqual(testCase, r.failure_groups(1).identifier, 'did2:validation:missingField');
 verifyEqual(testCase, r.failure_groups(1).count, 1);
 verifyNumElements(testCase, r.examples, 1);
-verifyEqual(testCase, r.examples(1).id, bad.base.id);
+verifyEqual(testCase, r.examples(1).id, did2.document.idOf(bad));
 % the message the run fails with names the count, the denominators and the class
 try
     did2.unittest.helpers.validateFinalDocuments('unit', docs);
@@ -84,15 +83,14 @@ catch e
     verifySubstring(testCase, e.message, '1 of 2 validated final document(s) FAILED');
     verifySubstring(testCase, e.message, '1 v1-stamped skipped');
     verifySubstring(testCase, e.message, 'coordinate_system');
-    verifySubstring(testCase, e.message, bad.base.id);
+    verifySubstring(testCase, e.message, did2.document.idOf(bad));
 end
 end
 
 function testExamplesAreCappedAndFailuresGrouped(testCase)
 docs = cell(1, 5);
 for k = 1:5
-    d = buildCS(testCase, csFields(), []);
-    d.coordinate_system = rmfield(d.coordinate_system, 'reference_point');
+    d = withoutReferencePoint(buildCS(testCase, csFields(), []));
     docs{k} = d;
 end
 r = did2.unittest.helpers.validateFinalDocuments('unit', docs, 'Throw', false, 'Examples', 2);
@@ -116,7 +114,9 @@ end
 function testAGapIsExcusedOnlyWhileTheRunsReportIsHeld(testCase)
 % the #600 hazard: a document whose gap the run's report lists is valid while
 % that report is held, and fails the gate once it is not
-g = struct('field', 'coordinate_system.reference_point', 'reason', 'unstated');
+% the gap named as did2.build names it on the schema in use (did2.build.gapPath)
+g = struct('field', did2.build.gapPath('coordinate_system.reference_point', ...
+    'coordinate_system'), 'reason', 'unstated');
 doc = buildCS(testCase, rmfield(csFields(), 'reference_point'), g);
 r = did2.unittest.helpers.validateFinalDocuments('unit', {doc});
 verifyEqual(testCase, r.passed, 1);
@@ -152,6 +152,16 @@ f = struct();
 f.reference_point = did2.build.term('EMPTY:0000310', 'image upper-left corner');
 f.axes = struct('axis', did2.build.term('STATO:0000006', 'x-axis'), ...
     'positive_direction', did2.build.term('EMPTY:0000311', 'image right'));
+end
+
+function d = withoutReferencePoint(d)
+% D without coordinate_system's reference_point, where its layout keeps it: in
+% the block (nested), or at the top level (flat; did-schema #414)
+if isfield(d, 'coordinate_system') && isstruct(d.coordinate_system)
+    d.coordinate_system = rmfield(d.coordinate_system, 'reference_point');
+else
+    d = rmfield(d, 'reference_point');
+end
 end
 
 function doc = buildCS(testCase, fields, gaps)

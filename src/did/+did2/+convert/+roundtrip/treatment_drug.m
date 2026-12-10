@@ -57,7 +57,7 @@ end
 block = struct('mixture_table', mixtureText(v1Units(treatmentRows(p))));
 if ~isempty(p.site)
     [block.location_ontologyNode, block.location_name] = ...
-        termParts(getIn(p.site, 'term', 'value'));
+        termParts(kindCellOf(p.site, 'term'));
     block.location_ontologyName = block.location_ontologyNode;
     % [term names compare by node] (Jess Haley, 2026-10-29, did-schema
     % V_eta_go_forward_class_audit.md)

@@ -99,7 +99,7 @@ for k = 1:numel(out.migrated)
             t = ax(j).term;
             if iscell(t); t = t{1}; end
             verifyEqual(testCase, upper(char(t.node)), 'NCIT:C44170', ...
-                sprintf('%s: the channel axis', char(s.base.id)));
+                sprintf('%s: the channel axis', char(did2.document.idOf(s))));
             n = n + 1;
         end
     end
@@ -133,7 +133,7 @@ for k = 1:numel(out.migrated)
     letters = arrayfun(@(a) did2.convert.axisLetter(a.term), ax, 'UniformOutput', false);
     c = ax(strcmp(letters, 'C'));
     if isempty(c); continue; end
-    id = char(s.base.id);
+    id = char(did2.document.idOf(s));   % either layout
     assertNotEmpty(testCase, c.cov, sprintf('%s: the channel axis has its names', id));
     v = c.cov.variable;
     if iscell(v); v = v{1}; end

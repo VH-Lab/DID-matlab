@@ -237,7 +237,7 @@ out = runJ(v1);
 removed = false;
 for k = 1:numel(out.migrated)
     d = out.migrated{k}.toStruct();
-    if strcmp(char(d.base.id), 'daq_rig1')
+    if strcmp(char(did2.document.idOf(d)), 'daq_rig1')
         keep = ~strcmp({d.depends_on.name}, 'device_id');
         removed = any(~keep);
         d.depends_on = d.depends_on(keep);
@@ -479,11 +479,11 @@ ends = [];
 for k = 1:numel(times)
     t = times{k}.toStruct();
     o = depValueOf(times{k}, 'clock_owner_id');
-    if isempty(o) || ~isfield(t.time_reference.value, 'start') || ~isfield(t.time_reference.value.start, 'seconds')
+    if isempty(o) || ~isfield(did2.document.blockOf(t, 'time_reference').value, 'start') || ~isfield(did2.document.blockOf(t, 'time_reference').value.start, 'seconds')
         continue;
     end
     owned{end+1} = o; %#ok<AGROW>
-    ends(end+1) = t.time_reference.value.end.seconds; %#ok<AGROW>
+    ends(end+1) = did2.document.blockOf(t, 'time_reference').value.end.seconds; %#ok<AGROW>
 end
 verifyEqual(testCase, sort(owned), sort({rigDeviceOf(out, 'daq_rig1'), rigDeviceOf(out, 'daq_rig2')}), ...
     'each system''s reading is its device''s time');
@@ -542,11 +542,11 @@ for withRig = [true, false]
         b = out.migrated{k}.toStruct();
         if ~strcmp(char(did2.unittest.helpers.classKey(out.migrated{k})), 'time_reference') ...
                 || ~strcmp(depValueOf(out.migrated{k}, 'frame_id'), depValueOf(t, 'frame_id')) ...
-                || ~isfield(b.time_reference.value, 'start') || ~isfield(b.time_reference.value.start, 'seconds')
+                || ~isfield(did2.document.blockOf(b, 'time_reference').value, 'start') || ~isfield(did2.document.blockOf(b, 'time_reference').value.start, 'seconds')
             continue;
         end
-        readings{end+1} = sprintf('%.17g|%.17g', b.time_reference.value.start.seconds, ...
-            b.time_reference.value.end.seconds); %#ok<AGROW>
+        readings{end+1} = sprintf('%.17g|%.17g', did2.document.blockOf(b, 'time_reference').value.start.seconds, ...
+            did2.document.blockOf(b, 'time_reference').value.end.seconds); %#ok<AGROW>
     end
     verifyEqual(testCase, numel(unique(readings)), numel(readings), ...
         [what ': two times state one reading on the epoch']);
@@ -1243,7 +1243,7 @@ verifyFalse(testCase, hasDep(s, 'instrument_id'), ...
 verifyFalse(testCase, hasDep(s, 'time_reference_id'), 'the epoch names a time');
 frames = cellfun(@(d) depValueOf(d, 'frame_id'), ofClass(out, refClass()), ...
     'UniformOutput', false);
-verifyTrue(testCase, any(strcmp(frames, char(s.base.id))), ...
+verifyTrue(testCase, any(strcmp(frames, char(did2.document.idOf(s)))), ...
     'no time in the batch is framed by the epoch');
 end
 

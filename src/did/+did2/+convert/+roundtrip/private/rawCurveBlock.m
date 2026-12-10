@@ -72,7 +72,7 @@ if nargin < 2; own = struct(); end
 if nargin < 3; responseId = ''; end
 bad = {};
 blk = struct();
-value = getIn(leaf, 'tuning_curve', 'value');
+value = kindCellOf(leaf, 'tuning_curve');
 if ~isstruct(value)
     bad{end+1} = 'the calculation has no tuning_curve.value';
     return;

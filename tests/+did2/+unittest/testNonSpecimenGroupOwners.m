@@ -62,8 +62,8 @@ assertNotEmpty(testCase, rec, 'premise: the probe has its recording observation'
 anchors = depVals(rec, 'time_reference_id');
 
 % ai and channel_list.bin: the recording observation, as before
-verifyEqual(testCase, ownersOf(result, 'ai_group1_seg.nbf_#'), {char(rec.base.id)});
-verifyEqual(testCase, ownersOf(result, 'channel_list.bin'), {char(rec.base.id)});
+verifyEqual(testCase, ownersOf(result, 'ai_group1_seg.nbf_#'), {char(did2.document.idOf(rec))});
+verifyEqual(testCase, ownersOf(result, 'channel_list.bin'), {char(did2.document.idOf(rec))});
 
 % di: a `logical` observation of the wired stimulator, the system its rig
 di = ownerDoc(testCase, result, 'di_group1_seg.nbf_#');
@@ -71,7 +71,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(di), 'observation+logical')
 verifyEqual(testCase, depVal(di, 'entity_id'), 'ns_a_vis');
 verifyEmpty(testCase, depVal(di, 'instrument_id'), 'the system is named by acquisition_system_id');
 verifyEqual(testCase, depVal(di, 'acquisition_system_id'), sys);
-verifyEqual(testCase, char(di.statement.variable.node), 'EMPTY:0000372');
+verifyEqual(testCase, char(did2.document.blockOf(di, 'statement').variable.node), 'EMPTY:0000372');
 verifyEqual(testCase, sort(depVals(di, 'time_reference_id')), sort(anchors), ...
     'timed as the recording: the epoch anchor and its clock');
 
@@ -81,7 +81,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(ax), 'observation+voltage')
 verifyEqual(testCase, depVal(ax, 'entity_id'), rig);
 verifyEmpty(testCase, depVal(ax, 'instrument_id'));
 verifyEqual(testCase, depVal(ax, 'acquisition_system_id'), sys);
-verifyEqual(testCase, char(ax.statement.variable.node), 'EMPTY:0000375');
+verifyEqual(testCase, char(did2.document.blockOf(ax, 'statement').variable.node), 'EMPTY:0000375');
 
 % ao: a manipulation of the subject by the wired stimulator
 ao = ownerDoc(testCase, result, 'ao_group1_seg.nbf_#');
@@ -89,7 +89,7 @@ verifyEqual(testCase, did2.unittest.helpers.classKey(ao), 'manipulation+voltage'
 verifyEqual(testCase, depVal(ao, 'entity_id'), 'ns_a_spec');
 verifyEqual(testCase, depVal(ao, 'instrument_id'), 'ns_a_vis');
 verifyEqual(testCase, depVal(ao, 'acquisition_system_id'), sys);
-verifyEqual(testCase, char(ao.statement.variable.node), 'EMPTY:0000371');
+verifyEqual(testCase, char(did2.document.blockOf(ao, 'statement').variable.node), 'EMPTY:0000371');
 end
 
 function testWithoutTheRigsDeviceTheRecordingKeepsEveryGroup(testCase)
@@ -110,7 +110,7 @@ rec = recordingOf(result, 'ns_b_probe');
 assertNotEmpty(testCase, rec);
 for slot = {'ai_group1_seg.nbf_#', 'di_group1_seg.nbf_#', 'ax_group1_seg.nbf_#', ...
         'ao_group1_seg.nbf_#', 'channel_list.bin'}
-    verifyEqual(testCase, ownersOf(result, slot{1}), {char(rec.base.id)}, slot{1});
+    verifyEqual(testCase, ownersOf(result, slot{1}), {char(did2.document.idOf(rec))}, slot{1});
 end
 verifyEqual(testCase, rep.archive_docs_retired, 1);
 end
@@ -139,7 +139,8 @@ r0 = did2.convert.roundtrip.wholeBatch(bodies, result);
 assertEmpty(testCase, failureOf(r0, 'ns_d_efi'), ['premise: ' describe(r0)]);
 k = ownerIndex(testCase, result, 'di_group1_seg.nbf_#');
 d = result.migrated{k}.toStruct();
-d.statement.variable = struct('node', 'AFO:AFR_0001916', 'name', 'voltage');
+d = did2.unittest.helpers.withField(d, 'statement', 'variable', ...
+    struct('node', 'AFO:AFR_0001916', 'name', 'voltage'));   % either layout
 result.migrated{k} = did2.document(d);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
 verifyNotEmpty(testCase, failureOf(r, 'ns_d_efi'), describe(r));
@@ -175,7 +176,7 @@ for r = reshape(recorded, 1, [])
 end
 for w = reshape(recorded, 1, [])
     d = docById(result, w.id);
-    verifyEqual(testCase, char(d.directed_relation.relation.node), 'RO:0002170', ...
+    verifyEqual(testCase, char(did2.document.blockOf(d, 'directed_relation').relation.node), 'RO:0002170', ...
         'the channels are on a connected to relation');
 end
 
@@ -184,8 +185,8 @@ end
 k = ownerIndex(testCase, result, 'ax_group1_seg.nbf_#');
 d = result.migrated{k}.toStruct();
 ax = did2.convert.channelType('ax');
-d.statement.conditions = struct('variable', struct('node', ax.node, 'name', ax.name), ...
-    'numeric', 3);
+d = did2.unittest.helpers.withField(d, 'statement', 'conditions', ...
+    struct('variable', struct('node', ax.node, 'name', ax.name), 'numeric', 3));   % either layout
 result.migrated{k} = did2.document(d);
 again = recordedChannels(result);
 extra = again(strcmp({again.node}, char(ax.node)));
@@ -265,7 +266,7 @@ end
 out = struct('id', {}, 'class', {}, 'node', {}, 'number', {});
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
-    out = [out, walk(d, char(d.base.id), char(d.document_class.class_name), nodes)]; %#ok<AGROW>
+    out = [out, walk(d, char(did2.document.idOf(d)), char(d.document_class.class_name), nodes)]; %#ok<AGROW>
 end
 end
 

@@ -79,11 +79,11 @@ for k = 1:size(cases, 1)
     verifyEmpty(testCase, out.quarantine, label);
     leaf = firstOfClass(out, leafClass);
     assertNotEmpty(testCase, leaf, [label ': no ' leafClass]);
-    term = leaf.interaction.method.term;
+    term = did2.document.blockOf(leaf, 'interaction').method.term;
     verifyEqual(testCase, char(term.node), 'OBI:0200072', label);
     verifyEqual(testCase, parameterCount(leaf, 'function'), 0, ...
         [label ': [fit model stated once] writes no function parameter']);
-    mf = asCell(leaf.tuning_curve.value.model_fit);
+    mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
     models = cellfun(@(e) char(e.model.name), mf, 'UniformOutput', false);
     verifyTrue(testCase, all(cellfun(@(m) ~isempty(m), models)), ...
         [label ': each fit entry states its model']);
@@ -102,7 +102,7 @@ end
 v1 = convertedTuningCurve();
 out = runRaw({v1});
 leaf = firstOfClass(out, 'tuning_curve_calculation');
-t = leaf.interaction.method.term;
+t = did2.document.blockOf(leaf, 'interaction').method.term;
 verifyEqual(testCase, char(t.node), 'EDAM:operation_2945');
 end
 
@@ -129,9 +129,9 @@ for k = 1:size(cases, 1)
     [label, v1, leafClass, nFits] = cases{k, :};
     out = runRaw({v1});
     calcs = allOfClass(out, leafClass);
-    mine = calcs(cellfun(@(c) strcmp(char(c.base.id), v1.base.id), calcs));
+    mine = calcs(cellfun(@(c) strcmp(char(did2.document.idOf(c)), v1.base.id), calcs));
     assertEqual(testCase, numel(mine), 1, [label ': one calculation holds the v1 id']);
-    mf = asCell(mine{1}.tuning_curve.value.model_fit);
+    mf = asCell(did2.unittest.helpers.valueCell(mine{1}).model_fit);
     mf = mf(cellfun(@(e) isempty(fitTransform(e)), mf));
     verifyEqual(testCase, numel(mf), nFits, [label ': every fit is an entry']);
     verifyTrue(testCase, all(cellfun(@(e) ~isempty(char(e.model.name)), mf)), ...
@@ -148,7 +148,7 @@ function testNakaRushtonFitsAreOneModelToldApartByConstraints(testCase)
 % setupOnce disarms the TermRegistry check, and the term is written by node.
 out = runRaw({convertedContrast()});
 leaf = firstOfClass(out, 'contrast_tuning_calculation');
-mf = asCell(leaf.tuning_curve.value.model_fit);
+mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
 verifyEqual(testCase, numel(mf), 3);
 held = cell(1, 3);
 for k = 1:3
@@ -317,7 +317,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'the contrast sensitivity writer output converts');
 leaf = firstOfClass(out, 'contrast_sensitivity_calculation');
 assertNotEmpty(testCase, leaf);
-mf = asCell(leaf.contrast_sensitivity.value.model_fit);
+mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
 blk = v1.contrastsensitivity_calc;
 nSF = numel(blk.spatial_frequencies);
 assertEqual(testCase, numel(mf), 3 * nSF, 'one fit per variant and spatial frequency');
@@ -369,7 +369,12 @@ d = out.migration_report.known_v1_defects;
 assertEqual(testCase, numel(d), 1, 'one entry per affected document');
 verifyEqual(testCase, d(1).document_id, char(repeated.base.id));
 verifyEqual(testCase, d(1).class, 'contrast_sensitivity_calculation');
-verifyEqual(testCase, d(1).field, 'contrast_sensitivity.value.model_fit');
+% the path as did2.build names it on the schema in use (did2.build.gapPath)
+ls = leaf;
+if isa(ls, 'did2.document'); ls = ls.toStruct(); end
+[~, leafKind] = did2.convert.statementKind(ls);
+verifyEqual(testCase, d(1).field, did2.build.gapPath('contrast_sensitivity.value.model_fit', ...
+    char(ls.document_class.class_name), 'ValueKind', leafKind));
 verifyTrue(testCase, contains(d(1).reason, '49a875c94') ...
     && contains(d(1).reason, 'tuningcurve.m'), d(1).reason);
 verifyEqual(testCase, out.migration_report.counts.known_v1_defects, 1);
@@ -377,7 +382,7 @@ verifyEmpty(testCase, out.migration_report.gaps, 'a defect is not a gap');
 verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(repeated.base.id)));
 % the document is the same as with distinct frequencies but for the
 % frequencies themselves: the fits are written as v1 wrote them
-mf = asCell(leaf.contrast_sensitivity.value.model_fit);
+mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
 verifyEqual(testCase, numel(mf), 3 * numel(sf));
 r = did2.convert.roundtrip.check(repeated, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'contrast sensitivity, repeated frequency', {});
@@ -390,7 +395,7 @@ verifyEmpty(testCase, out.quarantine, leafClass);
 verifyEmpty(testCase, out.passthrough, [leafClass ': converts']);
 leaf = firstOfClass(out, leafClass);
 assertNotEmpty(testCase, leaf, leafClass);
-mf = asCell(leaf.tuning_curve.value.model_fit);
+mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
 end
 
 function e = onlyFit(testCase, mf, node, held)
@@ -464,7 +469,7 @@ out = runRaw({v1});
 verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'the speed writer output converts');
 leaf = firstOfClass(out, 'speed_tuning_calculation');
-mf = asCell(leaf.tuning_curve.value.model_fit);
+mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
 verifyEqual(testCase, numel(mf), 3);
 held = cellfun(@constraintText, mf, 'UniformOutput', false);
 % UPDATED 2026-12-04 ([Priebe speed fit terms], Decided by Jess Haley,
@@ -634,7 +639,7 @@ end
 assertEqual(testCase, mine{1}.document_class.schema_version, 'did_v2', ...
     ['the best-selected curve converts; carried: ' notes]);
 leaf = mine{1};
-c = asCell(leaf.statement.conditions);
+c = asCell(did2.document.blockOf(leaf, 'statement').conditions);
 assertEqual(testCase, numel(c), 1);
 % `angle` is NCIT:C42677 "Direction" (Jess Haley, 2026-11-03, "Ok": a tuning
 % angle runs 0-360, the direction of motion), not "orientation"
@@ -647,7 +652,7 @@ verifyFalse(testCase, any(endsWith(parameterNames(leaf), ' selection')), ...
     strjoin(parameterNames(leaf), ', ')));
 verifyNotEmpty(testCase, parameterText(leaf, 'selection criterion'), ...
     'the rule stays in the v1 `selection` setting');
-verifyEqual(testCase, leaf.statement.notes, tc.tuningcurve_calc.log, '[tuning log in notes]');
+verifyEqual(testCase, did2.document.blockOf(leaf, 'statement').notes, tc.tuningcurve_calc.log, '[tuning log in notes]');
 n = out.summary.migration_notes.tuning_stimid_rebuild;
 verifyEqual(testCase, n.count, 1, 'one note per curve: the denominator');
 verifyEqual(testCase, n.distinct_details, {'rebuilt exactly'});
@@ -663,10 +668,10 @@ function testABestSelectionRuleFromAnEarlierMigrationStillRoundTrips(testCase)
 % and reports it unplaced when it names another variable
 [tc, resp, pres] = bestCurveBatch();
 out = runRaw({tc, resp, pres});
-docs = outputsExcept(out, {resp.base.id, pres.base.id});
-mine = outputsOf(out, tc.base.id);
+docs = outputsExcept(out, {did2.document.idOf(resp), pres.base.id});
+mine = outputsOf(out, did2.document.idOf(tc));
 assertEqual(testCase, mine{1}.document_class.schema_version, 'did_v2');
-ix = find(cellfun(@(d) strcmp(char(d.base.id), char(mine{1}.base.id)), docs), 1);
+ix = find(cellfun(@(d) strcmp(char(did2.document.idOf(d)), char(did2.document.idOf(mine{1}))), docs), 1);
 assertNotEmpty(testCase, ix);
 older = docs;
 older{ix} = withParameter(docs{ix}, 'selection criterion', 'Direction selection', 'best');
@@ -715,7 +720,7 @@ tc = jsondecode(jsonencode(tc));
 out = runRaw({tc, resp, pres});
 mine = outputsOf(out, tc.base.id);
 assertEqual(testCase, mine{1}.document_class.schema_version, 'did_v2');
-c = asCell(mine{1}.statement.conditions);
+c = asCell(did2.document.blockOf(mine{1}, 'statement').conditions);
 got = sort(cellfun(@(x) lower(char(x.variable.name)), c, 'UniformOutput', false));
 verifyEqual(testCase, got, {'direction', 'spatial frequency'});
 r = did2.convert.roundtrip.check(tc, outputsExcept(out, {resp.base.id, pres.base.id}));
@@ -790,7 +795,7 @@ end
 assertEqual(testCase, mine{1}.document_class.schema_version, 'did_v2', ...
     ['the curve with a stated value converts; carried: ' notes]);
 leaf = mine{1};
-c = asCell(leaf.statement.conditions);
+c = asCell(did2.document.blockOf(leaf, 'statement').conditions);
 assertEqual(testCase, numel(c), 1);
 verifyEqual(testCase, lower(char(c{1}.variable.name)), 'temporal frequency');
 verifyEqual(testCase, c{1}.numeric, 4);   % the new numeric shape
@@ -839,7 +844,7 @@ if isfield(out.summary.migration_notes, 'carried_as_v1')
 end
 assertEqual(testCase, mine{1}.document_class.schema_version, 'did_v2', ...
     ['carried: ' notes]);
-c = asCell(mine{1}.statement.conditions);
+c = asCell(did2.document.blockOf(mine{1}, 'statement').conditions);
 got = sort(cellfun(@(x) lower(char(x.variable.name)), c, 'UniformOutput', false));
 verifyEqual(testCase, got, {'direction', 'temporal frequency'});
 r = did2.convert.roundtrip.check(tc, outputsExcept(out, {resp.base.id, pres.base.id}));
@@ -888,7 +893,7 @@ v1 = convertedTuningCurve();
 v1.tuningcurve_calc.log = 'contrast best value is 0.5,dealing sFrequency = 0.5,';
 out = runRaw({v1});
 leaf = firstOfClass(out, 'tuning_curve_calculation');
-verifyEqual(testCase, leaf.statement.notes, v1.tuningcurve_calc.log);
+verifyEqual(testCase, did2.document.blockOf(leaf, 'statement').notes, v1.tuningcurve_calc.log);
 r = did2.convert.roundtrip.check(v1, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'tuning curve with a log', {});
 end
@@ -902,7 +907,7 @@ v1.tuningcurve_calc.stim_property_list = struct('names', {{'sFrequency'; 'tFrequ
 v1 = jsondecode(jsonencode(v1));
 out = runRaw({v1});
 leaf = firstOfClass(out, 'tuning_curve_calculation');
-c = asCell(leaf.statement.conditions);
+c = asCell(did2.document.blockOf(leaf, 'statement').conditions);
 verifyEqual(testCase, numel(c), 2);
 verifyEqual(testCase, lower(char(c{1}.variable.name)), 'spatial frequency');
 verifyEqual(testCase, c{1}.numeric, 0.5);   % the new numeric shape
@@ -938,7 +943,7 @@ mine = outputsOf(out, tc.base.id);
 assertEqual(testCase, mine{1}.document_class.schema_version, 'did_v2');
 want = {'Independent Variable', 'NCIT:C191277'; 'Algorithm', 'NCIT:C16275'; ...
     'selection criterion', 'OBI:0001755'};
-p = asCell(mine{1}.interaction.method.parameters);
+p = asCell(did2.document.blockOf(mine{1}, 'interaction').method.parameters);
 for k = 1:size(want, 1)
     hit = p(cellfun(@(e) strcmp(char(e.variable.name), want{k, 1}), p));
     assertNotEmpty(testCase, hit, want{k, 1});
@@ -966,12 +971,12 @@ for c = {{'contrast', 'contrast'}, {'Contrast', 'Contrast'}, {'CONTRAST', 'contr
     tc = jsondecode(jsonencode(tc));
     label = sprintf('label "%s", curve label "%s"', c{1}{:});
     out = runRaw({tc, resp, pres});
-    mine = outputsOf(out, tc.base.id);
+    mine = outputsOf(out, did2.document.idOf(tc));
     assertEqual(testCase, mine{1}.document_class.schema_version, 'did_v2', label);
     names = parameterNames(mine{1});
     verifyFalse(testCase, any(strcmpi(names, 'independent label')), ...
         [label ': independent_label is not written']);
-    r = did2.convert.roundtrip.check(tc, outputsExcept(out, {resp.base.id, pres.base.id}));
+    r = did2.convert.roundtrip.check(tc, outputsExcept(out, {did2.document.idOf(resp), pres.base.id}));
     did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {});
     p = 'tuningcurve_calc.input_parameters.independent_label';
     verifyTrue(testCase, any(strcmp(p, [r.matched, r.equivalent])), [label ': ' p]);
@@ -981,7 +986,7 @@ end
 tc.tuningcurve_calc.input_parameters.independent_label = 'stimulus contrast';
 tc = jsondecode(jsonencode(tc));
 out = runRaw({tc, resp, pres});
-r = did2.convert.roundtrip.check(tc, outputsExcept(out, {resp.base.id, pres.base.id}));
+r = did2.convert.roundtrip.check(tc, outputsExcept(out, {did2.document.idOf(resp), pres.base.id}));
 verifyTrue(testCase, any(strcmp({r.lost.path}, ...
     'tuningcurve_calc.input_parameters.independent_label')), ...
     'a label that names something else is reported lost');
@@ -990,9 +995,9 @@ verifyTrue(testCase, any(strcmp({r.lost.path}, ...
 tc.tuningcurve_calc.input_parameters.independent_label = 'Stimulus Contrast';
 tc = jsondecode(jsonencode(tc));
 out = runRaw({tc, resp, pres});
-docs = outputsExcept(out, {resp.base.id, pres.base.id});
-mine = outputsOf(out, tc.base.id);
-ix = find(cellfun(@(d) strcmp(char(d.base.id), char(mine{1}.base.id)), docs), 1);
+docs = outputsExcept(out, {did2.document.idOf(resp), pres.base.id});
+mine = outputsOf(out, did2.document.idOf(tc));
+ix = find(cellfun(@(d) strcmp(char(did2.document.idOf(d)), char(did2.document.idOf(mine{1}))), docs), 1);
 assertNotEmpty(testCase, ix);
 docs{ix} = withParameter(docs{ix}, 'Algorithm', 'independent label', 'Stimulus Contrast');
 r = did2.convert.roundtrip.check(tc, docs);
@@ -1043,7 +1048,7 @@ for k = 1:size(cases, 1)
         verifyEqual(testCase, char(ax(1).term.name), name, [what ': dimension term']);
         verifyEqual(testCase, upper(char(ax(1).cov.variable.node)), node, [what ': covariate']);
         notes = '';
-        if isfield(leaf.statement, 'notes'); notes = char(leaf.statement.notes); end
+        if isfield(did2.document.blockOf(leaf, 'statement'), 'notes'); notes = char(did2.document.blockOf(leaf, 'statement').notes); end
         [logBack, labelBack, has] = did2.convert.tuningLabelNote('read', notes);
         verifyEqual(testCase, has, noted, [what ': the label is in the notes when not restated']);
         if noted
@@ -1075,7 +1080,7 @@ assertNotEmpty(testCase, leaf);
 ax = did2.unittest.helpers.axesOf(leaf);
 verifyEqual(testCase, lower(char(ax(1).term.name)), 'contrast');
 notes = '';
-if isfield(leaf.statement, 'notes'); notes = char(leaf.statement.notes); end
+if isfield(did2.document.blockOf(leaf, 'statement'), 'notes'); notes = char(did2.document.blockOf(leaf, 'statement').notes); end
 [~, ~, has] = did2.convert.tuningLabelNote('read', notes);
 verifyFalse(testCase, has);
 end
@@ -1235,11 +1240,11 @@ want = {'mean', 'NCIT:C53319'; 'peak', 'STATO:0000151'; 'F1', ''};
 for k = 1:size(want, 1)
     [leafT, rT, leafC, rC] = responseTypeRun(want{k, 1});
     assertNotEmpty(testCase, leafT, want{k, 1});
-    verifyEqual(testCase, termNode(leafT.tuning_curve.value.response_type), ...
+    verifyEqual(testCase, termNode(did2.unittest.helpers.valueCell(leafT).response_type), ...
         want{k, 2}, ['contrast tuning ' want{k, 1}]);
     did2.unittest.helpers.verifyRoundTrip(testCase, rT, ['contrast tuning ' want{k, 1}], {});
     assertNotEmpty(testCase, leafC, want{k, 1});
-    verifyEqual(testCase, termNode(leafC.contrast_sensitivity.value.response_type), ...
+    verifyEqual(testCase, termNode(did2.unittest.helpers.valueCell(leafC).response_type), ...
         want{k, 2}, ['contrast sensitivity ' want{k, 1}]);
     did2.unittest.helpers.verifyRoundTrip(testCase, rC, ['contrast sensitivity ' want{k, 1}], {});
 end
@@ -1261,11 +1266,11 @@ for k = 1:size(want, 1)
     for side = {'contrast tuning', 'contrast sensitivity'}
         if strcmp(side{1}, 'contrast tuning')
             assertNotEmpty(testCase, leafT, rt);
-            value = leafT.tuning_curve.value;
+            value = did2.unittest.helpers.valueCell(leafT);
             r = rT;
         else
             assertNotEmpty(testCase, leafC, rt);
-            value = leafC.contrast_sensitivity.value;
+            value = did2.unittest.helpers.valueCell(leafC);
             r = rC;
         end
         what = [side{1} ' ' rt];
@@ -1364,10 +1369,10 @@ for cls = {'spatial_frequency_tuning_calc', 'temporal_frequency_tuning_calc'}
     leafClass = strrep(cls{1}, '_calc', '_calculation');
     calcs = allOfClass(out, leafClass);
     assertEqual(testCase, numel(calcs), 1, [cls{1} ': one calculation (T10)']);
-    verifyEqual(testCase, char(calcs{1}.base.id), char(v1.base.id), cls{1});
+    verifyEqual(testCase, char(did2.document.idOf(calcs{1})), char(v1.base.id), cls{1});
     verifyEqual(testCase, parameterText(calcs{1}, 'response transform'), '', ...
         [cls{1} ': the transform is on the fit entries, not the method']);
-    mf = asCell(calcs{1}.tuning_curve.value.model_fit);
+    mf = asCell(did2.unittest.helpers.valueCell(calcs{1}).model_fit);
     transforms = cellfun(@fitTransform, mf, 'UniformOutput', false);
     verifyEqual(testCase, transforms, [repmat({''}, 1, 5), repmat({'absolute value'}, 1, 5)], ...
         [cls{1} ': the fits as stated, then the abs fits']);
@@ -1394,10 +1399,12 @@ docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 k = find(cellfun(@(d) strcmp(char(d.document_class.class_name), ...
     'spatial_frequency_tuning_calculation'), docs), 1);
 assertNotEmpty(testCase, k);
-mf = docs{k}.tuning_curve.value.model_fit;
+mf = did2.unittest.helpers.valueCell(docs{k}).model_fit;
 if iscell(mf); mf = [mf{:}]; end
 mf(end).response_transform = 'logarithm';
-docs{k}.tuning_curve.value.model_fit = mf;
+c = did2.unittest.helpers.valueCell(docs{k});
+c.model_fit = mf;
+docs{k} = did2.unittest.helpers.withValueCell(docs{k}, c, 'tuning_curve');   % either layout
 r = did2.convert.roundtrip.check(v1, docs);
 verifyNotEmpty(testCase, r.unplaced, 'an unknown transform is unplaced');
 end
@@ -1462,10 +1469,13 @@ for cls = {'spatial_frequency_tuning_calc', 'temporal_frequency_tuning_calc'}
     odd = iv(1);
     odd.response_transform = 'logarithm';
     % where the document holds it ([tuning summaries in the value])
-    if isfield(docs{mainK}.tuning_curve.value, 'interpolated_values')
-        docs{mainK}.tuning_curve.value.interpolated_values = [num2cell(iv), {odd}];
+    if isfield(did2.unittest.helpers.valueCell(docs{mainK}), 'interpolated_values')
+        c = did2.unittest.helpers.valueCell(docs{mainK});
+        c.interpolated_values = [num2cell(iv), {odd}];
+        docs{mainK} = did2.unittest.helpers.withValueCell(docs{mainK}, c, 'tuning_curve');   % either layout
     else
-        docs{mainK}.(leafClass).interpolated_values = [num2cell(iv), {odd}];
+        docs{mainK} = did2.unittest.helpers.withField(docs{mainK}, leafClass, ...
+            'interpolated_values', [num2cell(iv), {odd}]);   % either layout
     end
     r = did2.convert.roundtrip.check(v1, docs);
     verifyNotEmpty(testCase, r.unplaced, [cls{1} ': an unknown transform is unplaced']);
@@ -1561,7 +1571,7 @@ for declared = [false true]
         leaf = firstOfClass(out, leafClass);
         assertNotEmpty(testCase, leaf, label);
         if strcmp(leafClass, 'contrast_sensitivity_calculation')
-            iv = leaf.contrast_sensitivity.value.interpolated_values;
+            iv = did2.unittest.helpers.valueCell(leaf).interpolated_values;
         else
             iv = did2.unittest.helpers.tuningSummary(leaf, 'interpolated_values');   % [tuning summaries in the value]
         end
@@ -1605,7 +1615,7 @@ v1 = writerOutput('contrasttuning_calc');
 if schemaHasContrastMetrics()
     out = runRaw({v1});
     leaf = firstOfClass(out, 'contrast_tuning_calculation');
-    mf = asCell(leaf.tuning_curve.value.model_fit);
+    mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
     verifyTrue(testCase, isfield(mf{1}.metrics, 'relative_max_gain'));
     verifyEqual(testCase, numel(mf{1}.metrics.sensitivity), 10);
     r = did2.convert.roundtrip.check(v1, out.migrated);
@@ -2029,25 +2039,10 @@ end
 end
 
 function tf = schemaHasContrastMetrics()
-tf = false;
-try
-    s = did2.schema.cache.shared().getClass('tuning_curve');
-catch
-    return;
-end
-path = {'value', 'model_fit', 'metrics', 'relative_max_gain'};
-f = s;
-for k = 1:numel(path)
-    fs = f.fields;
-    if isstruct(fs); fs = num2cell(fs); end
-    hit = [];
-    for j = 1:numel(fs)
-        if strcmp(fs{j}.name, path{k}); hit = fs{j}; break; end
-    end
-    if isempty(hit); return; end
-    f = hit;
-end
-tf = true;
+% does the schema declare the fit entry's metrics in tuning_curve's cell
+% (`value`, or the field named for the kind on a flat schema; schemaDeclares)
+tf = did2.unittest.helpers.schemaDeclares('tuning_curve', ...
+    {'value', 'model_fit', 'metrics', 'relative_max_gain'});
 end
 
 function s = fitSymbolT(x)

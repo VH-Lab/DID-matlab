@@ -49,7 +49,7 @@ function [blk, bad] = speedBlock(leaf)
 
 bad = {};
 blk = struct();
-value = getIn(leaf, 'tuning_curve', 'value');
+value = kindCellOf(leaf, 'tuning_curve');
 if ~isstruct(value)
     bad{end+1} = 'the calculation has no tuning_curve.value';
     return;

@@ -101,16 +101,17 @@ for k = 1:numel(bodies)
     b = bodies{k};
     if ~isstruct(b) || ~isfield(b, 'document_class') ...
             || ~strcmp(char(b.document_class.class_name), 'entity') ...
-            || ~isfield(b, 'entity') || ~isstruct(b.entity)
+            || ~isstruct(did2.document.blockOf(b, 'entity'))
         continue;
     end
+    ent = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
     report.entities_inspected = report.entities_inspected + 1;
     t = '';
-    if isfield(b.entity, 'type') && isstruct(b.entity.type) && isfield(b.entity.type, 'node') ...
-            && isKey(typeByNode, lower(strtrim(char(b.entity.type.node))))
-        t = typeByNode(lower(strtrim(char(b.entity.type.node))));
-    elseif isfield(b.entity, 'type') && isstruct(b.entity.type) && isfield(b.entity.type, 'name')
-        t = lower(strtrim(char(b.entity.type.name)));
+    if isfield(ent, 'type') && isstruct(ent.type) && isfield(ent.type, 'node') ...
+            && isKey(typeByNode, lower(strtrim(char(ent.type.node))))
+        t = typeByNode(lower(strtrim(char(ent.type.node))));
+    elseif isfield(ent, 'type') && isstruct(ent.type) && isfield(ent.type, 'name')
+        t = lower(strtrim(char(ent.type.name)));
     end
     if isempty(t)
         report.entities_untyped = report.entities_untyped + 1;
@@ -130,7 +131,7 @@ for k = 1:numel(bodies)
         end
         i = idx(key);
         report.by_type_field(i).inspected = report.by_type_field(i).inspected + 1;
-        if all(cellfun(@(x) isBlank(b.entity, x), strsplit(req{f}, '|')))
+        if all(cellfun(@(x) isBlank(ent, x), strsplit(req{f}, '|')))
             report.by_type_field(i).missing = report.by_type_field(i).missing + 1;
             report.missing_total = report.missing_total + 1;
             if numel(report.by_type_field(i).missing_ids) < 20

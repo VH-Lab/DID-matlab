@@ -59,7 +59,7 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
     base = rebuildBase(m);
     nav = edgeIds(m, 'epoch_file_pattern_id');
     if isempty(nav); nav = {''}; end
-    blk = getIn(m, 'ingestion_manifest');
+    blk = ownBlockOf(m, 'ingestion_manifest');
     spec.unplaced = [spec.unplaced, others(blk, {'files', 'file_paths'}, 'ingestion_manifest')];
     [pm, why, epochString, deferredRows] = manifestProbemap(m, ctx);
     % the file list, under `file_paths` (v1's leading 'epochid://<epoch_id>'

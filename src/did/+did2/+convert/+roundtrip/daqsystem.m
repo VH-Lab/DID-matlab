@@ -50,7 +50,7 @@ sysClass = systemClassOf(bodies);
 if isempty(doc)
     return;
 end
-spec.unplaced = [spec.unplaced, others(getIn(doc, sysClass), {'name'}, ...
+spec.unplaced = [spec.unplaced, others(ownBlockOf(doc, sysClass), {'name'}, ...
     sysClass)];
 base = rebuildBase(doc);
 names = {'filenavigator_id', 'daqreader_id', 'daqmetadatareader_id'};
@@ -63,7 +63,7 @@ end
 v1.document_class = struct('class_name', CLASS);
 v1.depends_on = struct('name', names, 'value', values);
 v1.base = struct('id', base.id, 'session_id', base.session_id, ...
-    'name', fieldText(getIn(doc, sysClass), 'name'), ...
+    'name', fieldText(did2.document.blockOf(doc, sysClass), 'name'), ...
     'datestamp', base.datestamp);
 v1.daqsystem = struct('ndi_daqsystem_class', swName);
 end
@@ -99,7 +99,7 @@ end
 if ~isscalar(devIds)
     spec.unplaced{end+1} = sprintf('the acquisition_system names %d devices', numel(devIds));
 end
-rigName = fieldText(getIn(bodies{k}, sysClass), 'name');
+rigName = fieldText(did2.document.blockOf(bodies{k}, sysClass), 'name');
 j = find(cellfun(@(b) isEntityOfType(b, 'device') ...
     && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), devIds{1}), bodies), 1);
 if isempty(j)
@@ -107,11 +107,12 @@ if isempty(j)
     return;
 end
 dev = bodies{j};
-if ~strcmp(fieldText(dev.entity, 'name'), rigName)
+devEntity = ownBlockOf(dev, 'entity');   % either layout (did-schema #414)
+if ~strcmp(fieldText(devEntity, 'name'), rigName)
     spec.unplaced{end+1} = 'the rig''s device is not named by the rig name';
 end
-for f = reshape(fieldnames(dev.entity), 1, [])
-    if ~any(strcmp(f{1}, {'type', 'name'})) && ~allEmpty(dev.entity.(f{1}))
+for f = reshape(fieldnames(devEntity), 1, [])
+    if ~any(strcmp(f{1}, {'type', 'name'})) && ~allEmpty(devEntity.(f{1}))
         spec.unplaced{end+1} = sprintf('the rig''s device states entity.%s', f{1}); %#ok<AGROW>
     end
 end

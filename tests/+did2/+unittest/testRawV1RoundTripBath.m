@@ -635,7 +635,7 @@ for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
         'SessionId', char(v1.base.session_id), 'CreationTimestamp', char(v1.base.datestamp));
     assertNotEmpty(testCase, et, [label ': premise: the epoch''s time builds']);
     out.migrated{end+1} = did2.document(et);
-    keep{end+1} = char(et.base.id);
+    keep{end+1} = char(did2.document.idOf(et));
     % the session's shared time the bath named before epochMint is no
     % longer this bath's (it names the epoch's time now)
     ids = setdiff(ids, {char(out.deferred_bath_anchors(1).anchor_id)}, 'stable');
@@ -805,7 +805,7 @@ verifyEqual(testCase, ing{2}.concentration.source_numeric, 3);
 verifyFalse(testCase, isfield(ing{2}.concentration, 'molar') ...
     && ~isempty(ing{2}.concentration.molar), 'a molar for a number with no unit');
 g = did2.convert.migrationReport('gaps', did2.document.idOf(f));
-verifyEqual(testCase, {g.field}, {'formulation.value.ingredients(2).concentration.canonical'});
+verifyEqual(testCase, {g.field}, {gapNamed(f, 'formulation.value.ingredients(2).concentration.canonical')});
 end
 
 function testAnOsmolarityInOsmolesPerLitreGetsItsOsmolar(testCase)
@@ -845,7 +845,7 @@ for u = {'mOsm', 'mOsm/kg', ''}
     verifyEqual(testCase, o.source_numeric, 290, label);
     verifyFalse(testCase, isfield(o, 'osmolar') && ~isempty(o.osmolar), [label ': an osmolar']);
     g = did2.convert.migrationReport('gaps', did2.document.idOf(f));
-    verifyEqual(testCase, {g.field}, {'formulation.value.osmolarity.osmolar'}, label);
+    verifyEqual(testCase, {g.field}, {gapNamed(f, 'formulation.value.osmolarity.osmolar')}, label);
     did2.convert.migrationReport('end');
 end
 end
@@ -1065,7 +1065,7 @@ for c = {{'no time on the clock', {}}, {'two times on the clock', {'stim_1', 'st
     e = epochEntity(v1);
     out.migrated{end+1} = did2.document(e);
     for j = 1:numel(owners)
-        t = did2.convert.epochTime(e.base.id, 'dev_local_time', 0, 100, 'Owner', owners{j}, ...
+        t = did2.convert.epochTime(did2.document.idOf(e), 'dev_local_time', 0, 100, 'Owner', owners{j}, ...
             'SessionId', v1.base.session_id);
         out.migrated{end+1} = did2.document(t);
     end
@@ -1101,7 +1101,9 @@ for k = 1:numel(docs)
         else
             ing(1).concentration.source_numeric = 1e-6;
         end
-        docs{k}.formulation.value.ingredients = ing;
+        c = did2.unittest.helpers.valueCell(docs{k});
+        c.ingredients = ing;
+        docs{k} = did2.unittest.helpers.withValueCell(docs{k}, c, 'formulation');   % either layout
     end
 end
 r = did2.convert.roundtrip.check(v1, docs);
@@ -1390,4 +1392,12 @@ function tpl = loadTemplate(name)
 thisDir = fileparts(mfilename('fullpath'));
 f = fullfile(fileparts(thisDir), 'fixtures', 'ndi_templates', [name '.json']);
 tpl = jsondecode(fileread(f));
+end
+
+function g = gapNamed(doc, path)
+% the gap PATH (written as on today's nested schema) as did2.build names it
+% for DOC on the schema in use (did2.build.gapPath; did-schema #414)
+if isa(doc, 'did2.document'); doc = doc.toStruct(); end
+[~, kind] = did2.convert.statementKind(doc);
+g = did2.build.gapPath(path, char(doc.document_class.class_name), 'ValueKind', kind);
 end

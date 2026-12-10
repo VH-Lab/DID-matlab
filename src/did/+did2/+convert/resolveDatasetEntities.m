@@ -235,7 +235,7 @@ for k = 1:n
     % unreadable id threw, and the throw landed between the post-passes and
     % writeCorpusReport, which costs the corpus its entire census.
     try
-        id = char(docs{k}.get('base.id'));
+        id = did2.document.idOf(docs{k});
         className = docs{k}.className();
     catch
         report.documents_unreadable = report.documents_unreadable + 1;
@@ -285,7 +285,7 @@ report.distinct_dataset_ids = double(bestDatasetIdx.Count);
 for k = 1:n
     if ~keep(k); continue; end
     try
-        id = char(docs{k}.get('base.id'));
+        id = did2.document.idOf(docs{k});
         className = docs{k}.className();
     catch
         continue;   % counted in `documents_unreadable` above
@@ -300,7 +300,13 @@ for k = 1:n
             ds = docs{bestDatasetIdx(id)};
             have = entityLocalIdentifier(ds);
             if isempty(have)
-                ds.set('entity.local_identifier', ref);
+                % where the entity keeps it: its block (nested), or the top
+                % level of a flat document (did-schema #414), where set()
+                % with the class-prefixed path would add an `entity` field
+                lidPath = 'entity.local_identifier';
+                flatPath = did2.document.classPrefixedRest(ds, lidPath);
+                if ~isempty(flatPath); lidPath = flatPath; end
+                ds.set(lidPath, ref);
                 docs{bestDatasetIdx(id)} = ds;
                 report.dataset_local_identifier_from_session = ...
                     report.dataset_local_identifier_from_session + 1;
@@ -412,9 +418,15 @@ function r = datasetRichness(doc)
 %DATASETRICHNESS Non-empty dataset fields + global_identifier entries.
 r = 0;
 try
-    ds = doc.get('entity');
+    % either layout: the `entity` block, or a flat document's top level,
+    % without the keys every document has there (did-schema #414)
+    ds = did2.document.blockOf(doc, 'entity');
     if isstruct(ds)
         fn = fieldnames(ds);
+        if ~isfield(doc.toStruct(), 'entity')
+            fn = setdiff(fn, {'id', 'document_class', 'depends_on', 'files', ...
+                'file', 'creation_timestamp', 'document_creation_timestamp'}, 'stable');
+        end
         for i = 1:numel(fn)
             v = ds.(fn{i});
             if (ischar(v) || isstring(v)) && ~isempty(char(v)); r = r + 1; end

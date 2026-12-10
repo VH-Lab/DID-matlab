@@ -127,7 +127,7 @@ v1.base = struct('id', base.id, 'session_id', base.session_id, ...
 % [image stack name goes to notes] (Jess Haley, 2026-10-27): a non-empty v1
 % base.name is the data body's free text (`notes`, [one
 % free-text field: notes])
-stackName = fieldText(getIn(body, 'data_body'), 'notes');
+stackName = fieldText(did2.document.blockOf(body, 'data_body'), 'notes');
 if ~isempty(stackName)
     v1.base.name = stackName;
 end
@@ -138,7 +138,7 @@ end
 % ---- imageStack: label, formatOntology
 stack = struct();
 stack.label = fieldText(did2.document.blockOf(obs, 'statement'), 'notes');
-[fnode, fname] = termParts(getIn(body, 'data_body', 'format'));
+[fnode, fname] = termParts(getIn(did2.document.blockOf(body, 'data_body'), 'format'));
 stack.formatOntology = fnode;
 if isempty(fnode)
     stack.formatOntology = fname;
@@ -211,12 +211,12 @@ if anyCov
     p.dimension_scale = scales;
     p.dimension_scale_units = strjoin(units, ',');
 end
-dataType = fieldText(getIn(obs, 'value'), 'source_data_type');
+dataType = fieldText(did2.document.blockOf(obs, 'value'), 'source_data_type');
 if isempty(dataType)
-    dataType = fieldText(getIn(obs, 'value'), 'data_type');
+    dataType = fieldText(did2.document.blockOf(obs, 'value'), 'data_type');
 end
 p.data_type = dataType;
-range = conditionMatrix(getIn(body, 'data_body', 'conditions'), 'EMPTY:0000402');
+range = conditionMatrix(getIn(did2.document.blockOf(body, 'data_body'), 'conditions'), 'EMPTY:0000402');
 if ~isempty(range)
     p.data_limits = column(range);
     spec.same(end+1) = struct('path', 'imageStack_parameters.data_limits', ...

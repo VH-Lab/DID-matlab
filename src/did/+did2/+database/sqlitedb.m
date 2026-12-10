@@ -687,7 +687,7 @@ classdef sqlitedb < handle
             if ~exact || any(cellfun(@isempty, where)) || obj.alwaysRecheck
                 docs = obj.search(q);
                 for k = 1:numel(docs)
-                    rows(end+1) = struct('doc_id', char(docs{k}.get('base.id')), ...
+                    rows(end+1) = struct('doc_id', did2.document.idOf(docs{k}), ...
                         'values', {obj.valuesOf(docs{k}, paths, kinds, opts.AllElements)}); %#ok<AGROW>
                 end
                 return;
@@ -804,7 +804,7 @@ classdef sqlitedb < handle
             if ~exact || obj.alwaysRecheck
                 docs = obj.search(q);
                 for k = 1:numel(docs)
-                    rows(end+1) = struct('doc_id', char(docs{k}.get('base.id')), ...
+                    rows(end+1) = struct('doc_id', did2.document.idOf(docs{k}), ...
                         'values', {did2.database.sqlitedb.structPaths(docs{k}.toStruct(), paths)}); %#ok<AGROW>
                 end
                 return;
@@ -1365,7 +1365,7 @@ classdef sqlitedb < handle
             docs = obj.search(q);
             ids = cell(1, numel(docs));
             for k = 1:numel(docs)
-                ids{k} = docs{k}.get('base.id');
+                ids{k} = did2.document.idOf(docs{k});
             end
         end
     end
@@ -3192,7 +3192,7 @@ classdef sqlitedb < handle
             elseif isstring(target) && isscalar(target)
                 id = char(target);
             elseif isa(target, 'did2.document')
-                id = char(target.get('base.id'));
+                id = did2.document.idOf(target);
             else
                 error('did2:database:badInput', ...
                     'Expected a document id (char) or a did2.document; got %s.', ...

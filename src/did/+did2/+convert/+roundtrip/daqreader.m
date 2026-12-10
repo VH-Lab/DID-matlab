@@ -34,7 +34,7 @@ end
 if isempty(doc)
     return;
 end
-blk = getIn(doc, 'acquisition_reader');
+blk = ownBlockOf(doc, 'acquisition_reader');
 spec.unplaced = [spec.unplaced, others(blk, {'reader_string'}, 'acquisition_reader')];
 base = rebuildBase(doc);
 v1.document_class = struct('class_name', CLASS);

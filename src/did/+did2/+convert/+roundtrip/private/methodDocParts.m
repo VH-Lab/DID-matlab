@@ -111,7 +111,7 @@ for k = 1:n
     b = bodies{k};
     [~, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
     if strcmpi(variable, 'version number') && isequal(edgeIds(b, 'entity_id'), swIds)
-        app.version = char(getIn(b, 'text', 'value', 'text'));
+        app.version = char(getIn(kindCellOf(b, 'text'), 'text'));
         used(k) = true;
     end
 end
@@ -147,14 +147,14 @@ if ~isempty(steps.group_id)
     base.id = steps.group_id;
 end
 v1.base = struct('id', base.id, 'session_id', base.session_id, ...
-    'name', fieldText(getIn(m, 'method'), 'name'), 'datestamp', base.datestamp);
+    'name', fieldText(did2.document.blockOf(m, 'method'), 'name'), 'datestamp', base.datestamp);
 if ~isempty(app)
     v1.app = app;
 end
 if ~isempty(epochIds)
     v1.epochid = struct('epochid', epochString);
 end
-entries = asCell(getIn(m, 'method', 'parameters'));
+entries = asCell(getIn(did2.document.blockOf(m, 'method'), 'parameters'));
 end
 
 function [mk, steps, used, spec] = pipelineRoles(bodies, used, spec)
@@ -211,7 +211,7 @@ if numel(memberK) < 2 || ~isequal(orders, 0:numel(orders) - 1)
 end
 blank = false(1, numel(memberK));
 for j = 1:numel(memberK)
-    [node, name] = termParts(getIn(bodies{memberK(j)}, 'method', 'term'));
+    [node, name] = termParts(getIn(did2.document.blockOf(bodies{memberK(j)}, 'method'), 'term'));
     blank(j) = isempty(node) && isempty(name);
 end
 if nnz(blank) ~= 1

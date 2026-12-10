@@ -102,7 +102,7 @@ for k = 1:numel(docs)
     if ~isempty(did2.document.blockOf(b, 'directed_relation')) ...
             && strcmp(did2.build.vocabularyHandle('relation', did2.document.blockOf(b, 'directed_relation').relation), 'member_of') ...
             && strcmp(depValue(b, 'parent_id'), v1Id)
-        orders(end+1) = b.directed_relation.order; %#ok<AGROW>
+        orders(end+1) = did2.document.blockOf(b, 'directed_relation').order; %#ok<AGROW>
         steps{end+1} = docs{strcmp(ids, depValue(b, 'child_id'))}; %#ok<AGROW>
     end
 end
@@ -367,7 +367,7 @@ verifyEqual(testCase, d.get('document_class.schema_version'), 'did_v2');
 % settings method keeps the name
 steps = pipelineSteps(testCase, out, 'sep_1');
 verifyNotEqual(testCase, d.get('base.id'), 'sep_1');
-verifyEqual(testCase, char(steps{2}.base.id), char(d.get('base.id')));
+verifyEqual(testCase, char(did2.document.idOf(steps{2})), char(d.get('base.id')));
 verifyEqual(testCase, d.get('method.name'), 'default');
 % and again on the declared field that exists for that query
 verifyEqual(testCase, d.get('method.name'), 'default');
@@ -386,10 +386,10 @@ verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
 steps = pipelineSteps(testCase, out, 'sep_p');
 assertNumElements(testCase, steps, 2);
-verifyEqual(testCase, char(steps{2}.base.id), char(d.get('base.id')), 'the detection settings run second');
+verifyEqual(testCase, char(did2.document.idOf(steps{2})), char(d.get('base.id')), 'the detection settings run second');
 f = steps{1};
-verifyEqual(testCase, char(f.method.term.node), 'EMPTY:0000387');
-ps = f.method.parameters;
+verifyEqual(testCase, char(did2.document.blockOf(f, 'method').term.node), 'EMPTY:0000387');
+ps = did2.document.blockOf(f, 'method').parameters;
 if isstruct(ps); ps = num2cell(ps); end
 byNode = containers.Map();
 for k = 1:numel(ps)
@@ -427,7 +427,7 @@ d = settingsMethod(testCase, out);
 verifyFalse(testCase, any(contains(paramVariables(d), 'filter')), 'do_filter is not stored');
 steps = pipelineSteps(testCase, out, 'sep_df1');
 assertNumElements(testCase, steps, 2, 'the filter step, then the settings');
-verifyEqual(testCase, upper(char(steps{1}.method.term.node)), 'EMPTY:0000387');
+verifyEqual(testCase, upper(char(did2.document.blockOf(steps{1}, 'method').term.node)), 'EMPTY:0000387');
 end
 
 function testFilterTypeNoneIsOneMethod(testCase)
@@ -928,7 +928,7 @@ d = settingsMethod(testCase, out);
 verifyFalse(testCase, isfield(bag(d), 'filter'), 'no filter setting is left in the settings');
 steps = pipelineSteps(testCase, out, 'vm_6');
 assertNumElements(testCase, steps, 2);
-verifyEqual(testCase, char(steps{1}.base.id), char(d.get('base.id')), 'the settings run first');
+verifyEqual(testCase, char(did2.document.idOf(steps{1})), char(d.get('base.id')), 'the settings run first');
 verifySavitzkyGolay(testCase, steps{2});
 verifyEqual(testCase, depValue(steps{2}, 'entity_id'), 'elem_1');
 % the writer's median filter (intracell_strf_binnedspikeratevm.m: 'medfilt1',
@@ -942,8 +942,8 @@ out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 steps = pipelineSteps(testCase, out, 'vm_6m');
 assertNumElements(testCase, steps, 3);
-verifyEqual(testCase, char(steps{2}.method.term.name), 'median filter');
-p = steps{2}.method.parameters;
+verifyEqual(testCase, char(did2.document.blockOf(steps{2}, 'method').term.name), 'median filter');
+p = did2.document.blockOf(steps{2}, 'method').parameters;
 if iscell(p); p = p{1}; end
 verifyEqual(testCase, char(p(1).variable.name), 'median filter window width');
 verifyEqual(testCase, p(1).count, 80);
@@ -967,8 +967,8 @@ function verifySavitzkyGolay(testCase, step)
 % [vmspike 60 Hz removal is a Savitzky-Golay step] (Jess Haley, 2026-12-02):
 % wikidata:Q1228952, line frequency (wikidata:Q1361387) 60 Hz, polynomial
 % order (OBI:0200152) 1, nothing else (no stop band)
-verifyEqual(testCase, upper(char(step.method.term.node)), 'WIKIDATA:Q1228952');
-p = step.method.parameters;
+verifyEqual(testCase, upper(char(did2.document.blockOf(step, 'method').term.node)), 'WIKIDATA:Q1228952');
+p = did2.document.blockOf(step, 'method').parameters;
 if isstruct(p); p = num2cell(p); end
 assertNumElements(testCase, p, 2, 'line frequency and polynomial order, no stop band');
 nodes = cellfun(@(e) upper(char(e.variable.node)), p, 'UniformOutput', false);

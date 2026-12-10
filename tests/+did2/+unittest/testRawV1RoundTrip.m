@@ -154,7 +154,7 @@ function testAChangedEntityNameIsReportedLost(testCase)
 v1 = ndiSubject('mouse_48', '', 'Mouse forty-eight');
 out = runRaw(v1);
 s = out.migrated{1}.toStruct();
-s.entity.name = 'someone else';
+s = did2.unittest.helpers.withField(s, 'entity', 'name', 'someone else');   % either layout
 r = did2.convert.roundtrip.check(v1, {s});
 verifyFalse(testCase, r.ok);
 verifyEqual(testCase, {r.lost.path}, {'base.name'});

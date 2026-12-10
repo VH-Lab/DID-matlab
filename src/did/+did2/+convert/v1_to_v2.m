@@ -958,7 +958,7 @@ for k = 1:numel(bodies)
         srcClass{k} = className;
         [srcId{k}, srcDepNames{k}, srcDepIds{k}] = sourceEdges(preBody);
         srcOut{k} = nBefore + 1:numel(migrated);
-        srcOutIds{k} = cellfun(@(d) char(d.get('base.id')), migrated(srcOut{k}), ...
+        srcOutIds{k} = cellfun(@(d) did2.document.idOf(d), migrated(srcOut{k}), ...
             'UniformOutput', false);
         if ~isempty(sharedHere)
             srcOutIds{k} = [reshape(srcOutIds{k}, 1, []), unique(sharedHere, 'stable')];
@@ -1375,6 +1375,20 @@ for k = 1:numel(bodies)
     if ~isstruct(b) || ~isscalar(b)
         continue;
     end
+    if ~isfield(b, 'base') && isfield(b, 'id')
+        % a FLAT document (did-schema #414): its classes' fields are its top
+        % level; a statement's `notes` are still not its name
+        own = {'name'};
+        if isempty(did2.document.blockOf(b, 'statement')); own{end+1} = 'notes'; end
+        for f = own
+            if isfield(b, f{1}) && (ischar(b.(f{1})) || (isstring(b.(f{1})) ...
+                    && isscalar(b.(f{1})))) && strcmp(char(b.(f{1})), name)
+                tf = true;
+                return;
+            end
+        end
+        continue;
+    end
     fns = fieldnames(b);
     for j = 1:numel(fns)
         if any(strcmp(fns{j}, skip)) || ~isstruct(b.(fns{j})) || ~isscalar(b.(fns{j}))
@@ -1408,7 +1422,7 @@ end
 if isempty(pick) && isstruct(bodies{1})
     pick = bodies{1};
 end
-tf = isstruct(pick) && isscalar(pick) && isfield(pick, 'statement');
+tf = isstruct(pick) && isscalar(pick) && ~isempty(did2.document.blockOf(pick, 'statement'));   % either layout
 end
 
 function tf = hasLegacyBlockBesideBase(body)
@@ -2215,14 +2229,28 @@ end
 function [n, noNode] = dimensionTermCounts(body)
 %DIMENSIONTERMCOUNTS The dimensions BODY writes (in its `data` and
 %   `acquisition_epoch` blocks) and how many of them have a term with no node.
+%   A FLAT document (did-schema #414) keeps them at its top level, read once
+%   when either class is in its chain (did2.document.blockOf).
 n = 0;
 noNode = 0;
-for b = {'data', 'acquisition_epoch'}
-    if ~isfield(body, b{1}) || ~isstruct(body.(b{1})) || ~isscalar(body.(b{1})) ...
-            || ~isfield(body.(b{1}), 'dimensions')
+holders = {};
+if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
+    if ~isempty(did2.document.blockOf(body, 'data')) ...
+            || ~isempty(did2.document.blockOf(body, 'acquisition_epoch'))
+        holders = {body};
+    end
+else
+    for b = {'data', 'acquisition_epoch'}
+        if isfield(body, b{1}) && isstruct(body.(b{1})) && isscalar(body.(b{1}))
+            holders{end+1} = body.(b{1}); %#ok<AGROW>
+        end
+    end
+end
+for h = 1:numel(holders)
+    if ~isfield(holders{h}, 'dimensions')
         continue;
     end
-    d = body.(b{1}).dimensions;
+    d = holders{h}.dimensions;
     if iscell(d)
         d = d(cellfun(@isstruct, d));
     elseif isstruct(d)

@@ -37,7 +37,8 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 flat-layout read-both tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nested = did2.schema.cache.shared();
+% the nested set this file compares with its flat copy, on either loaded schema
+nested = did2.unittest.helpers.useNestedSchema(testCase);
 src = nested.schemaPath;
 sid = did.ido.unique_id();
 testCase.TestData.sid = sid;
@@ -87,6 +88,7 @@ end
 % ===================== the switch ===========================================
 
 function testTheKeySaysFlatAndTodaysSchemaSaysNested(testCase)
+assumeLoadedSchemaIsNested(testCase);
 verifyFalse(testCase, testCase.TestData.nestedIsFlat, ...
     'the loaded schema (did-schema main) has no "layout" key: nested');
 verifyTrue(testCase, testCase.TestData.flat.isFlat());
@@ -173,6 +175,7 @@ end
 end
 
 function testANestedDocumentIsRefusedOnAFlatSchema(testCase)
+assumeLoadedSchemaIsNested(testCase);
 % [no nested v2; layout switch is temporary]: no nested-v2 reader
 for k = 1:numel(testCase.TestData.docs)
     verifyError(testCase, @() testCase.TestData.flat.validateDocument( ...
@@ -181,6 +184,7 @@ end
 end
 
 function testAFlatDocumentIsRefusedOnTodaysSchema(testCase)
+assumeLoadedSchemaIsNested(testCase);
 f = flatten(testCase.TestData.docs(1).nested);
 verifyError(testCase, @() testCase.TestData.nested.validateDocument(f), ...
     'did2:validation:missingClassBlock');
@@ -233,6 +237,7 @@ verifyTrue(testCase, isstruct(r.conditions) && isempty(r.conditions), ...
 end
 
 function testMatrixPathsDropTheBlock(testCase)
+assumeLoadedSchemaIsNested(testCase);
 items = [{testCase.TestData.docs.nested}, testCase.TestData.blanks];
 found = 0;
 for k = 1:numel(items)
@@ -247,6 +252,7 @@ verifyGreaterThan(testCase, found, 0, 'no matrix field in any document: nothing 
 end
 
 function testQueryablePathsDropTheBlock(testCase)
+assumeLoadedSchemaIsNested(testCase);
 pn = testCase.TestData.nestedPaths;
 c = testCase.TestData.flat;
 c.loadAllSchemas();
@@ -266,6 +272,7 @@ end
 % ===================== the id, in either shape ================================
 
 function testIdOfReadsEitherShape(testCase)
+assumeLoadedSchemaIsNested(testCase);
 n = testCase.TestData.docs(1).nested;
 f = flatten(n);
 verifyEqual(testCase, did2.document.idOf(n), n.base.id);
@@ -279,6 +286,7 @@ verifyEqual(testCase, dn.get('base.id'), n.base.id);
 end
 
 function testQueryReadsBaseIdOfAFlatDocument(testCase)
+assumeLoadedSchemaIsNested(testCase);
 n = testCase.TestData.docs(1).nested;
 f = flatten(n);
 q = did2.query('base.id', 'exact_string', n.base.id);
@@ -326,6 +334,10 @@ function f = flatten(s)
 % block's fields merged into the top level. A name two blocks hold is an
 % error (the test's premise, testEveryDocumentChainIsOneNamespace).
 envelope = {'document_class', 'depends_on', 'file', 'files'};
+if ~isfield(s, 'base') && isfield(s, 'id')
+    f = s;   % already flat: built on a schema that says flat (did-schema #469)
+    return;
+end
 f = struct();
 names = fieldnames(s);
 for k = 1:numel(names)
@@ -416,7 +428,12 @@ if ~isfile(file)
 end
 txt = fileread(file);
 if contains(txt, '"layout"')
-    error('testBuildFlatLayoutReadBoth:anchor', '%s already has a "layout" key', file);
+    % a schema set that already says flat (did-schema #469, the switch) is
+    % the flat copy as it is; any other "layout" value is not one to add to
+    if ~isempty(regexp(txt, '"layout"\s*:\s*"flat"', 'once'))
+        return;
+    end
+    error('testBuildFlatLayoutReadBoth:anchor', '%s already has a "layout" key that is not "flat"', file);
 end
 [s, e] = regexp(txt, '^\s*\{', 'once');
 if isempty(s)
@@ -429,6 +446,18 @@ if fid < 0
 end
 fwrite(fid, txt);
 fclose(fid);
+end
+
+function assumeLoadedSchemaIsNested(testCase)
+%ASSUMELOADEDSCHEMAISNESTED Skip a test whose premise is a nested loaded schema.
+%   On a schema that already says flat (did-schema #469) the "nested" side of
+%   this file is flat too, so the test has nothing to compare; it is
+%   filtered (assumeFalse) with the reason, never passed or deleted.
+assumeFalse(testCase, testCase.TestData.nestedIsFlat, ...
+    ['the loaded schema already says "layout": "flat" (did-schema #469, the ' ...
+     'switch): this test measures the nested layout beside the flat one, and ' ...
+     'there is no nested v2 layout to measure ([no nested v2; layout switch ' ...
+     'is temporary])']);
 end
 
 function t = reg(name)

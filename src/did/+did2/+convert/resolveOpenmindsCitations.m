@@ -1633,7 +1633,7 @@ out = did2.convert.v1_to_v2(newBodies, ...
     'TargetVersion', options.TargetVersion);
 for k = 1:numel(out.migrated)
     try
-        survived(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
+        survived(did2.document.idOf(out.migrated{k})) = out.migrated{k};
     catch
     end
 end

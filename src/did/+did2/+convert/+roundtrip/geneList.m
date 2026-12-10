@@ -74,14 +74,14 @@ else
     if ~isequal(edgeIds(ob, 'owner_id'), {base.id})
         spec.unplaced{end+1} = 'the opaque_body is not owned by the term';
     end
-    blk.label = fieldText(getIn(ob, 'data_body'), 'notes');
+    blk.label = fieldText(did2.document.blockOf(ob, 'data_body'), 'notes');
     dims = getIn(did2.document.blockOf(ob, 'data'), 'dimensions');
     if isstruct(dims) && isscalar(dims) && isfield(dims, 'n')
         blk.n_genes = double(dims.n);
     else
         spec.unplaced{end+1} = 'the opaque_body does not have exactly one dimension';
     end
-    conds = asCell(getIn(ob, 'data_body', 'conditions'));
+    conds = asCell(getIn(did2.document.blockOf(ob, 'data_body'), 'conditions'));
     for k = 1:numel(conds)
         [node, text] = textEntry(conds{k});
         if sameCurie(node, 'EMPTY:0000436')
@@ -118,7 +118,7 @@ while true
         break;
     end
     used(e) = true;
-    params = asCell(getIn(rel, 'relation', 'method', 'parameters'));
+    params = asCell(getIn(did2.document.blockOf(rel, 'relation'), 'method', 'parameters'));
     if numel(params) ~= 1
         spec.unplaced{end+1} = 'a derived_from relation whose method holds other than one parameter'; %#ok<AGROW>
         break;

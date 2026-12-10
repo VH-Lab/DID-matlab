@@ -153,23 +153,21 @@ if ~isempty(nm)
     demoBlock.name = nm;   % [demo keeps its name]
 end
 
-v2Body = preBody;
-if isfield(v2Body, 'base') && isstruct(v2Body.base) && isfield(v2Body.base, 'name')
-    v2Body.base = rmfield(v2Body.base, 'name');   % held by demo.name
-end
-v2Body.document_class.class_name = 'demo';
-% the superclass list of `demo`, from the schema (did2.build.superclasses), so
-% the document is complete as emitted ([early migration pieces fixed] (2),
-% Jess Haley, 2026-10-26; before, v1_to_v2's ensureClassBlocks rewrote it)
-v2Body.document_class.superclasses = did2.build.superclasses('demo');
-v2Body.demo = demoBlock;
-% `demo_ndi_mock` is the concrete block of the mock class and carries no fields;
-% it is listed so it is removed here; nothing after this migrator removes it.
-consumed = {'demo_ndi', 'demo_ndi_mock', 'demoNDI', 'demoNDIMock', 'mock'};
-for k = 1:numel(consumed)
-    if isfield(v2Body, consumed{k})
-        v2Body = rmfield(v2Body, consumed{k});
-    end
+% BUILT THROUGH did2.build ([flat document layout is the target], Jess Haley,
+% 2026-11-30, did-schema #414, plan step 7: every writer builds its document
+% through did2.build, as DID-matlab #589 and #593 did for the others), so the
+% `demo` document is nested or flat as the loaded schema says, with the class
+% chain from the schema. Before, this fold renamed the v1 class in place and
+% set a `demo` block by hand, which a flat schema refuses (a `base` block and
+% a `demo` block are undeclared top-level fields there). The id is v1's
+% (`base.id` preserved, above); the session and creation time are v1's
+% (jOpts). v1's `files` (file_list and file_info, demoNDI's `filename1.ext`)
+% are kept as they are, as the other migrators that keep a v1 file do; no v1
+% edge reaches here (the raw read carries a document with one, carry-100).
+o = jOpts(preBody, 'Id', char(did2.document.idOf(preBody)));
+v2Body = did2.build.document('demo', demoBlock, o{:});
+if isfield(preBody, 'files') && ~isempty(preBody.files)
+    v2Body.files = preBody.files;
 end
 end
 

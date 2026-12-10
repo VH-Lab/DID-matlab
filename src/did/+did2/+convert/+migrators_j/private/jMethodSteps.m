@@ -44,7 +44,7 @@ if isempty(name)
     % Haley, 2026-12-02): a readable form of the v1 class name
     name = classLabel(preBody);
 end
-if isempty(bodies) || ~isstruct(bodies{1}) || ~isfield(bodies{1}, 'method')
+if isempty(bodies) || ~isstruct(bodies{1}) || isempty(did2.document.blockOf(bodies{1}, 'method'))
     return;   % a carry (or the check before the build, BODIES {}): nothing to add
 end
 main = bodies{1};

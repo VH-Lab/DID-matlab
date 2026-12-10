@@ -36,7 +36,7 @@ end
 if isempty(doc)
     return;
 end
-blk = getIn(doc, 'epoch_file_pattern');
+blk = ownBlockOf(doc, 'epoch_file_pattern');
 spec.unplaced = [spec.unplaced, others(blk, ...
     {'file_pattern', 'epoch_map_pattern', 'epoch_map_format'}, 'epoch_file_pattern')];
 base = rebuildBase(doc);

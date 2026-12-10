@@ -28,6 +28,11 @@ function [nested, flat, kinds] = flatLayoutSchema(testCase, options)
 %   (each anchor must match exactly once, else an error). KINDS lists the
 %   classes edited.
 %
+%   A loaded schema set that already says `"layout": "flat"` (did-schema
+%   #469, the switch) is copied as it is and never edited, 'KindCells'
+%   included: KINDS then lists the kinds whose cell that schema names for
+%   them. So the tests that use this helper run on either schema.
+%
 %   See also did2.schema.cache/isFlat, did2.schema.cache.layoutIn.
 arguments
     testCase
@@ -40,9 +45,9 @@ tmp = tempname;
 mkdir(tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 did2.schema.cache.copySchemaSet(src, tmp);
-setFlat(fullfile(tmp, 'did_schema_meta.json'));
+alreadyFlat = setFlat(fullfile(tmp, 'did_schema_meta.json'));
 if options.KindCells
-    kinds = nameCellsForKinds(tmp);
+    kinds = nameCellsForKinds(tmp, alreadyFlat);
 end
 did2.schema.cache.setSchemaPath(tmp);
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
@@ -52,16 +57,24 @@ if ~flat.isFlat()
 end
 end
 
-function setFlat(file)
+function alreadyFlat = setFlat(file)
 % add "layout": "flat" as the first key of did_schema_meta.json (a text
-% insertion: a jsondecode/jsonencode round trip would rewrite the file)
+% insertion: a jsondecode/jsonencode round trip would rewrite the file);
+% ALREADYFLAT true when the file already says flat (nothing is written)
+alreadyFlat = false;
 if ~isfile(file)
     error('flatLayoutSchema:anchor', ...
         'the copied schema set has no did_schema_meta.json (%s)', file);
 end
 txt = fileread(file);
 if contains(txt, '"layout"')
-    error('flatLayoutSchema:anchor', '%s already has a "layout" key', file);
+    % a schema set that already says flat (did-schema #469, the switch) is
+    % the flat copy as it is; any other "layout" value is not one to add to
+    if ~isempty(regexp(txt, '"layout"\s*:\s*"flat"', 'once'))
+        alreadyFlat = true;
+        return;
+    end
+    error('flatLayoutSchema:anchor', '%s already has a "layout" key that is not "flat"', file);
 end
 [s, e] = regexp(txt, '^\s*\{', 'once');
 if isempty(s)
@@ -76,7 +89,7 @@ fwrite(fid, txt);
 fclose(fid);
 end
 
-function kinds = nameCellsForKinds(root)
+function kinds = nameCellsForKinds(root, alreadyFlat)
 % rename each value kind's `value` to its class name, and `value`'s
 % `data_body` to `external` (see the help)
 kinds = {};
@@ -96,21 +109,37 @@ for k = 1:numel(files)
     if iscell(sc); sc = [sc{:}]; end
     name = char(s.document_class.class_name);
     if strcmp(name, 'value')
-        writeText(file, renameOnce(txt, 'data_body', 'external', file));
+        if ~alreadyFlat
+            writeText(file, renameOnce(txt, 'data_body', 'external', file));
+        end
         continue;
     end
     if ~any(strcmp({sc.class_name}, 'value'))
         continue;
     end
-    if ~contains(txt, sprintf('\n            "name": "value",'))
+    if alreadyFlat
+        % the loaded schema is the switched one: copied as it is, never
+        % edited; KINDS lists the kinds whose cell it names for them
+        if ownField(txt, name)
+            kinds{end+1} = name; %#ok<AGROW>
+        end
+        continue;
+    end
+    if ~ownField(txt, 'value')
         continue;   % a kind with no cell of its own
     end
     writeText(file, renameOnce(txt, 'value', name, file));
     kinds{end+1} = name; %#ok<AGROW>
 end
-if isempty(kinds)
+if isempty(kinds) && ~alreadyFlat
     error('flatLayoutSchema:anchor', 'no value kind found under %s', root);
 end
+end
+
+function tf = ownField(txt, name)
+% does the class file text declare a top-level field NAME (its `"name"` at the
+% indentation of a class's own fields)
+tf = contains(txt, sprintf('\n            "name": "%s",', name));
 end
 
 function txt = renameOnce(txt, from, to, file)

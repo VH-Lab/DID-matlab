@@ -206,11 +206,11 @@ for k = 1:numel(bodies)
                 continue;
             end
             [vnode, variable] = termParts(getIn(did2.document.blockOf(b, 'statement'), 'variable'));
-            [~, value] = termParts(getIn(b, 'term', 'value'));
+            [~, value] = termParts(kindCellOf(b, 'term'));
             if isempty(value)
                 % [fixture terms F17-F20] F19 (Jess Haley, 2026-12-01): the
                 % class name is a text assertion (a term before)
-                t = getIn(b, 'text', 'value', 'text');
+                t = getIn(kindCellOf(b, 'text'), 'text');
                 if iscell(t) && ~isempty(t); t = t{1}; end
                 if ischar(t) || (isstring(t) && isscalar(t)); value = char(t); end
             end
@@ -235,7 +235,7 @@ for k = 1:numel(bodies)
                     nElectrodeCounts = nElectrodeCounts + 1;
                     used(k) = true;
                 case 'equipment type'
-                    [kindNode, ~] = termParts(getIn(b, 'term', 'value'));
+                    [kindNode, ~] = termParts(kindCellOf(b, 'term'));
                     kindNodes{end+1} = kindNode; %#ok<AGROW>
                     used(k) = true;
             end

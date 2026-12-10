@@ -95,9 +95,9 @@ handle = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(rel
 if ~any(strcmp(handle, {'included_in', 'part_of'}))
     spec.unplaced{end+1} = sprintf('the relation is "%s", not included_in', handle);
 end
-spec.unplaced = [spec.unplaced, others(getIn(rel, 'directed_relation'), ...
+spec.unplaced = [spec.unplaced, others(ownBlockOf(rel, 'directed_relation'), ...
     {'relation', 'order', 'method'}, 'directed_relation')];
-spec.unplaced = [spec.unplaced, others(getIn(rel, 'relation'), {'method'}, 'relation')];
+spec.unplaced = [spec.unplaced, others(ownBlockOf(rel, 'relation'), {'method'}, 'relation')];
 [mterm, params] = methodOf(rel);
 [mnode, ~] = termParts(mterm);
 linked = [];
@@ -180,14 +180,14 @@ function [term, params] = methodOf(rel)
 term = [];
 params = [];
 for blk = {'relation', 'directed_relation'}
-    m = getIn(rel, blk{1}, 'method');
+    m = getIn(did2.document.blockOf(rel, blk{1}), 'method');
     if isstruct(m) && isscalar(m) && (isfield(m, 'term') || isfield(m, 'parameters'))
         if isfield(m, 'term'); term = m.term; end
         if isfield(m, 'parameters'); params = m.parameters; end
         return;
     elseif ~isempty(m)
         term = m;
-        params = getIn(rel, blk{1}, 'method_parameters');
+        params = getIn(did2.document.blockOf(rel, blk{1}), 'method_parameters');
         return;
     end
 end

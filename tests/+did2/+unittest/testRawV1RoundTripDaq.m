@@ -185,7 +185,7 @@ function testTheTriggerChannelsRoundTripUnderEitherLabel(testCase)
 rule = channelRule();
 batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
 out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, rule.base.id);
+docs = foldDocs(out, did2.document.idOf(rule));
 assertNotEmpty(testCase, docs);
 bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 names = parameterNames(bodies{1});
@@ -263,7 +263,7 @@ function testErrorOnFailureRoundTripsUnderEitherLabel(testCase)
 rule = channelRule();
 batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
 out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, rule.base.id);
+docs = foldDocs(out, did2.document.idOf(rule));
 assertNotEmpty(testCase, docs);
 bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 c = methodParameters(bodies{1});
@@ -290,7 +290,7 @@ rule = channelRule();
 rule.syncrule.parameters.errorOnFailure = 1;
 batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
 out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, rule.base.id);
+docs = foldDocs(out, did2.document.idOf(rule));
 assertNotEmpty(testCase, docs);
 bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
 c = methodParameters(bodies{1});
@@ -307,12 +307,15 @@ verifyTrue(testCase, any(strcmp('syncrule.parameters.errorOnFailure', r.matched)
 end
 
 function c = methodParameters(body)
-c = body.clock_alignment_configuration.method.parameters;
+c = did2.document.blockOf(body, 'clock_alignment_configuration').method.parameters;
 if isstruct(c); c = num2cell(reshape(c, 1, [])); end
 end
 
 function body = setMethodParameters(body, c)
-body.clock_alignment_configuration.method.parameters = c;
+% either layout: the block (nested), or the top-level `method` (flat, did-schema #414)
+m = did2.document.blockOf(body, 'clock_alignment_configuration').method;
+m.parameters = c;
+body = did2.unittest.helpers.withField(body, 'clock_alignment_configuration', 'method', m);
 end
 
 function names = parameterNames(body)
@@ -495,19 +498,20 @@ r = did2.convert.roundtrip.check(v1, docs);
 verifyRoundTrip(testCase, r, 'daqsystem with its device', {});
 verifyEmpty(testCase, r.unplaced);
 renamed = docs;
-renamed{strcmp(classes, 'device')}.entity.name = 'another rig';
+ix = find(strcmp(classes, 'device'));   % either layout below (did2.unittest.helpers.withField)
+renamed{ix} = did2.unittest.helpers.withField(renamed{ix}, 'entity', 'name', 'another rig');
 r = did2.convert.roundtrip.check(v1, renamed);
 verifyFalse(testCase, r.ok);
 verifyTrue(testCase, any(contains(r.unplaced, 'not named by the rig name')), strjoin(r.unplaced, ' | '));
 more = docs;
-more{strcmp(classes, 'device')}.entity.notes = 'a note v1 never wrote';
+more{ix} = did2.unittest.helpers.withField(more{ix}, 'entity', 'notes', 'a note v1 never wrote');
 r = did2.convert.roundtrip.check(v1, more);
 verifyFalse(testCase, r.ok);
 verifyTrue(testCase, any(contains(r.unplaced, 'entity.notes')), strjoin(r.unplaced, ' | '));
 % the device's shape before [local identifier required only where looked up]:
 % a local_identifier, even the rig name, is more than the migration writes
 lid = docs;
-lid{strcmp(classes, 'device')}.entity.local_identifier = 'vhvis_spike2';
+lid{ix} = did2.unittest.helpers.withField(lid{ix}, 'entity', 'local_identifier', 'vhvis_spike2');
 r = did2.convert.roundtrip.check(v1, lid);
 verifyFalse(testCase, r.ok);
 verifyTrue(testCase, any(contains(r.unplaced, 'entity.local_identifier')), strjoin(r.unplaced, ' | '));

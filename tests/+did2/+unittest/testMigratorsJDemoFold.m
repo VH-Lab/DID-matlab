@@ -153,7 +153,7 @@ verifyFalse(testCase, doc.get('demo.mock'));
 % demo's own name, and base.name is not written on the demo
 verifyEqual(testCase, doc.get('demo.name'), 'doc_1');
 s0 = doc.toStruct();
-verifyFalse(testCase, isfield(s0.base, 'name'), 'base.name is held by demo.name');
+verifyFalse(testCase, hasBaseName(s0), 'base.name is held by demo.name');
 % the file the did_v1 template declares and V_eta re-declares survives
 verifyEqual(testCase, doc.get('files.file_list'), {'filename1.ext'});
 % the consumed did_v1 block is GONE -- a populated leftover trips the strict
@@ -179,14 +179,20 @@ verifyTrue(testCase, doc.get('demo.mock'), ...
     'mock (#88; is_mock before) is the only marker separating self-test artefacts from real data');
 % an empty v1 name writes neither demo.name nor base.name ([demo keeps its name])
 sm = doc.toStruct();
-verifyFalse(testCase, isfield(sm.demo, 'name'), 'an empty v1 name is not a name');
-verifyFalse(testCase, isfield(sm.base, 'name'));
+verifyFalse(testCase, isfield(did2.document.blockOf(sm, 'demo'), 'name'), 'an empty v1 name is not a name');
+verifyFalse(testCase, hasBaseName(sm));
 % ALL THREE did_v1 blocks are consumed, named one at a time so a failure says
 % which one survived
 s = doc.toStruct();
 verifyFalse(testCase, isfield(s, 'demo_ndi'));
 verifyFalse(testCase, isfield(s, 'demo_ndi_mock'));
-verifyFalse(testCase, isfield(s, 'mock'));
+if isFlat(s)
+    % on a flat document `mock` is the demo's own flag at the top level
+    % (did-schema #414), not the did_v1 `mock` block
+    verifyTrue(testCase, islogical(s.mock) && isscalar(s.mock), 'the did_v1 mock block survived');
+else
+    verifyFalse(testCase, isfield(s, 'mock'));
+end
 end
 
 function testDemoMockReadsAStoredIsMockRatherThanAssumingIt(testCase)
@@ -215,12 +221,13 @@ verifyEmpty(testCase, out.quarantine);
 assertEqual(testCase, numel(out.migrated), 1, ...
     'the demoNDI fold emitted no document; every assertion below would be vacuous');
 s = out.migrated{1}.toStruct();
-assertTrue(testCase, isfield(s, 'demo'), 'no demo block was produced');
-verifyFalse(testCase, isfield(s.demo, 'value'), ...
+d = did2.document.blockOf(s, 'demo');   % either layout
+assertTrue(testCase, isstruct(d), 'no demo block was produced');
+verifyFalse(testCase, isfield(d, 'value'), ...
     'an unset did_v1 value became a present field; 0 would read as a real measurement');
 % the rest of the fold still happened
 verifyEqual(testCase, did2.unittest.helpers.classKey(s), 'demo');
-verifyFalse(testCase, s.demo.mock);
+verifyFalse(testCase, d.mock);
 end
 
 function testDemoRefusesAValueItCannotHold(testCase)
@@ -308,4 +315,15 @@ assertFalse(testCase, isempty(which('did2.convert.migrators_j.demo_ndi_mock')), 
 verifyTrue(testCase, isempty(which('did2.convert.migrators_j.mock')), ...
     ['a migrator was added for the bare `mock` class -- read demo_ndi_mock.m''s ' ...
      'header first: it is written for a class no NDI writer constructs']);
+end
+
+function tf = isFlat(s)
+% a FLAT document: top-level `id` and no `base` block (did-schema #414)
+tf = isfield(s, 'id') && ~isfield(s, 'base');
+end
+
+function tf = hasBaseName(s)
+% a `base.name`: only a nested document has a `base` block; on a flat one the
+% top-level `name` is the demo's own (demo.name)
+tf = isfield(s, 'base') && isstruct(s.base) && isfield(s.base, 'name');
 end

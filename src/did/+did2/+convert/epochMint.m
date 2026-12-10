@@ -844,8 +844,9 @@ for k = 1:n
     if ~strcmp(rows(k).class_name, 'epoch'); continue; end
     lid = '';
     for blk = {'entity', 'epoch'}   % #88: the entity block; `epoch` before
-        if isfield(bodies{k}, blk{1}) && isstruct(bodies{k}.(blk{1})) && isempty(lid)
-            lid = charField(bodies{k}.(blk{1}), {'local_identifier'});
+        e = did2.document.blockOf(bodies{k}, blk{1});   % either layout
+        if ~isempty(e) && isempty(lid)
+            lid = charField(e, {'local_identifier'});
         end
     end
     if isempty(lid) || isempty(rows(k).doc_id); continue; end
@@ -2025,7 +2026,7 @@ end
 producedById = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(out.migrated)
     try
-        producedById(char(out.migrated{k}.get('base.id'))) = k;
+        producedById(did2.document.idOf(out.migrated{k})) = k;
     catch
         % a produced body with no readable id cannot be matched; it is still
         % counted in out.migrated and appended below if it is a mint.
@@ -2727,7 +2728,7 @@ report.bath_anchors_handed_over = numel(anchors);
 present = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(result.migrated)
     try
-        present(char(result.migrated{k}.get('base.id'))) = k;
+        present(did2.document.idOf(result.migrated{k})) = k;
     catch
     end
 end
@@ -2885,7 +2886,7 @@ if ~isempty(changed)
     got = containers.Map('KeyType', 'char', 'ValueType', 'any');
     for k = 1:numel(out.migrated)
         try
-            got(char(out.migrated{k}.get('base.id'))) = out.migrated{k};
+            got(did2.document.idOf(out.migrated{k})) = out.migrated{k};
         catch
         end
     end
@@ -4415,8 +4416,9 @@ for k = 1:n
             % Haley 2026-11-19; did2.convert.acquisitionConfigurationNames);
             % the block is named after the class
             nm = '';
-            if isfield(b, cn) && isstruct(b.(cn))
-                nm = charField(b.(cn), {'name'});
+            cb = did2.document.blockOf(b, cn);   % either layout (did-schema #414)
+            if isstruct(cb)
+                nm = charField(cb, {'name'});
             end
             if isempty(nm); nm = baseField(b, 'name'); end
             if isempty(nm) || isempty(id); continue; end

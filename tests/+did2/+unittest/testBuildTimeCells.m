@@ -84,7 +84,7 @@ switch endShape()
         verifyError(testCase, build, 'did2:build:undeclaredTimeSlot');
     case 'cells'
         t = build();
-        v = t.time_reference.value;
+        v = did2.document.blockOf(t, 'time_reference').value;
         verifyEqual(testCase, v.start.datetime, '2019-05-02T14:30', 'written as the source had it');
         verifyEqual(testCase, v.start.tolerance, struct('minus', 60, 'plus', 60));
         verifyTrue(testCase, v.start.approximate, 'a non-zero bound sets approximate');
@@ -103,7 +103,7 @@ switch endShape()
     case 'plain'
         verifyError(testCase, build, 'did2:build:undeclaredTimeSlot');
     case 'cells'
-        v = build().time_reference.value;
+        v = did2.document.blockOf(build(), 'time_reference').value;
         verifyFalse(testCase, v.start.approximate, 'an explicit Approximate is kept');
         verifyEqual(testCase, v.start.tolerance, struct('minus', 0, 'plus', 59));
 end
@@ -120,7 +120,7 @@ switch endShape()
     case 'plain'
         verifyError(testCase, build, 'did2:build:undeclaredTimeSlot');
     case 'cells'
-        v = build().time_reference.value;
+        v = did2.document.blockOf(build(), 'time_reference').value;
         verifyEqual(testCase, v.start.seconds, 90);
         verifyEqual(testCase, v.start.source_unit, minute);
         verifyEqual(testCase, v.start.source_numeric, 1.5);

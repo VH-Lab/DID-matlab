@@ -189,7 +189,11 @@ function testADocumentABatchPassChangedIsReported(testCase)
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
     if strcmp(char(did2.document.idOf(s)), 'wb_subj_1')
-        s.entity.local_identifier = 'someone else';
+        if isfield(s, 'entity')   % nested: the entity block; flat: the top level
+            s.entity.local_identifier = 'someone else';
+        else
+            s.local_identifier = 'someone else';
+        end
         result.migrated{k} = did2.document(s);
     end
 end
@@ -357,7 +361,11 @@ function testAFailureSampleNamesTheLostValues(testCase)
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
     if strcmp(char(did2.document.idOf(s)), 'wb_subj_1')
-        s.entity.local_identifier = 'someone else';
+        if isfield(s, 'entity')   % nested: the entity block; flat: the top level
+            s.entity.local_identifier = 'someone else';
+        else
+            s.local_identifier = 'someone else';
+        end
         result.migrated{k} = did2.document(s);
     end
 end
@@ -856,13 +864,13 @@ assertEqual(testCase, rep.archive_docs_retired, 2, 'premise: both archives retir
 final = cellfun(@(d) asStruct(d), result.migrated, 'UniformOutput', false);
 times = final(cellfun(@(b) strcmp(b.document_class.class_name, 'time_reference') ...
     && ~isempty(edgeOf(b, 'clock_owner_id')) && ~isempty(edgeOf(b, 'frame_id')) ...
-    && isfield(b.time_reference, 'value') && isfield(b.time_reference.value, 'start') ...
-    && isfield(b.time_reference.value.start, 'seconds') ...
-    && ~isempty(b.time_reference.value.start.seconds), final));
+    && isfield(did2.document.blockOf(b, 'time_reference'), 'value') && isfield(did2.document.blockOf(b, 'time_reference').value, 'start') ...
+    && isfield(did2.document.blockOf(b, 'time_reference').value.start, 'seconds') ...
+    && ~isempty(did2.document.blockOf(b, 'time_reference').value.start.seconds), final));
 owners = cellfun(@(b) edgeOf(b, 'clock_owner_id'), times, 'UniformOutput', false);
 assertGreaterThanOrEqual(testCase, numel(unique(owners)), 2, ...
     'premise: the epoch''s device-clock time is held once per device');
-assertFalse(testCase, any(cellfun(@(b) strcmp(char(b.base.creation_timestamp), stamps{1}), times)), ...
+assertFalse(testCase, any(cellfun(@(b) strcmp(char(did2.document.blockOf(b, 'base').creation_timestamp), stamps{1}), times)), ...
     'premise: no epoch time carries the first archive''s own stamp');
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
@@ -1033,11 +1041,11 @@ assertNumElements(testCase, logs, 2);
 for k = 1:numel(logs)
     verifyEqual(testCase, ownerIdsOf(logs{k}), {'wb_sl_pres1'}, ...
         'the presentation (its v1 id, kept by NDI''s second pass) owns the log');
-    verifyTrue(testCase, startsWith(char(logs{k}.data_body.notes), ...
+    verifyTrue(testCase, startsWith(char(did2.document.blockOf(logs{k}, 'data_body').notes), ...
         'The stimulus log of epoch t0001, read by the NDI reader rdr_wb_sl_daq. '), ...
         'the notes open with the key NDI-matlab finds the log by');
 end
-verifyEqual(testCase, sort(cellfun(@(b) char(b.data_body.filename), logs, ...
+verifyEqual(testCase, sort(cellfun(@(b) char(did2.document.blockOf(b, 'data_body').filename), logs, ...
     'UniformOutput', false)), {'channel_list.bin', 'evmktx_group1_seg.nbf_#'});
 verifyEmpty(testCase, result.quarantine);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -1064,13 +1072,13 @@ assertNumElements(testCase, logs, 2);
 owner = ownerIdsOf(logs{1});
 assertNumElements(testCase, owner, 1);
 verifyEqual(testCase, ownerIdsOf(logs{2}), owner, 'one owner for the log''s files');
-k = find(cellfun(@(d) strcmp(char(d.base.id), owner{1}), docs), 1);
+k = find(cellfun(@(d) strcmp(char(did2.document.idOf(d)), owner{1}), docs), 1);
 assertNotEmpty(testCase, k, 'the owner is in the batch');
 man = docs{k};
 verifyEqual(testCase, char(man.document_class.class_name), 'manipulation', ...
     'the log records what was done to the animal, not a measurement of the rig');
-verifyEqual(testCase, char(man.statement.variable.node), 'NCIT:C41210');
-verifyEqual(testCase, char(man.statement.variable.name), 'Stimulus');
+verifyEqual(testCase, char(did2.document.blockOf(man, 'statement').variable.node), 'NCIT:C41210');
+verifyEqual(testCase, char(did2.document.blockOf(man, 'statement').variable.name), 'Stimulus');
 verifyEqual(testCase, edgeValue(man, 'entity_id'), 'wb_sf_spec', ...
     'the manipulation is of the epoch''s subject');
 verifyEqual(testCase, edgeValue(man, 'instrument_id'), 'wb_sf_stim', ...
@@ -1150,14 +1158,14 @@ logs = stimLogBodies(docs);
 assertNumElements(testCase, logs, 2);
 owner = ownerIdsOf(logs{1});
 assertNumElements(testCase, owner, 1);
-k = find(cellfun(@(d) strcmp(char(d.base.id), owner{1}), docs), 1);
+k = find(cellfun(@(d) strcmp(char(did2.document.idOf(d)), owner{1}), docs), 1);
 assertNotEmpty(testCase, k, 'the owner is in the batch');
 man = docs{k};
 verifyEqual(testCase, char(man.document_class.class_name), 'manipulation');
 verifyEqual(testCase, edgeValue(man, 'entity_id'), [stem '_spec'], ...
     'the manipulation is of the stimulator''s own subject, not the other animal');
 verifyEqual(testCase, edgeValue(man, 'instrument_id'), [stem '_stim']);
-ids = cellfun(@(d) char(d.base.id), docs, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
 verifyFalse(testCase, any(strcmp(ids, [stem '_arc'])), 'the archive goes');
 verifyEmpty(testCase, stimLogCarryNotes(result, [stem '_arc']), 'no carry note');
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -1398,8 +1406,8 @@ logs = {};
 for k = 1:numel(docs)
     d = docs{k};
     if strcmp(char(d.document_class.class_name), 'opaque_body') && ...
-            isfield(d.data_body, 'notes') && ...
-            startsWith(char(d.data_body.notes), 'The stimulus log of epoch ')
+            isfield(did2.document.blockOf(d, 'data_body'), 'notes') && ...
+            startsWith(char(did2.document.blockOf(d, 'data_body').notes), 'The stimulus log of epoch ')
         logs{end+1} = d; %#ok<AGROW>
     end
 end
@@ -1606,12 +1614,17 @@ result2 = secondPassOf(result, false);
 for k = 1:numel(result2.migrated)
     b = result2.migrated{k};
     if strcmp(b.document_class.class_name, 'sampled_body')
-        for blk = {'data_body', 'opaque_body'}
-            if isfield(b, blk{1}) && isfield(b.(blk{1}), 'filename')
-                b.(blk{1}) = rmfield(b.(blk{1}), 'filename');
+        if ~isfield(b, 'base') && isfield(b, 'id')
+            % a flat body (did-schema #414): the fields are its top level
+            b = rmfield(b, intersect({'filename', 'conditions'}, fieldnames(b)));
+        else
+            for blk = {'data_body', 'opaque_body'}
+                if isfield(b, blk{1}) && isfield(b.(blk{1}), 'filename')
+                    b.(blk{1}) = rmfield(b.(blk{1}), 'filename');
+                end
             end
+            b.data_body = rmfield(b.data_body, 'conditions');
         end
-        b.data_body = rmfield(b.data_body, 'conditions');
         result2.migrated{k} = b;
     end
 end
@@ -1645,11 +1658,12 @@ for k = 1:numel(final)
             keep(k) = any(strcmp(slot, kept));
         case 'ai_group1_seg.nbf_#'
             owners = {b.depends_on(strcmp({b.depends_on.name}, 'owner_id')).document_id};
-            rec = final{find(cellfun(@(x) strcmp(x.base.id, owners{1}), final), 1)};
+            rec = final{find(cellfun(@(x) strcmp(did2.document.idOf(x), owners{1}), final), 1)};
+            flat = ~isfield(b, 'base') && isfield(b, 'id');   % did-schema #414: fields at the top level
             tref = {rec.depends_on(strcmp({rec.depends_on.name}, 'time_reference_id')).document_id};
             b.document_class.class_name = 'sampled_body';
             cov = @(v, f, x) setfield(struct('variable', v, 'along', 1), f, x); %#ok<SFLD>
-            b.data = struct('dimensions', {{struct('term', T('om:Time', 'time'), 'n', 1500000, ...
+            dataBlk = struct('dimensions', {{struct('term', T('om:Time', 'time'), 'n', 1500000, ...
                 'chunk', 1e6), struct('term', T('NCIT:C44170', 'Channel'), 'n', 2)}}, ...
                 'covariates', {{struct('variable', T('om:Time', 'time'), 'along', 0, ...
                 'origin', 0, 'spacing', 1/30000), ...
@@ -1657,14 +1671,23 @@ for k = 1:numel(final)
                 cov(T('AFO:AFQ_0000202', 'signal offset configuration'), 'numeric', [0 0]), ...
                 cov(T('NCIT:C70774', 'Unit Conversion Factor'), 'numeric', [1 1]), ...
                 cov(T('EMPTY:0000374', 'time channel'), 'numeric', [1 1])}});
-            b.data_body.conditions = struct('variable', T('NCIT:C44170', 'Channel'), ...
+            bodyConditions = struct('variable', T('NCIT:C44170', 'Channel'), ...
                 'term', T('EMPTY:0000370', 'analog input channel'));
+            if flat
+                b.dimensions = dataBlk.dimensions;
+                b.covariates = dataBlk.covariates;
+                b.conditions = bodyConditions;
+            else
+                b.data = dataBlk;
+                b.data_body.conditions = bodyConditions;
+            end
             if ownOwner
                 acq = {rec.depends_on(strcmp({rec.depends_on.name}, 'acquisition_system_id')).document_id};
                 o = struct('document_class', struct('class_name', 'observation'), ...
                     'base', struct('id', 'own_owner'), ...
                     'depends_on', struct('name', [repmat({'time_reference_id'}, 1, numel(tref)), ...
                         repmat({'acquisition_system_id'}, 1, numel(acq))], 'document_id', [tref, acq]));
+                if flat; o = rmfield(o, 'base'); o.id = 'own_owner'; end
                 added{end+1} = o; %#ok<AGROW>
                 i = find(strcmp({b.depends_on.name}, 'owner_id'));
                 b.depends_on(i(1)).document_id = 'own_owner';
@@ -1676,6 +1699,11 @@ for k = 1:numel(final)
                 'observation', struct('conditions', struct('variable', ...
                     T('EMPTY:0000377', 'marker channel'), 'count', 1)), ...
                 'depends_on', struct('name', 'time_reference_id', 'document_id', tref(1)));
+            if flat
+                mk.id = 'mk_obs';
+                mk.conditions = mk.observation.conditions;
+                mk = rmfield(mk, {'base', 'observation'});
+            end
             added{end+1} = mk; %#ok<AGROW>
     end
 end
@@ -1684,6 +1712,11 @@ end
 
 function s = slotOf(b)
 s = '';
+if ~isfield(b, 'base') && isfield(b, 'id')
+    % a flat body (did-schema #414): its filename is at the top level
+    if isfield(b, 'filename') && ~isempty(b.filename); s = char(b.filename); end
+    return;
+end
 for blk = {'data_body', 'opaque_body'}
     if isfield(b, blk{1}) && isstruct(b.(blk{1})) && isfield(b.(blk{1}), 'filename') ...
             && ~isempty(b.(blk{1}).filename)
@@ -1967,11 +2000,11 @@ verifyEqual(testCase, result.quarantine(1).identifier, 'did2:convert:needsEpochC
 [result, rep] = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 assertEqual(testCase, rep.pyraview_deferred_resolved, 1, 'epochMint folds it');
 assertTrue(testCase, isfield(result, 'batch_pass_outputs'));
-k = find(strcmp({result.batch_pass_outputs.id}, pv.base.id));
+k = find(strcmp({result.batch_pass_outputs.id}, did2.document.idOf(pv)));
 assertNumElements(testCase, k, 1, 'the pass records what the pyraview became');
 rec = result.batch_pass_outputs(k);
 verifyGreaterThan(testCase, numel(rec.output_ids), 1, 'more than the observation');
-verifyTrue(testCase, any(strcmp(rec.output_ids, pv.base.id)), 'the observation keeps the v1 id');
+verifyTrue(testCase, any(strcmp(rec.output_ids, did2.document.idOf(pv))), 'the observation keeps the v1 id');
 verifyNumElements(testCase, rec.context_ids, 1, 'the epoch its anchor names');
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
 verifyTrue(testCase, isfield(r.resolved_by_batch_pass_by_class, 'pyraview'), describe(r));
@@ -1988,8 +2021,8 @@ lv = '';
 for j = 1:numel(result.migrated)
     s = result.migrated{j}.toStruct();
     if strcmp(char(s.document_class.class_name), 'sampled_body') ...
-            && any(strcmp(rec.output_ids, char(s.base.id)))
-        lv = char(s.base.id);
+            && any(strcmp(rec.output_ids, char(did2.document.idOf(s))))
+        lv = char(did2.document.idOf(s));
         break;
     end
 end
