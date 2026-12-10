@@ -94,6 +94,29 @@ verifyEqual(testCase, did2.convert.sessionOf(doc), '');
 verifyEqual(testCase, did2.convert.sessionLedger('count'), n0, 'nothing is noted');
 end
 
+function testAfterAMigrationCallReturnsTheGivenSessionIsNotNoted(testCase)
+% a standalone v1_to_v2 ('call') leaves its run held after it returns, and
+% 'gap' begins a run of its own: neither is a migration in progress, so the
+% builder notes nothing afterwards (migrationReport 'inProgress')
+c = testCase.TestData.stated;
+did2.convert.migrationReport('end');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
+call = did2.convert.migrationReport('call');
+verifyTrue(testCase, did2.convert.migrationReport('inProgress'), 'while the call is open');
+clear call
+verifyTrue(testCase, did2.convert.migrationReport('active'), 'the run is still held');
+verifyFalse(testCase, did2.convert.migrationReport('inProgress'), 'but the call has returned');
+n0 = did2.convert.sessionLedger('count');
+doc = entity(c, {'SessionId', did.ido.unique_id()});
+verifyEqual(testCase, did2.convert.sessionOf(doc), '');
+verifyEqual(testCase, did2.convert.sessionLedger('count'), n0, 'nothing is noted');
+did2.convert.migrationReport('end');
+did2.convert.migrationReport('gap', 'x_1', 'entity', 'name', 'unit test');
+verifyFalse(testCase, did2.convert.migrationReport('inProgress'), 'a run a gap began');
+did2.convert.migrationReport('begin');
+verifyTrue(testCase, did2.convert.migrationReport('inProgress'), 'a run writer''s run');
+end
+
 function testOnAStatedSchemaSessionIdMayBeLeftOut(testCase)
 c = testCase.TestData.stated;
 doc = entity(c, {});

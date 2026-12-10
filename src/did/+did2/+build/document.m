@@ -269,7 +269,7 @@ checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain, block
 if options.Validate
     cache.validateDocument(doc);
 end
-if stated && ~isempty(options.SessionId) && did2.convert.migrationReport('active')
+if stated && ~isempty(options.SessionId) && did2.convert.migrationReport('inProgress')
     % [session membership is stated, not stored]: the session given is not
     % written; while a migration is in progress it is noted outside the
     % document for the migration's batch passes (did2.convert.sessionLedger,
