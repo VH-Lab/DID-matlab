@@ -43,9 +43,9 @@ if ~isstruct(s) || ~isscalar(s) || ~isstruct(registry) ...
     return;
 end
 stmtVar = [];
-if isfield(s, 'statement') && isstruct(s.statement) && isscalar(s.statement) ...
-        && isfield(s.statement, 'variable')
-    stmtVar = s.statement.variable;
+st = did2.document.blockOf(s, 'statement');   % either layout (did-schema #414)
+if isstruct(st) && isscalar(st) && isfield(st, 'variable')
+    stmtVar = st.variable;
 end
 % the value cell's name: `value`, or the kind's own name where the schema
 % names the cell for its kind ([a quantity cell is named for its kind],

@@ -207,7 +207,7 @@ for k = 1:numel(docs)
         else
             val(1).source_numeric = 0.5;
         end
-        docs{k}.voltage.value = val;
+        docs{k} = did2.unittest.helpers.withValueCell(docs{k}, val, 'voltage');   % either layout
     end
 end
 r = did2.convert.roundtrip.check(v1, docs);

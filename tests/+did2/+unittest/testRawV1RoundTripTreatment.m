@@ -266,17 +266,21 @@ verifyEmpty(testCase, out.quarantine);
 age = [];
 for j = 1:numel(out.migrated)
     s = out.migrated{j}.toStruct();
-    if strcmp(char(s.document_class.class_name), 'observation') && isfield(s, 'time')
+    % by its value kind, in either layout: a flat observation with no value
+    % stated has no `time` cell at all (did-schema #414)
+    [~, kind] = did2.convert.statementKind(s);
+    if strcmp(char(s.document_class.class_name), 'observation') && strcmp(kind, 'time')
         age = s;
     end
 end
 assertNotEmpty(testCase, age, 'the missing age is still an Age observation');
-verifyEqual(testCase, char(age.statement.variable.node), 'NCIT:C25150');
-verifyTrue(testCase, ~isfield(age.time, 'value') || isempty(age.time.value) || ...
-    (isstruct(age.time.value) && ~any(isfield(age.time.value, {'seconds', 'source_value', 'source_numeric'}))), ...
+verifyEqual(testCase, char(did2.document.blockOf(age, 'statement').variable.node), 'NCIT:C25150');
+ageValue = did2.unittest.helpers.valueCell(age);
+verifyTrue(testCase, isempty(ageValue) || ...
+    (isstruct(ageValue) && ~any(isfield(ageValue, {'seconds', 'source_value', 'source_numeric'}))), ...
     'no age is stated');
-verifyTrue(testCase, any(strcmp('time.value', did2.schema.reportedGaps(age))), ...
-    'the migration report lists the missing age');
+verifyTrue(testCase, any(strcmp(did2.build.gapPath('time.value', 'observation', 'ValueKind', 'time'), ...
+    did2.schema.reportedGaps(age))), 'the migration report lists the missing age');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyTrue(testCase, any(strcmp('virus_injection.virus_AdministrationPND', r.matched)), ...
     'the template''s 0 reads back');

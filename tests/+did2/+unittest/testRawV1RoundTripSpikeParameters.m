@@ -200,7 +200,7 @@ v1 = convertedShape(writerExtraction());
 docs = structs(runRaw(v1).migrated);
 for k = 1:numel(docs)
     if strcmp(docs{k}.document_class.class_name, 'method')
-        docs{k}.method.name = 'another';
+        docs{k} = did2.unittest.helpers.withField(docs{k}, 'method', 'name', 'another');   % either layout
     end
 end
 r = did2.convert.roundtrip.check(v1, docs);
@@ -211,7 +211,7 @@ v1 = writerCluster('kilosort');
 docs = structs(runRaw(v1).migrated);
 for k = 1:numel(docs)
     if strcmp(docs{k}.document_class.class_name, 'opaque_body')
-        docs{k}.data_body.content_hash = '0';
+        docs{k} = did2.unittest.helpers.withField(docs{k}, 'data_body', 'content_hash', '0');   % either layout
     end
 end
 r = did2.convert.roundtrip.check(v1, docs);
