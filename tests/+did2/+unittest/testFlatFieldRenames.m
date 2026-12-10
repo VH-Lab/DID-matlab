@@ -159,7 +159,8 @@ clear restore
 verifyEmpty(testCase, did2.schema.migrationCache(), 'the registration ends with its scope');
 verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifiers');
 % v1_to_v2 registers its SchemaCache for the call and no longer (here the
-% shared one: did2.build.document still builds against the shared cache)
+% shared one; did2.build's default cache is the registered one, so the
+% builder and the migrators use one schema)
 v1 = navBody('{ ''#\.rhd\>'' }', 'ndi.epoch.epochprobemap_daqsystem', ...
     '{ ''(.*)epochprobemap.ndi'' }');
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2', ...
