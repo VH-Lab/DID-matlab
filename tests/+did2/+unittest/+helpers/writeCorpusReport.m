@@ -611,7 +611,8 @@ for k = 1:numel(migrated)
     try
         b = migrated{k}.toStruct();
         if ~strcmp(char(b.document_class.class_name), 'entity'); continue; end
-        t = matlab.lang.makeValidName(char(b.entity.type.name));
+        e = did2.document.blockOf(b, 'entity');   % either layout
+        t = matlab.lang.makeValidName(char(e.type.name));
         if isfield(counts, t)
             counts.(t) = counts.(t) + 1;
         else
@@ -631,7 +632,8 @@ for k = 1:numel(migrated)
     try
         b = migrated{k}.toStruct();
         if ~strcmp(char(b.document_class.class_name), 'entity'); continue; end
-        t = b.entity.type;
+        e = did2.document.blockOf(b, 'entity');   % either layout
+        t = e.type;
         node = '';
         if isfield(t, 'node') && ~isempty(t.node); node = strtrim(char(t.node)); end
         name = char(t.name);

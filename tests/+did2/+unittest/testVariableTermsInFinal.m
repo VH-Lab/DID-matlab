@@ -136,6 +136,61 @@ verifyNumElements(testCase, cv, 1);
 verifySubstring(testCase, cv{1}, 'NOT MEASURED (0 entries read)');
 end
 
+function testAFlatDocumentIsReadAtItsNestedSlots(testCase)
+% did-schema #414: on a flat schema a v2 document holds its classes' fields
+% at the top level. The census reads them at the same slots as the nested
+% document that states the same (did2.unittest.helpers.flatDocument), so a
+% corpus measured on either schema gives the same rows. Before, a flat
+% corpus read only the slots whose path happens to be the same in both
+% layouts (NDI-matlab e2e on did-schema claude/flat-kind-cells, run
+% 48536685380: "1637 document(s), 5 variable(s)" where did-schema main's run
+% 48536782232 read "1637 document(s), 642 variable(s)").
+did2.unittest.helpers.installSchemaPath(testCase, 'skipping the flat-layout census test');
+testCase.addTeardown(@() did2.unittest.helpers.restoreSchemaPath(testCase));
+[~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
+ix = did2.schema.termIndex(registry());
+reg = struct('node', 'NCIT:C28007', 'name', 'Median');
+bad = struct('node', 'EMPTY:9999999', 'name', 'not registered');
+p = @(v) struct('variable', v);
+base = @(id) struct('id', id, 'session_id', 'sess_1', ...
+    'creation_timestamp', '2024-01-01T00:00:00.000Z');
+dc = @(c) struct('class_name', c, 'class_version', '1.0.0', 'schema_version', 'did_v2');
+nested = { ...
+    struct('document_class', dc('observation'), 'base', base('obs_1'), ...
+        'statement', struct('variable', reg, 'conditions', p(bad)), ...
+        'interaction', struct('method', struct('term', reg, 'parameters', p(reg)))), ...
+    struct('document_class', dc('directed_relation'), 'base', base('rel_1'), ...
+        'directed_relation', struct('conditions', p(bad))), ...
+    struct('document_class', dc('method'), 'base', base('met_1'), ...
+        'method', struct('term', reg, 'parameters', p(reg)))};
+flatDocs = cellfun(@(d) did2.unittest.helpers.flatDocument(d, flat), nested, ...
+    'UniformOutput', false);
+testCase.assertFalse(isfield(flatDocs{1}, 'statement'), 'the fixture is flat');
+testCase.assertTrue(isfield(flatDocs{1}, 'variable'), 'the fixture is flat');
+want = { ...  slot, block docs, docs, entries, unregistered
+    'statement.variable',                       1, 1, 1, 0; ...
+    'statement.conditions[].variable',          1, 1, 1, 1; ...
+    'directed_relation.conditions[].variable',  1, 1, 1, 1; ...
+    'method.parameters[].variable',             1, 1, 1, 0; ...
+    'interaction.method.parameters[].variable', 1, 1, 1, 0};
+reps = {did2.unittest.helpers.variableTermsInFinal(nested, ix), ...
+    did2.unittest.helpers.variableTermsInFinal(flatDocs, ix)};
+names = {'nested', 'flat'};
+for r = 1:2
+    rep = reps{r};
+    verifyEqual(testCase, rep.docs_walked, 3, [names{r} ': the denominator']);
+    verifyEqual(testCase, rep.variables_read, 5, names{r});
+    verifyEqual(testCase, rep.unregistered, 2, names{r});
+    verifyEqual(testCase, numel(rep.slots), 11, [names{r} ': no slot of its own']);
+    for k = 1:size(want, 1)
+        row = rep.slots(strcmp({rep.slots.slot}, want{k, 1}));
+        verifyNumElements(testCase, row, 1, want{k, 1});
+        verifyEqual(testCase, [row.block_docs, row.docs, row.entries, row.unregistered], ...
+            [want{k, 2:5}], [names{r} ': ' want{k, 1}]);
+    end
+end
+end
+
 function r = registry()
 r = jsondecode(['{"terms": [' ...
     '{"node": "NCIT:C28007", "name": "Median", "status": "decided"},' ...
