@@ -1603,7 +1603,7 @@ arguments
 end
 
 recId = baseField(rec, 'id');
-sessionId = did2.schema.cache.sessionIdOf(rec);
+sessionId = did2.convert.sessionOf(rec);
 created = creationTime(rec);
 if ~ischar(created); created = ''; end
 
@@ -1812,7 +1812,7 @@ end
 function [sid, ds] = sessionAndTime(src)
 sid = ''; ds = did2.convert.migrationTime();
 if isstruct(src)
-    sid = char(did2.schema.cache.sessionIdOf(src));
+    sid = char(did2.convert.sessionOf(src));
     ds0 = creationTime(src);
     if ~isempty(ds0); ds = ds0; end
 end
@@ -1833,7 +1833,7 @@ sessionId = ''; ds = did2.convert.migrationTime();
 % the source's session and creation time, nested or flat (a flat source has
 % top-level `id` and no `base` block; creationTime reads either)
 if isstruct(src) && ((isfield(src, 'base') && isstruct(src.base)) || isfield(src, 'id'))
-    sessionId = did2.schema.cache.sessionIdOf(src);
+    sessionId = did2.convert.sessionOf(src);
     ds0 = creationTime(src);
     if ~isempty(ds0)
         ds = ds0;

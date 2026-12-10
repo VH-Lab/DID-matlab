@@ -69,6 +69,16 @@ verifyFalse(testCase, hasEdge(doc, 'session_id'), 'no session_id edge is written
 verifyFalse(testCase, isfield(doc, 'session_id'), 'no session_id field is written');
 end
 
+function testOnAStatedSchemaTheGivenSessionIsNotedOutsideTheDocument(testCase)
+% the session given is kept for a migration's batch passes
+% (did2.convert.sessionLedger), never in the document
+c = testCase.TestData.stated;
+sid = did.ido.unique_id();
+doc = entity(c, {'SessionId', sid});
+verifyEqual(testCase, did2.schema.cache.sessionIdOf(doc), '');
+verifyEqual(testCase, did2.convert.sessionOf(doc), sid);
+end
+
 function testOnAStatedSchemaSessionIdMayBeLeftOut(testCase)
 c = testCase.TestData.stated;
 doc = entity(c, {});

@@ -269,6 +269,12 @@ checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain, block
 if options.Validate
     cache.validateDocument(doc);
 end
+if stated && ~isempty(options.SessionId)
+    % [session membership is stated, not stored]: the session given is not
+    % written; it is noted outside the document for a migration's batch
+    % passes (did2.convert.sessionLedger, read by did2.convert.sessionOf)
+    did2.convert.sessionLedger('record', did2.document.idOf(doc), char(options.SessionId));
+end
 end
 
 % =============================================================================

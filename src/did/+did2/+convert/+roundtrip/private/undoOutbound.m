@@ -7,7 +7,7 @@ function v1 = undoOutbound(body)
 %   See also did2.convert.roundtrip.epochfiles_ingested,
 %            did2.convert.roundtrip.daqreader_mfdaq_epochdata_ingested.
 v1 = body;
-sid = char(did2.schema.cache.sessionIdOf(body));
+sid = char(did2.convert.sessionOf(body));
 if isfield(v1, 'depends_on') && isstruct(v1.depends_on)
     if ~isempty(v1.depends_on)
         keep = true(1, numel(v1.depends_on));

@@ -206,7 +206,7 @@ for k = 1:n
         b = docs{k}.toStruct();
         bodies{k}    = b;
         classes{k}   = classNameOf(b);
-        sessionId{k} = did2.schema.cache.sessionIdOf(b);
+        sessionId{k} = did2.convert.sessionOf(b);
         docId{k}     = baseField(b, 'id');
     catch
         report.documents_unreadable = report.documents_unreadable + 1;
@@ -685,7 +685,7 @@ if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
         || isfield(b.base, 'session_id')
     return;
 end
-sid = did2.schema.cache.sessionIdOf(b);
+sid = did2.convert.sessionOf(b);
 if ~isempty(sid)
     b.base.session_id = sid;
 end
