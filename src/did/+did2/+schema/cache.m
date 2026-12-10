@@ -1545,10 +1545,27 @@ classdef cache < handle
             % concrete-class-placed fields from abstract ancestors when
             % this is the leaf).
             info = obj.resolvePlacementFor(className, kind);
+            flat = obj.isFlat();
             for k = 1:numel(info.blocksContributed)
                 blockClass = info.blocksContributed{k};
-                doc.(blockClass) = obj.buildBlockFromEntries( ...
-                    blockClass, info.fieldsByBlock);
+                blk = obj.buildBlockFromEntries(blockClass, info.fieldsByBlock);
+                if ~flat
+                    doc.(blockClass) = blk;
+                    continue;
+                end
+                % a FLAT schema (did-schema #414, [flat document layout is
+                % the target], Jess Haley, 2026-11-30): no class has a block
+                % of its own; every field is at the top level, a name two
+                % classes declare given once (the first class's blank)
+                if ~isstruct(blk) || ~isscalar(blk)
+                    continue;
+                end
+                f = fieldnames(blk);
+                for j = 1:numel(f)
+                    if ~isfield(doc, f{j})
+                        doc.(f{j}) = blk.(f{j});
+                    end
+                end
             end
         end
 

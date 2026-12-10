@@ -319,8 +319,9 @@ verifyTrue(testCase, any(strcmp(r.matched, 'filter.parameters.sampleFrequency'))
 % CONTROL: the same parameter under the old name-only variable ('sample
 % frequency', no node) is not read as the sample frequency: the round trip
 % names it unplaced and does not rebuild the rate
-old = m;
-old.method.parameters(k).variable = struct('node', '', 'name', 'sample frequency');
+p = did2.document.blockOf(m, 'method').parameters;
+p(k).variable = struct('node', '', 'name', 'sample frequency');
+old = did2.unittest.helpers.withField(m, 'method', 'parameters', p);   % either layout
 docsOld = docs;
 docsOld{isMethod} = old;
 r2 = did2.convert.roundtrip.check(v1, [docsOld, {epochEntity(v1)}]);

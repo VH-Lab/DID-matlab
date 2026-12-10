@@ -300,7 +300,13 @@ for k = 1:n
             ds = docs{bestDatasetIdx(id)};
             have = entityLocalIdentifier(ds);
             if isempty(have)
-                ds.set('entity.local_identifier', ref);
+                % where the entity keeps it: its block (nested), or the top
+                % level of a flat document (did-schema #414), where set()
+                % with the class-prefixed path would add an `entity` field
+                lidPath = 'entity.local_identifier';
+                flatPath = did2.document.classPrefixedRest(ds, lidPath);
+                if ~isempty(flatPath); lidPath = flatPath; end
+                ds.set(lidPath, ref);
                 docs{bestDatasetIdx(id)} = ds;
                 report.dataset_local_identifier_from_session = ...
                     report.dataset_local_identifier_from_session + 1;

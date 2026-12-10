@@ -604,7 +604,11 @@ leaf = jStatement(preBody, leafClass, subjectId, ...
 % defect of the document (jRepeatedSpatialFrequency)
 if strcmp(family, 'csf')
     defect = jRepeatedSpatialFrequency(srcBlk);
-    fitPath = 'contrast_sensitivity.value.model_fit';
+    % the path as did2.build names it on the loaded schema (did2.build.gapPath;
+    % on a flat schema the value cell's own name, did-schema #414)
+    [~, leafKind] = did2.convert.statementKind(leaf);
+    fitPath = did2.build.gapPath('contrast_sensitivity.value.model_fit', ...
+        char(leaf.document_class.class_name), 'ValueKind', leafKind);
     if ~isempty(defect) && did2.schema.givesField(leaf, fitPath)
         did2.convert.migrationReport('defect', leaf, fitPath, defect);
     end

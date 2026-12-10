@@ -1097,6 +1097,11 @@ end
 
 tf = false;
 v = blockFieldOf(obs, 'data_body');
+if isempty(v)
+    % the flag's name on a schema where it is `external` (did-schema
+    % [data_body flag is external], Jess Haley, 2026-12-01; the flat schema)
+    v = blockFieldOf(obs, 'external');
+end
 if ~(islogical(v) || isnumeric(v)) || isempty(v) || ~v(1); return; end
 k = blockFieldOf(obs, 'dimensions');
 tf = ~isempty(k);
