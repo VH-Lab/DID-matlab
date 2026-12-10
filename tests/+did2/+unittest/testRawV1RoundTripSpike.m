@@ -331,8 +331,8 @@ docs = structs(runRaw({v1}).migrated);
 for k = 1:numel(docs)
     if strcmp(docs{k}.document_class.class_name, 'opaque_body')
         % the free text ([one free-text field: notes])
-        docs{k}.data_body.notes = ...
-            'JRCLUST results (res_mat_MD5_checksum: 0)';
+        docs{k} = did2.unittest.helpers.withField(docs{k}, 'data_body', 'notes', ...
+            'JRCLUST results (res_mat_MD5_checksum: 0)');   % either layout
     end
 end
 r = did2.convert.roundtrip.check(v1, docs);
@@ -352,7 +352,7 @@ for k = 1:numel(docs)
         else
             v(1).source_numeric(3) = v(1).source_numeric(3) + 1;
         end
-        docs{k}.voltage.value = v;
+        docs{k} = did2.unittest.helpers.withValueCell(docs{k}, v, 'voltage');   % either layout
     end
 end
 r = did2.convert.roundtrip.check(v1, docs);

@@ -318,7 +318,8 @@ assertTrue(testCase, any(strcmp(edgeIds(calc, 'input_id'), 'spk_a1')), 'linked a
 docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 for k = 1:numel(docs)
     if strcmp(char(did2.document.idOf(docs{k})), 'el_unit_1')
-        docs{k}.entity.type = did2.convert.registeredTerm('COB:0000022', 'organism');
+        docs{k} = did2.unittest.helpers.withField(docs{k}, 'entity', 'type', ...
+            did2.convert.registeredTerm('COB:0000022', 'organism'));   % either layout
     end
 end
 ctxAnimal = contextOf(docs);

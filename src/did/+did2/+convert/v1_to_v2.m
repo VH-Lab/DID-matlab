@@ -2229,14 +2229,28 @@ end
 function [n, noNode] = dimensionTermCounts(body)
 %DIMENSIONTERMCOUNTS The dimensions BODY writes (in its `data` and
 %   `acquisition_epoch` blocks) and how many of them have a term with no node.
+%   A FLAT document (did-schema #414) keeps them at its top level, read once
+%   when either class is in its chain (did2.document.blockOf).
 n = 0;
 noNode = 0;
-for b = {'data', 'acquisition_epoch'}
-    if ~isfield(body, b{1}) || ~isstruct(body.(b{1})) || ~isscalar(body.(b{1})) ...
-            || ~isfield(body.(b{1}), 'dimensions')
+holders = {};
+if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
+    if ~isempty(did2.document.blockOf(body, 'data')) ...
+            || ~isempty(did2.document.blockOf(body, 'acquisition_epoch'))
+        holders = {body};
+    end
+else
+    for b = {'data', 'acquisition_epoch'}
+        if isfield(body, b{1}) && isstruct(body.(b{1})) && isscalar(body.(b{1}))
+            holders{end+1} = body.(b{1}); %#ok<AGROW>
+        end
+    end
+end
+for h = 1:numel(holders)
+    if ~isfield(holders{h}, 'dimensions')
         continue;
     end
-    d = body.(b{1}).dimensions;
+    d = holders{h}.dimensions;
     if iscell(d)
         d = d(cellfun(@isstruct, d));
     elseif isstruct(d)

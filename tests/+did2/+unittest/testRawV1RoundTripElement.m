@@ -254,7 +254,7 @@ end
 v1n = v1;
 v1n.base.name = 'left cortex probe';
 old = docs;
-old{1}.entity.name = 'left cortex probe';
+old{1} = did2.unittest.helpers.withField(old{1}, 'entity', 'name', 'left cortex probe');   % either layout
 r = did2.convert.roundtrip.check(v1n, old);
 verifyEmpty(testCase, r.lost, describeLost(r));
 verifyEmpty(testCase, r.invented, strjoin(r.invented, ', '));
