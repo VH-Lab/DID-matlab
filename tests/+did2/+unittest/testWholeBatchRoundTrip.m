@@ -1614,12 +1614,17 @@ result2 = secondPassOf(result, false);
 for k = 1:numel(result2.migrated)
     b = result2.migrated{k};
     if strcmp(b.document_class.class_name, 'sampled_body')
-        for blk = {'data_body', 'opaque_body'}
-            if isfield(b, blk{1}) && isfield(b.(blk{1}), 'filename')
-                b.(blk{1}) = rmfield(b.(blk{1}), 'filename');
+        if ~isfield(b, 'base') && isfield(b, 'id')
+            % a flat body (did-schema #414): the fields are its top level
+            b = rmfield(b, intersect({'filename', 'conditions'}, fieldnames(b)));
+        else
+            for blk = {'data_body', 'opaque_body'}
+                if isfield(b, blk{1}) && isfield(b.(blk{1}), 'filename')
+                    b.(blk{1}) = rmfield(b.(blk{1}), 'filename');
+                end
             end
+            b.data_body = rmfield(b.data_body, 'conditions');
         end
-        b.data_body = rmfield(b.data_body, 'conditions');
         result2.migrated{k} = b;
     end
 end

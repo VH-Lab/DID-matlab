@@ -354,7 +354,7 @@ fmts = {};
 for i = 1:numel(bodies)
     verifyEqual(testCase, sort(depVals(bodies{i}, 'owner_id')), ids);
     verifyEqual(testCase, char(bodies{i}.files.file_info(1).locations.location_type), 'file');
-    fmts{end+1} = char(bodies{i}.data_body.format.node); %#ok<AGROW>
+    fmts{end+1} = char(did2.document.blockOf(bodies{i}, 'data_body').format.node); %#ok<AGROW>
 end
 verifyEqual(testCase, sort(fmts), sort({'EDAM:format_2333', 'EDAM:format_2330'}));
 ch1 = channelsOf(out, obs{1}); ch2 = channelsOf(out, obs{2});
@@ -799,7 +799,7 @@ for i = 1:numel(ob)
     if any(strcmp(depVals(ob{i}, 'owner_id'), char(did2.document.idOf(o)))); b{end+1} = ob{i}; end %#ok<AGROW>
 end
 assertEqual(testCase, numel(b), 1, 'the spike train owns exactly one body');
-verifyEqual(testCase, char(b{1}.data_body.filename), 'epoch_binary_data.vhsb');
+verifyEqual(testCase, char(did2.document.blockOf(b{1}, 'data_body').filename), 'epoch_binary_data.vhsb');
 verifyEqual(testCase, char(b{1}.files.file_info(1).locations.location), '/data/t00sp/neuron.vhsb');
 % F1 (Jess Haley, 2026-10-22 [epoch dissolution before merge]): the observation
 % IS the v1 element_epoch, id preserved, and the acquisition_epoch is gone
@@ -3070,9 +3070,10 @@ assertNumElements(testCase, w, 1);
 t = rawDoc(out, depVal(w{1}, 'time_reference_id'));
 assertNotEmpty(testCase, t, 'the wiring names a time in the batch');
 verifyEqual(testCase, depVal(t, 'frame_id'), char(did2.document.idOf(g{1})), 'the time is framed by the group');
-verifyEqual(testCase, char(t.time_reference.origin_relation.node), 'RO:0002092');
-verifyFalse(testCase, isfield(t.time_reference, 'value') && isstruct(t.time_reference.value) ...
-    && isfield(t.time_reference.value, 'start'), 'no reading');
+tr = did2.document.blockOf(t, 'time_reference');   % either layout
+verifyEqual(testCase, char(tr.origin_relation.node), 'RO:0002092');
+verifyFalse(testCase, isfield(tr, 'value') && isstruct(tr.value) ...
+    && isfield(tr.value, 'start'), 'no reading');
 [out2, ~] = decompose(v1);
 g2 = groupEntities(out2);
 verifyEqual(testCase, char(did2.document.idOf(g2{1})), char(did2.document.idOf(g{1})), 'a re-run gives the same group id');
