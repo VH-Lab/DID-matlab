@@ -340,6 +340,11 @@ child = edgeTarget(deps, 'child_id');
 parent = edgeTarget(deps, 'parent_id');
 verifyNotEmpty(testCase, child);
 verifyNotEqual(testCase, child, parent);
+% the stamped ends ARE the rigs' devices (resolveClockAlignment stamps each
+% acquisition_system's device_id), so the relation names them, not an id
+% minted from them, which no document holds
+verifyEqual(testCase, child, 'sys_a', 'daqsystem1''s rig is the child');
+verifyEqual(testCase, parent, 'sys_b', 'daqsystem2''s rig is the parent');
 % a filematch rule names no rigs and states no relation here (its direction
 % is a team question, did-schema #414)
 m = syncruleFixture('filematch');
