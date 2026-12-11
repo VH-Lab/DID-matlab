@@ -193,8 +193,17 @@ src = preBody;
 % did-schema did_v2_go_forward_class_audit.md): the template's fields (and the
 % renamed path's `rm60_hz`), not the block's own, so a field this migrator does
 % not know is unplaced and the document is carried (carry-100)
-blockFields = {'sampling_rate', 'new_sampling_rate', 'threshold', 'spiketimes', ...
-    'filter_algorithm', 'filter_algorithm_parameters', 'rm60Hz', 'rm60_hz', 'refract'};
+% [writer spellings are read] (Decided by Jess Haley, 2026-12-11, the same
+% document): the field spellings the class's one writer uses are read as well
+% as the template's, because the writer wins over the template.
+% VH-Lab/vhlab-v2fr-matlab Intracell/intracell_strf_binnedspikeratevm.m (and
+% its `_new` and phys/ copies) writes `filter_algoritm` and `rm60hz` and no
+% `sampling_rate`; WRITER_SPELLINGS (below) maps each to the template's field. Before,
+% they were unplaced and every real document was carried as malformed.
+writerSpellings = WRITER_SPELLINGS();
+blockFields = [{'sampling_rate', 'new_sampling_rate', 'threshold', 'spiketimes', ...
+    'filter_algorithm', 'filter_algorithm_parameters', 'rm60Hz', 'rm60_hz', 'refract'}, ...
+    writerSpellings(:, 1)'];
 [preBody, collision, unplaced] = jRawAccount(src, struct( ...
     'vmspikefilteringparameters', {blockFields(:)'}, ...
     'epochid', {{'epochid'}}, ...
@@ -203,6 +212,16 @@ blockFields = {'sampling_rate', 'new_sampling_rate', 'threshold', 'spiketimes', 
 if isfield(blk, 'rm60Hz') && isfield(blk, 'rm60_hz') && ~isequaln(blk.rm60Hz, blk.rm60_hz)
     % both spellings listed above, so jRawAccount does not compare them
     collision{end+1} = 'vmspikefilteringparameters.rm60Hz';
+end
+% a writer spelling beside its template field with another value: which one
+% the document means is not known
+for w = 1:size(writerSpellings, 1)
+    [ws, ts] = writerSpellings{w, :};
+    for t = ts
+        if isfield(blk, ws) && isfield(blk, t{1}) && ~isequaln(blk.(ws), blk.(t{1}))
+            collision{end+1} = ['vmspikefilteringparameters.' ws]; %#ok<AGROW>
+        end
+    end
 end
 if jRawCarry('vmspikefilteringparameters', src, collision, unplaced, 'carry-100')
     bodies = {src};
@@ -224,6 +243,17 @@ if hasPayload(blk, 'spiketimes')
 end
 
 entries = {};
+% [writer spellings are read]: the writer's spelling is read as the template's
+% field (an equal twin, checked above, restates it)
+for w = 1:size(writerSpellings, 1)
+    [ws, ts] = writerSpellings{w, :};
+    if isfield(blk, ws)
+        if ~any(isfield(blk, ts))
+            blk.(ts{1}) = blk.(ws);
+        end
+        blk = rmfield(blk, ws);
+    end
+end
 other = blk;
 
 % `spiketimes` is provably empty on this path (the guard above), so removing it
@@ -330,6 +360,19 @@ end
 end
 
 % ===================== helpers =============================================
+
+function s = WRITER_SPELLINGS()
+% {writer spelling, {the template field(s) it means}} ([writer spellings are
+% read], Jess Haley, 2026-12-11): VH-Lab/vhlab-v2fr-matlab
+% Intracell/intracell_strf_binnedspikeratevm.m writes
+%   struct('new_sampling_rate', .., 'threshold', .., 'filter_algoritm', 'medfilt1',
+%          'filter_algorithm_parameters', .., 'refract', .., 'rm60hz', ..)
+% `rm60hz` is the template's `rm60Hz` (the renamed path's `rm60_hz`).
+s = { ...
+    'filter_algoritm', {'filter_algorithm'}; ...
+    'rm60hz',          {'rm60_hz', 'rm60Hz'}};
+end
+
 % Local copies, deliberately: private/jSpikeExtractionSettings.m holds its own
 % versions as local functions (invisible outside that file), and the codebase's
 % convention is that a self-contained migrator keeps its own rather than growing
