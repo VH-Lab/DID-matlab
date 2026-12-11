@@ -3402,6 +3402,16 @@ for k = 1:numel(bodies)
         deviceOfReader(r) = d;
     end
 end
+% [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10; #414): the
+% v1 daqreader id is the rig's recording file format assertion, about the
+% device (did2.convert.rigStatementIndex)
+rigIx = did2.convert.rigStatementIndex(bodies);
+rigIds = rigIx.roleOf.keys();
+for q = 1:numel(rigIds)
+    if strcmp(rigIx.roleOf(rigIds{q}), 'recording_file_format') && ~isKey(deviceOfReader, rigIds{q})
+        deviceOfReader(rigIds{q}) = rigIx.deviceOf(rigIds{q});
+    end
+end
 ownerOfEpoch = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:numel(bodies)
     b = bodies{k};
@@ -3632,7 +3642,9 @@ if numel(ids) ~= 1; why = 'objectname names more than one acquisition system'; r
 sysId = ids{1};
 if ~isempty(objClass)
     cls = '';
-    if isKey(sysIdx.softwareOf, sysId) && isKey(sysIdx.lidOf, sysIdx.softwareOf(sysId))
+    if isfield(sysIdx, 'classOf') && isKey(sysIdx.classOf, sysId)
+        cls = sysIdx.classOf(sysId);   % [DAQ setup is statements about the rig]
+    elseif isKey(sysIdx.softwareOf, sysId) && isKey(sysIdx.lidOf, sysIdx.softwareOf(sysId))
         cls = regexprep(sysIdx.lidOf(sysIdx.softwareOf(sysId)), '@.*$', '');
     end
     if ~strcmp(cls, objClass); why = 'objectclass is not the system''s class'; return; end
@@ -4528,6 +4540,42 @@ for k = 1:n
             else
                 idx.probemap(key) = got;
             end
+    end
+end
+% [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10; #414): a
+% rig is its device (the v1 daqsystem id), found by its `name`; its file
+% pattern is its recording file pattern assertion (the v1 filenavigator id)
+% and its v1 class the one its Equipment Type names
+% (did2.convert.rigStatementTerms `systems`)
+idx.classOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
+rigIx = did2.convert.rigStatementIndex(bodies);
+T = did2.convert.rigStatementTerms();
+devs = rigIx.byDevice.keys();
+for q = 1:numel(devs)
+    dev = devs{q};
+    e = rigIx.byDevice(dev);
+    k = find(strcmp({rows.doc_id}, dev), 1);
+    if isempty(k); continue; end
+    ent = did2.document.blockOf(bodies{k}, 'entity');
+    nm = '';
+    if isstruct(ent); nm = charField(ent, {'name'}); end
+    if isempty(nm); continue; end
+    key = pairKey(rows(k).session_id, nm);
+    if isKey(idx.systems, key)
+        idx.systems(key) = [idx.systems(key), {dev}];
+    else
+        idx.systems(key) = {dev};
+    end
+    idx.deviceOf(dev) = dev;
+    if isfield(e, 'recording_file_pattern'); idx.navOf(dev) = e.recording_file_pattern{1}; end
+    if isfield(e, 'equipment_type')
+        st = rigIx.statements(e.equipment_type{1});
+        v = did2.convert.rigStatementValue(st);
+        for r = 1:numel(T.systems)
+            if isstruct(v) && strcmpi(strtrim(char(v.name)), T.systems(r).name)
+                idx.classOf(dev) = T.systems(r).v1_class;
+            end
+        end
     end
 end
 end

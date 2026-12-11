@@ -1,4 +1,4 @@
-function [v1, spec] = daqsystem(bodies)
+function [v1, spec] = daqsystem(bodies, ctx)
 %DAQSYSTEM Rebuild a v1 `daqsystem` from what the migration made of it.
 %
 %   [V1, SPEC] = did2.convert.roundtrip.daqsystem(BODIES). V1 is the
@@ -33,6 +33,15 @@ function [v1, spec] = daqsystem(bodies)
 
 arguments
     bodies cell
+    ctx = []
+end
+
+% [DAQ setup is statements about the rig] (Decided by Jess Haley,
+% 2026-12-10; did-schema#414): a rig written as its device and assertions
+% about it is read back by rigInverse; the configuration classes below.
+[v1, spec, isRig] = rigInverse('daqsystem', bodies, ctx);
+if isRig
+    return;
 end
 
 CLASS = 'daqsystem';

@@ -387,6 +387,20 @@ if isempty(implClass) && isempty(navId) && isempty(readerId) && isempty(mdIds)
     return;
 end
 
+% THE RIG AS STATEMENTS. Decided by Jess Haley, 2026-12-10 [DAQ setup is
+% statements about the rig] (did-schema did_v2_go_forward_class_audit.md,
+% tracked in Waltham-Data-Science/did-schema#414): on a schema that no longer
+% offers the four configuration classes (did2.convert.rigStatementShape), the
+% v1 daqsystem id goes to the rig's `device` entity, the rig's kind is an
+% Equipment Type assertion (did2.convert.rigStatementTerms, `systems`), and
+% the navigator, reader and metadata readers this rig names become
+% assertions on the device, built by did2.convert.resolveRigStatements once
+% every source is read. On did-schema `main` this branch is not taken.
+if did2.convert.rigStatementShape()
+    bodies = rigDevice(preBody, src, srcName, implClass);
+    return;
+end
+
 sessionId = jSid(preBody);
 datestamp = jStamp(preBody);
 software = {};
@@ -455,6 +469,28 @@ end
 % a schema that stores the session.
 rels = jParticipatesIn(preBody, edges.device_id, 'daqsystem');
 bodies = [{out}, software, device, rels];
+end
+
+function bodies = rigDevice(preBody, src, srcName, implClass)
+%RIGDEVICE The rig's device (v1 daqsystem id) and its Equipment Type assertion.
+%   A daqsystem class the term table does not hold is carried whole as v1
+%   (lossless: the class could not be rebuilt). The component documents are
+%   converted by did2.convert.resolveRigStatements from the edges of SRC.
+T = did2.convert.rigStatementTerms();
+k = find(strcmp({T.systems.v1_class}, implClass), 1);
+if isempty(k)
+    did2.convert.reportNote('carried_as_v1', 'daqsystem', jCarryId(src), ...
+        sprintf(['[DAQ setup is statements about the rig] daqsystem class "%s" has no ' ...
+        'equipment type in did2.convert.rigStatementTerms'], implClass));
+    bodies = {src};
+    return;
+end
+devId = char(did2.document.idOf(preBody));
+device = jEntity(preBody, 'device', struct('name', srcName), 'Id', devId);
+rig = struct('device_id', devId, 'session_id', jSid(preBody), 'datestamp', jStamp(preBody));
+kind = jRigStatement(rig, 'equipment_type', T.systems(k), ...
+    did2.convert.rigStatementId(devId, 'equipment_type'));
+bodies = {device, kind};
 end
 
 function ids = dependencyFamily(bodyStruct, baseName)

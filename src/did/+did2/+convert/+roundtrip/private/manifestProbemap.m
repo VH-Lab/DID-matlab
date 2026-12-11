@@ -104,6 +104,9 @@ if isempty(ctx)
     return;
 end
 nav = firstEdge(manifest, 'epoch_file_pattern_id');
+if isempty(nav)
+    nav = firstEdge(manifest, 'file_pattern_id');   % [DAQ setup is statements about the rig]
+end
 epochId = firstEdge(manifest, 'epoch_id');
 if isempty(nav) || isempty(epochId)
     why{end+1} = 'the manifest names no epoch_file_pattern_id or no epoch_id';
@@ -122,6 +125,15 @@ end
 % docs/plans/did_v2_standing_wiring_plan.md). Both shapes are read.
 systems = {};
 wiredTo = {};
+% [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10): NAV is
+% the rig's recording file pattern assertion; its `entity_id` is the rig's
+% device, which is the system and what the wiring names
+pat = ctxDoc(ctx, nav);
+if ~isempty(pat) && strcmp(classNameOf(pat), 'assertion')
+    dv = edgeIds(pat, 'entity_id');
+    systems = [systems, dv];
+    wiredTo = [wiredTo, dv];
+end
 for k = ctxReferrers(ctx, nav)
     b = ctx.docs{k};
     if did2.convert.isAcquisitionConfiguration(classNameOf(b)) ...

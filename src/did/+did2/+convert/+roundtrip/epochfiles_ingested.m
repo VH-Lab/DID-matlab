@@ -58,6 +58,11 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
     m = bodies{1};
     base = rebuildBase(m);
     nav = edgeIds(m, 'epoch_file_pattern_id');
+    if isempty(nav)
+        % [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10):
+        % the edge to the rig's recording file pattern (Proposed name)
+        nav = edgeIds(m, 'file_pattern_id');
+    end
     if isempty(nav); nav = {''}; end
     blk = ownBlockOf(m, 'ingestion_manifest');
     spec.unplaced = [spec.unplaced, others(blk, {'files', 'file_paths'}, 'ingestion_manifest')];

@@ -1,4 +1,4 @@
-function [v1, spec] = filenavigator(bodies)
+function [v1, spec] = filenavigator(bodies, ctx)
 %FILENAVIGATOR Rebuild a v1 `filenavigator` from what the migration made of it.
 %
 %   [V1, SPEC] = did2.convert.roundtrip.filenavigator(BODIES). V1 is the file
@@ -25,6 +25,15 @@ function [v1, spec] = filenavigator(bodies)
 
 arguments
     bodies cell
+    ctx = []
+end
+
+% [DAQ setup is statements about the rig] (Decided by Jess Haley,
+% 2026-12-10; did-schema#414): a rig written as its device and assertions
+% about it is read back by rigInverse; the configuration classes below.
+[v1, spec, isRig] = rigInverse('filenavigator', bodies, ctx);
+if isRig
+    return;
 end
 
 CLASS = 'filenavigator';

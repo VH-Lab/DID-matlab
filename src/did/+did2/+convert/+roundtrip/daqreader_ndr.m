@@ -1,4 +1,4 @@
-function [v1, spec] = daqreader_ndr(bodies)
+function [v1, spec] = daqreader_ndr(bodies, ctx)
 %DAQREADER_NDR Rebuild a v1 `daqreader_ndr` from what the migration made of it.
 %
 %   [V1, SPEC] = did2.convert.roundtrip.daqreader_ndr(BODIES). V1 is the NDR
@@ -25,6 +25,15 @@ function [v1, spec] = daqreader_ndr(bodies)
 
 arguments
     bodies cell
+    ctx = []
+end
+
+% [DAQ setup is statements about the rig] (Decided by Jess Haley,
+% 2026-12-10; did-schema#414): a rig written as its device and assertions
+% about it is read back by rigInverse; the configuration classes below.
+[v1, spec, isRig] = rigInverse('daqreader_ndr', bodies, ctx);
+if isRig
+    return;
 end
 
 spec = emptySpec();
