@@ -5398,3 +5398,25 @@ def test_dose_ingredients_absent_is_not_measured_and_present_prints_denominator(
         "violation_examples": [{"id": "d1", "message": "m"}]}}, out)
     assert "9 doc(s) inspected" in out[0] and "1 violation(s)" in out[0]
     assert out[1].strip().startswith("d1:")
+
+
+def test_relation_endpoints_absent_is_not_measured_and_present_prints_denominator():
+    out = []
+    census_digest.render_relation_endpoints({}, out)
+    assert "NOT MEASURED" in out[0]
+    out = []
+    census_digest.render_relation_endpoints(
+        {"relation_endpoints": {"audit_failed": "boom"}}, out)
+    assert "NOT MEASURED" in out[0] and "boom" in out[0]
+    out = []
+    census_digest.render_relation_endpoints({"relation_endpoints": {
+        "docs_inspected": 12, "relations_inspected": 4, "relations_without_row": 0,
+        "relations_unconstrained": 1, "relations_endpoint_missing": 0,
+        "relations_conforming": 1, "relations_violating": 2,
+        "by_relation_type_pair": [{"relation_node": "schema:isPartOf",
+                                   "relation_name": "isPartOf",
+                                   "type_pair": "recording epoch -> Session",
+                                   "allowed": "child: [Session, Study]", "count": 2}],
+        "without_row_terms": []}}, out)
+    assert out[0].index("12 doc(s) inspected") < out[0].index("2 VIOLATING")
+    assert "schema:isPartOf" in out[1] and "recording epoch -> Session" in out[1]
