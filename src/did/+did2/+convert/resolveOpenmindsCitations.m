@@ -346,6 +346,9 @@ arguments
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % Ids this pass mints are derived from their source document's id and role,
 % counted in one context for the run (did2.convert.mintId; practice (b) of
 % [migration reliability practices], Jess Haley, 2026-10-26).

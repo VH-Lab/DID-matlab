@@ -2480,7 +2480,7 @@ end
 function testSourceDatestampIsKept(testCase)
 % A v1 document that states its creation time keeps it.
 out = runJ(imageStackNoInventionDoc());
-verifyEqual(testCase, out.migrated{1}.get('base.creation_timestamp'), ...
+verifyEqual(testCase, did2.unittest.helpers.creationTimestampOf(out.migrated{1}), ...
     '2024-06-01T12:00:00.000Z');
 end
 
@@ -2495,7 +2495,7 @@ unpin = onCleanup(@() did2.convert.migrationTime('unpin')); %#ok<NASGU>
 out = runJ(v1);
 verifyGreaterThan(testCase, numel(out.migrated), 1);
 for k = 1:numel(out.migrated)
-    ts = out.migrated{k}.get('base.creation_timestamp');
+    ts = did2.unittest.helpers.creationTimestampOf(out.migrated{k});
     verifyEqual(testCase, ts, pinned, sprintf('document %d', k));
     verifyNotEqual(testCase, ts, '2024-01-01T00:00:00.000Z');
 end
@@ -2509,7 +2509,7 @@ v1 = imageStackNoInventionDoc();
 v1.base = rmfield(v1.base, 'datestamp');
 out = runJ(v1);
 verifyEmpty(testCase, did2.convert.migrationTime('get'));   % released
-ts = cellfun(@(d) d.get('base.creation_timestamp'), out.migrated, ...
+ts = cellfun(@(d) did2.unittest.helpers.creationTimestampOf(d), out.migrated, ...
     'UniformOutput', false);
 verifyEqual(testCase, numel(unique(ts)), 1);                % one time per call
 verifyMatches(testCase, ts{1}, '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$');
@@ -6826,7 +6826,13 @@ verifyEqual(testCase, nCalcs, 1, 'one calculation per calculator output (T10)');
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'temporal_frequency_tuning_calculation', 'tft_1', 'tf_elem_3');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_tf_9');
-verifyEqual(testCase, depValue(leaf, 'session_id'), 'sess_09');
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored]: no session_id edge is kept
+    verifyEmpty(testCase, depValue(leaf, 'session_id'), ...
+        'a schema that states membership stores no session_id edge');
+else
+    verifyEqual(testCase, depValue(leaf, 'session_id'), 'sess_09');
+end
 superNames = {leaf.document_class.superclasses.class_name};
 verifyTrue(testCase, any(strcmp(superNames, 'tuning_curve_calculation')));
 verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27

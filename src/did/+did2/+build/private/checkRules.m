@@ -448,7 +448,7 @@ for c = 1:numel(chain)
                     'interaction_has_time', 'origin_relation_with_frame_or_origin'}
                 % Jess Haley 2026-11-30 [time combinations refused by rule]:
                 % the per-document halves (see the header and timeRule)
-                timeRule(doc, ruleName, className);
+                timeRule(doc, ruleName, className, written);
             case 'one_kind_cell'
                 % [a quantity cell is named for its kind] (Jess Haley,
                 % 2026-12-02): see the header
@@ -1281,12 +1281,15 @@ for k = 1:numel(values)
 end
 end
 
-function timeRule(doc, ruleName, className)
+function timeRule(doc, ruleName, className, written)
 %TIMERULE The per-document halves of the time-model rules (Decided by Jess
 %   Haley, 2026-11-30 [time combinations refused by rule], did-schema
 %   did_v2_go_forward_class_audit.md; #306). The time and its reading are
 %   read by private/timeReading; the edges are DOC's own. The halves that need
-%   another document are did2.build.checkTimeOrigins.
+%   another document are did2.build.checkTimeOrigins. The document's own id
+%   is read from WRITTEN (the document as written): on a flat schema DOC is a
+%   view of blocks whose root block is `document`, where
+%   did2.document.idOf finds no id.
 t = timeReading(doc);
 switch ruleName
     case 'absolute_reading_no_origin'
@@ -1313,7 +1316,7 @@ switch ruleName
         readingEndNotBeforeStart(t, ruleName, className);
     case 'origin_acyclic'
         % the one loop one document shows: an origin that is itself
-        me = did2.document.idOf(doc);
+        me = did2.document.idOf(written);
         if ~isempty(me) && any(strcmp(edgeIdsOf(doc, 'origin_id'), me))
             violated(ruleName, className, sprintf( ...
                 'the time''s `origin_id` names the document itself (%s); a time does not count from itself.', me));

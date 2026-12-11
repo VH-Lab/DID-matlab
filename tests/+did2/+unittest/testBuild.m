@@ -105,7 +105,14 @@ doc = did2.build.document(cls, fields, 'SessionId', sid);
 verifyEqual(testCase, doc.document_class.class_name, cls);
 verifyEqual(testCase, doc.document_class.schema_version, 'did_v2');
 verifyEqual(testCase, {doc.document_class.superclasses.class_name}, supers);
-verifyEqual(testCase, sessionIdWritten(doc), sid);
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored]: the root declares no
+    % session_id, so 'SessionId' writes nothing (did2.build.document)
+    verifyEmpty(testCase, sessionIdWritten(doc), ...
+        'a schema that states membership stores no session id');
+else
+    verifyEqual(testCase, sessionIdWritten(doc), sid);
+end
 verifyNotEmpty(testCase, did2.document.idOf(doc));
 if isfield(doc, 'base')
     % nested: base.name is did_v1 only (#73 item 54). A flat document has no
@@ -138,7 +145,15 @@ sid = testCase.TestData.sid;
 [cls, fields] = subjectSpec('m1');
 doc = did2.build.document(cls, fields, 'SessionId', sid);
 names = {doc.depends_on.name};
-if did2.schema.cache.shared().sessionIdIsEdge()
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored] (did-schema
+    % did_v2_go_forward_class_audit.md, Jess Haley 2026-11-30): the root
+    % declares no session_id, as a field or as an edge, so neither is written
+    verifyFalse(testCase, any(strcmp(names, 'session_id')), ...
+        'a schema that states membership writes no session_id edge');
+    verifyFalse(testCase, isfield(doc, 'session_id'), ...
+        'a schema that states membership writes no session_id field');
+elseif did2.schema.cache.shared().sessionIdIsEdge()
     verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'base'), 'session_id'), ...
         'on the edge shape base.session_id must not be written as well');
     verifyEqual(testCase, nnz(strcmp(names, 'session_id')), 1, ...
@@ -192,7 +207,14 @@ end
 % the required field: `subject.local_identifier`, or `entity.type` since 2026-10-08
 verifyError(testCase, @() did2.build.document(cls, struct(), 'SessionId', sid), ...
     'did2:build:missingField');
-verifyError(testCase, @() did2.build.document(cls, fields), 'did2:build:missingField');
+if did2.schema.cache.shared().sessionIsStated()
+    % no session is stored where membership is stated: leaving 'SessionId'
+    % out is not a missing field (did2.build.document)
+    doc = did2.build.document(cls, fields);
+    verifyNotEmpty(testCase, did2.document.idOf(doc));
+else
+    verifyError(testCase, @() did2.build.document(cls, fields), 'did2:build:missingField');
+end
 [stmt, ~] = vetaNamesOf();
 verifyError(testCase, @() did2.build.document(stmt, struct(), ...
     'SessionId', sid), 'did2:build:abstractClass');
