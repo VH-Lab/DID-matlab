@@ -27,6 +27,9 @@ function rows = corpusCheck(docs, options)
 %     ingested_epochs               v1 epochs recorded (the denominator)
 %     v2_epochs                     epochs the translated patterns form
 %     equal_epochs                  v1 epochs whose file set a v2 epoch has
+%                                   (an rhd_series epoch: whose files are
+%                                   each the first of their kind in a v2
+%                                   epoch, [PRED rigs settled] (4))
 %     v1_only, v2_only              cell: file sets on one side only
 %     reordered_epochs              equal epochs whose v1 file order is not
 %                                   path order ([epochs are equal stems]:
@@ -38,6 +41,12 @@ function rows = corpusCheck(docs, options)
 %     metadata_kind                 the same for the metadata reader's file
 %     unique_probe_map_kind, unique_metadata_kind   the one index every
 %                                   epoch agrees on, else NaN
+%
+%   did2.convert.rigfiles.corpusCheck(DOCS, 'Listings', M) adds, for each
+%   navigator id that the containers.Map M holds, the session folder's
+%   files (a cellstr of paths relative to the session folder, '/'-separated)
+%   to the listing rebuilt from v1's ingested files: the files v1 did not
+%   record, such as the later files of an rhd_series epoch.
 %
 %   did2.convert.rigfiles.corpusCheck(DOCS, 'Print', true) also prints one
 %   line per navigator, after a first line with the denominators.
@@ -55,6 +64,7 @@ function rows = corpusCheck(docs, options)
 arguments
     docs cell
     options.Print (1,1) logical = false
+    options.Listings = []
 end
 
 byClass = struct('filenavigator', {{}}, 'epochfiles_ingested', {{}}, ...
@@ -152,14 +162,27 @@ for i = 1:numel(byClass.filenavigator)
     else
         rel = relativeEpochs(epochsV1, r.navigator_class);
         listing = unique([rel{:}]);
+        if isa(options.Listings, 'containers.Map') && isKey(options.Listings, nd.base.id)
+            % a real folder listing of the navigator's session, when given
+            listing = unique([listing, reshape(cellstr(options.Listings(nd.base.id)), 1, [])]);
+        end
         v2 = did2.convert.rigfiles.stemGroups(listing, r.v2_patterns);
         r.v2_epochs = numel(v2);
         v2keys = arrayfun(@(e) strjoin(e.files', char(10)), v2, 'UniformOutput', false);
         v1keys = cellfun(@(f) strjoin(sort(f(:))', char(10)), rel, 'UniformOutput', false);
         [~, inV2] = ismember(v1keys, v2keys);
+        if strcmp(r.navigator_class, 'ndi.file.navigator.rhd_series')
+            % [PRED rigs settled] (4): v1 lists a series epoch by its
+            % lexicographically earliest file; v2 lists every file of the
+            % series, so the epoch is accepted when v1's file is the first
+            % of v2's list of that kind
+            for e = find(inV2(:)' == 0)
+                inV2(e) = seriesMatch(rel{e}, v2);
+            end
+        end
         r.equal_epochs = nnz(inV2);
         r.v1_only = v1keys(inV2 == 0);
-        r.v2_only = setdiff(v2keys, v1keys);
+        r.v2_only = setdiff(v2keys, [v1keys(:)', v2keys(inV2(inV2 > 0))]);
         for e = find(inV2(:)')
             if ~isequal(rel{e}(:), sort(rel{e}(:)))
                 r.reordered_epochs = r.reordered_epochs + 1;
@@ -314,6 +337,34 @@ end
 ks = unique([ep.kinds{idx}]);
 if numel(ks) == 1 && numel(idx) == numel(relFiles)
     k = ks;
+end
+end
+
+function j = seriesMatch(v1files, v2)
+% the index of the v2 epoch that holds every file of a v1 rhd_series epoch,
+% each as the first file of its kind in the epoch (files are in path order),
+% and no kind v1's epoch has no file of; 0 when there is none
+j = 0;
+for c = 1:numel(v2)
+    ep = v2(c);
+    [tf, at] = ismember(v1files(:), ep.files);
+    if ~all(tf)
+        continue;
+    end
+    ok = true;
+    for f = reshape(at, 1, [])
+        for kd = reshape(ep.kinds{f}, 1, [])
+            firstOfKind = find(cellfun(@(x) any(x == kd), ep.kinds), 1);
+            if firstOfKind ~= f
+                ok = false;
+            end
+        end
+    end
+    v1kinds = unique([ep.kinds{at}]);
+    if ok && all(ismember(unique([ep.kinds{:}]), v1kinds))
+        j = c;
+        return;
+    end
 end
 end
 

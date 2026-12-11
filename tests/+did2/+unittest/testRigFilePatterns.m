@@ -151,6 +151,32 @@ verifyEqual(testCase, rows.status, 'not measured');
 verifyEqual(testCase, rows.ingested_epochs, 0);
 end
 
+function testARhdSeriesEpochIsAcceptedWhenV1sFileIsFirst(testCase)
+% [PRED rigs settled] (4) (did-schema did_v2_go_forward_class_audit.md,
+% Jess Haley, 2026-12-11): v1 lists only the earliest file of a series; v2
+% lists every file, and the check accepts the epoch when v1's file is the
+% first of v2's list
+root = '/data/pred1/';
+docs = {navigatorDoc('nav1', 'ndi.file.navigator.rhd_series', ...
+    '{ ''#_\d{6}_\d{6}\.rhd\>'', ''#_\d{6}_\d{6}\._epochprobemap\.txt\>'' }', ...
+    '{ ''#_\d{6}_\d{6}\._epochprobemap\.txt\>'' }')};
+docs{end+1} = ingestedDoc('nav1', 'r1', {[root 'r1_101010_101010.rhd'], ...
+    [root 'r1_101010_101010._epochprobemap.txt']});
+M = containers.Map({'nav1'}, {{'r1_101010_101010.rhd', 'r1_101010_102010.rhd', ...
+    'r1_101010_101010._epochprobemap.txt'}});
+rows = did2.convert.rigfiles.corpusCheck(docs, 'Listings', M);
+verifyEqual(testCase, rows.status, 'equal');
+verifyEqual(testCase, rows.equal_epochs, 1);
+verifyEmpty(testCase, rows.v2_only);
+
+% v1's file is not the first of its kind: not accepted
+docs{2} = ingestedDoc('nav1', 'r1', {[root 'r1_101010_102010.rhd'], ...
+    [root 'r1_101010_101010._epochprobemap.txt']});
+rows = did2.convert.rigfiles.corpusCheck(docs, 'Listings', M);
+verifyEqual(testCase, rows.status, 'different');
+verifyEqual(testCase, rows.equal_epochs, 0);
+end
+
 function d = navigatorDoc(id, cls, fp, mapFp)
 d = struct('document_class', struct('class_name', 'filenavigator'), ...
     'base', struct('id', id, 'name', ''), ...
