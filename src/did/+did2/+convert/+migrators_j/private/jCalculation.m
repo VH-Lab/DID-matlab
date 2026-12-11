@@ -76,15 +76,14 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %   `tuning_curve` value keeps the curve only; on a schema without it (did-schema
 %   `main`) they stay where they were. A fit metric the class does not declare
 %   stays unplaced (jTuningCurve). Results with no curve are carried whole.
-%   [calculator provenance is software and technique] (the same day): the
-%   method term is the calculator's technique when the term registry holds it
-%   (jTechniqueTerm: double Gaussian fit, Priebe speed tuning fit, Hartley
-%   reverse correlation; staged, Proposed (not decided)), else the general
-%   term as before. Contrast and contrast-sensitivity fits are HELD: no
-%   technique term until the team resolves it against [Naka-Rushton is one
-%   function]. The program stays `software_id`, from
-%   the v1 `app` block, as before (its name is still v1's app.name: see the
-%   Waltham-Data-Science/did-schema#535 build notes).
+%   [calculator provenance is software and technique] (the same day), with
+%   [fitting calculators use curve fitting] and [Hartley is reverse
+%   correlation] (Decided by Jess Haley, 2026-12-11): the method term is the
+%   calculator's technique (jTechniqueTerm): OBI:0200072 "curve fitting data
+%   transformation" for every fitting calculator (each fit's `model` names its
+%   function, its `constraints` its variant), wikidata:Q104861664 "reverse
+%   correlation technique" for Hartley once the registry holds it. The
+%   program is `software_id` (jSoftwareFromApp).
 %
 %   v1 FIELDS WITH NO HOME are listed by jTuningCurve / jContrastSensitivityValue
 %   (and OPTS.Dropped). Until 2026-10-25 they were dropped with one
@@ -129,12 +128,14 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %                declared block that is itself a struct is walked: each
 %                non-empty leaf outside the template is cited on its own);
 %     carry-056  inside the template: a field the writer writes that the fold
-%                has no home for (contrast fits' relative_max_gain, the SF /
-%                TF `abs` block's response_units when it names another
-%                response than the main block's, stimulus_tuningcurve.stimid,
-%                tuningcurve_calc.log, ...). A recognised response_units
-%                spelling is placed ([spelling is notation], Jess Haley,
-%                2026-10-26).
+%                has no home for (the SF / TF `abs` block's response_units
+%                when it names another response than the main block's,
+%                stimulus_tuningcurve.stimid, ...). A recognised
+%                response_units spelling is placed ([spelling is notation],
+%                Jess Haley, 2026-10-26). A contrast fit's relative_max_gain
+%                is placed in the fit entry's `metrics` ([contrast metrics
+%                added], jTuningCurve) and tuningcurve_calc.log in `notes`
+%                ([tuning log in notes]); neither carries the document.
 %   Field names are compared case-insensitively (the fold lower-cases fit
 %   field names). The note is jRawCarry's, as for every other family.
 %

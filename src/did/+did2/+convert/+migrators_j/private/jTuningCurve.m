@@ -59,9 +59,11 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %       in the value], Decided by Jess Haley, 2026-11-10), else on the named
 %       calculation's own block.
 %     DROPPED   cellstr naming every v1 field this mapping has no home for
-%       (reported by the port, never silently): e.g. contrast fits'
-%       relative_max_gain / saturation_index / sensitivity, SF/TF's `abs`
-%       block, stimulus_tuningcurve's stimid / presentation numbers.
+%       (reported by the port, never silently): e.g. stimulus_tuningcurve's
+%       stimid / presentation numbers. A contrast fit's relative_max_gain /
+%       saturation_index / sensitivity go in the fit entry's `metrics` and
+%       SF/TF's `abs` block is folded as 'absolute value' fit entries (both
+%       below), once the schema in use declares them.
 %   The raw curve's per-trial responses keep BOTH halves NDI stores:
 %   `individual` / `control.individual` are keys x trials x 2 ([real, imag]
 %   last) when v1 carries the *_imaginary half, keys x trials otherwise (Jess
