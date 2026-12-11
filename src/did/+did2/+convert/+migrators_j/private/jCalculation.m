@@ -78,9 +78,11 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %   stays unplaced (jTuningCurve). Results with no curve are carried whole.
 %   [calculator provenance is software and technique] (the same day): the
 %   method term is the calculator's technique when the term registry holds it
-%   (jTechniqueTerm: double Gaussian fit, Naka-Rushton fit, Priebe speed
-%   tuning fit, Hartley reverse correlation; staged, Proposed (not decided)),
-%   else the general term as before. The program stays `software_id`, from
+%   (jTechniqueTerm: double Gaussian fit, Priebe speed tuning fit, Hartley
+%   reverse correlation; staged, Proposed (not decided)), else the general
+%   term as before. Contrast and contrast-sensitivity fits are HELD: no
+%   technique term until the team resolves it against [Naka-Rushton is one
+%   function]. The program stays `software_id`, from
 %   the v1 `app` block, as before (its name is still v1's app.name: see the
 %   Waltham-Data-Science/did-schema#535 build notes).
 %

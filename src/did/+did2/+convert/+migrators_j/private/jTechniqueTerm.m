@@ -16,9 +16,13 @@ function t = jTechniqueTerm(family, fallback)
 %   registry in use does not hold it (did-schema `main`).
 %
 %     oridir           double Gaussian fit
-%     contrast, csf    Naka-Rushton fit
 %     speed            Priebe speed tuning fit
 %     rf               Hartley reverse correlation
+%   HELD (2026-12-11): contrast and csf write no technique term of their own
+%   (FALLBACK, the general term, as before). Whether a Naka-Rushton variant
+%   (RB / RBN / RBNS) is a technique term conflicts with [Naka-Rushton is one
+%   function], which records the variants in each fit's constraints; the team
+%   resolves it first.
 
 arguments
     family (1,:) char
@@ -28,8 +32,6 @@ t = fallback;
 switch family
     case 'oridir'
         name = 'double Gaussian fit';
-    case {'contrast', 'csf'}
-        name = 'Naka-Rushton fit';
     case 'speed'
         name = 'Priebe speed tuning fit';
     case 'rf'

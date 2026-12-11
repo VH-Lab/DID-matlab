@@ -9,7 +9,7 @@ function [node, name] = techniqueNode(family, fallbackNode)
 %   it (staged, Proposed (not decided): named, no node yet). NODE/NAME are
 %   that registered term's ('' node while it is staged) when the registry in
 %   use holds the technique of FAMILY ('oridir' double Gaussian fit,
-%   'contrast' / 'csf' Naka-Rushton fit, 'speed' Priebe speed tuning fit,
+%   'speed' Priebe speed tuning fit,
 %   'rf' Hartley reverse correlation); else FALLBACKNODE and '' (the general
 %   term written before: did-schema `main`).
 node = fallbackNode;
@@ -17,8 +17,6 @@ name = '';
 switch family
     case 'oridir'
         t = 'double Gaussian fit';
-    case {'contrast', 'csf'}
-        t = 'Naka-Rushton fit';
     case 'speed'
         t = 'Priebe speed tuning fit';
     case 'rf'
