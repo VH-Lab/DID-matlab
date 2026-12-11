@@ -327,9 +327,13 @@ else
     if strcmp(family, 'stimulus') && isfield(tuningExtra, 'labelNote') ...
             && ~isempty(tuningExtra.labelNote)
         % [tuning axes named from the varied property] (Decided by Jess
-        % Haley, 2026-11-12): the v1 label text is kept in notes, one last
-        % line after the log
-        curve.notes = did2.convert.tuningLabelNote('write', curve.notes, ...
+        % Haley, 2026-11-12), as amended by [notes are not storage] (Decided
+        % by Jess Haley, 2026-12-11: "no code writes data into
+        % `statement.notes` or parses it back; the v1 tuning label goes to the
+        % migration report's `carried_fields`"): the v1 label the axis terms
+        % do not restate is a carried field of the curve, not a line of its
+        % notes (did2.convert.tuningLabelNote('carry', ...))
+        did2.convert.tuningLabelNote('carry', char(did2.document.idOf(preBody)), ...
             tuningExtra.labelNote);
     end
 end

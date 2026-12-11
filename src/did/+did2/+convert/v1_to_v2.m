@@ -31,12 +31,11 @@ function result = v1_to_v2(v1Bodies, options)
 %        Haley, 2026-11-03 [handed-on are v1 as written]); what the batch
 %        passes leave unconverted is carried at the end of the batch
 %        ([handed-on classes carried at the end] (1), 2026-11-02).
-%     4. a superclass-only class standing alone (`app`, `calculator`,
-%        `epochid`, `stimulus_response`,
-%        `stimulus_response_scalar_parameters`; PARENT_ONLY_CLASSES below):
-%        malformed, carried whole
-%        under carry-100 (Decided by Jess Haley, 2026-11-01 [last
-%        rename-pass classes]).
+%     4. a section-only class standing alone (did2.convert.sectionOnlyClasses:
+%        `app`, `calculator`, `epochid`, `ngrid`, `geneExpression`,
+%        `imageStack_parameters`, ...; checked before every other route):
+%        malformed, carried whole under carry-100 (Decided by Jess Haley,
+%        2026-12-11 [section-only classes fold in]).
 %     5. any other class: there is no migrator and no recorded decision, so
 %        the document QUARANTINES (did2:convert:noMigrator). There is no
 %        identity fallback ([early migration pieces fixed] (1), Jess Haley,
@@ -178,13 +177,21 @@ end
 % [ensemble and generic_file keep their conversions], [ensemble and
 % generic_file checked as v1]).
 LATER_STEP_CLASSES = {'ensemble', 'generic_file'};
-% Superclass-only v1 templates. One standing alone is malformed, carried
-% whole under carry-100 (Decided by Jess Haley, 2026-11-01 [last rename-pass
-% classes]). NOT "no writer writes one as a leaf", as this comment said until
-% 2026-11-19: NDIcalc-vis-matlab +ndi/+calc/+vis/contrast_sensitivity.m writes
-% `stimulus_response_scalar_parameters` as a leaf (its mock documents).
-PARENT_ONLY_CLASSES = {'app', 'calculator', 'epochid', 'stimulus_response', ...
-    'stimulus_response_scalar_parameters'};
+% Section-only v1 classes (did2.convert.sectionOnlyClasses): a class that only
+% ever appears as a section inside another document. One standing alone is
+% malformed, carried whole under carry-100 (Decided by Jess Haley, 2026-12-11
+% [section-only classes fold in], replacing the four treatments in use: the five
+% superclass-only templates of [last rename-pass classes] carried as malformed,
+% a standalone `ngrid` carried needs_mapping under a row of its own, the
+% NDIcalc-vis superclass blocks carried with rows of their own (the register
+% rows of [ngrid with no statement carried], [last rename-pass classes] and
+% [bootstrap classes carried for now], which this supersedes), a
+% `geneExpression` passed through, and `imageStack_parameters`, `epochclocktimes`,
+% `filter` and `mock`, which had no route and quarantined). NOT "no writer writes
+% one as a leaf": NDIcalc-vis-matlab +ndi/+calc/+vis/contrast_sensitivity.m
+% writes `stimulus_response_scalar_parameters` as a leaf (its mock documents),
+% and such a document is malformed under the rule.
+SECTION_ONLY_CLASSES = did2.convert.sectionOnlyClasses();
 % v1 classes whose migrator HANDS ON a document unchanged to a later batch
 % pass (resolveClockAlignment: syncrule; epochMint / resolveEpochProbemap:
 % epochfiles_ingested; resolveResponseParameters: stimulus_response_scalar and
@@ -428,7 +435,8 @@ dimTermNoNode = [];
 %                                   citing its own row (noMigratorCarryRows)
 %   bodies_handed_to_later_step     `ensemble` / `generic_file`, checked
 %                                   against its NDI template and handed on
-%   bodies_carried_parent_only      a superclass-only class standing alone,
+%   bodies_carried_parent_only      a section-only class standing alone
+%                                   (did2.convert.sectionOnlyClasses),
 %                                   carried under carry-100
 %   bodies_no_migrator_quarantined  a class with no migrator and no recorded
 %                                   decision: quarantined
@@ -547,7 +555,31 @@ for k = 1:numel(bodies)
             if hasLegacyBlockBesideBase(preBody)
                 legacy.ndi_document_block_seen = legacy.ndi_document_block_seen + 1;
             end
-            if any(strcmp(rawClass, did2.convert.rawV1Classes()))
+            if any(strcmp(rawClass, SECTION_ONLY_CLASSES))
+                % A SECTION-ONLY CLASS STANDING ALONE (Decided by Jess Haley,
+                % 2026-12-11 [section-only classes fold in]: "a standalone
+                % document of such a class is malformed, stays in v1, and is
+                % reported by id with the reason"). Inside a document, the
+                % containing document's migrator reads the section; standing
+                % alone it is carried whole, carry-100, and the note (which the
+                % migration report lists by id) names the class and the
+                % classes that hold it. Checked before every other route, so a
+                % section-only class with a migrator of its own is still this.
+                legacy.bodies_carried_parent_only = legacy.bodies_carried_parent_only + 1;
+                className = rawClass;
+                [~, holders] = did2.convert.sectionOnlyClasses(rawClass);
+                % carry-register: carry-100
+                did2.convert.reportNote('carried_as_v1', className, ...
+                    sourceIdOf(preBody), sprintf(['[carry-100] malformed: %s only ' ...
+                    'appears as a section of another document (%s), written here ' ...
+                    'standing alone ([section-only classes fold in])'], rawClass, ...
+                    strjoin(holders, ', ')));
+                v2Body = preBody;
+                carryBody = preBody;
+                superUnchanged = true;
+                v2Bodies = {preBody};
+                carried = true;
+            elseif any(strcmp(rawClass, did2.convert.rawV1Classes()))
                 % A CLASS WITH A MIGRATOR (did2.convert.rawV1Classes;
                 % Decided by Jess Haley, 2026-10-26 [migrators read raw v1]):
                 % its migrator reads the document exactly as v1 wrote it; a
@@ -599,8 +631,7 @@ for k = 1:numel(bodies)
                         || did2.convert.reportNote('pending', 'carried_with_element') > 0)
                     carried = true;
                 end
-            elseif ~isempty(did2.convert.noMigratorCarryRows(rawClass)) ...
-                    || strcmp(rawClass, 'ngrid')
+            elseif ~isempty(did2.convert.noMigratorCarryRows(rawClass))
                 % A CLASS WITH NO MIGRATOR (did2.convert.noMigratorCarryRows;
                 % Decided by Jess Haley, 2026-10-31 [classes without a
                 % migrator carry as v1]: "the 9 v1 classes with no migrator
@@ -608,31 +639,24 @@ for k = 1:numel(bodies)
                 % and a migrator can replace that row later"; 2026-11-01 [last
                 % rename-pass classes]: hartley_reverse_correlation and
                 % reverse_correlation "carried unchanged as v1, each with its
-                % own carry row"). Carried whole as v1: the untouched v1
+                % own carry row", superseded 2026-12-11 by [section-only
+                % classes fold in]: both are section-only, the first route
+                % above). Carried whole as v1: the untouched v1
                 % source. Counted in the denominator below
                 % (`bodies_carried_no_migrator`). A legacy `ndi_document`
                 % block beside `base` is read as `base` ([ndi_document read
                 % as base], Jess Haley, 2026-10-31), so it needs no carry of
-                % its own: the class's row is cited. A leaf `ngrid` is carried
-                % the same way under its own decision (Decided by Jess Haley,
-                % 2026-10-29 [ngrid with no statement carried]); it was the
-                % deleted +migrators/ngrid.m's whole job. A superclass `ngrid`
-                % block is read by its leaf's migrator
-                % (+v1read/ngridBlock.m).
+                % its own: the class's row is cited. (A standalone `ngrid`,
+                % carried here under its own row until 2026-12-11, is a
+                % section-only class: the first route above.)
                 legacy.bodies_carried_no_migrator = legacy.bodies_carried_no_migrator + 1;
                 className = rawClass;
-                if strcmp(rawClass, 'ngrid')
-                    carryNote = ['[carry-123] needs_mapping: a standalone ngrid ' ...
-                        'names no statement for its sampled_body ' ...
-                        '([ngrid with no statement carried])'];
-                else
-                    carryNote = sprintf(['%s awaiting_home: %s has no migrator ' ...
-                        '([classes without a migrator carry as v1])'], ...
-                        did2.convert.noMigratorCarryRows(rawClass), rawClass);
-                end
-                % carry-register: carry-123 carry-158 carry-159 carry-160
-                %   carry-161 carry-162 carry-163 carry-164 carry-168
-                %   carry-169 via noMigratorCarryRows.m
+                carryNote = sprintf(['%s awaiting_home: %s has no migrator ' ...
+                    '([classes without a migrator carry as v1])'], ...
+                    did2.convert.noMigratorCarryRows(rawClass), rawClass);
+                % carry-register: carry-158 carry-159 carry-160 carry-161
+                %   carry-162 carry-163 carry-164 carry-204 via
+                %   noMigratorCarryRows.m
                 did2.convert.reportNote('carried_as_v1', className, ...
                     sourceIdOf(preBody), carryNote);
                 v2Body = preBody;
@@ -689,28 +713,6 @@ for k = 1:numel(bodies)
                     v2Bodies = {readBody};
                     laterStep = true;
                 end
-            elseif any(strcmp(rawClass, PARENT_ONLY_CLASSES))
-                % A SUPERCLASS-ONLY CLASS STANDING ALONE (Decided by Jess
-                % Haley, 2026-11-01 [last rename-pass classes]: "a v1 document
-                % whose own class is one of those five is malformed"); carried
-                % whole, carry-100 ([fields outside the template are
-                % malformed]). (One writer does write one as a leaf: the mock
-                % documents of NDIcalc-vis-matlab
-                % +ndi/+calc/+vis/contrast_sensitivity.m, a
-                % `stimulus_response_scalar_parameters`; this comment said no
-                % writer did until 2026-11-19.)
-                legacy.bodies_carried_parent_only = legacy.bodies_carried_parent_only + 1;
-                className = rawClass;
-                % carry-register: carry-100
-                did2.convert.reportNote('carried_as_v1', className, ...
-                    sourceIdOf(preBody), sprintf(['[carry-100] malformed: %s is a ' ...
-                    'superclass-only template, written here as a leaf ([last ' ...
-                    'rename-pass classes])'], rawClass));
-                v2Body = preBody;
-                carryBody = preBody;
-                superUnchanged = true;
-                v2Bodies = {preBody};
-                carried = true;
             else
                 % NO MIGRATOR AND NO RECORDED DECISION ([early migration
                 % pieces fixed] (1), Jess Haley, 2026-10-26: "a class with no

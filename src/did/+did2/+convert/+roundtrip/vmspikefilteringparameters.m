@@ -127,6 +127,18 @@ if ~isfield(blk, 'sampling_rate')
         'the input''s spacing is the recording''s own ([vmspike resampling ' ...
         'target is one interval])']);
 end
+% [writer spellings are read] (Decided by Jess Haley, 2026-12-11): the class's
+% one writer (VH-Lab/vhlab-v2fr-matlab intracell_strf_binnedspikeratevm.m)
+% spells `filter_algoritm` and `rm60hz`; the round trip writes back the
+% spelling v1 used, as for [hotelling spellings are one field]
+sp = struct('paths', {{[CLASS '.filter_algorithm'], [CLASS '.filter_algoritm']}, ...
+    {[CLASS '.rm60Hz'], [CLASS '.rm60hz']}}, ...
+    'why', 'the writer''s spelling of the template field ([writer spellings are read])');
+if isfield(spec, 'spellings') && ~isempty(spec.spellings)
+    spec.spellings = [spec.spellings(:)', sp];
+else
+    spec.spellings = sp;
+end
 v1.(CLASS) = blk;
 end
 

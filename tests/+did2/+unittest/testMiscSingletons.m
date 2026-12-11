@@ -830,30 +830,33 @@ end
 
 function testNoMigratorCarryTableHoldsTheNineClasses(testCase)
 % The 7 classes of the 9 Jess answered for that have no conversion anywhere,
-% and the two NDIcalc-vis-matlab classes with no v2 class ([last rename-pass
-% classes], Jess Haley, 2026-11-01: "each with its own carry row": carry-168,
-% carry-169). `ensemble` (NDI's
+% and the NDIcalc-vis-matlab bootstrap calculation ([bootstrap classes carried
+% for now], Jess Haley, 2026-12-09, carry-204). `ensemble` (NDI's
 % second pass) and `generic_file` (foldGenericFiles) keep their conversions
 % and are not listed ([ensemble and generic_file keep their conversions]).
+% hartley_reverse_correlation, reverse_correlation and speed_tuning_bootstrap
+% left the table on 2026-12-11: each only ever appears as a section of another
+% document, so a standalone one is malformed ([section-only classes fold in],
+% did2.convert.sectionOnlyClasses).
 [names, rows] = did2.convert.noMigratorCarryRows();
 verifyEqual(testCase, sort(names), sort({'animalsubject', 'demoNDISeries', ...
     'demoNDISeriesMixed', 'imageCollection', 'projectvar', ...
     'stimulus_parameter_table', 'valid_interval', ...
-    'hartley_reverse_correlation', 'reverse_correlation', ...
-    'speed_tuning_bootstrap', 'speedtuning_bootstrap_calc'}));
+    'speedtuning_bootstrap_calc'}));
 verifyEqual(testCase, numel(unique(rows)), numel(rows), 'one row per class');
-% the two bootstrap classes: [bootstrap classes carried for now] (Jess Haley,
-% 2026-12-09), carry-203 and carry-204
-verifyEqual(testCase, numel(rows), 11);
-verifyEqual(testCase, did2.convert.noMigratorCarryRows('speed_tuning_bootstrap'), '[carry-203]');
+verifyEqual(testCase, numel(rows), 8);
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('speedtuning_bootstrap_calc'), '[carry-204]');
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('projectvar'), '[carry-162]');
-verifyEqual(testCase, did2.convert.noMigratorCarryRows('hartley_reverse_correlation'), '[carry-168]');
-verifyEqual(testCase, did2.convert.noMigratorCarryRows('reverse_correlation'), '[carry-169]');
+for c = {'hartley_reverse_correlation', 'reverse_correlation', 'speed_tuning_bootstrap'}
+    verifyEqual(testCase, did2.convert.noMigratorCarryRows(c{1}), '', c{1});
+    verifyTrue(testCase, did2.convert.sectionOnlyClasses(c{1}), c{1});
+end
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('ensemble'), '');
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('generic_file'), '');
 verifyEmpty(testCase, intersect(names, did2.convert.rawV1Classes()), ...
     'a class with a raw v1 migrator is not carried for want of one');
+verifyEmpty(testCase, intersect(names, did2.convert.sectionOnlyClasses()), ...
+    'a section-only class is malformed standing alone, not carried for want of a migrator');
 end
 
 function tf = schemaHasClass(name)

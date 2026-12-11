@@ -210,6 +210,11 @@ for k = 1:2
     verifyNoStoredSession(testCase, m);
     verifyEqual(testCase, char(did2.convert.sessionOf(m)), ds{k});
     verifyEqual(testCase, report(k).counts.run.source_documents, 9);
+    if migrationDeclares('entity_id')
+        % [migration record restored] (Jess Haley, 2026-12-11): each record
+        % points at its dataset by entity_id, stored on the document
+        verifyEqual(testCase, edgeValue(m, 'entity_id'), ds{k});
+    end
 end
 verifyNotEqual(testCase, records{1}.get('base.id'), records{3}.get('base.id'));
 % a document belonging to neither dataset: not decided
@@ -231,16 +236,27 @@ testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 sid = 'se00000000000003_0000000000000003';
 docs = {entityDoc(sid, 'session', sid), ...
     entityDoc('ob00000000000003_0000000000000000', 'organism', sid)};
-[records, report] = did2.convert.migrationRecord(docs, 'Validate', false, ...
+[records, report, tools] = did2.convert.migrationRecord(docs, 'Validate', false, ...
     'Version', 'test');
 verifyNumElements(testCase, records, 2);
 verifyEqual(testCase, report.counts.documents, 2);
 m = records{1}.toStruct();
 verifyEqual(testCase, m.document_class.class_name, 'migration');
-p = did2.document.blockOf(m, 'migration').method.parameters;
-if isstruct(p); p = num2cell(p); end
-names = cellfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
-verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
+if migrationDeclares('software_id')
+    % [migration record restored] (Jess Haley, 2026-12-11): the tool is the
+    % software entity the record names, not text parameters
+    verifyMigrationTool(testCase, m, tools, 'DID-matlab@test');
+else
+    verifyEmpty(testCase, tools);
+    p = did2.document.blockOf(m, 'migration').method.parameters;
+    if isstruct(p); p = num2cell(p); end
+    names = cellfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
+    verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
+end
+if migrationDeclares('entity_id')
+    verifyEqual(testCase, edgeValue(m, 'entity_id'), sid, ...
+        'the record points at the session it migrated (no dataset)');
+end
 verifyTrue(testCase, did2.schema.cache.strictMode('TermRegistry'), ...
     'the pass left the check on');
 verifyError(testCase, @() did2.build.parameter('source format', 'Text', 'did_v1'), ...
@@ -413,6 +429,42 @@ d.depends_on = struct('name', {'session_id', 'child_id', 'parent_id'}, ...
 d.base = struct('id', id, 'datestamp', '2024-06-01T12:00:00.000Z');
 d.directed_relation = struct('relation', struct('node', did2.build.vocabulary('relation', 'included_in'), ...
     'name', 'included in'));
+end
+
+function tf = migrationDeclares(edgeName)
+% whether the loaded schema's `migration` class declares EDGENAME
+tf = false;
+try
+    c = did2.schema.cache.shared().getClass('migration');
+catch
+    return;
+end
+if ~isfield(c, 'depends_on') || isempty(c.depends_on); return; end
+deps = c.depends_on;
+if isstruct(deps); deps = num2cell(deps); end
+tf = any(cellfun(@(d) isstruct(d) && isfield(d, 'name') && strcmp(char(d.name), edgeName), deps));
+end
+
+function v = edgeValue(ms, name)
+v = '';
+if ~isfield(ms, 'depends_on') || isempty(ms.depends_on); return; end
+hit = find(strcmp({ms.depends_on.name}, name), 1);
+if ~isempty(hit); v = char(ms.depends_on(hit).value); end
+end
+
+function verifyMigrationTool(testCase, ms, tools, localId)
+% the record names the software entity of DID-matlab by software_id, states
+% no tool parameters, and TOOLS holds that entity and its version assertion
+swId = edgeValue(ms, 'software_id');
+verifyNotEmpty(testCase, swId, 'the record names its tool by software_id');
+meth = did2.document.blockOf(ms, 'migration').method;
+verifyTrue(testCase, ~isfield(meth, 'parameters') || isempty(meth.parameters), ...
+    'no text parameters name the tool');
+assertNumElements(testCase, tools, 2, 'the software entity and its version assertion');
+ent = tools{1}.toStruct();
+verifyEqual(testCase, char(did2.document.idOf(ent)), swId);
+verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').local_identifier), localId);
+verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').type.node), 'IAO:0000010');
 end
 
 function verifyNoStoredSession(testCase, ms)

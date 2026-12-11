@@ -30,20 +30,20 @@ function [names, rows] = noMigratorCarryRows(v1Name)
 %   did_v2_ensemble_plan.md [ensemble retired]). `generic_file` is converted by
 %   the batch pass did2.convert.foldGenericFiles.
 %
-%   AND the two NDIcalc-vis-matlab classes with no v2 class,
-%   hartley_reverse_correlation and reverse_correlation: Decided by Jess Haley,
-%   2026-11-01 [last rename-pass classes], "a v1 `hartley_reverse_correlation`
-%   or `reverse_correlation` is carried unchanged as v1, each with its own
-%   carry row. Their V2 home is tracked in did-schema #260." Their rows are
-%   carry-168 and carry-169 (OPEN_WORK #165).
+%   AND the NDIcalc-vis-matlab bootstrap calculation added at ca03e33
+%   (VH-Lab/NDIcalc-vis-matlab#109), speedtuning_bootstrap_calc: Decided by
+%   Jess Haley, 2026-12-09 [bootstrap classes carried for now], "I think #503
+%   being carried for now makes sense": carried whole as v1 and counted
+%   (carry-204) until a V_eta target is decided (did-schema #503). Without a
+%   row here v1_to_v2 quarantined it (no migrator).
 %
-%   AND the two NDIcalc-vis-matlab bootstrap classes added at ca03e33
-%   (VH-Lab/NDIcalc-vis-matlab#109), speed_tuning_bootstrap and
-%   speedtuning_bootstrap_calc: Decided by Jess Haley, 2026-12-09 [bootstrap
-%   classes carried for now], "I think #503 being carried for now makes
-%   sense": both are carried whole as v1 and counted (carry-203, carry-204)
-%   until a V_eta target is decided (did-schema #503). Without a row here
-%   v1_to_v2 quarantined them (no migrator).
+%   NOT LISTED since 2026-12-11: hartley_reverse_correlation,
+%   reverse_correlation and speed_tuning_bootstrap, which this table carried
+%   with rows of their own ([last rename-pass classes], [bootstrap classes
+%   carried for now]). Each only ever appears as a section of another
+%   document, so a standalone one is malformed (Decided by Jess Haley,
+%   2026-12-11 [section-only classes fold in]; did2.convert.sectionOnlyClasses,
+%   which v1_to_v2 checks before this table).
 %
 %   See also did2.convert.v1_to_v2, did2.convert.rawV1Classes.
 
@@ -59,9 +59,6 @@ table = { ...
     'projectvar',               '[carry-162]'; ...
     'stimulus_parameter_table', '[carry-163]'; ...
     'valid_interval',           '[carry-164]'; ...
-    'hartley_reverse_correlation', '[carry-168]'; ...
-    'reverse_correlation',      '[carry-169]'; ...
-    'speed_tuning_bootstrap',   '[carry-203]'; ...
     'speedtuning_bootstrap_calc', '[carry-204]'};
 
 if nargin > 0

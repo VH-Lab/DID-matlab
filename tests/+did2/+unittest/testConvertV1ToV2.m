@@ -521,46 +521,102 @@ verifyEqual(testCase, L.later_step_template_checked, 0);
 verifyEqual(testCase, L.later_step_template_not_checked, 1, 'NOT CHECKED, never read as valid');
 end
 
-function testASuperclassOnlyClassStandingAloneIsMalformed(testCase)
+function testASectionOnlyClassStandingAloneIsMalformed(testCase)
+% Decided by Jess Haley, 2026-12-11 [section-only classes fold in] (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): "a standalone document of such
+% a class is malformed, stays in v1, and is reported by id with the reason.
+% This replaces the four treatments in use." Every class
+% did2.convert.sectionOnlyClasses lists takes ONE route: carried whole as the
+% untouched v1 source, stamped did_v1, under carry-100, counted in
+% bodies_carried_parent_only, never quarantined, and the run's migration report
+% lists it by id with the reason. The list includes the classes the four old
+% treatments covered: the five superclass-only templates (malformed before
+% too), `ngrid` (needs_mapping before), the three NDIcalc-vis superclass blocks
+% (rows of their own before), `geneExpression` (passed through before), and
+% `imageStack_parameters`, `epochclocktimes`, `filter` and `mock` (quarantined
+% before: no route).
+names = did2.convert.sectionOnlyClasses();
 for c = {'app', 'calculator', 'epochid', 'stimulus_response', ...
-        'stimulus_response_scalar_parameters'}
+        'stimulus_response_scalar_parameters', 'ngrid', 'geneExpression', ...
+        'imageStack_parameters', 'hartley_reverse_correlation', ...
+        'reverse_correlation', 'speed_tuning_bootstrap', 'epochclocktimes', ...
+        'filter', 'mock'}
+    verifyTrue(testCase, any(strcmp(names, c{1})), [c{1} ': listed']);
+end
+for c = names
     v1 = parentOnly(c{1});
-    result = did2.convert.v1_to_v2(v1, 'Validate', true);
-    verifyEmpty(testCase, result.quarantine, c{1});
-    verifyTrue(testCase, result.source_outputs(1).carried, c{1});
-    emitted = result.migrated{1}.toStruct();
-    verifyEqual(testCase, emitted.document_class.schema_version, 'did_v1', c{1});
-    d = result.summary.migration_notes.carried_as_v1.distinct_details{1};
-    verifyTrue(testCase, startsWith(d, '[carry-100] malformed: '), d);
-    verifyEqual(testCase, result.summary.legacy_ndi_document.bodies_carried_parent_only, 1, c{1});
-end
-end
-
-function testTheTwoNdiCalcVisClassesWithNoV2ClassAreCarriedWhole(testCase)
-% [last rename-pass classes]: "a v1 `hartley_reverse_correlation` or
-% `reverse_correlation` is carried unchanged as v1, each with its own carry
-% row" (carry-168, carry-169)
-for c = {'hartley_reverse_correlation', 'reverse_correlation'}
-    v1 = makeV1Skeleton(c{1});
-    v1.(c{1}) = struct('foo', 'bar');
+    v1.(c{1}) = struct('foo', 'bar');   % a block the source gives: still not read
     v1 = jsondecode(jsonencode(v1));
     result = did2.convert.v1_to_v2(v1, 'Validate', true);
     verifyEmpty(testCase, result.quarantine, c{1});
     verifyTrue(testCase, result.source_outputs(1).carried, c{1});
     emitted = result.migrated{1}.toStruct();
+    verifyEqual(testCase, emitted.document_class.schema_version, 'did_v1', c{1});
     emitted.document_class = rmfield(emitted.document_class, 'schema_version');
-    verifyTrue(testCase, isequaln(emitted, v1), [c{1} ': the carry is not the v1 source']);
-    verifyEqual(testCase, result.summary.legacy_ndi_document.bodies_carried_no_migrator, 1, c{1});
-    verifyNotEmpty(testCase, did2.convert.noMigratorCarryRows(c{1}), c{1});
+    verifyTrue(testCase, isequaln(emitted, v1), [c{1} ': the carry is the v1 source']);
+    d = result.summary.migration_notes.carried_as_v1.distinct_details{1};
+    verifyTrue(testCase, startsWith(d, '[carry-100] malformed: '), d);
+    verifyTrue(testCase, contains(d, '[section-only classes fold in]'), d);
+    [isSection, holders] = did2.convert.sectionOnlyClasses(c{1});
+    verifyTrue(testCase, isSection, c{1});
+    verifyNotEmpty(testCase, holders, c{1});
+    verifyTrue(testCase, contains(d, holders{1}), [c{1} ': the note names a containing class']);
+    L = result.summary.legacy_ndi_document;
+    verifyEqual(testCase, L.bodies_carried_parent_only, 1, c{1});
+    verifyEqual(testCase, L.bodies_read_raw_v1, 0, [c{1} ': no migrator runs']);
+    verifyEqual(testCase, L.bodies_carried_no_migrator, 0, c{1});
+    verifyEqual(testCase, L.bodies_no_migrator_quarantined, 0, c{1});
+    rep = result.migration_report;
+    verifyEqual(testCase, numel(rep.carried_as_v1), 1, c{1});
+    verifyEqual(testCase, char(rep.carried_as_v1(1).document_id), v1.base.id, ...
+        [c{1} ': reported by id']);
+    verifyTrue(testCase, contains(char(rep.carried_as_v1(1).reason), ...
+        'section-only classes fold in'), [c{1} ': reported with the reason']);
 end
+verifyFalse(testCase, did2.convert.sectionOnlyClasses('spikewaves'));
+verifyEmpty(testCase, intersect(names, did2.convert.rawV1Classes()), ...
+    'no section-only class is routed to a migrator of its own');
+verifyEmpty(testCase, intersect(names, did2.convert.noMigratorCarryRows()), ...
+    'no section-only class keeps a no-migrator carry row');
 end
 
-function testTheBootstrapClassesAreCarriedWholeNotQuarantined(testCase)
+function testEverySectionOnlyTemplateIsListed(testCase)
+% [section-only classes fold in]: the list is every class an NDI template
+% (tests/+did2/fixtures/ndi_templates, copied from NDI-matlab's locked `main`)
+% names as a superclass and that has no migrator of its own; `base` aside. A
+% template added there as a superclass block only would otherwise have no
+% route and quarantine.
+thisDir = fileparts(mfilename('fullpath'));
+dirName = fullfile(fileparts(thisDir), 'fixtures', 'ndi_templates');
+files = dir(fullfile(dirName, '*.json'));
+assertNotEmpty(testCase, files, 'no NDI template fixtures were read');
+supers = {};
+for k = 1:numel(files)
+    t = jsondecode(fileread(fullfile(dirName, files(k).name)));
+    if ~isfield(t, 'document_class') || ~isfield(t.document_class, 'superclasses')
+        continue;
+    end
+    sc = t.document_class.superclasses;
+    if isstruct(sc); sc = num2cell(sc); end
+    for j = 1:numel(sc)
+        [~, nm] = fileparts(char(sc{j}.definition));
+        supers{end+1} = nm; %#ok<AGROW>
+    end
+end
+supers = setdiff(unique(supers), {'base'});
+withMigrator = intersect(supers, did2.convert.rawV1Classes());
+missing = setdiff(setdiff(supers, withMigrator), did2.convert.sectionOnlyClasses());
+verifyEmpty(testCase, missing, ['superclass-only templates not listed by ' ...
+    'did2.convert.sectionOnlyClasses: ' strjoin(missing, ', ')]);
+end
+
+function testTheBootstrapCalculationIsCarriedWholeNotQuarantined(testCase)
 % [bootstrap classes carried for now] (Jess Haley, 2026-12-09, did-schema
-% #503): a v1 `speed_tuning_bootstrap` or `speedtuning_bootstrap_calc`
-% (NDIcalc-vis-matlab ca03e33) has no migrator; it is carried unchanged as v1
-% (carry-203, carry-204), not quarantined
-for c = {'speed_tuning_bootstrap', 'speedtuning_bootstrap_calc'}
+% #503): a v1 `speedtuning_bootstrap_calc` (NDIcalc-vis-matlab ca03e33) has no
+% migrator; it is carried unchanged as v1 (carry-204), not quarantined. (Its
+% section `speed_tuning_bootstrap` standing alone is malformed since
+% 2026-12-11, [section-only classes fold in]: the test above.)
+for c = {'speedtuning_bootstrap_calc'}
     v1 = makeV1Skeleton(c{1});
     v1.(c{1}) = struct('foo', 'bar');
     v1 = jsondecode(jsonencode(v1));

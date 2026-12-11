@@ -2680,14 +2680,34 @@ def render_stimulus_control_edges(r, out):
         p("      %-40s %6s converted" % (cls, rows[cls]))
 
 
+# Carry register rows whose pass-1 carries a later batch pass re-runs and
+# folds: row -> (report field, the pass, seen, folded, withheld counters, the
+# v1 class). The carried_as_v1 block counts PASS-1 migration notes, so a row
+# here would otherwise read as carried in the shipped batch when the batch
+# pass converted it (did2.convert.epochMint re-runs syncrule_mapping with the
+# endpoint edges stamped: DID-matlab "Test code" run 48534501830, Dab and B,
+# 2484 notes on carry-036 and 2484 FOLDED to clock_alignment, 0 WITHHELD).
+BATCH_FOLDED_ROWS = {
+    "carry-036": ("epoch_mint", "did2.convert.epochMint", "syncrule_seen",
+                  "syncrule_folds_emitted", "syncrule_folds_withheld",
+                  "syncrule_mapping"),
+}
+
+
 def render_carry_register_rows(r, out):
     """Carries by carry register row (practice (d) of [migration reliability
     practices], Jess Haley, 2026-10-26; [carry register]): the v1 documents
-    the generic stage carried whole as v1 (the denominator, first), how many
-    of their notes cite a did-schema carry register row and how many cite
-    none, then the count per row id (a note citing two rows counts under
+    the generic stage carried whole as v1 in PASS 1 (the denominator, first),
+    how many of their notes cite a did-schema carry register row and how many
+    cite none, then the count per row id (a note citing two rows counts under
     each). Absent is NOT MEASURED (the report predates the block, or no
-    migration notes were collected), never 0."""
+    migration notes were collected), never 0.
+
+    A row a batch pass re-runs and folds (BATCH_FOLDED_ROWS) is also split:
+    how many the pass FOLDED and WITHHELD, and so how many are still carried
+    in the shipped batch. Pass-1 carried and batch folded are reported
+    separately, never summed. With no readable counters for that pass the
+    split is NOT MEASURED."""
     p = out.append if isinstance(out, list) else out
     e = r.get("carried_as_v1")
     if not isinstance(e, dict):
@@ -2703,7 +2723,8 @@ def render_carry_register_rows(r, out):
         return "?" if v is None else str(v)
 
     total, cited, uncited = n("notes"), n("notes_citing_a_row"), n("notes_citing_no_row")
-    p("    carried as v1 by carry register row: %s carried document(s); "
+    p("    carried as v1 by carry register row: %s carried document(s) in pass 1 "
+      "(migration notes; a batch pass may fold some, split below); "
       "citing a row %s; citing no row %s" % (s(total), s(cited), s(uncited)))
     if None not in (total, cited, uncited) and cited + uncited != total:
         p("      *** the parts (%d) do not add up to the denominator (%d)"
@@ -2716,6 +2737,31 @@ def render_carry_register_rows(r, out):
         return
     for row, c in zip(rows, counts):
         p("      %-40s %6s" % (row, c))
+        if row in BATCH_FOLDED_ROWS:
+            p(_batch_fold_split(r, row, c))
+
+
+def _batch_fold_split(r, row, carried):
+    """One line under a BATCH_FOLDED_ROWS row: the pass-1 count, then what
+    the batch pass folded and withheld, kept apart."""
+    field, fn, seen_k, folded_k, withheld_k, cls = BATCH_FOLDED_ROWS[row]
+    rep = r.get(field)
+
+    def num(k):
+        v = rep.get(k) if isinstance(rep, dict) else None
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    seen, folded, withheld = num(seen_k), num(folded_k), num(withheld_k)
+    head = "        %s: %s %s carried in pass 1; " % (row, carried, cls)
+    if None in (seen, folded, withheld):
+        return head + ("batch fold by %s NOT MEASURED -- no readable %s "
+                       "counters in this report" % (fn, field))
+    line = head + ("%s: %d seen, %d FOLDED, %d WITHHELD"
+                   % (fn, seen, folded, withheld))
+    if isinstance(carried, int) and not isinstance(carried, bool):
+        line += ("; still carried in the shipped batch: %d"
+                 % max(carried - folded, 0))
+    return line
 
 
 def render_do_filter_contradictions(r, out):

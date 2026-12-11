@@ -217,6 +217,35 @@ function checkRules(cache, className, doc, chain, raw, written)
 %        require_inherited        a class's `require_inherited` list: an
 %                                 inherited optional field or edge the class
 %                                 makes required
+%   The one-canonical-slot rules (Decided by Jess Haley, 2026-11-17 [one
+%   shape for measured numbers], did-schema did_v2_numeric_shape_plan.md:
+%   "Kept: concentration: exactly one canonical field filled"; the rule NAMES
+%   are Proposed (not decided)). They land here before did-schema declares
+%   them on concentration, dose and formulation (siblings first):
+%        one_canonical_slot       no cell in the document's value fills more
+%                                 than one canonical slot of a several-slot
+%                                 cell: a concentration's (the `canonical`
+%                                 list of did-schema concentration.json) or
+%                                 an amount per body mass (grams_per_gram,
+%                                 liters_per_gram, moles_per_gram). A cell
+%                                 that fills none is the canonical check's
+%                                 (did2.schema.cache: absent only when the
+%                                 migration report lists the gap), so the
+%                                 two together make "exactly one"
+%        osmolarity_osmolar_slot  a formulation's `osmolarity` fills only
+%                                 the `osmolar` slot of its concentration
+%                                 cell (did-schema formulation.json: "the
+%                                 finished mixture's osmolarity (the
+%                                 `osmolar` slot)")
+%
+%   clock_owner_with_inline_time (the rule NAME is Proposed (not decided)):
+%   an interaction's `clock_owner_id` is "for an inline `time_reference`
+%   only" (did-schema interaction.json, [frame lives on the time]: an inline
+%   time carries its own edges; a shared time's owner is on the shared
+%   `time_reference` document). An interaction naming a `clock_owner_id`
+%   with no inline time is refused. It lands here before did-schema declares
+%   it on `interaction` (siblings first).
+%
 %   (Schema rules ingredients_match_edges and ingredient_in_formulation, did-schema
 %   dose.json 2026-10-21: the first is checked; the second needs the formulation
 %   document and is left to a batch check, by name.)
@@ -437,6 +466,12 @@ for c = 1:numel(chain)
                 continue;
             case 'fit_metric_unit'
                 fitMetricUnit(doc, blocks, ruleName, className);
+            case 'one_canonical_slot'
+                % [one shape for measured numbers]: see the header
+                oneCanonicalSlot(cache, findField(doc, blocks, 'value'), ruleName, className);
+            case 'osmolarity_osmolar_slot'
+                % did-schema formulation.json `osmolarity`: see the header
+                osmolaritySlot(cache, findField(doc, blocks, 'value'), ruleName, className);
             case 'fit_symbols_named'
                 % [a fit with an equation names every symbol] (Decided by
                 % Jess Haley, 2026-12-03; the rule name is Proposed (not
@@ -445,7 +480,8 @@ for c = 1:numel(chain)
             case {'absolute_reading_no_origin', 'reading_one_epoch_frame', ...
                     'reading_end_not_before_start', 'origin_acyclic', ...
                     'time_shared_or_inline', 'assertion_no_time', ...
-                    'interaction_has_time', 'origin_relation_with_frame_or_origin'}
+                    'interaction_has_time', 'origin_relation_with_frame_or_origin', ...
+                    'clock_owner_with_inline_time'}
                 % Jess Haley 2026-11-30 [time combinations refused by rule]:
                 % the per-document halves (see the header and timeRule)
                 timeRule(doc, ruleName, className, written);
@@ -1376,6 +1412,17 @@ switch ruleName
                 ['the interaction has no time: give a shared time (`time_reference_id`) ' ...
                  'or an inline `time_reference`.']);
         end
+    case 'clock_owner_with_inline_time'
+        % did-schema interaction.json `clock_owner_id`: "For an inline
+        % `time_reference` only" ([frame lives on the time]); a shared time
+        % names its owner on its own document. The rule name is Proposed (not
+        % decided).
+        if ~t.inline && hasEdge(doc, 'clock_owner_id')
+            violated(ruleName, className, ...
+                ['the interaction names a `clock_owner_id` but has no inline ' ...
+                 '`time_reference`: the owner of a shared time is an edge of the ' ...
+                 'shared `time_reference` document.']);
+        end
     case 'origin_relation_with_frame_or_origin'
         % Decided by Jess Haley, 2026-12-02 [a bare date-time has no frame and
         % no origin relation], amending [a time states its relation to its
@@ -1556,6 +1603,76 @@ function tf = isValueKindName(cache, name)
 % is NAME the name of a value kind (a class descending from `value`)
 tf = ~strcmp(name, 'value') && cache.hasClass(name) ...
     && any(strcmp(cache.superclasses(name), 'value'));
+end
+
+function groups = canonicalSlotGroups(cache)
+% the slot names of each several-slot cell: a concentration's canonical list
+% (read from the schema, so a renamed slot follows it) and an amount per
+% body mass's three slots (did-schema dose.json)
+groups = {{'grams_per_gram', 'liters_per_gram', 'moles_per_gram'}};
+if cache.hasClass('concentration')
+    c = cache.getClass('concentration');
+    if isfield(c, 'canonical') && ~isempty(c.canonical)
+        defs = c.canonical;
+        if isstruct(defs); defs = num2cell(defs); end
+        names = {};
+        for k = 1:numel(defs)
+            if isstruct(defs{k}) && isfield(defs{k}, 'field')
+                names{end+1} = char(defs{k}.field); %#ok<AGROW>
+            end
+        end
+        if numel(names) > 1
+            groups{end+1} = names;
+        end
+    end
+end
+end
+
+function oneCanonicalSlot(cache, v, ruleName, className)
+% every struct in V (walked through struct arrays and sub-structs) fills at
+% most one slot of each several-slot group
+slotWalk(v, 'value', canonicalSlotGroups(cache), ruleName, className);
+end
+
+function slotWalk(x, where, groups, ruleName, className)
+if ~isstruct(x) || isempty(x)
+    return;
+end
+names = fieldnames(x);
+for e = 1:numel(x)
+    w = where;
+    if numel(x) > 1; w = sprintf('%s(%d)', where, e); end
+    for g = 1:numel(groups)
+        filled = groups{g}(cellfun(@(f) isfield(x(e), f) && ~isAbsent(x(e).(f)), groups{g}));
+        if numel(filled) > 1
+            violated(ruleName, className, sprintf( ...
+                ['`%s` fills %d canonical slots (%s): a value is stated in exactly ' ...
+                 'one canonical slot, the one its source unit converts to.'], ...
+                w, numel(filled), strjoin(filled, ', ')));
+        end
+    end
+    for n = 1:numel(names)
+        slotWalk(x(e).(names{n}), [w '.' names{n}], groups, ruleName, className);
+    end
+end
+end
+
+function osmolaritySlot(cache, v, ruleName, className)
+% a formulation's osmolarity fills no concentration slot but `osmolar`
+if ~isstruct(v) || ~isfield(v, 'osmolarity') || isAbsent(v.osmolarity) || ~isstruct(v.osmolarity)
+    return;
+end
+groups = canonicalSlotGroups(cache);
+o = v.osmolarity;
+for g = 2:numel(groups)
+    other = setdiff(groups{g}, {'osmolar'}, 'stable');
+    filled = other(cellfun(@(f) isfield(o, f) && ~isAbsent(o.(f)), other));
+    if ~isempty(filled)
+        violated(ruleName, className, sprintf( ...
+            ['`value.osmolarity` fills %s: an osmolarity is stated in the `osmolar` ' ...
+             'slot only.'], strjoin(filled, ', ')));
+    end
+end
 end
 
 function violated(ruleName, where, message)
