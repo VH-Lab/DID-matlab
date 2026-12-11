@@ -755,6 +755,12 @@ function out = runFold(testCase, bodies, extra)
 if nargin < 3; extra = {}; end
 out = runRaw(bodies);
 verifyEmpty(testCase, out.quarantine, 'pass 1 quarantined a fixture');
+% the EXTRA documents stand for a batch pass's output, so they are built as
+% one (did2.convert.sessionLedger 'pass'): where membership is stated their
+% sessions are noted and pass 1's notes are kept, as in a migration
+if ~isempty(extra)
+    asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+end
 for k = 1:numel(extra)
     more = did2.convert.v1_to_v2(extra{k}, 'Validate', false, 'TargetVersion', 'did_v2');
     assert(isempty(more.quarantine), 'a batch-pass fixture did not build');
@@ -769,6 +775,9 @@ function [stamped, epoch] = onEpoch(v1)
 stamped = v1;
 eid = ['epochdoc_' char(v1.base.id)];
 stamped.depends_on(end+1) = struct('name', 'epoch_id', 'value', eid);
+% built as a migration builds it (did2.convert.sessionLedger 'pass'): where
+% membership is stated its session is noted
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 epoch = did2.build.document('entity', ...
     struct('type', did2.convert.registeredTerm( ...
         did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch'), ...
@@ -779,7 +788,10 @@ end
 
 function docs = spikeTrain(unitId, epochId, obsId)
 % the unit's spike-times observation on one epoch, with its own anchor onto
-% the epoch entity, as did2.convert.resolveEpochProbemap makes it
+% the epoch entity, as did2.convert.resolveEpochProbemap makes it (inside a
+% pass: where membership is stated, their sessions are noted as that pass
+% notes them)
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 sid = '41268b6f5c6a3d4e_00000000000000a1';
 ts = '2024-06-01T12:00:00.000Z';
 % the time model's schema (did-schema #449): the epoch's time on its

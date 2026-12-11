@@ -772,8 +772,8 @@ function testGroupIsWrittenAsTheRegistryNamesIt(testCase)
 % NCIT:C43359, not `group`
 out = runRaw({unitDoc('el_unit_m', 'leftcortex_18', 1), neuronDoc('ne_2', 'el_unit_m', 'multi'), unitProbe()});
 ent = elementOutputs(out, 'el_unit_m');
-verifyEqual(testCase, char(did2.document.blockOf(ent{1}, 'entity').type.name), 'Group');
-verifyEqual(testCase, char(did2.document.blockOf(ent{1}, 'entity').type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(did2.document.entityTypeOf(ent{1}).name), 'Group');
+verifyEqual(testCase, char(did2.document.entityTypeOf(ent{1}).node), 'NCIT:C43359');
 end
 
 function testAUnitThatDisagreesWithItsProbeIsCarried(testCase)

@@ -256,10 +256,20 @@ function body = interactionPurposeBody(id, sessionId, edgeNames)
 % 635 StimulationApproach documents. NOT a did_v1 shape: this class has no v1
 % source (0 of 1467 files on NDI origin/main mention it in any casing).
 [cls, noteField] = purposeShape();   % [purpose class]
+cache = did2.schema.cache.shared();
+% the root class: `base`, or `document` once did-schema names it so
+% ([flat document layout is the target], Jess Haley, 2026-11-30), with its
+% creation timestamp under the name it declares
+root = cache.rootClassName();
+rootNames = cellfun(@(d) char(d.name), cache.ownFields(root), 'UniformOutput', false);
+stamp = 'creation_timestamp';
+if any(strcmp(rootNames, 'document_creation_timestamp'))
+    stamp = 'document_creation_timestamp';
+end
 body = struct();
 body.document_class = struct('class_name', cls, ...
     'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', {'base'}, 'class_version', {'1.0.0'}), ...
+    'superclasses', struct('class_name', {root}, 'class_version', {'1.0.0'}), ...
     'schema_version', 'did_v2');
 body.depends_on = struct('name', {}, 'document_id', {});
 for k = 1:numel(edgeNames)
@@ -274,8 +284,12 @@ end
 % kept in the v2 base only until the retire classes leave, [base.name kept
 % until retire classes leave]), so the fixture does not depend on it.
 body.base = struct('id', id, 'session_id', sessionId, ...
-    'creation_timestamp', '2024-06-01T12:00:00.000Z');
-if did2.schema.cache.shared().sessionIdIsEdge()
+    stamp, '2024-06-01T12:00:00.000Z');
+if cache.sessionIsStated()
+    % [session membership is stated, not stored] (Jess Haley, 2026-11-30):
+    % the root declares no session_id, as a field or an edge
+    body.base = rmfield(body.base, 'session_id');
+elseif cache.sessionIdIsEdge()
     % the same reason, one change later: `base.session_id` is the `session_id`
     % edge on a schema built after 2026-10-20 (did-schema
     % V_eta_relation_inheritance_plan.md), and only v1_to_v2 moves it

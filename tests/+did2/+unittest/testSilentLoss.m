@@ -882,15 +882,19 @@ tmp = tempname;
 mkdir(tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 did2.schema.cache.copySchemaSet(src, tmp);
-writeFixtureClass(tmp, 'relaxed_fixture_one', {'document_id', false});
+% the fixtures descend from the schema's root class: `base`, or `document`
+% once did-schema names it so ([flat document layout is the target], Jess
+% Haley, 2026-11-30; did2.schema.cache/rootClassName)
+root = rootName();
+writeFixtureClass(tmp, 'relaxed_fixture_one', {'document_id', false}, root);
 writeFixtureClass(tmp, 'relaxed_fixture_two', ...
-    {'element_id', false; 'extraction_parameters_id', false});
-writeFixtureClass(tmp, 'agreed_fixture', {'element_id', true});
+    {'element_id', false; 'extraction_parameters_id', false}, root);
+writeFixtureClass(tmp, 'agreed_fixture', {'element_id', true}, root);
 did2.schema.cache.setSchemaPath(tmp);
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
 end
 
-function writeFixtureClass(folder, className, edges)
+function writeFixtureClass(folder, className, edges, root)
 %WRITEFIXTURECLASS A minimal V_eta class (superclass base, no fields) whose
 %   edges all carry `ndi_mustBeNonEmpty: true`; EDGES is {name, mustBeNonEmpty}
 %   per row.
@@ -898,11 +902,11 @@ deps = cell(1, size(edges, 1));
 for k = 1:size(edges, 1)
     deps{k} = struct('name', edges{k, 1}, 'mustBeNonEmpty', edges{k, 2}, ...
         'documentation', 'declared by testSilentLoss', ...
-        'must_refer_to_document_class', 'base', 'ndi_mustBeNonEmpty', true);
+        'must_refer_to_document_class', root, 'ndi_mustBeNonEmpty', true);
 end
 c = struct();
 c.document_class = struct('class_name', className, 'class_version', '1.0.0', ...
-    'superclasses', {{struct('class_name', 'base')}});
+    'superclasses', {{struct('class_name', root)}});
 c.depends_on = deps;
 c.file = {};
 c.fields = {};
@@ -938,9 +942,23 @@ end
 function b = bodyStruct(className, id)
 b = struct();
 b.document_class = struct('class_name', className, 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', {'base'}, 'class_version', {'1.0.0'}), ...
+    'superclasses', struct('class_name', {rootName()}, ...
+        'class_version', {'1.0.0'}), ...
     'schema_version', 'did_v2');
 b.depends_on = struct('name', {}, 'value', {});
 b.base = struct('id', id, 'session_id', 'sess_1', ...
     'datestamp', '2024-06-01T12:00:00.000Z');
+end
+
+function r = rootName()
+% the loaded schema's root class (did2.schema.cache/rootClassName): `base`,
+% or `document` on the switch schema; `base` when no schema answers
+r = '';
+try
+    r = did2.schema.cache.shared().rootClassName();
+catch
+end
+if isempty(r)
+    r = 'base';
+end
 end

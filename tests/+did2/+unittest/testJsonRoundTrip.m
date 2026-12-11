@@ -298,7 +298,7 @@ if readOk
     verifyEqual(testCase, cellstr(gids(:)'), {'https://example.org/tool'}, ...
         'entity.global_identifier did not survive the database round trip.');
 end
-typ = readBack.get('entity.type');
+typ = did2.document.entityTypeOf(readBack);   % either layout and name (entity_type on the switch schema)
 verifyEqual(testCase, char(typ.name), 'software', ...
     'entity.type did not survive the database round trip.');
 

@@ -836,7 +836,7 @@ verifyEqual(testCase, char(did2.unittest.helpers.classKey(ref)), 'relative_time_
 % in today's shape its referent is that clock's owner, the device
 ep = docById(out, depVal(ref, 'frame_id'));
 assertNotEmpty(testCase, ep, 'the referent is in the batch');
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(ep, 'entity').type), 'epoch');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(ep)), 'epoch');
 verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't00sx');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');   % by node [clock terms get nodes]
 verifyEqual(testCase, ref.relative_time_reference.value.start.seconds, 2, 'AbsTol', 1e-12);
@@ -3061,7 +3061,7 @@ verifyEqual(testCase, rep.wiring_epoch_groups_minted, 1);
 verifyEqual(testCase, rep.wiring_group_memberships, 2);
 g = groupEntities(out);
 assertNumElements(testCase, g, 1);
-verifyEqual(testCase, char(did2.document.blockOf(g{1}, 'entity').type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(did2.document.entityTypeOf(g{1}).node), 'NCIT:C43359');
 verifyEqual(testCase, char(did2.document.blockOf(g{1}, 'entity').name), 'epochs t0w1, t0w2');
 members = membersOf(out, char(did2.document.idOf(g{1})));
 verifyEqual(testCase, numel(members), 2, 'each epoch is member_of the group');
@@ -3138,8 +3138,8 @@ function g = groupEntities(result)
 g = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
-    if strcmp(char(d.document_class.class_name), 'entity') && isfield(did2.document.blockOf(d, 'entity'), 'type') ...
-            && isstruct(did2.document.blockOf(d, 'entity').type) && strcmp(char(did2.document.blockOf(d, 'entity').type.node), 'NCIT:C43359')
+    if strcmp(char(d.document_class.class_name), 'entity') && ~isempty(did2.document.entityTypeOf(d)) ...
+            && isstruct(did2.document.entityTypeOf(d)) && strcmp(char(did2.document.entityTypeOf(d).node), 'NCIT:C43359')
         g{end+1} = d; %#ok<AGROW>
     end
 end
@@ -3372,9 +3372,9 @@ function t = entityTypeOf(byId, id)
 t = '';
 if isempty(id) || ~isKey(byId, id); return; end
 d = byId(id);
-ent = did2.document.blockOf(d, 'entity');
-if isfield(ent, 'type') && isfield(ent.type, 'name')
-    t = did2.build.vocabularyHandle('entity_type', ent.type);
+et = did2.document.entityTypeOf(d);   % either layout and name (entity_type on the switch schema)
+if isstruct(et) && isfield(et, 'name')
+    t = did2.build.vocabularyHandle('entity_type', et);
 end
 end
 

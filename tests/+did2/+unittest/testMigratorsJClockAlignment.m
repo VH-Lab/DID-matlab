@@ -357,7 +357,7 @@ out = runJ(syncgraphFixture({'rule_a', 'rule_b', 'rule_c'}));
 policy = findClass(testCase, out, 'clock_alignment_policy');
 verifyEqual(testCase, policy.get('base.id'), 'graph_0001', ...
     'base.id must survive, or syncrule_mapping.syncgraph_id and the live NDI query break');
-verifyEqual(testCase, depVal(policy, 'session_id'), 'sess_0001');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), 'sess_0001');
 end
 
 
@@ -369,7 +369,7 @@ v1.depends_on(end+1) = struct('name', 'session_document_id', 'value', 'sessdoc_1
 out = runJ(v1);
 policy = findClass(testCase, out, 'clock_alignment_policy');
 verifyEqual(testCase, policy.get('base.id'), 'graph_0001');
-verifyEqual(testCase, depVal(policy, 'session_id'), ...
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), ...
     did2.unittest.helpers.sessionDocumentId('sessdoc_1', 'sess_0001'), ...
     'the edge must name the session DOCUMENT, never base.session_id');
 verifyEqual(testCase, depVals(policy, 'clock_alignment_configuration_id'), ...
@@ -391,7 +391,7 @@ out = runJ(v1);
 policy = findClass(testCase, out, 'clock_alignment_policy');
 deps = depsOf(policy);
 verifyFalse(testCase, any(startsWith({deps.name}, 'clock_alignment_configuration_')));
-verifyEqual(testCase, depVal(policy, 'session_id'), ...
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), ...
     did2.unittest.helpers.sessionDocumentId('sessdoc_1', 'sess_0001'));
 end
 
@@ -639,7 +639,14 @@ report = did2.validate.references(out.migrated, 'KnownIds', ...
 % DENOMINATOR FIRST: an orphan count means nothing without the edges inspected.
 % 9: the handed-on syncrule is the v1 document ([handed-on are v1 as written], Jess Haley, 2026-11-03), whose
 % session is a base field, not an edge (it was 10 with a did_v2 passthrough)
-verifyGreaterThanOrEqual(testCase, report.edges_examined, 9);
+% Where membership is stated ([session membership is stated, not stored],
+% Jess Haley, 2026-11-30) the three migrated documents store no session_id
+% edge: 6.
+minEdges = 9;
+if did2.schema.cache.shared().sessionIsStated()
+    minEdges = 6;
+end
+verifyGreaterThanOrEqual(testCase, report.edges_examined, minEdges);
 if report.orphan_count > 0
     verifyFail(testCase, sprintf('%d orphan edge(s), first: %s.%s -> %s', ...
         report.orphan_count, report.orphans(1).doc_class, ...

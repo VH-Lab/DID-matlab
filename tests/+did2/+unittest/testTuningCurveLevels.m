@@ -531,7 +531,10 @@ cache = did2.schema.cache.shared();
 if ~isstruct(def) || ~isfield(def, 'fields')
     return;
 end
-sub = did2.schema.cache.asCellOfDefs(def.fields);
+sub = def.fields;   % a struct array or a cell, as jsondecode gives it
+if isstruct(sub)
+    sub = num2cell(sub);
+end
 for j = 1:numel(sub)
     if strcmp(char(sub{j}.name), 'angle_convention')
         e = sub{j}.constraints.enum;

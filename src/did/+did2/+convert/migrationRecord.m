@@ -98,6 +98,10 @@ arguments
     options.Validate (1,1) logical = true
     options.SchemaCache = []
 end
+% the record and its report are the migration's own documents: on a schema
+% that states membership the anchor given as their session is noted
+% (did2.convert.sessionLedger 'pass'), as for a batch pass's documents
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 
 if ~iscell(docs)
     docs = num2cell(docs);

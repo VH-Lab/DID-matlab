@@ -144,7 +144,7 @@ assertEqual(testCase, numel(out.migrated), 1, ...
 doc = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'demo');
 verifyEqual(testCase, doc.get('base.id'), 'demo_1');
-verifyEqual(testCase, doc.get('base.session_id'), 'sess_09');
+verifyEqual(testCase, did2.convert.sessionOf(doc), 'sess_09');
 verifyEqual(testCase, doc.get('demo.value'), 5);
 verifyTrue(testCase, isnumeric(doc.get('demo.value')), ...
     'demo.value is declared double; the did_v1 template declares char');

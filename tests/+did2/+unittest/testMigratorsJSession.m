@@ -181,13 +181,16 @@ assertEqual(testCase, numel(out.migrated), 1, ...
     'the session migrator emitted no document; every assertion below would be vacuous');
 doc = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'session');
-if did2.schema.cache.shared().sessionIdIsEdge()
+if did2.schema.cache.shared().sessionIdIsEdge() || did2.schema.cache.shared().sessionIsStated()
     % the session entity's id IS its session id (see the next test)
     verifyEqual(testCase, doc.get('base.id'), 'sess_09');
 else
     verifyEqual(testCase, doc.get('base.id'), 'sess_doc_1');
 end
-verifyEqual(testCase, doc.get('base.session_id'), 'sess_09');
+% the session it belongs to: stored (base.session_id, or the edge), or, on a
+% schema that states membership, the one the migration noted
+% (did2.convert.sessionOf)
+verifyEqual(testCase, did2.convert.sessionOf(doc), 'sess_09');
 verifyEqual(testCase, doc.get('entity.local_identifier'), 'ts_2024');
 end
 
@@ -199,7 +202,14 @@ function testOnTheEdgeShapeTheSessionIsReIdToItsSessionId(testCase)
 out = runJ(sessionV1('ts_2024'));
 assertEqual(testCase, numel(out.migrated), 1, 'nothing emitted');
 s = out.migrated{1}.toStruct();
-if did2.schema.cache.shared().sessionIdIsEdge()
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored] (Jess Haley, 2026-11-30):
+    % the entity keeps the session id as its id, and stores no session
+    verifyEqual(testCase, did2.document.idOf(s), 'sess_09');
+    verifyFalse(testCase, isfield(s, 'session_id'), 'no session_id field is stored');
+    verifyFalse(testCase, ~isempty(s.depends_on) && any(strcmp({s.depends_on.name}, 'session_id')), ...
+        'no session_id edge is stored');
+elseif did2.schema.cache.shared().sessionIdIsEdge()
     verifyEqual(testCase, did2.document.idOf(s), 'sess_09');
     verifyFalse(testCase, isfield(did2.document.blockOf(s, 'base'), 'session_id'), ...
         'base.session_id survived beside the session_id edge');

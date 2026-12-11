@@ -524,8 +524,8 @@ classdef epochIndex < handle
                 sid   = did2.convert.sessionOf(b);
                 lid   = '';
                 if isEntityEpoch
-                    lid = did2.convert.epochIndex.charField(ent, ...
-                        {'local_identifier'});
+                    lid = did2.convert.epochIndex.charField( ...
+                        did2.document.blockOf(b, 'entity'), {'local_identifier'});   % either layout
                 elseif isfield(b, 'epoch') && isstruct(b.epoch) && isscalar(b.epoch)
                     lid = did2.convert.epochIndex.charField(b.epoch, ...
                         {'local_identifier'});

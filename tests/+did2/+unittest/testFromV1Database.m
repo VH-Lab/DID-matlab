@@ -126,7 +126,11 @@ names = arrayfun(@(p) char(p.variable.name), method.parameters, 'UniformOutput',
 verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
 verifyEqual(testCase, char(method.parameters(1).text), 'DID-matlab');
 ms = m.toStruct();
-sid = ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id;
+% the session the record belongs to: its stored session_id edge, or, on a
+% schema that states membership, the anchor the migration noted
+% (did2.convert.sessionOf; verifyNoStoredSession checks nothing is stored)
+verifyNoStoredSession(testCase, ms);
+sid = did2.convert.sessionOf(ms);
 verifyEqual(testCase, char(sid), 'aabb1122ccdd3344_9900aabbccddeeff', ...
     'no dataset in the run: the record points at the session');
 body = db.get(rec.report_id);
@@ -164,7 +168,8 @@ for k = 1:2
     m = db.get(rec.migration_ids{k});
     verifyEqual(testCase, m.className(), 'migration');
     ms = m.toStruct();
-    anchors{k} = char(ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id);
+    verifyNoStoredSession(testCase, ms);
+    anchors{k} = char(did2.convert.sessionOf(ms));
     bs = db.get(rec.report_ids{k}).toStruct();
     verifyEqual(testCase, char(bs.depends_on(strcmp({bs.depends_on.name}, 'owner_id')).document_id), ...
         rec.migration_ids{k}, 'each report is attached to its own record');
@@ -202,7 +207,8 @@ verifyEqual(testCase, [report(1).counts.documents, report(2).counts.documents], 
 for k = 1:2
     m = records{2 * k - 1}.toStruct();
     verifyEqual(testCase, m.document_class.class_name, 'migration');
-    verifyEqual(testCase, char(m.depends_on(strcmp({m.depends_on.name}, 'session_id')).document_id), ds{k});
+    verifyNoStoredSession(testCase, m);
+    verifyEqual(testCase, char(did2.convert.sessionOf(m)), ds{k});
     verifyEqual(testCase, report(k).counts.run.source_documents, 9);
 end
 verifyNotEqual(testCase, records{1}.get('base.id'), records{3}.get('base.id'));
@@ -407,4 +413,21 @@ d.depends_on = struct('name', {'session_id', 'child_id', 'parent_id'}, ...
 d.base = struct('id', id, 'datestamp', '2024-06-01T12:00:00.000Z');
 d.directed_relation = struct('relation', struct('node', did2.build.vocabulary('relation', 'included_in'), ...
     'name', 'included in'));
+end
+
+function verifyNoStoredSession(testCase, ms)
+% on a schema that states membership (did2.schema.cache/sessionIsStated;
+% [session membership is stated, not stored], Jess Haley, 2026-11-30) the
+% record stores no session_id, as a field or an edge; on any other schema
+% it stores exactly one session_id edge
+names = {};
+if isfield(ms, 'depends_on') && ~isempty(ms.depends_on)
+    names = {ms.depends_on.name};
+end
+if did2.schema.cache.shared().sessionIsStated()
+    verifyFalse(testCase, any(strcmp(names, 'session_id')), 'no session_id edge is stored');
+    verifyFalse(testCase, isfield(ms, 'session_id'), 'no session_id field is stored');
+elseif did2.schema.cache.shared().sessionIdIsEdge()
+    verifyEqual(testCase, nnz(strcmp(names, 'session_id')), 1, 'one session_id edge');
+end
 end

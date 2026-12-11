@@ -38,7 +38,7 @@ verifyEqual(testCase, rep.policies_folded, 0);
 verifyEqual(testCase, rep.refused_total, 0);
 policy = firstOf(out, 'clock_alignment_policy');
 verifyEqual(testCase, policy.get('base.id'), 'graph_1');
-verifyEqual(testCase, depValue(policy, 'session_id'), ...
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depValue(policy, 'session_id')), ...
     did2.unittest.helpers.sessionDocumentId('sessdoc_A', 'sess_A'));
 verifyEqual(testCase, depValue(policy, 'clock_alignment_configuration_id'), 'rule_1');
 end
@@ -70,7 +70,7 @@ rep = out.clock_alignment_fold;
 verifyEqual(testCase, rep.syncgraphs_seen, 0);
 verifyEqual(testCase, rep.refused_no_session_document, 0);
 policy = firstOf(out, 'clock_alignment_policy');
-verifyEqual(testCase, depValue(policy, 'session_id'), 'sess_MISSING');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depValue(policy, 'session_id')), 'sess_MISSING');
 end
 
 

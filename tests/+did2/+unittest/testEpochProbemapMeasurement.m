@@ -225,7 +225,14 @@ after  = sort(classNames(minted));
 % epochMint legitimately APPENDS `epoch` documents; the instrument appends
 % nothing. So the only difference between the two multisets is `epoch`.
 extra = setdiff(after, before);
-verifyTrue(testCase, all(strcmp(extra, 'epoch')) || isempty(extra), ...
+appended = {'epoch'};
+if did2.schema.cache.shared().sessionIsStated()
+    % where membership is stated epochMint also appends each minted epoch's
+    % `included_in` link to its session (epochSessionLink; [session
+    % membership is stated, not stored], Jess Haley, 2026-11-30)
+    appended{end+1} = 'directed_relation';
+end
+verifyTrue(testCase, all(ismember(extra, appended)) || isempty(extra), ...
     'the measurement appended a non-epoch document -- it is not report-only');
 % and the epochfiles_ingested body still carries its probemap verbatim.
 ingOut = firstOfClass(minted, 'epochfiles_ingested');
