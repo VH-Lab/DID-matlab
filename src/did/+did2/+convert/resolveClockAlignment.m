@@ -177,6 +177,7 @@ report = struct( ...
     'syncrule_refused_total',               0, ...
     'syncrule_configurations_folded',       0, ...
     'syncrule_software_emitted',            0, ...
+    'syncrule_rig_relations_emitted',       0, ...
     'syncrule_fold_quarantined',            0, ...
     'ran',                          false);
 result.clock_alignment_fold = report;
@@ -542,8 +543,16 @@ for g = 1:numel(slotOf)
     end
     docs{slotOf(g)} = out.migrated{producedById(ids{1})};   % the configuration, rule's id
     for j = 2:numel(ids)
-        docs{end+1} = out.migrated{producedById(ids{j})}; %#ok<AGROW>
-        report.syncrule_software_emitted = report.syncrule_software_emitted + 1;
+        d = out.migrated{producedById(ids{j})};
+        docs{end+1} = d; %#ok<AGROW>
+        % a filefind rule also states its rigs' directed_relation ([rig
+        % clock alignment shape] (2), migrators_j.syncrule): counted apart,
+        % so the software count stays the software the fold appends
+        if strcmp(emittedClassName(d), 'directed_relation')
+            report.syncrule_rig_relations_emitted = report.syncrule_rig_relations_emitted + 1;
+        else
+            report.syncrule_software_emitted = report.syncrule_software_emitted + 1;
+        end
     end
     report.syncrule_configurations_folded = report.syncrule_configurations_folded + 1;
 end
@@ -623,6 +632,14 @@ if any(strcmp(fn, 'value'))
 end
 d(end+1) = newdep;
 b.depends_on = d;
+end
+
+function cn = emittedClassName(d)
+% the class name of a document v1_to_v2 emitted (a did2.document or a body)
+if isa(d, 'did2.document')
+    d = d.toStruct();
+end
+cn = classNameOf(d);
 end
 
 function cn = classNameOf(b)
