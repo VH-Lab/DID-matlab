@@ -247,8 +247,10 @@ end
 % batch pass makes inside its own context (did2.convert.mintId depth 0), so
 % a pass never forgets the sessions noted for the documents it is given. A
 % run writer clears it when it begins (fromV1Database; NDI's
-% ndi.migrate.local).
-if beganRun && did2.convert.mintId('-depth') == 0
+% ndi.migrate.local). A call made while a batch pass runs (sessionLedger
+% 'inPass': a pass validating its folds through this door, outside any mint
+% context) is that pass's, never a new migration.
+if beganRun && did2.convert.mintId('-depth') == 0 && ~did2.convert.sessionLedger('inPass')
     did2.convert.sessionLedger('clear');
 end
 % The migrators write the field names of the schema this call validates

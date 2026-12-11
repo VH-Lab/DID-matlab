@@ -31,7 +31,10 @@ testCase.TestData.nestedStated = nested.sessionIsStated();
 [~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase);
 testCase.TestData.flatHasEdge = flat.sessionIdIsEdge();
 testCase.TestData.flatStated = flat.sessionIsStated();
-removeSessionEdge(flat.classFile('base'));
+% the root's file in the copy (`base`, or `document` once the root is renamed;
+% did2.schema.cache/rootClassName), found as the cache finds it
+copyFiles = did2.schema.cache.classFilesIn(flat.schemaPath);
+removeSessionEdge(copyFiles(flat.rootClassName()));
 did2.schema.cache.setSchemaPath(flat.schemaPath);
 testCase.TestData.stated = did2.schema.cache.shared();
 end
@@ -115,6 +118,30 @@ did2.convert.migrationReport('gap', 'x_1', 'entity', 'name', 'unit test');
 verifyFalse(testCase, did2.convert.migrationReport('inProgress'), 'a run a gap began');
 did2.convert.migrationReport('begin');
 verifyTrue(testCase, did2.convert.migrationReport('inProgress'), 'a run writer''s run');
+end
+
+function testInsideABatchPassTheGivenSessionIsNoted(testCase)
+% a batch pass (epochMint, resolveEpochProbemap, ...) is part of the
+% migration whose output it is given, even when it is called after
+% v1_to_v2 returned: while it holds did2.convert.sessionLedger('pass') the
+% session of a document it builds is noted, so the next pass reads it; once
+% the pass returns nothing more is noted
+c = testCase.TestData.stated;
+did2.convert.migrationReport('end');
+verifyFalse(testCase, did2.convert.migrationReport('inProgress'), 'premise: no migration in progress');
+verifyFalse(testCase, did2.convert.sessionLedger('inPass'));
+pass = did2.convert.sessionLedger('pass');
+verifyTrue(testCase, did2.convert.sessionLedger('inPass'), 'while the pass runs');
+sid = did.ido.unique_id();
+doc = entity(c, {'SessionId', sid});
+verifyEqual(testCase, did2.schema.cache.sessionIdOf(doc), '');
+verifyEqual(testCase, did2.convert.sessionOf(doc), sid);
+clear pass
+verifyFalse(testCase, did2.convert.sessionLedger('inPass'), 'the pass has returned');
+n0 = did2.convert.sessionLedger('count');
+doc = entity(c, {'SessionId', did.ido.unique_id()});
+verifyEqual(testCase, did2.convert.sessionOf(doc), '');
+verifyEqual(testCase, did2.convert.sessionLedger('count'), n0, 'nothing is noted after the pass');
 end
 
 function testOnAStatedSchemaSessionIdMayBeLeftOut(testCase)

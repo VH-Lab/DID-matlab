@@ -29,6 +29,16 @@ function out = sessionLedger(action, id, sessionId)
 %   did2.convert.sessionLedger('clear') empties it; N =
 %   did2.convert.sessionLedger('count') is the number of ids it holds.
 %
+%   CLEANUP = did2.convert.sessionLedger('pass') opens a batch pass: until
+%   CLEANUP is deleted, TF = did2.convert.sessionLedger('inPass') is true.
+%   Each batch pass in did2.convert (epochMint, resolveEpochProbemap, ...)
+%   holds one while it runs. A batch pass is part of the migration whose
+%   output it is given, even when it is called after v1_to_v2 returned (the
+%   corpus harness and the unit tests compose v1_to_v2 -> epochMint -> ...
+%   one call after another), so did2.build.document notes the session of a
+%   document a pass builds (a minted epoch, its time) as it does inside a
+%   migration, and the next pass reads it. Passes nest.
+%
 %   It is cleared when a migration begins: by did2.convert.v1_to_v2 when it
 %   begins a run of its own (not a call a batch pass makes), by
 %   did2.convert.fromV1Database, and by NDI's ndi.migrate.local, so it holds
@@ -40,12 +50,15 @@ function out = sessionLedger(action, id, sessionId)
 %   did2.schema.cache/sessionIsStated.
 
 arguments
-    action (1,:) char {mustBeMember(action, {'record', 'lookup', 'clear', 'count'})}
+    action (1,:) char {mustBeMember(action, {'record', 'lookup', 'clear', 'count', 'pass', 'inPass', '-leave'})}
     id = ''
     sessionId = ''
 end
 
-persistent ledger
+persistent ledger passDepth
+if isempty(passDepth)
+    passDepth = 0;
+end
 if ~isa(ledger, 'containers.Map') || strcmp(action, 'clear')
     ledger = containers.Map('KeyType', 'char', 'ValueType', 'char');
 end
@@ -64,6 +77,13 @@ switch action
         end
     case 'count'
         out = double(ledger.Count);
+    case 'pass'
+        passDepth = passDepth + 1;
+        out = onCleanup(@() did2.convert.sessionLedger('-leave'));
+    case '-leave'
+        passDepth = max(0, passDepth - 1);
+    case 'inPass'
+        out = passDepth > 0;
 end
 end
 

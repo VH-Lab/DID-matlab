@@ -114,7 +114,7 @@ for id = {ids.part, ids.kind, ids.relation}
 end
 % the kept copy is the earliest source's (td_b, a day earlier)
 p = byId(out.migrated, ids.part);
-verifyEqual(testCase, char(p.get('base.creation_timestamp')), '2024-06-01T12:00:00.000Z');
+verifyEqual(testCase, did2.unittest.helpers.creationTimestampOf(p), '2024-06-01T12:00:00.000Z');
 % both doses are about the one part
 verifyEqual(testCase, depVal(byId(out.migrated, 'td_a'), 'entity_id'), ids.part);
 verifyEqual(testCase, depVal(byId(out.migrated, 'td_b'), 'entity_id'), ids.part);
@@ -160,7 +160,7 @@ ids = did2.convert.regionPartIds('subj_007', ...
 verifyEqual(testCase, sort(r.duplicate_ids_differing), sort({ids.part, ids.kind}));
 verifyEqual(testCase, countId(out.migrated, ids.part), 1);
 k = byId(out.migrated, ids.kind);
-verifyEqual(testCase, char(k.get('base.creation_timestamp')), '2024-06-01T12:00:00.000Z', ...
+verifyEqual(testCase, did2.unittest.helpers.creationTimestampOf(k), '2024-06-01T12:00:00.000Z', ...
     'the earliest source''s copy is kept');
 end
 

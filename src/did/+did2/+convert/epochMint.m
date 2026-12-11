@@ -417,6 +417,9 @@ arguments
     options.ArmingMigrators = []
     options.V1FileReader = []
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % The reader of v1 attached files the deferred spikewaves re-run needs
 % (did2.convert.v1Files; [spike waveforms built now], D4): the one given, else
 % the one the last did2.convert.v1_to_v2 set, read BEFORE this pass's own
