@@ -146,10 +146,15 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %
 %   CONTRAST METRICS ([contrast metrics added], 2026-10-27): a contrast fit's
 %   relative_max_gain, saturation_index and sensitivity (10 entries) go in the
-%   fit entry's `metrics`, named as on `contrast_sensitivity`. The fields are a
-%   did-schema change (Build pending there): each is written only when the
-%   schema in use declares it (jSchemaHasPath); until then it stays unplaced
-%   and carries the document (carry-056), as before.
+%   fit entry's `metrics`, named as on `contrast_sensitivity`. did-schema
+%   declares them (Built: did-schema 3a1b316, `tuning_curve.json`
+%   `value.model_fit.metrics`), so they are placed and carry nothing: Decided
+%   by Jess Haley, 2026-12-11 [calculator gaps closed] (did-schema
+%   did_v2_go_forward_class_audit.md) found every v1 result field placed and
+%   asked that this text stop calling them carry-056. Each is still written
+%   only when the schema in use declares it (jSchemaHasPath); only a schema
+%   that does not (one older than 3a1b316) leaves it unplaced, carrying the
+%   document (carry-056).
 %
 %   THE `abs` BLOCK ([absolute-value fits are fit entries], Decided by Jess
 %   Haley, 2026-10-28, with [interpolated values are a list], 2026-10-30): an
