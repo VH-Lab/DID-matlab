@@ -91,8 +91,7 @@ switch kind
             'sold_by',                  'OBI:0000647'
             'developed_by',             'schema:producer'
             'hosted_by',                'schema:provider'
-            'distributed_as',           'EMPTY:0000379'
-            'participates_in',          'RO:0000056'};
+            'distributed_as',           'EMPTY:0000379'};
     case 'entity_type'
         handles = {
             'organism',     'COB:0000022'

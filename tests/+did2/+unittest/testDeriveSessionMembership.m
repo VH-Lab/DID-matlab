@@ -302,7 +302,9 @@ function d = participation()
 % P an organism in S1 and S2, C a cell culture in S2, D a rig's device in
 % S1, each by "participates in" (RO:0000056); X an organism whose
 % participates_in names the group G, not a session
-pin = term('RO:0000056');
+% node and label: a schema that does not bind the relation yet (did-schema
+% main) gives the handle no node, and it is matched by its name
+pin = struct('node', 'RO:0000056', 'name', 'participates in');
 d = [fact('P', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
     fact('C', {'entity', 'base'}, {}, 'type', term('OBI:0001876')), ...
     fact('D', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
