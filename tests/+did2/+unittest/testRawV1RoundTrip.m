@@ -77,7 +77,7 @@ end
 function testNdiSubjectWriterShapeRoundTrips(testCase)
 v1 = ndiSubject('mouse_42@lab', 'a C57 mouse', 'mouse_42@lab');
 out = runRaw(v1);
-verifyEqual(testCase, numel(out.migrated), 1);
+verifyEqual(testCase, numel(out.migrated), subjectDocCount());
 verifyEqual(testCase, out.summary.quarantine_count, 0);
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyRoundTrip(testCase, r);
@@ -95,6 +95,50 @@ end
 verifyEqual(testCase, char(out.migrated{1}.get('entity.name')), 'mouse_42@lab');
 verifyTrue(testCase, any(strcmp('base.name', r.matched)));
 verifyEmpty(testCase, r.restated);
+end
+
+function testASubjectParticipatesInItsSession(testCase)
+% [every subject states its session] (Decided by Jess Haley, 2026-12-11,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md): where membership
+% is stated, every migrated v1 subject gets one "participates in"
+% (RO:0000056) relation from the organism to the session its base.session_id
+% names, with an id derived from the two; the run's notes count the relations
+% written (`session_participation_stated`) and the subjects that name no
+% session (`session_participation_missing`), which get none; the round trip
+% accounts for the relation. On a schema that stores the session nothing is
+% written.
+v1 = ndiSubject('mouse_50', '', 'mouse_50');
+out = runRaw(v1);
+rels = out.migrated(cellfun(@(d) strcmp(d.className(), 'directed_relation'), out.migrated));
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyRoundTrip(testCase, r);
+if ~did2.convert.writesParticipation()
+    verifyEmpty(testCase, rels, 'no participates_in relation where the session is stored');
+    return;
+end
+assertNumElements(testCase, rels, 1, 'one relation per subject');
+rb = rels{1}.toStruct();
+verifyEqual(testCase, did2.document.blockOf(rb, 'directed_relation').relation.node, 'RO:0000056');
+child = did2.convert.v1read.readDependsOn(rb, 'Name', '^child_id$');
+parent = did2.convert.v1read.readDependsOn(rb, 'Name', '^parent_id$');
+verifyEqual(testCase, char(child(1).document_id), v1.base.id);
+verifyEqual(testCase, char(parent(1).document_id), v1.base.session_id);
+notes = out.summary.migration_notes;
+verifyEqual(testCase, notes.session_participation_stated.count, 1);
+verifyEqual(testCase, notes.session_participation_stated.by_class.subject, 1);
+again = runRaw(v1);
+againRel = again.migrated(cellfun(@(d) strcmp(d.className(), 'directed_relation'), again.migrated));
+verifyEqual(testCase, did2.document.idOf(againRel{1}.toStruct()), did2.document.idOf(rb), ...
+    'the relation''s id is derived from the subject and the session, not random');
+% a subject whose v1 document names no session: no relation, and it is counted
+v0 = ndiSubject('mouse_51', '', 'mouse_51');
+v0.base.id = '41268b6f5c6a3d4e_c0d1a9e2b3f4a5b7';
+v0.base.session_id = '';
+both = runRaw({v1, v0});
+nRel = sum(cellfun(@(d) strcmp(d.className(), 'directed_relation'), both.migrated));
+verifyEqual(testCase, nRel, 1);
+verifyEqual(testCase, both.summary.migration_notes.session_participation_stated.count, 1);
+verifyEqual(testCase, both.summary.migration_notes.session_participation_missing.count, 1);
 end
 
 function testSubjectMakerShapeRoundTrips(testCase)
@@ -117,7 +161,7 @@ function testADifferingBaseNameIsTheEntityName(testCase)
 % to entity.name, and the round trip rebuilds it exactly
 v1 = ndiSubject('mouse_44', '', 'Mouse forty-four');
 out = runRaw(v1);
-verifyEqual(testCase, numel(out.migrated), 1);
+verifyEqual(testCase, numel(out.migrated), subjectDocCount());
 verifyEmpty(testCase, out.passthrough);
 verifyEqual(testCase, char(out.migrated{1}.get('entity.name')), 'Mouse forty-four');
 verifyEqual(testCase, char(out.migrated{1}.get('entity.local_identifier')), 'mouse_44');
@@ -297,6 +341,15 @@ verifyEmpty(testCase, r.lost, ['lost: ' lost]);
 verifyEmpty(testCase, r.invented, ['invented: ' strjoin(r.invented, ', ')]);
 verifyEmpty(testCase, r.unplaced, ['unplaced: ' strjoin(r.unplaced, '; ')]);
 verifyTrue(testCase, r.ok);
+end
+
+function n = subjectDocCount()
+%SUBJECTDOCCOUNT The documents a converted v1 subject becomes: the organism,
+%   and, where the migration writes it (did2.convert.writesParticipation), its
+%   "participates in" relation to its session ([every subject states its
+%   session], Jess Haley, 2026-12-11), which the round trip accounts for
+%   (did2.convert.roundtrip.subject).
+n = 1 + double(did2.convert.writesParticipation());
 end
 
 function v1 = ndiSubject(localId, description, baseName)

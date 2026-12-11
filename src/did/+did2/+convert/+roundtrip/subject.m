@@ -16,7 +16,9 @@ function [v1, spec] = subject(bodies)
 %   non-empty v1 base.name to entity.name, so it is rebuilt from there and
 %   needs no equivalence.
 %
-%   SPEC.unplaced lists any emitted document that is not one organism entity.
+%   SPEC.unplaced lists any emitted document that is not one organism entity
+%   (or, where membership is stated, its one "participates in" relation to
+%   the v1 session: takeParticipation).
 %
 %   See also did2.convert.roundtrip.check, did2.convert.migrators_j.subject.
 
@@ -28,6 +30,15 @@ spec = struct('equivalents', struct('path', {}, 'values', {}, 'why', {}), ...
     'unplaced', {{}});
 v1 = struct();
 ent = [];
+% where membership is stated, the subject's "participates in" relation to
+% its session ([every subject states its session]): it holds the v1
+% base.session_id, which is rebuilt from the entity
+orgs = find(cellfun(@(b) isEntityOfType(b, 'organism'), bodies), 1);
+if ~isempty(orgs)
+    sid0 = char(did2.convert.sessionOf(bodies{orgs}));
+    [bodies, spec] = takeParticipation(bodies, spec, ...
+        char(did2.document.idOf(bodies{orgs})), sid0);
+end
 for k = 1:numel(bodies)
     b = bodies{k};
     if isEntityOfType(b, 'organism') && isempty(ent)

@@ -448,7 +448,13 @@ if strcmp(did2.convert.acquisitionConfigurationClass(), 'acquisition_configurati
 else
     out = did2.build.document('acquisition_system', f, o{:});
 end
-bodies = [{out}, software, device];
+% [every rig states its session] (Decided by Jess Haley, 2026-12-11,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md): where membership
+% is stated, the rig's device "participates in" (RO:0000056) the session this
+% v1 daqsystem's base.session_id names (private/jParticipatesIn); nothing on
+% a schema that stores the session.
+rels = jParticipatesIn(preBody, edges.device_id, 'daqsystem');
+bodies = [{out}, software, device, rels];
 end
 
 function ids = dependencyFamily(bodyStruct, baseName)

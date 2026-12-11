@@ -147,6 +147,16 @@ for k = 1:numel(out.migrated)
 end
 end
 
+function c = rigClasses(c)
+%RIGCLASSES The classes a converted daqsystem emits: C, and, where membership
+%   is stated and the relation bound (did2.convert.writesParticipation), the rig device's
+%   "participates in" relation to its session ([every rig states its
+%   session], Jess Haley, 2026-12-11; testDaqsystemDeviceParticipatesInItsSession).
+if did2.convert.writesParticipation()
+    c{end+1} = 'directed_relation';
+end
+end
+
 function doc = firstOfClass(out, className)
 doc = [];
 for k = 1:numel(out.migrated)
@@ -488,7 +498,7 @@ function testDaqsystemClassNameNowFoldsToASoftwareEntity(testCase)
 out = runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'}));
 % + the rig's device entity, Jess Haley 2026-11-19 [acquisition system is a
 % device entity] (testDaqsystemMintsTheRigsDevice)
-verifyEqual(testCase, classNames(out), {did2.convert.acquisitionConfigurationClass(), 'software', 'device'});
+verifyEqual(testCase, classNames(out), rigClasses({did2.convert.acquisitionConfigurationClass(), 'software', 'device'}));
 verifyEqual(testCase, out.summary.unconverted_count, 0);
 
 sys = firstOfClass(out, did2.convert.acquisitionConfigurationClass());
@@ -556,6 +566,50 @@ verifyNumElements(testCase, devs, 2);
 verifyNotEqual(testCase, devs{1}.get('base.id'), devs{2}.get('base.id'));
 verifyEqual(testCase, sort(cellfun(@(d) char(did2.unittest.helpers.sessionRead(d, did2.schema.cache.sessionIdOf(d.toStruct()))), ...
     devs, 'UniformOutput', false)), {'session_id_1', 'session_id_2'});
+end
+
+function testDaqsystemDeviceParticipatesInItsSession(testCase)
+% [every rig states its session] (Decided by Jess Haley, 2026-12-11, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): where membership is stated,
+% the rig's device has one "participates in" (RO:0000056) relation to the
+% session of its v1 daqsystem's base.session_id; its id is derived from the
+% device and the session, so two runs agree; the run's notes count it. On a
+% schema that stores the session (did-schema main) nothing is written.
+out = runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'}));
+dev = firstOfClass(out, 'device');
+rels = firstOfClass(out, 'directed_relation');
+if ~did2.convert.writesParticipation()
+    verifyEmpty(testCase, rels, 'no participates_in relation where the session is stored');
+    verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
+        && isfield(out.summary.migration_notes, 'session_participation_stated'));
+    return;
+end
+assertNotEmpty(testCase, rels, 'the rig device states no session');
+rb = rels.toStruct();
+verifyEqual(testCase, did2.document.blockOf(rb, 'directed_relation').relation.node, 'RO:0000056');
+verifyEqual(testCase, depValue(rels, 'child_id'), char(dev.get('base.id')));
+verifyEqual(testCase, depValue(rels, 'parent_id'), 'session_id_1');
+verifyEqual(testCase, out.summary.migration_notes.session_participation_stated.count, 1);
+verifyFalse(testCase, isfield(out.summary.migration_notes, 'session_participation_missing'));
+again = firstOfClass(runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'})), 'directed_relation');
+verifyEqual(testCase, did2.document.idOf(again.toStruct()), did2.document.idOf(rb), ...
+    'the relation''s id is derived, not random');
+% two sessions' rigs: one relation each, to its own session, distinct ids
+a = daqsystemV1('ndi.daq.system.mfdaq', {});
+b = a;
+b.base.id = 'system_id_2';
+b.base.session_id = 'session_id_2';
+two = runJ({a, b});
+parents = {};
+ids = {};
+for k = 1:numel(two.migrated)
+    if strcmp(did2.unittest.helpers.classKey(two.migrated{k}), 'directed_relation')
+        parents{end+1} = depValue(two.migrated{k}, 'parent_id'); %#ok<AGROW>
+        ids{end+1} = char(did2.document.idOf(two.migrated{k}.toStruct())); %#ok<AGROW>
+    end
+end
+verifyEqual(testCase, sort(parents), {'session_id_1', 'session_id_2'});
+verifyNotEqual(testCase, ids{1}, ids{2});
 end
 
 function testAnUnnamedRigIsCarriedAsV1AndReportedMalformed(testCase)
@@ -743,7 +797,7 @@ function testDaqsystemFoldsTheThreeEdges(testCase)
 % software beside it, which is what makes software_id's optionality real rather
 % than theoretical.
 out = runJ(daqsystemV1('', {'md_id_1', 'md_id_2'}));
-verifyEqual(testCase, classNames(out), {did2.convert.acquisitionConfigurationClass(), 'device'});
+verifyEqual(testCase, classNames(out), rigClasses({did2.convert.acquisitionConfigurationClass(), 'device'}));
 sys = out.migrated{1};
 verifyFalse(testCase, hasDependency(sys, 'software_id'));
 verifyEqual(testCase, depValue(sys, 'reader_id'), 'reader_id_1');
@@ -830,7 +884,7 @@ function testDaqsystemFoldValidatesUnderVEta(testCase)
 assumeVEtaSchemas(testCase);
 out = runJValidated(daqsystemV1('', {'md_id_1', 'md_id_2'}));
 verifyEqual(testCase, out.summary.quarantine_count, 0, reasonsOf(out));
-verifyEqual(testCase, classNames(out), {did2.convert.acquisitionConfigurationClass(), 'device'});
+verifyEqual(testCase, classNames(out), rigClasses({did2.convert.acquisitionConfigurationClass(), 'device'}));
 end
 
 function testDaqsystemClassNameFoldValidatesUnderVEta(testCase)
@@ -848,7 +902,7 @@ function testDaqsystemClassNameFoldValidatesUnderVEta(testCase)
 assumeVEtaSchemas(testCase);
 out = runJValidated(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'}));
 verifyEqual(testCase, out.summary.quarantine_count, 0, reasonsOf(out));
-verifyEqual(testCase, classNames(out), {did2.convert.acquisitionConfigurationClass(), 'software', 'device'});
+verifyEqual(testCase, classNames(out), rigClasses({did2.convert.acquisitionConfigurationClass(), 'software', 'device'}));
 end
 
 function testTheResidualDaqsystemIsCarriedWholeAsV1(testCase)

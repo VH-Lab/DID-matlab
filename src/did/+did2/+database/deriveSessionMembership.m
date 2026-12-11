@@ -64,6 +64,9 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %                             or an epoch's session; the dataset gives none
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
+%     participates_in         an entity (a subject or a rig), by its
+%                             "participates in" (RO:0000056) relation to a
+%                             session
 %     method                  a method, or a pipeline entity, through an
 %                             interaction that names it by `method_id`; a
 %                             method also through a data body or a
@@ -106,7 +109,16 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   session, epoch or dataset entity is not given sessions this way: a session
 %   is its own, an epoch is its `included_in` session's, the dataset none.
 %   An entity's sessions do not come from its relations ([a relation's
-%   sessions]: no cycle).
+%   sessions]: no cycle), with one exception, below.
+%
+%   A SUBJECT OR A RIG STATES ITS SESSION ([every subject states its
+%   session], [every rig states its session], Jess Haley, 2026-12-11): an
+%   entity that is the child of a "participates in" (RO:0000056) relation
+%   whose parent is a session entity is a member of that session (VIA
+%   `participates_in`), as an epoch is of the session it is `included_in`.
+%   It is read with the memberships interactions imply (step 5), on either
+%   schema (on did-schema main no such relation is written). The relation
+%   itself is untimed and takes its ends' sessions as any relation does.
 %
 %   A BARE-DATE MANIPULATION ([a bare-date manipulation belongs to its
 %   entity's sessions], Jess Haley, 2026-12-10, option b, as relayed to this
@@ -303,6 +315,14 @@ for kX = find(ismember(kinds, {'interaction', 'dated_manipulation'}))
                 addFrom(eX, kX, 'interaction');
             end
         end
+    end
+end
+
+% 5a. a subject or a rig: the sessions it "participates in" ([every subject
+% states its session], [every rig states its session])
+for kX = find(strcmp(kinds, 'relation'))
+    if isVocab(docs(kX).relation, 'relation', 'participates_in')
+        participatesIn(kX);
     end
 end
 
@@ -509,6 +529,26 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 s = lookupFor(e, parent{j});
                 if s > 0 && strcmp(kinds{s}, 'session')
                     addRow(e, parent{j}, 'included_in');
+                end
+            end
+        end
+    end
+
+    function participatesIn(k)
+        % an entity (the child) takes the session its participates_in
+        % relation K names (the parent)
+        child = edgeTargets(docs(k), 'child_id');
+        parent = edgeTargets(docs(k), 'parent_id');
+        for i = 1:numel(child)
+            e = lookup(child{i});
+            if e == 0 || ~strcmp(kinds{e}, 'entity')
+                continue;
+            end
+            read(e, ids{k});
+            for j = 1:numel(parent)
+                s = lookupFor(e, parent{j});
+                if s > 0 && strcmp(kinds{s}, 'session')
+                    addRow(e, parent{j}, 'participates_in');
                 end
             end
         end
