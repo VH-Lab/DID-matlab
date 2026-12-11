@@ -111,7 +111,10 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   whose every end session has a reading on its clock takes the sessions
 %   whose reading overlaps its own (ends inclusive); otherwise it falls back
 %   to every session of its ends, and VIA says so ([a timed relation falls
-%   back to all its ends' sessions]: the fallback is per relation).
+%   back to all its ends' sessions]: the fallback is per relation). A
+%   session's readings are those of the times it names by
+%   `time_reference_id` and of the times whose `frame_id` is the session ([a
+%   session's extent is framed by the session], 2026-12-03).
 %
 %   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
 %   epochs, times, interactions, entities, relations, assertions, standalone
@@ -248,6 +251,7 @@ end
 
 % 6. a relation
 readings = cell(1, n);   % each document's reading, filled on first use
+framedBy = framedTimes();   % a session's times, found by their frame_id
 for kX = find(strcmp(kinds, 'relation') & compute)
     relationSessions(kX);
 end
@@ -523,7 +527,16 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             s = lookupFor(k, sids{i});
             theirs = {};
             if s > 0
-                theirs = readingsOf(k, edgeTargets(docs(s), 'time_reference_id'));
+                % the session's times: those it names (the old shape) and
+                % those framed by it ([a session's extent is framed by the
+                % session]; as [times are linked from the time, not the
+                % epoch] finds an epoch's)
+                read(k, ['in:' sids{i}]);
+                own = edgeTargets(docs(s), 'time_reference_id');
+                if isKey(framedBy, sids{i})
+                    own = unique([own, framedBy(sids{i})], 'stable');
+                end
+                theirs = readingsOf(k, own);
             end
             [same, over] = compareReadings(mine, theirs);
             if ~same
@@ -605,6 +618,21 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 key = ['frame:' strjoin(frames, ',') '|owner:' strjoin(sort(owner), ',')];
             end
             r = {key, lo, hi};
+        end
+    end
+
+    function m = framedTimes()
+        % frame id -> the ids of the time_reference documents framed by it
+        m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+        for i = find(strcmp(kinds, 'time_reference'))
+            f = edgeTargets(docs(i), 'frame_id');
+            for j = 1:numel(f)
+                if isKey(m, f{j})
+                    m(f{j}) = [m(f{j}), ids(i)];
+                else
+                    m(f{j}) = ids(i);
+                end
+            end
         end
     end
 
