@@ -310,8 +310,11 @@
 %                          reading]); the dataset map names the quantity kind.
 %     pyraview           - (extended) the inherited `filter` superclass block now
 %                          splits off ONE `method` document
-%                          (private/jFrequencyFilter), referenced by every level
-%                          body's optional `sampled_body.method_id`. It used to be
+%                          (private/jFrequencyFilter), named by the
+%                          observation's `method_id` ([filter is on the
+%                          statement, not the body], Jess Haley, 2026-12-01;
+%                          by every level body's `sampled_body.method_id`
+%                          before it). It used to be
 %                          discarded outright. It was a `frequency_filter` named by
 %                          `filter_id` (TEAM-SIGN-OFF [frequency_filter], jess
 %                          2026-07-30) until Jess Haley 2026-10-22 [filters are

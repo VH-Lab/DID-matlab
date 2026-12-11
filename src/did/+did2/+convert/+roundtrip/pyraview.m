@@ -136,11 +136,15 @@ for j = 1:nL
 end
 
 % ---- the filter's method ----------------------------------------------------
+% named by the OBSERVATION's method_id ([filter is on the statement, not the
+% body], Jess Haley, 2026-12-01, did-schema did_v2_go_forward_class_audit.md);
+% the level bodies' method_id (the shape before it, [filters are methods]) is
+% still read, so a document migrated before the change rebuilds too
 filt = [];
 nativeRate = [];
-methodIds = unique(methodIds);
+methodIds = unique([edgeIds(obs, 'method_id'), methodIds]);
 if numel(methodIds) > 1
-    spec.unplaced{end+1} = 'the level bodies name different methods';
+    spec.unplaced{end+1} = 'the observation and its level bodies name different methods';
 elseif isscalar(methodIds)
     hit = 0;
     for k = 1:n
@@ -151,7 +155,7 @@ elseif isscalar(methodIds)
         end
     end
     if hit == 0
-        spec.unplaced{end+1} = 'the method the level bodies name was not emitted';
+        spec.unplaced{end+1} = 'the filter method the observation names was not emitted';
     else
         used(hit) = true;
         [filt, nativeRate, bad, nanPaths] = filterBlock(bodies{hit});

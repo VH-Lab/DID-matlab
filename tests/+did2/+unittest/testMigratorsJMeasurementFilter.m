@@ -20,8 +20,12 @@ function tests = testMigratorsJMeasurementFilter
 %     (V_eta_frequency_filter_model_plan.md): the v1 `filter` superclass block on
 %     `pyraview` becomes a REFERENCED document -- band edges, typed gains.
 %     Jess Haley 2026-10-22 [filters are methods]: that document is a `method`
-%     (frequency_filter is deleted) named by each body's sampled_body.method_id.
-%     A loaded schema still declaring filter_id is did2:convert:schemaTooOld.
+%     (frequency_filter is deleted). Decided by Jess Haley, 2026-12-01 [filter
+%     is on the statement, not the body] (did-schema #414): it is named by the
+%     OBSERVATION's method_id; `sampled_body.method_id` is removed and no body
+%     names it (each body's sampled_body.method_id named it before). A loaded
+%     schema still declaring filter_id is did2:convert:schemaTooOld; one whose
+%     observation declares no method_id is did2:convert:noFilterEdge.
 %
 %   THE FIXTURES ARE BUILT FROM THE WRITERS, NOT FROM A DID-SIDE SCHEMA, which is
 %   the standing ground-truth rule. Every field name and value below is copied
@@ -165,8 +169,13 @@ function names = sampledBodyEdges(schemaPath)
 % the edge names the sampled_body.json at SCHEMAPATH (default: the loaded
 % schema) declares, read from its depends_on
 if nargin < 1; schemaPath = did2.schema.cache.shared().schemaPath; end
+names = classFileEdges(schemaPath, 'sampled_body');
+end
+
+function names = classFileEdges(schemaPath, className)
+% the edge names CLASSNAME's own file at SCHEMAPATH declares (its depends_on)
 files = did2.schema.cache.classFilesIn(schemaPath);  % any layout
-s = jsondecode(fileread(files('sampled_body')));
+s = jsondecode(fileread(files(className)));
 names = {};
 if ~isfield(s, 'depends_on') || isempty(s.depends_on); return; end
 d = s.depends_on;
@@ -174,41 +183,35 @@ if isstruct(d); d = num2cell(d); end
 names = cellfun(@(x) char(x.name), d, 'UniformOutput', false);
 end
 
+function names = loadedChainEdges(className)
+% the edges the LOADED schema's CLASSNAME chain declares
+names = {};
+c = did2.schema.cache.shared();
+chain = c.classChain(className);
+for k = 1:numel(chain)
+    sc = c.getClass(chain{k});
+    if ~isfield(sc, 'depends_on') || isempty(sc.depends_on); continue; end
+    d = sc.depends_on;
+    if isstruct(d); d = num2cell(d); end
+    names = [names, cellfun(@(x) char(x.name), d, 'UniformOutput', false)]; %#ok<AGROW>
+end
+end
+
 function tf = loadedSchemaTakesFilterId()
 % a pre-[filters are methods] schema: the loaded sampled_body declares filter_id
 tf = any(strcmp(sampledBodyEdges(), 'filter_id'));
 end
 
-function tf = loadedSchemaTakesMethodId()
-% the method path: the loaded sampled_body declares method_id
-tf = any(strcmp(sampledBodyEdges(), 'method_id'));
-end
-
 function useMethodSchema(testCase)
-% The method path. On a schema whose sampled_body declares method_id (did-schema
-% after [filters are methods]) this is the loaded schema itself; on one that
-% still declares filter_id it is a copy with the edge renamed, so the method
-% path is tested against either did-schema.
-if loadedSchemaTakesMethodId()
-    return;
-end
-assertTrue(testCase, loadedSchemaTakesFilterId(), ...
-    'the loaded sampled_body declares neither method_id nor filter_id');
-src = did2.schema.cache.shared().schemaPath;
-tmp = tempname;
-mkdir(tmp);
-did2.schema.cache.copySchemaSet(src, tmp);
-testCase.addTeardown(@() rmdir(tmp, 's'));
-f = fullfile(tmp, 'sampled_body.json');
-txt = fileread(f);
-txt = strrep(txt, '"name": "filter_id"', '"name": "method_id"');
-txt = strrep(txt, '"must_refer_to_document_class": "frequency_filter"', ...
-    '"must_refer_to_document_class": "method"');
-fid = fopen(f, 'w'); fwrite(fid, txt); fclose(fid);
-did2.schema.cache.setSchemaPath(tmp);
-testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
-assertTrue(testCase, any(strcmp(sampledBodyEdges(tmp), 'method_id')), ...
-    'the renamed copy declares no method_id');
+% The method path: the filter is the OBSERVATION's method_id ([filter is on the
+% statement, not the body], Jess Haley, 2026-12-01), an edge `interaction`
+% declares on did-schema main and on the flat switch alike, so this is the
+% loaded schema itself. (Before that decision the home was the body's
+% method_id, and a schema still declaring filter_id was renamed in a copy.)
+assertTrue(testCase, any(strcmp(loadedChainEdges('observation'), 'method_id')), ...
+    'the loaded observation declares no method_id: the filter has no home');
+assertFalse(testCase, loadedSchemaTakesFilterId(), ...
+    'the loaded sampled_body still declares filter_id (before [filters are methods])');
 end
 
 function m = methodOf(testCase, out)
@@ -467,8 +470,11 @@ end
 
 function useFilterIdSchema(testCase)
 % A pre-[filters are methods] schema: the loaded one when its sampled_body still
-% declares filter_id, else a copy with method_id renamed back to filter_id.
-if loadedSchemaTakesFilterId() && ~loadedSchemaTakesMethodId()
+% declares filter_id, else a copy whose sampled_body declares filter_id: its
+% method_id renamed back (did-schema before [filter is on the statement, not
+% the body]), or, where the body declares no method_id (after it), a filter_id
+% edge added to its empty depends_on.
+if loadedSchemaTakesFilterId()
     return;
 end
 src = did2.schema.cache.shared().schemaPath;
@@ -476,17 +482,68 @@ tmp = tempname;
 mkdir(tmp);
 did2.schema.cache.copySchemaSet(src, tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
-f = fullfile(tmp, 'sampled_body.json');
+files = did2.schema.cache.classFilesIn(tmp);  % any layout
+f = files('sampled_body');
 txt = fileread(f);
-txt = strrep(txt, '"name": "method_id"', '"name": "filter_id"');
-txt = strrep(txt, '"must_refer_to_document_class": "method"', ...
-    '"must_refer_to_document_class": "frequency_filter"');
+if contains(txt, '"name": "method_id"')
+    txt = strrep(txt, '"name": "method_id"', '"name": "filter_id"');
+    txt = strrep(txt, '"must_refer_to_document_class": "method"', ...
+        '"must_refer_to_document_class": "frequency_filter"');
+else
+    txt = regexprep(txt, '"depends_on"\s*:\s*\[\s*\]', ...
+        ['"depends_on": [{"name": "filter_id", "mustBeNonEmpty": false, ' ...
+         '"documentation": "test copy", "must_refer_to_document_class": "frequency_filter"}]'], 'once');
+end
 fid = fopen(f, 'w'); fwrite(fid, txt); fclose(fid);
 did2.schema.cache.setSchemaPath(tmp);
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
 edges = sampledBodyEdges(tmp);
 assertTrue(testCase, any(strcmp(edges, 'filter_id')) && ~any(strcmp(edges, 'method_id')), ...
-    'the copy does not declare filter_id in place of method_id');
+    'the copy''s sampled_body does not declare filter_id (and no method_id)');
+end
+
+function useNoStatementMethodSchema(testCase)
+% A copy of the loaded schema whose `interaction` declares no method_id, so the
+% observation has no home for the filter ([filter is on the statement, not the
+% body], Jess Haley, 2026-12-01).
+src = did2.schema.cache.shared().schemaPath;
+tmp = tempname;
+mkdir(tmp);
+did2.schema.cache.copySchemaSet(src, tmp);
+testCase.addTeardown(@() rmdir(tmp, 's'));
+files = did2.schema.cache.classFilesIn(tmp);  % any layout
+f = files('interaction');
+txt = fileread(f);
+entry = '\{[^{}]*"name"\s*:\s*"method_id"[^{}]*\}';
+txt2 = regexprep(txt, [',\s*' entry], '', 'once');
+if strcmp(txt2, txt)
+    txt2 = regexprep(txt, [entry '\s*,?'], '', 'once');
+end
+fid = fopen(f, 'w'); fwrite(fid, txt2); fclose(fid);
+did2.schema.cache.setSchemaPath(tmp);
+testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
+assertFalse(testCase, any(strcmp(classFileEdges(tmp, 'interaction'), 'method_id')), ...
+    'the copy''s interaction still declares method_id');
+assertFalse(testCase, any(strcmp(loadedChainEdges('observation'), 'method_id')), ...
+    'the copy''s observation chain still declares method_id');
+end
+
+function testWithNoMethodIdOnTheObservationTheFilterFailsLoudly(testCase)
+% [filter is on the statement, not the body] (Jess Haley, 2026-12-01): the
+% filter's home is the owning statement's method_id. A loaded schema whose
+% observation declares none is the pipeline's defect ([pipeline defects are
+% not carries], Jess Haley, 2026-10-26): did2:convert:noFilterEdge, a
+% quarantine, never a carry and never a method on a body.
+did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
+useNoStatementMethodSchema(testCase);
+verifyError(testCase, ...
+    @() did2.convert.migrators_j.pyraview(pyraviewBody(predFilterBlock())), ...
+    'did2:convert:noFilterEdge');
+out = runJ(pyraviewBody(predFilterBlock()));
+assertEqual(testCase, numel(out.quarantine), 1, 'the pyraview fails, it is not carried');
+verifyEqual(testCase, out.quarantine(1).identifier, 'did2:convert:noFilterEdge');
+verifyFalse(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), ...
+    'a schema defect is not a carry');
 end
 
 function testOnASchemaThatStillDeclaresFilterIdTheFilterFailsLoudly(testCase)
@@ -510,7 +567,7 @@ for k = 1:numel(blocks)
         did2.convert.migrators_j.pyraview(pyraviewBody(blocks{k}));
     catch err
         verifySubstring(testCase, err.message, 'loaded schema is too old');
-        verifySubstring(testCase, err.message, 'method_id');
+        verifySubstring(testCase, err.message, 'filter_id');
     end
     % through the pipeline it is a quarantine with that identifier, never a carry
     out = runJ(pyraviewBody(blocks{k}));
@@ -558,13 +615,14 @@ out = runJ(pyraviewBody(blk));
 verifyPyraviewCarried(testCase, out, 'order');
 end
 
-function testAFilterIsAMethodOnceTheBodyTakesMethodId(testCase)
+function testAFilterIsAMethodTheObservationNames(testCase)
 % Jess Haley 2026-10-22 [filters are methods] (N1a): frequency_filter is
 % deleted; the filter is a `method` document (term the design; parameters the
 % band, the passband edges in Hz, the order as a count, ripple / attenuation
-% in dB) and a body's filter_id becomes method_id. The migrator follows the
-% LOADED schema: this runs on it when its sampled_body declares method_id,
-% else on a copy with the edge renamed (useMethodSchema).
+% in dB). INVERTED for [filter is on the statement, not the body] (Jess Haley,
+% 2026-12-01): the OBSERVATION's method_id names it and no body does (was
+% testAFilterIsAMethodOnceTheBodyTakesMethodId, which asserted the bodies'
+% method_id).
 did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 
@@ -616,11 +674,14 @@ m0 = filterMethodOf(testCase, predFilterBlock());
 verifyFalse(testCase, any(strcmp(vars0, 'Digital Sampling Rate')), 'no rate stated');
 verifyFalse(testCase, any(arrayfun(@(x) strcmp(char(x.variable.node), 'NCIT:C142234'), p0)), ...
     'no rate stated (by node)');
+obs = out.migrated{strcmp(names, 'observation+voltage')}.toStruct();
+verifyEqual(testCase, depValue(obs, 'method_id'), did2.document.idOf(m), ...
+    'the observation does not name the filter method');
 bodies = out.migrated(strcmp(names, 'sampled_body'));
 verifyEqual(testCase, numel(bodies), 2);
 for k = 1:numel(bodies)
     sb = bodies{k}.toStruct();
-    verifyEqual(testCase, depValue(sb, 'method_id'), did2.document.idOf(m));
+    verifyEmpty(testCase, depValue(sb, 'method_id'), 'a body names the filter');
     verifyEmpty(testCase, depValue(sb, 'filter_id'));
 end
 end
@@ -629,7 +690,7 @@ function testFilterMethodTermsAreTheRegistryTerms(testCase)
 % V_eta_frequency_filter_model_plan.md, Jess Haley 2026-10-22 [filter terms from
 % Wikidata] and [passband edges paired]: every design, band value and parameter
 % variable the filter method writes is the term registry's node and name.
-% Same schema as testAFilterIsAMethodOnceTheBodyTakesMethodId (useMethodSchema).
+% Same schema as testAFilterIsAMethodTheObservationNames (useMethodSchema).
 did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 
@@ -802,12 +863,14 @@ end
 
 % ===================== the filter method, fact by fact =======================
 % Jess Haley 2026-10-22 [filters are methods]: frequency_filter is deleted and
-% the filter is a `method` document named by sampled_body.method_id. Each test
+% the filter is a `method` document, named by the observation's method_id
+% ([filter is on the statement, not the body], Jess Haley, 2026-12-01; by
+% sampled_body.method_id before it). Each test
 % below asserts on the method document what a frequency_filter test asserted on
 % the frequency_filter (the old tests are removed with the old path, named in
 % each comment): the design term, the band, the passband edges, the order, the
-% ripple and attenuation, and their units. Each runs on the loaded schema when
-% its sampled_body declares method_id, else on a renamed copy (useMethodSchema).
+% ripple and attenuation, and their units. Each runs on the loaded schema
+% (useMethodSchema).
 
 function testFilterBlockBecomesAMethodDocument(testCase)
 % was testFilterBlockBecomesAFrequencyFilterDocument (on frequency_filter)
@@ -904,19 +967,24 @@ verifyFalse(testCase, isfield(did2.document.blockOf(m, 'method'), 'label'));
 verifyFalse(testCase, any(strcmp(vars, 'label')));
 end
 
-function testEveryLevelBodyPointsAtTheOneFilterMethod(testCase)
-% was testEveryLevelBodyPointsAtTheOneFilter (on frequency_filter): method_id rides on every
-% level body, and there is one method document, not one per level
+function testTheObservationNamesTheOneFilterMethodAndNoBodyDoes(testCase)
+% INVERTED for [filter is on the statement, not the body] (Jess Haley,
+% 2026-12-01, did-schema #414): `sampled_body.method_id` is removed; the
+% filter is the owning statement's method_id; a body only stores one value's
+% bytes. Was testEveryLevelBodyPointsAtTheOneFilterMethod (method_id on every
+% level body). Still one method document, not one per level.
 did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 out = runJ(pyraviewBody(predFilterBlock()));
 m = methodOf(testCase, out);
 names = classNames(out);
+obs = out.migrated{strcmp(names, 'observation+voltage')}.toStruct();
+verifyEqual(testCase, depValue(obs, 'method_id'), did2.document.idOf(m));
 bodies = out.migrated(strcmp(names, 'sampled_body'));
 verifyEqual(testCase, numel(bodies), 2);
 for k = 1:numel(bodies)
     s = bodies{k}.toStruct();
-    verifyEqual(testCase, depValue(s, 'method_id'), did2.document.idOf(m));
+    verifyEmpty(testCase, depValue(s, 'method_id'));
     verifyEmpty(testCase, depValue(s, 'filter_id'));
     verifyEqual(testCase, depValue(s, 'owner_id'), 'pv_1');
 end
@@ -957,7 +1025,8 @@ end
 
 function testPyraviewFilterMethodFoldValidates(testCase)
 % was testPyraviewFilterFoldValidates (on frequency_filter): validation ON, so the method document
-% and the bodies' method_id edge have to agree with the schema
+% and the observation's method_id edge ([filter is on the statement, not the
+% body]) have to agree with the schema
 did2.unittest.helpers.pyraviewConversion(testCase);   % [pyraview conversion kept behind a switch]
 useMethodSchema(testCase);
 out = did2.convert.v1_to_v2(pyraviewBody(predFilterBlock()), ...

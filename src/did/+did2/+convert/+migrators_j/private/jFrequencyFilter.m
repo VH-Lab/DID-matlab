@@ -1,6 +1,7 @@
 function [ff, edgeName, unplaced] = jFrequencyFilter(preBody, nativeRate)
 %JFREQUENCYFILTER Build the document a did_v1 `filter` superclass block
-%   becomes, and name the edge a body points at it by. Returns [] when the
+%   becomes, and name the edge the owning statement points at it by ([filter
+%   is on the statement, not the body], below). Returns [] when the
 %   block describes no filter (an all-pass), in which case the caller emits
 %   nothing and adds no edge -- an unresolvable design must never become a
 %   guessed one.
@@ -25,13 +26,22 @@ function [ff, edgeName, unplaced] = jFrequencyFilter(preBody, nativeRate)
 %   invention; 0 occurrences in NDI's ground truth) and the filter is a
 %   `method` document -- term the filter design, parameters the band, the
 %   passband edges in Hz, the filter order (a count), the passband ripple and
-%   stopband attenuation in dB -- and a body's `filter_id` becomes `method_id`.
-%   This builds only the `method` document (EDGENAME 'method_id'). The
-%   frequency_filter path is removed: a LOADED schema whose sampled_body still
-%   declares `filter_id` (did-schema before [filters are methods]) is an error,
-%   did2:convert:schemaTooOld, never a carry and never a frequency_filter
-%   ([pipeline defects are not carries], Jess Haley, 2026-10-26). One that
-%   declares neither edge is an error too (did2:convert:noFilterEdge).
+%   stopband attenuation in dB. This builds only the `method` document
+%   (EDGENAME 'method_id').
+%
+%   THE FILTER IS ON THE STATEMENT, NOT THE BODY. Decided by Jess Haley,
+%   2026-12-01 [filter is on the statement, not the body] (did-schema
+%   did_v2_go_forward_class_audit.md; did-schema #414): `sampled_body.method_id`
+%   is removed; a frequency filter is on the OWNING STATEMENT's `method_id`; a
+%   body only stores one value's bytes. This supersedes the body edge of
+%   [filters are methods]. So the edge EDGENAME names is the caller's
+%   statement's, and the LOADED schema must declare `method_id` on the
+%   `observation` chain (it is `interaction`'s edge); one that does not is
+%   did2:convert:noFilterEdge. The frequency_filter path stays removed: a
+%   loaded schema whose sampled_body still declares `filter_id` (did-schema
+%   before [filters are methods]) is did2:convert:schemaTooOld, never a carry
+%   and never a frequency_filter ([pipeline defects are not carries], Jess
+%   Haley, 2026-10-26).
 %
 %   The band-edges / typed-gain reading below comes from the frequency_filter
 %   model (TEAM-SIGN-OFF, jess, 2026-07-30, V_eta_frequency_filter_model_plan.md),
@@ -249,26 +259,28 @@ end
 if ~isempty(unplaced)
     return;     % the caller carries the document whole as v1
 end
-% The LOADED schema must take the filter as a method. One whose sampled_body
-% still declares filter_id is did-schema before [filters are methods]: that is
-% the pipeline's defect, not the document's, so it is an error, never a carry
-% and never a frequency_filter ([pipeline defects are not carries], Jess Haley,
-% 2026-10-26, did-schema V_eta_go_forward_class_audit.md).
-edges = sampledBodyEdges();
+% The LOADED schema must take the filter as a method on the owning statement
+% ([filter is on the statement, not the body], Jess Haley, 2026-12-01). One
+% whose sampled_body still declares filter_id is did-schema before [filters
+% are methods]: that is the pipeline's defect, not the document's, so it is an
+% error, never a carry and never a frequency_filter ([pipeline defects are not
+% carries], Jess Haley, 2026-10-26, did-schema V_eta_go_forward_class_audit.md).
+if any(strcmp(classEdges('sampled_body'), 'filter_id'))
+    error('did2:convert:schemaTooOld', ...
+        ['%s "%s": the loaded schema is too old: its sampled_body declares ' ...
+         '`filter_id` (the frequency_filter model, before [filters are methods], ' ...
+         'Jess Haley 2026-10-22), so the filter has no home. Load a did-schema ' ...
+         'whose observation declares method_id (DID_SCHEMA_PATH); the document ' ...
+         'is not carried for a schema defect.'], ...
+        classOf(preBody), idOf(preBody));
+end
+edges = classEdges('observation');
 if ~any(strcmp(edges, 'method_id'))
-    if any(strcmp(edges, 'filter_id'))
-        error('did2:convert:schemaTooOld', ...
-            ['%s "%s": the loaded schema is too old: its sampled_body declares ' ...
-             '`filter_id` (the frequency_filter model, before [filters are methods], ' ...
-             'Jess Haley 2026-10-22), not `method_id`, so the filter has no ' ...
-             'home. Load a did-schema whose sampled_body declares method_id ' ...
-             '(DID_SCHEMA_PATH); the document is not carried for a schema defect.'], ...
-            classOf(preBody), idOf(preBody));
-    end
     error('did2:convert:noFilterEdge', ...
-        ['%s "%s": the loaded schema''s sampled_body declares no `method_id` ' ...
-         '(edges: %s), so the filter has no home. Load a did-schema whose ' ...
-         'sampled_body declares method_id (DID_SCHEMA_PATH).'], ...
+        ['%s "%s": the loaded schema''s observation declares no `method_id` ' ...
+         '(edges: %s), so the filter has no home ([filter is on the statement, ' ...
+         'not the body]). Load a did-schema whose observation declares ' ...
+         'method_id (DID_SCHEMA_PATH).'], ...
         classOf(preBody), idOf(preBody), strjoin(edges, ', '));
 end
 ff = filterMethod(block, preBody, sampleFrequency, methodName);
@@ -295,12 +307,12 @@ function tf = isNone(raw)
 tf = any(strcmpi(strtrim(raw), {'', 'none'}));
 end
 
-function names = sampledBodyEdges()
-% the edges the loaded schema's sampled_body (its chain) declares. Not wrapped
+function names = classEdges(className)
+% the edges the loaded schema's CLASSNAME (its chain) declares. Not wrapped
 % in a try: a schema that cannot be read fails loudly here.
 names = {};
 c = did2.schema.cache.shared();
-chain = c.classChain('sampled_body');
+chain = c.classChain(className);
 for k = 1:numel(chain)
     s = c.getClass(chain{k});
     if ~isfield(s, 'depends_on') || isempty(s.depends_on); continue; end
