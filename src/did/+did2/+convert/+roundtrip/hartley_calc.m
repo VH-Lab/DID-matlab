@@ -274,11 +274,11 @@ v1.ngrid = ng;
 
 % ---- reverse_correlation ---------------------------------------------------------
 [methodNode, method] = termParts(getIn(did2.document.blockOf(leaf, 'interaction'), 'method', 'term'));
-% [calculator provenance is software and technique] (Decided by Jess Haley,
-% 2026-12-11): the technique term `Hartley reverse correlation` (staged, by
-% name until its node is decided) implies the method as the general term did
+% [Hartley is reverse correlation] (Decided by Jess Haley, 2026-12-11): the
+% technique term wikidata:Q104861664 "reverse correlation technique" implies
+% the method as the general term did (the class says it is Hartley)
 if strcmpi(method, 'ndi.calc.vis.hartley') || sameCurie(methodNode, 'EDAM:operation_2945') ...
-        || strcmpi(method, 'Hartley reverse correlation')
+        || sameCurie(methodNode, 'wikidata:Q104861664')
     v1.reverse_correlation = struct('method', 'Hartley');
     spec.equivalents(end+1) = struct('path', 'reverse_correlation.method', ...
         'values', {{'Hartley', ''}}, 'why', ['implied ([hartley method implied]): ' ...
