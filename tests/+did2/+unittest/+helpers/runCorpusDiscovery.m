@@ -772,11 +772,9 @@ reportPath = did2.unittest.helpers.writeCorpusReport(corpusName, result, reasons
 % a hand-kept list of three fields, so a pass in neither that list nor the
 % exemption below was not gated at all (`epoch_probemap_fold`,
 % `clock_alignment_fold`). Now every guarded pass is fatal unless it is named in
-% `batchPassExempt`, which holds the exemption recorded below, unchanged.
-% THE EXEMPTION BELOW IS KEPT AS WRITTEN; changing it is the team's call.
-% `lawn_plate_subjects` is named in it but is not a pass this file composes, so
-% it is not in `batchPassExempt` (an exemption must name a composed pass,
-% tools/test_batch_pass_wiring.py).
+% `batchPassExempt`. The exemption recorded below is kept as history; its exit
+% condition is met and `batchPassExempt` is empty (see the note at the list).
+% `lawn_plate_subjects`, named in it, is not a pass this file composes.
 % FIVE PASSES ARE DELIBERATELY NOT IN THIS LIST, and saying so is the point --
 % an omission nobody wrote down is the thing this whole file exists to stop.
 % THIS COUNT SAID "THREE" AND WAS WRONG WHILE SAYING SO, which is the failure in
@@ -800,9 +798,18 @@ reportPath = did2.unittest.helpers.writeCorpusReport(corpusName, result, reasons
 % them 2026-08-11 saved the artifact; leaving them out of this list would have
 % quietly DOWNGRADED two hard failures into log lines, which is a regression
 % wearing the costume of a safety improvement.
-batchPassExempt = {'response_parameters_fold', 'openminds_citations', ...
-                   'generic_file_fold', 'valid_interval_decompose', ...
-                   'region_part_resolution'};
+% THE EXEMPTION ABOVE HAS MET ITS OWN EXIT CONDITION, so `batchPassExempt` is
+% now EMPTY (2026-12-11). It was written by Claude, not decided by the team, and
+% it said "Move them into this list once a real corpus run has reported them
+% green". Corpus run 48675896604 (DID-matlab #641, head e2b08115) reported every
+% one of the five green on JH, 20211116, B, Dab and PRED: each corpus summary
+% has `ran: true` and no `pass_failed` for response_parameters_fold,
+% openminds_citations, generic_file_fold, valid_interval_decompose and
+% region_part_resolution, and each gate line reads "0 carry a pass failure".
+% So every guarded pass is now fatal here. The mechanism stays: a future
+% exemption is a named entry in this list, which
+% tools/test_batch_pass_wiring.py only lets shrink.
+batchPassExempt = {};
 batchPassGateFailure = '';
 try
     did2.unittest.helpers.requireBatchPassesSucceeded(corpusName, result, ...

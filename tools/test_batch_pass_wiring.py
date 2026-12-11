@@ -1004,11 +1004,16 @@ _EXEMPT_LIST = re.compile(r"batchPassExempt\s*=\s*\{(.*?)\}", re.S)
 # list (runCorpusDiscovery: "FIVE PASSES ARE DELIBERATELY NOT IN THIS LIST";
 # testCorpusPRED: "NOTE, not a change"). Adding one here is a change of gate
 # and needs the team, not an edit.
+# NOW EMPTY at both (2026-12-11): those exemptions' own exit condition ("once a
+# real corpus run has reported them green") was met by corpus run 48675896604
+# (DID-matlab #641, head e2b08115), where all five reported `ran: true` and no
+# `pass_failed` on JH, 20211116, B, Dab and PRED. Was: runCorpusDiscovery
+# response_parameters_fold, openminds_citations, generic_file_fold,
+# valid_interval_decompose, region_part_resolution; testCorpusPRED
+# response_parameters_fold, openminds_citations.
 RECORDED_EXEMPT = {
-    "runCorpusDiscovery": {"response_parameters_fold", "openminds_citations",
-                           "generic_file_fold", "valid_interval_decompose",
-                           "region_part_resolution"},
-    "testCorpusPRED": {"response_parameters_fold", "openminds_citations"},
+    "runCorpusDiscovery": set(),
+    "testCorpusPRED": set(),
 }
 
 

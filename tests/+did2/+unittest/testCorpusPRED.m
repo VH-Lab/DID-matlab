@@ -488,12 +488,18 @@ did2.unittest.helpers.writeCorpusReport('PRED', result, reasons);
 % a hand-kept list of four fields, so a pass in neither that list nor the note
 % above was not gated at all: in corpus run 48655007217
 % `did2.convert.resolveValidIntervals` threw here and PRED passed. Now every
-% guarded pass is fatal unless it is named in `batchPassExempt`, which holds the
-% passes the note above names, unchanged (changing them is the team's call).
-% `lawn_plate_subjects` is named there but is not a pass this file composes, so
-% it is not in `batchPassExempt` (an exemption must name a composed pass,
-% tools/test_batch_pass_wiring.py).
-batchPassExempt = {'response_parameters_fold', 'openminds_citations'};
+% guarded pass is fatal unless it is named in `batchPassExempt`. The note above
+% is kept as history; `lawn_plate_subjects`, named there, is not a pass this
+% file composes.
+% THE NOTE ABOVE HAS MET ITS OWN CONDITION ("never been executed"), so
+% `batchPassExempt` is now EMPTY (2026-12-11). Corpus run 48675896604
+% (DID-matlab #641, head e2b08115) executed both on PRED and on JH, 20211116,
+% B and Dab, and reported them green: `ran: true` and no `pass_failed` for
+% response_parameters_fold and openminds_citations in every corpus summary,
+% and the gate line "[PRED] ... 0 carry a pass failure". Every guarded pass is
+% now fatal here. The mechanism stays; tools/test_batch_pass_wiring.py only
+% lets this list shrink.
+batchPassExempt = {};
 batchPassGateFailure = '';
 try
     did2.unittest.helpers.requireBatchPassesSucceeded('PRED', result, ...
