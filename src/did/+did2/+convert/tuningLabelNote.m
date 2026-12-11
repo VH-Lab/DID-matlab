@@ -18,7 +18,8 @@ function varargout = tuningLabelNote(direction, varargin)
 %   carried field of the migrated curve DOCID (v1 class
 %   `stimulus_tuningcurve`, field `independent_variable_label`, register row
 %   carry-207, did2.convert.migrationReport('carriedField', ...)). An empty
-%   LABEL lists nothing. The migrator (jTuningCurve via jCalculation) carries
+%   LABEL lists nothing, and removes a label carried for DOCID earlier in the
+%   run (the latest migration of an id is the one reported). The migrator (jTuningCurve via jCalculation) carries
 %   it only when the label is not already restated by the axis terms
 %   ([display label compared loosely], 2026-11-10: case and '_' versus space
 %   aside).
@@ -43,6 +44,9 @@ switch direction
         docId = textOf(varargin{1});
         label = varargin{2};
         if isempty(label)
+            % none to carry: the run's report keeps no label for DOCID (one a
+            % migration of the same id carried earlier in the run is removed)
+            did2.convert.migrationReport('placedField', docId, 'independent_variable_label');
             return;
         end
         % carry-register: carry-207

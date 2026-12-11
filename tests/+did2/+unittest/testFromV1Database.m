@@ -66,7 +66,7 @@ cleanup = onCleanup(@() db.close()); %#ok<NASGU>
 % the 3 migrated documents, the run's `migration` document and its report
 % ([migration record writer], Jess Haley, 2026-11-01: a DID-only run writes
 % its own record)
-verifyEqual(testCase, db.count(), 3 + 2);
+verifyEqual(testCase, db.count(), 3 + 2 + numel(result.migration_record.tool_ids));   % + the tool's software entity where the schema names it ([migration record restored])
 end
 
 % ---- dumbjsondb -> v2 ----
@@ -88,7 +88,7 @@ verifyEqual(testCase, result.summary.quarantine_count, 0);
 
 db = did2.database.sqlitedb(testCase.TestData.dstPath);
 cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-verifyEqual(testCase, db.count(), 2 + 2);   % + the migration record
+verifyEqual(testCase, db.count(), 2 + 2 + numel(result.migration_record.tool_ids));   % + the migration record (and its tool)
 end
 
 % ---- the migration record ----
@@ -117,15 +117,24 @@ m = db.get(rec.migration_id);
 verifyEqual(testCase, m.className(), 'migration');
 method = m.get('migration.method');
 verifyEqual(testCase, char(method.term.node), 'EDAM:operation_3434');
-names = arrayfun(@(p) char(p.variable.name), method.parameters, 'UniformOutput', false);
-% (the stored list reads back as a column)
-% INVERTED 2026-11-30 ([migration record writes no format parameters], Jess
-% Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
-% "source format" (did_v1) and "target format" (did_v2) parameters are no
-% longer written
-verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
-verifyEqual(testCase, char(method.parameters(1).text), 'DID-matlab');
 ms = m.toStruct();
+if migrationDeclares('software_id')
+    % [migration record restored] (Jess Haley, 2026-12-11): the tool is the
+    % software entity the record names by software_id, written with it
+    verifyTrue(testCase, ~isfield(method, 'parameters') || isempty(method.parameters));
+    verifyNotEmpty(testCase, rec.tool_ids);
+    verifyEqual(testCase, edgeValue(ms, 'software_id'), rec.tool_ids{1});
+    verifyEqual(testCase, db.get(rec.tool_ids{1}).className(), 'entity');
+else
+    names = arrayfun(@(p) char(p.variable.name), method.parameters, 'UniformOutput', false);
+    % (the stored list reads back as a column)
+    % INVERTED 2026-11-30 ([migration record writes no format parameters], Jess
+    % Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+    % "source format" (did_v1) and "target format" (did_v2) parameters are no
+    % longer written
+    verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
+    verifyEqual(testCase, char(method.parameters(1).text), 'DID-matlab');
+end
 % the session the record belongs to: its stored session_id edge, or, on a
 % schema that states membership, the anchor the migration noted
 % (did2.convert.sessionOf; verifyNoStoredSession checks nothing is stored)
@@ -161,7 +170,8 @@ verifyNumElements(testCase, rec.report_ids, 2);
 verifyNumElements(testCase, rec.report, 2);
 db = did2.database.sqlitedb(testCase.TestData.dstPath);
 cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-verifyEqual(testCase, db.count(), 3 + 2 * 2, 'three documents, two records and two reports');
+verifyEqual(testCase, db.count(), 3 + 2 * 2 + numel(result.migration_record.tool_ids), ...
+    'three documents, two records and two reports (and the one tool both name)');
 anchors = cell(1, 2);
 docs = zeros(1, 2);
 for k = 1:2
@@ -324,7 +334,7 @@ verifyEqual(testCase, result.summary.migrated_count, 1);
 
 db = did2.database.sqlitedb(testCase.TestData.dstPath);
 cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-verifyEqual(testCase, db.count(), 1 + 2);   % + the migration record
+verifyEqual(testCase, db.count(), 1 + 2 + numel(result.migration_record.tool_ids));   % + the migration record (and its tool)
 end
 
 % ---- bad source ----
@@ -449,7 +459,9 @@ function v = edgeValue(ms, name)
 v = '';
 if ~isfield(ms, 'depends_on') || isempty(ms.depends_on); return; end
 hit = find(strcmp({ms.depends_on.name}, name), 1);
-if ~isempty(hit); v = char(ms.depends_on(hit).value); end
+if isempty(hit); return; end
+e = ms.depends_on(hit);
+if isfield(e, 'value'); v = char(e.value); elseif isfield(e, 'document_id'); v = char(e.document_id); end
 end
 
 function verifyMigrationTool(testCase, ms, tools, localId)

@@ -307,6 +307,10 @@ end
 if ~isempty(pyramidType)
     tail{end+1} = sprintf('NGFF multiscales type "%s"', pyramidType);
 end
+% the latest migration of an id is the one reported: drop what an earlier one
+% carried
+did2.convert.migrationReport('placedField', obsId, 'pyramid_name');
+did2.convert.migrationReport('placedField', obsId, 'pyramid_type');
 if carryStore && ~isempty(pyramidName)
     % carry-register: carry-208
     did2.convert.migrationReport('carriedField', obsId, 'lightsheetZarrPyramid', ...
