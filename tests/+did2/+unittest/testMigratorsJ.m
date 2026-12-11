@@ -2200,15 +2200,27 @@ end
 
 function testImageStackFormatOntologyIsTheBodysFormat(testCase)
 % [image file details placed]: an imageStack's `formatOntology` is the body's
-% `format` (it was dropped as derivable)
-v1 = foldableBehaviourImageStack();
-v1.imageStack.formatOntology = 'NCIT:C85437';
-out = runJ(v1);
-body = firstOfClassJ(out.migrated, 'sampled_body');
-assertNotEmpty(testCase, body);
-fmt = body.get('data_body.format');
-if isstruct(fmt); fmt = fmt.node; end
-verifyEqual(testCase, char(fmt), 'NCIT:C85437');
+% `format` (it was dropped as derivable). CHANGED 2026-12-11 ([image formats
+% are the EDAM rows; Dab MAT layout] (1), Decided by Jess Haley, did-schema
+% did_v2_go_forward_class_audit.md): an NCIT format is written as its EDAM term
+% (NCIT:C85437 Portable Network Graphics -> EDAM:format_3603 PNG); a format
+% with no pair is written as it is
+pairs = {'NCIT:C85437', 'EDAM:format_3603'; 'NCIT:C70631', 'EDAM:format_3591'; ...
+    'NCIT:C190180', 'EDAM:format_3997'; 'EDAM:format_3591', 'EDAM:format_3591'};
+for k = 1:size(pairs, 1)
+    v1 = foldableBehaviourImageStack();
+    v1.imageStack.formatOntology = pairs{k, 1};
+    out = runJ(v1);
+    body = firstOfClassJ(out.migrated, 'sampled_body');
+    assertNotEmpty(testCase, body);
+    fmt = body.get('data_body.format');
+    if isstruct(fmt); fmt = fmt.node; end
+    verifyEqual(testCase, char(fmt), pairs{k, 2}, pairs{k, 1});
+    % and the round trip reads the EDAM term back as v1's NCIT spelling
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyTrue(testCase, any(strcmp('imageStack.formatOntology', [r.matched, r.equivalent])), ...
+        pairs{k, 1});
+end
 end
 
 % ---- the subject-less did_v1 `image`: refused, because it cannot pass through --
