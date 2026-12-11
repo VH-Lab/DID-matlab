@@ -265,8 +265,10 @@ verifyFalse(testCase, db.has('O3'));
 verifyFalse(testCase, db.has('R_part'));
 verifyEqual(testCase, db.count(), 23);
 % with no interaction naming it, C is walked ([session index walks
-% relations], Jess Haley, 2026-12-11): M is located_in C, a relation whose
-% row passes context, so C is in M's sessions (before the decision: none)
+% relations], [relations place by link and by containment], Jess Haley,
+% 2026-12-11): M is located_in C, so C, its parent, is in M's sessions, and C
+% is part_of M, a containment row, so C is in M's sessions (before the
+% decision: none)
 verifyEqual(testCase, db.sessionsOf('C'), db.sessionsOf('M'));
 verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'});
 verifyTrue(testCase, db.verifySessionMembership().same);
@@ -290,8 +292,9 @@ db = testCase.TestData.db;
 db.add(graph(), 'Validate', false);
 db.remove('O3');   % the only interaction naming C
 verifyEqual(testCase, db.sessionsOf('O3'), {});
-% C is then walked to M's sessions through located_in, which passes context
-% ([session index walks relations], Jess Haley, 2026-12-11; before it, none)
+% C is then walked to M's sessions: the parent of located_in from M, and the
+% child of part_of to M ([session index walks relations], [relations place by
+% link and by containment], Jess Haley, 2026-12-11; before them, none)
 verifyEqual(testCase, db.sessionsOf('C'), db.sessionsOf('M'));
 verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'});
 verifyFalse(testCase, any(strcmp(db.sessionMembers('S2'), 'O3')));
@@ -872,14 +875,18 @@ v = struct('start', struct('seconds', s), 'end', struct('seconds', e));
 end
 
 function txt = bindingRegistry()
+% each row's `passes` and its `places_child_in_parent_sessions` ([session
+% placement is its own column], [relations place by link and by
+% containment], Jess Haley, 2026-12-11)
 rows = {
-    'BFO:0000050', 'part of', 'assertions'
-    'RO:0001025', 'located in', 'context'
-    'RO:0002350', 'member of', 'distributive'
-    'schema:isPartOf', 'isPartOf', 'nothing'
+    'BFO:0000050', 'part of', 'assertions', true
+    'RO:0001025', 'located in', 'context', true
+    'RO:0002350', 'member of', 'distributive', false
+    'schema:isPartOf', 'isPartOf', 'nothing', false
     };
 rb = struct('relation', cellfun(@(n, m) struct('node', n, 'name', m), rows(:, 1), rows(:, 2), ...
-    'UniformOutput', false), 'class', 'directed_relation', 'passes', rows(:, 3));
+    'UniformOutput', false), 'class', 'directed_relation', 'passes', rows(:, 3), ...
+    'places_child_in_parent_sessions', rows(:, 4));
 % did-schema's closed list of session-less kinds ([dataset-level documents
 % have no session membership], Jess Haley, 2026-12-10)
 t = @(node, name) struct('entity_type', struct('node', node, 'name', name));

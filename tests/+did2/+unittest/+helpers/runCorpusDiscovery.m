@@ -792,9 +792,11 @@ end
 
 % WALKED SESSIONS, the acceptance census of [session index walks relations]
 % (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): every
-% entity the session index places by walking `context` relations, its derived
-% sessions against its v1 source's base.session_id, every mismatch by id.
-% REPORT ONLY, denominator first; best-effort.
+% entity the session index places by walking relations ([relations place by
+% link and by containment]), its derived sessions against its v1 source's
+% base.session_id, every mismatch by id, and apart the parts placed in
+% sessions of their whole that v1 did not record. REPORT ONLY, denominator
+% first; best-effort.
 try
     bpo = [];
     if isfield(result, 'batch_pass_outputs'); bpo = result.batch_pass_outputs; end
@@ -812,6 +814,12 @@ try
             '%d entit(ies) still in no session\n'], corpusName, ws.documents, ws.entities, ...
             ws.walked, ws.compared, ws.agree, ws.agree_and_more, ws.mismatch, ...
             ws.no_v1_source, ws.v1_no_session, ws.not_walked_entities);
+        fprintf(['    by containment: %d part(s) placed in the sessions of their whole; ' ...
+            '%d of the compared in a session v1 did not record\n'], ws.containment_walked, ...
+            ws.containment_beyond_v1);
+        for i = 1:numel(ws.containment_beyond_v1_ids)
+            fprintf('    part beyond v1: %s\n', ws.containment_beyond_v1_ids{i});
+        end
         for i = 1:numel(ws.mismatches)
             m = ws.mismatches(i);
             fprintf('    %-14s %s: derived {%s}, v1 %s (v1 %s)\n', m.kind, m.id, ...

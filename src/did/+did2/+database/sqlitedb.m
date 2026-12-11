@@ -164,6 +164,7 @@ classdef sqlitedb < handle
         queryableBootstrapOk (1,1) logical = false
         membershipMode = ''          % 'session_id', 'stated', or '' (no schema to ask)
         passesCache = []             % the binding registry's `passes`, read once (passesMap)
+        placementCache = []          % the registry's session placement columns, read once (placementRules)
         rebuildFraction = 0.01       % stated mode: a batch over this share of the database rebuilds the index
         rebuildCap = 200             % stated mode: a batch remove over this many documents rebuilds it
         membershipUpkeep = struct('incremental', 0, 'full', 0, 'derived', 0, 'widened', 0, 'last', {{}})   % test hook
@@ -986,7 +987,7 @@ classdef sqlitedb < handle
             nDocs = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
             if strcmp(mode, 'stated')
                 [rows, ~, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(), obj.passesMap(), [], true);
+                    obj.membershipFacts(), obj.passesMap(), [], true, obj.placementRules());
                 rebuiltRows = strcat(rows.document_id, '|', rows.session_id, '|', rows.via);
                 rebuiltDeps = strcat(deps.document_id, '|', deps.dep);
             else
@@ -1100,7 +1101,7 @@ classdef sqlitedb < handle
             facts = obj.membershipFacts();
             [rows, derivation] = did2.database.deriveSessionMembership( ...
                 facts, obj.passesMap(), [], ...
-                strcmp(obj.effectiveMembershipMode(), 'stated'));
+                strcmp(obj.effectiveMembershipMode(), 'stated'), obj.placementRules());
             kinds = did2.database.sessionLessKinds('');
             try
                 kinds = did2.database.sessionLessKinds(obj.resolveSchemaCache().schemaPath);
@@ -2741,7 +2742,7 @@ classdef sqlitedb < handle
             mksqlite(obj.dbid, 'DELETE FROM session_membership_deps');
             if strcmp(mode, 'stated')
                 [rows, derivation, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(), obj.passesMap(), [], true);
+                    obj.membershipFacts(), obj.passesMap(), [], true, obj.placementRules());
                 obj.writeMembership(rows, deps);
             else
                 mksqlite(obj.dbid, ['INSERT OR IGNORE INTO session_membership' ...
@@ -2846,6 +2847,7 @@ classdef sqlitedb < handle
                 obj.edgeTargetsOf(affected), obj.edgeSourcesOf(affected)];
             region = obj.storedIds(region);
             passes = obj.passesMap();
+            place = obj.placementRules();
             while true
                 presetIds = setdiff(region, affected);
                 preset = containers.Map('KeyType', 'char', 'ValueType', 'any');
@@ -2862,7 +2864,7 @@ classdef sqlitedb < handle
                     end
                 end
                 [rows, ~, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(region), passes, preset, true);
+                    obj.membershipFacts(region), passes, preset, true, place);
                 isIn = strncmp(deps.dep, 'in:', 3);
                 inIds = cellfun(@(x) x(4:end), deps.dep(isIn), 'UniformOutput', false);
                 wanted = [reshape(deps.dep(~isIn), 1, []), obj.edgeSourcesOf(reshape(inIds, 1, []))];
@@ -3051,6 +3053,24 @@ classdef sqlitedb < handle
                     m(char(t.name)) = char(b.passes);
                 end
             end
+        end
+
+        function p = placementRules(obj)
+            % the binding registry's session placement columns and its
+            % session-less kinds (did2.database.relationPlacement: [session
+            % placement is its own column], [relations place by link and by
+            % containment]), read once per open database; empty when the
+            % registry is not found
+            if ~isempty(obj.placementCache)
+                p = obj.placementCache;
+                return;
+            end
+            p = did2.database.relationPlacement('');
+            try
+                p = did2.database.relationPlacement(obj.resolveSchemaCache().schemaPath);
+            catch
+            end
+            obj.placementCache = p;
         end
 
         function derivedDeleteRow(obj, namespace, scope, key)

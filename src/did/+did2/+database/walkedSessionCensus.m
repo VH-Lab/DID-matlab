@@ -16,14 +16,18 @@ function report = walkedSessionCensus(migrated, bodies, sourceOutputs, batchPass
 %
 %   The session index of MIGRATED is derived as the database derives it
 %   (did2.database.deriveSessionMembership, stated mode, with the binding
-%   registry's `passes`); the entities it places by the walk (VIA
-%   relation_context) are compared with the base.session_id of the v1 body
-%   each came from (its source, by the two output lists).
+%   registry's `passes` and its placement columns: [session placement is its
+%   own column], [relations place by link and by containment], Jess Haley,
+%   2026-12-11); the entities it places by the walk (VIA relation_link or
+%   relation_containment) are compared with the base.session_id of the v1
+%   body each came from (its source, by the two output lists).
 %
 %   Options:
-%     Passes  containers.Map relation node/name -> passes (default: read
-%             from the loaded schema's binding registry)
-%     Stated  logical (default: did2.schema.cache.shared().sessionIsStated())
+%     Passes     containers.Map relation node/name -> passes (default: read
+%                from the loaded schema's binding registry)
+%     Placement  the struct did2.database.relationPlacement returns
+%                (default: read from the loaded schema's binding registry)
+%     Stated     logical (default: did2.schema.cache.shared().sessionIsStated())
 %
 %   REPORT, denominator first:
 %     measured        false when membership is not stated (nothing walks):
@@ -39,6 +43,14 @@ function report = walkedSessionCensus(migrated, bodies, sourceOutputs, batchPass
 %     v1_no_session   walked entities whose v1 source has no base.session_id
 %     mismatches      struct array (id, derived, v1_session, v1_id) of every
 %                     mismatch, and of every agree_and_more (field `kind`)
+%     containment_walked  walked entities given sessions as the child of a
+%                     containment row (VIA relation_containment): parts
+%                     placed in the sessions of their whole
+%     containment_beyond_v1  of the compared, parts placed by containment
+%                     in a session that is not their v1 session (whether a
+%                     part takes sessions of its whole from before it
+%                     existed, [relations place by link and by containment])
+%     containment_beyond_v1_ids  their ids
 %     not_walked_entities  v2 entities with no session at all after the walk
 %
 %   See also did2.database.deriveSessionMembership.
@@ -49,6 +61,7 @@ arguments
     sourceOutputs = []
     batchPassOutputs = []
     options.Passes = []
+    options.Placement = []
     options.Stated = []
 end
 
@@ -56,7 +69,8 @@ report = struct('measured', false, 'documents', numel(migrated), 'entities', NaN
     'walked', NaN, 'compared', NaN, 'agree', NaN, 'agree_and_more', NaN, 'mismatch', NaN, ...
     'no_v1_source', NaN, 'v1_no_session', NaN, ...
     'mismatches', struct('id', {}, 'kind', {}, 'derived', {}, 'v1_session', {}, 'v1_id', {}), ...
-    'not_walked_entities', NaN);
+    'not_walked_entities', NaN, 'containment_walked', NaN, 'containment_beyond_v1', NaN, ...
+    'containment_beyond_v1_ids', {{}});
 stated = options.Stated;
 if isempty(stated)
     stated = false;
@@ -72,6 +86,14 @@ passes = options.Passes;
 if isempty(passes)
     passes = registryPasses();
 end
+place = options.Placement;
+if isempty(place)
+    place = did2.database.relationPlacement('');
+    try
+        place = did2.database.relationPlacement(did2.schema.cache.shared().schemaPath);
+    catch
+    end
+end
 
 n = numel(migrated);
 facts = repmat(struct('id', '', 'chain', {{}}, 'edges', struct('name', {}, 'target', {}), ...
@@ -80,13 +102,16 @@ facts = repmat(struct('id', '', 'chain', {{}}, 'edges', struct('name', {}, 'targ
 for k = 1:n
     facts(k) = factOf(migrated{k}, k);
 end
-[rows, derivation] = did2.database.deriveSessionMembership(facts, passes, [], true);
+[rows, derivation] = did2.database.deriveSessionMembership(facts, passes, [], true, place);
 report.measured = true;
 isEntity = arrayfun(@(f) any(strcmp(f.chain, 'entity')) && ~f.v1, facts);
 report.entities = nnz(isEntity);
-walkedIds = unique(rows.document_id(strcmp(rows.via, 'relation_context')));
+isWalk = ismember(rows.via, {'relation_link', 'relation_containment'});
+walkedIds = unique(rows.document_id(isWalk));
 walkedIds = reshape(walkedIds, 1, []);
 report.walked = numel(walkedIds);
+isPart = strcmp(rows.via, 'relation_containment');
+report.containment_walked = numel(unique(rows.document_id(isPart)));
 member = unique(rows.document_id);
 report.not_walked_entities = nnz(isEntity & ~ismember({facts.id}, member));
 report.derivation = derivation;
@@ -122,7 +147,7 @@ if isstruct(batchPassOutputs)
 end
 
 report.compared = 0; report.agree = 0; report.agree_and_more = 0; report.mismatch = 0;
-report.no_v1_source = 0; report.v1_no_session = 0;
+report.no_v1_source = 0; report.v1_no_session = 0; report.containment_beyond_v1 = 0;
 for k = 1:numel(walkedIds)
     id = walkedIds{k};
     derived = reshape(unique(rows.session_id(strcmp(rows.document_id, id))), 1, []);
@@ -142,6 +167,11 @@ for k = 1:numel(walkedIds)
         continue;
     end
     report.compared = report.compared + 1;
+    fromWhole = reshape(unique(rows.session_id(isPart & strcmp(rows.document_id, id))), 1, []);
+    if any(~strcmp(fromWhole, v1sid))
+        report.containment_beyond_v1 = report.containment_beyond_v1 + 1;
+        report.containment_beyond_v1_ids{end+1} = id;
+    end
     if isequal(derived, {v1sid})
         report.agree = report.agree + 1;
         continue;

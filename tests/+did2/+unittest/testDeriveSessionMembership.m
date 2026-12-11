@@ -296,16 +296,24 @@ rows = did2.database.deriveSessionMembership(bare, passes(), [], true);
 verifyFalse(testCase, any(strcmp(rows.document_id, 'P')));
 end
 
-function testTheIndexWalksContextRelations(testCase)
-% [session index walks relations] (Jess Haley, 2026-12-11): an entity that
-% no interaction names and that states no "participates in" is in every
-% session of an entity it is related to through a relation whose binding row
-% passes `context`, transitively, either direction; only where membership is
-% stated. Here the patch PA participates in S1 and is located in the plate
-% PL; the cohort G is located in PL, so PL and then G are in S1. M, named by
-% interactions in S1 and S2, is located in Z (in S3 by participates_in) and
-% is not walked: an entity with a session of its own keeps it. Y is related
-% to PL by a relation that passes nothing and gets no session.
+function testTheIndexWalksRelationsByLinkAndContainment(testCase)
+% [session index walks relations], [session placement is its own column],
+% [relations place by link and by containment] (Jess Haley, 2026-12-11): an
+% entity that no interaction names and that states no "participates in" is
+% placed by its relations, whatever their `passes`: (1) on every relation the
+% parent (each end of an undirected one) is in the sessions of the child
+% (VIA relation_link); (2) on a row whose `places_child_in_parent_sessions`
+% says yes, the child is also in the parent's sessions (VIA
+% relation_containment); a parent of a session-less kind is not placed;
+% transitively; only where membership is stated.
+% Here the patch PA participates in S1 and is located in the plate PL, so PL
+% is in S1 by link; the cohort GC is located in PL (a containment row), so
+% GC is in S1 by containment. PA is an instance of the strain ST (no
+% containment) and is paired with K (undirected), so ST and K are in S1 by
+% link. PA is the subject of the protocol PR, a session-less kind: PR gets no
+% session. M, named by interactions in S1 and S2, is located in Z (in S3 by
+% participates_in): neither is walked. Y is connected to PL by a row that is
+% not marked here: PL takes Y's sessions (none), Y takes none of PL's.
 pin = struct('node', 'RO:0000056', 'name', 'participates in');
 loc = term('RO:0001025');
 docs = [instantGraph(), ...
@@ -315,34 +323,79 @@ docs = [instantGraph(), ...
     fact('GC', {'entity', 'base'}, {}, 'type', term('NCIT:C43359')), ...
     fact('Z', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
     fact('Y', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('ST', {'entity', 'base'}, {}, 'type', term('NCIT:C14419')), ...
+    fact('K', {'entity', 'base'}, {}, 'type', term('OBI:0001876')), ...
+    fact('PR', {'entity', 'base'}, {}, 'type', term('OBI:0000272')), ...
     fact('PAp', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'S1'}, 'relation', pin), ...
     fact('Zp', {'directed_relation', 'relation', 'base'}, {'child_id', 'Z', 'parent_id', 'S3'}, 'relation', pin), ...
     fact('PAl', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'PL'}, 'relation', loc), ...
     fact('GCl', {'directed_relation', 'relation', 'base'}, {'child_id', 'GC', 'parent_id', 'PL'}, 'relation', loc), ...
     fact('Ml', {'directed_relation', 'relation', 'base'}, {'child_id', 'M', 'parent_id', 'Z'}, 'relation', loc), ...
     fact('Yn', {'directed_relation', 'relation', 'base'}, {'child_id', 'Y', 'parent_id', 'PL'}, ...
-        'relation', term('RO:0002170'))];
-p = containers.Map({'RO:0002350', 'RO:0001025', 'RO:0002170'}, {'distributive', 'context', 'nothing'});
-[rows, report, deps] = did2.database.deriveSessionMembership(docs, p, [], true);
+        'relation', term('RO:0002170')), ...
+    fact('PAi', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'ST'}, ...
+        'relation', term('EMPTY:0000382')), ...
+    fact('PAk', {'undirected_relation', 'relation', 'base'}, {'relatum_id', 'PA', 'relatum_id', 'K'}, ...
+        'relation', term('EMPTY:0000380')), ...
+    fact('PAs', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'PR'}, ...
+        'relation', term('schema:subjectOf'))];
+% every row passes nothing (but member of): the walk does not read `passes`
+p = containers.Map({'RO:0002350', 'RO:0001025', 'RO:0002170'}, {'distributive', 'nothing', 'nothing'});
+place = placement({'RO:0001025', 'BFO:0000050'}, {'OBI:0000272', 'IAO:0000010'});
+[rows, report, deps] = did2.database.deriveSessionMembership(docs, p, [], true, place);
 got = keysOf(rows);
-verifyTrue(testCase, any(strcmp(got, 'PL|S1|relation_context')), 'the plate, from its patch');
-verifyTrue(testCase, any(strcmp(got, 'GC|S1|relation_context')), 'the cohort, through the plate');
+verifyTrue(testCase, any(strcmp(got, 'PL|S1|relation_link')), 'the plate, from its patch');
+verifyTrue(testCase, any(strcmp(got, 'GC|S1|relation_containment')), 'the cohort, in its plate');
+verifyFalse(testCase, any(strcmp(got, 'GC|S1|relation_link')), 'the cohort points at the plate');
+verifyTrue(testCase, any(strcmp(got, 'ST|S1|relation_link')), 'the strain, from its instance');
+verifyTrue(testCase, any(strcmp(got, 'K|S1|relation_link')), 'the other end of an undirected relation');
+verifyFalse(testCase, any(startsWith(got, 'PR|')), 'a session-less parent is not placed');
+verifyEqual(testCase, sort(got(startsWith(got, 'PA|'))), {'PA|S1|participates_in'}, ...
+    'the patch keeps its own session');
 verifyFalse(testCase, any(startsWith(got, 'M|S3|')), 'an entity an interaction names is not walked');
 verifyTrue(testCase, any(strcmp(got, 'Z|S3|participates_in')));
 verifyFalse(testCase, any(startsWith(got, 'Z|S1|')) || any(startsWith(got, 'Z|S2|')), ...
     'an entity that states participates_in is not walked');
-verifyFalse(testCase, any(startsWith(got, 'Y|')), 'a relation passing nothing is not walked');
-verifyEqual(testCase, report.context_walked, 2, 'two entities walked');
+verifyFalse(testCase, any(startsWith(got, 'Y|')), 'a child of an unmarked row takes nothing');
+% the group G of instantGraph, parent of member_of from M, is placed by link
+verifyTrue(testCase, any(strcmp(got, 'G|S1|relation_link')) && any(strcmp(got, 'G|S2|relation_link')));
+verifyEqual(testCase, report.relation_walked, 5, 'PL, GC, ST, K and G walked');
+verifyEqual(testCase, report.link_walked, 4);
+verifyEqual(testCase, report.containment_walked, 1);
 gd = deps.dep(strcmp(deps.document_id, 'GC'));
 verifyTrue(testCase, any(strcmp(gd, 'GCl')) && any(strcmp(gd, 'PL')), ...
     'the cohort read the relation and the plate');
-% derived incrementally, every other document preset, the cohort is the same
-again = did2.database.deriveSessionMembership(docs, p, presetFrom(rows, docs, {'GC'}), true);
+% derived incrementally, every other document preset, each is the same
 full = sort(got);
-verifyEqual(testCase, sort(keysOf(again)), full(startsWith(full, 'GC|')));
+for one = {'GC', 'PL', 'ST', 'K', 'G'}
+    again = did2.database.deriveSessionMembership(docs, p, presetFrom(rows, docs, one), true, place);
+    verifyEqual(testCase, sort(keysOf(again)), full(startsWith(full, [one{1} '|'])), one{1});
+end
+% with connected to marked, Y is in the plate's sessions
+place2 = placement({'RO:0001025', 'BFO:0000050', 'RO:0002170'}, {'OBI:0000272'});
+rows = did2.database.deriveSessionMembership(docs, p, [], true, place2);
+verifyTrue(testCase, any(strcmp(keysOf(rows), 'Y|S1|relation_containment')));
+% with no placement columns (a registry without them) only the link applies
+rows = did2.database.deriveSessionMembership(docs, p, [], true);
+got = keysOf(rows);
+verifyTrue(testCase, any(strcmp(got, 'PL|S1|relation_link')));
+verifyFalse(testCase, any(startsWith(got, 'GC|')));
 % without stated membership nothing is walked
-rows = did2.database.deriveSessionMembership(docs, p, [], false);
-verifyFalse(testCase, any(strcmp(keysOf(rows), 'PL|S1|relation_context')));
+rows = did2.database.deriveSessionMembership(docs, p, [], false, place);
+verifyFalse(testCase, any(strcmp(keysOf(rows), 'PL|S1|relation_link')));
+end
+
+function place = placement(both, sessionLessNodes)
+% the struct did2.database.relationPlacement returns: the relation nodes
+% whose row places its child in its parent's sessions, and the session-less
+% entity types
+place = did2.database.relationPlacement('');
+for k = 1:numel(both)
+    place.both(both{k}) = true;
+end
+place.found = true;
+place.sessionLess.type_nodes = sessionLessNodes;
+place.sessionLess.found = true;
 end
 
 % ---- helpers ----

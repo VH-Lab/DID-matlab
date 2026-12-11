@@ -1,4 +1,4 @@
-function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, stated)
+function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, stated, place)
 %DERIVESESSIONMEMBERSHIP Each document's sessions, from its stated links.
 %
 %   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES)
@@ -35,6 +35,15 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   STATED false (the default; PRESET may be []) derives exactly as before
 %   the switch, so did-schema main's output does not change.
 %
+%   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES, PRESET, STATED, PLACE)
+%   gives the walk of relations (step 5c, STATED only) the binding
+%   registry's placement columns: PLACE is the struct
+%   did2.database.relationPlacement returns (fields `both`, a
+%   containers.Map from a relation's node and name to true for every row
+%   whose `places_child_in_parent_sessions` says yes, and `sessionLess`, the
+%   struct did2.database.sessionLessKinds returns). Absent or [], no row
+%   places its child and no kind is session-less.
+%
 %   DOCS is a struct array, one element per document, with fields
 %     id          the document's id
 %     chain       cellstr: its class and every superclass
@@ -64,11 +73,14 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %                             or an epoch's session; the dataset gives none
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
-%     relation_context        an entity no interaction names and that states
-%                             no "participates in": the sessions of an entity
-%                             it is related to through a relation whose
-%                             `passes` is `context`, transitively (STATED
-%                             only; [session index walks relations])
+%     relation_link           an entity no interaction names and that states
+%                             no "participates in": the sessions of a
+%                             document a relation it is the parent of (or an
+%                             end of, undirected) points from, transitively
+%                             (STATED only; see THE WALK OF RELATIONS)
+%     relation_containment    the same entity, as the child of a relation
+%                             whose row places its child in its parent's
+%                             sessions: the parent's sessions
 %     participates_in         an entity (a subject or a rig), by its
 %                             "participates in" (RO:0000056) relation to a
 %                             session
@@ -124,6 +136,24 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   It is read with the memberships interactions imply (step 5), on either
 %   schema (on did-schema main no such relation is written). The relation
 %   itself is untimed and takes its ends' sessions as any relation does.
+%
+%   THE WALK OF RELATIONS ([session index walks relations], [session
+%   placement is its own column], [relations place by link and by
+%   containment], Jess Haley, 2026-12-11; STATED only): an entity that no
+%   interaction names and that states no "participates in" (its membership
+%   is still empty after steps 5 and 5a) is placed by the relations it is an
+%   end of, whatever their `passes`: (1) on every relation, the parent (or
+%   each end of an undirected relation) is in the sessions of the child (of
+%   each other end), VIA `relation_link`; (2) on a relation whose binding row
+%   says yes in `places_child_in_parent_sessions` (PLACE.both), the child is
+%   also in the parent's sessions, VIA `relation_containment`. An entity of a
+%   session-less kind (PLACE.sessionLess) is never placed this way. The
+%   sessions given are those of an entity, an epoch or a session (a session
+%   gives itself) at the other end, repeated until nothing changes, so a
+%   chain of relations is followed. Each walked entity reads the relation and
+%   the end it takes sessions from, so adding or removing either re-derives
+%   it (DEPS). Sessions, epochs and the dataset are never walked: a session
+%   is its own, an epoch its `included_in` session's, the dataset none.
 %
 %   A BARE-DATE MANIPULATION ([a bare-date manipulation belongs to its
 %   entity's sessions], Jess Haley, 2026-12-10, option b, as relayed to this
@@ -206,6 +236,9 @@ end
 if nargin < 4 || isempty(stated)
     stated = false;
 end
+if nargin < 5 || isempty(place)
+    place = did2.database.relationPlacement('');
+end
 stated = logical(stated);
 % The parent's own variables end in X unless a nested function is meant to
 % share them: MATLAB shares a variable between a nested function and its
@@ -262,7 +295,7 @@ for kX = find(strcmp(kinds, 'interaction') & stated)
 end
 report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind', struct(), ...
     'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
-    'context_walked', 0, ...
+    'relation_walked', 0, 'link_walked', 0, 'containment_walked', 0, ...
     'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
 
 % 1. a session is its own
@@ -333,10 +366,9 @@ for kX = find(strcmp(kinds, 'relation'))
 end
 
 % 5c. an entity no interaction names and that states no "participates in":
-% the sessions of the entities it is related to through relations whose
-% binding row passes `context` ([session index walks relations], Jess Haley,
-% 2026-12-11), transitively; only where membership is stated
-walkContext();
+% the sessions of the documents its relations place it by (THE WALK OF
+% RELATIONS), transitively; only where membership is stated
+walkRelations();
 
 % 5b. a bare-date manipulation: its entity's, and those its relations pass
 % it to, as an assertion's ([a bare-date manipulation belongs to its entity's
@@ -447,7 +479,7 @@ depAllX = vertcat(cell(0, 2), depCellsX{:});
 deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
 
 % ---- nested helpers (they share mem, docs, kinds, steps, order, compute,
-% reads, ids, byId, report, readings, children, passes and stated with the parent) ----
+% reads, ids, byId, report, readings, children, passes, place and stated with the parent) ----
 
     function usedBy(edgeName, userKinds, want)
         % every document of a USERKINDS kind naming a WANT document by
@@ -546,57 +578,66 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         end
     end
 
-    function walkContext()
+    function walkRelations()
         % THE WALK (5c). The entities walked are those derived here whose
-        % membership is still empty after steps 5 and 5a. Each takes the
-        % sessions of the entities (an epoch included) at the other end of
-        % every relation whose `passes` is `context` (either direction;
-        % undirected relata pair each with each), repeated until nothing
-        % changes, so a chain of such relations is followed. A session or
-        % dataset end gives nothing (a session is stated by
-        % participates_in or included_in). Each walked entity reads the
-        % relation and the entity it took sessions from, so adding or
-        % removing either re-derives it (sqlitedb's upkeep follows DEPS).
+        % membership is still empty after steps 5 and 5a, and whose kind is
+        % not session-less. Each relation gives each walked end the sessions
+        % of the ends it is placed by (see THE WALK OF RELATIONS): a parent
+        % those of its children, an end of an undirected relation those of
+        % the other ends (both VIA relation_link), and, where the row says
+        % so, a child those of its parents (VIA relation_containment),
+        % repeated until nothing changes. A walked end reads the relation and
+        % every end it is placed by, found in DOCS or not, so the incremental
+        % upkeep widens its region to them (DEPS).
         if ~stated
             return;
         end
-        pairs = zeros(0, 3);   % [walked candidate, other end, relation]
+        pairs = zeros(0, 4);   % [walked entity, end it is placed by, relation, 1 link | 2 containment]
         walked = false(1, n);
         for e = find(strcmp(kinds, 'entity') & compute)
-            walked(e) = isempty(mem{e});
+            walked(e) = isempty(mem{e}) && ~isSessionLessDoc(docs(e));
+        end
+        if ~any(walked)
+            return;
         end
         for r = find(strcmp(kinds, 'relation'))
-            if ~strcmp(passesOf(docs(r).relation), 'context')
-                continue;
+            ch = edgeTargets(docs(r), 'child_id');
+            pa = edgeTargets(docs(r), 'parent_id');
+            rl = edgeTargets(docs(r), 'relatum_id');
+            both = placesBoth(docs(r).relation);
+            links = cell(0, 3);   % {receiving end, end it is placed by, how}
+            for a = 1:numel(pa)
+                for b = 1:numel(ch)
+                    links(end+1, :) = {pa{a}, ch{b}, 1}; %#ok<AGROW>
+                    if both
+                        links(end+1, :) = {ch{b}, pa{a}, 2}; %#ok<AGROW>
+                    end
+                end
             end
-            ends = [edgeTargets(docs(r), 'child_id'), edgeTargets(docs(r), 'parent_id'), ...
-                edgeTargets(docs(r), 'relatum_id')];
-            at = zeros(1, numel(ends));
-            for i = 1:numel(ends)
-                at(i) = lookup(ends{i});
+            for a = 1:numel(rl)
+                for b = 1:numel(rl)
+                    if a ~= b && ~strcmp(rl{a}, rl{b})
+                        links(end+1, :) = {rl{a}, rl{b}, 1}; %#ok<AGROW>
+                    end
+                end
             end
-            for i = 1:numel(at)
-                if at(i) == 0 || ~walked(at(i))
+            for q = 1:size(links, 1)
+                e = lookup(links{q, 1});
+                if e == 0 || ~walked(e) || strcmp(links{q, 1}, links{q, 2})
                     continue;
                 end
-                % a walked candidate reads the relation and every other end,
-                % found in DOCS or not, so the incremental upkeep widens its
-                % region to them (DEPS)
-                read(at(i), ids{r});
-                for j = 1:numel(at)
-                    if j == i || strcmp(ends{j}, ends{i})
-                        continue;
-                    end
-                    read(at(i), char(ends{j}));
-                    if at(j) > 0 && any(strcmp(kinds{at(j)}, {'entity', 'epoch'}))
-                        pairs(end+1, :) = [at(i), at(j), r]; %#ok<AGROW>
-                    end
+                read(e, ids{r});
+                read(e, char(links{q, 2}));
+                o = lookup(links{q, 2});
+                if o > 0 && any(strcmp(kinds{o}, {'entity', 'epoch', 'session'}))
+                    pairs(end+1, :) = [e, o, r, links{q, 3}]; %#ok<AGROW>
                 end
             end
         end
         if isempty(pairs)
             return;
         end
+        vias = {'relation_link', 'relation_containment'};
         changed = true;
         while changed
             changed = false;
@@ -607,13 +648,59 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                     continue;
                 end
                 before = size(mem{e}, 1);
-                addSessions(e, reshape(unique(mem{o}(:, 1)), 1, []), 'relation_context');
+                addSessions(e, reshape(unique(mem{o}(:, 1)), 1, []), vias{pairs(q, 4)});
                 if size(mem{e}, 1) > before
                     changed = true;
                 end
             end
         end
-        report.context_walked = sum(walked & ~cellfun(@isempty, mem));
+        placed = walked & ~cellfun(@isempty, mem);
+        report.relation_walked = sum(placed);
+        for e = find(placed)
+            v = mem{e}(:, 2);
+            report.link_walked = report.link_walked + any(strcmp(v, 'relation_link'));
+            report.containment_walked = report.containment_walked + any(strcmp(v, 'relation_containment'));
+        end
+    end
+
+    function tf = placesBoth(term)
+        % whether the binding row of relation TERM places its child in its
+        % parent's sessions (PLACE.both), by node first, then by name
+        tf = false;
+        m = place.both;
+        if isstruct(term) && isscalar(term)
+            if isfield(term, 'node') && ~isempty(term.node) && isKey(m, char(term.node))
+                tf = true;
+                return;
+            end
+            if isfield(term, 'name') && ~isempty(term.name) && isKey(m, char(term.name))
+                tf = true;
+            end
+        elseif (ischar(term) || isstring(term)) && ~isempty(term) && isKey(m, char(term))
+            tf = true;
+        end
+    end
+
+    function tf = isSessionLessDoc(d)
+        % whether document D is of a kind the registry lists as session-less
+        tf = false;
+        sl = place.sessionLess;
+        chain = cellstr(d.chain);
+        if any(ismember(chain, sl.classes))
+            tf = true;
+            return;
+        end
+        t = d.type;
+        if iscell(t) && ~isempty(t); t = t{1}; end
+        if ~isstruct(t) || isempty(t)
+            return;
+        end
+        t = t(1);
+        if isfield(t, 'node') && ~isempty(t.node)
+            tf = any(strcmp(sl.type_nodes, char(t.node)));
+        elseif isfield(t, 'name') && ~isempty(t.name)
+            tf = any(strcmpi(sl.type_names, char(t.name)));
+        end
     end
 
     function participatesIn(k)
