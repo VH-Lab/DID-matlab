@@ -337,6 +337,10 @@ else
         % notes (did2.convert.tuningLabelNote('carry', ...))
         did2.convert.tuningLabelNote('carry', char(did2.document.idOf(preBody)), ...
             tuningExtra.labelNote);
+    else
+        % nothing to carry: a label an earlier migration of this id carried
+        % in the run's report is no longer this curve's
+        did2.convert.tuningLabelNote('carry', char(did2.document.idOf(preBody)), []);
     end
 end
 % [generic stage is lossless] and [partly placed is carried as v1] (Jess Haley,
