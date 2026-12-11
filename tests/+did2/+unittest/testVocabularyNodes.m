@@ -50,7 +50,13 @@ function testEveryNodeIsInTheSchemasBoundSet(testCase)
 % the code's map names only nodes the loaded schema binds (by node), so a
 % writer's handle always finds its row
 c = did2.schema.cache.shared();
-for spec = {{'directed_relation', 'relation', 'relation'}, {'entity', 'type', 'entity_type'}}
+% the entity's type field: `type`, or `entity_type` once did-schema renames it
+% ([timestamps, entity_type and text_kind], Jess Haley, 2026-12-01)
+typeField = 'type';
+if ~isempty(boundValues(c, 'entity', 'entity_type'))
+    typeField = 'entity_type';
+end
+for spec = {{'directed_relation', 'relation', 'relation'}, {'entity', typeField, 'entity_type'}}
     s = spec{1};
     bound = boundNodes(c, s{1}, s{2});
     if isempty(bound)
