@@ -273,7 +273,9 @@ end
 % system is known, absent when the source never recorded it" -- so a missing
 % OS no longer passes the document through; the edge is simply omitted.
 subjectId = jSubjectOf(preBody, {'element_id', 'subject_id'});
-[software, swId, execEnv] = jSoftwareFromApp(preBody);
+% [software components are named as their repo calls them] (Decided by Jess
+% Haley, 2026-12-11): the calculator is a component, part of its program
+[software, swId, execEnv] = jSoftwareFromApp(preBody, 'Components', true);
 [runDocs, osId, interpreterId] = jRunEntities(preBody, execEnv);
 if isempty(subjectId)
     bodies = {preBody};

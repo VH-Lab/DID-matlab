@@ -144,9 +144,11 @@ if isempty(fnode)
     stack.formatOntology = fname;
 end
 v1.imageStack = stack;
-spec.same(end+1) = struct('path', 'imageStack.formatOntology', 'fn', @sameCurie, ...
+spec.same(end+1) = struct('path', 'imageStack.formatOntology', 'fn', @sameFormat, ...
     'why', ['a CURIE''s prefix case is notation ([spelling is notation], Jess ' ...
-    'Haley, 2026-10-26); did2.build.formatTerm writes the registered spelling']);
+    'Haley, 2026-10-26); did2.build.formatTerm writes the registered spelling; ' ...
+    'an NCIT format is written as its EDAM term ([image formats are the EDAM ' ...
+    'rows; Dab MAT layout], Jess Haley, 2026-12-11: did2.convert.imageFormatTerm)']);
 
 % ---- imageStack_parameters
 p = struct();
@@ -482,4 +484,16 @@ id = '';
 if ~isempty(ids)
     id = ids{1};
 end
+end
+
+function tf = sameFormat(a, b)
+%SAMEFORMAT The v1 format A and the rebuilt B name one format: the same CURIE,
+%   or an NCIT format and the EDAM term written for it
+%   (did2.convert.imageFormatTerm).
+tf = sameCurie(a, b);
+if tf || ~(ischar(a) || isstring(a)) || ~(ischar(b) || isstring(b))
+    return;
+end
+[t, mapped] = did2.convert.imageFormatTerm(char(a));
+tf = mapped && sameCurie(char(t.node), char(b));
 end
