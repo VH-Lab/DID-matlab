@@ -506,6 +506,34 @@ for k = 1:numel(K.patterns)
     docs{end+1} = did2.build.statement('assertion', deviceId, variable, ...
         did2.convert.registeredTerm(format.node, format.name), o{:}); %#ok<AGROW>
 end
+docs = [docs, stimulusMarkerAssertion(preBody, deviceId, K)];
+end
+
+function docs = stimulusMarkerAssertion(preBody, deviceId, K)
+%STIMULUSMARKERASSERTION The stimulus marker wiring of a rig read as Rayo lab stimuli.
+%
+%   v1 reads PRED's stimulus rig with
+%   ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries, whose help says
+%   "Digital input 1 idles high (logical 1) and pulses low (logical 0) during
+%   a stimulus presentation". did-schema did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-12-11 [stimulus marker signal terms] ([PRED
+%   rigs settled] (3)): the rig states one assertion, variable "stimulus
+%   marker signal" (EMPTY:0000586), value "active-low pulse" (EMPTY:0000587),
+%   and one condition, variable digital input channel (EMPTY:0000372), count
+%   1. NDI chooses the reader from this assertion and the rig's Intan RHD
+%   format. The assertion takes a new id: the v1 reader's id is the recorded
+%   data's format assertion's ([rig v1 ids by own file; syncgraph rebuilt]).
+docs = {};
+if ~strcmp(K.reader_class, 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries')
+    return;
+end
+o = jOpts(preBody, 'ValueKind', 'term', ...
+    'Conditions', did2.build.condition( ...
+        did2.convert.registeredTerm('EMPTY:0000372', 'digital input channel'), 'Count', 1), ...
+    'Id', did2.convert.mintId('rig stimulus marker'));
+docs = {did2.build.statement('assertion', deviceId, ...
+    did2.convert.registeredTerm('EMPTY:0000586', 'stimulus marker signal'), ...
+    did2.convert.registeredTerm('EMPTY:0000587', 'active-low pulse'), o{:})};
 end
 
 function ids = dependencyFamily(bodyStruct, baseName)

@@ -666,6 +666,60 @@ for k = 1:numel(alone.migrated)
 end
 end
 
+% Decided by Jess Haley, 2026-12-11 (did-schema did_v2_go_forward_class_audit.md):
+% [PRED rigs settled] (1)-(3) and [stimulus marker signal terms]: PRED's
+% stimulus rig (v1 reader rayolab_intanseries, through NDR 'intan') states its
+% Intan RHD files and its NDI epoch probe map file, and one assertion, variable
+% "stimulus marker signal" (EMPTY:0000586), value "active-low pulse"
+% (EMPTY:0000587), with one condition, digital input channel (EMPTY:0000372),
+% count 1. A rig read by any other reader states no marker.
+function testPredStimulusRigStatesItsStimulusMarkerSignal(testCase)
+assumeVEtaSchemas(testCase);
+nav = struct('document_class', struct('class_name', 'filenavigator'), ...
+    'base', struct('id', 'nav_id_1', 'session_id', 'session_id_1', 'name', '', ...
+        'datestamp', '2024-05-01T00:00:00.000Z'), ...
+    'filenavigator', struct('ndi_filenavigator_class', 'ndi.file.navigator.rhd_series', ...
+        'fileparameters', '{ ''#_\d{6}_\d{6}\.rhd\>'', ''#_\d{6}_\d{6}\._epochprobemap\.txt\>'' }', ...
+        'epochprobemap_class', 'ndi.epoch.epochprobemap_daqsystem', ...
+        'epochprobemap_fileparameters', '{ ''#_\d{6}_\d{6}\._epochprobemap\.txt\>'' }'));
+rdr = struct('document_class', struct('class_name', 'daqreader_ndr'), ...
+    'base', struct('id', 'reader_id_1', 'session_id', 'session_id_1', 'name', '', ...
+        'datestamp', '2024-05-01T00:00:00.000Z'), ...
+    'daqreader', struct('ndi_daqreader_class', 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries'), ...
+    'daqreader_ndr', struct('ndr_reader_string', 'intan', ...
+        'ndi_daqreader_ndr_class', 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries'));
+out = runJ({nav, rdr, daqsystemV1('ndi.daq.system.mfdaq', {})});
+dev = firstOfClass(out, 'device');
+assertNotEmpty(testCase, dev);
+devId = char(dev.get('base.id'));
+texts = {};
+for k = 1:numel(out.migrated)
+    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion') ...
+            && strcmp(depValue(out.migrated{k}, 'entity_id'), devId)
+        texts{end+1} = jsonencode(out.migrated{k}.toStruct()); %#ok<AGROW>
+    end
+end
+verifyNumElements(testCase, texts, 3, 'two file kinds and the stimulus marker');
+verifyNumElements(testCase, texts(contains(texts, '"Intan RHD format"')), 1);
+verifyNumElements(testCase, texts(contains(texts, '"NDI epoch probe map format"')), 1);
+marker = texts(contains(texts, '"stimulus marker signal"'));
+verifyNumElements(testCase, marker, 1);
+if isscalar(marker)
+    verifyTrue(testCase, contains(marker{1}, '"EMPTY:0000586"'));
+    verifyTrue(testCase, contains(marker{1}, '"active-low pulse"'));
+    verifyTrue(testCase, contains(marker{1}, '"EMPTY:0000587"'));
+    verifyTrue(testCase, contains(marker{1}, '"digital input channel"'));
+    verifyTrue(testCase, contains(marker{1}, '"count":1'));
+end
+% the same rig read by NDR's plain reader states no marker
+rdr.daqreader.ndi_daqreader_class = 'ndi.daq.reader.mfdaq.ndr';
+rdr.daqreader_ndr.ndi_daqreader_ndr_class = 'ndi.daq.reader.mfdaq.ndr';
+plain = runJ({nav, rdr, daqsystemV1('ndi.daq.system.mfdaq', {})});
+for k = 1:numel(plain.migrated)
+    verifyFalse(testCase, contains(jsonencode(plain.migrated{k}.toStruct()), '"stimulus marker signal"'));
+end
+end
+
 function testAnUnnamedRigIsCarriedAsV1AndReportedMalformed(testCase)
 % Decided by Jess Haley, 2026-11-26 [unnamed rig is malformed] (did-schema
 % docs/plans/did_v2_standing_wiring_plan.md): "a v1 rig with no name is

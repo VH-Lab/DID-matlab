@@ -19,11 +19,14 @@ function [term, found] = rigFileFormat(v1pattern, ndrReader)
 %     [rig clock alignment shape] (1)           vhintan_intan2spike2time.txt
 %     [image formats are the EDAM rows; Dab MAT layout] (2)  the Dab rig's
 %                                               <stem>.mat (read by NDR 'dabrowska')
+%     [PRED rigs settled] (1), (2)              PRED's rhd_series files: its
+%                                               <stem>_<date>_<time>.rhd (read
+%                                               by NDR 'intan', the same Intan
+%                                               RHD format) and its
+%                                               <stem>_<date>_<time>._epochprobemap.txt
 %   The EMPTY nodes are those of empty-ontology PR #63 (branch
-%   claude/terms-1211); "NewStim stimulus record MAT layout" is not minted
-%   ([VH-Lab stimulus file formats]: "checked against NewStim before the term
-%   is minted"), so it is written by name with no node. The PRED Rayo lab
-%   files have no decided term (a team question, did-schema #414).
+%   claude/terms-1211); "NewStim stimulus record MAT layout" is EMPTY:0000585
+%   ([grating defined; stims.mat start; four parents] (2)).
 %
 %   See also did2.convert.rigFileKinds.
 
@@ -43,8 +46,10 @@ T = {
     'spike2data.smr',                  '',          spike2
     'stimtimes.txt',                   '',          {'EMPTY:0000553', 'VH-Lab stimulus trigger times format'}
     'verticalblanking.txt',            '',          {'EMPTY:0000554', 'VH-Lab vertical blanking times format'}
-    'stims.mat',                       '',          {'', 'NewStim stimulus record MAT layout'}
+    'stims.mat',                       '',          {'EMPTY:0000585', 'NewStim stimulus record MAT layout'}
     '#\.epochprobemap.txt\>',          '',          {'EMPTY:0000552', 'NDI epoch probe map format'}
+    '#_\d{6}_\d{6}\.rhd\>',             'intan',     {'EMPTY:0000549', 'Intan RHD format'}
+    '#_\d{6}_\d{6}\._epochprobemap\.txt\>', '',     {'EMPTY:0000552', 'NDI epoch probe map format'}
     '#\.mat\>',                        'dabrowska', {'EMPTY:0000556', 'Dabrowska lab MAT layout'}
     };
 term = [];
