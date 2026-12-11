@@ -755,6 +755,12 @@ function out = runFold(testCase, bodies, extra)
 if nargin < 3; extra = {}; end
 out = runRaw(bodies);
 verifyEmpty(testCase, out.quarantine, 'pass 1 quarantined a fixture');
+% the EXTRA documents stand for a batch pass's output, so they are built as
+% one (did2.convert.sessionLedger 'pass'): where membership is stated their
+% sessions are noted and pass 1's notes are kept, as in a migration
+if ~isempty(extra)
+    asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+end
 for k = 1:numel(extra)
     more = did2.convert.v1_to_v2(extra{k}, 'Validate', false, 'TargetVersion', 'did_v2');
     assert(isempty(more.quarantine), 'a batch-pass fixture did not build');
