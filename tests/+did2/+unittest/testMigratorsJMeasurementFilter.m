@@ -193,7 +193,7 @@ for k = 1:numel(chain)
     if ~isfield(sc, 'depends_on') || isempty(sc.depends_on); continue; end
     d = sc.depends_on;
     if isstruct(d); d = num2cell(d); end
-    names = [names, cellfun(@(x) char(x.name), d, 'UniformOutput', false)]; %#ok<AGROW>
+    names = [names, reshape(cellfun(@(x) char(x.name), d, 'UniformOutput', false), 1, [])]; %#ok<AGROW>
 end
 end
 
