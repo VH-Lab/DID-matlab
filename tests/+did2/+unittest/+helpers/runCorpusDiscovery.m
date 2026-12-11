@@ -768,6 +768,13 @@ reportPath = did2.unittest.helpers.writeCorpusReport(corpusName, result, reasons
 % quietly does nothing, which is the defect this project keeps paying for.
 % verifyThat is non-fatal in a function-based test, so the summary below still
 % prints and the orphan gate below still runs.
+% THE GATE READS EVERY FIELD OF RESULT (VH-Lab/DID-matlab#640). It used to read
+% a hand-kept list of three fields, so a pass in neither that list nor the
+% exemption below was not gated at all (`epoch_probemap_fold`,
+% `clock_alignment_fold`). Now every guarded pass is fatal unless it is named in
+% `batchPassExempt`. The exemption recorded below is kept as history; its exit
+% condition is met and `batchPassExempt` is empty (see the note at the list).
+% `lawn_plate_subjects`, named in it, is not a pass this file composes.
 % FIVE PASSES ARE DELIBERATELY NOT IN THIS LIST, and saying so is the point --
 % an omission nobody wrote down is the thing this whole file exists to stop.
 % THIS COUNT SAID "THREE" AND WAS WRONG WHILE SAYING SO, which is the failure in
@@ -791,15 +798,32 @@ reportPath = did2.unittest.helpers.writeCorpusReport(corpusName, result, reasons
 % them 2026-08-11 saved the artifact; leaving them out of this list would have
 % quietly DOWNGRADED two hard failures into log lines, which is a regression
 % wearing the costume of a safety improvement.
-for passField = {'deferred_bath_resolution', 'dataset_entity_resolution', ...
-                 'epoch_mint'}
-    failMsg = did2.unittest.helpers.batchPassFailure(result, passField{1});
-    verifyEmpty(testCase, failMsg, sprintf( ...
-        ['%s: batch post-pass `%s` FAILED and its documents are in pass-1 ' ...
-         'form: %s (the corpus report at %s was still written, and records ' ...
-         'this under %s.pass_failed)'], ...
-        corpusName, passField{1}, failMsg, reportPath, passField{1}));
+% THE EXEMPTION ABOVE HAS MET ITS OWN EXIT CONDITION, so `batchPassExempt` is
+% now EMPTY (2026-12-11). It was written by Claude, not decided by the team, and
+% it said "Move them into this list once a real corpus run has reported them
+% green". Corpus run 48675896604 (DID-matlab #641, head e2b08115) reported every
+% one of the five green on JH, 20211116, B, Dab and PRED: each corpus summary
+% has `ran: true` and no `pass_failed` for response_parameters_fold,
+% openminds_citations, generic_file_fold, valid_interval_decompose and
+% region_part_resolution, and each gate line reads "0 carry a pass failure".
+% So every guarded pass is now fatal here. The mechanism stays: a future
+% exemption is a named entry in this list, which
+% tools/test_batch_pass_wiring.py only lets shrink.
+batchPassExempt = {};
+batchPassGateFailure = '';
+try
+    did2.unittest.helpers.requireBatchPassesSucceeded(corpusName, result, ...
+        batchPassExempt);
+catch bpErr
+    if ~strcmp(bpErr.identifier, 'did2:unittest:batchPassFailed')
+        rethrow(bpErr);
+    end
+    batchPassGateFailure = bpErr.message;
 end
+verifyEmpty(testCase, batchPassGateFailure, sprintf( ...
+    ['%s: %s (the corpus report at %s was still written, and records each ' ...
+     'under <field>.pass_failed)'], ...
+    corpusName, batchPassGateFailure, reportPath));
 % [unaccounted source fails the run] (Jess Haley, 2026-11-30; DID-matlab
 % #536): a v1 source the whole-batch round trip counted under no reason
 verifyEmpty(testCase, sourcesUnaccountedFailure, sprintf( ...
