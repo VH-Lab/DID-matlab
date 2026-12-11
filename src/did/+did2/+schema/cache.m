@@ -2093,6 +2093,9 @@ classdef cache < handle
             %   (any case) DISARM one, and anything else, including unset
             %   and a typo, leaves it armed (envFlagIsOff: a default-on
             %   switch stays on through a typo).
+            %   RelationEndpointTypes (VH-Lab/DID-matlab#642) is the
+            %   exception: DISARMED by default, armed only by
+            %   DID_ENFORCE_RELATION_ENDPOINT_TYPES=1/true/yes/on (envFlag).
             %
             %     BindingConformance   #32 (T8). A `constraints.binding`
             %                          that states BOTH strength:required
@@ -2268,7 +2271,20 @@ classdef cache < handle
                     ... on a corpus is NOT MEASURED.
                     ... DID_ENFORCE_UNIT_BINDINGS=0 turns it off.
                     'UnitBindings', ...
-                        ~did2.schema.cache.envFlagIsOff('DID_ENFORCE_UNIT_BINDINGS'));
+                        ~did2.schema.cache.envFlagIsOff('DID_ENFORCE_UNIT_BINDINGS'), ...
+                    ... VH-Lab/DID-matlab#642: a relation's child and parent
+                    ... (or relata) have entity types its did-schema
+                    ... relation_bindings row allows (child_types /
+                    ... parent_types, relatum_types). DISARMED BY DEFAULT, the
+                    ... envFlag shape (only 1/true/yes/on arms it; unset or a
+                    ... typo leaves it off): the cost is counted first by the
+                    ... corpus census did2.validate.relationEndpoints, the
+                    ... writers conform first (siblings first), and arming it
+                    ... is the team's call. Read only by
+                    ... did2.build.checkRelationEndpoints.
+                    ... DID_ENFORCE_RELATION_ENDPOINT_TYPES=1 arms it.
+                    'RelationEndpointTypes', ...
+                        did2.schema.cache.envFlag('DID_ENFORCE_RELATION_ENDPOINT_TYPES'));
                 if nargin == 1 && isequal(varargin{1}, '-reset')
                     out = state;
                     return;

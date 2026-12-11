@@ -1,0 +1,122 @@
+function rules = relationEndpointRules(cache)
+%RELATIONENDPOINTRULES The endpoint types did-schema's relation_bindings allow.
+%
+%   RULES = did2.validate.relationEndpointRules(CACHE) reads, from CACHE's
+%   binding registry (binding_registry_meta.json; CACHE is a did2.schema.cache,
+%   a struct with a `bindingRegistry` field, or [] for the shared cache), what
+%   did2.validate.relationEndpointTypes checks (VH-Lab/DID-matlab#642):
+%
+%     relation_bindings     one row per relation term and carrier class: a
+%                           directed_relation row's `child_types` and
+%                           `parent_types`, an undirected_relation row's
+%                           `relatum_types`. A row whose carrier is another
+%                           class (clock_alignment, whose ends are input_id
+%                           and output_id) is kept but matches no
+%                           directed_relation or undirected_relation document.
+%     entity_type_bindings  the node of each entity type, so an endpoint
+%                           entity's `type` is matched BY NODE (Jess Haley
+%                           2026-10-22 [vocabulary nodes]: "code matches a
+%                           relation or an entity type by its node").
+%
+%   RULES fields:
+%     registry_unavailable  true when no registry could be read (a check then
+%                           measures nothing; it never reads as a pass)
+%     rows                  struct array {node, name, class, child_types,
+%                           parent_types, relatum_types} (node and name
+%                           lower-cased and trimmed, for matching)
+%     type_node             containers.Map: lower-cased entity type name ->
+%                           lower-cased node ('' where the row has none)
+%     type_by_node          containers.Map: lower-cased node -> the registry's
+%                           spelling of the type name
+%
+%   See also did2.validate.relationEndpointTypes, did2.validate.relationEndpoints,
+%   did2.build.checkRelationEndpoints.
+
+if nargin < 1
+    cache = [];
+end
+rules = struct('registry_unavailable', false, ...
+    'rows', struct('node', {}, 'name', {}, 'class', {}, 'child_types', {}, ...
+                   'parent_types', {}, 'relatum_types', {}), ...
+    'type_node', containers.Map('KeyType', 'char', 'ValueType', 'char'), ...
+    'type_by_node', containers.Map('KeyType', 'char', 'ValueType', 'char'));
+
+reg = [];
+try
+    if isempty(cache); cache = did2.schema.cache.shared(); end
+    reg = cache.bindingRegistry;
+catch
+end
+if ~isstruct(reg) || ~isfield(reg, 'relation_bindings') || isempty(reg.relation_bindings)
+    rules.registry_unavailable = true;
+    return;
+end
+
+rb = asCells(reg.relation_bindings);
+for k = 1:numel(rb)
+    r = rb{k};
+    if ~isstruct(r) || ~isfield(r, 'relation') || ~isstruct(r.relation)
+        continue;
+    end
+    row = struct('node', key(fieldText(r.relation, 'node')), ...
+        'name', key(fieldText(r.relation, 'name')), ...
+        'class', fieldText(r, 'class'), ...
+        'child_types', {typeList(r, 'child_types')}, ...
+        'parent_types', {typeList(r, 'parent_types')}, ...
+        'relatum_types', {typeList(r, 'relatum_types')});
+    rules.rows(end+1) = row;
+end
+
+if isfield(reg, 'entity_type_bindings')
+    et = asCells(reg.entity_type_bindings);
+    for k = 1:numel(et)
+        e = et{k};
+        if ~isstruct(e) || ~isfield(e, 'type')
+            continue;
+        end
+        t = fieldText(e, 'type');
+        n = key(fieldText(e, 'node'));
+        rules.type_node(lower(t)) = n;
+        if ~isempty(n)
+            rules.type_by_node(n) = t;
+        end
+    end
+end
+end
+
+function c = asCells(x)
+if isstruct(x)
+    c = num2cell(x(:)');
+elseif iscell(x)
+    c = x(:)';
+else
+    c = {};
+end
+end
+
+function t = fieldText(s, f)
+t = '';
+if isstruct(s) && isfield(s, f) && (ischar(s.(f)) || isstring(s.(f))) && ~isempty(s.(f))
+    t = strtrim(char(s.(f)));
+end
+end
+
+function k = key(t)
+k = lower(strtrim(char(t)));
+end
+
+function list = typeList(r, f)
+% A row's endpoint list as a row cellstr; {} for [] or an absent column (both
+% unconstrained, did-schema: "[] = unconstrained").
+list = {};
+if ~isfield(r, f) || isempty(r.(f))
+    return;
+end
+v = r.(f);
+if ischar(v) || isstring(v)
+    list = cellstr(v);
+elseif iscell(v)
+    list = cellfun(@(x) strtrim(char(x)), v, 'UniformOutput', false);
+end
+list = reshape(list, 1, []);
+end

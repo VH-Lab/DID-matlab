@@ -757,6 +757,39 @@ catch diErr
     fprintf('dose ingredient census skipped: %s\n', diErr.message);
 end
 
+% RELATION ENDPOINT TYPES, a batch census (VH-Lab/DID-matlab#642): every
+% directed and undirected relation in the FINAL set, its child and parent (or
+% relata) looked up in the same set and checked against the did-schema
+% relation_bindings row (child_types / parent_types, relatum_types). REPORT
+% ONLY: strictMode 'RelationEndpointTypes' is disarmed by default and arming it
+% is the team's call from this count. Denominator first; best-effort.
+try
+    result.relation_endpoints = did2.validate.relationEndpoints(result.migrated);
+    re = result.relation_endpoints;
+    fprintf(['relation endpoint types (REPORT-ONLY): %d doc(s) inspected, ' ...
+             '%d relation(s): %d no registry row, %d unconstrained, %d endpoint ' ...
+             'not in batch (not checked), %d conforming, %d VIOLATING\n'], ...
+        re.docs_inspected, re.relations_inspected, re.relations_without_row, ...
+        re.relations_unconstrained, re.relations_endpoint_missing, ...
+        re.relations_conforming, re.relations_violating);
+    if re.registry_unavailable
+        fprintf('    registry UNAVAILABLE: every relation count is NOT MEASURED\n');
+    end
+    for i = 1:numel(re.by_relation_type_pair)
+        row = re.by_relation_type_pair(i);
+        fprintf('    %6d  %s "%s"  %s  (allowed %s)\n', row.count, ...
+            row.relation_node, row.relation_name, row.type_pair, row.allowed);
+    end
+    for i = 1:numel(re.without_row_terms)
+        row = re.without_row_terms(i);
+        fprintf('    %6d  no row: %s %s "%s"\n', row.count, row.class, ...
+            row.relation_node, row.relation_name);
+    end
+catch reErr
+    result.relation_endpoints = struct('audit_failed', reErr.message);
+    fprintf('relation endpoint census skipped: %s\n', reErr.message);
+end
+
 reasons = did2.unittest.helpers.topQuarantineReasons(result.quarantine);
 reportPath = did2.unittest.helpers.writeCorpusReport(corpusName, result, reasons);
 
