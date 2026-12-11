@@ -336,8 +336,8 @@ verifyTrue(testCase, contains(t, '"EMPTY:0000558"'), 'the synchronization file t
 verifyTrue(testCase, contains(t, '"EMPTY:0000431"'), 'number_fullpath_matches as its setting');
 verifyFalse(testCase, contains(t, 'syncfile.txt'), 'the file name is not stored');
 deps = rels{1}.depends_on;
-child = char(deps(strcmp({deps.name}, 'child_id')).value);
-parent = char(deps(strcmp({deps.name}, 'parent_id')).value);
+child = edgeTarget(deps, 'child_id');
+parent = edgeTarget(deps, 'parent_id');
 verifyNotEmpty(testCase, child);
 verifyNotEqual(testCase, child, parent);
 % a filematch rule names no rigs and states no relation here (its direction
@@ -872,5 +872,20 @@ v = {};
 deps = depsOf(doc);
 for k = 1:numel(deps)
     if strcmp(deps(k).name, name); v{end+1} = deps(k).value; end %#ok<AGROW>
+end
+end
+
+function v = edgeTarget(deps, name)
+%EDGETARGET One edge's target from a depends_on struct array: did2.build
+%   spells it `document_id` (did2.build.document), a raw v1-shaped edge `value`.
+v = '';
+d = deps(strcmp({deps.name}, name));
+if ~isscalar(d)
+    return;
+end
+if isfield(d, 'document_id') && ~isempty(d.document_id)
+    v = char(d.document_id);
+elseif isfield(d, 'value')
+    v = char(d.value);
 end
 end
