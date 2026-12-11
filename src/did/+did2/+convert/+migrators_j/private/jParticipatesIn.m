@@ -24,6 +24,10 @@ function rels = jParticipatesIn(preBody, entityId, className)
 %   The session index reads it (did2.database.deriveSessionMembership, VIA
 %   `participates_in`).
 %
+%   SIBLINGS FIRST: nothing is written while the loaded schema's binding
+%   registry has no relation row "participates in" (RO:0000056), so this
+%   code can land before did-schema registers it.
+%
 %   ITS ID is derived from the entity's id and the session's id
 %   (did2.convert.mintId with the entity as source and the session in the
 %   role), so two runs mint the same relation.
@@ -37,7 +41,7 @@ function rels = jParticipatesIn(preBody, entityId, className)
 %   UNVERIFIED: written without MATLAB (none in the authoring environment).
 
 rels = {};
-if ~did2.schema.cache.shared().sessionIsStated()
+if ~did2.convert.writesParticipation()
     return;
 end
 entityId = char(entityId);

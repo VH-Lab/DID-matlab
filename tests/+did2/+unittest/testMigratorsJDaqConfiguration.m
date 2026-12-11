@@ -149,10 +149,10 @@ end
 
 function c = rigClasses(c)
 %RIGCLASSES The classes a converted daqsystem emits: C, and, where membership
-%   is stated (did2.schema.cache/sessionIsStated), the rig device's
+%   is stated and the relation bound (did2.convert.writesParticipation), the rig device's
 %   "participates in" relation to its session ([every rig states its
 %   session], Jess Haley, 2026-12-11; testDaqsystemDeviceParticipatesInItsSession).
-if did2.schema.cache.shared().sessionIsStated()
+if did2.convert.writesParticipation()
     c{end+1} = 'directed_relation';
 end
 end
@@ -578,7 +578,7 @@ function testDaqsystemDeviceParticipatesInItsSession(testCase)
 out = runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'}));
 dev = firstOfClass(out, 'device');
 rels = firstOfClass(out, 'directed_relation');
-if ~did2.schema.cache.shared().sessionIsStated()
+if ~did2.convert.writesParticipation()
     verifyEmpty(testCase, rels, 'no participates_in relation where the session is stored');
     verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
         && isfield(out.summary.migration_notes, 'session_participation_stated'));

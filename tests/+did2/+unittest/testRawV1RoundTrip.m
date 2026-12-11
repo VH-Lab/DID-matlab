@@ -112,7 +112,7 @@ out = runRaw(v1);
 rels = out.migrated(cellfun(@(d) strcmp(d.className(), 'directed_relation'), out.migrated));
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyRoundTrip(testCase, r);
-if ~did2.schema.cache.shared().sessionIsStated()
+if ~did2.convert.writesParticipation()
     verifyEmpty(testCase, rels, 'no participates_in relation where the session is stored');
     return;
 end
@@ -345,11 +345,11 @@ end
 
 function n = subjectDocCount()
 %SUBJECTDOCCOUNT The documents a converted v1 subject becomes: the organism,
-%   and, where membership is stated (did2.schema.cache/sessionIsStated), its
+%   and, where the migration writes it (did2.convert.writesParticipation), its
 %   "participates in" relation to its session ([every subject states its
 %   session], Jess Haley, 2026-12-11), which the round trip accounts for
 %   (did2.convert.roundtrip.subject).
-n = 1 + double(did2.schema.cache.shared().sessionIsStated());
+n = 1 + double(did2.convert.writesParticipation());
 end
 
 function v1 = ndiSubject(localId, description, baseName)
