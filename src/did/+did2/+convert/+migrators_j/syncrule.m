@@ -266,7 +266,7 @@ if numel(resolved) == 2 && ~isempty(nameKeys) ...
         return;
     end
     [cfg, software] = configuration(preBody, block, resolved, nameKeys);
-    bodies = [{cfg}, software];
+    bodies = [{cfg}, software, rigAlignment(preBody, block, resolved)];
     return;
 end
 
@@ -281,6 +281,47 @@ if carryUnwritable(preBody, params, {})
 end
 [cfg, software] = configuration(preBody, block, {}, {});
 bodies = [{cfg}, software];
+end
+
+function rel = rigAlignment(preBody, block, systemIds)
+%RIGALIGNMENT The rig relation a `filefind` rule states (none for any other).
+%
+%   did-schema did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+%   2026-12-11: [rig clock alignment shape] (2) "a `filefind` rule becomes a
+%   `directed_relation` from `daqsystem1`'s rig (child) to `daqsystem2`'s
+%   rig (parent), its `method` the synchronization file technique with the
+%   `number_fullpath_matches` value as a parameter; the file name is not
+%   stored"; [clock alignment terms] (1) the relation is EMPTY:0000440
+%   "temporally aligned with", (2) the technique EMPTY:0000558
+%   "synchronization file clock alignment", "The setting stays the
+%   registered parameter EMPTY:0000431 minimum matching file paths".
+%   The rigs are the devices migrators_j.daqsystem mints for the two v1
+%   daqsystems (did2.convert.mintId 'rig device' of each id). The
+%   configuration document is still written beside it: where the syncrule
+%   and syncgraph ids go, and the `filematch` rule's direction, wait on the
+%   team (did-schema #414), and the configuration retires with them.
+rel = {};
+implClass = jGetCharAny(block, {'ndi_syncrule_class', 'ndiSyncruleClass'});
+if ~strcmp(char(implClass), 'ndi.time.syncrule.filefind') || numel(systemIds) ~= 2
+    return;
+end
+params = {};
+minPaths = readNumber(params0(block), {'number_fullpath_matches', 'numberFullpathMatches'});
+if ~isempty(minPaths)
+    params = {did2.build.parameter( ...
+        did2.convert.registeredTerm('EMPTY:0000431', 'minimum matching file paths'), ...
+        'Count', minPaths)};
+end
+o = jOpts(preBody, ...
+    'Method', did2.convert.registeredTerm('EMPTY:0000558', 'synchronization file clock alignment'), ...
+    'Id', did2.convert.mintId('rig clock alignment'));
+if ~isempty(params)
+    o = [o, {'MethodParameters', did2.build.list(params{:})}];
+end
+rel = {did2.build.directedRelation( ...
+    did2.convert.mintId('rig device', systemIds{1}), ...
+    did2.convert.mintId('rig device', systemIds{2}), ...
+    did2.convert.registeredTerm('EMPTY:0000440', 'temporally aligned with'), o{:})};
 end
 
 function keys = systemNameKeys(implClass)

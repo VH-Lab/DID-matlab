@@ -129,6 +129,15 @@ if ~isempty(cfg)
         spec.unplaced{end+1} = sprintf('%s names no acquisition_system among the documents', role{1}{1}); %#ok<AGROW>
     end
 end
+% the rig relation a filefind rule states ([rig clock alignment shape],
+% [clock alignment terms], Jess Haley, 2026-12-11) restates the rule's rigs
+% and setting while the configuration is still written beside it
+for k = 1:numel(bodies)
+    if strcmp(classNameOf(bodies{k}), 'directed_relation') ...
+            && contains(jsonencode(bodies{k}), '"temporally aligned with"')
+        claimed(k) = true;
+    end
+end
 [doc, ~, swName, spec] = daqParts(bodies(~claimed), 'clock_alignment_configuration', spec, ctx);
 if isempty(doc)
     return;
