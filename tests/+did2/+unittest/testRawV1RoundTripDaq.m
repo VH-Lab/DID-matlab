@@ -527,6 +527,10 @@ function testTheConfigurationRoundTripsUnderEitherClassName(testCase)
 % did-schema renames the class, so the daqsystem round trip, and the sync
 % rule's (which finds its rigs through rigSystem), rebuild v1 exactly from a
 % configuration under either name.
+% the two migrations below and the round trips are one run for the session
+% ledger (did2.convert.sessionLedger 'pass'): where membership is stated the
+% second v1_to_v2 call must not forget the sessions the first one noted
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 names = did2.convert.acquisitionConfigurationNames();
 verifyEqual(testCase, names, {'acquisition_configuration', 'acquisition_system'});
 verifyTrue(testCase, all(cellfun(@did2.convert.isAcquisitionConfiguration, names)));

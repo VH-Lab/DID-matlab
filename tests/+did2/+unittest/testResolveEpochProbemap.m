@@ -3372,9 +3372,9 @@ function t = entityTypeOf(byId, id)
 t = '';
 if isempty(id) || ~isKey(byId, id); return; end
 d = byId(id);
-ent = did2.document.blockOf(d, 'entity');
-if isfield(ent, 'type') && isfield(ent.type, 'name')
-    t = did2.build.vocabularyHandle('entity_type', ent.type);
+et = did2.document.entityTypeOf(d);   % either layout and name (entity_type on the switch schema)
+if isstruct(et) && isfield(et, 'name')
+    t = did2.build.vocabularyHandle('entity_type', et);
 end
 end
 

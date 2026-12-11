@@ -527,7 +527,7 @@ ds = dev.toStruct();
 verifyTrue(testCase, ~isfield(did2.document.blockOf(ds, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(ds, 'entity').local_identifier), ...
     'the rig''s device writes name only, no local_identifier');
 verifyEqual(testCase, depValue(sys, 'device_id'), dev.get('base.id'));
-verifyEqual(testCase, did2.schema.cache.sessionIdOf(dev.toStruct()), 'session_id_1');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(dev, did2.schema.cache.sessionIdOf(dev.toStruct())), 'session_id_1');
 % a fresh id: neither the rig's own (kept by the acquisition_system) nor its software's
 sw = firstOfClass(out, 'software');
 verifyNotEqual(testCase, dev.get('base.id'), 'system_id_1');
@@ -554,7 +554,7 @@ for k = 1:numel(out.migrated)
 end
 verifyNumElements(testCase, devs, 2);
 verifyNotEqual(testCase, devs{1}.get('base.id'), devs{2}.get('base.id'));
-verifyEqual(testCase, sort(cellfun(@(d) char(did2.schema.cache.sessionIdOf(d.toStruct())), ...
+verifyEqual(testCase, sort(cellfun(@(d) char(did2.unittest.helpers.sessionRead(d, did2.schema.cache.sessionIdOf(d.toStruct()))), ...
     devs, 'UniformOutput', false)), {'session_id_1', 'session_id_2'});
 end
 

@@ -639,7 +639,14 @@ report = did2.validate.references(out.migrated, 'KnownIds', ...
 % DENOMINATOR FIRST: an orphan count means nothing without the edges inspected.
 % 9: the handed-on syncrule is the v1 document ([handed-on are v1 as written], Jess Haley, 2026-11-03), whose
 % session is a base field, not an edge (it was 10 with a did_v2 passthrough)
-verifyGreaterThanOrEqual(testCase, report.edges_examined, 9);
+% Where membership is stated ([session membership is stated, not stored],
+% Jess Haley, 2026-11-30) the three migrated documents store no session_id
+% edge: 6.
+minEdges = 9;
+if did2.schema.cache.shared().sessionIsStated()
+    minEdges = 6;
+end
+verifyGreaterThanOrEqual(testCase, report.edges_examined, minEdges);
 if report.orphan_count > 0
     verifyFail(testCase, sprintf('%d orphan edge(s), first: %s.%s -> %s', ...
         report.orphan_count, report.orphans(1).doc_class, ...

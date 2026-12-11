@@ -725,6 +725,17 @@ function testNoSoftwareIsMintedWithoutASessionToHangItOn(testCase)
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 restore = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));  %#ok<NASGU>
 out = runJ(extractionBody('sep_14', 'default', ''));
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored] (Jess Haley, 2026-11-30):
+    % no document stores a session, so the builder does not require one, and
+    % a method and a software entity are kinds with no session membership
+    % ([dataset-level documents have no session membership], Jess Haley,
+    % 2026-12-10). The premise above (a required session_id edge) does not
+    % hold: the document is not quarantined for a missing session.
+    verifyEmpty(testCase, out.quarantine, 'no session is required where membership is stated');
+    verifyNotEmpty(testCase, out.migrated);
+    return;
+end
 verifyEmpty(testCase, out.migrated);
 verifyEqual(testCase, numel(out.quarantine), 1);
 verifyNotEmpty(testCase, regexp(out.quarantine(1).reason, 'SessionId', 'once'));
