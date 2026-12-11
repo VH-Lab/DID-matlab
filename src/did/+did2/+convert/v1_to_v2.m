@@ -317,6 +317,11 @@ did2.convert.nTrodeElectrodeCounts('load', bodies);
 % ([dataset-specific logic leaves the generic migration]).
 did2.convert.probemapSubjects('reset');
 did2.convert.probemapSubjects('load', bodies);
+% The v1 navigators and readers, read by migrators_j.daqsystem to state the
+% rig's epoch file format assertions ([rig output file format assertions],
+% Jess Haley, 2026-12-11): a v1 daqsystem names them by id only.
+did2.convert.rigFileKinds('reset');
+did2.convert.rigFileKinds('load', bodies);
 % The sessions with a v1 epochfiles_ingested, read by migrators_j.element,
 % which builds no `element type` statement for a probe of a kind several types
 % share in such a session and records it instead ([patch element type no

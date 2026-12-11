@@ -112,6 +112,7 @@ dev = bodies{j};
 % base.session_id, which is rebuilt from the configuration
 [bodies, spec] = takeParticipation(bodies, spec, devIds{1}, ...
     char(did2.convert.sessionOf(bodies{k})));
+bodies = takeFileFormats(bodies, devIds{1});
 j = find(cellfun(@(b) isEntityOfType(b, 'device') ...
     && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), devIds{1}), bodies), 1);
 devEntity = ownBlockOf(dev, 'entity');   % either layout (did-schema #414)
@@ -124,6 +125,26 @@ for f = reshape(fieldnames(devEntity), 1, [])
     end
 end
 bodies(j) = [];
+end
+
+function bodies = takeFileFormats(bodies, deviceId)
+% The rig device's epoch file format assertions ([rig output file format
+% assertions], Jess Haley, 2026-12-11; migrators_j.daqsystem), removed from
+% BODIES: while the v1 configuration documents are still written beside them
+% (the v1 ids wait on the team, did-schema #414), they restate the v1
+% navigator's patterns and rebuild nothing of their own.
+keep = true(size(bodies));
+for i = 1:numel(bodies)
+    b = bodies{i};
+    if ~strcmp(classNameOf(b), 'assertion')
+        continue;
+    end
+    ids = edgeIds(b, 'entity_id');
+    if isscalar(ids) && strcmp(ids{1}, deviceId) && contains(jsonencode(b), '"epoch file format"')
+        keep(i) = false;
+    end
+end
+bodies = bodies(keep);
 end
 
 function id = firstId(body, name)

@@ -454,7 +454,58 @@ end
 % v1 daqsystem's base.session_id names (private/jParticipatesIn); nothing on
 % a schema that stores the session.
 rels = jParticipatesIn(preBody, edges.device_id, 'daqsystem');
-bodies = [{out}, software, device, rels];
+formats = rigFileFormatAssertions(preBody, edges.device_id, navId, readerId);
+bodies = [{out}, software, device, rels, formats];
+end
+
+function docs = rigFileFormatAssertions(preBody, deviceId, navId, readerId)
+%RIGFILEFORMATASSERTIONS The rig device's epoch file format assertions.
+%
+%   One assertion per kind of file the rig's epochs hold (one per v1
+%   navigator pattern), about the rig's device: `variable` "epoch file
+%   format" (EMPTY:0000548), `term` the files' format
+%   (did2.convert.rigFileFormat), and one condition, variable "Regular
+%   expression" (EDAM:data_1352), holding the v1 pattern translated to a rig
+%   file pattern (did2.convert.rigfiles.translate).
+%   did-schema did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+%   2026-12-11: [rig output file format assertions] ("one assertion per kind
+%   of file it writes ... `term` the file's format, and one `conditions`
+%   entry holding the file name pattern"), [epoch file format variable],
+%   [terms owed by today's decisions] (1), [file patterns are I-Regexp],
+%   [epochs are equal stems].
+%
+%   The assertions take new ids, and the v1 configuration documents are
+%   still written beside them: where the `filenavigator`, `daqreader` and
+%   `daqmetadatareader` ids go ([rig v1 ids go to their assertions]) waits on
+%   the team's answer to the id collision of the navigator and reader ids
+%   (did-schema #414), and the configuration classes retire with it.
+%   A kind with no translation or no decided format term is not stated; the
+%   run reports it (`rig_file_kind_not_stated`), and the rig's other kinds
+%   are still stated.
+docs = {};
+K = did2.convert.rigFileKinds('get', {navId, readerId});
+if isempty(K)
+    return;
+end
+variable = did2.convert.registeredTerm('EMPTY:0000548', 'epoch file format');
+regex = did2.convert.registeredTerm('EDAM:data_1352', 'Regular expression');
+for k = 1:numel(K.patterns)
+    [pattern, ok, why] = did2.convert.rigfiles.translate(K.patterns{k}, K.navigator_class);
+    [format, found] = did2.convert.rigFileFormat(K.patterns{k}, K.ndr_reader);
+    if ~ok || ~found
+        if ok
+            why = 'no decided format term';
+        end
+        did2.convert.reportNote('rig_file_kind_not_stated', 'daqsystem', ...
+            char(did2.document.idOf(preBody)), sprintf('%s: %s', K.patterns{k}, why));
+        continue;
+    end
+    o = jOpts(preBody, 'ValueKind', 'term', ...
+        'Conditions', did2.build.condition(regex, 'Text', pattern), ...
+        'Id', did2.convert.mintId('rig file format'));
+    docs{end+1} = did2.build.statement('assertion', deviceId, variable, ...
+        did2.convert.registeredTerm(format.node, format.name), o{:}); %#ok<AGROW>
+end
 end
 
 function ids = dependencyFamily(bodyStruct, baseName)

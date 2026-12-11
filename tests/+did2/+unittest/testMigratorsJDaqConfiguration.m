@@ -612,6 +612,60 @@ verifyEqual(testCase, sort(parents), {'session_id_1', 'session_id_2'});
 verifyNotEqual(testCase, ids{1}, ids{2});
 end
 
+% Decided by Jess Haley, 2026-12-11 (did-schema did_v2_go_forward_class_audit.md):
+% [rig output file format assertions], [epoch file format variable], [terms
+% owed by today's decisions] (1): the rig device has one assertion per kind
+% of file its epochs hold, variable "epoch file format", term the format, and
+% one condition, variable "Regular expression" (EDAM:data_1352), holding the
+% translated file pattern ([file patterns are I-Regexp], [epochs are equal
+% stems]). The navigator and reader are read from the batch
+% (did2.convert.rigFileKinds).
+function testDaqsystemStatesItsEpochFileFormats(testCase)
+assumeVEtaSchemas(testCase);
+nav = struct('document_class', struct('class_name', 'filenavigator'), ...
+    'base', struct('id', 'nav_id_1', 'session_id', 'session_id_1', 'name', '', ...
+        'datestamp', '2024-05-01T00:00:00.000Z'), ...
+    'filenavigator', struct('ndi_filenavigator_class', 'ndi.file.navigator.epochdir', ...
+        'fileparameters', '{ ''reference.txt'', ''.*\.rhd\>'', ''vhintan_channelgrouping.txt'', ''vhintan_intan2spike2time.txt'' }', ...
+        'epochprobemap_class', 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab', ...
+        'epochprobemap_fileparameters', '{ ''vhintan_channelgrouping.txt'' }'));
+rdr = struct('document_class', struct('class_name', 'daqreader'), ...
+    'base', struct('id', 'reader_id_1', 'session_id', 'session_id_1', 'name', '', ...
+        'datestamp', '2024-05-01T00:00:00.000Z'), ...
+    'daqreader', struct('ndi_daqreader_class', 'ndi.daq.reader.mfdaq.intan'));
+out = runJ({nav, rdr, daqsystemV1('ndi.daq.system.mfdaq', {})});
+dev = firstOfClass(out, 'device');
+assertNotEmpty(testCase, dev);
+devId = char(dev.get('base.id'));
+texts = {};
+for k = 1:numel(out.migrated)
+    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion') ...
+            && strcmp(depValue(out.migrated{k}, 'entity_id'), devId)
+        texts{end+1} = jsonencode(out.migrated{k}.toStruct()); %#ok<AGROW>
+    end
+end
+verifyNumElements(testCase, texts, 4, 'one assertion per file kind');
+expect = {
+    'VH-Lab reference list format',     '([^/]+)/reference\\.txt'
+    'Intan RHD format',                 '([^/]+)/[^/]*\\.rhd'
+    'VH-Lab channel grouping format',   '([^/]+)/vhintan_channelgrouping\\.txt'
+    'linear clock mapping text format', '([^/]+)/vhintan_intan2spike2time\\.txt'};
+for e = 1:size(expect, 1)
+    hit = texts(contains(texts, ['"' expect{e, 1} '"']));
+    verifyNumElements(testCase, hit, 1, expect{e, 1});
+    if isscalar(hit)
+        verifyTrue(testCase, contains(hit{1}, '"epoch file format"'), expect{e, 1});
+        verifyTrue(testCase, contains(hit{1}, '"Regular expression"'), expect{e, 1});
+        verifyTrue(testCase, contains(hit{1}, ['"' expect{e, 2} '"']), expect{e, 1});
+    end
+end
+% without its navigator in the batch the rig states no file format
+alone = runJ(daqsystemV1('ndi.daq.system.mfdaq', {}));
+for k = 1:numel(alone.migrated)
+    verifyFalse(testCase, contains(jsonencode(alone.migrated{k}.toStruct()), '"epoch file format"'));
+end
+end
+
 function testAnUnnamedRigIsCarriedAsV1AndReportedMalformed(testCase)
 % Decided by Jess Haley, 2026-11-26 [unnamed rig is malformed] (did-schema
 % docs/plans/did_v2_standing_wiring_plan.md): "a v1 rig with no name is
