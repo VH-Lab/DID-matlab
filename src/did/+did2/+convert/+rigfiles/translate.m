@@ -32,15 +32,25 @@ function [pattern, ok, reason] = translate(v1pattern, navigatorClass)
 %     5. an unescaped '.' outside a bracket expression that is not followed
 %        by '*', '+', '?' or '{' becomes '\.' (v1's 'reference.txt' meant a
 %        literal dot);
-%     6. '#' becomes '(.+)'; a pattern with two has no translation;
-%     7. by navigator: 'ndi.file.navigator.epochdir' (one epoch per
-%        first-level subfolder) prefixes '([^/]+)/', and its pattern must not
-%        hold '#'; 'ndi.file.navigator' and 'ndi.file.navigator.rhd_series'
-%        use the pattern as it is, and it must hold '#'; any other navigator
-%        class has no translation here.
+%     6. '#' is the stem (placed by rule 8); a pattern with two has no
+%        translation;
+%     7. v1 matched a pattern against a file's base name, so nothing of it
+%        may cross a folder: a '.' wildcard becomes '[^/]', and a negated
+%        bracket expression also excludes '/';
+%     8. by navigator, so that a translated pattern reaches exactly the
+%        folders v1 searched: 'ndi.file.navigator.epochdir' (files in
+%        first-level subfolders only) prefixes '([^/]+)/', and its pattern
+%        must not hold '#'; 'ndi.file.navigator.rhd_series' (the session
+%        folder only) writes '#' as '([^/]+)'; 'ndi.file.navigator' (every
+%        folder at any depth, grouped within a folder) writes '#' as '(.+)',
+%        whose text before the base name is the file's folder; the last two
+%        must hold '#'; any other navigator class has no translation here.
 %   Rules 1, 4 (the '(.*)' part) and 5 are not in the decision lines; they
 %   follow the syntax study's translation (did-schema #414) and are listed
-%   as Proposed (not decided) in the build report. The corpus check
+%   as Proposed (not decided) in the build report. Rules 7 and 8 keep v1's
+%   depth and scope, as [one defined file pattern syntax] requires ("a
+%   corpus run fails if a translated pattern selects a different file set
+%   than v1 did"). The corpus check
 %   (did2.convert.rigfiles.corpusCheck) is what proves each translated rig
 %   selects v1's files and epochs.
 %
@@ -54,6 +64,7 @@ end
 pattern = '';
 ok = false;
 p = char(v1pattern);
+STEM = char(1);   % where the stem goes, until rule 8 places it
 
 % 1. anchors
 if ~isempty(p) && p(1) == '^'
@@ -109,16 +120,16 @@ while i <= numel(p)
             inClass = true;
             out = [out c]; %#ok<AGROW>
             if i < numel(p) && p(i+1) == '^'
-                out = [out '^']; %#ok<AGROW>
+                out = [out '^/']; %#ok<AGROW>   % rule 7: a negated class never admits '/'
                 i = i + 1;
             end
             if i < numel(p) && p(i+1) == ']'
-                out = [out ']']; %#ok<AGROW>
+                out = [out '\]']; %#ok<AGROW>
                 i = i + 1;
             end
         case '('
             if startsWith(p(i:end), '(.*)')
-                out = [out '.*']; %#ok<AGROW>
+                out = [out '[^/]*']; %#ok<AGROW>
                 i = i + 4;
                 continue;
             end
@@ -129,7 +140,7 @@ while i <= numel(p)
             return;
         case '.'
             if i < numel(p) && any(p(i+1) == '*+?{')
-                out = [out '.']; %#ok<AGROW>
+                out = [out '[^/]']; %#ok<AGROW>   % rule 7: within the base name
             else
                 out = [out '\.']; %#ok<AGROW>
             end
@@ -139,7 +150,7 @@ while i <= numel(p)
                 reason = 'more than one ''#''';
                 return;
             end
-            out = [out '(.+)']; %#ok<AGROW>
+            out = [out STEM]; %#ok<AGROW>   % placed by navigator (rule 8)
         case {'^', '$'}
             reason = sprintf('an anchor ''%s'' inside the pattern', c);
             return;
@@ -165,6 +176,11 @@ switch char(navigatorClass)
             reason = sprintf(['a %s pattern without ''#'': v1 groups such files by ' ...
                 'folder, which no stem of this pattern states'], char(navigatorClass));
             return;
+        end
+        if strcmp(char(navigatorClass), 'ndi.file.navigator')
+            out = strrep(out, STEM, '(.+)');
+        else
+            out = strrep(out, STEM, '([^/]+)');
         end
     otherwise
         reason = sprintf('no translation for the navigator class %s', char(navigatorClass));

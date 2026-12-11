@@ -21,10 +21,10 @@ end
 function testEveryCorpusPatternTranslates(testCase)
 cases = {
     'reference.txt',                          'ndi.file.navigator.epochdir',    '([^/]+)/reference\.txt'
-    '.*\.rhd\>',                              'ndi.file.navigator.epochdir',    '([^/]+)/.*\.rhd'
+    '.*\.rhd\>',                              'ndi.file.navigator.epochdir',    '([^/]+)/[^/]*\.rhd'
     'vhintan_channelgrouping.txt',            'ndi.file.navigator.epochdir',    '([^/]+)/vhintan_channelgrouping\.txt'
     'vhintan_intan2spike2time.txt',           'ndi.file.navigator.epochdir',    '([^/]+)/vhintan_intan2spike2time\.txt'
-    '.*\.smr\>',                              'ndi.file.navigator.epochdir',    '([^/]+)/.*\.smr'
+    '.*\.smr\>',                              'ndi.file.navigator.epochdir',    '([^/]+)/[^/]*\.smr'
     'vhspike2_channelgrouping.txt',           'ndi.file.navigator.epochdir',    '([^/]+)/vhspike2_channelgrouping\.txt'
     'stimtimes.txt',                          'ndi.file.navigator.epochdir',    '([^/]+)/stimtimes\.txt'
     'verticalblanking.txt',                   'ndi.file.navigator.epochdir',    '([^/]+)/verticalblanking\.txt'
@@ -32,8 +32,8 @@ cases = {
     'spike2data.smr',                         'ndi.file.navigator.epochdir',    '([^/]+)/spike2data\.smr'
     '#\.mat\>',                               'ndi.file.navigator',             '(.+)\.mat'
     '#\.epochprobemap.txt\>',                 'ndi.file.navigator',             '(.+)\.epochprobemap\.txt'
-    '#_\d{6}_\d{6}\.rhd\>',                   'ndi.file.navigator.rhd_series',  '(.+)_[0-9]{6}_[0-9]{6}\.rhd'
-    '#_\d{6}_\d{6}\._epochprobemap\.txt\>',   'ndi.file.navigator.rhd_series',  '(.+)_[0-9]{6}_[0-9]{6}\._epochprobemap\.txt'
+    '#_\d{6}_\d{6}\.rhd\>',                   'ndi.file.navigator.rhd_series',  '([^/]+)_[0-9]{6}_[0-9]{6}\.rhd'
+    '#_\d{6}_\d{6}\._epochprobemap\.txt\>',   'ndi.file.navigator.rhd_series',  '([^/]+)_[0-9]{6}_[0-9]{6}\._epochprobemap\.txt'
     };
 for k = 1:size(cases, 1)
     [p, ok, why] = did2.convert.rigfiles.translate(cases{k, 1}, cases{k, 2});
@@ -47,7 +47,24 @@ function testAnchorsAndProbeMapGroupsAreDropped(testCase)
 verifyEqual(testCase, did2.convert.rigfiles.translate('^epochprobemap\.txt$', 'ndi.file.navigator.epochdir'), ...
     '([^/]+)/epochprobemap\.txt');
 verifyEqual(testCase, did2.convert.rigfiles.translate('(.*)epochprobemap.txt', 'ndi.file.navigator.epochdir'), ...
-    '([^/]+)/.*epochprobemap\.txt');
+    '([^/]+)/[^/]*epochprobemap\.txt');
+end
+
+function testTranslationsKeepV1DepthAndScope(testCase)
+% v1 matched base names, in the folders its navigator searched; a
+% translated pattern must select no other file ([one defined file pattern
+% syntax]).
+p = did2.convert.rigfiles.translate('.*\.rhd\>', 'ndi.file.navigator.epochdir');
+verifyFalse(testCase, did2.convert.rigfiles.fullMatch('t1/sub/x.rhd', p), 'epochdir searches one folder level');
+verifyTrue(testCase, did2.convert.rigfiles.fullMatch('t1/x.rhd', p));
+p = did2.convert.rigfiles.translate('#_\d{6}_\d{6}\.rhd\>', 'ndi.file.navigator.rhd_series');
+verifyFalse(testCase, did2.convert.rigfiles.fullMatch('sub/r_101010_101010.rhd', p), 'rhd_series reads the session folder only');
+p = did2.convert.rigfiles.translate('#\.mat\>', 'ndi.file.navigator');
+[tf, stem] = did2.convert.rigfiles.fullMatch('a/b/x.mat', p);
+verifyTrue(testCase, tf, 'the base navigator searches every depth');
+verifyEqual(testCase, stem, 'a/b/x');
+verifyEqual(testCase, did2.convert.rigfiles.translate('[^_]x\#', 'ndi.file.navigator.epochdir'), ...
+    '([^/]+)/[^/_]x#', 'a negated class never admits /; an escaped # is literal');
 end
 
 function testUntranslatablePatternsSayWhy(testCase)
