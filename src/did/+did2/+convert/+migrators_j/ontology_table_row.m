@@ -53,11 +53,18 @@ if ~hasBlock(preBody, 'ontologyTableRow') && ~hasBlock(preBody, 'ontology_table_
         'ontology_table_row body is missing the ontology_table_row property block.');
 end
 
+% [table rows need a dataset map] (Decided by Jess Haley, 2026-12-11, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): "`ontologyTableRow` documents
+% are converted only by a dataset's map, which knows what each column is about
+% ...; the generic stage reports them by id as needing a dataset map". The
+% note says so; the run's migration report lists the row by id under
+% `not_migrated`, why 'needs a dataset map' (did2.convert.migrationReport).
 % carry-register: carry-026
 did2.convert.reportNote('carried_as_v1', 'ontology_table_row', sourceIdOf(preBody), ...
-    ['[carry-026] needs_mapping: assertion | observation | manipulation per column (its ' ...
-     'entity, direction, value kind and unit); decided by the table''s column ' ...
-     'map in its dataset ([table rows carried as v1])']);
+    ['[carry-026] needs_mapping: needs a dataset map: assertion | observation | ' ...
+     'manipulation per column (its entity, direction, value kind and unit); ' ...
+     'decided by the table''s column map in its dataset ([table rows carried ' ...
+     'as v1], [table rows need a dataset map])']);
 bodies = {preBody};
 end
 

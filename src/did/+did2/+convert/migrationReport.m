@@ -735,6 +735,10 @@ for k = 1:numel(cfields)
     fieldRows = [fieldRows, unique(regexp(cfields(k).carry, 'carry-\d{3}', 'match'), 'stable')]; %#ok<AGROW>
 end
 r.counts.carried_fields_by_register_row = tally(fieldRows, 'row');
+% [corpora first] and [table rows need a dataset map] (Jess Haley, 2026-12-11):
+% every document not migrated, by id with the reason and why, denominator
+% `documents`
+[r.not_migrated, r.counts] = notMigratedOf(carried, r.counts);
 if st.folded.Count > 0
     % [migration reports folded ids]: only when one was folded
     ks = sort(keys(st.folded));
@@ -747,6 +751,51 @@ if st.folded.Count > 0
     r.folded_ids = f;
     r.counts.folded_ids = numel(f);
 end
+end
+
+function [nm, c] = notMigratedOf(carried, c)
+%NOTMIGRATEDOF The documents that did not migrate, one entry per document
+%   carried whole as v1, with WHY it did not:
+%     'needs a dataset map'   a needs_mapping carry: only the dataset's own map
+%                             or import can convert it (an ontologyTableRow,
+%                             [table rows need a dataset map]; a class waiting
+%                             for a dataset that holds it)
+%     'waits for its v2 home' an awaiting_home carry: the class has no settled
+%                             v2 home yet ([corpora first]: deferred until a
+%                             dataset needs it)
+%     'malformed'             a malformed carry: the document is outside its
+%                             template, or a section-only class standing alone
+%     'not modelled'          a not_modelled carry
+%     'not stated'            a carry whose reason names no register kind
+%   WHY is read from the carry note's register kind ('[carry-NNN] <kind>: ').
+%   Counts: not_migrated (entries; of `documents`), not_migrated_by_why
+%   {why, count} and not_migrated_by_class {class, count}, each summing to
+%   not_migrated.
+nm = struct('document_id', {}, 'class', {}, 'why', {}, 'carry', {}, 'reason', {});
+for k = 1:numel(carried)
+    e = carried(k);
+    kind = regexp(e.reason, '\[carry-\d{3}\]\s+(malformed|needs_mapping|awaiting_home|not_modelled)\s*:', ...
+        'tokens', 'once');
+    if isempty(kind)
+        why = 'not stated';
+    else
+        switch kind{1}
+            case 'needs_mapping'
+                why = 'needs a dataset map';
+            case 'awaiting_home'
+                why = 'waits for its v2 home';
+            case 'not_modelled'
+                why = 'not modelled';
+            otherwise
+                why = 'malformed';
+        end
+    end
+    nm(end+1) = struct('document_id', e.document_id, 'class', e.class, ...
+        'why', why, 'carry', e.carry, 'reason', e.reason); %#ok<AGROW>
+end
+c.not_migrated = numel(nm);
+c.not_migrated_by_why = tally({nm.why}, 'why');
+c.not_migrated_by_class = tally({nm.class}, 'class');
 end
 
 function c = counts(nDocs, gaps, withGaps, carried, defects, inputs)
