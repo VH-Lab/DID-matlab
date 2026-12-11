@@ -995,9 +995,18 @@ function f = formatOf(text)
 %   registry spelling], Jess Haley, 2026-10-26). A CURIE stays a CURIE
 %   (did2.build.formatTerm names and spells it); a NAME the registry holds,
 %   ignoring case, is written with the registry's node and label ('tiff' ->
-%   EDAM:format_3591 'TIFF'); any other name is written as given.
+%   EDAM:format_3591 'TIFF'); any other name is written as given. An NCIT
+%   image format is its EDAM term ([image formats are the EDAM rows; Dab MAT
+%   layout], 2026-12-11: did2.convert.imageFormatTerm).
 f = text;
 if ~isempty(regexp(text, '^[A-Za-z][A-Za-z0-9_.-]*:[^\s/]+$', 'once'))
+    % [image formats are the EDAM rows; Dab MAT layout] (1) (Decided by Jess
+    % Haley, 2026-12-11): an NCIT image format is written as its EDAM term
+    % (did2.convert.imageFormatTerm); any other CURIE stays as it is
+    [t, mapped] = did2.convert.imageFormatTerm(text);
+    if mapped
+        f = t;
+    end
     return;
 end
 t = did2.convert.registeredTerm('', text);

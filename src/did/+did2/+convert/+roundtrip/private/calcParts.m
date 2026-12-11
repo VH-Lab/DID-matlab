@@ -14,7 +14,10 @@ function [v1, leaf, inputs, spec, absLeaf] = calcParts(bodies, leafClass, v1Clas
 %     base.id, session_id, datestamp   the calculation (rebuildBase); base.name
 %                                 is '' (v2 never writes it; #73 item 54)
 %     app.name, version, url      the `software_id` entity: its name, its
-%                                 version assertion, its global_identifier
+%                                 version assertion, its global_identifier;
+%                                 for a component "part of" its program
+%                                 (softwareProgram), the component's v1
+%                                 name and the program's version and url
 %     app.os, os_version          the `operating_system_id` entity
 %     app.interpreter, interpreter_version   the `interpreter_id` entity
 %     <V1CLASS>.input_parameters  method.parameters, read back by
@@ -144,6 +147,17 @@ for k = 1:n
             used(k) = true;
             break;
         end
+    end
+end
+if ents(1).found && isscalar(roleIds{1}) && isempty(ents(1).version) && isempty(ents(1).url)
+    % [software components are named as their repo calls them] (Decided by
+    % Jess Haley, 2026-12-11): the component's program carries the version
+    % and the url; v1's name is the component's v1 spelling
+    [nm, ver, url, used, isPart] = softwareProgram(bodies, used, roleIds{1}{1}, ents(1).name);
+    if isPart
+        ents(1).name = nm;
+        ents(1).version = ver;
+        ents(1).url = url;
     end
 end
 for k = find(~used)

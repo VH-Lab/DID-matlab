@@ -1,28 +1,26 @@
 function t = jTechniqueTerm(family, fallback)
-%JTECHNIQUETERM The calculation's `method.term`: the fitting or estimation
-%   technique of a named calculator, when the term registry holds it.
+%JTECHNIQUETERM The calculation's `method.term`: the technique of a named
+%   calculator.
 %
-%   T = jTechniqueTerm(FAMILY, FALLBACK). [calculator provenance is software
-%   and technique] (Decided by Jess Haley, 2026-12-11, did-schema
-%   docs/plans/did_v2_go_forward_class_audit.md; Waltham-Data-Science/
-%   did-schema#535): a calculation records its technique by `method.term`
-%   ("double Gaussian fit", "Naka-Rushton fit"), its program by
-%   `software_id` and its settings in `method.parameters`. The technique
-%   terms are on the term sheet as Proposed (not decided): staged rows of
-%   the registry, named and with no node yet. T is the registry's term for
-%   FAMILY's technique (with its node once one is decided), and FALLBACK
-%   (the general term written before) when FAMILY has no technique of its
-%   own (sf, tf, the raw tuning curve: several models, or no fit) or the
-%   registry in use does not hold it (did-schema `main`).
+%   T = jTechniqueTerm(FAMILY, FALLBACK).
+%   [fitting calculators use curve fitting] (Decided by Jess Haley,
+%   2026-12-11, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+%   Waltham-Data-Science/did-schema#535): a fitting calculator's
+%   `method.term` is OBI:0200072 "curve fitting data transformation"; each
+%   fit's `model` names its function and its `constraints` its variant
+%   ([Naka-Rushton is one function]). No technique term is minted for a fit
+%   (the staged 'double Gaussian fit' / 'Priebe speed tuning fit' lookups are
+%   gone), and no Naka-Rushton variant is written in `method.term` (that part
+%   of [contrast fits name their frequency] is withdrawn).
+%   [Hartley is reverse correlation] (the same day): the Hartley
+%   calculation's `method.term` is wikidata:Q104861664 "reverse correlation
+%   technique", the general technique; the class says it is Hartley.
 %
-%     oridir           double Gaussian fit
-%     speed            Priebe speed tuning fit
-%     rf               Hartley reverse correlation
-%   HELD (2026-12-11): contrast and csf write no technique term of their own
-%   (FALLBACK, the general term, as before). Whether a Naka-Rushton variant
-%   (RB / RBN / RBNS) is a technique term conflicts with [Naka-Rushton is one
-%   function], which records the variants in each fit's constraints; the team
-%   resolves it first.
+%     oridir, contrast, sf, tf, speed, csf   OBI:0200072
+%     rf                                     wikidata:Q104861664, once the
+%                                            term registry in use holds it
+%                                            (else FALLBACK: did-schema main)
+%     anything else (the raw tuning curve)   FALLBACK
 
 arguments
     family (1,:) char
@@ -30,23 +28,19 @@ arguments
 end
 t = fallback;
 switch family
-    case 'oridir'
-        name = 'double Gaussian fit';
-    case 'speed'
-        name = 'Priebe speed tuning fit';
+    case {'oridir', 'contrast', 'sf', 'tf', 'speed', 'csf'}
+        t = did2.convert.registeredTerm('OBI:0200072', 'curve fitting data transformation');
     case 'rf'
-        name = 'Hartley reverse correlation';
-    otherwise
-        return;
+        node = 'wikidata:Q104861664';
+        try
+            ix = did2.schema.termIndex();
+        catch
+            return;
+        end
+        if ~isstruct(ix) || ~isfield(ix, 'present') || ~ix.present ...
+                || ~isKey(ix.byNode, did2.schema.curieKey(node))
+            return;
+        end
+        t = did2.convert.registeredTerm(node, 'reverse correlation technique');
 end
-try
-    ix = did2.schema.termIndex();
-catch
-    return;
-end
-if ~isstruct(ix) || ~isfield(ix, 'present') || ~ix.present ...
-        || ~isKey(ix.byName, did2.schema.termNameKey(name))
-    return;
-end
-t = did2.convert.registeredTerm('', name);
 end

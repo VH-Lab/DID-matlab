@@ -115,6 +115,16 @@ for k = 1:n
         used(k) = true;
     end
 end
+if ~isempty(app) && isscalar(swIds) && isempty(app.version) && isempty(app.url)
+    % [software components are named as their repo calls them] (Decided by
+    % Jess Haley, 2026-12-11): a component's version and url are its program's
+    [nm, ver, url, used, isPart] = softwareProgram(bodies, used, swIds{1}, app.name);
+    if isPart
+        app.name = nm;
+        app.version = ver;
+        app.url = url;
+    end
+end
 if ~isempty(swIds) && isempty(app)
     spec.unplaced{end+1} = 'the software the method names was not emitted';
 end
