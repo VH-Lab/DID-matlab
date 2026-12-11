@@ -70,7 +70,8 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %     session                 a session entity is a member of itself
 %     included_in             an epoch, by its `included_in` relation to a session
 %     frame                   a time's (or an inline time's) `frame_id`: a session,
-%                             or an epoch's session; the dataset gives none
+%                             an epoch's session, or (STATED only) a group's
+%                             sessions; the dataset gives none
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
 %     relation_link           an entity no interaction names and that states
@@ -153,7 +154,12 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   chain of relations is followed. Each walked entity reads the relation and
 %   the end it takes sessions from, so adding or removing either re-derives
 %   it (DEPS). Sessions, epochs and the dataset are never walked: a session
-%   is its own, an epoch its `included_in` session's, the dataset none.
+%   is its own, an epoch its `included_in` session's, the dataset none. THE
+%   WALK FILLS IN ONLY ([the walk fills in only; group-framed statements],
+%   Jess Haley, 2026-12-11, item 1): an entity that states its own sessions
+%   (a subject or rig by `participates in`, an entity an interaction names,
+%   through the interaction's time frame) keeps exactly those, and an
+%   interaction or a time is never walked.
 %
 %   A BARE-DATE MANIPULATION ([a bare-date manipulation belongs to its
 %   entity's sessions], Jess Haley, 2026-12-10, option b, as relayed to this
@@ -199,6 +205,21 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   `time_reference_id` and, with STATED true, of the times whose `frame_id`
 %   is the session ([a session's extent is framed by the session],
 %   2026-12-03).
+%
+%   A STATEMENT FRAMED BY A GROUP ([the walk fills in only; group-framed
+%   statements], Jess Haley, 2026-12-11, item 2; STATED only): a time, or an
+%   interaction's inline time, whose `frame_id` is a group entity (e.g. a
+%   probe wiring framed by its epoch group, [one epoch group per distinct
+%   epoch set]) is in the group's sessions (VIA `frame`), as one framed by a
+%   session or an epoch is in its own; an interaction naming that time takes
+%   them (VIA `time_reference`), and the entities the interaction names take
+%   the interaction's (VIA `interaction`, or `method`). A group's sessions are
+%   found by THE WALK OF RELATIONS, so these are derived with the walk, in
+%   the same loop, repeated until nothing changes; an entity such an
+%   interaction names states its own sessions and is not walked. Each reads
+%   the document it takes sessions from (DEPS). REPORT counts the frames on
+%   a group (`group_frames`). With STATED false a group frame is unresolved,
+%   as before.
 %
 %   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
 %   epochs, times, interactions, entities, bare-date manipulations,
@@ -296,7 +317,7 @@ end
 report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind', struct(), ...
     'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
     'relation_walked', 0, 'link_walked', 0, 'containment_walked', 0, ...
-    'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
+    'group_frames', 0, 'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
 
 % 1. a session is its own
 for kX = find(strcmp(kinds, 'session') & compute)
@@ -313,6 +334,15 @@ for kX = find(strcmp(kinds, 'relation'))
     end
 end
 
+% a statement framed by a group (A STATEMENT FRAMED BY A GROUP): what takes
+% a group's sessions, and what takes those, once the walk has placed the
+% group: rows [receiver, source, via index into pullVias]; derived in the
+% walk's loop (5c)
+pullVias = {'frame', 'time_reference', 'interaction', 'method'};
+pulls = zeros(0, 3);
+groupFramed = false(1, n);   % a time or an interaction framed by a group
+groupNamed = false(1, n);    % an entity a group-framed interaction names
+
 % 3. a time: its frame
 for kX = find(strcmp(kinds, 'time_reference') & compute)
     addFrames(kX);
@@ -323,7 +353,13 @@ for kX = find(strcmp(kinds, 'interaction') & compute)
     addFrames(kX);
     timesX = edgeTargets(docs(kX), 'time_reference_id');
     for jX = 1:numel(timesX)
-        addFrom(kX, lookupFor(kX, timesX{jX}), 'time_reference');
+        tX = lookupFor(kX, timesX{jX});
+        addFrom(kX, tX, 'time_reference');
+        if tX > 0 && groupFramed(tX)
+            % its shared time takes the group's sessions in the walk's loop
+            pulls(end+1, :) = [kX, tX, 2]; %#ok<AGROW>
+            groupFramed(kX) = true;
+        end
     end
 end
 
@@ -350,8 +386,19 @@ for kX = find(ismember(kinds, {'interaction', 'dated_manipulation'}))
                 continue;
             elseif strcmp(nameX, 'method_id')
                 addFrom(eX, kX, 'method');
+                viaX = 4;
             else
                 addFrom(eX, kX, 'interaction');
+                viaX = 3;
+            end
+            if compute(eX) && framedByGroup(eX, kX)
+                % the entity states its sessions through the interaction,
+                % whose sessions are its group's: it is not walked; when
+                % they come from the walk's loop, it takes them there
+                groupNamed(eX) = true;
+                if groupFramed(kX)
+                    pulls(end+1, :) = [eX, kX, viaX]; %#ok<AGROW>
+                end
             end
         end
     end
@@ -479,7 +526,8 @@ depAllX = vertcat(cell(0, 2), depCellsX{:});
 deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
 
 % ---- nested helpers (they share mem, docs, kinds, steps, order, compute,
-% reads, ids, byId, report, readings, children, passes, place and stated with the parent) ----
+% reads, ids, byId, report, readings, children, passes, place, stated, pulls,
+% pullVias, groupFramed and groupNamed with the parent) ----
 
     function usedBy(edgeName, userKinds, want)
         % every document of a USERKINDS kind naming a WANT document by
@@ -595,12 +643,11 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         pairs = zeros(0, 4);   % [walked entity, end it is placed by, relation, 1 link | 2 containment]
         walked = false(1, n);
         for e = find(strcmp(kinds, 'entity') & compute)
-            walked(e) = isempty(mem{e}) && ~isSessionLessDoc(docs(e));
+            % THE WALK FILLS IN ONLY: an entity a group-framed interaction
+            % names has its own sessions (from that interaction, below)
+            walked(e) = isempty(mem{e}) && ~isSessionLessDoc(docs(e)) && ~groupNamed(e);
         end
-        if ~any(walked)
-            return;
-        end
-        for r = find(strcmp(kinds, 'relation'))
+        for r = find(strcmp(kinds, 'relation') & any(walked))
             ch = edgeTargets(docs(r), 'child_id');
             pa = edgeTargets(docs(r), 'parent_id');
             rl = edgeTargets(docs(r), 'relatum_id');
@@ -634,10 +681,15 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 end
             end
         end
+        % the statements framed by a group (A STATEMENT FRAMED BY A GROUP)
+        % take their sessions in the same loop as the walk, since a group's
+        % sessions come from the walk and a walked entity may take sessions
+        % from an entity such a statement names
+        vias = [{'relation_link', 'relation_containment'}, pullVias];
+        pairs = [pairs; pulls(:, 1:2), zeros(size(pulls, 1), 1), pulls(:, 3) + 2];
         if isempty(pairs)
             return;
         end
-        vias = {'relation_link', 'relation_containment'};
         changed = true;
         while changed
             changed = false;
@@ -660,6 +712,31 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             v = mem{e}(:, 2);
             report.link_walked = report.link_walked + any(strcmp(v, 'relation_link'));
             report.containment_walked = report.containment_walked + any(strcmp(v, 'relation_containment'));
+        end
+    end
+
+    function tf = framedByGroup(r, k)
+        % whether interaction K's time (inline, or a time it names) is
+        % framed by a group, read on behalf of document R (STATED only)
+        tf = false;
+        if ~stated
+            return;
+        end
+        fr = edgeTargets(docs(k), 'frame_id');
+        tr = edgeTargets(docs(k), 'time_reference_id');
+        for i = 1:numel(tr)
+            t = lookupFor(r, tr{i});
+            if t > 0 && strcmp(kinds{t}, 'time_reference')
+                fr = [fr, edgeTargets(docs(t), 'frame_id')]; %#ok<AGROW>
+            end
+        end
+        for i = 1:numel(fr)
+            g = lookupFor(r, fr{i});
+            if g > 0 && strcmp(kinds{g}, 'entity') ...
+                    && isVocab(docs(g).type, 'entity_type', 'group')
+                tf = true;
+                return;
+            end
         end
     end
 
@@ -759,18 +836,23 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
     function addFrames(k)
         f = edgeTargets(docs(k), 'frame_id');
         for i = 1:numel(f)
-            [sids, how] = frameSessions(k, f{i});
+            [sids, how, g] = frameSessions(k, f{i});
             switch how
                 case 'dataset'
                     report.dataset_frames = report.dataset_frames + 1;
                 case 'unresolved'
                     report.unresolved_frames = report.unresolved_frames + 1;
+                case 'group'
+                    % the group's sessions, once the walk has found them
+                    report.group_frames = report.group_frames + 1;
+                    pulls(end+1, :) = [k, g, 1];
+                    groupFramed(k) = true;
             end
             addSessions(k, sids, 'frame');
         end
     end
 
-    function [sids, how] = frameSessions(r, id)
+    function [sids, how, f] = frameSessions(r, id)
         sids = {};
         how = 'session';
         f = lookupFor(r, id);
@@ -785,6 +867,13 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 sids = memOf(r, f);
             case 'dataset'
                 how = 'dataset';
+            case 'entity'
+                % a group (STATED only): its sessions come from the walk
+                if stated && isVocab(docs(f).type, 'entity_type', 'group')
+                    how = 'group';
+                else
+                    how = 'unresolved';
+                end
             otherwise
                 how = 'unresolved';
         end
