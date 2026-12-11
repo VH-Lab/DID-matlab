@@ -175,6 +175,14 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   so it gives no entity sessions and a relation naming it as an end reads
 %   its sessions; a manipulation whose time is not in DOCS is not read as
 %   bare. Only with STATED true.
+%   Widened by [a calendar-dated unframed time belongs to its entity's
+%   sessions] (Jess Haley, 2026-12-11, as relayed to this build; did-schema
+%   PR #540): the rule holds for every INTERACTION (an observation timed by
+%   an unframed UTC window too, not only a manipulation), and a time with no
+%   frame and no date reading counts as calendar-dated when its `origin_id`
+%   chain, every time of it unframed, ends at a date reading (a time written
+%   before a dated time, origin relation "precedes"). The kind and the `via`
+%   keep their names, `dated_manipulation` and `bare_date_manipulation`.
 %
 %   A SUPPORTING DOCUMENT ([a supporting document belongs to the sessions
 %   that use it]) has no membership of its own; it belongs to the sessions of
@@ -377,9 +385,10 @@ for kX = find(ismember(kinds, {'interaction', 'dated_manipulation'}))
         end
         eX = lookup(char(edX(jX).target));
         if eX > 0 && strcmp(kinds{eX}, 'entity')
-            if stated && any(strcmp(cellstr(docs(kX).chain), 'manipulation'))
-                % whether it is a bare-date manipulation (which gives the
-                % entity nothing) is read from its times
+            if stated
+                % whether it is bare-dated (which gives the entity nothing)
+                % is read from its times ([a calendar-dated unframed time
+                % belongs to its entity's sessions]: any interaction)
                 readTimes(eX, kX);
             end
             if strcmp(kinds{kX}, 'dated_manipulation')
@@ -547,15 +556,17 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
     end
 
     function tf = isBareDateManipulation(m)
-        % a manipulation M whose time is a date on no frame (see A BARE-DATE
-        % MANIPULATION); a time it names that is not in DOCS, or not a
-        % time_reference, makes it not bare
+        % an interaction M whose time is calendar-dated on no frame (see A
+        % BARE-DATE MANIPULATION): its own inline time, or a time it names by
+        % `time_reference_id`, is a date reading, or counts from one through
+        % its `origin_id` chain ([a calendar-dated unframed time belongs to
+        % its entity's sessions]); a time it names that is not in DOCS, or not
+        % a time_reference, or that has a frame, makes it not bare
         tf = false;
-        if ~any(strcmp(cellstr(docs(m).chain), 'manipulation')) ...
-                || ~isempty(edgeTargets(docs(m), 'frame_id'))
+        if ~isempty(edgeTargets(docs(m), 'frame_id'))
             return;
         end
-        dated = isDateReading(docs(m).timeValue);
+        dated = isDateReading(docs(m).timeValue) || datedByOrigin(m, m);
         tr = edgeTargets(docs(m), 'time_reference_id');
         for i = 1:numel(tr)
             t = lookupFor(m, tr{i});
@@ -563,16 +574,51 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                     || ~isempty(edgeTargets(docs(t), 'frame_id'))
                 return;
             end
-            dated = dated || isDateReading(docs(t).timeValue);
+            dated = dated || isDateReading(docs(t).timeValue) || datedByOrigin(m, t);
         end
         tf = dated;
     end
 
+    function tf = datedByOrigin(r, t)
+        % [a calendar-dated unframed time belongs to its entity's sessions]:
+        % whether document T's `origin_id` chain, every time of it on no
+        % frame, ends at a calendar-dated time (a date reading), e.g. a time
+        % written before another (origin relation "precedes") whose origin is
+        % a dated time. Document R reads every time on the chain. A time not
+        % in DOCS, not a time_reference, or framed, ends the chain undated; a
+        % cycle ends it undated.
+        tf = false;
+        seen = t;
+        cur = t;
+        while true
+            og = edgeTargets(docs(cur), 'origin_id');
+            if isempty(og)
+                return;
+            end
+            nxt = lookupFor(r, og{1});
+            if nxt == 0 || any(seen == nxt) || ~strcmp(kinds{nxt}, 'time_reference') ...
+                    || ~isempty(edgeTargets(docs(nxt), 'frame_id'))
+                return;
+            end
+            if isDateReading(docs(nxt).timeValue)
+                tf = true;
+                return;
+            end
+            seen(end+1) = nxt; %#ok<AGROW>
+            cur = nxt;
+        end
+    end
+
     function readTimes(r, m)
-        % document R read whether manipulation M is bare-dated: M's times
+        % document R read whether interaction M is bare-dated: M's times and
+        % their origin chains
+        datedByOrigin(r, m);
         tr = edgeTargets(docs(m), 'time_reference_id');
         for i = 1:numel(tr)
-            read(r, tr{i});
+            t = lookupFor(r, tr{i});
+            if t > 0
+                datedByOrigin(r, t);
+            end
         end
     end
 

@@ -181,6 +181,61 @@ for one = {'MX', 'M'}
 end
 end
 
+function testAnObservationOnAnUnframedDateBelongsToItsEntitysSessions(testCase)
+% [a calendar-dated unframed time belongs to its entity's sessions] (Jess
+% Haley, 2026-12-11, as relayed to this build), case (a): an OBSERVATION
+% counts, not only a manipulation. OX, about M, is timed by an inline UTC
+% window on no frame (as the Haley observation of a plate filmed more than
+% once is): it belongs to every session of M (S1 and S2). OY, the same
+% window framed on S2, is read by its frame as before.
+obs = {'observation', 'interaction', 'statement', 'base'};
+win = dates('2024-01-03T09:00:00Z', '2024-01-03T09:30:00Z');
+docs = [instantGraph(), ...
+    fact('OX', obs, {'entity_id', 'M'}, 'timeValue', win), ...
+    fact('OY', obs, {'entity_id', 'M', 'frame_id', 'S2'}, 'timeValue', win)];
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'OX'))), ...
+    sort({'OX|S1|bare_date_manipulation'; 'OX|S2|bare_date_manipulation'}));
+verifyEqual(testCase, got(strcmp(rows.document_id, 'OY')), {'OY|S2|frame'});
+verifyEqual(testCase, report.by_kind.dated_manipulation, 1);
+alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, {'OX'}), true);
+verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, 'OX'))));
+end
+
+function testATimeCountedFromADateBelongsToItsEntitysSessions(testCase)
+% [a calendar-dated unframed time belongs to its entity's sessions], case
+% (b): a time with no frame and no date reading counts when its origin chain
+% ends at a calendar-dated time. TP (as the Haley pour time beforeTime
+% writes: seconds before its origin) has origin TS, a dated time on no frame
+% (the seeding time); MP, a manipulation of M at TP, belongs to every
+% session of M. MQ at TQ, whose origin is the framed T1, is not bare-dated:
+% it takes no session from that rule, and TP, TS and TQ stay unframed.
+docs = [instantGraph(), ...
+    fact('TS', {'time_reference', 'base'}, {}, 'timeValue', ...
+        struct('start', struct('datetime', '2024-01-01T08:00:00Z'))), ...
+    fact('TP', {'time_reference', 'base'}, {'origin_id', 'TS'}, 'timeValue', ...
+        struct('start', struct('seconds', -3600))), ...
+    fact('MP', {'manipulation', 'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'M', 'time_reference_id', 'TP'}), ...
+    fact('TQ', {'time_reference', 'base'}, {'origin_id', 'T1'}, 'timeValue', ...
+        struct('start', struct('seconds', -60))), ...
+    fact('MQ', {'manipulation', 'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'M', 'time_reference_id', 'TQ'})];
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'MP'))), ...
+    sort({'MP|S1|bare_date_manipulation'; 'MP|S2|bare_date_manipulation'}));
+verifyFalse(testCase, any(strcmp(got, 'MQ|S1|bare_date_manipulation')) ...
+    || any(strcmp(got, 'MQ|S2|bare_date_manipulation')), ...
+    'a chain ending at a framed time is not calendar-dated on no frame');
+verifyEqual(testCase, report.by_kind.dated_manipulation, 1);
+verifyFalse(testCase, any(ismember(rows.document_id, {'TP', 'TS', 'TQ'})), ...
+    'the times stay unframed');
+alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, {'MP'}), true);
+verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, 'MP'))));
+end
+
 function testAnInlineTimeNamesItsFrame(testCase)
 % [an interaction's time is shared or inline, and names its frame] (Jess
 % Haley, 2026-12-10): an interaction with an inline time (no
