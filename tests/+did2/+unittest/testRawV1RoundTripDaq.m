@@ -489,7 +489,7 @@ function testTheRigsDeviceRoundTripsAndIsChecked(testCase)
 v1 = writerDaqsystem('vhvis_spike2', {'mdr_1'});
 docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
 classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), docs, 'UniformOutput', false);
-verifyEqual(testCase, classes, {did2.convert.acquisitionConfigurationClass(), 'software', 'device'});
+verifyEqual(testCase, classes, rigClasses({did2.convert.acquisitionConfigurationClass(), 'software', 'device'}));
 dev = docs{strcmp(classes, 'device')};
 verifyEqual(testCase, char(did2.document.blockOf(dev, 'entity').name), 'vhvis_spike2');
 verifyTrue(testCase, ~isfield(did2.document.blockOf(dev, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(dev, 'entity').local_identifier), ...
@@ -567,7 +567,7 @@ did2.unittest.helpers.acquisitionConfigurationSchema(testCase);
 v1 = writerDaqsystem('vhvis_spike2', {'mdr_1'});
 docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
 classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), docs, 'UniformOutput', false);
-verifyEqual(testCase, classes, {'acquisition_configuration', 'software', 'device'});
+verifyEqual(testCase, classes, rigClasses({'acquisition_configuration', 'software', 'device'}));
 cfg = docs{1};
 verifyEqual(testCase, char(did2.document.blockOf(cfg, 'acquisition_configuration').name), 'vhvis_spike2');
 verifyFalse(testCase, isfield(cfg, 'acquisition_system'));
@@ -1005,4 +1005,14 @@ function [batch, rule] = filefindBatch()
 %   its navigator and reader), and the rule, in one session.
 rule = writerSyncrule('rule_ff', 'ndi.time.syncrule.filefind', filefindParameters());
 batch = {writerDaqsystem('vhintan', {}), writerDaqsystem('vhvis_spike2', {'mdr_1'}), rule};
+end
+
+function c = rigClasses(c)
+% the classes a converted daqsystem emits: C, and, where the migration writes
+% it (did2.convert.writesParticipation), the rig device's "participates in"
+% relation to its session ([every rig states its session], Jess Haley,
+% 2026-12-11), which the round trip accounts for
+if did2.convert.writesParticipation()
+    c{end+1} = 'directed_relation';
+end
 end

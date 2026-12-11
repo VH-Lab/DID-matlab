@@ -264,9 +264,15 @@ function testAnIdADecisionReleasesIsCountedApartFromLost(testCase)
 [bodies, result] = cleanBatch();
 k = find(strcmp({result.source_outputs.id}, 'wb_subj_2'));
 result.source_outputs(k).class_name = 'daqreader_mfdaq_epochdata_ingested';
+% every document of the source is gone: the entity, and, where the migration
+% writes it (did2.convert.writesParticipation), the subject's "participates
+% in" relation ([every subject states its session]), which would otherwise
+% reference the id
+gone = cellstr(result.source_outputs(k).output_ids);
 keep = true(1, numel(result.migrated));
 for j = 1:numel(result.migrated)
-    keep(j) = ~strcmp(char(result.migrated{j}.get('base.id')), 'wb_subj_2');
+    keep(j) = ~any(strcmp(char(did2.document.idOf(result.migrated{j}.toStruct())), ...
+        [{'wb_subj_2'}, gone]));
 end
 result.migrated = result.migrated(keep);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
