@@ -5249,7 +5249,7 @@ out = foldPlaceable(testCase, @did2.convert.migrators_j.contrast_tuning, body);
 verifyEqual(testCase, numel(out), 8);
 leaf = calcLeafJ(testCase, out, 'contrast_tuning_calculation', 'ct_1', 'sub_8');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), did2.unittest.helpers.techniqueNode('contrast', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [2 5 9 12]);
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 0.25 0.5 1]);
 verifyEqual(testCase, lower(did2.document.blockOf(leaf, 'data').dimensions(1).term.name), 'contrast');
@@ -5289,15 +5289,15 @@ verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));   % not deco
 verifyFalse(testCase, any(strcmp(names, 'observation+angle')));
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'odt_1', 'neuron_1');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), did2.unittest.helpers.techniqueNode('oridir', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 90 180 270]);
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [10 2 9 3]);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').visual_response_anova_p, ...
     0.002, 'AbsTol', 1e-9);
 cs = did2.unittest.helpers.tuningSummary(leaf, 'circular_statistics');   % [tuning summaries in the value]
 verifyEqual(testCase, cs.orientation_preference, 47.5, 'AbsTol', 1e-9);
 verifyEqual(testCase, cs.circular_variance, 0.3, 'AbsTol', 1e-9);
-mf = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
+mf = did2.unittest.helpers.tuningSummary(leaf, 'model_fit');   % [one fit entry], Jess Haley 2026-10-22
 verifyEqual(testCase, numel(mf), 1);
 verifyEqual(testCase, mf(1).metrics.half_width_at_half_maximum, 22.0, 'AbsTol', 1e-9);
 end
@@ -5445,7 +5445,7 @@ verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 % 'ndi.calc.vis.contrast_sensitivity'": [method terms are general] (Jess Haley,
 % 2026-10-26, did-schema V_eta_go_forward_class_audit.md) -- the term names the
 % general procedure, a fit (OBI:0200072); the calculator is the software entity.
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), did2.unittest.helpers.techniqueNode('csf', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11
 verifyNotEqual(testCase, lower(char(did2.document.blockOf(leaf, 'interaction').method.term.name)), 'ndi.calc.vis.contrast_sensitivity');
 verifyEqual(testCase, paramValueJ(leaf, 'threshold'), 1);
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0.5 1 2 4]);
@@ -5533,14 +5533,14 @@ did2.convert.reportNote('reset');
 cleanup = onCleanup(@() did2.convert.reportNote('reset'));
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_2', 'neuron_cs');
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.modulated_response, false);
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').modulated_response, false);
 verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 
 body.contrast_sensitivity_calc = rmfield(body.contrast_sensitivity_calc, 'is_modulated_response');
 body.base.id = 'cs_3';
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_3', 'neuron_cs');
-sig = did2.unittest.helpers.valueCell(leaf).significance;
+sig = did2.unittest.helpers.tuningSummary(leaf, 'significance');
 verifyTrue(testCase, ~isfield(sig, 'modulated_response') || isempty(sig.modulated_response), ...
     'an absent is_modulated_response must not be written (never false)');
 notes = did2.convert.reportNote('collect');
@@ -5689,7 +5689,7 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 verifyEqual(testCase, numel(out), 8);
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'speed_tuning_calculation', 'sp_1', 'sub_s');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), did2.unittest.helpers.techniqueNode('speed', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [5 8 6]);
 % AMENDMENT 6, [tuning grid] (Jess Haley 2026-10-22): the 3 sampled points
 % are not a full grid of the 2 x 2 frequencies, so ONE dimension of 3, its term
@@ -6611,12 +6611,12 @@ verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'spatial_frequency_tuning_calculation', 'sf_1', 'neuron_2');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_2');
 verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
-mf = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
+mf = did2.unittest.helpers.tuningSummary(leaf, 'model_fit');   % [one fit entry], Jess Haley 2026-10-22
 verifyEqual(testCase, numel(mf), 1);
 verifyEqual(testCase, char(mf(1).model.node), 'EMPTY:0000442');   % [tuning fit coefficients named by symbol]
 verifyEqual(testCase, mf(1).goodness.r2, 0.95, 'AbsTol', 1e-9);
 verifyEqual(testCase, mf(1).metrics.preferred_value, 0.13, 'AbsTol', 1e-9);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').visual_response_anova_p, ...
     0.01, 'AbsTol', 1e-9);
 % [interpolated values are a list] (Decided by Jess Haley, 2026-10-30): one
 % structure, or a list once the loaded schema declares it; this fixture has no
@@ -6850,9 +6850,9 @@ verifyEqual(testCase, v.stddev, [0.1; 0.2; 0.3; 0.4]);
 verifyEqual(testCase, v.stderr, [0.05; 0.1; 0.15; 0.2]);
 verifyEqual(testCase, size(v.individual), [4 2]);   % #88 D3: stimuli x trials
 verifyEqual(testCase, v.control.mean, [0.5; 0.5; 0.5; 0.5]);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').visual_response_anova_p, ...
     0.002, 'AbsTol', 1e-12);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.across_stimuli_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').across_stimuli_anova_p, ...
     0.031, 'AbsTol', 1e-12);
 [iv, ivAbs, nIv] = did2.unittest.helpers.interpolatedEntries( ...
     did2.unittest.helpers.tuningSummary(leaf, 'interpolated_values'));   % [tuning summaries in the value]
@@ -6867,7 +6867,7 @@ verifyTrue(testCase, ~isfield(ivList, 'response_transform') ...
 verifyEqual(testCase, char(ivList(2).response_transform), 'absolute value');
 verifyEqual(testCase, ivAbs.preferred_value, 4.2, 'AbsTol', 1e-12);
 
-mfAll = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
+mfAll = did2.unittest.helpers.tuningSummary(leaf, 'model_fit');   % [one fit entry], Jess Haley 2026-10-22
 if iscell(mfAll); mfAll = [mfAll{:}]; end
 transforms = arrayfun(@(e) fitTransformJ(e), mfAll, 'UniformOutput', false);
 % [absolute-value fits are fit entries]: the abridged abs block's fit_dog,

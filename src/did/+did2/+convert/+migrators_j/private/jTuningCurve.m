@@ -158,6 +158,17 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %   calculation, each with response_transform 'absolute value'. Its unplaced
 %   fields are listed in DROPPED under 'abs.'.
 %
+%   OPTS.LeafClass: the named calculation the result folds into. [one real
+%   class per calculator] (Decided by Jess Haley, 2026-12-11, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): once the schema in use
+%   declares the calculator's own block on that class (jResultBlock), the
+%   fit entries are checked against that block's `model_fit` (jFitPath): a
+%   metric the class does not declare stays unplaced and carries the
+%   document (carry-056), and the symbol and contrast-metric checks read the
+%   class. jCalculation places `significance` and `model_fit` (returned in
+%   VALUE, as before) and LEAFFIELDS in that block. '' (or a schema without
+%   the block): tuning_curve.value, as before.
+%
 %   OPTS.Rebuilt (family 'stimulus'): raw-curve fields the caller rebuilds
 %   from other documents, so they are placed ([tuning stimids rebuild]:
 %   stimid, stimulus_presentation_number).
@@ -235,6 +246,7 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 arguments
     srcBlk
     family (1,:) char
+    opts.LeafClass (1,:) char = ''   % the named calculation (jResultBlock, jFitPath)
     opts.Rebuilt = {}
     opts.HalfHeight (1,1) logical = false
     opts.VariedParameters = {}
@@ -404,8 +416,8 @@ end
 % ---- model fits -------------------------------------------------------------
 % [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03; see NAMED
 % BY SYMBOL): what a fit of a model row needs to name its variables
-fitContext = struct('named', jFitSymbolsDeclared('tuning_curve'), ...
-    'response', response.variable, 'axes', valueAxes);
+fitContext = struct('named', fitSymbolsDeclared(opts.LeafClass), ...
+    'response', response.variable, 'axes', valueAxes, 'leafClass', opts.LeafClass);
 fits = {};
 names = fieldnames(srcBlk);
 for k = 1:numel(names)
@@ -432,7 +444,7 @@ if any(strcmp(family, {'sf', 'tf'}))
     [ab, abName] = getfn(srcBlk, {'abs'});
     if ~isempty(abName) && isstruct(ab) && isscalar(ab)
         absHandled = true;
-        [av, ~, alf, ad, aresp, aextra] = jTuningCurve(ab, family);
+        [av, ~, alf, ad, aresp, aextra] = jTuningCurve(ab, family, 'LeafClass', opts.LeafClass);
         dropped = [dropped, prefixed('abs.', ad)];
         % [a tuning curve from mean+F1 names its calculation]: an abs block's
         % response type has no home beside the absolute-value fits
@@ -963,7 +975,7 @@ if strcmp(family, 'contrast')
     for f = {'relative_max_gain', 'saturation_index', 'sensitivity'}
         [x, nm] = getfn(s, f);
         if isempty(nm) || ~isnumeric(x) || isempty(x) ...
-                || ~jSchemaHasPath('tuning_curve', {'value', 'model_fit', 'metrics', f{1}})
+                || ~jFitPath(ctx.leafClass, {'metrics', f{1}})
             continue;
         end
         if strcmp(f{1}, 'sensitivity')
@@ -974,6 +986,17 @@ if strcmp(family, 'contrast')
             continue;
         end
         used{end+1} = nm; %#ok<AGROW>
+    end
+end
+if ~isempty(jResultBlock(ctx.leafClass))
+    % [one real class per calculator] (Decided by Jess Haley, 2026-12-11):
+    % the class declares its own metrics; one it does not declare has no home
+    % and carries the document (carry-056), named by its v2 name
+    for f = reshape(fieldnames(m), 1, [])
+        if ~jFitPath(ctx.leafClass, {'metrics', f{1}})
+            m = rmfield(m, f{1});
+            dropped{end+1} = ['metrics.' f{1}]; %#ok<AGROW>
+        end
     end
 end
 if ~isempty(fieldnames(m)); e.metrics = m; end
@@ -994,6 +1017,14 @@ if isnumeric(y) && ~isempty(y) && ~isempty(xs) && all(cellfun(@numel, xs) == num
     used{end+1} = yn;
 end
 dropped = [dropped, reshape(stated(s, setdiff(fieldnames(s), [used, dropped])), 1, [])];
+end
+
+function tf = fitSymbolsDeclared(leafClass)
+% jFitSymbolsDeclared, asked where LEAFCLASS's fits go (jFitPath)
+tf = true;
+for list = {'coefficients', 'constraints', 'independent_variables', 'dependent_variable'}
+    tf = tf && jFitPath(leafClass, {list{1}, 'symbol'});
+end
 end
 
 function [p, ok, syms] = storedCoefficients(s, p, spec)

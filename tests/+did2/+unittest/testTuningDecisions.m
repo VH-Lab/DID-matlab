@@ -80,10 +80,17 @@ for k = 1:size(cases, 1)
     leaf = firstOfClass(out, leafClass);
     assertNotEmpty(testCase, leaf, [label ': no ' leafClass]);
     term = did2.document.blockOf(leaf, 'interaction').method.term;
-    verifyEqual(testCase, char(term.node), 'OBI:0200072', label);
+    % [calculator provenance is software and technique] (Jess Haley,
+    % 2026-12-11): the technique, once the term registry holds it
+    fam = lower(label);
+    [wantNode, wantName] = did2.unittest.helpers.techniqueNode(fam, 'OBI:0200072');
+    verifyEqual(testCase, char(term.node), wantNode, label);
+    if ~isempty(wantName)
+        verifyEqual(testCase, char(term.name), wantName, label);
+    end
     verifyEqual(testCase, parameterCount(leaf, 'function'), 0, ...
         [label ': [fit model stated once] writes no function parameter']);
-    mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
+    mf = asCell(did2.unittest.helpers.tuningSummary(leaf, 'model_fit'));
     models = cellfun(@(e) char(e.model.name), mf, 'UniformOutput', false);
     verifyTrue(testCase, all(cellfun(@(m) ~isempty(m), models)), ...
         [label ': each fit entry states its model']);
@@ -131,7 +138,7 @@ for k = 1:size(cases, 1)
     calcs = allOfClass(out, leafClass);
     mine = calcs(cellfun(@(c) strcmp(char(did2.document.idOf(c)), v1.base.id), calcs));
     assertEqual(testCase, numel(mine), 1, [label ': one calculation holds the v1 id']);
-    mf = asCell(did2.unittest.helpers.valueCell(mine{1}).model_fit);
+    mf = asCell(did2.unittest.helpers.tuningSummary(mine{1}, 'model_fit'));
     mf = mf(cellfun(@(e) isempty(fitTransform(e)), mf));
     verifyEqual(testCase, numel(mf), nFits, [label ': every fit is an entry']);
     verifyTrue(testCase, all(cellfun(@(e) ~isempty(char(e.model.name)), mf)), ...
@@ -148,7 +155,7 @@ function testNakaRushtonFitsAreOneModelToldApartByConstraints(testCase)
 % setupOnce disarms the TermRegistry check, and the term is written by node.
 out = runRaw({convertedContrast()});
 leaf = firstOfClass(out, 'contrast_tuning_calculation');
-mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
+mf = asCell(did2.unittest.helpers.tuningSummary(leaf, 'model_fit'));
 verifyEqual(testCase, numel(mf), 3);
 held = cell(1, 3);
 for k = 1:3
@@ -173,11 +180,15 @@ bodies = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 changed = 0;
 for k = 1:numel(bodies)
     b = bodies{k};
-    [tcv, ~, cellName] = did2.schema.cache.shared().valueCellIn(b);   % either layout
-    if ~isfield(b, 'tuning_curve') || ~isfield(tcv, 'model_fit')
+    if ~isfield(b, 'tuning_curve')
         continue;
     end
-    mf = tcv.model_fit;
+    % in the value, or the calculator's own block ([one real class per
+    % calculator], Jess Haley, 2026-12-11): either layout
+    mf = did2.unittest.helpers.tuningSummary(b, 'model_fit');
+    if isempty(mf)
+        continue;
+    end
     wasStruct = isstruct(mf);
     mf = asCell(mf);
     for j = 1:numel(mf)
@@ -187,12 +198,7 @@ for k = 1:numel(bodies)
         end
     end
     if wasStruct; mf = [mf{:}]; end
-    tcv.model_fit = mf;
-    if isfield(b.tuning_curve, cellName)   % nested: tuning_curve.value
-        b.tuning_curve.(cellName) = tcv;
-    else                                   % flat: the cell tuning_curve
-        b.(cellName) = tcv;
-    end
+    b = did2.unittest.helpers.withTuningSummary(b, 'model_fit', mf);
     bodies{k} = b;
 end
 verifyEqual(testCase, changed, 3, 'the three Naka-Rushton fits were relabelled');
@@ -317,7 +323,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'the contrast sensitivity writer output converts');
 leaf = firstOfClass(out, 'contrast_sensitivity_calculation');
 assertNotEmpty(testCase, leaf);
-mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
+mf = asCell(did2.unittest.helpers.tuningSummary(leaf, 'model_fit'));
 blk = v1.contrastsensitivity_calc;
 nSF = numel(blk.spatial_frequencies);
 assertEqual(testCase, numel(mf), 3 * nSF, 'one fit per variant and spatial frequency');
@@ -382,7 +388,7 @@ verifyEmpty(testCase, out.migration_report.gaps, 'a defect is not a gap');
 verifyEmpty(testCase, did2.convert.migrationReport('gaps', char(repeated.base.id)));
 % the document is the same as with distinct frequencies but for the
 % frequencies themselves: the fits are written as v1 wrote them
-mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
+mf = asCell(did2.unittest.helpers.tuningSummary(leaf, 'model_fit'));
 verifyEqual(testCase, numel(mf), 3 * numel(sf));
 r = did2.convert.roundtrip.check(repeated, out.migrated);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'contrast sensitivity, repeated frequency', {});
@@ -395,7 +401,7 @@ verifyEmpty(testCase, out.quarantine, leafClass);
 verifyEmpty(testCase, out.passthrough, [leafClass ': converts']);
 leaf = firstOfClass(out, leafClass);
 assertNotEmpty(testCase, leaf, leafClass);
-mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
+mf = asCell(did2.unittest.helpers.tuningSummary(leaf, 'model_fit'));
 end
 
 function e = onlyFit(testCase, mf, node, held)
@@ -469,7 +475,7 @@ out = runRaw({v1});
 verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'the speed writer output converts');
 leaf = firstOfClass(out, 'speed_tuning_calculation');
-mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
+mf = asCell(did2.unittest.helpers.tuningSummary(leaf, 'model_fit'));
 verifyEqual(testCase, numel(mf), 3);
 held = cellfun(@constraintText, mf, 'UniformOutput', false);
 % UPDATED 2026-12-04 ([Priebe speed fit terms], Decided by Jess Haley,
@@ -1372,7 +1378,7 @@ for cls = {'spatial_frequency_tuning_calc', 'temporal_frequency_tuning_calc'}
     verifyEqual(testCase, char(did2.document.idOf(calcs{1})), char(v1.base.id), cls{1});
     verifyEqual(testCase, parameterText(calcs{1}, 'response transform'), '', ...
         [cls{1} ': the transform is on the fit entries, not the method']);
-    mf = asCell(did2.unittest.helpers.valueCell(calcs{1}).model_fit);
+    mf = asCell(did2.unittest.helpers.tuningSummary(calcs{1}, 'model_fit'));
     transforms = cellfun(@fitTransform, mf, 'UniformOutput', false);
     verifyEqual(testCase, transforms, [repmat({''}, 1, 5), repmat({'absolute value'}, 1, 5)], ...
         [cls{1} ': the fits as stated, then the abs fits']);
@@ -1399,12 +1405,10 @@ docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
 k = find(cellfun(@(d) strcmp(char(d.document_class.class_name), ...
     'spatial_frequency_tuning_calculation'), docs), 1);
 assertNotEmpty(testCase, k);
-mf = did2.unittest.helpers.valueCell(docs{k}).model_fit;
+mf = did2.unittest.helpers.tuningSummary(docs{k}, 'model_fit');
 if iscell(mf); mf = [mf{:}]; end
 mf(end).response_transform = 'logarithm';
-c = did2.unittest.helpers.valueCell(docs{k});
-c.model_fit = mf;
-docs{k} = did2.unittest.helpers.withValueCell(docs{k}, c, 'tuning_curve');   % either layout
+docs{k} = did2.unittest.helpers.withTuningSummary(docs{k}, 'model_fit', mf);   % either layout
 r = did2.convert.roundtrip.check(v1, docs);
 verifyNotEmpty(testCase, r.unplaced, 'an unknown transform is unplaced');
 end
@@ -1468,8 +1472,13 @@ for cls = {'spatial_frequency_tuning_calc', 'temporal_frequency_tuning_calc'}
     if iscell(iv); iv = [iv{:}]; end
     odd = iv(1);
     odd.response_transform = 'logarithm';
-    % where the document holds it ([tuning summaries in the value])
-    if isfield(did2.unittest.helpers.valueCell(docs{mainK}), 'interpolated_values')
+    % where the document holds it ([tuning summaries in the value]; [one real
+    % class per calculator]: the calculator's own block)
+    [~, inBlock] = did2.unittest.helpers.resultBlockName(leafClass);
+    if inBlock
+        docs{mainK} = did2.unittest.helpers.withTuningSummary(docs{mainK}, ...
+            'interpolated_values', [num2cell(iv), {odd}]);
+    elseif isfield(did2.unittest.helpers.valueCell(docs{mainK}), 'interpolated_values')
         c = did2.unittest.helpers.valueCell(docs{mainK});
         c.interpolated_values = [num2cell(iv), {odd}];
         docs{mainK} = did2.unittest.helpers.withValueCell(docs{mainK}, c, 'tuning_curve');   % either layout
@@ -1571,7 +1580,7 @@ for declared = [false true]
         leaf = firstOfClass(out, leafClass);
         assertNotEmpty(testCase, leaf, label);
         if strcmp(leafClass, 'contrast_sensitivity_calculation')
-            iv = did2.unittest.helpers.valueCell(leaf).interpolated_values;
+            iv = did2.unittest.helpers.tuningSummary(leaf, 'interpolated_values');
         else
             iv = did2.unittest.helpers.tuningSummary(leaf, 'interpolated_values');   % [tuning summaries in the value]
         end
@@ -1615,7 +1624,7 @@ v1 = writerOutput('contrasttuning_calc');
 if schemaHasContrastMetrics()
     out = runRaw({v1});
     leaf = firstOfClass(out, 'contrast_tuning_calculation');
-    mf = asCell(did2.unittest.helpers.valueCell(leaf).model_fit);
+    mf = asCell(did2.unittest.helpers.tuningSummary(leaf, 'model_fit'));
     verifyTrue(testCase, isfield(mf{1}.metrics, 'relative_max_gain'));
     verifyEqual(testCase, numel(mf{1}.metrics.sensitivity), 10);
     r = did2.convert.roundtrip.check(v1, out.migrated);

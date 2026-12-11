@@ -1268,6 +1268,28 @@ for b = 1:numel(blocks)
         values{end+1} = block.value; %#ok<AGROW>
     end
 end
+% [one real class per calculator] (Decided by Jess Haley, 2026-12-11,
+% did-schema did_v2_go_forward_class_audit.md): a named tuning calculator's
+% fits are in its own result field (orientation_direction_tuning, ...), a
+% struct holding `model_fit` in the class's block (flat: at the top level)
+holders = {doc};
+for b = 1:numel(blocks)
+    holders{end+1} = doc.(blocks{b}); %#ok<AGROW>
+end
+for h = 1:numel(holders)
+    hb = holders{h};
+    if ~isstruct(hb) || ~isscalar(hb)
+        continue;
+    end
+    fns = fieldnames(hb);
+    for j = 1:numel(fns)
+        r = hb.(fns{j});
+        if ~strcmp(fns{j}, 'value') && isstruct(r) && isscalar(r) && isfield(r, 'model_fit') ...
+                && ~isfield(r, 'mean')
+            did2.build.checkFitSymbolsNamed(r.model_fit, [className ' ' fns{j} '.model_fit']);
+        end
+    end
+end
 for k = 1:numel(values)
     v = values{k};
     if ~isstruct(v) || ~isscalar(v)
