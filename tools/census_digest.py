@@ -1180,6 +1180,9 @@ POST_PASSES = [
         # system, [unnamed rig is malformed], Jess Haley 2026-11-26)
         ("syncrule_ends_named_device", "  resolved ends naming the rig's DEVICE entity"),
         ("syncrule_software_emitted", "  software entities appended"),
+        # a filefind rule's rigs' directed_relation ([rig clock alignment
+        # shape] (2), Jess Haley 2026-12-11), counted apart from the software
+        ("syncrule_rig_relations_emitted", "  rig clock alignment relations appended"),
         ("syncrule_fold_quarantined", "QUARANTINED device-pair folds (rule kept)"),
     ]),
 ]
