@@ -2624,16 +2624,17 @@ classdef sqlitedb < handle
         % ---- the session index (see "THE SESSION INDEX" in the class help) ----
 
         function mode = detectMembershipMode(obj)
-            % 'stated' when the schema's `base` declares no `session_id`
+            % 'stated' when the schema's root (`base`; `document` after the switch) declares no `session_id`
             % field and no `session_id` edge; 'session_id' when it declares
             % either; '' when no schema can say.
             mode = '';
             try
                 cache = obj.resolveSchemaCache();
-                if ~cache.hasClass('base')
+                root = cache.rootClassName();   % `base`, or `document` after the switch
+                if isempty(root)
                     return;
                 end
-                b = cache.getClass('base');
+                b = cache.getClass(root);
             catch
                 return;
             end
@@ -2901,7 +2902,11 @@ classdef sqlitedb < handle
             % paths follow the layout: flat on a flat schema, else in the
             % class's block. A document carried whole as v1 is nested in both.
             if obj.flatLayout()
-                P = struct('type', {{'$.type'}}, 'relation', {{'$.relation'}}, ...
+                % an entity's type: `entity_type` (did-schema [timestamps,
+                % entity_type and text_kind], Jess Haley, 2026-12-01), or
+                % `type` as written before the rename (firstDecoded takes
+                % the first present)
+                P = struct('type', {{'$.entity_type', '$.type'}}, 'relation', {{'$.relation'}}, ...
                     'distributive', '$.distributive', 'time', '$.value', ...
                     'inline', '$.time_reference.value');
             else

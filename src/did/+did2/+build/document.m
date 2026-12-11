@@ -193,6 +193,9 @@ flat = cache.isFlat();    % "layout": "flat" in did_schema_meta.json
 % the value cell under the name the schema gives it: `value` today, the
 % kind's name once did-schema names the cell for its kind
 [fields, cellName, cellOwner] = kindCell(cache, className, kind, chain, fields);
+% an entity's type under the name the schema gives it: `type` today,
+% `entity_type` once did-schema renames it
+fields = entityTypeField(cache, className, chain, fields);
 
 % ---- document_class --------------------------------------------------------
 sc = did2.build.superclasses(className, 'ValueKind', kind, 'SchemaCache', cache);
@@ -293,6 +296,39 @@ if isfield(fields, 'data_body') && chainDeclares(cache, chain, 'external') ...
     end
     fields.external = fields.data_body;
     fields = rmfield(fields, 'data_body');
+end
+end
+
+function fields = entityTypeField(cache, className, chain, fields)
+% FIELDS with an entity's type under the name the schema gives it. did-schema
+% docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+% 2026-12-01 [timestamps, entity_type and text_kind]: entity.type ->
+% entity_type ("NDI and DID code first"), so that in a flat document the
+% field names what it is. A caller may name either way: FIELDS.type is
+% written as `entity_type` when the chain declares `entity_type` and not
+% `type` (as kindCell does for `data_body` and `external`). On a schema that
+% declares `type` nothing moves.
+if isfield(fields, 'type') && chainDeclares(cache, chain, 'entity_type') ...
+        && ~chainDeclares(cache, chain, 'type')
+    if isfield(fields, 'entity_type') && ~isAbsent(fields.entity_type)
+        error('did2:build:ambiguousField', ...
+            ['The type of "%s" was given both as `type` and as ' ...
+             '`entity_type`, the name the schema gives it; give one.'], className);
+    end
+    fields.entity_type = fields.type;
+    fields = rmfield(fields, 'type');
+end
+if isfield(fields, 'entity') && isstruct(fields.entity) && isscalar(fields.entity) ...
+        && isfield(fields.entity, 'type') && chainDeclares(cache, chain, 'entity_type') ...
+        && ~chainDeclares(cache, chain, 'type')
+    % the block form, FIELDS.entity.type
+    if isfield(fields.entity, 'entity_type') && ~isAbsent(fields.entity.entity_type)
+        error('did2:build:ambiguousField', ...
+            ['The type of "%s" was given both as `type` and as ' ...
+             '`entity_type`, the name the schema gives it; give one.'], className);
+    end
+    fields.entity.entity_type = fields.entity.type;
+    fields.entity = rmfield(fields.entity, 'type');
 end
 end
 

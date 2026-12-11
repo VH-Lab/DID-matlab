@@ -112,7 +112,7 @@ if ~strcmp(fieldText(devEntity, 'name'), rigName)
     spec.unplaced{end+1} = 'the rig''s device is not named by the rig name';
 end
 for f = reshape(fieldnames(devEntity), 1, [])
-    if ~any(strcmp(f{1}, {'type', 'name'})) && ~allEmpty(devEntity.(f{1}))
+    if ~any(strcmp(f{1}, {'type', 'entity_type', 'name'})) && ~allEmpty(devEntity.(f{1}))
         spec.unplaced{end+1} = sprintf('the rig''s device states entity.%s', f{1}); %#ok<AGROW>
     end
 end

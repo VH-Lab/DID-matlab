@@ -121,11 +121,10 @@ end
 if ~strcmp(cls, 'entity') || ~isstruct(b)
     return;
 end
-e = did2.document.blockOf(b, 'entity');   % either layout
-if isempty(e) || ~isfield(e, 'type')
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+if isempty(t)
     return;
 end
-t = e.type;
 if iscell(t) && ~isempty(t); t = t{1}; end
 if isstruct(t) || ischar(t) || isstring(t)
     tf = did2.build.isVocabulary(t, 'entity_type', 'session');   % by node (L2)

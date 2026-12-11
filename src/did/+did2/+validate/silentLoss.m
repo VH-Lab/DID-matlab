@@ -2291,7 +2291,7 @@ function s = eaNodeLabel(body, cls)
 s = cls;
 if ~strcmp(cls, eaEntityClass()); return; end
 try
-    t = did2.document.blockOf(body, 'entity').type;   % either layout (did-schema #414)
+    t = did2.document.entityTypeOf(body);   % either layout, `entity_type` or `type` (did-schema #414)
     if iscell(t); t = t{1}; end
     h = did2.build.vocabularyHandle('entity_type', t);   % by node (L2)
     if ~isempty(h); s = h; end
@@ -2312,7 +2312,7 @@ function tf = eaIsTerminal(body, info)
 tf = info.is_terminal;
 if tf || ~info.is_entity; return; end
 try
-    t = did2.document.blockOf(body, 'entity').type;   % either layout (did-schema #414)
+    t = did2.document.entityTypeOf(body);   % either layout, `entity_type` or `type` (did-schema #414)
     if iscell(t); t = t{1}; end
     tf = did2.build.isVocabulary(t, 'entity_type', eaTerminalClass());   % by node (L2)
 catch

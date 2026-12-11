@@ -611,10 +611,9 @@ epochIdByKey = containers.Map('KeyType', 'char', 'ValueType', 'char');
 epochCountByKey = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:n
     % did-schema #88: an epoch is an `entity` whose type is `epoch`.
-    ent = did2.document.blockOf(bodies{k}, 'entity');   % either layout
-    isEpochEntity = strcmp(classes{k}, 'entity') && ~isempty(ent) ...
-        && isfield(ent, 'type') && isstruct(ent.type) ...
-        && did2.build.isVocabulary(ent.type, 'entity_type', 'epoch');   % by node (L2)
+    et = did2.document.entityTypeOf(bodies{k});   % either layout, `entity_type` or `type`
+    isEpochEntity = strcmp(classes{k}, 'entity') && isstruct(et) ...
+        && did2.build.isVocabulary(et, 'entity_type', 'epoch');   % by node (L2)
     if ~strcmp(classes{k}, 'epoch') && ~isEpochEntity; continue; end
     report.epoch_documents_seen = report.epoch_documents_seen + 1;
     lid = '';
