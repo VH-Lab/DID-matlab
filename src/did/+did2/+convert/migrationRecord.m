@@ -1,4 +1,4 @@
-function [records, report] = migrationRecord(docs, options)
+function [records, report, tools] = migrationRecord(docs, options)
 %MIGRATIONRECORD The run's `migration` document and its report, an attached JSON file.
 %
 %   [RECORDS, REPORT] = did2.convert.migrationRecord(DOCS) returns the record
@@ -18,6 +18,24 @@ function [records, report] = migrationRecord(docs, options)
 %                 "JSON", whose file `body_data_0` is REPORT written as JSON
 %                 (ingested when the documents are added to a
 %                 did2.database.sqlitedb).
+%
+%   [RECORDS, REPORT, TOOLS] = did2.convert.migrationRecord(DOCS) also returns
+%   TOOLS, a cell of did2.document to write with them: on a schema whose
+%   `migration` class declares a `software_id` edge, the software entity of
+%   the tool that ran (type IAO:0000010 "software", name "DID-matlab",
+%   local_identifier "DID-matlab@<commit>", one per run whatever the number
+%   of records) and its version number assertion (IAO:0000129); {} on any
+%   other schema. (Decided by Jess Haley, 2026-12-11 [migration record
+%   restored], did-schema docs/plans/did_v2_go_forward_class_audit.md: the
+%   record "points at the dataset it migrated again ([migration record points
+%   at the dataset], lost in the flat switch), is a session-less kind, and
+%   records its tool by `software_id` instead of text parameters".) On such a
+%   schema the record's method holds the term only, no parameters. Where the
+%   class declares an `entity_id` edge, the record's `entity_id` names its
+%   anchor (THE EDGE, below), so a flat record, which stores no session_id,
+%   still points at the dataset. Both are written only where the class
+%   declares them (did-schema main does not), so the record is unchanged on
+%   any other schema.
 %
 %   REPORT is did2.convert.migrationReport('collect', DOCS): `gaps`,
 %   `carried_as_v1`, `known_v1_defects` ([known v1 defects list], Jess Haley,
@@ -107,6 +125,7 @@ if ~iscell(docs)
     docs = num2cell(docs);
 end
 records = {};
+tools = {};
 report = did2.convert.migrationReport('collect', docs);
 extra = fieldnames(options.Counts);
 for k = 1:numel(extra)
@@ -125,6 +144,7 @@ if isempty(anchor)
         % from its own documents; the caller's counts are the whole run's
         parts = {};
         reports = [];
+        tools = {};
         for g = 1:numel(anchors)
             o = options;
             o.Anchor = anchors{g};
@@ -134,7 +154,13 @@ if isempty(anchor)
                 o.ReportFile = fullfile(d, sprintf('%s_%d%s', n, g, e));
             end
             args = namedArgs(o);
-            [recs, rep1] = did2.convert.migrationRecord(docs(groupOf == g), args{:});
+            [recs, rep1, tools1] = did2.convert.migrationRecord(docs(groupOf == g), args{:});
+            % one software entity for the run: the records share it (its id
+            % is minted from the tool's name and version, so each part's copy
+            % is the same document)
+            if isempty(tools)
+                tools = tools1;
+            end
             rep1.counts.run = options.Counts;
             rep1.anchor = anchors{g};
             rep1 = orderfields(rep1);
@@ -173,19 +199,40 @@ if isempty(version)
             '), so the version number parameter is left out'];
     end
 end
-params = {did2.build.parameter(did2.build.term('IAO:0000010', 'software'), ...
-    'Text', 'DID-matlab', 'SchemaCache', options.SchemaCache)};
-if ~isempty(version)
-    params{end+1} = did2.build.parameter(did2.build.term('IAO:0000129', 'version number'), ...
-        'Text', version, 'SchemaCache', options.SchemaCache);
-end
-method = struct('term', did2.build.term('EDAM:operation_3434', 'Conversion'), ...
-    'parameters', {did2.build.list(params{:})});
-
 ts = did2.convert.migrationTime();
+% [migration record restored] (Jess Haley, 2026-12-11): where the class
+% declares them, the record points at its anchor by `entity_id` and names the
+% tool by `software_id`, a software entity with its version as an assertion,
+% instead of the two text parameters
+cache = options.SchemaCache;
+if isempty(cache)
+    cache = did2.schema.cache.shared();
+end
+edges = struct();
+if declaresEdge(cache, 'migration', 'entity_id')
+    edges.entity_id = anchor;
+end
+if declaresEdge(cache, 'migration', 'software_id')
+    [tools, swId] = toolSoftware(version, ts, options);
+    edges.software_id = swId;
+    params = {};
+else
+    params = {did2.build.parameter(did2.build.term('IAO:0000010', 'software'), ...
+        'Text', 'DID-matlab', 'SchemaCache', options.SchemaCache)};
+    if ~isempty(version)
+        params{end+1} = did2.build.parameter(did2.build.term('IAO:0000129', 'version number'), ...
+            'Text', version, 'SchemaCache', options.SchemaCache);
+    end
+end
+if isempty(params)
+    method = struct('term', did2.build.term('EDAM:operation_3434', 'Conversion'));
+else
+    method = struct('term', did2.build.term('EDAM:operation_3434', 'Conversion'), ...
+        'parameters', {did2.build.list(params{:})});
+end
 migrationId = did2.convert.mintId('migration', anchor);
 rec = did2.build.document('migration', struct('method', method), ...
-    'SessionId', anchor, 'Id', migrationId, 'CreationTimestamp', ts, ...
+    'SessionId', anchor, 'Edges', edges, 'Id', migrationId, 'CreationTimestamp', ts, ...
     'Validate', options.Validate, 'SchemaCache', options.SchemaCache);
 
 file = options.ReportFile;
@@ -379,6 +426,57 @@ if isfield(e, 'document_id')
     v = char(e.document_id);
 elseif isfield(e, 'value')
     v = char(e.value);
+end
+end
+
+function tf = declaresEdge(cache, className, edgeName)
+% whether CLASSNAME's own class file declares the depends_on entry EDGENAME
+tf = false;
+try
+    c = cache.getClass(className);
+catch
+    return;
+end
+if ~isfield(c, 'depends_on') || isempty(c.depends_on)
+    return;
+end
+deps = c.depends_on;
+if isstruct(deps)
+    deps = num2cell(deps);
+end
+for k = 1:numel(deps)
+    if isstruct(deps{k}) && isfield(deps{k}, 'name') && strcmp(char(deps{k}.name), edgeName)
+        tf = true;
+        return;
+    end
+end
+end
+
+function [docs, swId] = toolSoftware(version, ts, options)
+% the software entity of the tool that ran ([migration record restored]):
+% type software (IAO:0000010), name DID-matlab, local_identifier
+% DID-matlab@<commit>, its id minted from that identifier, and its version
+% number (IAO:0000129) as a text assertion, as every migrated software entity
+% states its version (+migrators_j/private/jSoftware). No session: software is
+% a session-less kind ([dataset-level documents have no session membership]).
+localId = 'DID-matlab';
+if ~isempty(version)
+    localId = ['DID-matlab@' version];
+end
+swId = did2.convert.mintId('software', localId);
+ent = struct('type', did2.build.term('IAO:0000010', 'software'), ...
+    'name', 'DID-matlab', 'local_identifier', localId);
+docs = {did2.document(did2.build.document('entity', ent, 'Id', swId, ...
+    'CreationTimestamp', ts, 'Validate', options.Validate, ...
+    'SchemaCache', options.SchemaCache))};
+if ~isempty(version)
+    a = did2.build.statement('assertion', swId, ...
+        did2.build.term('IAO:0000129', 'version number'), ...
+        did2.build.valueCell('text', {version}), ...
+        'Id', did2.convert.mintId('software version', localId), ...
+        'CreationTimestamp', ts, 'Validate', options.Validate, ...
+        'SchemaCache', options.SchemaCache, 'ValueKind', 'text');
+    docs{end+1} = did2.document(a);
 end
 end
 
