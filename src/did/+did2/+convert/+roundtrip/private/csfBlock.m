@@ -116,6 +116,13 @@ if isfield(value, 'model_fit') && ~isempty(value.model_fit)
                 acc.(map{m, 2}){j} = nanIfEmpty(e.(map{m, 1}));
             end
         end
+        % [contrast fits name their frequency] (Decided by Jess Haley,
+        % 2026-12-11): a fit's `conditions` entry names its spatial frequency;
+        % v1 pairs fits with frequencies by position, so it must be the
+        % frequency at the fit's position (restated, not stored)
+        if isfield(e, 'conditions') && ~isempty(e.conditions)
+            bad = [bad, frequencyConditionBad(e.conditions, blk, j, where)]; %#ok<AGROW>
+        end
         [hm, b] = halfMaximum(e, where);
         bad = [bad, b]; %#ok<AGROW>
         if ~isempty(hm); acc.empirical_c50{j} = nanIfEmpty(hm{1}); end
@@ -123,7 +130,7 @@ if isfield(value, 'model_fit') && ~isempty(value.model_fit)
         % restated, checked by fitVariablesBad
         bad = [bad, fitVariablesBad(e, row, 'contrast', where)]; %#ok<AGROW>
         bad = [bad, others(e, [{'model', 'equation', 'coefficients', 'constraints', ...
-            'independent_variables', 'dependent_variable'}, ...
+            'independent_variables', 'dependent_variable', 'conditions'}, ...
             map(:, 1)', HALF_MAXIMUM_NAMES()], where)]; %#ok<AGROW>
         perV.(V) = acc;
     end
@@ -199,5 +206,28 @@ function x = nanIfEmpty(x)
 % null) is NaN, so it keeps its place
 if isempty(x)
     x = NaN;
+end
+end
+
+function bad = frequencyConditionBad(c, blk, j, where)
+% A fit's conditions: exactly one entry, variable Spatial Frequency
+% (NCIT:C75389, by node, else by name), its number the J-th spatial
+% frequency of the curve ([contrast fits name their frequency])
+bad = {};
+if iscell(c); c = [c{:}]; end
+if ~isstruct(c) || numel(c) ~= 1
+    bad{end+1} = sprintf('%s: %d conditions; one, its spatial frequency, is rebuilt', where, numel(c));
+    return;
+end
+[node, name] = termParts(getIn(c, 'variable'));
+if ~(strcmpi(node, 'NCIT:C75389') || (isempty(node) && strcmpi(name, 'Spatial Frequency')))
+    bad{end+1} = sprintf('%s: a condition "%s" (%s) that is not its spatial frequency', where, name, node);
+    return;
+end
+x = numberOf(getIn(c, 'numeric'));
+sf = [];
+if isfield(blk, 'spatial_frequencies'); sf = blk.spatial_frequencies; end
+if ~(isnumeric(x) && isscalar(x) && j <= numel(sf) && isequaln(double(x), double(sf(j))))
+    bad{end+1} = sprintf('%s: its spatial frequency condition is not the %d-th spatial frequency', where, j);
 end
 end

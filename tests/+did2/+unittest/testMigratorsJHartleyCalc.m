@@ -245,7 +245,7 @@ leaf = staLeaf(out);
 % is not a fit is EDAM:operation_2945 "Data analysis"; the calculator is the software.
 % [calculator provenance is software and technique] (Jess Haley, 2026-12-11):
 % the technique, once the term registry holds it
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), ...
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), ...
     did2.unittest.helpers.techniqueNode('rf', 'EDAM:operation_2945'));
 leaves = allOf(out, 'receptive_field_calculation');
 verifyEqual(testCase, numel(leaves), 2, 'one statement per plane');

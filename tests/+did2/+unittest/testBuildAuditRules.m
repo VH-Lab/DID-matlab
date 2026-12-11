@@ -172,29 +172,68 @@ end
 % ===================== fit_metric_unit ======================================
 
 function testAFitMetricInTheCovariatesUnitBuilds(testCase)
-requireRule(testCase, 'tuning_curve', 'fit_metric_unit');
-doc = buildCurve(testCase, 'degree');
-verifyEqual(testCase, did2.unittest.helpers.valueCell(doc).model_fit.metrics.preferred_value, 90);
+requireRule(testCase, fitMetricClass(), 'fit_metric_unit');
+doc = buildCurve(testCase, '');
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(doc, 'model_fit').metrics.preferred_value, 90);
 end
 
 function testAFitMetricInAnotherUnitIsRefused(testCase)
-requireRule(testCase, 'tuning_curve', 'fit_metric_unit');
-verifyRule(testCase, @() buildCurve(testCase, 'radian'), 'fit_metric_unit');
+requireRule(testCase, fitMetricClass(), 'fit_metric_unit');
+verifyRule(testCase, @() buildCurve(testCase, 'other'), 'fit_metric_unit');
 end
 
-function doc = buildCurve(testCase, fitUnit)
-% a direction curve whose covariate is in degrees, fitted with the fit's
-% independent variable in FITUNIT
-f = did2.build.fitEntry('von Mises', 'Coefficients', {reg('preferred-direction response amplitude'), 12.1}, ...
+function cls = fitMetricClass()
+% where the rule is declared: tuning_curve, or, [one real class per
+% calculator] (Decided by Jess Haley, 2026-12-11), the temporal frequency
+% calculator once the schema declares its own result block
+cls = 'tuning_curve';
+[~, inBlock] = did2.unittest.helpers.resultBlockName('temporal_frequency_tuning_calculation');
+if inBlock
+    cls = 'temporal_frequency_tuning_calculation';
+end
+end
+
+function doc = buildCurve(testCase, which)
+% a curve whose covariate is in the tuned variable's unit, fitted with the
+% fit's independent variable in that unit (WHICH '') or another ('other'):
+% a direction curve in degrees (radian the other) on a schema whose
+% tuning_curve holds the fits; a temporal frequency curve in hertz (kilohertz
+% the other) in the temporal frequency calculator's own block after
+% [one real class per calculator]
+[blk, inBlock] = did2.unittest.helpers.resultBlockName('temporal_frequency_tuning_calculation');
+if inBlock
+    cls = 'temporal_frequency_tuning_calculation';
+    var = reg('Temporal Frequency'); unit = 'hertz'; other = 'kilohertz';
+    target = [cls '.' blk '.model_fit'];
+    model = did2.build.term('EMPTY:0000442', 'difference of Gaussians function');
+    coef = {reg('added Gaussian amplitude'), 12.1};
+    xs = [1 2 4 8];
+else
+    cls = 'tuning_curve_calculation';
+    var = reg('Direction'); unit = 'degree'; other = 'radian';
+    target = 'tuning_curve_calculation.tuning_curve.value.model_fit';
+    model = 'von Mises';
+    coef = {reg('preferred-direction response amplitude'), 12.1};
+    xs = [0 90 180 270];
+end
+fitUnit = unit;
+if strcmp(which, 'other'); fitUnit = other; end
+f = did2.build.fitEntry(model, 'Coefficients', coef, ...
     'Metrics', struct('preferred_value', 90), ...
     'Fields', struct('independent_variables', struct( ...
-        'variable', reg('Direction'), 'unit', did2.build.term('', fitUnit))), ...
-    'Target', 'tuning_curve_calculation.tuning_curve.value.model_fit');
-v = struct('mean', [1 2 3 4], 'model_fit', f);
-doc = did2.build.statement('tuning_curve_calculation', newId(), reg('neural response'), v, ...
-    'Dimensions', did2.build.dimension(reg('Direction'), 4), ...
-    'Covariates', did2.build.covariate(reg('Direction'), 0, 'Unit', 'degree', 'Value', [0 90 180 270]), ...
-    'TimeReferenceIds', {newId()}, 'SessionId', testCase.TestData.sid);
+        'variable', var, 'unit', did2.build.term('', fitUnit))), ...
+    'Target', target);
+v = struct('mean', [1 2 3 4]);
+fields = struct();
+if inBlock
+    fields.(blk) = struct('model_fit', f);
+else
+    v.model_fit = f;
+end
+doc = did2.build.statement(cls, newId(), reg('neural response'), v, ...
+    'Dimensions', did2.build.dimension(var, 4), ...
+    'Covariates', did2.build.covariate(var, 0, 'Unit', unit, 'Value', xs), ...
+    'Fields', fields, 'TimeReferenceIds', {newId()}, 'SessionId', testCase.TestData.sid);
 end
 
 % ===================== [missing integers] (O4a) =============================

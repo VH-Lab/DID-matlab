@@ -84,7 +84,7 @@ for k = 1:size(cases, 1)
     % 2026-12-11): the technique, once the term registry holds it
     fam = lower(label);
     [wantNode, wantName] = did2.unittest.helpers.techniqueNode(fam, 'OBI:0200072');
-    verifyEqual(testCase, char(term.node), wantNode, label);
+    verifyEqual(testCase, did2.unittest.helpers.termNode(term), wantNode, label);
     if ~isempty(wantName)
         verifyEqual(testCase, char(term.name), wantName, label);
     end
