@@ -40,9 +40,10 @@ for h = 1:numel(holders)
         end
     end
 end
-if isfield(leaf, 'tuning_curve')   % its value cell, in either layout ([no kind value alias])
-    v = did2.unittest.helpers.valueCell(leaf);
-end
+% its value cell, in either layout ([no kind value alias]), whatever the
+% value kind: tuning_curve, or contrast_sensitivity, whose significance
+% stays in its value (jContrastSensitivityValue); [] when it has none
+v = did2.unittest.helpers.valueCell(leaf);
 if isstruct(v) && isscalar(v) && isfield(v, name)
     x = v.(name);
     return;
