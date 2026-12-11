@@ -639,7 +639,7 @@ assertNotEmpty(testCase, dev);
 devId = char(dev.get('base.id'));
 texts = {};
 for k = 1:numel(out.migrated)
-    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion') ...
+    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion+term') ...
             && strcmp(depValue(out.migrated{k}, 'entity_id'), devId)
         texts{end+1} = jsonencode(out.migrated{k}.toStruct()); %#ok<AGROW>
     end
@@ -694,7 +694,7 @@ assertNotEmpty(testCase, dev);
 devId = char(dev.get('base.id'));
 texts = {};
 for k = 1:numel(out.migrated)
-    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion') ...
+    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion+term') ...
             && strcmp(depValue(out.migrated{k}, 'entity_id'), devId)
         texts{end+1} = jsonencode(out.migrated{k}.toStruct()); %#ok<AGROW>
     end
