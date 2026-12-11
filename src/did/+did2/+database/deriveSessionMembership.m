@@ -64,6 +64,11 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %                             or an epoch's session; the dataset gives none
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
+%     relation_context        an entity no interaction names and that states
+%                             no "participates in": the sessions of an entity
+%                             it is related to through a relation whose
+%                             `passes` is `context`, transitively (STATED
+%                             only; [session index walks relations])
 %     participates_in         an entity (a subject or a rig), by its
 %                             "participates in" (RO:0000056) relation to a
 %                             session
@@ -257,6 +262,7 @@ for kX = find(strcmp(kinds, 'interaction') & stated)
 end
 report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind', struct(), ...
     'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
+    'context_walked', 0, ...
     'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
 
 % 1. a session is its own
@@ -325,6 +331,12 @@ for kX = find(strcmp(kinds, 'relation'))
         participatesIn(kX);
     end
 end
+
+% 5c. an entity no interaction names and that states no "participates in":
+% the sessions of the entities it is related to through relations whose
+% binding row passes `context` ([session index walks relations], Jess Haley,
+% 2026-12-11), transitively; only where membership is stated
+walkContext();
 
 % 5b. a bare-date manipulation: its entity's, and those its relations pass
 % it to, as an assertion's ([a bare-date manipulation belongs to its entity's
@@ -532,6 +544,71 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 end
             end
         end
+    end
+
+    function walkContext()
+        % THE WALK (5c). The entities walked are those derived here whose
+        % membership is still empty after steps 5 and 5a. Each takes the
+        % sessions of the entities (an epoch included) at the other end of
+        % every relation whose `passes` is `context` (either direction;
+        % undirected relata pair each with each), repeated until nothing
+        % changes, so a chain of such relations is followed. A session or
+        % dataset end gives nothing (a session is stated by
+        % participates_in or included_in). Each walked entity reads the
+        % relation and the entity it took sessions from, so adding or
+        % removing either re-derives it (sqlitedb's upkeep follows DEPS).
+        if ~stated
+            return;
+        end
+        pairs = zeros(0, 3);   % [walked candidate, other end, relation]
+        for r = find(strcmp(kinds, 'relation'))
+            if ~strcmp(passesOf(docs(r).relation), 'context')
+                continue;
+            end
+            ends = [edgeTargets(docs(r), 'child_id'), edgeTargets(docs(r), 'parent_id'), ...
+                edgeTargets(docs(r), 'relatum_id')];
+            at = zeros(1, numel(ends));
+            for i = 1:numel(ends)
+                at(i) = lookup(ends{i});
+            end
+            for i = 1:numel(at)
+                for j = 1:numel(at)
+                    if i ~= j && at(i) > 0 && at(j) > 0 && at(i) ~= at(j)
+                        pairs(end+1, :) = [at(i), at(j), r]; %#ok<AGROW>
+                    end
+                end
+            end
+        end
+        if isempty(pairs)
+            return;
+        end
+        walked = false(1, n);
+        for e = find(strcmp(kinds, 'entity') & compute)
+            walked(e) = isempty(mem{e});
+        end
+        keep = walked(pairs(:, 1)) & ismember(kinds(pairs(:, 2)), {'entity', 'epoch'});
+        pairs = pairs(keep, :);
+        for q = 1:size(pairs, 1)
+            read(pairs(q, 1), ids{pairs(q, 3)});
+            read(pairs(q, 1), ids{pairs(q, 2)});
+        end
+        changed = true;
+        while changed
+            changed = false;
+            for q = 1:size(pairs, 1)
+                e = pairs(q, 1);
+                o = pairs(q, 2);
+                if isempty(mem{o})
+                    continue;
+                end
+                before = size(mem{e}, 1);
+                addSessions(e, reshape(unique(mem{o}(:, 1)), 1, []), 'relation_context');
+                if size(mem{e}, 1) > before
+                    changed = true;
+                end
+            end
+        end
+        report.context_walked = sum(walked & ~cellfun(@isempty, mem));
     end
 
     function participatesIn(k)
