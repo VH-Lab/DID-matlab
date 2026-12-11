@@ -3944,7 +3944,7 @@ verifyEqual(testCase, numel(persons), 2);
 ada = personByFamily(persons, 'Lovelace');
 verifyEqual(testCase, textAboutJ(out.migrated, ada.get('base.id'), 'given name'), {'Ada'});
 verifyEqual(testCase, textAboutJ(out.migrated, ada.get('base.id'), 'E-mail Address'), {'ada@example.org'});
-gid = cellstr(ada.get('entity.global_identifier'));
+gid = cellstr(ada.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier')));
 verifyEqual(testCase, gid, {'ORCID:0000-0001-2345-6789'});
 alan = personByFamily(persons, 'Turing');
 verifyEmpty(testCase, globalIdsJ(alan));
@@ -4818,6 +4818,16 @@ out = did2.convert.migrators_j.daqreader_ndr(body);
 % now delegates, so the de-encode and the fold are one step and the output is a
 % CELL of bodies rather than one struct.
 verifyClass(testCase, out, 'cell');
+ex = did2.unittest.helpers.readerFieldExpected('intan');
+if ex.carried
+    % the schema names the format by term only ([field renames for
+    % consistency], did-schema #414) and no file-format term exists for
+    % 'intan' yet (did2.convert.readerFormat): the v1 source, carried whole
+    verifyEqual(testCase, numel(out), 1);
+    verifyEqual(testCase, did2.unittest.helpers.classKey(out{1}), 'daqreader_ndr');
+    verifyEqual(testCase, out{1}.daqreader_ndr.ndr_reader_string, 'intan');
+    return;
+end
 verifyEqual(testCase, numel(out), 2, ...
     'expected the acquisition_reader + its software entity');
 reader = out{1};
@@ -4828,7 +4838,7 @@ software = out{2};
 verifyEqual(testCase, did2.unittest.helpers.classKey(reader), 'acquisition_reader');
 verifyEqual(testCase, did2.document.idOf(reader), 'ndr_1', ...
     'base.id must be preserved on the reader or reader_id edges dangle');
-verifyEqual(testCase, did2.document.blockOf(reader, 'acquisition_reader').reader_string, 'intan');
+verifyEqual(testCase, did2.document.blockOf(reader, 'acquisition_reader').(ex.field), ex.value);
 % The implementation class became a `software` entity with its OWN id -- which
 % is what lets the deferred dedup pass merge rigs sharing one class (#25).
 verifyEqual(testCase, did2.unittest.helpers.classKey(software), 'software');
@@ -6124,7 +6134,7 @@ verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'value'), 'data_type') 
 
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
 verifyEqual(testCase, depValue(ob, 'owner_id'), 'ks_1');              % body -> the obs
-verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').filename, 'ks_out/session1');    % directory preserved
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').(did2.schema.renamedField('data_body', 'filename')), 'ks_out/session1');    % directory preserved
 % Jess Haley, 2026-10-21 ("a"): the directory BY LOCATION (body_data_0, not
 % ingested) and the curated MD5 as the body's checksum, not in the description
 verifyEqual(testCase, ob.files.file_info(1).name, 'body_data_0');
@@ -6170,7 +6180,7 @@ verifyEqual(testCase, did2.document.idOf(obs), 'ka_1');
 % Haley, 2026-10-26) -- wikidata:Q2003571 "Spike sorting"; Kiasort is software.
 verifyEqual(testCase, char(did2.document.blockOf(obs, 'interaction').method.term.node), 'wikidata:Q2003571');
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
-verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').filename, 'ka_out/session1');
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').(did2.schema.renamedField('data_body', 'filename')), 'ka_out/session1');
 % [sorter keys] (Jess Haley, 2026-10-21): no keys on kiasort either
 verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'statement'), 'keys') ...
     && ~isempty(did2.document.blockOf(obs, 'statement').keys));
@@ -7772,8 +7782,9 @@ function g = globalIdsJ(e)
 % #88: an entity's global identifiers as a cell row ({} when none).
 g = {};
 s = did2.document.blockOf(e, 'entity');
-if isfield(s, 'global_identifier') && ~isempty(s.global_identifier)
-    g = reshape(cellstr(s.global_identifier), 1, []);
+f = did2.schema.renamedField('entity', 'global_identifier');
+if isfield(s, f) && ~isempty(s.(f))
+    g = reshape(cellstr(s.(f)), 1, []);
 end
 end
 

@@ -12,6 +12,8 @@ function [v1, spec] = daqreader_ndr(bodies)
 %     base.name                             '' (the writers set none)
 %     daqreader.ndi_daqreader_class         the software entity's name
 %     daqreader_ndr.ndr_reader_string       acquisition_reader.reader_string
+%                                           (on a flat schema, the reader
+%                                           string of its `format` term)
 %     daqreader_ndr.ndi_daqreader_ndr_class the software entity's name again:
 %                                           the migrator converts only a
 %                                           document where the two are equal
@@ -32,12 +34,23 @@ if isempty(doc)
     return;
 end
 blk = ownBlockOf(doc, 'acquisition_reader');
-spec.unplaced = [spec.unplaced, others(blk, {'reader_string'}, 'acquisition_reader')];
+spec.unplaced = [spec.unplaced, others(blk, {'reader_string', 'format'}, 'acquisition_reader')];
+% either field ([field renames for consistency], did-schema #414): the char
+% `reader_string`, or the `format` term the migrator writes from it on a flat
+% schema, mapped back by did2.convert.readerFormat (by node first)
+rs = fieldText(blk, 'reader_string');
+if isempty(rs) && isstruct(blk) && isscalar(blk) && isfield(blk, 'format') ...
+        && ~isempty(blk.format)
+    [rs, known] = did2.convert.readerFormat('toReaderString', blk.format);
+    if ~known
+        spec.unplaced{end+1} = 'acquisition_reader.format: a term with no NDR reader string';
+    end
+end
 base = rebuildBase(doc);
 v1.document_class = struct('class_name', 'daqreader_ndr');
 v1.base = struct('id', base.id, 'session_id', base.session_id, 'name', '', ...
     'datestamp', base.datestamp);
 v1.daqreader = struct('ndi_daqreader_class', swName);
-v1.daqreader_ndr = struct('ndr_reader_string', fieldText(blk, 'reader_string'), ...
+v1.daqreader_ndr = struct('ndr_reader_string', rs, ...
     'ndi_daqreader_ndr_class', swName);
 end

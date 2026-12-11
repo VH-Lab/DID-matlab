@@ -69,7 +69,8 @@ function testSyncSoftwareGlobalIdentifierStaysEmpty(testCase)
 out = runJ(syncruleBody('ndi.time.syncrule.randomPulses'));
 sw = firstOfClass(testCase, out, 'software');
 e = did2.document.blockOf(sw, 'entity');
-verifyTrue(testCase, ~isfield(e, 'global_identifier') || isempty(e.global_identifier));
+f = did2.schema.renamedField('entity', 'global_identifier');
+verifyTrue(testCase, ~isfield(e, f) || isempty(e.(f)));
 end
 
 

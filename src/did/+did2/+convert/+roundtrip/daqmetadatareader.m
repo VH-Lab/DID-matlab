@@ -11,7 +11,8 @@ function [v1, spec] = daqmetadatareader(bodies)
 %     base.id, session_id, datestamp  the epoch_parameter_reader's
 %     base.name                       '' (the writer sets none)
 %     ndi_daqmetadatareader_class     the software entity's name
-%     tab_separated_file_parameter    file_regex
+%     tab_separated_file_parameter    file_regex, or the one entry of
+%                                     file_patterns (a flat schema)
 %
 %   Or the pass-1 passthrough (a reader with nothing to declare), its outbound
 %   renames undone.
@@ -35,11 +36,26 @@ if isempty(doc)
     return;
 end
 blk = ownBlockOf(doc, 'epoch_parameter_reader');
-spec.unplaced = [spec.unplaced, others(blk, {'file_regex'}, 'epoch_parameter_reader')];
+spec.unplaced = [spec.unplaced, others(blk, {'file_regex', 'file_patterns'}, 'epoch_parameter_reader')];
+% either name ([field renames for consistency], did-schema #414): `file_regex`
+% the char, or `file_patterns` the one-entry list the migrator writes from it
+pattern = fieldText(blk, 'file_regex');
+if isstruct(blk) && isscalar(blk) && isfield(blk, 'file_patterns')
+    fp = blk.file_patterns;
+    if ischar(fp) || (isstring(fp) && isscalar(fp))
+        fp = {char(fp)};
+    end
+    if iscell(fp) && isscalar(fp)
+        pattern = char(fp{1});
+    elseif ~isempty(fp)
+        spec.unplaced{end+1} = sprintf( ...
+            'epoch_parameter_reader.file_patterns: %d entries; the v1 field holds one', numel(fp));
+    end
+end
 base = rebuildBase(doc);
 v1.document_class = struct('class_name', CLASS);
 v1.base = struct('id', base.id, 'session_id', base.session_id, 'name', '', ...
     'datestamp', base.datestamp);
 v1.daqmetadatareader = struct('ndi_daqmetadatareader_class', swName, ...
-    'tab_separated_file_parameter', fieldText(blk, 'file_regex'));
+    'tab_separated_file_parameter', pattern);
 end

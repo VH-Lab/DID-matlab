@@ -181,10 +181,19 @@ datestamp = jStamp(preBody);
 % epoch_map_format}; the data-file pattern list is `file_pattern`.
 edges = struct();
 if ~isempty(swId); edges.software_id = swId; end
+% [field renames for consistency] (Jess Haley, 2026-12-01, did-schema #414):
+% on a flat schema that declares them, file_patterns, probe_map_patterns and
+% probe_map_format (did2.schema.renamedField); the old names otherwise.
 efp = struct();
-if ~isempty(dataList); efp.file_pattern = dataList; end
-if ~isempty(mapList);  efp.epoch_map_pattern = mapList;  end
-if ~isempty(mapFormat); efp.epoch_map_format = mapFormat; end
+if ~isempty(dataList)
+    efp.(did2.schema.renamedField('epoch_file_pattern', 'file_pattern')) = dataList;
+end
+if ~isempty(mapList)
+    efp.(did2.schema.renamedField('epoch_file_pattern', 'epoch_map_pattern')) = mapList;
+end
+if ~isempty(mapFormat)
+    efp.(did2.schema.renamedField('epoch_file_pattern', 'epoch_map_format')) = mapFormat;
+end
 o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 pattern = did2.build.document('epoch_file_pattern', efp, o{:});
 bodies = [{pattern}, software];

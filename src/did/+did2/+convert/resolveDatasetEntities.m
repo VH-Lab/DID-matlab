@@ -370,7 +370,7 @@ function tf = isDatasetEntity(doc, className)
 tf = strcmp(className, 'dataset');
 if tf || ~strcmp(className, 'entity'); return; end
 try
-    t = doc.get('entity.type');
+    t = blockField(doc, 'entity', 'type');
     tf = isstruct(t) && did2.build.isVocabulary(t, 'entity_type', 'dataset');   % by node (L2)
 catch
     tf = false;
@@ -381,7 +381,7 @@ function v = entityLocalIdentifier(doc)
 % the entity's local_identifier, '' when absent or blank
 v = '';
 try
-    x = doc.get('entity.local_identifier');
+    x = blockField(doc, 'entity', 'local_identifier');
     if ischar(x) || (isstring(x) && isscalar(x)); v = strtrim(char(x)); end
 catch
 end
@@ -392,7 +392,7 @@ function tf = isSessionEntity(doc, className)
 tf = strcmp(className, 'session');
 if tf || ~strcmp(className, 'entity'); return; end
 try
-    t = doc.get('entity.type');
+    t = blockField(doc, 'entity', 'type');
     tf = isstruct(t) && did2.build.isVocabulary(t, 'entity_type', 'session');   % by node (L2)
 catch
     tf = false;
@@ -407,7 +407,7 @@ function tf = isMembership(doc)
 tf = strcmp(char(getBaseName(doc)), 'migrated_session_membership');
 if tf; return; end
 try
-    r = doc.get('directed_relation.relation');
+    r = blockField(doc, 'directed_relation', 'relation');
     tf = isstruct(r) && did2.build.isVocabulary(r, 'relation', 'included_in');   % by node (L1)
 catch
     tf = false;
@@ -435,18 +435,38 @@ try
 catch
 end
 try
-    g = doc.get('entity.global_identifier');
+    g = blockField(doc, 'entity', 'global_identifier');
     r = r + numel(g);
 catch
 end
 end
 
 function name = getBaseName(doc)
+% `base.name` of a nested document. A flat document has no `base` block, and
+% its top-level `name` is another class's field (an entity's name), not
+% base.name, so it is not read for one (did-schema #414; V_eta documents no
+% longer write base.name).
 name = '';
-try
-    name = doc.get('base.name');
-catch
+p = doc.toStruct();
+if isfield(p, 'base') && isstruct(p.base) && isscalar(p.base) && isfield(p.base, 'name')
+    name = p.base.name;
 end
+end
+
+function v = blockField(doc, className, field)
+% FIELD of class CLASSNAME's block, in either layout (did2.document.blockOf:
+% the block of a nested document, the top level of a flat one whose class
+% chain holds CLASSNAME). It does not use the read alias `get('<class>.<field>')`
+% ([class-prefixed reads through the switch window], did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-03), which goes with
+% the switch (did-schema #414 step 10). Errors as get() did when the block or
+% the field is missing; every caller catches.
+b = did2.document.blockOf(doc, className);
+if ~isstruct(b) || ~isscalar(b) || ~isfield(b, did2.schema.renamedFieldOf(b, field))
+    error('did2:convert:resolveDatasetEntities:noField', ...
+        'the document has no %s.%s', className, field);
+end
+v = b.(did2.schema.renamedFieldOf(b, field));   % either name ([field renames for consistency])
 end
 
 function v = depValueOf(doc, name)

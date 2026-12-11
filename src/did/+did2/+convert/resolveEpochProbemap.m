@@ -4259,7 +4259,7 @@ for L = 1:numel(list)
         idx = idx(1:min(1, numel(idx)));
     end
     if isempty(idx); continue; end
-    flds = struct('filename', slot);
+    flds = struct(did2.schema.renamedField('data_body', 'filename'), slot);   % file_name on a flat schema ([field renames for consistency])
     comp = compressionOf(names{idx(1)});
     if isempty(comp); comp = compressionOf(slot); end
     report.archive_series_seen = report.archive_series_seen + 1;
@@ -4539,7 +4539,7 @@ for f = 1:numel(files)
     path = char(files{f});
     if isempty(strtrim(path)) || contains(path, '://'); continue; end
     [~, stem, ext] = fileparts(path);
-    flds = struct('filename', [stem ext]);
+    flds = struct(did2.schema.renamedField('data_body', 'filename'), [stem ext]);   % file_name on a flat schema
     comp = compressionOf([stem ext]);
     body = did2.build.opaqueBody(owners, formatForExtension(ext), ...
         'Fields', flds, 'Compression', comp, ...
@@ -4750,7 +4750,7 @@ for i = 1:numel(ks)
     if isempty(datestamp); datestamp = baseField(b, 'datestamp'); end
     if isempty(datestamp); datestamp = did2.convert.migrationTime(); end
     body = did2.build.opaqueBody(g, binaryFormat(), ...
-        'Fields', struct('filename', 'epoch_binary_data.vhsb'), ...
+        'Fields', struct(did2.schema.renamedField('data_body', 'filename'), 'epoch_binary_data.vhsb'), ...   % file_name on a flat schema
         'Notes', sprintf(['The (timepoints, datapoints) series of epoch %s: ' ...
             'the v1 element_epoch file epoch_binary_data.vhsb, carried as attached.'], ...
             archiveEpochOf(b)), ...

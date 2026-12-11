@@ -671,7 +671,7 @@ for k = 1:nPlanes
     bodyOpts = {'DatumOrder', 'F', 'Notes', desc};
     fname = sourceFileName(preBody);
     if ~isempty(fname)
-        bodyOpts = [bodyOpts, {'Fields', struct('filename', fname)}]; %#ok<AGROW>
+        bodyOpts = [bodyOpts, {'Fields', struct(did2.schema.renamedField('data_body', 'filename'), fname)}]; %#ok<AGROW>
     end
     [b, dt, sdt] = jNgridBody(preBody, statementIds{k}, ...
         sprintf('migrated_receptive_field_plane_%d', k), axisLabels, ...

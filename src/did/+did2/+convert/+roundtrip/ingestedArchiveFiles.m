@@ -1163,7 +1163,10 @@ function v = blockField(b, name)
 % a body field, from `data_body` or `data` (where did2.build puts it)
 v = [];
 for blk = {'data_body', 'data', 'opaque_body', 'sampled_body'}
-    x = getPath(did2.document.blockOf(b, blk{1}), name);   % either layout (did-schema #414)
+    s = did2.document.blockOf(b, blk{1});
+    % either layout (did-schema #414), and either name ([field renames for
+    % consistency]: `filename` is `file_name` on a flat schema)
+    x = getPath(s, did2.schema.renamedFieldOf(s, name));
     if ~isempty(x); v = x; break; end
 end
 if ischar(v) || isstring(v); v = char(v); end

@@ -100,7 +100,7 @@ for k = 1:n
     if isscalar(swIds) && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), swIds{1})
         app = struct('name', fieldText(did2.document.blockOf(b, 'entity'), 'name'), 'version', '', 'url', '', ...
             'os', '', 'os_version', '', 'interpreter', '', 'interpreter_version', '');
-        g = getIn(did2.document.blockOf(b, 'entity'), 'global_identifier');
+        g = getRenamed(did2.document.blockOf(b, 'entity'), 'global_identifier');
         if iscell(g) && ~isempty(g); g = g{1}; end
         if ischar(g) || (isstring(g) && isscalar(g)); app.url = char(g); end
         used(k) = true;
