@@ -114,6 +114,38 @@ carried = out.migrated{strcmp(ids, 'v1_subj_1')};
 verifyEqual(testCase, carried.toStruct().document_class.schema_version, 'did_v1');
 end
 
+function testASubjectOrRigThatStatesItsSessionIsNotCarried(testCase)
+% [every subject states its session] (which replaces [an entity no
+% interaction names is carried for mapping] for subjects) and [every rig
+% states its session] (Jess Haley, 2026-12-11): an organism or a rig's device
+% that is the child of a "participates in" (RO:0000056) relation has a
+% stated session and is not carried, though no interaction names it; the
+% rest of the batch is decided as before. Both layouts.
+for flat = [false, true]
+    [result, v1, sessionOf, sessions] = fixture(flat);
+    result.migrated = [result.migrated, { ...
+        doc('ent_6', {'entity'}, {}, 'organism', flat), ...
+        participation('pin_6', 'ent_6', 'sess_A', flat), ...
+        doc('dev_7', {'entity'}, {}, 'device', flat), ...
+        participation('pin_7', 'dev_7', 'sess_A', flat)}];
+    result.source_outputs = [result.source_outputs, ...
+        row(9, 'v1_subj_6', {'ent_6', 'pin_6'}), row(10, 'v1_daq_7', {'dev_7', 'pin_7'})];
+    v1 = [v1, {v1doc('v1_subj_6'), v1doc('v1_daq_7')}];
+    for k = {'ent_6', 'pin_6', 'dev_7', 'pin_7'}
+        sessions(k{1}) = 'sess_A';
+    end
+    sessionOf = @(d) lookup(sessions, did2.document.idOf(d));
+    [out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+    verifyEqual(testCase, rep.documents_seen, numel(result.migrated), 'the denominator');
+    verifyEqual(testCase, rep.entities_seen, 7);
+    verifyEqual(testCase, rep.entities_stated, 2, 'ent_6 and dev_7 state their session');
+    verifyEqual(testCase, rep.entities_unnamed, 4, 'as without them');
+    verifyEqual(testCase, rep.carried_entity_ids, {'ent_1'});
+    ids = idsOf(out);
+    verifyTrue(testCase, all(ismember({'ent_6', 'pin_6', 'dev_7', 'pin_7'}, ids)));
+end
+end
+
 % ===================== the fixture =============================================
 
 function [result, v1, sessionOf, sessions] = fixture(flat)
@@ -181,6 +213,20 @@ else
     if ~isempty(typeName)
         b.entity = struct('type', struct('name', typeName), 'local_identifier', id);
     end
+end
+d = did2.document(b);
+end
+
+function d = participation(id, childId, sessionId, flat)
+% a "participates in" (RO:0000056) directed_relation from CHILDID to the
+% session SESSIONID, in either layout
+d = doc(id, {'directed_relation', 'relation'}, {'child_id', childId, 'parent_id', sessionId}, '', flat);
+b = d.toStruct();
+t = struct('node', 'RO:0000056', 'name', 'participates in');
+if flat
+    b.relation = t;
+else
+    b.directed_relation = struct('relation', t);
 end
 d = did2.document(b);
 end

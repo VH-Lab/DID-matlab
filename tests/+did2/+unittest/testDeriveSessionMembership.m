@@ -256,7 +256,63 @@ verifyFalse(testCase, any(strcmp(got, 'R|S2|relation_time')), ...
 verifyEqual(testCase, report.relation_fallbacks, 1);
 end
 
+function testASubjectOrRigParticipatesInItsSession(testCase)
+% [every subject states its session], [every rig states its session] (Jess
+% Haley, 2026-12-11): a subject (organism or culture) or a rig (a device)
+% that no interaction names is a member of each session it "participates
+% in" (RO:0000056), VIA participates_in, on either schema; the relation
+% itself is untimed and takes its ends' sessions; a participates_in whose
+% parent is not a session gives the child nothing
+docs = [instantGraph(), participation()];
+for stated = [false, true]
+    [rows, report, deps] = did2.database.deriveSessionMembership(docs, passes(), [], stated);
+    got = keysOf(rows);
+    verifyTrue(testCase, any(strcmp(got, 'P|S1|participates_in')), 'the subject');
+    verifyTrue(testCase, any(strcmp(got, 'P|S2|participates_in')), ...
+        'one relation per session: a subject in two sessions is in both');
+    verifyTrue(testCase, any(strcmp(got, 'C|S2|participates_in')), 'the culture');
+    verifyTrue(testCase, any(strcmp(got, 'D|S1|participates_in')), 'the rig');
+    verifyFalse(testCase, any(startsWith(got, 'D|S2|')), 'the rig is used in S1 only');
+    verifyFalse(testCase, any(startsWith(got, 'X|')), ...
+        'a participates_in to a non-session (the group G) gives no session');
+    verifyTrue(testCase, any(strcmp(got, 'Pp1|S1|relation_untimed')));
+    verifyEqual(testCase, report.documents, numel(docs), 'the denominator');
+    % what the subject's derivation read: the relation, so adding or
+    % removing it re-derives the subject (sqlitedb's incremental upkeep)
+    pd = deps.dep(strcmp(deps.document_id, 'P'));
+    verifyTrue(testCase, any(strcmp(pd, 'Pp1')) && any(strcmp(pd, 'S1')));
+    verifyTrue(testCase, any(strcmp(pd, 'in:P')));
+end
+% derived incrementally, with every other document preset, P is the same
+rows = did2.database.deriveSessionMembership(docs, passes(), [], true);
+again = did2.database.deriveSessionMembership(docs, passes(), ...
+    presetFrom(rows, docs, {'P'}), true);
+full = sort(keysOf(rows));
+verifyEqual(testCase, sort(keysOf(again)), full(startsWith(full, 'P|')));
+% without the relation the subject has no session (an organism no
+% interaction names), as before the decision
+bare = docs(~ismember({docs.id}, {'Pp1', 'Pp2'}));
+rows = did2.database.deriveSessionMembership(bare, passes(), [], true);
+verifyFalse(testCase, any(strcmp(rows.document_id, 'P')));
+end
+
 % ---- helpers ----
+
+function d = participation()
+% P an organism in S1 and S2, C a cell culture in S2, D a rig's device in
+% S1, each by "participates in" (RO:0000056); X an organism whose
+% participates_in names the group G, not a session
+pin = term('RO:0000056');
+d = [fact('P', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('C', {'entity', 'base'}, {}, 'type', term('OBI:0001876')), ...
+    fact('D', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('X', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('Pp1', {'directed_relation', 'relation', 'base'}, {'child_id', 'P', 'parent_id', 'S1'}, 'relation', pin), ...
+    fact('Pp2', {'directed_relation', 'relation', 'base'}, {'child_id', 'P', 'parent_id', 'S2'}, 'relation', pin), ...
+    fact('Cp', {'directed_relation', 'relation', 'base'}, {'child_id', 'C', 'parent_id', 'S2'}, 'relation', pin), ...
+    fact('Dp', {'directed_relation', 'relation', 'base'}, {'child_id', 'D', 'parent_id', 'S1'}, 'relation', pin), ...
+    fact('Xp', {'directed_relation', 'relation', 'base'}, {'child_id', 'X', 'parent_id', 'G'}, 'relation', pin)];
+end
 
 function preset = presetFrom(rows, docs, derive)
 % every document's sessions in ROWS, as a PRESET, except the ids in DERIVE

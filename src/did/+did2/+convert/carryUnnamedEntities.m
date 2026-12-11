@@ -50,6 +50,16 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %     assertions     documents whose class chain holds `assertion` and whose
 %                    `entity_id` edge names the entity.
 %
+%   AN ENTITY THAT STATES ITS SESSION IS NOT A CANDIDATE. Decided by Jess
+%   Haley, 2026-12-11 [every subject states its session] (which replaces
+%   [an entity no interaction names is carried for mapping] for subjects)
+%   and [every rig states its session]: a subject or a rig has a
+%   "participates in" (RO:0000056) relation to each session it belongs to,
+%   so its session is stated and it is not carried. An entity that is the
+%   child of such a relation in the set (any v2 `directed_relation` whose
+%   relation is participates_in, by node) is counted in `entities_stated`
+%   and is not unnamed, whatever interactions name it.
+%
 %   WHEN AN ENTITY IS NOT CARRIED (refused, not guessed; each counted):
 %     * another v2 document that is not carried with it points at it or at
 %       an assertion about it (carrying it would leave that edge pointing at
@@ -79,7 +89,7 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %
 %   REPORT (the denominator first):
 %     ran, documents_seen, entities_seen, interactions_seen, assertions_seen,
-%     entities_unnamed, entities_carried, assertions_carried,
+%     entities_stated (entities a participates_in relation places), entities_unnamed, entities_carried, assertions_carried,
 %     v1_sources_carried, v2_documents_removed, refused_pointed_at,
 %     refused_no_v1_source, refused_source_shared, carried_entity_ids,
 %     carry_row.
@@ -97,7 +107,7 @@ arguments
 end
 
 report = struct('ran', true, 'documents_seen', 0, 'entities_seen', 0, ...
-    'interactions_seen', 0, 'assertions_seen', 0, 'entities_unnamed', 0, ...
+    'interactions_seen', 0, 'assertions_seen', 0, 'entities_stated', 0, 'entities_unnamed', 0, ...
     'entities_carried', 0, 'assertions_carried', 0, 'v1_sources_carried', 0, ...
     'v2_documents_removed', 0, 'refused_pointed_at', 0, ...
     'refused_no_v1_source', 0, 'refused_source_shared', 0, ...
@@ -113,6 +123,7 @@ report.documents_seen = n;
 ids = cell(1, n); sids = cell(1, n); edges = cell(1, n);
 isEntity = false(1, n); isInteraction = false(1, n); isAssertion = false(1, n);
 isV2 = false(1, n);
+statedChildren = {};   % the children of participates_in relations
 for k = 1:n
     b = bodyOf(docs{k});
     ids{k} = '';
@@ -131,6 +142,9 @@ for k = 1:n
     isInteraction(k) = any(strcmp(chain, 'interaction'));
     isAssertion(k) = any(strcmp(chain, 'assertion'));
     isEntity(k) = any(strcmp(chain, 'entity')) && ~isStandingEntity(b);
+    if any(strcmp(chain, 'directed_relation')) && isParticipatesIn(b)
+        statedChildren = [statedChildren, {edges{k}(strcmp({edges{k}.name}, 'child_id')).target}]; %#ok<AGROW>
+    end
     if isEntity(k) || isInteraction(k)
         sids{k} = char(options.SessionOf(docs{k}));
     end
@@ -141,6 +155,11 @@ report.assertions_seen = nnz(isAssertion);
 
 % ---- the unnamed entities ----------------------------------------------
 named = false(1, n);
+% [every subject states its session], [every rig states its session]: an
+% entity a participates_in relation places is not unnamed
+stated = isEntity & ismember(ids, statedChildren);
+report.entities_stated = nnz(stated);
+named(stated) = true;
 for k = find(isInteraction)
     for t = {edges{k}.target}
         hit = find(strcmp(ids, t{1}) & isEntity);
@@ -346,6 +365,21 @@ for kind = {'session', 'dataset', 'epoch'}
         tf = true;
         return;
     end
+end
+end
+
+function tf = isParticipatesIn(b)
+% a directed_relation whose relation is participates_in (RO:0000056), by node
+tf = false;
+try
+    r = did2.document.blockOf(b, 'directed_relation');
+catch
+    return;
+end
+if isstruct(r) && isscalar(r) && isfield(r, 'relation') && ~isempty(r.relation)
+    t = r.relation;
+    if iscell(t); t = t{1}; end
+    tf = did2.build.isVocabulary(t, 'relation', 'participates_in');
 end
 end
 

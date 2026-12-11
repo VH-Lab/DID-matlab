@@ -107,6 +107,13 @@ if isempty(j)
     return;
 end
 dev = bodies{j};
+% where membership is stated, the device's "participates in" relation to
+% the rig's session ([every rig states its session]): it holds the v1
+% base.session_id, which is rebuilt from the configuration
+[bodies, spec] = takeParticipation(bodies, spec, devIds{1}, ...
+    char(did2.convert.sessionOf(bodies{k})));
+j = find(cellfun(@(b) isEntityOfType(b, 'device') ...
+    && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), devIds{1}), bodies), 1);
 devEntity = ownBlockOf(dev, 'entity');   % either layout (did-schema #414)
 if ~strcmp(fieldText(devEntity, 'name'), rigName)
     spec.unplaced{end+1} = 'the rig''s device is not named by the rig name';
