@@ -409,10 +409,17 @@ end
 
 function requireSymbolField(testCase)
 tf = true;
-for cls = {'tuning_curve', 'contrast_sensitivity'}
-    for list = {'coefficients', 'constraints', 'independent_variables', 'dependent_variable'}
-        tf = tf && did2.unittest.helpers.schemaDeclares(cls{1}, {'value', 'model_fit', list{1}, 'symbol'});
+% [one real class per calculator] (Jess Haley, 2026-12-11): a named tuning
+% calculator's fits are its own block once the schema declares it
+[odBlock, odInBlock] = did2.unittest.helpers.resultBlockName('orientation_direction_tuning_calculation');
+for list = {'coefficients', 'constraints', 'independent_variables', 'dependent_variable'}
+    if odInBlock
+        tf = tf && did2.unittest.helpers.schemaDeclares('orientation_direction_tuning_calculation', ...
+            {odBlock, 'model_fit', list{1}, 'symbol'});
+    else
+        tf = tf && did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'model_fit', list{1}, 'symbol'});
     end
+    tf = tf && did2.unittest.helpers.schemaDeclares('contrast_sensitivity', {'value', 'model_fit', list{1}, 'symbol'});
 end
 if ~tf
     assumeFail(testCase, ['the loaded schema does not declare `symbol` on the fit lists ' ...

@@ -1238,13 +1238,25 @@ covs = findField(doc, a6, 'covariates');
 if ~isstruct(covs) || ~isfield(covs, 'variable')
     return;
 end
+% the fit lists: a tuning value's (`value.model_fit`), or, [one real class per
+% calculator] (Decided by Jess Haley, 2026-12-11), a named calculator's own
+% result field holding `model_fit` in its class block
+lists = {};
 for b = 1:numel(blocks)
     block = doc.(blocks{b});
-    if ~isstruct(block) || ~isscalar(block) || ~isfield(block, 'value') ...
-            || ~isstruct(block.value) || ~isscalar(block.value) || ~isfield(block.value, 'model_fit')
+    if ~isstruct(block) || ~isscalar(block)
         continue;
     end
-    fits = block.value.model_fit;
+    fns = fieldnames(block);
+    for j = 1:numel(fns)
+        r = block.(fns{j});
+        if isstruct(r) && isscalar(r) && isfield(r, 'model_fit')
+            lists{end+1} = r.model_fit; %#ok<AGROW>
+        end
+    end
+end
+for b = 1:numel(lists)
+    fits = lists{b};
     if iscell(fits); fits = [fits{:}]; end
     if ~isstruct(fits)
         continue;

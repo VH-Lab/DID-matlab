@@ -5249,7 +5249,7 @@ out = foldPlaceable(testCase, @did2.convert.migrators_j.contrast_tuning, body);
 verifyEqual(testCase, numel(out), 8);
 leaf = calcLeafJ(testCase, out, 'contrast_tuning_calculation', 'ct_1', 'sub_8');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), did2.unittest.helpers.techniqueNode('contrast', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('contrast', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [2 5 9 12]);
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 0.25 0.5 1]);
 verifyEqual(testCase, lower(did2.document.blockOf(leaf, 'data').dimensions(1).term.name), 'contrast');
@@ -5289,7 +5289,7 @@ verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));   % not deco
 verifyFalse(testCase, any(strcmp(names, 'observation+angle')));
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'odt_1', 'neuron_1');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), did2.unittest.helpers.techniqueNode('oridir', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('oridir', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 90 180 270]);
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [10 2 9 3]);
 verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').visual_response_anova_p, ...
@@ -5445,7 +5445,7 @@ verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 % 'ndi.calc.vis.contrast_sensitivity'": [method terms are general] (Jess Haley,
 % 2026-10-26, did-schema V_eta_go_forward_class_audit.md) -- the term names the
 % general procedure, a fit (OBI:0200072); the calculator is the software entity.
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), did2.unittest.helpers.techniqueNode('csf', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('csf', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11
 verifyNotEqual(testCase, lower(char(did2.document.blockOf(leaf, 'interaction').method.term.name)), 'ndi.calc.vis.contrast_sensitivity');
 verifyEqual(testCase, paramValueJ(leaf, 'threshold'), 1);
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0.5 1 2 4]);
@@ -5689,7 +5689,7 @@ names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', fa
 verifyEqual(testCase, numel(out), 8);
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'speed_tuning_calculation', 'sp_1', 'sub_s');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), did2.unittest.helpers.techniqueNode('speed', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('speed', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [5 8 6]);
 % AMENDMENT 6, [tuning grid] (Jess Haley 2026-10-22): the 3 sampled points
 % are not a full grid of the 2 x 2 frequencies, so ONE dimension of 3, its term
@@ -6794,9 +6794,18 @@ function testTemporalFrequencyTuningFoldsToCalculationLeaf(testCase)
 % abridged `abs` holds fit_dog) is a sixth model_fit entry of the ONE
 % calculation, response_transform 'absolute value'. Without the list declared
 % `abs.fitless` has no home, so the document carries (carry-056).
-assertTrue(testCase, did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-    {'value', 'model_fit', 'response_transform'}), ...
-    'the schema in use declares no model_fit response_transform (did-schema f02a251)');
+% [one real class per calculator] (Jess Haley, 2026-12-11): in the temporal
+% frequency calculator's own block once the schema declares it
+[tfBlock, tfInBlock] = did2.unittest.helpers.resultBlockName('temporal_frequency_tuning_calculation');
+if tfInBlock
+    assertTrue(testCase, did2.unittest.helpers.schemaDeclares('temporal_frequency_tuning_calculation', ...
+        {tfBlock, 'model_fit', 'response_transform'}), ...
+        'the schema in use declares no model_fit response_transform on the calculator');
+else
+    assertTrue(testCase, did2.unittest.helpers.schemaDeclares('tuning_curve', ...
+        {'value', 'model_fit', 'response_transform'}), ...
+        'the schema in use declares no model_fit response_transform (did-schema f02a251)');
+end
 for listDeclared = [false true]
     did2.unittest.helpers.interpolatedListSchema(testCase, listDeclared);
     checkTemporalFrequencyFold(testCase, listDeclared);
