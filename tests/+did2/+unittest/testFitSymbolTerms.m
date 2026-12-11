@@ -546,16 +546,32 @@ coef = struct('variable', {did2.build.term('EMPTY:0000469', 'response scale'), .
 if isempty(firstSymbol)
     coef(1).symbol = '';
 end
+% [one real class per calculator] (Decided by Jess Haley, 2026-12-11): once
+% the schema declares a calculator's own block, the fits are there (the
+% contrast calculator's); before, in tuning_curve.value
+cls = 'tuning_curve_calculation';
+target = 'tuning_curve_calculation.tuning_curve.value.model_fit';
+fields = struct();
+[blk, inBlock] = did2.unittest.helpers.resultBlockName('contrast_tuning_calculation');
+if inBlock
+    cls = 'contrast_tuning_calculation';
+    target = [cls '.' blk '.model_fit'];
+end
 f = did2.build.fitEntry(did2.build.term('EMPTY:0000416', 'Naka-Rushton function'), ...
     'Coefficients', coef, ...
     'Fields', struct('equation', 'R(c) = Rm c / (c + c50)'), ...
-    'Target', 'tuning_curve_calculation.tuning_curve.value.model_fit', 'SchemaCache', c);
-v = struct('mean', [1 2 3 4], 'model_fit', f);
-doc = did2.build.statement('tuning_curve_calculation', did.ido.unique_id(), 'response', v, ...
+    'Target', target, 'SchemaCache', c);
+v = struct('mean', [1 2 3 4]);
+if inBlock
+    fields.(blk) = struct('model_fit', f);
+else
+    v.model_fit = f;
+end
+doc = did2.build.statement(cls, did.ido.unique_id(), 'response', v, ...
     'Dimensions', did2.build.dimension('contrast', 4), ...
     'Covariates', did2.build.covariate('contrast', 0, 'Value', [0.1 0.2 0.4 0.8]), ...
     'TimeReferenceIds', {did.ido.unique_id()}, 'SessionId', did.ido.unique_id(), ...
-    'SchemaCache', c, 'Validate', false);
+    'Fields', fields, 'SchemaCache', c, 'Validate', false);
 verifyNotEmpty(testCase, doc);
 end
 

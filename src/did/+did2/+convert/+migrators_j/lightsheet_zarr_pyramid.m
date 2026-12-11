@@ -91,16 +91,20 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %                       onto each level's sampled_body covariates, and checks
 %                       the z/y/x units. They become the store body's only
 %                       for an OME-Zarr source.
-%        the TAIL of statement.notes  for the store body's notes:
-%                       the NGFF multiscales name, appended to the label
-%                       after NOTES_SEPARATOR (a newline, then
-%                       '-- store body: '), as 'NGFF multiscales name
-%                       "..."'. The pass splits notes at the LAST separator,
-%                       leaves the label on the observation and moves the
-%                       tail into the description. The label part is NOT
-%                       transient; only the tail is.
-%      The edge and the notes tail are carried whenever the pyramid names a
-%      source (the tail only when pyramid_name is non-empty).
+%        the NGFF multiscales name and type, for the store body's
+%                       description: CARRIED FIELDS of the observation in the
+%                       run's migration report (`pyramid_name`, carry-208;
+%                       `pyramid_type`, carry-209), which the pass writes into
+%                       the description as 'NGFF multiscales name "..."' and
+%                       '; NGFF multiscales type "..."' and then removes from
+%                       the report ('placedField'). They rode after the label
+%                       in the observation's notes, behind a separator the
+%                       pass split at, until [notes are not storage] (Decided
+%                       by Jess Haley, 2026-12-11: "no code writes data into
+%                       `statement.notes` or parses it back"). The label
+%                       stays the observation's notes, and only the label.
+%      The edge and the carried fields are written whenever the pyramid names
+%      a source (each field only when it is non-empty).
 %      The dimensions reach the STORE BODY only when its dtype is an NGFF typestring -- the
 %      writer-grounded sign that the source IS an OME-Zarr store. A SmartSPIM
 %      pyramid's source is a folder of raw TIFF slices; point 4 (Jess
@@ -109,8 +113,8 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %      `redundant` false. The pass tells the two apart by the same NGFF rule,
 %      read off the observation's value.source_data_type.
 %      WITHOUT THE PASS (a bare v1_to_v2 call) the three stay on the
-%      observation: the source_file_id edge, the dimensions and covariates, and notes reading
-%      '<label><newline>-- store body: NGFF multiscales name "<name>"'.
+%      observation: the source_file_id edge and the dimensions and covariates,
+%      and the report keeps the NGFF name and type as carried fields.
 %      Every DID-side harness and ndi.migrate.local run the pass.
 %
 %   Returns {observation, storeBody?, software, versionAssertion?}; the store
@@ -182,8 +186,9 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %     depends_on element_id            instrument_id
 %     depends_on source_file_id        the transient join (above)
 %     label                            notes
-%     pyramid_name, pyramid_type       the notes tail (the store body's
-%                                      description after the batch pass)
+%     pyramid_name, pyramid_type       carried fields in the migration report
+%                                      (the store body's description after
+%                                      the batch pass)
 %     axes_order, shape_level0,        the full-resolution dimensions and
 %     voxel_size_level0, translation_  covariates (jLightsheetAxes)
 %     level0, axes_units,
@@ -287,11 +292,14 @@ end
 
 % ---- the label, and what the store-record pass needs (header, item 3) ---
 % The label stays on the observation's notes for good (Jess 2026-10-15). With
-% a source, the NGFF multiscales name rides after NOTES_SEPARATOR for the pass
-% to move into the store body's notes, and so does the NGFF multiscales
-% type ([pyramid type kept as text], above).
+% a source, the NGFF multiscales name and type ([pyramid type kept as text],
+% above) are carried fields of the observation in the run's migration report
+% for the pass to write into the store body's description ([notes are not
+% storage], Jess Haley, 2026-12-11: they rode in the notes before).
 carryStore = ~isempty(sourceId);
 notes = strtrim(char(field(blk, 'label', '')));
+% the description text of a pyramid with no source, whose file-less store
+% body this migrator writes itself (sourcelessStoreBody, below)
 tail = {};
 if ~isempty(pyramidName)
     tail{end+1} = sprintf('NGFF multiscales name "%s"', pyramidName);
@@ -299,8 +307,19 @@ end
 if ~isempty(pyramidType)
     tail{end+1} = sprintf('NGFF multiscales type "%s"', pyramidType);
 end
-if carryStore && ~isempty(tail)
-    notes = [notes NOTES_SEPARATOR() strjoin(tail, '; ')];
+if carryStore && ~isempty(pyramidName)
+    % carry-register: carry-208
+    did2.convert.migrationReport('carriedField', obsId, 'lightsheetZarrPyramid', ...
+        'pyramid_name', pyramidName, '[carry-208]', ['the NGFF multiscales name, ' ...
+        'for the description of the store body the batch pass makes ' ...
+        '(did2.convert.foldGenericFiles), which then places it']);
+end
+if carryStore && ~isempty(pyramidType)
+    % carry-register: carry-209
+    did2.convert.migrationReport('carriedField', obsId, 'lightsheetZarrPyramid', ...
+        'pyramid_type', pyramidType, '[carry-209]', ['the NGFF multiscales type, ' ...
+        'for the description of the store body the batch pass makes ' ...
+        '(did2.convert.foldGenericFiles), which then places it']);
 end
 carried = {};
 if ~isempty(notes)
@@ -444,14 +463,6 @@ if isfield(e, 'document_id')
 else
     e.value = value;
 end
-end
-
-function s = NOTES_SEPARATOR()
-% Between the label (kept on the observation) and the text the store-record
-% pass moves into the store body's notes. The SAME literal is in
-% did2.convert.foldGenericFiles (its own NOTES_SEPARATOR) and in NDI-matlab
-% ndi.vintage.lightsheetPyramid; testMigratorsJLightsheet pins the round trip.
-s = sprintf('\n-- store body: ');
 end
 
 function units = defaultSpaceUnits(units, axesOrder, voxelUnits)

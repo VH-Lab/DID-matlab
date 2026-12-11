@@ -192,9 +192,11 @@ end
 % were hartley_calc bodies, from when this ran as the superclass pass).
 
 function testAStandaloneNgridIsCarriedThroughTheDispatcher(testCase)
-% [ngrid with no statement carried] end to end: one document, the v1 source,
-% recorded as a pass-1 passthrough, noted carried_as_v1 needs_mapping, and
-% every v1 field kept (did-schema #227: data_size and coordinates were lost)
+% A standalone `ngrid` end to end: one document, the v1 source, recorded as a
+% pass-1 passthrough, every v1 field kept (did-schema #227: data_size and
+% coordinates were lost). Since 2026-12-11 ([section-only classes fold in],
+% Jess Haley; it replaced [ngrid with no statement carried]'s needs_mapping
+% for a standalone one) it is malformed: noted carried_as_v1 under carry-100.
 v1 = wrap('ngrid', 'ngrid', struct( ...
     'data_size', 1, 'data_type', 'uint8', 'data_dim', [4 3], ...
     'coordinates', [1; 2; 3; 4; 1; 2; 3]));
@@ -209,7 +211,8 @@ verifyEqual(testCase, doc.get('ngrid.coordinates'), [1; 2; 3; 4; 1; 2; 3]);
 notes = out.summary.migration_notes;
 assertTrue(testCase, isfield(notes, 'carried_as_v1'));
 verifyEqual(testCase, notes.carried_as_v1.count, 1);
-verifyTrue(testCase, startsWith(notes.carried_as_v1.distinct_details{1}, '[carry-123] needs_mapping: '));
+verifyTrue(testCase, startsWith(notes.carried_as_v1.distinct_details{1}, '[carry-100] malformed: '));
+verifyTrue(testCase, contains(notes.carried_as_v1.distinct_details{1}, '[section-only classes fold in]'));
 end
 
 % --- element, ontology_image, ontology_label base migrators ---

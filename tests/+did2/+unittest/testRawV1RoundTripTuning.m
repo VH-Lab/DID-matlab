@@ -108,10 +108,20 @@ for moved = [false true]
             if strcmp(char(d.document_class.class_name), leafClass); leaf = d; break; end
         end
         assertNotEmpty(testCase, leaf, [label ': no ' leafClass]);
+        [blockName, inBlock] = did2.unittest.helpers.resultBlockName(leafClass);
         for n = names
             inV = isfield(did2.unittest.helpers.valueCell(leaf), n{1});
             onCalc = isfield(leaf, leafClass) && isstruct(leaf.(leafClass)) ...
                 && isfield(leaf.(leafClass), n{1});
+            if inBlock
+                % [one real class per calculator] (Jess Haley, 2026-12-11):
+                % in the calculator's own block, in the value never
+                blk = getBlock(leaf, leafClass, blockName);
+                verifyTrue(testCase, isstruct(blk) && isfield(blk, n{1}), ...
+                    sprintf('%s: %s in the %s block?', label, n{1}, blockName));
+                verifyFalse(testCase, inV, sprintf('%s: %s in the value?', label, n{1}));
+                continue;
+            end
             verifyEqual(testCase, inV, inValue, sprintf('%s: %s in the value?', label, n{1}));
             verifyEqual(testCase, onCalc, ~inValue, sprintf('%s: %s on the calculator?', label, n{1}));
         end
@@ -498,4 +508,15 @@ s.document_class.class_name = name;
 s.document_class.property_list_name = name;
 s.(name) = s.(old);
 s = rmfield(s, old);
+end
+
+function b = getBlock(leaf, leafClass, blockName)
+% the calculator's own block: top level of a flat leaf, in the class block of
+% a nested one ([one real class per calculator])
+b = [];
+if isfield(leaf, blockName)
+    b = leaf.(blockName);
+elseif isfield(leaf, leafClass) && isstruct(leaf.(leafClass)) && isfield(leaf.(leafClass), blockName)
+    b = leaf.(leafClass).(blockName);
+end
 end

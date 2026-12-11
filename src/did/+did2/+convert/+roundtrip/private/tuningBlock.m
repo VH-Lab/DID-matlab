@@ -51,6 +51,10 @@ function [blk, bad, absFitless, absFits] = tuningBlock(leaf, family)
 %   calculation's own block, where did-schema declared them before and where
 %   documents migrated before hold them; one stated in both places is
 %   reported, and the value's is read.
+%   [one real class per calculator] (Decided by Jess Haley, 2026-12-11):
+%   `significance`, `model_fit` and the two summaries are read from the
+%   calculator's own block (withCalculatorResults) when the calculation holds
+%   them there, as it does once did-schema declares the block.
 %   ABSFITLESS is the list's 'absolute value' entry in v1's `fitless`
 %   spelling (v1 `abs.fitless`, SF / TF), struct() when there is none.
 %     fit / fit_<model>           value.model_fit (fitBlocks): the entries
@@ -69,6 +73,10 @@ if ~isstruct(value)
     bad{end+1} = 'the calculation has no tuning_curve.value';
     return;
 end
+% [one real class per calculator] (Decided by Jess Haley, 2026-12-11): the
+% calculator's own results, from its class's block when it holds them
+[value, b] = withCalculatorResults(leaf, value, resultBlockName(family));
+bad = [bad, b];
 seen = {};
 
 props = struct();
@@ -348,4 +356,20 @@ for k = 1:size(map, 1)
     end
 end
 bad = others(s, map(:, 1)', where);
+end
+
+function name = resultBlockName(family)
+% the block [one real class per calculator] names for FAMILY's calculator
+switch family
+    case 'oridir'
+        name = 'orientation_direction_tuning';
+    case 'contrast'
+        name = 'contrast_tuning';
+    case 'sf'
+        name = 'spatial_frequency_tuning';
+    case 'tf'
+        name = 'temporal_frequency_tuning';
+    otherwise
+        name = '';
+end
 end

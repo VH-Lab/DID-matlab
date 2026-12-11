@@ -78,7 +78,12 @@ dup = {};
 mf = {};
 if ~isfield(leaf, 'base') && isfield(leaf, 'id')
     % a FLAT leaf (did-schema #414): the kind cell, read through valueCellIn
-    if ~isempty(did2.document.blockOf(leaf, 'tuning_curve'))
+    if isfield(leaf, 'speed_tuning') && isstruct(leaf.speed_tuning) ...
+            && isscalar(leaf.speed_tuning) && isfield(leaf.speed_tuning, 'model_fit')
+        % [one real class per calculator] (Decided by Jess Haley,
+        % 2026-12-11): the fits are the calculator's own block
+        mf = leaf.speed_tuning.model_fit;
+    elseif ~isempty(did2.document.blockOf(leaf, 'tuning_curve'))
         c = did2.schema.cache.shared().valueCellIn(leaf);
         if isstruct(c) && isscalar(c) && isfield(c, 'model_fit')
             mf = c.model_fit;
