@@ -5053,6 +5053,46 @@ class TestCarryRegisterRows(unittest.TestCase):
             "register_rows": [], "register_row_counts": []}}, out)
         self.assertTrue(any("do not add up" in x for x in out))
 
+    def test_the_population_is_pass_1(self):
+        out = []
+        census_digest.render_carry_register_rows({"carried_as_v1": {
+            "notes": 0, "notes_citing_a_row": 0, "notes_citing_no_row": 0,
+            "register_rows": [], "register_row_counts": []}}, out)
+        self.assertIn("in pass 1", out[0])
+
+    def test_a_batch_folded_row_reports_folded_apart_from_carried(self):
+        # did2.convert.epochMint re-runs syncrule_mapping and folds it; the
+        # pass-1 carry (carry-036) is not what the shipped batch holds
+        out = []
+        census_digest.render_carry_register_rows({
+            "carried_as_v1": {
+                "notes": 2484, "notes_citing_a_row": 2484,
+                "notes_citing_no_row": 0, "register_rows": ["carry-036"],
+                "register_row_counts": 2484},
+            "epoch_mint": {"syncrule_seen": 2484,
+                           "syncrule_folds_emitted": 2484,
+                           "syncrule_folds_withheld": 0}}, out)
+        self.assertIn("carry-036", out[1])
+        self.assertTrue(out[1].rstrip().endswith("2484"))
+        self.assertIn("2484 syncrule_mapping carried in pass 1", out[2])
+        self.assertIn("2484 FOLDED, 0 WITHHELD", out[2])
+        self.assertIn("still carried in the shipped batch: 0", out[2])
+
+    def test_a_batch_folded_row_without_the_pass_is_not_measured(self):
+        out = []
+        census_digest.render_carry_register_rows({"carried_as_v1": {
+            "notes": 5, "notes_citing_a_row": 5, "notes_citing_no_row": 0,
+            "register_rows": ["carry-036"], "register_row_counts": [5]}}, out)
+        self.assertIn("NOT MEASURED", out[2])
+        self.assertFalse(any("shipped batch" in x for x in out))
+
+    def test_other_rows_are_not_split(self):
+        out = []
+        census_digest.render_carry_register_rows({"carried_as_v1": {
+            "notes": 4, "notes_citing_a_row": 4, "notes_citing_no_row": 0,
+            "register_rows": ["carry-033"], "register_row_counts": 4}}, out)
+        self.assertEqual(len(out), 2)
+
 
 class TestDoFilterContradictions(unittest.TestCase):
     """[a filter step's presence is the do_filter record] (Jess Haley,
