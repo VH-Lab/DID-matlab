@@ -264,7 +264,11 @@ db.remove({'O3', 'R_part', 'not_stored'});
 verifyFalse(testCase, db.has('O3'));
 verifyFalse(testCase, db.has('R_part'));
 verifyEqual(testCase, db.count(), 23);
-verifyEqual(testCase, db.sessionsOf('C'), {});
+% with no interaction naming it, C is walked ([session index walks
+% relations], Jess Haley, 2026-12-11): M is located_in C, a relation whose
+% row passes context, so C is in M's sessions (before the decision: none)
+verifyEqual(testCase, db.sessionsOf('C'), db.sessionsOf('M'));
+verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'});
 verifyTrue(testCase, db.verifySessionMembership().same);
 end
 
@@ -286,7 +290,10 @@ db = testCase.TestData.db;
 db.add(graph(), 'Validate', false);
 db.remove('O3');   % the only interaction naming C
 verifyEqual(testCase, db.sessionsOf('O3'), {});
-verifyEqual(testCase, db.sessionsOf('C'), {});
+% C is then walked to M's sessions through located_in, which passes context
+% ([session index walks relations], Jess Haley, 2026-12-11; before it, none)
+verifyEqual(testCase, db.sessionsOf('C'), db.sessionsOf('M'));
+verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'});
 verifyFalse(testCase, any(strcmp(db.sessionMembers('S2'), 'O3')));
 end
 

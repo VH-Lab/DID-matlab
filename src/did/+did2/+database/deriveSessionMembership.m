@@ -561,6 +561,10 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             return;
         end
         pairs = zeros(0, 3);   % [walked candidate, other end, relation]
+        walked = false(1, n);
+        for e = find(strcmp(kinds, 'entity') & compute)
+            walked(e) = isempty(mem{e});
+        end
         for r = find(strcmp(kinds, 'relation'))
             if ~strcmp(passesOf(docs(r).relation), 'context')
                 continue;
@@ -572,8 +576,19 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 at(i) = lookup(ends{i});
             end
             for i = 1:numel(at)
+                if at(i) == 0 || ~walked(at(i))
+                    continue;
+                end
+                % a walked candidate reads the relation and every other end,
+                % found in DOCS or not, so the incremental upkeep widens its
+                % region to them (DEPS)
+                read(at(i), ids{r});
                 for j = 1:numel(at)
-                    if i ~= j && at(i) > 0 && at(j) > 0 && at(i) ~= at(j)
+                    if j == i || strcmp(ends{j}, ends{i})
+                        continue;
+                    end
+                    read(at(i), char(ends{j}));
+                    if at(j) > 0 && any(strcmp(kinds{at(j)}, {'entity', 'epoch'}))
                         pairs(end+1, :) = [at(i), at(j), r]; %#ok<AGROW>
                     end
                 end
@@ -581,16 +596,6 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         end
         if isempty(pairs)
             return;
-        end
-        walked = false(1, n);
-        for e = find(strcmp(kinds, 'entity') & compute)
-            walked(e) = isempty(mem{e});
-        end
-        keep = walked(pairs(:, 1)) & ismember(kinds(pairs(:, 2)), {'entity', 'epoch'});
-        pairs = pairs(keep, :);
-        for q = 1:size(pairs, 1)
-            read(pairs(q, 1), ids{pairs(q, 3)});
-            read(pairs(q, 1), ids{pairs(q, 2)});
         end
         changed = true;
         while changed
