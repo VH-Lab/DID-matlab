@@ -2605,6 +2605,45 @@ def render_dose_ingredients(r, out):
         p("      %s: %s" % (e.get("id", "?"), e.get("message", "?")))
 
 
+def render_relation_endpoints(r, out):
+    """The relation endpoint types census (VH-Lab/DID-matlab#642), REPORT-ONLY:
+    every directed and undirected relation's child and parent (or relata)
+    checked against its did-schema relation_bindings row. Denominator first,
+    then the violations by relation term and type pair; an absent block is NOT
+    MEASURED, never a zero."""
+    p = out.append if isinstance(out, list) else out
+    re_ = r.get("relation_endpoints")
+    if not isinstance(re_, dict) or "audit_failed" in re_:
+        why = ("audit failed (%s)" % re_.get("audit_failed")) if isinstance(re_, dict) \
+            else "this report carries no relation_endpoints block"
+        p("    relation endpoint types (REPORT-ONLY): NOT MEASURED -- %s" % why)
+        return
+    p("    relation endpoint types (REPORT-ONLY): %s doc(s) inspected, %s relation(s): "
+      "%s no registry row, %s unconstrained, %s endpoint not in batch (not checked), "
+      "%s conforming, %s VIOLATING"
+      % (re_.get("docs_inspected", "?"), re_.get("relations_inspected", "?"),
+         re_.get("relations_without_row", "?"), re_.get("relations_unconstrained", "?"),
+         re_.get("relations_endpoint_missing", "?"), re_.get("relations_conforming", "?"),
+         re_.get("relations_violating", "?")))
+    if re_.get("registry_unavailable"):
+        p("      registry UNAVAILABLE: every relation count above is NOT MEASURED")
+    rows = re_.get("by_relation_type_pair") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    for row in rows:
+        p("      %6s  %s \"%s\"  %s  (allowed %s)"
+          % (row.get("count", "?"), row.get("relation_node", "?"),
+             row.get("relation_name", "?"), row.get("type_pair", "?"),
+             row.get("allowed", "?")))
+    rows = re_.get("without_row_terms") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    for row in rows:
+        p("      %6s  no row: %s %s \"%s\""
+          % (row.get("count", "?"), row.get("class", "?"),
+             row.get("relation_node", "?"), row.get("relation_name", "?")))
+
+
 def render_dimension_terms(r, out):
     """Pass 1's count of dimensions whose term has no node (Jess Haley,
     2026-10-22 [covariate details], answer "B" to 5.4): it is what moves
@@ -6222,6 +6261,7 @@ def render_report(r, out):
     render_edge_arity(r, out)
     render_entity_requires(r, out)
     render_dose_ingredients(r, out)
+    render_relation_endpoints(r, out)
     render_dimension_terms(r, out)
     render_unnamed_rigs(r, out)
     render_stimulus_control_edges(r, out)

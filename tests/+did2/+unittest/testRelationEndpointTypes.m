@@ -1,0 +1,263 @@
+function tests = testRelationEndpointTypes
+%TESTRELATIONENDPOINTTYPES A relation's endpoints have entity types its
+%   did-schema relation_bindings row allows (VH-Lab/DID-matlab#642):
+%   did2.build.checkRelationEndpoints (behind strictMode
+%   'RelationEndpointTypes', DISARMED by default), the shared check
+%   did2.validate.relationEndpointTypes, and the REPORT-ONLY corpus census
+%   did2.validate.relationEndpoints. Built from constructed bodies against a
+%   stub registry, so it runs on any schema checkout.
+%
+%   Run with:
+%       results = runtests('did2.unittest.testRelationEndpointTypes');
+tests = functiontests(localfunctions);
+end
+
+function setup(testCase)
+testCase.TestData.prior = did2.schema.cache.strictMode('RelationEndpointTypes');
+end
+
+function teardown(testCase)
+did2.schema.cache.strictMode('RelationEndpointTypes', testCase.TestData.prior);
+end
+
+% ===================== the default ==========================================
+
+function testTheSwitchIsDISARMEDByDefault(testCase)
+% Arming it is the team's call after the corpus count; if someone flips the
+% default, this fails and says so. A typo must not arm it (envFlag).
+prev = getenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES');
+testCase.addTeardown(@() setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', prev));
+testCase.addTeardown(@() did2.schema.cache.strictMode('-reset'));
+setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', '');
+did2.schema.cache.strictMode('-reset');
+verifyFalse(testCase, did2.schema.cache.strictMode('RelationEndpointTypes'), ...
+    'RelationEndpointTypes must be DISARMED after a reset');
+setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', 'onn');
+did2.schema.cache.strictMode('-reset');
+verifyFalse(testCase, did2.schema.cache.strictMode('RelationEndpointTypes'), ...
+    'a typo must leave it disarmed');
+setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', '1');
+did2.schema.cache.strictMode('-reset');
+verifyTrue(testCase, did2.schema.cache.strictMode('RelationEndpointTypes'), ...
+    'DID_ENFORCE_RELATION_ENDPOINT_TYPES=1 must arm it');
+end
+
+function testDisarmedARelationThatViolatesPasses(testCase)
+did2.schema.cache.strictMode('RelationEndpointTypes', false);
+[rel, ends] = epochIsPartOfSession();
+did2.build.checkRelationEndpoints(rel, ends, 'SchemaCache', stubCache());
+verifyTrue(testCase, true, 'disarmed, nothing is refused');
+end
+
+% ===================== refused, accepted, unconstrained =====================
+
+function testRefusedWithTheRelationAndBothTypes(testCase)
+% The issue's example: epoch -> schema:isPartOf -> session, where the row
+% allows child types Session and Study only, and parent types Study and Data
+% Set only, so both ends are refused.
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+[rel, ends] = epochIsPartOfSession();
+verifyError(testCase, ...
+    @() did2.build.checkRelationEndpoints(rel, ends, 'SchemaCache', stubCache()), ...
+    'did2:validation:relationEndpointType');
+try
+    did2.build.checkRelationEndpoints(rel, ends, 'SchemaCache', stubCache());
+catch err
+    verifySubstring(testCase, err.message, 'schema:isPartOf');
+    verifySubstring(testCase, err.message, '"recording epoch"');
+    verifySubstring(testCase, err.message, '"Session"');
+end
+r = did2.validate.relationEndpointTypes(rel, ends, 'SchemaCache', stubCache());
+verifyEqual(testCase, r.status, 'violating');
+verifyEqual(testCase, r.type_pair, 'recording epoch -> Session');
+verifyEqual(testCase, {r.violations.role}, {'child', 'parent'});
+end
+
+function testAcceptedWhenBothEndsAreAllowed(testCase)
+% matched BY NODE: the session's stored name differs from the registry's
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+sess = ent('s1', 'NCIT:C67447', 'experimental session');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r1', 's1', 'd1', 'schema:isPartOf', 'isPartOf');
+did2.build.checkRelationEndpoints(rel, {sess, ds}, 'SchemaCache', stubCache());
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', stubCache());
+verifyEqual(testCase, r.status, 'conforming');
+verifyEqual(testCase, r.type_pair, 'Session -> Data Set');
+end
+
+function testUnconstrainedRowRefusesNothing(testCase)
+% prov:wasDerivedFrom has child_types [] and parent_types []
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+a = ent('a', 'NCIT:C47824', 'Data Set');
+b = nonEntity('b', 'chemical');
+rel = directed('r2', 'a', 'b', 'prov:wasDerivedFrom', 'wasDerivedFrom');
+did2.build.checkRelationEndpoints(rel, {a, b}, 'SchemaCache', stubCache());
+r = did2.validate.relationEndpointTypes(rel, {a, b}, 'SchemaCache', stubCache());
+verifyEqual(testCase, r.status, 'unconstrained');
+end
+
+% ===================== what a listed type matches ===========================
+
+function testEntityMeansAnyEntityAndAClassNameMatchesTheClass(testCase)
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+% undirected sameAs: relatum_types ['entity']
+x = ent('x', 'COB:0000022', 'organism');
+y = ent('y', 'NCIT:C25190', 'Person');
+u = undirected('u1', {'x', 'y'}, 'owl:sameAs', 'sameAs');
+r = did2.validate.relationEndpointTypes(u, {x, y}, 'SchemaCache', stubCache());
+verifyEqual(testCase, r.status, 'conforming');
+z = nonEntity('z', 'chemical');
+u2 = undirected('u2', {'x', 'z'}, 'owl:sameAs', 'sameAs');
+verifyError(testCase, ...
+    @() did2.build.checkRelationEndpoints(u2, {x, z}, 'SchemaCache', stubCache()), ...
+    'did2:validation:relationEndpointType');
+% subjectOf: child ['entity', 'formulation'] -- a class name matches the class
+f = nonEntity('f', 'formulation');
+p = ent('p', 'OBI:0000272', 'protocol');
+rel = directed('r3', 'f', 'p', 'schema:subjectOf', 'subjectOf');
+r = did2.validate.relationEndpointTypes(rel, {f, p}, 'SchemaCache', stubCache());
+verifyEqual(testCase, r.status, 'conforming');
+end
+
+function testAnEndpointNotGivenIsNotChecked(testCase)
+% the child is not among the endpoints; the parent (a Data Set) is allowed
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r4', 'e1', 'd1', 'schema:isPartOf', 'isPartOf');
+did2.build.checkRelationEndpoints(rel, {ds}, 'SchemaCache', stubCache());
+r = did2.validate.relationEndpointTypes(rel, {ds}, 'SchemaCache', stubCache());
+verifyEqual(testCase, r.status, 'endpoint_missing');
+verifyEqual(testCase, r.type_pair, '(not in batch) -> Data Set');
+end
+
+function testFlatLayoutIsReadToo(testCase)
+% did-schema #414: a flat document keeps its fields at the top level
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+[rel, ends] = epochIsPartOfSession();
+rel = flatten(rel, 'directed_relation');
+ends = cellfun(@(e) flatten(e, 'entity'), ends, 'UniformOutput', false);
+verifyError(testCase, ...
+    @() did2.build.checkRelationEndpoints(rel, ends, 'SchemaCache', stubCache()), ...
+    'did2:validation:relationEndpointType');
+end
+
+% ===================== the census ===========================================
+
+function testCensusCountsByRelationAndTypePairDenominatorFirst(testCase)
+% REPORT ONLY: it counts with the switch armed or not and raises nothing.
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+[bad1, eps1] = epochIsPartOfSession();
+e2 = ent('e2', 'EMPTY:0000999', 'recording epoch');
+bad2 = directed('rb2', 'e2', 's1', 'schema:isPartOf', 'isPartOf');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+good = directed('rg', 's1', 'd1', 'schema:isPartOf', 'isPartOf');
+free = directed('rf', 'e1', 'd1', 'prov:wasDerivedFrom', 'wasDerivedFrom');
+dangling = directed('rd', 'nope', 'd1', 'schema:isPartOf', 'isPartOf');
+norow = directed('rn', 'e1', 's1', 'EMPTY:0000001', 'made up');
+docs = [{bad1, bad2, good, free, dangling, norow, e2, ds}, eps1];
+rep = did2.validate.relationEndpoints(docs, 'SchemaCache', stubCache());
+verifyEqual(testCase, rep.docs_inspected, 10);
+verifyEqual(testCase, rep.relations_inspected, 6);
+verifyEqual(testCase, [rep.relations_without_row, rep.relations_unconstrained, ...
+    rep.relations_endpoint_missing, rep.relations_conforming, ...
+    rep.relations_violating], [1 1 1 1 2]);
+verifyEqual(testCase, numel(rep.by_relation_type_pair), 1);
+row = rep.by_relation_type_pair(1);
+verifyEqual(testCase, row.relation_node, 'schema:isPartOf');
+verifyEqual(testCase, row.type_pair, 'recording epoch -> Session');
+verifyEqual(testCase, row.count, 2);
+verifyEqual(testCase, sort(row.example_ids), {'r1', 'rb2'});
+verifyEqual(testCase, rep.without_row_terms(1).relation_node, 'EMPTY:0000001');
+verifyFalse(testCase, rep.registry_unavailable);
+end
+
+function testCensusWithNoRegistryMeasuresNothing(testCase)
+[rel, ends] = epochIsPartOfSession();
+rep = did2.validate.relationEndpoints([{rel}, ends], ...
+    'SchemaCache', struct('bindingRegistry', struct()));
+verifyTrue(testCase, rep.registry_unavailable);
+verifyEqual(testCase, rep.relations_inspected, 1);
+verifyEqual(testCase, rep.relations_violating, 0);
+verifyEqual(testCase, rep.relations_without_row, 1);
+end
+
+% ---- fixtures -------------------------------------------------------------
+
+function c = stubCache()
+% rows copied from did-schema binding_registry_meta.json (relation_bindings
+% and entity_type_bindings); a cell, as jsondecode returns rows of unlike shape
+rb = { ...
+    struct('relation', struct('node', 'schema:isPartOf', 'name', 'isPartOf'), ...
+        'class', 'directed_relation', 'child_types', {{'Session'; 'Study'}}, ...
+        'parent_types', {{'Study'; 'Data Set'}}), ...
+    struct('relation', struct('node', 'prov:wasDerivedFrom', 'name', 'wasDerivedFrom'), ...
+        'class', 'directed_relation', 'child_types', {[]}, 'parent_types', {[]}), ...
+    struct('relation', struct('node', 'schema:subjectOf', 'name', 'subjectOf'), ...
+        'class', 'directed_relation', 'child_types', {{'entity'; 'formulation'}}, ...
+        'parent_types', {{'protocol'; 'publication'; 'software'}}), ...
+    struct('relation', struct('node', 'owl:sameAs', 'name', 'sameAs'), ...
+        'class', 'undirected_relation', 'relatum_types', {{'entity'}})};
+et = struct('type', {'Session', 'Data Set', 'Study', 'protocol', 'organism', 'Person'}, ...
+    'node', {'NCIT:C67447', 'NCIT:C47824', 'NCIT:C63536', 'OBI:0000272', ...
+             'COB:0000022', 'NCIT:C25190'});
+c = struct('bindingRegistry', struct('relation_bindings', {rb}, ...
+    'entity_type_bindings', et));
+end
+
+function [rel, ends] = epochIsPartOfSession()
+e1 = ent('e1', 'EMPTY:0000999', 'recording epoch');
+s1 = ent('s1', 'NCIT:C67447', 'Session');
+rel = directed('r1', 'e1', 's1', 'schema:isPartOf', 'isPartOf');
+ends = {e1, s1};
+end
+
+function b = ent(id, node, name)
+b = struct();
+b.document_class = struct('class_name', 'entity', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+b.depends_on = struct('name', {}, 'value', {});
+b.base = struct('id', id, 'session_id', 's');
+b.entity = struct('type', struct('node', node, 'name', name), 'name', '', ...
+    'local_identifier', '');
+end
+
+function b = nonEntity(id, cls)
+b = struct();
+b.document_class = struct('class_name', cls, 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+b.depends_on = struct('name', {}, 'value', {});
+b.base = struct('id', id, 'session_id', 's');
+end
+
+function b = directed(id, child, parent, node, name)
+b = struct();
+b.document_class = struct('class_name', 'directed_relation', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', {'relation', 'base'}, ...
+                           'class_version', {'1.0.0', '1.0.0'}));
+b.depends_on = struct('name', {'session_id', 'child_id', 'parent_id'}, ...
+    'value', {'s', child, parent});
+b.base = struct('id', id, 'session_id', 's');
+b.directed_relation = struct('relation', struct('node', node, 'name', name), ...
+    'order', -1);
+end
+
+function b = undirected(id, relata, node, name)
+b = struct();
+b.document_class = struct('class_name', 'undirected_relation', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', {'relation', 'base'}, ...
+                           'class_version', {'1.0.0', '1.0.0'}));
+b.depends_on = struct('name', [{'session_id'}, repmat({'relatum_id'}, 1, numel(relata))], ...
+    'value', [{'s'}, relata]);
+b.base = struct('id', id, 'session_id', 's');
+b.undirected_relation = struct('relation', struct('node', node, 'name', name));
+end
+
+function f = flatten(b, block)
+% the flat shape: id at the top, the class block's fields at the top, no base
+f = struct('id', b.base.id, 'session_id', b.base.session_id, ...
+    'document_class', b.document_class, 'depends_on', b.depends_on);
+blk = b.(block);
+for n = fieldnames(blk)'
+    f.(n{1}) = blk.(n{1});
+end
+end

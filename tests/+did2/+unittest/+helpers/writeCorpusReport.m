@@ -95,6 +95,11 @@ end
 if isfield(result, 'dose_ingredients')
     report.dose_ingredients = result.dose_ingredients;
 end
+% Relation endpoint types census (VH-Lab/DID-matlab#642, counts only). Absent
+% is not zero.
+if isfield(result, 'relation_endpoints')
+    report.relation_endpoints = result.relation_endpoints;
+end
 % #52 EVIDENCE (report-only): the per-statement time-reference COUNT
 % DISTRIBUTION and, for the multi-reference ones, the SHAPES. Persisted for the
 % same reason as the censuses around it -- the team decision it feeds is about

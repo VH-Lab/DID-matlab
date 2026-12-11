@@ -86,6 +86,10 @@
 %     checkMethodSharedAndOwn  an inline method beside method_id shares no
 %                            parameter variable with the shared method (rule
 %                            method_shared_and_own)
+%     checkRelationEndpoints  a relation's child and parent (or relata)
+%                            have types its relation_bindings row allows
+%                            (strictMode RelationEndpointTypes, disarmed by
+%                            default; VH-Lab/DID-matlab#642)
 %     checkPipelineMembers   a software parent's `member of` members are
 %                            software, ordered 0..N-1 ([pipeline order
 %                            counts from 0])
