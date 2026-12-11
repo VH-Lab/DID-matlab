@@ -468,7 +468,7 @@ verifyEqual(testCase, val.end.seconds, 10);
 % no clock_tolerance is written -- absence, not a fabricated zero.
 tr = did2.document.blockOf(ref, 'time_reference');
 verifyFalse(testCase, isfield(tr, 'clock_tolerance'));
-verifyEqual(testCase, ref.get('base.session_id'), 'sess_09');
+verifyEqual(testCase, did2.convert.sessionOf(ref), 'sess_09');
 end
 
 function testReaderIngestedSourceSurvivesTheLift(testCase)

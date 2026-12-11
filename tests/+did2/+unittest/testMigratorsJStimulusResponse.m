@@ -203,7 +203,7 @@ verifyEqual(testCase, leaf.get('document_class.schema_version'), 'did_v2');
 % to tuning_curve_calculation, which resolves the edge by existence. Minting a
 % new id here is the mistake that cost 11,448 orphans.
 verifyEqual(testCase, leaf.get('base.id'), 'resp_412fa1');
-verifyEqual(testCase, leaf.get('base.session_id'), 'sess_0001');
+verifyEqual(testCase, did2.convert.sessionOf(leaf), 'sess_0001');
 end
 
 function testTheFiveV1EdgesAreAllRehomed(testCase)

@@ -306,7 +306,7 @@ function testDaqreaderCarriesTheEmptySessionSentinel(testCase)
 % verbatim is what satisfies base.session_id's mustBeNonEmpty; a migrator that
 % "cleaned it up" to '' would emit a document that cannot validate.
 out = runJ(daqreaderV1('ndi.daq.reader.mfdaq.intan'));
-verifyEqual(testCase, out.migrated{1}.get('base.session_id'), emptySessionId());
+verifyEqual(testCase, did2.convert.sessionOf(out.migrated{1}), emptySessionId());
 end
 
 function testDaqreaderWithoutAClassNamePassesThrough(testCase)

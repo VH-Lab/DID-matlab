@@ -207,8 +207,8 @@ verifyEqual(testCase, numel(out.migrated), 4, 'the group and three member_of edg
 % [migrator writes the registry spelling] (Jess Haley, 2026-10-26): the type
 % as the registry names it, `Group` (NCIT:C43359)
 grp = out.migrated{1}.toStruct();
-verifyEqual(testCase, char(did2.document.blockOf(grp, 'entity').type.name), 'Group');
-verifyEqual(testCase, char(did2.document.blockOf(grp, 'entity').type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(did2.document.entityTypeOf(grp).name), 'Group');
+verifyEqual(testCase, char(did2.document.entityTypeOf(grp).node), 'NCIT:C43359');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyRoundTrip(testCase, r);
 verifyFalse(testCase, r.carried);

@@ -188,7 +188,7 @@ rels = docs(strcmp(names, 'directed_relation'));
 entNames = cellfun(@(e) did2.document.blockOf(e, 'entity').name, ents, 'UniformOutput', false);
 verifyEqual(testCase, sort(entNames), {'GRCm39', 'Xenium panel v1'});
 for k = 1:2
-    verifyEqual(testCase, did2.document.blockOf(ents{k}, 'entity').type.node, 'NCIT:C47824');
+    verifyEqual(testCase, did2.document.entityTypeOf(ents{k}).node, 'NCIT:C47824');
 end
 ann = ents{strcmp(entNames, 'Xenium panel v1')};
 asm = ents{strcmp(entNames, 'GRCm39')};
@@ -255,8 +255,8 @@ out = runRaw(v1);
 verifyNumElements(testCase, records, 2);
 verifyNumElements(testCase, report, 1);
 m = records{1}.toStruct();
-verifyEqual(testCase, char(m.depends_on(strcmp({m.depends_on.name}, 'session_id')).document_id), ...
-    char(v1.base.session_id));
+verifyEqual(testCase, char(did2.convert.sessionOf(m)), ...
+    char(v1.base.session_id));   % the stored edge, or the noted session where membership is stated
 end
 
 function testGeneListRoundTrip(testCase)

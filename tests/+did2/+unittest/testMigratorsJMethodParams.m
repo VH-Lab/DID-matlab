@@ -94,7 +94,7 @@ hit = strcmp(ids, v1Id);
 assertEqual(testCase, nnz(hit), 1, sprintf('one document has the v1 id %s', v1Id));
 g = docs{hit};
 assertTrue(testCase, ~isempty(did2.document.blockOf(g, 'entity')), sprintf('%s is not the pipeline entity', v1Id));
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(g, 'entity').type), 'group');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(g)), 'group');
 orders = [];
 steps = {};
 for k = 1:numel(docs)
@@ -674,7 +674,7 @@ mp = settingsMethod(testCase, out);
 sw = onlyClass(testCase, out, 'software');
 verifyEqual(testCase, sw.get('entity.name'), 'ndi_app_spikeextractor');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi_app_spikeextractor@1.2.3');
-verifyEqual(testCase, depValue(sw, 'session_id'), 'sess_A');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(sw, depValue(sw, 'session_id')), 'sess_A');
 verifyEqual(testCase, depValue(mp, 'software_id'), sw.get('base.id'));
 verifyEqual(testCase, cellstr(sw.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier'))), ...
     {'https://github.com/VH-Lab/NDI-matlab'});

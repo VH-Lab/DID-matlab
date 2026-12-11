@@ -3,7 +3,7 @@ function id = sessionDocumentId(documentId, sessionId)
 %
 %   ID = did2.unittest.helpers.sessionDocumentId(DOCUMENTID, SESSIONID) is
 %   SESSIONID when the loaded schema stores the session id as the `session_id`
-%   EDGE, and DOCUMENTID (the v1 session document's own base.id, preserved)
+%   EDGE or states membership (sessionIsStated), and DOCUMENTID (the v1 session document's own base.id, preserved)
 %   when it stores it as the base.session_id field.
 %
 %   did-schema V_eta_relation_inheritance_plan.md (2026-10-20): on the edge
@@ -20,7 +20,12 @@ arguments
     sessionId (1,:) char
 end
 
-if did2.schema.cache.shared().sessionIdIsEdge()
+c = did2.schema.cache.shared();
+if c.sessionIdIsEdge() || c.sessionIsStated()
+    % on a schema that states membership (did2.schema.cache/sessionIsStated;
+    % [session membership is stated, not stored], Jess Haley, 2026-11-30) the
+    % session entity keeps the session id as its id, as on the edge shape:
+    % did2.convert.migrators_j.session re-ids it on every v2 schema
     id = sessionId;
 else
     id = documentId;

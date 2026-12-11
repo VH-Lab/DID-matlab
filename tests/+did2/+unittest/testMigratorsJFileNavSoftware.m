@@ -80,7 +80,7 @@ sw  = out.migrated{find(strcmp(names, 'software'), 1)};
 % NDI origin/main, and +ndi/+daq/system.m:36-44 looks the navigator up by that
 % id, so minting a fresh one here would dangle every daqsystem in the corpus.
 verifyEqual(testCase, efp.get('base.id'), 'fn_1');
-verifyEqual(testCase, efp.get('base.session_id'), 'sess_1');
+verifyEqual(testCase, did2.convert.sessionOf(efp), 'sess_1');
 verifyEqual(testCase, efp.get('document_class.schema_version'), 'did_v2');
 
 % the two eval'd strings became declared LISTS -- parsed, never eval'd

@@ -318,7 +318,7 @@ verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.app.spikesorter@1.
 ver = versionOf(testCase, out, sw.get('base.id'));
 verifyEqual(testCase, ver.get('statement.variable').name, 'version number');
 verifyEqual(testCase, did2.unittest.helpers.valueCell(ver).text, '1.4.2');
-verifyEqual(testCase, depValue(sw, 'session_id'), 'sess_09');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(sw, depValue(sw, 'session_id')), 'sess_09');
 obs = onlyClass(testCase, out, 'calculation+label');
 verifyEqual(testCase, depValue(obs, 'software_id'), sw.get('base.id'));
 verifyEqual(testCase, obs.get('base.id'), 'srt_1');            % id still preserved
