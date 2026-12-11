@@ -296,6 +296,55 @@ rows = did2.database.deriveSessionMembership(bare, passes(), [], true);
 verifyFalse(testCase, any(strcmp(rows.document_id, 'P')));
 end
 
+function testTheIndexWalksContextRelations(testCase)
+% [session index walks relations] (Jess Haley, 2026-12-11): an entity that
+% no interaction names and that states no "participates in" is in every
+% session of an entity it is related to through a relation whose binding row
+% passes `context`, transitively, either direction; only where membership is
+% stated. Here the patch PA participates in S1 and is located in the plate
+% PL; the cohort G is located in PL, so PL and then G are in S1. M, named by
+% interactions in S1 and S2, is located in Z (in S3 by participates_in) and
+% is not walked: an entity with a session of its own keeps it. Y is related
+% to PL by a relation that passes nothing and gets no session.
+pin = struct('node', 'RO:0000056', 'name', 'participates in');
+loc = term('RO:0001025');
+docs = [instantGraph(), ...
+    fact('S3', {'entity', 'base'}, {}, 'type', term('NCIT:C67447')), ...
+    fact('PA', {'entity', 'base'}, {}, 'type', term('OBI:0001876')), ...
+    fact('PL', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('GC', {'entity', 'base'}, {}, 'type', term('NCIT:C43359')), ...
+    fact('Z', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('Y', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('PAp', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'S1'}, 'relation', pin), ...
+    fact('Zp', {'directed_relation', 'relation', 'base'}, {'child_id', 'Z', 'parent_id', 'S3'}, 'relation', pin), ...
+    fact('PAl', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'PL'}, 'relation', loc), ...
+    fact('GCl', {'directed_relation', 'relation', 'base'}, {'child_id', 'GC', 'parent_id', 'PL'}, 'relation', loc), ...
+    fact('Ml', {'directed_relation', 'relation', 'base'}, {'child_id', 'M', 'parent_id', 'Z'}, 'relation', loc), ...
+    fact('Yn', {'directed_relation', 'relation', 'base'}, {'child_id', 'Y', 'parent_id', 'PL'}, ...
+        'relation', term('RO:0002170'))];
+p = containers.Map({'RO:0002350', 'RO:0001025', 'RO:0002170'}, {'distributive', 'context', 'nothing'});
+[rows, report, deps] = did2.database.deriveSessionMembership(docs, p, [], true);
+got = keysOf(rows);
+verifyTrue(testCase, any(strcmp(got, 'PL|S1|relation_context')), 'the plate, from its patch');
+verifyTrue(testCase, any(strcmp(got, 'GC|S1|relation_context')), 'the cohort, through the plate');
+verifyFalse(testCase, any(startsWith(got, 'M|S3|')), 'an entity an interaction names is not walked');
+verifyTrue(testCase, any(strcmp(got, 'Z|S3|participates_in')));
+verifyFalse(testCase, any(startsWith(got, 'Z|S1|')) || any(startsWith(got, 'Z|S2|')), ...
+    'an entity that states participates_in is not walked');
+verifyFalse(testCase, any(startsWith(got, 'Y|')), 'a relation passing nothing is not walked');
+verifyEqual(testCase, report.context_walked, 2, 'two entities walked');
+gd = deps.dep(strcmp(deps.document_id, 'GC'));
+verifyTrue(testCase, any(strcmp(gd, 'GCl')) && any(strcmp(gd, 'PL')), ...
+    'the cohort read the relation and the plate');
+% derived incrementally, every other document preset, the cohort is the same
+again = did2.database.deriveSessionMembership(docs, p, presetFrom(rows, docs, {'GC'}), true);
+full = sort(got);
+verifyEqual(testCase, sort(keysOf(again)), full(startsWith(full, 'GC|')));
+% without stated membership nothing is walked
+rows = did2.database.deriveSessionMembership(docs, p, [], false);
+verifyFalse(testCase, any(strcmp(keysOf(rows), 'PL|S1|relation_context')));
+end
+
 % ---- helpers ----
 
 function d = participation()
