@@ -128,6 +128,13 @@ for k = 1:numel(bodies)
         used(k) = true;   % a software version (jSoftware), from an `app` block
     end
 end
+swIds = edgeIds(calc, 'software_id');
+if isscalar(swIds)
+    % [software components are named as their repo calls them] (Jess Haley,
+    % 2026-12-11): a component's program, its version and the "part of"
+    % relation are the same `app` block's
+    [~, ~, ~, used] = softwareProgram(bodies, used, swIds{1}, '');
+end
 if isempty(referent) && ~isempty(anchorIds)
     % the anchor is not among this source's documents: the whole batch's
     a = ctxDoc(ctx, anchorIds{1});

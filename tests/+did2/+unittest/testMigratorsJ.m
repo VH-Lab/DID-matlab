@@ -5246,7 +5246,7 @@ body.contrast_tuning = struct( ...
     'tuning_curve', struct('contrast', [0 0.25 0.5 1], 'mean', [2 5 9 12]));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.contrast_tuning, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'contrast_tuning_calculation', 'ct_1', 'sub_8');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
 verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('contrast', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
@@ -5284,7 +5284,7 @@ body.orientation_direction_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.orientation_direction_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));   % not decomposed
 verifyFalse(testCase, any(strcmp(names, 'observation+angle')));
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'odt_1', 'neuron_1');
@@ -5336,7 +5336,7 @@ body.orientation_direction_tuning = struct( ...
     'vector', struct('orientation_preference', 47.5));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.oridirtuning_calc, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'oc_1', 'neuron_9');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_9');
 verifyEqual(testCase, paramTextJ(leaf, 'independent label'), 'direction');
@@ -5438,7 +5438,7 @@ body.contrast_sensitivity_calc = struct('spatial_frequencies', [0.5 1 2 4], ...
     'input_parameters', struct('threshold', 1));
 
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_1', 'neuron_cs');
 verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 % INVERTED 2026-10-29 from "the method term is the calculator class
@@ -5596,7 +5596,7 @@ body.tuningcurve_calc = struct('log', 'ok', ...
     'input_parameters', struct('best_algorithm', 'empirical_maximum'));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.tuningcurve_calc, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'tuning_curve_calculation', 'tcc_1', 'neuron_tc');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_tc');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
@@ -5639,7 +5639,7 @@ body.stimulus_tuningcurve = struct( ...
     'response_mean', [10 2 9 3], 'response_units', 'Spikes/s');
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.stimulus_tuningcurve, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'tuning_curve_calculation', 'stc_1', 'neuron_rt');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_rt');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
@@ -5686,7 +5686,7 @@ body.speed_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.speed_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'speed_tuning_calculation', 'sp_1', 'sub_s');
 verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('speed', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
@@ -6605,7 +6605,7 @@ body.spatial_frequency_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.spatial_frequency_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+score')));
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'spatial_frequency_tuning_calculation', 'sf_1', 'neuron_2');
@@ -6823,7 +6823,8 @@ if ~listDeclared
     return;
 end
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8, 'no second (absolute-value) calculation');
+verifyEqual(testCase, numel(out), 10, ['no second (absolute-value) calculation; + the program entity ' ...
+    'and the calculator''s "part of" it ([software components are named as their repo calls them], 2026-12-11)']);
 nCalcs = 0;
 for k = 1:numel(out)
     if ~isempty(did2.document.blockOf(out{k}, 'temporal_frequency_tuning_calculation'))
