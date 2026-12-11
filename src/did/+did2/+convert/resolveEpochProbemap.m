@@ -568,7 +568,7 @@ for k = 1:n
         bodies{k} = b;
         classOf{k} = classNameOf(b);
         [~, kindOf{k}] = did2.convert.statementKind(b);
-        sessionIds{k} = did2.schema.cache.sessionIdOf(b);
+        sessionIds{k} = did2.convert.sessionOf(b);
         docIds{k} = baseField(b, 'id');
     catch
         report.documents_unreadable = report.documents_unreadable + 1;

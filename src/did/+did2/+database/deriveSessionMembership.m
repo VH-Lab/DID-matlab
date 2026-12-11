@@ -69,6 +69,10 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %     entity                  an assertion: its entity's sessions
 %     passes                  an assertion: the sessions of an entity it reaches
 %                             through relations whose `passes` carries it
+%     bare_date_manipulation  a manipulation whose time is a date with no
+%                             frame: every session of the entity it acts on
+%                             (`entity_id`) and of those its relations pass
+%                             it to, as an assertion's
 %     coordinate_system       a coordinate_system: the statements, data bodies
 %                             and standalone values naming it by
 %                             `coordinate_system_id`
@@ -86,6 +90,19 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   is its own, an epoch is its `included_in` session's, the dataset none.
 %   An entity's sessions do not come from its relations ([a relation's
 %   sessions]: no cycle).
+%
+%   A BARE-DATE MANIPULATION ([a bare-date manipulation belongs to its
+%   entity's sessions], Jess Haley, 2026-12-10, option b, as relayed to this
+%   build): a manipulation whose own time is a date reading (`start` holds
+%   `datetime`) on no frame -- neither the manipulation nor any time it names
+%   by `time_reference_id` has a `frame_id` (a treatment, treatment_drug or
+%   virus_injection onset that v1 wrote as a calendar date) -- has no session
+%   from its time. It belongs to EVERY session of the entity it acts on, and
+%   to those its relations' `passes` carry it to, as an assertion does: over-
+%   include rather than drop, like [a timed relation falls back to all its
+%   ends' sessions]. The time itself stays unframed. It is derived after the
+%   assertions (its own kind, `dated_manipulation`), so it gives no entity
+%   sessions; a manipulation whose time is not in DOCS is not read as bare.
 %
 %   A SUPPORTING DOCUMENT ([a supporting document belongs to the sessions
 %   that use it]) has no membership of its own; it belongs to the sessions of
@@ -111,10 +128,14 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   whose every end session has a reading on its clock takes the sessions
 %   whose reading overlaps its own (ends inclusive); otherwise it falls back
 %   to every session of its ends, and VIA says so ([a timed relation falls
-%   back to all its ends' sessions]: the fallback is per relation).
+%   back to all its ends' sessions]: the fallback is per relation). A
+%   session's readings are those of the times it names by
+%   `time_reference_id` and of the times whose `frame_id` is the session ([a
+%   session's extent is framed by the session], 2026-12-03).
 %
 %   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
-%   epochs, times, interactions, entities, relations, assertions, standalone
+%   epochs, times, interactions, entities, relations, assertions, bare-date
+%   manipulations, standalone
 %   values, data bodies, then methods, coordinate_systems and purposes, then
 %   v1 documents. A document reads another's
 %   sessions only when the other comes earlier: an earlier kind, or the same
@@ -190,6 +211,14 @@ for kX = 1:n
     end
 end
 reads = repmat({{}}, 1, n);   % what each derived document read (DEPS)
+% [a bare-date manipulation belongs to its entity's sessions]: its own kind,
+% derived after the entities it reads (see A BARE-DATE MANIPULATION)
+for kX = find(strcmp(kinds, 'interaction'))
+    if isBareDateManipulation(kX)
+        kinds{kX} = 'dated_manipulation';
+        steps(kX) = stepOf('dated_manipulation');
+    end
+end
 report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind', struct(), ...
     'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
     'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
@@ -228,7 +257,7 @@ timeEdges = {'time_reference_id', 'frame_id', 'origin_id', 'clock_owner_id'};
 for kX = find(strcmp(kinds, 'entity') & compute)
     read(kX, ['in:' ids{kX}]);
 end
-for kX = find(strcmp(kinds, 'interaction'))
+for kX = find(ismember(kinds, {'interaction', 'dated_manipulation'}))
     edX = docs(kX).edges;
     for jX = 1:numel(edX)
         nameX = char(edX(jX).name);
@@ -237,7 +266,14 @@ for kX = find(strcmp(kinds, 'interaction'))
         end
         eX = lookup(char(edX(jX).target));
         if eX > 0 && strcmp(kinds{eX}, 'entity')
-            if strcmp(nameX, 'method_id')
+            if any(strcmp(cellstr(docs(kX).chain), 'manipulation'))
+                % whether it is a bare-date manipulation (which gives the
+                % entity nothing) is read from its times
+                readTimes(eX, kX);
+            end
+            if strcmp(kinds{kX}, 'dated_manipulation')
+                continue;
+            elseif strcmp(nameX, 'method_id')
                 addFrom(eX, kX, 'method');
             else
                 addFrom(eX, kX, 'interaction');
@@ -248,6 +284,7 @@ end
 
 % 6. a relation
 readings = cell(1, n);   % each document's reading, filled on first use
+framedBy = framedTimes();   % a session's times, found by their frame_id
 for kX = find(strcmp(kinds, 'relation') & compute)
     relationSessions(kX);
 end
@@ -265,11 +302,25 @@ for kX = find(strcmp(kinds, 'assertion') & compute)
     end
 end
 
+% 7b. a bare-date manipulation: its entity's, and those its relations pass
+% it to, as an assertion's ([a bare-date manipulation belongs to its entity's
+% sessions])
+for kX = find(strcmp(kinds, 'dated_manipulation') & compute)
+    entX = edgeTargets(docs(kX), 'entity_id');
+    for jX = 1:numel(entX)
+        addSessions(kX, endSessions(kX, entX{jX}), 'bare_date_manipulation');
+        reachedX = reach(kX, entX{jX}, logical(docs(kX).distributive));
+        for rX = 1:numel(reachedX)
+            addSessions(kX, endSessions(kX, reachedX{rX}), 'bare_date_manipulation');
+        end
+    end
+end
+
 % 8. a standalone value: the statements and relations naming it by value_id
 for kX = find(strcmp(kinds, 'value') & compute)
     read(kX, ['in:' ids{kX}]);
 end
-usedBy('value_id', {'interaction', 'assertion', 'relation'}, 'value');
+usedBy('value_id', {'interaction', 'dated_manipulation', 'assertion', 'relation'}, 'value');
 
 % 9. a data body: its owner's (a statement, a relation, or a value)
 for kX = find(strcmp(kinds, 'data_body') & compute)
@@ -285,14 +336,15 @@ end
 for kX = find(ismember(kinds, {'method', 'coordinate_system'}) & compute)
     read(kX, ['in:' ids{kX}]);
 end
-usedBy('method_id', {'interaction', 'data_body', 'value'}, 'method');
-usedBy('coordinate_system_id', {'interaction', 'assertion', 'data_body', 'value'}, ...
+usedBy('method_id', {'interaction', 'dated_manipulation', 'data_body', 'value'}, 'method');
+usedBy('coordinate_system_id', {'interaction', 'dated_manipulation', 'assertion', ...
+    'data_body', 'value'}, ...
     'coordinate_system');
 for kX = find(strcmp(kinds, 'purpose') & compute)
     intX = edgeTargets(docs(kX), 'interaction_id');
     for jX = 1:numel(intX)
         iX = lookupFor(kX, intX{jX});
-        if iX > 0 && strcmp(kinds{iX}, 'interaction')
+        if iX > 0 && any(strcmp(kinds{iX}, {'interaction', 'dated_manipulation'}))
             addFrom(kX, iX, 'purpose');
         end
     end
@@ -354,6 +406,36 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                     addFrom(t, u, want);
                 end
             end
+        end
+    end
+
+    function tf = isBareDateManipulation(m)
+        % a manipulation M whose time is a date on no frame (see A BARE-DATE
+        % MANIPULATION); a time it names that is not in DOCS, or not a
+        % time_reference, makes it not bare
+        tf = false;
+        if ~any(strcmp(cellstr(docs(m).chain), 'manipulation')) ...
+                || ~isempty(edgeTargets(docs(m), 'frame_id'))
+            return;
+        end
+        dated = isDateReading(docs(m).timeValue);
+        tr = edgeTargets(docs(m), 'time_reference_id');
+        for i = 1:numel(tr)
+            t = lookupFor(m, tr{i});
+            if t == 0 || ~strcmp(kinds{t}, 'time_reference') ...
+                    || ~isempty(edgeTargets(docs(t), 'frame_id'))
+                return;
+            end
+            dated = dated || isDateReading(docs(t).timeValue);
+        end
+        tf = dated;
+    end
+
+    function readTimes(r, m)
+        % document R read whether manipulation M is bare-dated: M's times
+        tr = edgeTargets(docs(m), 'time_reference_id');
+        for i = 1:numel(tr)
+            read(r, tr{i});
         end
     end
 
@@ -523,7 +605,16 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             s = lookupFor(k, sids{i});
             theirs = {};
             if s > 0
-                theirs = readingsOf(k, edgeTargets(docs(s), 'time_reference_id'));
+                % the session's times: those it names (the old shape) and
+                % those framed by it ([a session's extent is framed by the
+                % session]; as [times are linked from the time, not the
+                % epoch] finds an epoch's)
+                read(k, ['in:' sids{i}]);
+                own = edgeTargets(docs(s), 'time_reference_id');
+                if isKey(framedBy, sids{i})
+                    own = unique([own, framedBy(sids{i})], 'stable');
+                end
+                theirs = readingsOf(k, own);
             end
             [same, over] = compareReadings(mine, theirs);
             if ~same
@@ -605,6 +696,21 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 key = ['frame:' strjoin(frames, ',') '|owner:' strjoin(sort(owner), ',')];
             end
             r = {key, lo, hi};
+        end
+    end
+
+    function m = framedTimes()
+        % frame id -> the ids of the time_reference documents framed by it
+        m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+        for i = find(strcmp(kinds, 'time_reference'))
+            f = edgeTargets(docs(i), 'frame_id');
+            for j = 1:numel(f)
+                if isKey(m, f{j})
+                    m(f{j}) = [m(f{j}), ids(i)];
+                else
+                    m(f{j}) = ids(i);
+                end
+            end
         end
     end
 
@@ -738,6 +844,8 @@ switch kind
         s = 6;
     case 'assertion'
         s = 7;
+    case 'dated_manipulation'
+        s = 7.5;   % after the entities and relations it reads
     case 'value'
         s = 8;
     case 'data_body'
@@ -749,6 +857,16 @@ switch kind
     otherwise
         s = 0;
 end
+end
+
+function tf = isDateReading(v)
+% a reading whose start is a date (`datetime`), not seconds
+tf = false;
+if iscell(v) && ~isempty(v); v = v{1}; end
+if ~isstruct(v) || isempty(v); return; end
+v = v(1);
+tf = isfield(v, 'start') && isstruct(v.start) && ~isempty(v.start) ...
+    && isfield(v.start, 'datetime') && ~isempty(v.start(1).datetime);
 end
 
 function tf = isVocab(term, kind, handle)

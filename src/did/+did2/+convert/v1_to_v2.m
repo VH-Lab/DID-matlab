@@ -309,6 +309,12 @@ did2.convert.deferredElementTypes('load', bodies);
 % V_eta_relation_inheritance_plan.md, 2026-10-20) or as the field it always
 % was? See renameOutboundBaseFields.
 sessionEdge = outboundSchemaCache(options.SchemaCache).sessionIdIsEdge();
+% [session membership is stated, not stored] (Decided by Jess Haley,
+% 2026-11-30): on a flat schema whose root declares no `session_id`
+% (did2.schema.cache/sessionIsStated) a v2 body carries no session id; a
+% document carried whole as v1 keeps its `base.session_id`, which the session
+% index reads. See renameOutboundBaseFields.
+sessionStated = outboundSchemaCache(options.SchemaCache).sessionIsStated();
 % THE TIME MODEL'S SHARED TIMES (did-schema #306, step 3): on a schema that
 % declares the time model (did2.convert.timeModel), a time several sources
 % write under one id (a session's one time, an epoch's time on one clock:
@@ -861,7 +867,7 @@ for k = 1:numel(bodies)
                 % the end] (2)): each migrator emits its complete document, and
                 % one that does not fails validation below.
                 outBody = v2Bodies{bi};
-                outBody = renameOutboundBaseFields(outBody, options.TargetVersion, sessionEdge);
+                outBody = renameOutboundBaseFields(outBody, options.TargetVersion, sessionEdge, sessionStated);
                 if isfield(outBody, 'document_class') ...
                         && isstruct(outBody.document_class)
                     % the STAMP, not the set name TargetVersion (Jess Haley,
@@ -1574,7 +1580,7 @@ if isempty(cache)
 end
 end
 
-function body = renameOutboundBaseFields(body, targetVersion, sessionEdge)
+function body = renameOutboundBaseFields(body, targetVersion, sessionEdge, sessionStated)
 %RENAMEOUTBOUNDBASEFIELDS did_v1 `base` field names -> their V_eta spellings.
 %
 %   ONE PLACE, ON THE WAY OUT, FOR EVERY BODY. This runs on each emitted body
@@ -1616,13 +1622,29 @@ function body = renameOutboundBaseFields(body, targetVersion, sessionEdge)
 %   session document to make that true), so the value moves unchanged. A body
 %   with no field (already moved, or built on the edge shape) is left as it is,
 %   so a batch pass may send its bodies back through here.
+%
+%   `session_id` -> NOTHING, when SESSIONSTATED (a flat schema whose root
+%   declares no `session_id`: did2.schema.cache/sessionIsStated; Decided by
+%   Jess Haley, 2026-11-30 [session membership is stated, not stored]): the
+%   v1 field and any `session_id` edge are removed, and the document's
+%   sessions come from its stated links (did2.database.deriveSessionMembership).
+%   The id it had is noted in did2.convert.sessionLedger under the body's
+%   id, for the batch passes (did2.convert.sessionOf); never in the body.
 arguments
     body
     targetVersion (1,:) char
     sessionEdge (1,1) logical = false
+    sessionStated (1,1) logical = false
 end
 if ~did2.convert.isV2Set(targetVersion)
     return;
+end
+if sessionStated
+    % the session the body is dropping is kept OUTSIDE it, for the batch
+    % passes that group by session (did2.convert.sessionOf)
+    did2.convert.sessionLedger('record', did2.document.idOf(body), ...
+        did2.schema.cache.sessionIdOf(body));
+    body = dropSessionId(body);
 end
 if ~isfield(body, 'base') || ~isstruct(body.base) || ~isscalar(body.base)
     return;
@@ -1640,6 +1662,32 @@ if isfield(body.base, 'datestamp')
         body.base.creation_timestamp = body.base.datestamp;
     end
     body.base = rmfield(body.base, 'datestamp');
+end
+end
+
+function body = dropSessionId(body)
+%DROPSESSIONID A v2 body with no session id: no `base.session_id` (a body
+%   a migrator wrote with a v1 `base` block) and no `session_id` edge.
+%   [session membership is stated, not stored]. A top-level field is left
+%   alone: a flat class may declare a field of that name, and an undeclared
+%   one fails validation.
+if isfield(body, 'base') && isstruct(body.base) && isscalar(body.base) ...
+        && isfield(body.base, 'session_id')
+    body.base = rmfield(body.base, 'session_id');
+end
+if ~isfield(body, 'depends_on') || isempty(body.depends_on)
+    return;
+end
+deps = body.depends_on;
+if iscell(deps)
+    keep = true(1, numel(deps));
+    for k = 1:numel(deps)
+        keep(k) = ~(isstruct(deps{k}) && isfield(deps{k}, 'name') ...
+            && strcmp(char(deps{k}.name), 'session_id'));
+    end
+    body.depends_on = deps(keep);
+elseif isstruct(deps) && isfield(deps, 'name')
+    body.depends_on = deps(~arrayfun(@(d) strcmp(char(d.name), 'session_id'), deps));
 end
 end
 

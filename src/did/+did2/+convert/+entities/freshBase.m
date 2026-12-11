@@ -28,7 +28,7 @@ end
 
 sessionId = ''; ds = did2.convert.migrationTime();
 if isfield(preBody, 'base') && isstruct(preBody.base)
-    sessionId = did2.schema.cache.sessionIdOf(preBody);
+    sessionId = did2.convert.sessionOf(preBody);
     if isfield(preBody.base, 'datestamp') && ~isempty(preBody.base.datestamp)
         ds = preBody.base.datestamp;
     end
@@ -39,7 +39,7 @@ elseif isfield(preBody, 'id')
     % level under either name ([document_creation_timestamp], 2026-12-01,
     % siblings first). A nested source's base.creation_timestamp is still not
     % read here (resolveOpenmindsCitations reads it itself).
-    sessionId = did2.schema.cache.sessionIdOf(preBody);
+    sessionId = did2.convert.sessionOf(preBody);
     for f = {'creation_timestamp', 'document_creation_timestamp'}
         if isfield(preBody, f{1}) && ~isempty(preBody.(f{1}))
             ds = preBody.(f{1});

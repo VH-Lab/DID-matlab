@@ -189,7 +189,7 @@ if isempty(epoch)
     why = 'no epoch entity holds its reference';
 else
     node.epoch_id = fieldText(did2.document.blockOf(epoch, 'entity'), 'local_identifier');
-    node.epoch_session_id = char(did2.schema.cache.sessionIdOf(epoch));
+    node.epoch_session_id = char(did2.convert.sessionOf(epoch));
 end
 
 % the acquisition system the reference is on, and its software. The referent
@@ -241,7 +241,7 @@ for k = 1:numel(bodies)
     switch classNameOf(b)
         case 'epochfiles_ingested'
             if strcmp(fieldText(getIn(b, 'epochfiles_ingested'), 'epoch_id'), node.epoch_id) ...
-                    && strcmp(char(did2.schema.cache.sessionIdOf(b)), char(sessionId)) ...
+                    && strcmp(char(did2.convert.sessionOf(b)), char(sessionId)) ...
                     && any(strcmp(edgeIds(b, 'filenavigator_id'), navIds{1}))
                 node.epochprobemap = fieldText(b.epochfiles_ingested, 'epochprobemap');
                 used(k) = true;
