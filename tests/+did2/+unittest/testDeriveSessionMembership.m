@@ -351,6 +351,39 @@ rows = did2.database.deriveSessionMembership(bare, passes(), [], true);
 verifyFalse(testCase, any(strcmp(rows.document_id, 'P')));
 end
 
+function testACarriedV1DocumentPlacesTheEntityItNames(testCase)
+% T21 ([tenets T21 and T22], Jess Haley, 2026-12-11): a device is placed by
+% the documents that name it, and [a carried v1 document naming a device is
+% a link] (2026-11-30): a document carried whole as v1 that names a device
+% keeps its element (20211116: vhvis_spike2, named only by its carried
+% stimulus presentations). With membership stated, an entity a carried v1
+% document names is in that document's base.session_id (VIA v1_link); the
+% v1 document keeps its own; with STATED false nothing changes
+docs = [instantGraph(), ...
+    fact('DV', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('V1', {'stimulus_presentation'}, {'stimulus_element_id', 'DV'}, ...
+        'v1', true, 'v1Session', 'S2'), ...
+    fact('V0', {'stimulus_presentation'}, {'stimulus_element_id', 'DV'}, ...
+        'v1', true, 'v1Session', '')];
+[rows, report, deps] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, report.documents, numel(docs), 'the denominator');
+verifyTrue(testCase, any(strcmp(got, 'DV|S2|v1_link')), 'the device is in the v1 document''s session');
+verifyEqual(testCase, numel(got(startsWith(got, 'DV|'))), 1, ...
+    'a v1 document with no base.session_id places nothing');
+verifyTrue(testCase, any(strcmp(got, 'V1|S2|base.session_id')), 'the v1 document keeps its own');
+dd = deps.dep(strcmp(deps.document_id, 'DV'));
+verifyTrue(testCase, any(strcmp(dd, 'V1')) && any(strcmp(dd, 'in:DV')), ...
+    'the device read the v1 document, so adding or removing it re-derives the device');
+% derived incrementally, with every other document preset, DV is the same
+again = did2.database.deriveSessionMembership(docs, passes(), ...
+    presetFrom(rows, docs, {'DV'}), true);
+verifyEqual(testCase, sort(keysOf(again)), sort(got(startsWith(got, 'DV|'))));
+% did-schema main (STATED false): the rule does not apply
+rows = did2.database.deriveSessionMembership(docs, passes(), [], false);
+verifyFalse(testCase, any(strcmp(rows.document_id, 'DV')));
+end
+
 function testTheIndexWalksRelationsByLinkAndContainment(testCase)
 % [session index walks relations], [session placement is its own column],
 % [relations place by link and by containment] (Jess Haley, 2026-12-11): an

@@ -74,6 +74,10 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %                             sessions; the dataset gives none
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
+%     v1_link                 an entity, through a document carried whole as
+%                             v1 that names it: that document's
+%                             base.session_id (STATED only; see A CARRIED V1
+%                             DOCUMENT NAMING AN ENTITY)
 %     relation_link           an entity no interaction names and that states
 %                             no "participates in": the sessions of a
 %                             document a relation it is the parent of (or an
@@ -160,6 +164,20 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   (a subject or rig by `participates in`, an entity an interaction names,
 %   through the interaction's time frame) keeps exactly those, and an
 %   interaction or a time is never walked.
+%
+%   A CARRIED V1 DOCUMENT NAMING AN ENTITY (STATED only): T21 places
+%   probes, elements, recordings and calculations by the documents that
+%   name them ([tenets T21 and T22], Jess Haley, 2026-12-11), and a
+%   document carried whole as v1 that names a device is a link that keeps
+%   the device's element ([a carried v1 document naming a device is a
+%   link], Jess Haley, 2026-11-30: "Carrying a document as v1 loses
+%   nothing, its device's element included"). So an entity a carried v1
+%   document names by any edge is in that document's base.session_id (VIA
+%   `v1_link`), read with the interactions that name it (step 5), so it is
+%   not walked. For 20211116 that is `vhvis_spike2`, named only by its 11
+%   carried stimulus presentations. The entity reads the v1 document (and,
+%   as every entity, its incoming edges), so adding or removing it
+%   re-derives the entity (DEPS).
 %
 %   A BARE-DATE MANIPULATION ([a bare-date manipulation belongs to its
 %   entity's sessions], Jess Haley, 2026-12-10, option b, as relayed to this
@@ -408,6 +426,27 @@ for kX = find(ismember(kinds, {'interaction', 'dated_manipulation'}))
                 if groupFramed(kX)
                     pulls(end+1, :) = [eX, kX, viaX]; %#ok<AGROW>
                 end
+            end
+        end
+    end
+end
+
+% 5. (also) an entity a document carried whole as v1 names: that document's
+% base.session_id (A CARRIED V1 DOCUMENT NAMING AN ENTITY; stated only). The
+% v1 document's own field is read, not its derived membership, so the order
+% of the steps does not apply.
+if stated
+    for kX = find(strcmp(kinds, 'v1'))
+        sidX = char(docs(kX).v1Session);
+        if isempty(sidX)
+            continue;
+        end
+        edX = docs(kX).edges;
+        for jX = 1:numel(edX)
+            eX = lookup(char(edX(jX).target));
+            if eX > 0 && strcmp(kinds{eX}, 'entity') && compute(eX)
+                read(eX, ids{kX});
+                addRow(eX, sidX, 'v1_link');
             end
         end
     end
