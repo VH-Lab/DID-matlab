@@ -476,7 +476,13 @@ assertNumElements(testCase, tools, 2, 'the software entity and its version asser
 ent = tools{1}.toStruct();
 verifyEqual(testCase, char(did2.document.idOf(ent)), swId);
 verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').local_identifier), localId);
-verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').type.node), 'IAO:0000010');
+eb = did2.document.blockOf(ent, 'entity');
+if isfield(eb, 'entity_type')
+    t = eb.entity_type;   % a flat schema ([timestamps, entity_type and text_kind])
+else
+    t = eb.type;
+end
+verifyEqual(testCase, char(t.node), 'IAO:0000010');
 end
 
 function verifyNoStoredSession(testCase, ms)
