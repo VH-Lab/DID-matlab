@@ -159,6 +159,15 @@ function [out, began] = migrationReport(action, varargin)
 %   F = did2.convert.migrationReport('carriedFields', DOCID)
 %       the carried fields listed for DOCID, a struct array {field, value,
 %       carry, reason} (0x0 when none, or when no run is held).
+%   did2.convert.migrationReport('placedField', DOCID, FIELD)
+%       a field carried for DOCID found its v2 home after all, later in the
+%       run (a batch pass placed it): its entry is removed, so the report no
+%       longer lists it. Nothing happens when none is listed or no run is
+%       held. First use: a lightsheet pyramid's NGFF multiscales name and
+%       type, carried by its migrator and written into its store body's
+%       description by did2.convert.foldGenericFiles ([notes are not
+%       storage], Jess Haley, 2026-12-11: they rode in the observation's
+%       notes before).
 %   did2.convert.migrationReport('carried', DOCID, CLASSNAME, CARRY, REASON)
 %       a document carried whole as v1: CARRY the carry register row(s) it
 %       cites ('carry-064', '' when none), REASON what could not be placed.
@@ -402,6 +411,21 @@ switch char(action)
             g = st.carriedFields(docId);
             out = struct('field', {g.field}, 'value', {g.value}, ...
                 'carry', {g.carry}, 'reason', {g.reason});
+        end
+    case 'placedField'
+        if ~st.active || st.carriedFields.Count == 0
+            return;
+        end
+        [docId, field] = deal(text(varargin{1}), text(varargin{2}));
+        m = st.carriedFields;
+        if ~isempty(docId) && isKey(m, docId)
+            prev = m(docId);
+            keep = ~strcmp({prev.field}, field);
+            if ~any(keep)
+                remove(m, docId);
+            elseif ~all(keep)
+                m(docId) = prev(keep); %#ok<NASGU> handle
+            end
         end
     case 'inputsNotFound'
         out = struct('input', {}, 'reason', {});

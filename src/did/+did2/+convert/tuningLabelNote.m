@@ -1,43 +1,68 @@
 function varargout = tuningLabelNote(direction, varargin)
-%TUNINGLABELNOTE The v1 display label of a tuning curve, kept in its notes.
+%TUNINGLABELNOTE The v1 display label of a tuning curve, carried in the migration report.
 %
-%   NOTES = did2.convert.tuningLabelNote('write', LOG, LABEL)
+%   did2.convert.tuningLabelNote('carry', DOCID, LABEL)
+%   [LABEL, HAS] = did2.convert.tuningLabelNote('carried', DOCID)
 %   [LOG, LABEL, HAS] = did2.convert.tuningLabelNote('read', NOTES)
 %
 %   [tuning axes named from the varied property] (Decided by Jess Haley,
 %   2026-11-12, did-schema docs/plans/did_v2_go_forward_class_audit.md): a
 %   migrated tuning curve's axis is named from its v1 `independent_parameter`
-%   through the registered terms, not from `independent_variable_label`, and
-%   "the label text is kept in notes". The curve's notes already hold its
-%   `log`, verbatim ([tuning log in notes], 2026-10-27), so the label is ONE
-%   LAST LINE after it:
+%   through the registered terms, not from `independent_variable_label`.
+%   [notes are not storage] (Decided by Jess Haley, 2026-12-11, the same
+%   document) amends where the label text goes: "no code writes data into
+%   `statement.notes` or parses it back; the v1 tuning label goes to the
+%   migration report's `carried_fields`".
+%
+%   'carry' lists LABEL (the v1 value as read: text, or a cell of text) as a
+%   carried field of the migrated curve DOCID (v1 class
+%   `stimulus_tuningcurve`, field `independent_variable_label`, register row
+%   carry-207, did2.convert.migrationReport('carriedField', ...)). An empty
+%   LABEL lists nothing. The migrator (jTuningCurve via jCalculation) carries
+%   it only when the label is not already restated by the axis terms
+%   ([display label compared loosely], 2026-11-10: case and '_' versus space
+%   aside).
+%
+%   'carried' reads it back from the run's report (LABEL [] and HAS false
+%   when the report lists none for DOCID); the round trip
+%   (+roundtrip/private/rawCurveBlock.m) reads it.
+%
+%   'read' reads a curve migrated BEFORE [notes are not storage], whose notes
+%   end with the line
 %
 %       v1 independent_variable_label: <the v1 value, JSON-encoded>
 %
-%   (alone when there is no log). LABEL is the v1 value as read (text, or a
-%   cell of text), and jsonencode / jsondecode give it back as read.
-%   'write' with an empty LABEL returns LOG unchanged. 'read' returns NOTES
-%   unchanged as LOG, LABEL [] and HAS false when its last line is not such a
-%   line. The migrator (jTuningCurve via jCalculation) writes it only when the
-%   label is not already restated by the axis terms ([display label compared
-%   loosely], 2026-11-10: case and '_' versus space aside); the round trip
-%   (+roundtrip/private/rawCurveBlock.m, tuningInverse.m) reads it.
+%   It returns NOTES without that line as LOG, the label and HAS true; NOTES
+%   unchanged, LABEL [] and HAS false when its last line is not such a line.
+%   Nothing writes that line any more ('write' is gone); it is read so a
+%   curve migrated before still round-trips.
 
 PREFIX = 'v1 independent_variable_label: ';
 switch direction
-    case 'write'
-        logText = textOf(varargin{1});
+    case 'carry'
+        docId = textOf(varargin{1});
         label = varargin{2};
         if isempty(label)
-            varargout{1} = logText;
             return;
         end
-        line = [PREFIX char(jsonencode(label))];
-        if isempty(logText)
-            varargout{1} = line;
-        else
-            varargout{1} = [logText newline line];
+        % carry-register: carry-207
+        did2.convert.migrationReport('carriedField', docId, 'stimulus_tuningcurve', ...
+            'independent_variable_label', label, '[carry-207]', ...
+            ['the v1 display label of the varied property, which the axis terms ' ...
+            'do not restate ([tuning axes named from the varied property], ' ...
+            '[notes are not storage])']);
+    case 'carried'
+        label = [];
+        has = false;
+        f = did2.convert.migrationReport('carriedFields', textOf(varargin{1}));
+        if ~isempty(f)
+            hit = find(strcmp({f.field}, 'independent_variable_label'), 1);
+            if ~isempty(hit)
+                label = f(hit).value;
+                has = true;
+            end
         end
+        varargout = {label, has};
     case 'read'
         notes = textOf(varargin{1});
         logText = notes;
@@ -63,7 +88,8 @@ switch direction
         varargout = {logText, label, has};
     otherwise
         error('did2:convert:tuningLabelNote:direction', ...
-            'direction must be ''write'' or ''read'', not ''%s''.', char(direction));
+            ['direction must be ''carry'', ''carried'' or ''read'', not ''%s'' ' ...
+            '(''write'' is gone: [notes are not storage]).'], char(direction));
 end
 end
 
