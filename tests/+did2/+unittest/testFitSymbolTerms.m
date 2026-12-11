@@ -373,9 +373,14 @@ end
 function tf = declaresFitRule(schemaPath)
 % true when the schema set at SCHEMAPATH declares fit_symbols_named on
 % tuning_curve, as did-schema does once #474's schema half lands
-d = dir(fullfile(schemaPath, '**', 'tuning_curve.json'));
-tf = numel(d) == 1 && contains(fileread(fullfile(d(1).folder, d(1).name)), ...
-    '"fit_symbols_named"');
+% (or, [one real class per calculator], Jess Haley, 2026-12-11, on the contrast
+% calculator class whose block `curve` builds its fit in)
+tf = false;
+for f = {'tuning_curve.json', 'contrast_tuning_calculation.json'}
+    d = dir(fullfile(schemaPath, '**', f{1}));
+    tf = tf || (numel(d) == 1 && contains(fileread(fullfile(d(1).folder, d(1).name)), ...
+        '"fit_symbols_named"'));
+end
 end
 
 % ===================== helpers ============================================
@@ -430,8 +435,7 @@ end
 function names = writerClasses()
 names = {'oridirtuning_calc', 'contrastsensitivity_calc', 'spatial_frequency_tuning_calc', ...
     'temporal_frequency_tuning_calc', 'speedtuning_calc'};
-if did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-        {'value', 'model_fit', 'metrics', 'relative_max_gain'})
+if did2.unittest.helpers.fitDeclares({'metrics', 'relative_max_gain'})
     names{end+1} = 'contrasttuning_calc';   % carried (carry-056) until then
 end
 end

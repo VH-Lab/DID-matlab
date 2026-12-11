@@ -1385,8 +1385,7 @@ function testAbsoluteValueFitsAreFitEntries(testCase)
 % five fits as stated and then the five abs fits, of the same models, marked
 % 'absolute value'; no method parameter 'response transform' is written; the
 % round trip rebuilds the v1 `abs` block; the validator takes the entries.
-assertTrue(testCase, did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-    {'value', 'model_fit', 'response_transform'}), ...
+assertTrue(testCase, did2.unittest.helpers.fitDeclares({'response_transform'}), ...
     'the schema in use declares no model_fit response_transform (did-schema f02a251)');
 did2.unittest.helpers.interpolatedListSchema(testCase, true);
 for cls = {'spatial_frequency_tuning_calc', 'temporal_frequency_tuning_calc'}
@@ -2072,8 +2071,7 @@ end
 function tf = schemaHasContrastMetrics()
 % does the schema declare the fit entry's metrics in tuning_curve's cell
 % (`value`, or the field named for the kind on a flat schema; schemaDeclares)
-tf = did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-    {'value', 'model_fit', 'metrics', 'relative_max_gain'});
+tf = did2.unittest.helpers.fitDeclares({'metrics', 'relative_max_gain'});
 end
 
 function s = fitSymbolT(x)
@@ -2091,6 +2089,5 @@ end
 
 function tf = fitSymbolsDeclaredT()
 % does the loaded schema declare `symbol` on the tuning fit's coefficients
-tf = did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-    {'value', 'model_fit', 'coefficients', 'symbol'});
+tf = did2.unittest.helpers.fitDeclares({'coefficients', 'symbol'});
 end
