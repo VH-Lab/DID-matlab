@@ -11,9 +11,9 @@ function tf = jPyraviewConversionOn()
 %   (did2.unittest.helpers.pyraviewConversion).
 %
 %   The rule is did2.schema.cache.envFlag's (a private method there), the
-%   reader of the default-off switch DID_ENFORCE_BINDING_CONFORMANCE: '1',
-%   'true', 'yes' or 'on' (any case, edge blanks aside) is ON; unset, empty
-%   and anything else, a typo included, is OFF. A switch that arms itself on a
+%   reader for a default-off switch: '1', 'true', 'yes' or 'on' (any case,
+%   edge blanks aside) is ON; unset, empty and anything else, a typo
+%   included, is OFF. A switch that arms itself on a
 %   typo is worse than one that stays off.
 %
 %   An environment variable, not a v1_to_v2 option: a pyraview that names an

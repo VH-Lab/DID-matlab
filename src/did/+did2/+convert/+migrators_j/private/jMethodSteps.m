@@ -59,7 +59,17 @@ make = @(st) did2.build.method(st.term, paramList(st.parameters), ...
 pre = cellfun(make, reshape(before, 1, []), 'UniformOutput', false);
 post = cellfun(make, reshape(after, 1, []), 'UniformOutput', false);
 v1Id = char(did2.document.idOf(main));
-main = did2.document.setIdOf(main, did2.convert.mintId('pipeline settings method'));
+settingsId = did2.convert.mintId('pipeline settings method');
+main = did2.document.setIdOf(main, settingsId);
+% Where membership is stated (did2.schema.cache/sessionIsStated; [session
+% membership is stated, not stored], Jess Haley, 2026-11-30) the settings
+% method stores no session, and the builder noted its session under the v1
+% id the group now keeps; note it under the method's new id too, as the
+% builder does for every document it writes during a migration
+% (did2.convert.sessionLedger), so the batch passes and the round trip read it
+if statedSchema() && did2.convert.migrationReport('inProgress')
+    did2.convert.sessionLedger('record', settingsId, jSid(preBody));
+end
 bodies{1} = main;
 steps = [pre, {main}, post];
 bodies = [bodies, pre, post, jMethodPipeline(preBody, steps, name, v1Id)];
@@ -103,5 +113,19 @@ switch cn
         w = strsplit(cn, '_');
         w = w(~strcmp(w, 'parameters') & ~cellfun(@isempty, w));
         n = strjoin(w, ' ');
+end
+end
+
+function tf = statedSchema()
+% the schema the migration writes (did2.schema.migrationCache, else the
+% shared one) states membership
+tf = false;
+try
+    c = did2.schema.migrationCache();
+    if isempty(c)
+        c = did2.schema.cache.shared();
+    end
+    tf = c.sessionIsStated();
+catch
 end
 end
