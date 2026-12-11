@@ -707,6 +707,41 @@ end
 result.reference_integrity = ...
     did2.unittest.helpers.referenceIntegrityBlock(refRep, refErrMsg);
 
+% THE INTEGRITY OF THE NESTED-TO-FLAT REWRITE -- REPORT-ONLY. did-schema #414
+% acceptance item "Integrity check of the rewrite" (under [flat document
+% layout is the target], Jess Haley, 2026-11-30, did-schema
+% did_v2_go_forward_class_audit.md): ids and edges unchanged, the same count
+% per class, every edge resolves, a round trip back to the old layout
+% (did2.unittest.helpers.layoutRewriteIntegrity). Nothing fails on it; a
+% sweep that throws persists `audit_failed`, never zeros.
+try
+    result.layout_rewrite_integrity = ...
+        did2.unittest.helpers.layoutRewriteIntegrity(result.migrated);
+    li = result.layout_rewrite_integrity;
+    fprintf(['layout rewrite integrity (REPORT-ONLY): %d doc(s) inspected, %d v2, ' ...
+        '%d carried v1, loaded layout %s\n'], li.documents_inspected, li.v2_documents, ...
+        li.carried_v1, li.layout);
+    if isfield(li.rewrite, 'rewritten')
+        fprintf(['  rewrite: %d rewritten, %d flatten failed, %d id changed, ' ...
+            '%d class changed, %d edges changed; round trip: %d compared, %d equal, ' ...
+            '%d differ\n'], li.rewrite.rewritten, li.rewrite.flatten_failed, ...
+            li.rewrite.id_changed, li.rewrite.class_changed, li.rewrite.edges_changed, ...
+            li.round_trip.compared, li.round_trip.equal, li.round_trip.differ);
+        fprintf('  documents per class before and after match: %d\n', ...
+            li.class_counts.match);
+        fprintf('  edges before: %d, %d unresolved\n', li.edges.before.edges, ...
+            li.edges.before.unresolved);
+    else
+        fprintf('  rewrite: NOT MEASURED (%s)\n', li.rewrite.not_measured);
+    end
+    fprintf('  edges after: %d, %d resolved, %d unresolved, %d empty\n', ...
+        li.edges.after.edges, li.edges.after.resolved, li.edges.after.unresolved, ...
+        li.edges.after.empty_targets);
+catch liErr
+    result.layout_rewrite_integrity = struct('audit_failed', liErr.message);
+    fprintf('layout rewrite integrity NOT MEASURED: %s\n', liErr.message);
+end
+
 did2.unittest.helpers.printUnregisteredTerms(corpusName, result.migrated);
 % did-schema #89 / [variable terms registered before required]: every bound
 % `variable` slot in the final documents ([every variable slot measured before

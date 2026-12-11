@@ -337,6 +337,14 @@ end
 if isfield(result, 'whole_batch_round_trip')
     report.whole_batch_round_trip = result.whole_batch_round_trip;
 end
+% THE NESTED-TO-FLAT REWRITE'S INTEGRITY (did-schema #414 acceptance item
+% "Integrity check of the rewrite", under [flat document layout is the
+% target]): REPORT-ONLY, denominators first; a sweep that could not run
+% persists `audit_failed` (did2.unittest.helpers.layoutRewriteIntegrity,
+% run in runCorpusDiscovery).
+if isfield(result, 'layout_rewrite_integrity')
+    report.layout_rewrite_integrity = result.layout_rewrite_integrity;
+end
 % EPOCH-STRING RETENTION: did a did_v1 epoch-id string survive the migration,
 % either still spelled out on a migrated document or as a minted `epoch` entity?
 % Persisted because until this run the instrument had never executed on real
