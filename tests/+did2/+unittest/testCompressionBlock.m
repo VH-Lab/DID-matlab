@@ -194,6 +194,10 @@ verifyTrue(testCase, isfield(p{1}, 'term'), 'the inner compressor is a term');
 verifyTrue(testCase, any(strcmp(char(p{1}.term.name), {'Zstandard'})) ...
     || strcmp(char(p{1}.term.node), 'wikidata:Q26737171'), char(p{1}.term.name));
 verifyEqual(testCase, double(p{2}.count), 5);
+% [shuffle setting written as text] (Decided by Jess Haley, 2026-12-11): the
+% shuffle filter is the text, not numcodecs' integer
+verifyEqual(testCase, char(p{3}.text), 'byte', 'numcodecs 1 is "byte"');
+verifyFalse(testCase, isfield(p{3}, 'count') && ~isempty(p{3}.count));
 % and it reads back as written
 [codec, s] = did2.build.compressionCodec(c);
 verifyEqual(testCase, codec, 'blosc-zstd');
@@ -229,4 +233,34 @@ verifyError(testCase, @() did2.schema.cache.shared().validateDocument(bad), ?MEx
 % a body with no compression has none
 plain = did2.build.opaqueBody(did.ido.unique_id(), 'EDAM:format_2333', 'SessionId', sid);
 verifyFalse(testCase, isfield(did2.document.blockOf(plain, 'data_body'), 'compression') && ~isempty(did2.document.blockOf(plain, 'data_body').compression));
+end
+
+
+function testTheShuffleSettingIsWrittenAsTextAndReadBackAsTheInteger(testCase)
+% [shuffle setting written as text] (Decided by Jess Haley, 2026-12-11,
+% did-schema did_v2_go_forward_class_audit.md): "none", "byte", "bit" or
+% "auto" for numcodecs 0, 1, 2, -1; the reader maps it back to the integer
+did2.unittest.helpers.compressionBlockSchema(testCase);
+pairs = {0, 'none'; 1, 'byte'; 2, 'bit'; -1, 'auto'};
+for k = 1:size(pairs, 1)
+    c = did2.build.compression('blosc-zstd', 'Settings', ...
+        struct('cname', 'zstd', 'shuffle', pairs{k, 1}));
+    p = c.parameters;
+    if isstruct(p); p = num2cell(p); end
+    verifyEqual(testCase, char(p{2}.text), pairs{k, 2});
+    [~, s] = did2.build.compressionCodec(c);
+    verifyEqual(testCase, s.shuffle, pairs{k, 1}, pairs{k, 2});
+    % the text given as the setting is written the same
+    c2 = did2.build.compression('blosc-zstd', 'Settings', ...
+        struct('cname', 'zstd', 'shuffle', pairs{k, 2}));
+    verifyEqual(testCase, c2, c);
+end
+verifyError(testCase, @() did2.build.compression('blosc-zstd', 'Settings', ...
+    struct('cname', 'zstd', 'shuffle', 3)), 'did2:build:typeMismatch');
+% the reader still reads an integer written before
+blk = struct('term', struct('node', '', 'name', 'Blosc'), 'parameters', {{ ...
+    struct('variable', struct('node', '', 'name', 'inner compressor'), 'text', 'zstd'), ...
+    struct('variable', struct('node', '', 'name', 'shuffle filter'), 'count', 2)}});
+[~, s] = did2.build.compressionCodec(blk);
+verifyEqual(testCase, s.shuffle, 2);
 end
