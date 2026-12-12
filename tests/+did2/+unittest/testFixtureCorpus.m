@@ -408,7 +408,10 @@ elem.document_class = struct('class_name', 'element', 'class_version', '1.0.0', 
 elem.depends_on = struct('name', {'subject_id'}, 'value', {'animal_1'});
 elem.base = struct('id', 'elem_01', 'session_id', 'sess_09', ...
     'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
-elem.element = struct('ndi_element_class', 'ndi.probe.timeseries', 'name', 'probeA', ...
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+elem.element = struct('ndi_element_class', 'ndi.probe.timeseries.mfdaq', 'name', 'probeA', ...
     'reference', '1', 'type', 'n-trode', 'direct', 1);
 
 batch = { animal, probe, trt, drug, ploc, elem };

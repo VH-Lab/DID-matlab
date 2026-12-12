@@ -601,7 +601,10 @@ function testElementDirectDeviceObservesSpecimen(testCase)
 % is loss, not retirement). did2.convert.resolveEpochProbemap retires it when it
 % emits the per-epoch observation (testMigratorsJRecordingObservation's
 % testObservesRelationIsGoneForAMappedRecordingElement pins that half).
-out = runJ(elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', ''));
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+out = runJ(elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', ''));
 
 verifyEmpty(testCase, firstOfClassJ(out.migrated, 'directed_relation'), ...
     'pass 1 wrote a lineage relation for a direct device ([no observes relation in v2])');
@@ -637,7 +640,10 @@ function batch = nTrodeBatch(deviceString, geometrySites, mapSites)
 % epochfiles_ingested whose epochprobemap names it with DEVICESTRING ('' for
 % none), and a probe_geometry / site2channelmap of el_1 with that many sites
 % ([] for none)
-batch = {elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', '')};
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+batch = {elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', '')};
 if ~isempty(deviceString)
     efi = struct();
     efi.document_class = struct('class_name', 'epochfiles_ingested', 'class_version', '1.0.0', ...
@@ -7460,7 +7466,10 @@ function testOneEpochOfAConvertedElementSaysSo(testCase)
 % oneepoch, and its note says the element is not carried and cites no row
 % (no row is invented; the finding is the team's).
 v1 = oneEpochOnAGlobalClock('oe_6');
-el = elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', '');
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+el = elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', '');
 el.base.id = 'elem_1';
 out = runJ({v1, el});
 n = out.summary.migration_notes.carried_as_v1;
