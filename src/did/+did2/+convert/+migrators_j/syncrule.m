@@ -295,8 +295,12 @@ function rel = rigAlignment(preBody, block, systemIds)
 %   "temporally aligned with", (2) the technique EMPTY:0000558
 %   "synchronization file clock alignment", "The setting stays the
 %   registered parameter EMPTY:0000431 minimum matching file paths".
-%   The rigs are the devices migrators_j.daqsystem mints for the two v1
-%   daqsystems (did2.convert.mintId 'rig device' of each id). The
+%   The rigs are SYSTEMIDS themselves: the batch pass stamps each end as the
+%   rig's device entity (did2.convert.resolveClockAlignment: the
+%   acquisition_system's `device_id`, which migrators_j.daqsystem minted),
+%   as the configuration's input_id / output_id name them; they are not
+%   minted again here (minting 'rig device' of a device id named a document
+%   that does not exist: 2 orphans on 20211116, NDI-matlab run 48898037458). The
 %   configuration document is still written beside it: where the syncrule
 %   and syncgraph ids go, and the `filematch` rule's direction, wait on the
 %   team (did-schema #414), and the configuration retires with them.
@@ -319,8 +323,8 @@ if ~isempty(params)
     o = [o, {'MethodParameters', did2.build.list(params{:})}];
 end
 rel = {did2.build.directedRelation( ...
-    did2.convert.mintId('rig device', systemIds{1}), ...
-    did2.convert.mintId('rig device', systemIds{2}), ...
+    char(systemIds{1}), ...
+    char(systemIds{2}), ...
     did2.convert.registeredTerm('EMPTY:0000440', 'temporally aligned with'), o{:})};
 end
 

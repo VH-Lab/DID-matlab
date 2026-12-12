@@ -257,12 +257,14 @@ end
 
 function c = classCounts(docs)
 % class name -> count, as a struct array {class_name, count}
+c = struct('class_name', {}, 'count', {});
+if isempty(docs)
+    return;
+end
 names = cellfun(@(d) char(d.document_class.class_name), docs, 'UniformOutput', false);
 [u, ~, j] = unique(names);
-c = struct('class_name', u, 'count', num2cell(accumarray(j(:), 1, [numel(u) 1])'));
-if isempty(u)
-    c = struct('class_name', {}, 'count', {});
-end
+counts = accumarray(j(:), 1, [numel(u) 1]);
+c = struct('class_name', reshape(u, 1, []), 'count', reshape(num2cell(counts), 1, []));
 end
 
 function p = sortedPairs(c)
