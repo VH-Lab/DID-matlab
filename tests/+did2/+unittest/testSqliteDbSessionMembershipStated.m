@@ -274,6 +274,46 @@ verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'});
 verifyTrue(testCase, db.verifySessionMembership().same);
 end
 
+function testAMembershipChangeDropsTheDerivedRowsThatReadIt(testCase)
+% A derived row records the documents its answer was read from, read through
+% a session's search (member_of_session). Adding O5, an interaction naming C
+% in S1, writes no C, but changes C's sessions ({S2} -> {S1, S2}): the rows
+% recording C are dropped, as a write of C would drop them; a row recording
+% only M, whose sessions do not change, is kept. Both upkeeps: incremental
+% (threshold lifted) and the full rebuild one add of 1 in 25 documents makes
+% ([the session index rebuilds past 1% of an add]). NDI-matlab Dab run
+% 48964267403 (epochIndexEquivalence): a reader row read while a stated
+% rig's device was removed outlived the device's re-adding.
+for how = {'incremental', 'rebuild'}
+    f = [tempname() '.sqlite'];   % a database of its own for each upkeep
+    db = did2.database.sqlitedb(f);
+    testCase.addTeardown(@() closeAndDelete(db, f));
+    if strcmp(how{1}, 'incremental')
+        db.testHookSetRebuildThreshold(Inf, Inf);
+    else
+        db.testHookSetRebuildThreshold(0.01, 200);
+    end
+    db.add(graph(), 'Validate', false);
+    verifyEqual(testCase, db.sessionsOf('C'), {'S2'});
+    db.derivedPut('ns', 'scope', 'readsC', '{"x":1}', 'v1', {'C'});
+    db.derivedPut('ns', 'scope', 'readsM', '{"x":2}', 'v1', {'M'});
+    before = db.testHookMembershipUpkeep();
+    db.add(flat('O5', 'observation', {'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'C', 'frame_id', 'S1'}), 'Validate', false);
+    after = db.testHookMembershipUpkeep();
+    if strcmp(how{1}, 'incremental')
+        verifyEqual(testCase, after.incremental, before.incremental + 1, how{1});
+    else
+        verifyEqual(testCase, after.full, before.full + 1, how{1});
+    end
+    verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'}, how{1});
+    verifyEmpty(testCase, db.derivedGet('ns', 'scope', 'readsC', 'v1'), ...
+        [how{1} ': the row that read C, whose sessions changed, is dropped']);
+    verifyEqual(testCase, db.derivedGet('ns', 'scope', 'readsM', 'v1'), '{"x":2}', ...
+        [how{1} ': the row that read only M, whose sessions did not change, is kept']);
+end
+end
+
 function testAnAddReachesOtherDocuments(testCase)
 % an interaction naming C in S1 gives C (and the assertion-free relation
 % R_part, whose end C now has S1) a session in S1
