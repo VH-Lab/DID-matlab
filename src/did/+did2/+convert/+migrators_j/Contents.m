@@ -677,18 +677,11 @@
 %         resolveDatasetEntities when a linked member session is not in the batch).
 %         The assembly/reconstruction fields are dropped as NDI-internal handles.
 %     demo_ndi
-%         Brainstorm-J migrator: did_v1 `demoNDI` -> the V_eta `demo` class, 1 -> 1
-%         with base.id PRESERVED, `value` carried and `is_mock` FALSE. Part of the 3
-%         -> 1 demo collapse signed by the team on 2026-08-06 (recorded then in
-%         did-schema `tools/build_v_eta.py`, deleted 2026-10-21; the class is now
-%         `schemas/V_eta/stable/demo.json`); the fold itself is in private/jDemoFold.
+%         Brainstorm-J migrator: did_v1 `demoNDI` stays v1, reported by id as deferred
+%         (carry-210).
 %     demo_ndi_mock
-%         Brainstorm-J migrator: did_v1 `demoNDIMock` -> the V_eta `demo` class, 1 ->
-%         1 with base.id PRESERVED, the INHERITED `demoNDI.value` carried and
-%         `is_mock` TRUE. The other half of the 3 -> 1 demo collapse signed by the
-%         team on 2026-08-06 (recorded then in did-schema `tools/build_v_eta.py`,
-%         deleted 2026-10-21; the class is now `schemas/V_eta/stable/demo.json`); the
-%         fold itself is in private/jDemoFold.
+%         Brainstorm-J migrator: did_v1 `demoNDIMock` stays v1, reported by id as
+%         deferred (carry-211).
 %     distance_metadata
 %         Brainstorm-J migrator: carry a v1 distance_metadata whole as v1. 1 -> 1.
 %     electrode_offset_voltage

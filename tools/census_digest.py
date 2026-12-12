@@ -685,6 +685,8 @@ POST_PASSES = [
         ("manifest_entries_path", "file-list entries: paths"),
         ("manifest_entries_not_a_path", "file-list entries: NOT A PATH (refused, never dropped)"),
         ("epochfiles_kept_carry_noted", "  kept whole with a carried_as_v1 note citing carry-190 ([kept epoch-file documents cite carry rows])"),
+        # [an epoch file kept for a malformed element is malformed] (Jess Haley, 2026-12-11)
+        ("epochfiles_kept_malformed_noted", "  kept whole only for an element carried as malformed: note citing carry-170 and the element (malformed by dependency)"),
         # [probe wiring is a relation] (Jess Haley 2026-11-01): one `connected to`
         # directed_relation per (probe, rig, epoch, channels); replaces #73 item
         # 56's shared acquisition_channels document.

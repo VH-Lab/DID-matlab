@@ -2639,6 +2639,45 @@ verifyTrue(testCase, any(strcmp(names, 'patch-I')), ...
     'CONTROL: the collector records the patch-I term a built statement holds');
 end
 
+function testAnEpochFileKeptOnlyForAMalformedElementCitesCarry170(testCase)
+% Decided by Jess Haley, 2026-12-11 [an epoch file kept for a malformed
+% element is malformed] (did-schema did_v2_go_forward_class_audit.md): an
+% epoch file kept as v1 only because the element its probe-map rows name was
+% carried as malformed is reported malformed by dependency, its note naming
+% that element's id and carry-170 (not carry-190 "needs mapping"). The Dab
+% shape: one probe whose rows name its own animal (L) in one epoch and
+% another (R) in a second, so pass 1 carries it (carry-170) and both rows are
+% unwirable. Epoch t0d1 names L, so its file is kept only because of the
+% element: carry-170. CONTROL: epoch t0d2's row names R itself (the file is
+% the faulty one, which the line does not cover), so it keeps carry-190.
+subjA = subjectBody('spec_d1', 'sess_d', 'L');
+subjB = subjectBody('spec_d2', 'sess_d', 'R');
+el   = elementBody('el_d', 'sess_d', 'tet', '1', 'n-trode', 1, 'spec_d1');
+daq  = daqsystemBody('acqsys_d', 'sess_d', 'intan1');
+ing1 = ingestedWithDeviceRows('ing_d1', 'sess_d', 't0d1', { ...
+    {'tet', '1', 'n-trode', 'intan1:ai1-4', 'L'}});
+ing2 = ingestedWithDeviceRows('ing_d2', 'sess_d', 't0d2', { ...
+    {'tet', '1', 'n-trode', 'intan1:ai1-4', 'R'}});
+batch = {sessionBody('sd_d', 'sess_d', 'ref'), subjA, subjB, el, daq, ing1, ing2};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyTrue(testCase, startsWith(carryNoteOf(p1, 'el_d'), '[carry-170]'), 'premise: carry-170');
+verifyEqual(testCase, cellstr(p1.elements_carried_malformed), {'el_d'}, ...
+    'pass 1 hands the carried element on');
+[out, rep] = decompose(batch);
+verifyEqual(testCase, rep.rename_skipped_rows_without_home, 2, 'premise: both files kept');
+d1 = carryNoteOf(out, 'ing_d1');
+verifyTrue(testCase, startsWith(d1, '[carry-170] malformed: kept whole by dependency: '), d1);
+verifyTrue(testCase, contains(d1, 'el_d'), d1);
+verifyTrue(testCase, contains(d1, '[an epoch file kept for a malformed element is malformed]'), d1);
+verifyFalse(testCase, contains(d1, 'carry-190'), d1);
+d2 = carryNoteOf(out, 'ing_d2');
+verifyTrue(testCase, startsWith(d2, '[carry-190] needs_mapping: '), ['CONTROL: ' d2]);
+verifyEqual(testCase, rep.epochfiles_kept_malformed_noted, 1);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 1);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted + rep.epochfiles_kept_malformed_noted, ...
+    rep.epochfiles_ingested_seen - rep.manifests_renamed, 'the counters partition');
+end
+
 function testAProbeWhoseRowNamesAnotherTypeIsCarriedWithNoStatement(testCase)
 % The el_kodd case of testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord
 % and testAKeptModeStatementIsBuiltWithItsReservedId, as #559 left them,
@@ -2994,7 +3033,13 @@ el.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ..
 el.depends_on = struct('name', {'subject_id'}, 'value', {subjectId});
 el.base = struct('id', docId, 'session_id', sessionId, ...
     'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
-el.element = struct('ndi_element_class', 'ndi.probe.timeseries.mfdaq', ...
+% the class NDI writes for the type (probetype2object.json): [element class
+% not rebuilt is carried] (Jess Haley, 2026-12-11) carries an element whose
+% class does not rebuild, so a fixed ndi.probe.timeseries.mfdaq would carry
+% every stimulator fixture
+ndiClass = did2.convert.elementClassOfKind('probe', typ);
+if isempty(ndiClass); ndiClass = 'ndi.probe.timeseries.mfdaq'; end
+el.element = struct('ndi_element_class', ndiClass, ...
     'name', name, 'reference', reference, 'type', typ, 'direct', direct);
 end
 

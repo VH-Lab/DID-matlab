@@ -310,7 +310,13 @@ el.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ..
 el.depends_on = struct('name', {'subject_id'}, 'value', {subjectId});
 el.base = struct('id', docId, 'session_id', sessionId, ...
     'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
-el.element = struct('ndi_element_class', 'ndi.probe.timeseries.mfdaq', ...
+% the class NDI writes for the type (probetype2object.json): [element class
+% not rebuilt is carried] (Jess Haley, 2026-12-11) carries an element whose
+% class does not rebuild, so a fixed ndi.probe.timeseries.mfdaq would carry
+% every stimulator fixture
+ndiClass = did2.convert.elementClassOfKind('probe', typ);
+if isempty(ndiClass); ndiClass = 'ndi.probe.timeseries.mfdaq'; end
+el.element = struct('ndi_element_class', ndiClass, ...
     'name', name, 'reference', '1', 'type', typ, 'direct', direct);
 end
 

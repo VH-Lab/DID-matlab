@@ -1,5 +1,22 @@
 function v2Body = demo_ndi(preBody)
-%DEMO_NDI Brainstorm-J migrator: did_v1 `demoNDI` -> the V_eta `demo` class,
+%DEMO_NDI Brainstorm-J migrator: did_v1 `demoNDI` stays v1, reported by id as
+%   deferred (carry-210).
+%
+%   Decided by Jess Haley, 2026-12-11 [demo class retires; v1 demo deferred]
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md): "the v2 `demo`
+%   class retires; a v1 `demoNDI` or `demoNDIMock` document has no v2 home yet
+%   under [corpora first], stays readable as v1 and is reported by id as
+%   deferred; NDI's example calculator keeps writing and reading v1
+%   `demoNDI`". So this migrator no longer writes v2 `demo` (the fold,
+%   private/jDemoFold, and its round trip are removed): the document is
+%   carried whole, its note '[carry-210] awaiting_home: ...', which the migration
+%   report lists under not_migrated as 'waits for its v2 home'
+%   (did2.convert.migrationReport). A document outside its NDI template is
+%   still carried as malformed (carry-100) first. No corpus holds one.
+%
+%   THE HISTORY BELOW describes the fold this replaces.
+%
+%   WAS: Brainstorm-J migrator: did_v1 `demoNDI` -> the V_eta `demo` class,
 %   1 -> 1 with base.id PRESERVED, `value` carried and `is_mock` FALSE. Part of
 %   the 3 -> 1 demo collapse signed by the team on 2026-08-06 (recorded then in
 %   did-schema `tools/build_v_eta.py`, deleted 2026-10-21; the class is now
@@ -76,8 +93,6 @@ arguments
     preBody (1,1) struct
 end
 
-% is_mock FALSE: a `demoNDI` document does not carry the did_v1 `mock` superclass,
-% and false is the value did-schema declares as `demo.is_mock`'s default_value.
 % THE RAW READ (see READS RAW v1 above)
 [~, collision, unplaced] = jRawAccount(preBody, struct( ...
     'demoNDI', {{'value'}}, 'files', {{'file_list', 'file_info'}}), {});
@@ -85,5 +100,12 @@ if jRawCarry('demo_ndi', preBody, collision, unplaced, 'carry-100')
     v2Body = {preBody};
     return;
 end
-v2Body = jDemoFold(preBody, false, 'demo_ndi');
+% [demo class retires; v1 demo deferred] (Jess Haley, 2026-12-11): no v2 home
+% under [corpora first]; carried whole and reported by id as deferred
+% carry-register: carry-210
+did2.convert.reportNote('carried_as_v1', 'demo_ndi', jCarryId(preBody), ...
+    ['[carry-210] awaiting_home: demoNDI has no v2 home (the v2 `demo` class retires; ' ...
+    'deferred until a dataset holds one: [demo class retires; v1 demo deferred], ' ...
+    '[corpora first])']);
+v2Body = {preBody};
 end
