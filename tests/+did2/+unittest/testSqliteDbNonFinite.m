@@ -180,15 +180,15 @@ db.add(doc);
 dbid = db.testHookDbId();
 v = mksqlite(dbid, 'SELECT sqlite_version() AS v');
 fprintf('SQLite under mksqlite: %s\n', char(v.v));
-r = mksqlite(dbid, ['SELECT json_type(body, ''$.demoNumeric.amount'') AS t, ' ...
-    'json_extract(body, ''$.demoNumeric.amount'') IS NULL AS nan_is_null, ' ...
-    'json_extract(body, ''$.demoNumeric.samples[0][2]'') AS inf ' ...
+r = mksqlite(dbid, ['SELECT json_type(body, ''$.amount'') AS t, ' ...
+    'json_extract(body, ''$.amount'') IS NULL AS nan_is_null, ' ...
+    'json_extract(body, ''$.samples[0][2]'') AS inf ' ...
     'FROM documents']);
 verifyEqual(testCase, char(r.t), 'null', 'NaN reads as JSON null');
 verifyEqual(testCase, double(r.nan_is_null), 1);
 verifyEqual(testCase, double(r.inf), Inf, 'Infinity reads as a real infinity');
 e = mksqlite(dbid, ['SELECT COUNT(*) AS n FROM documents, ' ...
-    'json_each(json_extract(documents.body, ''$.demoNumeric.readings''))']);
+    'json_each(json_extract(documents.body, ''$.readings''))']);
 verifyEqual(testCase, double(e.n), 2);
 t = mksqlite(dbid, 'SELECT COUNT(*) AS n FROM documents, json_tree(documents.body)');
 verifyGreaterThan(testCase, double(t.n), 0);
@@ -254,7 +254,7 @@ end
 
 function props = nonFiniteProps()
 props = struct('document_class', struct('class_name', 'unknownToAnySchema'), ...
-    'demoNumeric', struct('amount', NaN, 'upper', Inf, 'lower', -Inf));
+    'amount', NaN, 'upper', Inf, 'lower', -Inf);
 end
 
 function doc = makeNumeric(name, amount, samples, readingsValue)

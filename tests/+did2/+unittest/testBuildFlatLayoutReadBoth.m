@@ -133,21 +133,21 @@ function testANestedV2DocumentIsRefused(testCase)
 % [no nested v2; layout switch is temporary]: no nested-v2 reader. The
 % entity's own fields put back in an `entity` block are refused for the block.
 f = testCase.TestData.docs(1).flat;
-n = rmfield(f, {'type', 'local_identifier'});
-n.entity = struct('type', f.type, 'local_identifier', f.local_identifier);
+n = rmfield(f, {'entity_type', 'local_identifier'});
+n.entity = struct('entity_type', f.entity_type, 'local_identifier', f.local_identifier);
 verifyError(testCase, @() testCase.TestData.flat.validateDocument(n), ...
     'did2:validation:undeclaredField');
 end
 
 function testFlatFieldChecksNameTheTopLevelPath(testCase)
 f = testCase.TestData.docs(1).flat;   % the entity
-g = rmfield(f, 'type');
+g = rmfield(f, 'entity_type');
 try
     testCase.TestData.flat.validateDocument(g);
     verifyFail(testCase, 'a flat entity with no type validated');
 catch err
     verifyEqual(testCase, err.identifier, 'did2:validation:missingField');
-    verifySubstring(testCase, err.message, 'Required field "type"');
+    verifySubstring(testCase, err.message, 'Required field "entity_type"');
 end
 g = f;
 g.not_a_field = 1;

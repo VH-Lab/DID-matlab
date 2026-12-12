@@ -141,7 +141,7 @@ verifyFalse(testCase, isfield(doc, 'base'));
 verifyTrue(testCase, isfield(doc, 'id'));
 verifyTrue(testCase, isfield(doc, 'session_id'));
 verifyTrue(testCase, isfield(doc, 'name'));
-verifyTrue(testCase, isfield(doc, 'datestamp'));
+verifyTrue(testCase, isfield(doc, 'creation_timestamp'));
 end
 
 function testBuildBlankDocumentHasTheConcreteFields(testCase)
@@ -165,8 +165,8 @@ end
 
 function testBuildBlankDocumentSetsDatestamp(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-verifyEqual(testCase, doc.datestamp(1:2), '20');
-verifyEqual(testCase, doc.datestamp(end), 'Z');
+verifyEqual(testCase, doc.creation_timestamp(1:2), '20');
+verifyEqual(testCase, doc.creation_timestamp(end), 'Z');
 end
 
 % ---- validateDocument ----
@@ -228,9 +228,9 @@ function testValidateANestedV2DocumentThrows(testCase)
 % [no nested v2; layout switch is temporary]: no nested-v2 reader
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
 doc.session_id = did.ido.unique_id();
-nested = rmfield(doc, {'id', 'session_id', 'name', 'datestamp'});
+nested = rmfield(doc, {'id', 'session_id', 'name', 'creation_timestamp'});
 nested.base = struct('id', doc.id, 'session_id', doc.session_id, 'name', doc.name, ...
-    'datestamp', doc.datestamp);
+    'creation_timestamp', doc.creation_timestamp);
 verifyError(testCase, ...
     @() testCase.TestData.cache.validateDocument(nested), ...
     'did2:validation:undeclaredField');
@@ -307,7 +307,7 @@ doc.depends_on = struct('name', {}, 'document_id', {});
 doc.id = did.ido.unique_id();
 doc.session_id = did.ido.unique_id();
 doc.name = 'rig_1';
-doc.datestamp = '2026-01-01T00:00:00.000Z';
+doc.creation_timestamp = '2026-01-01T00:00:00.000Z';
 cache.validateDocument(doc);
 end
 
@@ -349,7 +349,7 @@ cache.loadAllSchemas();
 info = cache.queryablePaths();
 paths = {info.scalar.path};
 % flat: a path is the field's own name, one path per name
-expected = sort({'datestamp', 'id', 'name', 'session_id', 'value', 'value_b'});
+expected = sort({'creation_timestamp', 'id', 'name', 'session_id', 'value', 'value_b'});
 verifyEqual(testCase, sort(paths), expected);
 end
 

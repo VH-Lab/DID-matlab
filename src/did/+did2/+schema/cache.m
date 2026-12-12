@@ -1455,11 +1455,7 @@ classdef cache < handle
                 own = obj.toCellArray(schema.fields);
                 for f = 1:numel(own)
                     fieldDef = own{f};
-                    if flat
-                        path = char(fieldDef.name);
-                    else
-                        path = sprintf('%s.%s', className, char(fieldDef.name));
-                    end
+                    path = char(fieldDef.name);   % a flat document's own path
                     [sc, ar] = obj.collectFieldPaths(fieldDef, className, path);
                     for i = 1:numel(sc)
                         if seenScalar.isKey(sc(i).path)
@@ -3834,8 +3830,11 @@ classdef cache < handle
                 if isfield(block, 'id')
                     block.id = did.ido.unique_id();
                 end
-                if isfield(block, 'datestamp')
-                    block.datestamp = did2.schema.cache.currentUTCTimestamp();
+                % the creation time, under the name the root declares
+                for stamp = {'datestamp', 'creation_timestamp', 'document_creation_timestamp'}
+                    if isfield(block, stamp{1})
+                        block.(stamp{1}) = did2.schema.cache.currentUTCTimestamp();
+                    end
                 end
             end
         end

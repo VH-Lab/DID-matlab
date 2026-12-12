@@ -452,23 +452,22 @@ verifyEqual(testCase, db.sessionsOf('MT'), {'S1'});
 verifyTrue(testCase, db.verifySessionMembership().same);
 end
 
-function testOpeningUnderASessionIdSchemaRebuildsFromSessionId(testCase)
-% the mode the index was built in is kept; opened under a schema whose base
-% declares `session_id`, the index is rebuilt from documents.session_id
-% (here only the carried v1 document has one)
+function testOpeningUnderASessionIdSchemaKeepsTheStatedIndex(testCase)
+% the index is always built from stated membership: opened under a schema
+% whose root declares `session_id` (the fixture as it is), it is the same
+% index. The 'session_id' mode (rebuilt from documents.session_id) is removed
+% with that column ([session membership is its own table], Jess Haley,
+% 2026-12-01: "documents.session_id is dropped with the switch").
 db = testCase.TestData.db;
 g = graph();
 db.add(g, 'Validate', false);
-db.sessionMembership();
+before = db.sessionMembership();
 db.close();
 did2.schema.cache.setSchemaPath(testCase.TestData.fixtureDir);
 db = did2.database.sqlitedb(testCase.TestData.tmpFile);
 testCase.TestData.db = db;
-verifyEqual(testCase, db.sessionMembershipMode(), 'session_id');
-rows = db.sessionMembership();
-verifyNumElements(testCase, rows, 1);
-verifyEqual(testCase, rows(1).document_id, 'aaaa1111bbbb2222_sessionstated_v1');
-verifyEqual(testCase, rows(1).via, 'session_id');
+verifyEqual(testCase, db.sessionMembershipMode(), 'stated');
+verifyEqual(testCase, db.sessionMembership(), before);
 end
 
 % ---- the membership query (Proposed (not decided); did-schema #414, step 6) ----
@@ -956,6 +955,9 @@ end
 
 function renameDatestamp(file)
 txt = fileread(file);
+if contains(txt, '"name": "creation_timestamp"') && ~contains(txt, '"name": "datestamp"')
+    return;   % the fixture already names it creation_timestamp
+end
 if numel(strfind(txt, '"name": "datestamp"')) ~= 1
     error('testSqliteDbSessionMembershipStated:anchor', '%s: expected one "name": "datestamp".', file);
 end

@@ -59,7 +59,7 @@
             }
         },
         {
-            "name": "datestamp",
+            "name": "creation_timestamp",
             "type": "timestamp",
             "blank_value": "",
             "default_value": "2018-12-05T18:36:47.241Z",
@@ -71,7 +71,7 @@
                 "node": "schema:dateCreated",
                 "name": "dateCreated"
             },
-            "documentation": "UTC timestamp of document creation in ISO 8601 format.",
+            "documentation": "UTC timestamp of document creation in ISO 8601 format (a flat document's `creation_timestamp`, the name V_eta gave `base.datestamp`).",
             "constraints": {}
         }
     ]

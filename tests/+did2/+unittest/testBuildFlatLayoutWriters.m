@@ -129,7 +129,7 @@ end
 function testTheRootFieldsComeFromTheOptions(testCase)
 [w, fd] = built(testCase);
 for k = 1:numel(w)
-    verifyEqual(testCase, fd{k}.creation_timestamp, timestamp(), w(k).name);
+    verifyEqual(testCase, fd{k}.document_creation_timestamp, timestamp(), w(k).name);
 end
 sid = testCase.TestData.ids.sid;
 verifyError(testCase, @() did2.build.document('entity', ...
@@ -174,7 +174,7 @@ try
     verifyFail(testCase, 'an entity with no type was built');
 catch err
     verifyEqual(testCase, err.identifier, 'did2:build:missingField');
-    verifySubstring(testCase, err.message, 'Required field "type"');
+    verifySubstring(testCase, err.message, 'Required field "entity_type"');
 end
 end
 
@@ -345,9 +345,7 @@ switch name
         doc = did2.build.document('clock_alignment', struct( ...
             'value', struct('coefficients', [0.5 1.0001], 'degree', 1), ...
             'relation', did2.build.term('EMPTY:0000440', 'temporally aligned with'), ...
-            'cost', 0), 'Edges', struct('input_id', ids.a, 'output_id', ids.b, ...
-            'clock_alignment_configuration_id', ids.parent, ...
-            'clock_alignment_policy_id', ids.child), 'Id', ids.alignment, common{:});
+            'cost', 0), 'Edges', struct('input_id', ids.a, 'output_id', ids.b), 'Id', ids.alignment, common{:});
     otherwise
         error('testBuildFlatLayoutWriters:writer', 'no writer "%s"', name);
 end

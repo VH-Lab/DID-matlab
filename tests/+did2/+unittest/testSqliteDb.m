@@ -733,7 +733,9 @@ function testAddStillAcceptsTheDidV1Datestamp(testCase)
 % The old spelling must keep working: a database may hold pre-migration
 % documents, and a one-way rename here would refuse them.
 db = testCase.TestData.db;
-doc = withOnlyTimeKey(makeDemoA('v1', 'v'), 'datestamp');
+doc = asV1(makeDemoA('v1', 'v'), 'S1');   % a did_v1 document: base.datestamp
+verifyTrue(testCase, isfield(doc.toStruct().base, 'datestamp'));
+verifyFalse(testCase, isfield(doc.toStruct().base, 'creation_timestamp'));
 db.add(doc, 'Validate', false);
 verifyEqual(testCase, db.count(), 1, ...
     'a did_v1 document (base.datestamp) was refused by the database');
@@ -805,7 +807,7 @@ end
 function testScalarSidecarAtCreateAndNoGeneratedColumns(testCase)
 db = testCase.TestData.db;
 paths = db.testHookQueryableScalarPaths();
-verifyTrue(testCase, all(ismember({'name', 'base.id', 'value'}, paths)));
+verifyTrue(testCase, all(ismember({'name', 'id', 'value'}, paths)));
 n = mksqlite(db.testHookDbId(), ['SELECT COUNT(*) AS n FROM pragma_table_xinfo(''documents'') ' ...
     'WHERE name LIKE ''q\_%'' ESCAPE ''\''']);
 verifyEqual(testCase, double(n.n), 0, 'no generated columns on documents');
