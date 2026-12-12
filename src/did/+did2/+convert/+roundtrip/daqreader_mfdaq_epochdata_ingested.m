@@ -59,7 +59,12 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %                               owner observation names (`acquisition_system_id`);
 %                               the archive was joined to its epoch through that
 %                               reader. Empty when the owners name none, or
-%                               more than one
+%                               more than one. Once rigs are stated the
+%                               owner names the rig's device, and the id is
+%                               its recorded-data epoch file format
+%                               assertion's (private/rigReaderOf); that
+%                               device is the archive's device (THE TIME
+%                               MODEL, below)
 %     epochid.epochid           the epoch entity's local_identifier (the
 %                               entity the clock references, or else the
 %                               owners' 'during' anchor, refer to)
@@ -310,6 +315,18 @@ for i = 1:numel(owners)
     for s = edgeIds(obs, 'acquisition_system_id')
         sys = ctxDoc(ctx, s{1});
         if isempty(sys); continue; end
+        if isEntityOfType(sys, 'device')
+            % once rigs are stated the owner names the rig's device itself
+            % (`acquisition_system_id`, [clock alignment edge names] (2)): it
+            % is the archive's device, and the v1 reader's id is on its
+            % recorded-data epoch file format assertion ([rig v1 ids by own
+            % file; syncgraph rebuilt] (1), Jess Haley, 2026-12-11;
+            % private/rigReaderOf)
+            if ~any(strcmp(devices, s{1})); devices{end+1} = s{1}; end %#ok<AGROW>
+            r = rigReaderOf(s{1}, ctx);
+            if ~isempty(r) && ~any(strcmp(readers, r)); readers{end+1} = r; end %#ok<AGROW>
+            continue;
+        end
         for r = edgeIds(sys, 'reader_id')
             if ~any(strcmp(readers, r{1})); readers{end+1} = r{1}; end %#ok<AGROW>
         end

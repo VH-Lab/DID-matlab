@@ -171,6 +171,66 @@ verifyTrue(testCase, contains(txt, 'STATO:0000656') && contains(txt, 'STATO:0000
 verifyFalse(testCase, contains(txt, '"cost"'), '[field meanings batch 2] (3): no cost');
 end
 
+% ===================== the round trip of a stated rig ======================
+
+function testARigsClassNamesAreAcceptedLossesAndItsPatternsAreListed(testCase)
+% [tenets T21 and T22] (T22, "A document never stores a code class name") and
+% [DAQ setup is statements about the rig] ("stores no class name as data"):
+% the navigator's probe-map class and the metadata reader's class are not
+% stored, so the whole-batch round trip lists them as accepted losses. The
+% v1 file patterns in v1's own spelling are not covered by a decision line
+% that names them as a round-trip loss: they stay LOST, and the per-path
+% counter counts them (B: 39 navigators, 13 metadata readers).
+bodies = [intanRig(), visRig(), spike2Rig()];
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+r = did2.convert.roundtrip.wholeBatch(bodies, runJ(bodies));
+acc = r.accepted_losses;
+for p = {'filenavigator.epochprobemap_class', 'daqmetadatareader.ndi_daqmetadatareader_class'}
+    hit = strcmp({acc.path}, p{1});
+    verifyTrue(testCase, any(hit), [p{1} ' is an accepted loss']);
+    verifyTrue(testCase, all(contains({acc(hit).decision}, '[tenets T21 and T22]')), p{1});
+end
+rows = r.lost_by_class_path;
+assertNotEmpty(testCase, rows, 'the per-path counter counts every lost field');
+n = @(cls, path) sum([rows(strcmp({rows.class_name}, cls) & strcmp({rows.path}, path)).count]);
+verifyEqual(testCase, n('filenavigator', 'filenavigator.fileparameters'), 3, ...
+    'three navigators: their v1 pattern spelling is still lost');
+verifyEqual(testCase, n('daqmetadatareader', 'daqmetadatareader.tab_separated_file_parameter'), 1);
+verifyEqual(testCase, n('filenavigator', 'filenavigator.epochprobemap_class'), 0, ...
+    'an accepted loss is not counted as lost');
+verifyEqual(testCase, sum([rows.count]), sum(cellfun(@numel, {r.failures.lost})), ...
+    'the counter and the (uncapped here) failure sample agree');
+end
+
+function testAClockMappingNamingAnotherPairsRuleIsAnAcceptedLoss(testCase)
+% [a clock mapping points at its own device pair] (Jess Haley, 2026-12-12): B's
+% mappings name the filefind rule (vhintan, vhvis_spike2) while relating
+% vhspike2 and vhvis_spike2; the alignment names its own pair's relation, so
+% the rebuilt syncrule_id is that relation's id, an accepted loss.
+m = mapping();
+m.depends_on(2).value = 'rule_filefind';
+bodies = [intanRig(), visRig(), spike2Rig(), {filefindRule(), filematchRule(), m}];
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+r = did2.convert.roundtrip.wholeBatch(bodies, runJ(bodies));
+acc = r.accepted_losses;
+hit = strcmp({acc.source_id}, 'map_1') & strcmp({acc.path}, 'depends_on(2).value');
+verifyEqual(testCase, nnz(hit), 1, 'the rebuilt rule id is accepted once');
+verifyTrue(testCase, all(contains({acc(hit).decision}, '[a clock mapping points at its own device pair]')));
+% a rule the batch does not hold cannot be shown to relate another pair: lost
+m.depends_on(2).value = 'rule_not_in_batch';
+bodies{end} = jsondecode(jsonencode(m));
+out = runJ(bodies);
+assertEqual(testCase, did2.unittest.helpers.classKey(byId(out, 'map_1')), 'clock_alignment', ...
+    'premise: the mapping still folds into its pair''s clock alignment');
+r = did2.convert.roundtrip.wholeBatch(bodies, out);
+acc = r.accepted_losses;
+verifyFalse(testCase, any(strcmp({acc.source_id}, 'map_1') & strcmp({acc.path}, 'depends_on(2).value')), ...
+    'not accepted when the v1 rule''s relation is not in the batch');
+rows = r.lost_by_class_path;
+verifyTrue(testCase, any(strcmp({rows.class_name}, 'syncrule_mapping') ...
+    & strcmp({rows.path}, 'depends_on(2).value')), 'it is counted as lost');
+end
+
 % ===================== fixtures (the corpora's rigs, B/Dab/Soph) ============
 
 function testNDIsExampleSessionPatternsHaveTheirFormats(testCase)
