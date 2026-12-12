@@ -5460,3 +5460,30 @@ def test_relation_endpoints_absent_is_not_measured_and_present_prints_denominato
         "without_row_terms": []}}, out)
     assert out[0].index("12 doc(s) inspected") < out[0].index("2 VIOLATING")
     assert "schema:isPartOf" in out[1] and "recording epoch -> Session" in out[1]
+
+
+def test_relation_terms_absent_is_not_measured_and_present_prints_denominator():
+    out = []
+    census_digest.render_relation_terms({}, out)
+    assert "NOT MEASURED" in out[0]
+    out = []
+    census_digest.render_relation_terms({"relation_terms": {"audit_failed": "boom"}}, out)
+    assert "NOT MEASURED" in out[0] and "boom" in out[0]
+    out = []
+    census_digest.render_relation_terms({"relation_terms": {
+        "docs_inspected": 12, "relations_inspected": 4, "relations_conforming": 1,
+        "relations_outside_set": 2, "relations_missing": 1,
+        "relations_value_unreadable": 0, "relations_not_measured": 0,
+        "set_size_directed": 31, "set_size_undirected": 4,
+        "outside_by_term": [{"class": "directed_relation", "relation_node": "EMPTY:0000001",
+                             "relation_name": "made up", "count": 2,
+                             "example_ids": ["r1", "r2"]}],
+        "missing_example_ids": "r3", "registry_unavailable": False}}, out)
+    assert out[0].index("12 doc(s) inspected") < out[0].index("2 OUTSIDE THE SET")
+    assert "1 MISSING" in out[0]
+    assert "EMPTY:0000001" in out[1] and "r1, r2" in out[1]
+    assert out[2].strip() == "missing, e.g. r3"
+    out = []
+    census_digest.render_relation_terms({"relation_terms": {
+        "docs_inspected": 3, "relations_inspected": 0}}, out)
+    assert "vacuous" in out[1]

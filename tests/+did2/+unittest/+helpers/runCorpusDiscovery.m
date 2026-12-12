@@ -56,6 +56,16 @@ arguments
     % Used by testFailureFixtures for fixtures tools/extract_failure_fixtures.py
     % wrote; the corpus driver is otherwise unchanged.
     options.CorpusDir char = ''
+    % A function handle [BODIES, INFO] = F(BODIES) that keeps a subset of the
+    % documents read, applied before anything else sees them. Empty (the
+    % default) keeps every document, so a corpus that does not pass one runs
+    % exactly as before. testCorpusDab passes
+    % did2.unittest.helpers.keepDabrowskaBodies (VH-Lab/DID-matlab#637; Decided
+    % by Jess Haley, 2026-12-10, did-schema did_v2_go_forward_class_audit.md
+    % [DID Dab test reads only Dabrowska]). INFO must carry documents_read,
+    % documents_kept and documents_excluded; it is printed as a DENOMINATOR
+    % line and persisted in the corpus report as `corpus_filter`.
+    options.BodyFilter = []
 end
 
 did2.unittest.helpers.installSchemaPath(testCase, sprintf('skipping %s corpus test', corpusName));
@@ -81,6 +91,33 @@ verifyGreaterThan(testCase, numel(files), 0, ...
 bodies = cell(numel(files), 1);
 for k = 1:numel(files)
     bodies{k} = fileread(fullfile(files(k).folder, files(k).name));
+end
+
+% THE CORPUS FILTER (VH-Lab/DID-matlab#637), when the caller passed one. The
+% denominator is printed first and unconditionally: documents read, kept and
+% excluded. Every count below this point (the summary `total`, the source
+% census, the round trip) is over the KEPT documents only.
+corpusFilter = [];
+if ~isempty(options.BodyFilter)
+    nRead = numel(bodies);
+    [bodies, corpusFilter] = options.BodyFilter(bodies);
+    fprintf(['  DENOMINATOR (%s corpus filter %s): documents read %d, kept %d, ' ...
+             'excluded %d\n'], corpusName, corpusFilter.name, nRead, ...
+        numel(bodies), nRead - numel(bodies));
+    if isfield(corpusFilter, 'documents_in_no_session')
+        fprintf('  %s documents in no session (excluded): %d\n', corpusName, ...
+            corpusFilter.documents_in_no_session);
+    end
+    if isfield(corpusFilter, 'sessions_kept')
+        fprintf('  %s sessions kept: %s\n', corpusName, ...
+            strjoin(cellstr(corpusFilter.sessions_kept), ', '));
+    end
+    verifyEqual(testCase, corpusFilter.documents_read, nRead, ...
+        'corpus filter reports a different documents_read than the driver read');
+    verifyEqual(testCase, corpusFilter.documents_kept + corpusFilter.documents_excluded, ...
+        nRead, 'corpus filter kept + excluded does not equal documents read');
+    verifyGreaterThan(testCase, numel(bodies), 0, ...
+        sprintf('corpus filter %s kept no document of %d read', corpusFilter.name, nRead));
 end
 
 % T19 COLLECTION (did-schema #88 port, 2026-10-21): v1_to_v2 disarms the
@@ -334,6 +371,18 @@ if did2.convert.isV2Set(options.TargetVersion)
     result = did2.unittest.helpers.runBatchPass(result, ...
         'did2.convert.foldGenericFiles', 'generic_file_fold', ...
         @(r) did2.convert.foldGenericFiles(r, ...
+            'Validate', true, 'TargetVersion', options.TargetVersion));
+
+    % An image's v1 `ontologyLabel` is consumed where its image migrated with
+    % the label as its variable (Decided by Jess Haley, 2026-12-11 [an image's
+    % label is its variable]; 2026-12-12 [labelled masks migrate; maps wait for
+    % the dataset map]: "the label batch pass, wired at the three call sites
+    % testBatchPassWiring checks"). After foldGenericFiles, which reads the
+    % labels of generic files; it touches no other label. GUARDED like its
+    % siblings.
+    result = did2.unittest.helpers.runBatchPass(result, ...
+        'did2.convert.consumeImageLabels', 'image_label_consumption', ...
+        @(r) did2.convert.consumeImageLabels(r, ...
             'Validate', true, 'TargetVersion', options.TargetVersion));
 
     % DORMANT BY TEAM DECISION 2026-08-12. It is still WIRED and still RUNS --
@@ -707,6 +756,41 @@ end
 result.reference_integrity = ...
     did2.unittest.helpers.referenceIntegrityBlock(refRep, refErrMsg);
 
+% THE INTEGRITY OF THE NESTED-TO-FLAT REWRITE -- REPORT-ONLY. did-schema #414
+% acceptance item "Integrity check of the rewrite" (under [flat document
+% layout is the target], Jess Haley, 2026-11-30, did-schema
+% did_v2_go_forward_class_audit.md): ids and edges unchanged, the same count
+% per class, every edge resolves, a round trip back to the old layout
+% (did2.unittest.helpers.layoutRewriteIntegrity). Nothing fails on it; a
+% sweep that throws persists `audit_failed`, never zeros.
+try
+    result.layout_rewrite_integrity = ...
+        did2.unittest.helpers.layoutRewriteIntegrity(result.migrated);
+    li = result.layout_rewrite_integrity;
+    fprintf(['layout rewrite integrity (REPORT-ONLY): %d doc(s) inspected, %d v2, ' ...
+        '%d carried v1, loaded layout %s\n'], li.documents_inspected, li.v2_documents, ...
+        li.carried_v1, li.layout);
+    if isfield(li.rewrite, 'rewritten')
+        fprintf(['  rewrite: %d rewritten, %d flatten failed, %d id changed, ' ...
+            '%d class changed, %d edges changed; round trip: %d compared, %d equal, ' ...
+            '%d differ\n'], li.rewrite.rewritten, li.rewrite.flatten_failed, ...
+            li.rewrite.id_changed, li.rewrite.class_changed, li.rewrite.edges_changed, ...
+            li.round_trip.compared, li.round_trip.equal, li.round_trip.differ);
+        fprintf('  documents per class before and after match: %d\n', ...
+            li.class_counts.match);
+        fprintf('  edges before: %d, %d unresolved\n', li.edges.before.edges, ...
+            li.edges.before.unresolved);
+    else
+        fprintf('  rewrite: NOT MEASURED (%s)\n', li.rewrite.not_measured);
+    end
+    fprintf('  edges after: %d, %d resolved, %d unresolved, %d empty\n', ...
+        li.edges.after.edges, li.edges.after.resolved, li.edges.after.unresolved, ...
+        li.edges.after.empty_targets);
+catch liErr
+    result.layout_rewrite_integrity = struct('audit_failed', liErr.message);
+    fprintf('layout rewrite integrity NOT MEASURED: %s\n', liErr.message);
+end
+
 did2.unittest.helpers.printUnregisteredTerms(corpusName, result.migrated);
 % did-schema #89 / [variable terms registered before required]: every bound
 % `variable` slot in the final documents ([every variable slot measured before
@@ -790,11 +874,46 @@ catch reErr
     fprintf('relation endpoint census skipped: %s\n', reErr.message);
 end
 
+% RELATION TERMS OUTSIDE THE BOUND SET, a batch census (did-schema
+% did_v2_go_forward_class_audit.md [relation binding required], Jess Haley,
+% 2026-12-11: the `relation` binding "becomes required once a corpus count
+% shows nothing would be refused"): every directed and undirected relation in
+% the FINAL set, its `relation` term checked against the set did-schema
+% generates from that class's relation_bindings rows, as a required binding
+% would check it. REPORT ONLY. Denominator first; best-effort.
+try
+    result.relation_terms = did2.validate.relationTerms(result.migrated);
+    rt = result.relation_terms;
+    fprintf(['relation terms outside the bound set (REPORT-ONLY): %d doc(s) ' ...
+             'inspected, %d relation(s): %d conforming, %d OUTSIDE THE SET, ' ...
+             '%d MISSING, %d value unreadable, %d not measured (sets: %d ' ...
+             'directed, %d undirected)\n'], rt.docs_inspected, ...
+        rt.relations_inspected, rt.relations_conforming, rt.relations_outside_set, ...
+        rt.relations_missing, rt.relations_value_unreadable, ...
+        rt.relations_not_measured, rt.set_size_directed, rt.set_size_undirected);
+    if rt.registry_unavailable
+        fprintf('    registry UNAVAILABLE: every relation count is NOT MEASURED\n');
+    end
+    for i = 1:numel(rt.outside_by_term)
+        row = rt.outside_by_term(i);
+        fprintf('    %6d  outside: %s %s "%s"  e.g. %s\n', row.count, row.class, ...
+            row.relation_node, row.relation_name, strjoin(row.example_ids, ', '));
+    end
+    if ~isempty(rt.missing_example_ids)
+        fprintf('    missing, e.g. %s\n', strjoin(rt.missing_example_ids, ', '));
+    end
+catch rtErr
+    result.relation_terms = struct('audit_failed', rtErr.message);
+    fprintf('relation term census skipped: %s\n', rtErr.message);
+end
+
 % WALKED SESSIONS, the acceptance census of [session index walks relations]
 % (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): every
-% entity the session index places by walking `context` relations, its derived
-% sessions against its v1 source's base.session_id, every mismatch by id.
-% REPORT ONLY, denominator first; best-effort.
+% entity the session index places by walking relations ([relations place by
+% link and by containment]), its derived sessions against its v1 source's
+% base.session_id, every mismatch by id, and apart the parts placed in
+% sessions of their whole that v1 did not record. REPORT ONLY, denominator
+% first; best-effort.
 try
     bpo = [];
     if isfield(result, 'batch_pass_outputs'); bpo = result.batch_pass_outputs; end
@@ -812,6 +931,12 @@ try
             '%d entit(ies) still in no session\n'], corpusName, ws.documents, ws.entities, ...
             ws.walked, ws.compared, ws.agree, ws.agree_and_more, ws.mismatch, ...
             ws.no_v1_source, ws.v1_no_session, ws.not_walked_entities);
+        fprintf(['    by containment: %d part(s) placed in the sessions of their whole; ' ...
+            '%d of the compared in a session v1 did not record\n'], ws.containment_walked, ...
+            ws.containment_beyond_v1);
+        for i = 1:numel(ws.containment_beyond_v1_ids)
+            fprintf('    part beyond v1: %s\n', ws.containment_beyond_v1_ids{i});
+        end
         for i = 1:numel(ws.mismatches)
             m = ws.mismatches(i);
             fprintf('    %-14s %s: derived {%s}, v1 %s (v1 %s)\n', m.kind, m.id, ...
@@ -823,6 +948,11 @@ catch wsErr
     fprintf('walked sessions census skipped: %s\n', wsErr.message);
 end
 
+% Set here, just before the write, so no batch pass that rebuilds `result` can
+% drop it (VH-Lab/DID-matlab#637).
+if ~isempty(corpusFilter)
+    result.corpus_filter = corpusFilter;
+end
 reasons = did2.unittest.helpers.topQuarantineReasons(result.quarantine);
 reportPath = did2.unittest.helpers.writeCorpusReport(corpusName, result, reasons);
 
@@ -1339,6 +1469,7 @@ expected = { ...
     'epoch_probemap_fold',      'did2.convert.resolveEpochProbemap'; ...
     'response_parameters_fold', 'did2.convert.resolveResponseParameters'; ...
     'generic_file_fold',        'did2.convert.foldGenericFiles'; ...
+    'image_label_consumption',  'did2.convert.consumeImageLabels'; ...
     'valid_interval_decompose', 'did2.convert.resolveValidIntervals'; ...
     'clock_alignment_fold',     'did2.convert.resolveClockAlignment'};
 fprintf('\n--- batch post-passes (%d expected) ---\n', size(expected, 1));
@@ -1943,10 +2074,12 @@ for k = 1:size(expected, 1)
                 numGet(rep, 'syncrule_channel_rule_seen'), ...
                 numGet(rep, 'syncrule_not_device_pair'), ...
                 numGet(rep, 'acquisition_systems_indexed'));
-            fprintf(['      device pair: %d FOLDED -> %d software appended; ' ...
+            fprintf(['      device pair: %d FOLDED -> %d software appended, ' ...
+                     '%d rig relation(s) appended; ' ...
                      '%d fold(s) quarantined (rule kept)\n'], ...
                 numGet(rep, 'syncrule_configurations_folded'), ...
                 numGet(rep, 'syncrule_software_emitted'), ...
+                numGet(rep, 'syncrule_rig_relations_emitted'), ...
                 numGet(rep, 'syncrule_fold_quarantined'));
             fprintf(['      device pair refused %d: %d no session, %d no ' ...
                      'system name, %d name matches NO system (%d name(s)), ' ...

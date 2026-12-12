@@ -78,6 +78,14 @@ end
 if isscalar(found)
     sys = found{1};
     k = at(1);
+elseif isempty(found) && did2.convert.rigsAreStated()
+    % once rigs are stated no configuration names the device: the device is
+    % the system (its id is the v1 daqsystem's; did-schema
+    % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
+    % statements about the rig], 2026-12-11 [rig v1 ids go to their
+    % assertions])
+    sys = d;
+    k = kDev;
 else
     k = 0;
 end

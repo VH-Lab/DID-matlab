@@ -22,8 +22,10 @@ function c = compression(codec, options)
 %   struct('cname','zstd','clevel',5,'shuffle',1,'blocksize',0)). Each
 %   becomes one parameter, in order: the inner compressor (`cname`) as a
 %   `term` (the table's term for its spelling, 'zstd' -> Zstandard, looked up
-%   in the term registry; else its spelling as the name), any other char
-%   value as `text`, a logical as `logical`, an integer as `count`, any other
+%   in the term registry; else its spelling as the name), the shuffle filter
+%   (`shuffle`) as the `text` "none", "byte", "bit" or "auto" (numcodecs 0, 1,
+%   2, -1; [shuffle setting written as text], Decided by Jess Haley,
+%   2026-12-11), any other char value as `text`, a logical as `logical`, an integer as `count`, any other
 %   real number as `quantity.value`. The parameter's variable is named by the key's row in
 %   the shared table (cname -> 'inner compressor', clevel -> 'compression
 %   level', shuffle -> 'shuffle filter', blocksize -> 'compression block
@@ -214,6 +216,11 @@ for k = 1:numel(names)
     e = struct('variable', registered(label, '', schemaCache));
     v = settings.(key);
     if isstring(v) && isscalar(v); v = char(v); end
+    if strcmp(key, 'shuffle')
+        % [shuffle setting written as text] (Decided by Jess Haley,
+        % 2026-12-11): "none", "byte", "bit" or "auto", not numcodecs' integer
+        v = shuffleText(t, v);
+    end
     if ischar(v) && strcmp(key, 'cname')
         % [compression terms registered] (Jess Haley, 2026-11-01): the inner
         % compressor is a codec, so a term (wikidata:Q26737171 Zstandard)
@@ -242,6 +249,24 @@ end
 if isempty(entries)
     entries = [];
 end
+end
+
+function v = shuffleText(t, v)
+%SHUFFLETEXT The shuffle filter's setting as its text ([shuffle setting
+%   written as text]): numcodecs' integer (0, 1, 2, -1) or the text itself.
+if ischar(v)
+    row = find(strcmpi(t.shuffle(:, 1), strtrim(v)), 1);
+elseif (isnumeric(v) || islogical(v)) && isscalar(v) && isreal(v)
+    row = find(cellfun(@(n) isequal(n, double(v)), t.shuffle(:, 2)), 1);
+else
+    row = [];
+end
+if isempty(row)
+    error('did2:build:typeMismatch', ...
+        ['The shuffle filter setting is "none", "byte", "bit" or "auto" ' ...
+         '(numcodecs 0, 1, 2, -1); got a %s.'], class(v));
+end
+v = t.shuffle{row, 1};
 end
 
 function name = compressorName(t, spelling)

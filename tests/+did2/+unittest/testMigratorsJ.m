@@ -601,7 +601,10 @@ function testElementDirectDeviceObservesSpecimen(testCase)
 % is loss, not retirement). did2.convert.resolveEpochProbemap retires it when it
 % emits the per-epoch observation (testMigratorsJRecordingObservation's
 % testObservesRelationIsGoneForAMappedRecordingElement pins that half).
-out = runJ(elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', ''));
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+out = runJ(elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', ''));
 
 verifyEmpty(testCase, firstOfClassJ(out.migrated, 'directed_relation'), ...
     'pass 1 wrote a lineage relation for a direct device ([no observes relation in v2])');
@@ -637,7 +640,10 @@ function batch = nTrodeBatch(deviceString, geometrySites, mapSites)
 % epochfiles_ingested whose epochprobemap names it with DEVICESTRING ('' for
 % none), and a probe_geometry / site2channelmap of el_1 with that many sites
 % ([] for none)
-batch = {elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', '')};
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+batch = {elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', '')};
 if ~isempty(deviceString)
     efi = struct();
     efi.document_class = struct('class_name', 'epochfiles_ingested', 'class_version', '1.0.0', ...
@@ -2200,15 +2206,27 @@ end
 
 function testImageStackFormatOntologyIsTheBodysFormat(testCase)
 % [image file details placed]: an imageStack's `formatOntology` is the body's
-% `format` (it was dropped as derivable)
-v1 = foldableBehaviourImageStack();
-v1.imageStack.formatOntology = 'NCIT:C85437';
-out = runJ(v1);
-body = firstOfClassJ(out.migrated, 'sampled_body');
-assertNotEmpty(testCase, body);
-fmt = body.get('data_body.format');
-if isstruct(fmt); fmt = fmt.node; end
-verifyEqual(testCase, char(fmt), 'NCIT:C85437');
+% `format` (it was dropped as derivable). CHANGED 2026-12-11 ([image formats
+% are the EDAM rows; Dab MAT layout] (1), Decided by Jess Haley, did-schema
+% did_v2_go_forward_class_audit.md): an NCIT format is written as its EDAM term
+% (NCIT:C85437 Portable Network Graphics -> EDAM:format_3603 PNG); a format
+% with no pair is written as it is
+pairs = {'NCIT:C85437', 'EDAM:format_3603'; 'NCIT:C70631', 'EDAM:format_3591'; ...
+    'NCIT:C190180', 'EDAM:format_3997'; 'EDAM:format_3591', 'EDAM:format_3591'};
+for k = 1:size(pairs, 1)
+    v1 = foldableBehaviourImageStack();
+    v1.imageStack.formatOntology = pairs{k, 1};
+    out = runJ(v1);
+    body = firstOfClassJ(out.migrated, 'sampled_body');
+    assertNotEmpty(testCase, body);
+    fmt = body.get('data_body.format');
+    if isstruct(fmt); fmt = fmt.node; end
+    verifyEqual(testCase, char(fmt), pairs{k, 2}, pairs{k, 1});
+    % and the round trip reads the EDAM term back as v1's NCIT spelling
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyTrue(testCase, any(strcmp('imageStack.formatOntology', [r.matched, r.equivalent])), ...
+        pairs{k, 1});
+end
 end
 
 % ---- the subject-less did_v1 `image`: refused, because it cannot pass through --
@@ -5246,7 +5264,7 @@ body.contrast_tuning = struct( ...
     'tuning_curve', struct('contrast', [0 0.25 0.5 1], 'mean', [2 5 9 12]));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.contrast_tuning, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'contrast_tuning_calculation', 'ct_1', 'sub_8');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
 verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('contrast', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
@@ -5284,7 +5302,7 @@ body.orientation_direction_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.orientation_direction_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));   % not decomposed
 verifyFalse(testCase, any(strcmp(names, 'observation+angle')));
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'odt_1', 'neuron_1');
@@ -5336,7 +5354,7 @@ body.orientation_direction_tuning = struct( ...
     'vector', struct('orientation_preference', 47.5));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.oridirtuning_calc, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'oc_1', 'neuron_9');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_9');
 verifyEqual(testCase, paramTextJ(leaf, 'independent label'), 'direction');
@@ -5438,7 +5456,7 @@ body.contrast_sensitivity_calc = struct('spatial_frequencies', [0.5 1 2 4], ...
     'input_parameters', struct('threshold', 1));
 
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_1', 'neuron_cs');
 verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 % INVERTED 2026-10-29 from "the method term is the calculator class
@@ -5596,7 +5614,7 @@ body.tuningcurve_calc = struct('log', 'ok', ...
     'input_parameters', struct('best_algorithm', 'empirical_maximum'));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.tuningcurve_calc, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'tuning_curve_calculation', 'tcc_1', 'neuron_tc');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_tc');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
@@ -5639,7 +5657,7 @@ body.stimulus_tuningcurve = struct( ...
     'response_mean', [10 2 9 3], 'response_units', 'Spikes/s');
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.stimulus_tuningcurve, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'tuning_curve_calculation', 'stc_1', 'neuron_rt');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_rt');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
@@ -5686,7 +5704,7 @@ body.speed_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.speed_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'speed_tuning_calculation', 'sp_1', 'sub_s');
 verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('speed', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
@@ -6605,7 +6623,7 @@ body.spatial_frequency_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.spatial_frequency_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+score')));
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'spatial_frequency_tuning_calculation', 'sf_1', 'neuron_2');
@@ -6823,7 +6841,8 @@ if ~listDeclared
     return;
 end
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8, 'no second (absolute-value) calculation');
+verifyEqual(testCase, numel(out), 10, ['no second (absolute-value) calculation; + the program entity ' ...
+    'and the calculator''s "part of" it ([software components are named as their repo calls them], 2026-12-11)']);
 nCalcs = 0;
 for k = 1:numel(out)
     if ~isempty(did2.document.blockOf(out{k}, 'temporal_frequency_tuning_calculation'))
@@ -7447,7 +7466,10 @@ function testOneEpochOfAConvertedElementSaysSo(testCase)
 % oneepoch, and its note says the element is not carried and cites no row
 % (no row is invented; the finding is the team's).
 v1 = oneEpochOnAGlobalClock('oe_6');
-el = elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', '');
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+el = elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', '');
 el.base.id = 'elem_1';
 out = runJ({v1, el});
 n = out.summary.migration_notes.carried_as_v1;

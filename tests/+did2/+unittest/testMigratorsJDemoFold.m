@@ -1,5 +1,17 @@
 function tests = testMigratorsJDemoFold
-%TESTMIGRATORSJDEMOFOLD The 3 -> 1 demo collapse, TargetVersion 'V_eta'.
+%TESTMIGRATORSJDEMOFOLD The demo migrators: v1 demoNDI and demoNDIMock stay v1.
+%
+%   INVERTED 2026-12-12. Decided by Jess Haley, 2026-12-11 [demo class
+%   retires; v1 demo deferred] (did-schema docs/plans/
+%   did_v2_go_forward_class_audit.md): "the v2 `demo` class retires; a v1
+%   `demoNDI` or `demoNDIMock` document has no v2 home yet under [corpora
+%   first], stays readable as v1 and is reported by id as deferred". The fold
+%   tests below asserted the 3 -> 1 fold into `demo`; they now assert each
+%   document is carried whole, citing carry-210 / carry-211 (awaiting_home),
+%   and listed by id in the migration report. The rest of this header is the
+%   fold's history.
+%
+%   WAS: The 3 -> 1 demo collapse, TargetVersion 'V_eta'.
 %
 %     did_v1 demoNDI      -> demo, is_mock FALSE
 %     did_v1 demoNDIMock  -> demo, is_mock TRUE   (value inherited from demoNDI)
@@ -81,23 +93,6 @@ for k = 1:numel(out.quarantine)
 end
 end
 
-function assumeVEtaSchemas(testCase)
-%ASSUMEVETASCHEMAS Skip unless the schema cache can resolve `demo`.
-%   installSchemaPath only checks that SOME folder of *.json exists, so a
-%   checkout of an older schema set would satisfy it and then fail these tests for the
-%   wrong reason. Probing the class the fold emits turns that into an honest skip.
-did2.unittest.helpers.installSchemaPath(testCase, ...
-    'skipping the V_eta demo-fold validation test');
-try
-    cache = did2.schema.cache.shared();
-    cache.getClass('demo');
-catch err
-    assumeFail(testCase, ...
-        ['DID_SCHEMA_PATH does not resolve the V_eta `demo` class (' ...
-         err.message ').']);
-end
-end
-
 % ===================== fixtures, built from the writer ======================
 
 function v1 = demoNdiV1(value)
@@ -130,131 +125,58 @@ v1.demoNDI = struct('value', value);
 v1.files = struct('file_list', {{'filename1.ext'}});
 end
 
-% ===================== the two folds =======================================
+% ===================== carried, reported as deferred ========================
 
-function testDemoNdiFoldsToDemoWithIsMockFalse(testCase)
-% 1 -> 1, id PRESERVED. Every fold in this project that changed a document id
-% created dangling references, so base.id is asserted before anything else.
-out = runJ(demoNdiV1(5));
-% ASSERT, not verify: everything below reads out.migrated{1}, and a verify on
-% the count would let an empty result set pass the rest vacuously.
-verifyEmpty(testCase, out.quarantine);
-assertEqual(testCase, numel(out.migrated), 1, ...
-    'the demoNDI fold emitted no document; every assertion below would be vacuous');
-doc = out.migrated{1};
-verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'demo');
-verifyEqual(testCase, doc.get('base.id'), 'demo_1');
-verifyEqual(testCase, did2.convert.sessionOf(doc), 'sess_09');
-verifyEqual(testCase, doc.get('demo.value'), 5);
-verifyTrue(testCase, isnumeric(doc.get('demo.value')), ...
-    'demo.value is declared double; the did_v1 template declares char');
-verifyFalse(testCase, doc.get('demo.mock'));
-% [demo keeps its name] (Jess Haley, 2026-11-19): the v1 base.name is the
-% demo's own name, and base.name is not written on the demo
-verifyEqual(testCase, doc.get('demo.name'), 'doc_1');
-s0 = doc.toStruct();
-verifyFalse(testCase, hasBaseName(s0), 'base.name is held by demo.name');
-% the file the did_v1 template declares and V_eta re-declares survives
-verifyEqual(testCase, doc.get('files.file_list'), {'filename1.ext'});
-% the consumed did_v1 block is GONE -- a populated leftover trips the strict
-% top-level check (did2:validation:undeclaredBlock)
-s = doc.toStruct();
-verifyFalse(testCase, isfield(s, 'demo_ndi'));
-verifyFalse(testCase, isfield(s, 'demoNDI'));
+function testDemoNdiIsCarriedAsDeferred(testCase)
+% INVERTED from testDemoNdiFoldsToDemoWithIsMockFalse ([demo class retires; v1
+% demo deferred]): no `demo` is written; the v1 document is carried whole, id
+% preserved, citing carry-210
+verifyCarriedDeferred(testCase, demoNdiV1(5), 'carry-210');
 end
 
-function testDemoNdiMockFoldsToDemoWithTheInheritedValue(testCase)
-% The value lives on the INHERITED demoNDI block, because demoNDIMock declares
-% no fields of its own -- ndi.calc.example.simple.m:105-107 passes a demoNDI
-% block into a demoNDIMock document for exactly that reason.
-out = runJ(demoNdiMockV1(10, 1));
-verifyEmpty(testCase, out.quarantine);
-assertEqual(testCase, numel(out.migrated), 1, ...
-    'the demoNDIMock fold emitted no document; every assertion below would be vacuous');
-doc = out.migrated{1};
-verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'demo');
-verifyEqual(testCase, doc.get('base.id'), 'demo_mock_1');
-verifyEqual(testCase, doc.get('demo.value'), 10);
-verifyTrue(testCase, doc.get('demo.mock'), ...
-    'mock (#88; is_mock before) is the only marker separating self-test artefacts from real data');
-% an empty v1 name writes neither demo.name nor base.name ([demo keeps its name])
-sm = doc.toStruct();
-verifyFalse(testCase, isfield(did2.document.blockOf(sm, 'demo'), 'name'), 'an empty v1 name is not a name');
-verifyFalse(testCase, hasBaseName(sm));
-% ALL THREE did_v1 blocks are consumed, named one at a time so a failure says
-% which one survived
-s = doc.toStruct();
-verifyFalse(testCase, isfield(s, 'demo_ndi'));
-verifyFalse(testCase, isfield(s, 'demo_ndi_mock'));
-if isFlat(s)
-    % on a flat document `mock` is the demo's own flag at the top level
-    % (did-schema #414), not the did_v1 `mock` block
-    verifyTrue(testCase, islogical(s.mock) && isscalar(s.mock), 'the did_v1 mock block survived');
-else
-    verifyFalse(testCase, isfield(s, 'mock'));
-end
+function testDemoNdiMockIsCarriedAsDeferred(testCase)
+% INVERTED from testDemoNdiMockFoldsToDemoWithTheInheritedValue and
+% testDemoMockReadsAStoredIsMockRatherThanAssumingIt: all three v1 blocks stay
+% as v1 wrote them, citing carry-211
+verifyCarriedDeferred(testCase, demoNdiMockV1(10, 1), 'carry-211');
+verifyCarriedDeferred(testCase, demoNdiMockV1(3, 0), 'carry-211');
 end
 
-function testDemoMockReadsAStoredIsMockRatherThanAssumingIt(testCase)
-% The flag is READ from the did_v1 `mock` block, not asserted from the class
-% name. Nothing in NDI ever writes `ismock` (0 hits for the token across 1002 .m
-% files on origin/main), so the template's own 1 is the only value that occurs in
-% practice -- which is exactly why the read path needs a test of its own: it is
-% otherwise indistinguishable from hard-coding true.
-out = runJ(demoNdiMockV1(3, 0));
-verifyEmpty(testCase, out.quarantine);
-assertEqual(testCase, numel(out.migrated), 1, ...
-    'the demoNDIMock fold emitted no document; the assertion below would be vacuous');
-verifyFalse(testCase, out.migrated{1}.get('demo.mock'));
+function testTheReportListsThemByIdAsDeferred(testCase)
+% [corpora first]: "its documents stay readable in v1 and the run reports
+% them"; the migration report lists each by id, why 'waits for its v2 home'
+% (awaiting_home), with the documents it read as the denominator
+out = runJ({demoNdiV1(5), demoNdiMockV1(10, 1)});
+rep = did2.convert.migrationReport('collect', out.migrated);
+verifyEqual(testCase, rep.counts.documents, 2, 'the denominator');
+verifyEqual(testCase, rep.counts.not_migrated, 2);
+verifyEqual(testCase, sort({rep.not_migrated.document_id}), {'demo_1', 'demo_mock_1'});
+verifyEqual(testCase, unique({rep.not_migrated.why}), {'waits for its v2 home'});
+verifyTrue(testCase, all(contains({rep.not_migrated.reason}, '[demo class retires; v1 demo deferred]')));
 end
 
 % ===================== the value guard =====================================
 
-function testDemoUnsetValueIsOmittedNeverInvented(testCase)
-% The did_v1 template declares `"value": ""`. A document that never set one
-% carries that empty char, which V_eta's `double` field cannot hold. The field is
-% OMITTED -- `mustBeNonEmpty` is false, so an absent field is valid, and it says
-% exactly what the source said. Writing the schema's blank_value 0.0 instead
-% would invent a measurement that reads as real in every later query.
-out = runJ(demoNdiV1(''));
-verifyEmpty(testCase, out.quarantine);
-assertEqual(testCase, numel(out.migrated), 1, ...
-    'the demoNDI fold emitted no document; every assertion below would be vacuous');
-s = out.migrated{1}.toStruct();
-d = did2.document.blockOf(s, 'demo');   % either layout
-assertTrue(testCase, isstruct(d), 'no demo block was produced');
-verifyFalse(testCase, isfield(d, 'value'), ...
-    'an unset did_v1 value became a present field; 0 would read as a real measurement');
-% the rest of the fold still happened
-verifyEqual(testCase, did2.unittest.helpers.classKey(s), 'demo');
-verifyFalse(testCase, d.mock);
+function testAnUnsetValueIsCarriedAsWritten(testCase)
+% INVERTED from testDemoUnsetValueIsOmittedNeverInvented: nothing is
+% converted, so nothing can be invented; the template's empty value is kept
+% exactly as v1 wrote it
+verifyCarriedDeferred(testCase, demoNdiV1(''), 'carry-210');
 end
 
-function testDemoRefusesAValueItCannotHold(testCase)
-% GUARD, NOT GUESS -- and NOT a passthrough. A guarded passthrough is the usual
-% fallback in this package, and it is unavailable here: did-schema deletes
-% demo_ndi / demo_ndi_mock / mock from the built set, so a passed-through
-% document has no schema and quarantines with missingClass anyway. Failing by
-% name at least puts the field and the shape in the quarantine reason.
-out = runJ(demoNdiV1('a string nobody declared'));
-verifyEmpty(testCase, out.migrated);
-assertEqual(testCase, numel(out.quarantine), 1, ...
-    'the unmappable value did not quarantine; the assertions below would be vacuous');
-verifyEqual(testCase, out.quarantine(1).identifier, ...
-    'did2:convert:demoUnmappableValue');
-% demoNDI is read raw (did2.convert.rawV1Classes): the class keeps v1's name
-verifyEqual(testCase, out.quarantine(1).class_name, 'demoNDI');
-verifyTrue(testCase, contains(out.quarantine(1).reason, 'char'), ...
-    'the reason must name the shape that could not be held');
+function testAValueNoV2FieldCouldHoldIsCarriedNotQuarantined(testCase)
+% INVERTED from testDemoRefusesAValueItCannotHold, which asserted the fold
+% quarantined a text value (did2:convert:demoUnmappableValue): with no v2
+% `demo` there is no field to refuse it, so the document is carried as
+% deferred like any other
+verifyCarriedDeferred(testCase, demoNdiV1('a string nobody declared'), 'carry-210');
 end
 
 function testDemoRefusesAFieldItHasNoDestinationFor(testCase)
-% V_eta `demo` declares exactly `value` and `is_mock`. A did_v1 field outside
-% those two would be silently DROPPED by this fold, so it is never dropped.
 % Read raw (did2.convert.rawV1Classes), a field outside NDI's template carries
 % the document whole as v1 ([fields outside the template are malformed],
-% carry-100, Jess Haley, 2026-10-27), named in the note; before the switch the
-% fold refused it with an error (a quarantine).
+% carry-100, Jess Haley, 2026-10-27), named in the note; that check runs before
+% the deferred carry, so such a document is reported malformed
 v1 = demoNdiV1(5);
 v1.demoNDI.somethingNew = 'x';
 out = runJ(v1);
@@ -263,32 +185,39 @@ assertEqual(testCase, numel(out.migrated), 1);
 verifyEqual(testCase, char(out.migrated{1}.get('document_class.schema_version')), 'did_v1');
 d = strjoin(cellstr(out.summary.migration_notes.carried_as_v1.distinct_details), ' | ');
 verifyTrue(testCase, contains(d, '[carry-100]') && contains(d, 'demoNDI.somethingNew'), d);
+verifyFalse(testCase, contains(d, '[carry-210]'), d);
 end
 
-% ===================== under the real V_eta validator ======================
+% ===================== under the validator =================================
 
-function testDemoFoldValidatesUnderVEta(testCase)
-% THE CHECK THAT MATTERS MOST, and the one the unvalidated tests above cannot
-% make: does the body this fold produces actually satisfy `stable/demo.json`?
-% Both arms are run, because they produce different blocks (the mock arm consumes
-% three did_v1 blocks, the plain arm one) and a leftover from either would trip
-% the strict top-level check rather than anything asserted above.
-assumeVEtaSchemas(testCase);
+function testTheCarriedDemoDocumentsValidate(testCase)
+% INVERTED from testDemoFoldValidatesUnderVEta: with validation on, both
+% carried documents pass (a carried v1 document is checked as v1), and none
+% is quarantined
+did2.unittest.helpers.installSchemaPath(testCase, ...
+    'skipping the demo carry validation test');
+for v1 = {demoNdiV1(5), demoNdiMockV1(10, 1)}
+    out = runJValidated(v1{1});
+    verifyEqual(testCase, out.summary.quarantine_count, 0, reasonsOf(out));
+    assertEqual(testCase, numel(out.migrated), 1);
+    verifyEqual(testCase, char(out.migrated{1}.get('document_class.schema_version')), 'did_v1');
+end
+end
 
-out = runJValidated(demoNdiV1(5));
-verifyEqual(testCase, out.summary.quarantine_count, 0, reasonsOf(out));
-assertEqual(testCase, numel(out.migrated), 1, ...
-    'the demoNDI fold produced no validated document');
-verifyEqual(testCase, did2.unittest.helpers.classKey(out.migrated{1}), 'demo');
-verifyFalse(testCase, out.migrated{1}.get('demo.mock'));
-
-out = runJValidated(demoNdiMockV1(10, 1));
-verifyEqual(testCase, out.summary.quarantine_count, 0, reasonsOf(out));
-assertEqual(testCase, numel(out.migrated), 1, ...
-    'the demoNDIMock fold produced no validated document');
-verifyEqual(testCase, did2.unittest.helpers.classKey(out.migrated{1}), 'demo');
-verifyEqual(testCase, out.migrated{1}.get('demo.value'), 10);
-verifyTrue(testCase, out.migrated{1}.get('demo.mock'));
+function verifyCarriedDeferred(testCase, v1, row)
+% V1 is carried as its untouched v1 source, citing ROW as awaiting_home (V1
+% in the shape a corpus delivers, so a carry compares equal to its source)
+v1 = jsondecode(jsonencode(v1));
+[carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+label = sprintf('%s %s', v1.document_class.class_name, v1.base.id);
+verifyEmpty(testCase, out.quarantine, label);
+verifyTrue(testCase, carried, [label ': not carried as the untouched v1 source']);
+verifyTrue(testCase, contains(notes, ['[' row '] awaiting_home: ']), sprintf('%s: %s', label, notes));
+verifyTrue(testCase, contains(notes, '[demo class retires; v1 demo deferred]'), notes);
+for k = 1:numel(out.migrated)
+    verifyNotEqual(testCase, did2.unittest.helpers.classKey(out.migrated{k}), 'demo', ...
+        [label ': a v2 demo was written']);
+end
 end
 
 % ===================== `mock` needs no migrator ============================
@@ -315,15 +244,4 @@ assertFalse(testCase, isempty(which('did2.convert.migrators_j.demo_ndi_mock')), 
 verifyTrue(testCase, isempty(which('did2.convert.migrators_j.mock')), ...
     ['a migrator was added for the bare `mock` class -- read demo_ndi_mock.m''s ' ...
      'header first: it is written for a class no NDI writer constructs']);
-end
-
-function tf = isFlat(s)
-% a FLAT document: top-level `id` and no `base` block (did-schema #414)
-tf = isfield(s, 'id') && ~isfield(s, 'base');
-end
-
-function tf = hasBaseName(s)
-% a `base.name`: only a nested document has a `base` block; on a flat one the
-% top-level `name` is the demo's own (demo.name)
-tf = isfield(s, 'base') && isstruct(s.base) && isfield(s.base, 'name');
 end

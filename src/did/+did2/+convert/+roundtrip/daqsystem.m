@@ -1,4 +1,4 @@
-function [v1, spec] = daqsystem(bodies)
+function [v1, spec] = daqsystem(bodies, ctx)
 %DAQSYSTEM Rebuild a v1 `daqsystem` from what the migration made of it.
 %
 %   [V1, SPEC] = did2.convert.roundtrip.daqsystem(BODIES). V1 is the
@@ -33,6 +33,7 @@ function [v1, spec] = daqsystem(bodies)
 
 arguments
     bodies cell
+    ctx = []
 end
 
 CLASS = 'daqsystem';
@@ -40,6 +41,13 @@ spec = emptySpec();
 v1 = struct();
 if isscalar(bodies) && strcmp(classNameOf(bodies{1}), CLASS)
     v1 = undoOutbound(bodies{1});
+    return;
+end
+% once rigs are stated (did2.convert.rigsAreStated) the daqsystem became
+% its device entity and the facts stated about it ([DAQ setup is statements about the rig], [rig v1 ids by own
+% file; syncgraph rebuilt], Jess Haley, 2026-12-10/11; private/statedRigInverse)
+if ~any(cellfun(@(b) did2.convert.isAcquisitionConfiguration(classNameOf(b)), bodies)) && did2.convert.rigsAreStated()
+    [v1, spec] = statedRigInverse('daqsystem', bodies, ctx);
     return;
 end
 % the configuration under either class name ([acquisition configuration
@@ -112,6 +120,7 @@ dev = bodies{j};
 % base.session_id, which is rebuilt from the configuration
 [bodies, spec] = takeParticipation(bodies, spec, devIds{1}, ...
     char(did2.convert.sessionOf(bodies{k})));
+bodies = takeFileFormats(bodies, devIds{1});
 j = find(cellfun(@(b) isEntityOfType(b, 'device') ...
     && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), devIds{1}), bodies), 1);
 devEntity = ownBlockOf(dev, 'entity');   % either layout (did-schema #414)
@@ -124,6 +133,26 @@ for f = reshape(fieldnames(devEntity), 1, [])
     end
 end
 bodies(j) = [];
+end
+
+function bodies = takeFileFormats(bodies, deviceId)
+% The rig device's epoch file format assertions ([rig output file format
+% assertions], Jess Haley, 2026-12-11; migrators_j.daqsystem), removed from
+% BODIES: while the v1 configuration documents are still written beside them
+% (the v1 ids wait on the team, did-schema #414), they restate the v1
+% navigator's patterns and rebuild nothing of their own.
+keep = true(size(bodies));
+for i = 1:numel(bodies)
+    b = bodies{i};
+    if ~strcmp(classNameOf(b), 'assertion')
+        continue;
+    end
+    ids = edgeIds(b, 'entity_id');
+    if isscalar(ids) && strcmp(ids{1}, deviceId) && contains(jsonencode(b), '"epoch file format"')
+        keep(i) = false;
+    end
+end
+bodies = bodies(keep);
 end
 
 function id = firstId(body, name)

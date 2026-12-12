@@ -51,6 +51,12 @@ function setupOnce(testCase)
 % hold yet). A test that calls a migrator directly runs it the same way.
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+% the configuration shape: on a schema that keeps the configuration classes
+% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
+% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
+% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
+% tests the stated shape)
+did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 % ===================== family 1: file navigation ===========================
@@ -282,9 +288,18 @@ verifyEqual(testCase, sw.get('entity.name'), 'ndi.calc.vis.oridir');
 
 % the dedup key the deferred second pass will merge on
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.calc.vis.oridir@1.2');
-% the homepage rides on entity.global_identifier, scheme URL
-% (#88: a plain global identifier string)
-verifyEqual(testCase, cellstr(sw.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier'))), {'https://github.com/VH-Lab/NDI-matlab'});
+% CHANGED 2026-12-11 ([software components are named as their repo calls
+% them], Decided by Jess Haley, did-schema did_v2_go_forward_class_audit.md):
+% the calculator is a component "part of" its program, the software named from
+% app.url, which carries the url (entity.global_identifier, a plain string)
+% and the version; before, the url rode on the one software entity
+isProg = cellfun(@(d) strcmp(did2.unittest.helpers.classKey(d), 'software') ...
+    && strcmp(d.get('entity.name'), 'NDI-matlab'), out.migrated);
+verifyEqual(testCase, nnz(isProg), 1, 'the program the calculator is part of');
+prog = out.migrated{find(isProg, 1)};
+verifyEqual(testCase, cellstr(prog.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier'))), {'https://github.com/VH-Lab/NDI-matlab'});
+isPart = cellfun(@(d) strcmp(did2.unittest.helpers.classKey(d), 'directed_relation'), out.migrated);
+verifyGreaterThanOrEqual(testCase, nnz(isPart), 1, 'the component is part of its program');
 
 leaf = out.migrated{find(strcmp(names, 'orientation_direction_tuning_calculation'), 1)};
 verifyEqual(testCase, depValue(leaf.toStruct(), 'software_id'), sw.get('base.id'));

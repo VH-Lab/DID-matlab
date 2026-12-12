@@ -181,6 +181,61 @@ for one = {'MX', 'M'}
 end
 end
 
+function testAnObservationOnAnUnframedDateBelongsToItsEntitysSessions(testCase)
+% [a calendar-dated unframed time belongs to its entity's sessions] (Jess
+% Haley, 2026-12-11, as relayed to this build), case (a): an OBSERVATION
+% counts, not only a manipulation. OX, about M, is timed by an inline UTC
+% window on no frame (as the Haley observation of a plate filmed more than
+% once is): it belongs to every session of M (S1 and S2). OY, the same
+% window framed on S2, is read by its frame as before.
+obs = {'observation', 'interaction', 'statement', 'base'};
+win = dates('2024-01-03T09:00:00Z', '2024-01-03T09:30:00Z');
+docs = [instantGraph(), ...
+    fact('OX', obs, {'entity_id', 'M'}, 'timeValue', win), ...
+    fact('OY', obs, {'entity_id', 'M', 'frame_id', 'S2'}, 'timeValue', win)];
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'OX'))), ...
+    sort({'OX|S1|bare_date_manipulation'; 'OX|S2|bare_date_manipulation'}));
+verifyEqual(testCase, got(strcmp(rows.document_id, 'OY')), {'OY|S2|frame'});
+verifyEqual(testCase, report.by_kind.dated_manipulation, 1);
+alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, {'OX'}), true);
+verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, 'OX'))));
+end
+
+function testATimeCountedFromADateBelongsToItsEntitysSessions(testCase)
+% [a calendar-dated unframed time belongs to its entity's sessions], case
+% (b): a time with no frame and no date reading counts when its origin chain
+% ends at a calendar-dated time. TP (as the Haley pour time beforeTime
+% writes: seconds before its origin) has origin TS, a dated time on no frame
+% (the seeding time); MP, a manipulation of M at TP, belongs to every
+% session of M. MQ at TQ, whose origin is the framed T1, is not bare-dated:
+% it takes no session from that rule, and TP, TS and TQ stay unframed.
+docs = [instantGraph(), ...
+    fact('TS', {'time_reference', 'base'}, {}, 'timeValue', ...
+        struct('start', struct('datetime', '2024-01-01T08:00:00Z'))), ...
+    fact('TP', {'time_reference', 'base'}, {'origin_id', 'TS'}, 'timeValue', ...
+        struct('start', struct('seconds', -3600))), ...
+    fact('MP', {'manipulation', 'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'M', 'time_reference_id', 'TP'}), ...
+    fact('TQ', {'time_reference', 'base'}, {'origin_id', 'T1'}, 'timeValue', ...
+        struct('start', struct('seconds', -60))), ...
+    fact('MQ', {'manipulation', 'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'M', 'time_reference_id', 'TQ'})];
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'MP'))), ...
+    sort({'MP|S1|bare_date_manipulation'; 'MP|S2|bare_date_manipulation'}));
+verifyFalse(testCase, any(strcmp(got, 'MQ|S1|bare_date_manipulation')) ...
+    || any(strcmp(got, 'MQ|S2|bare_date_manipulation')), ...
+    'a chain ending at a framed time is not calendar-dated on no frame');
+verifyEqual(testCase, report.by_kind.dated_manipulation, 1);
+verifyFalse(testCase, any(ismember(rows.document_id, {'TP', 'TS', 'TQ'})), ...
+    'the times stay unframed');
+alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, {'MP'}), true);
+verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, 'MP'))));
+end
+
 function testAnInlineTimeNamesItsFrame(testCase)
 % [an interaction's time is shared or inline, and names its frame] (Jess
 % Haley, 2026-12-10): an interaction with an inline time (no
@@ -296,16 +351,57 @@ rows = did2.database.deriveSessionMembership(bare, passes(), [], true);
 verifyFalse(testCase, any(strcmp(rows.document_id, 'P')));
 end
 
-function testTheIndexWalksContextRelations(testCase)
-% [session index walks relations] (Jess Haley, 2026-12-11): an entity that
-% no interaction names and that states no "participates in" is in every
-% session of an entity it is related to through a relation whose binding row
-% passes `context`, transitively, either direction; only where membership is
-% stated. Here the patch PA participates in S1 and is located in the plate
-% PL; the cohort G is located in PL, so PL and then G are in S1. M, named by
-% interactions in S1 and S2, is located in Z (in S3 by participates_in) and
-% is not walked: an entity with a session of its own keeps it. Y is related
-% to PL by a relation that passes nothing and gets no session.
+function testACarriedV1DocumentPlacesTheEntityItNames(testCase)
+% T21 ([tenets T21 and T22], Jess Haley, 2026-12-11): a device is placed by
+% the documents that name it, and [a carried v1 document naming a device is
+% a link] (2026-11-30): a document carried whole as v1 that names a device
+% keeps its element (20211116: vhvis_spike2, named only by its carried
+% stimulus presentations). With membership stated, an entity a carried v1
+% document names is in that document's base.session_id (VIA v1_link); the
+% v1 document keeps its own; with STATED false nothing changes
+docs = [instantGraph(), ...
+    fact('DV', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('V1', {'stimulus_presentation'}, {'stimulus_element_id', 'DV'}, ...
+        'v1', true, 'v1Session', 'S2'), ...
+    fact('V0', {'stimulus_presentation'}, {'stimulus_element_id', 'DV'}, ...
+        'v1', true, 'v1Session', '')];
+[rows, report, deps] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, report.documents, numel(docs), 'the denominator');
+verifyTrue(testCase, any(strcmp(got, 'DV|S2|v1_link')), 'the device is in the v1 document''s session');
+verifyEqual(testCase, numel(got(startsWith(got, 'DV|'))), 1, ...
+    'a v1 document with no base.session_id places nothing');
+verifyTrue(testCase, any(strcmp(got, 'V1|S2|base.session_id')), 'the v1 document keeps its own');
+dd = deps.dep(strcmp(deps.document_id, 'DV'));
+verifyTrue(testCase, any(strcmp(dd, 'V1')) && any(strcmp(dd, 'in:DV')), ...
+    'the device read the v1 document, so adding or removing it re-derives the device');
+% derived incrementally, with every other document preset, DV is the same
+again = did2.database.deriveSessionMembership(docs, passes(), ...
+    presetFrom(rows, docs, {'DV'}), true);
+verifyEqual(testCase, sort(keysOf(again)), sort(got(startsWith(got, 'DV|'))));
+% did-schema main (STATED false): the rule does not apply
+rows = did2.database.deriveSessionMembership(docs, passes(), [], false);
+verifyFalse(testCase, any(strcmp(rows.document_id, 'DV')));
+end
+
+function testTheIndexWalksRelationsByLinkAndContainment(testCase)
+% [session index walks relations], [session placement is its own column],
+% [relations place by link and by containment] (Jess Haley, 2026-12-11): an
+% entity that no interaction names and that states no "participates in" is
+% placed by its relations, whatever their `passes`: (1) on every relation the
+% parent (each end of an undirected one) is in the sessions of the child
+% (VIA relation_link); (2) on a row whose `places_child_in_parent_sessions`
+% says yes, the child is also in the parent's sessions (VIA
+% relation_containment); a parent of a session-less kind is not placed;
+% transitively; only where membership is stated.
+% Here the patch PA participates in S1 and is located in the plate PL, so PL
+% is in S1 by link; the cohort GC is located in PL (a containment row), so
+% GC is in S1 by containment. PA is an instance of the strain ST (no
+% containment) and is paired with K (undirected), so ST and K are in S1 by
+% link. PA is the subject of the protocol PR, a session-less kind: PR gets no
+% session. M, named by interactions in S1 and S2, is located in Z (in S3 by
+% participates_in): neither is walked. Y is connected to PL by a row that is
+% not marked here: PL takes Y's sessions (none), Y takes none of PL's.
 pin = struct('node', 'RO:0000056', 'name', 'participates in');
 loc = term('RO:0001025');
 docs = [instantGraph(), ...
@@ -315,34 +411,208 @@ docs = [instantGraph(), ...
     fact('GC', {'entity', 'base'}, {}, 'type', term('NCIT:C43359')), ...
     fact('Z', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
     fact('Y', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('ST', {'entity', 'base'}, {}, 'type', term('NCIT:C14419')), ...
+    fact('K', {'entity', 'base'}, {}, 'type', term('OBI:0001876')), ...
+    fact('PR', {'entity', 'base'}, {}, 'type', term('OBI:0000272')), ...
     fact('PAp', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'S1'}, 'relation', pin), ...
     fact('Zp', {'directed_relation', 'relation', 'base'}, {'child_id', 'Z', 'parent_id', 'S3'}, 'relation', pin), ...
     fact('PAl', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'PL'}, 'relation', loc), ...
     fact('GCl', {'directed_relation', 'relation', 'base'}, {'child_id', 'GC', 'parent_id', 'PL'}, 'relation', loc), ...
     fact('Ml', {'directed_relation', 'relation', 'base'}, {'child_id', 'M', 'parent_id', 'Z'}, 'relation', loc), ...
     fact('Yn', {'directed_relation', 'relation', 'base'}, {'child_id', 'Y', 'parent_id', 'PL'}, ...
-        'relation', term('RO:0002170'))];
-p = containers.Map({'RO:0002350', 'RO:0001025', 'RO:0002170'}, {'distributive', 'context', 'nothing'});
-[rows, report, deps] = did2.database.deriveSessionMembership(docs, p, [], true);
+        'relation', term('RO:0002170')), ...
+    fact('PAi', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'ST'}, ...
+        'relation', term('EMPTY:0000382')), ...
+    fact('PAk', {'undirected_relation', 'relation', 'base'}, {'relatum_id', 'PA', 'relatum_id', 'K'}, ...
+        'relation', term('EMPTY:0000380')), ...
+    fact('PAs', {'directed_relation', 'relation', 'base'}, {'child_id', 'PA', 'parent_id', 'PR'}, ...
+        'relation', term('schema:subjectOf'))];
+% every row passes nothing (but member of): the walk does not read `passes`
+p = containers.Map({'RO:0002350', 'RO:0001025', 'RO:0002170'}, {'distributive', 'nothing', 'nothing'});
+place = placement({'RO:0001025', 'BFO:0000050'}, {'OBI:0000272', 'IAO:0000010'});
+[rows, report, deps] = did2.database.deriveSessionMembership(docs, p, [], true, place);
 got = keysOf(rows);
-verifyTrue(testCase, any(strcmp(got, 'PL|S1|relation_context')), 'the plate, from its patch');
-verifyTrue(testCase, any(strcmp(got, 'GC|S1|relation_context')), 'the cohort, through the plate');
+verifyTrue(testCase, any(strcmp(got, 'PL|S1|relation_link')), 'the plate, from its patch');
+verifyTrue(testCase, any(strcmp(got, 'GC|S1|relation_containment')), 'the cohort, in its plate');
+verifyFalse(testCase, any(strcmp(got, 'GC|S1|relation_link')), 'the cohort points at the plate');
+verifyTrue(testCase, any(strcmp(got, 'ST|S1|relation_link')), 'the strain, from its instance');
+verifyTrue(testCase, any(strcmp(got, 'K|S1|relation_link')), 'the other end of an undirected relation');
+verifyFalse(testCase, any(startsWith(got, 'PR|')), 'a session-less parent is not placed');
+verifyEqual(testCase, sort(got(startsWith(got, 'PA|'))), {'PA|S1|participates_in'}, ...
+    'the patch keeps its own session');
 verifyFalse(testCase, any(startsWith(got, 'M|S3|')), 'an entity an interaction names is not walked');
 verifyTrue(testCase, any(strcmp(got, 'Z|S3|participates_in')));
 verifyFalse(testCase, any(startsWith(got, 'Z|S1|')) || any(startsWith(got, 'Z|S2|')), ...
     'an entity that states participates_in is not walked');
-verifyFalse(testCase, any(startsWith(got, 'Y|')), 'a relation passing nothing is not walked');
-verifyEqual(testCase, report.context_walked, 2, 'two entities walked');
+verifyFalse(testCase, any(startsWith(got, 'Y|')), 'a child of an unmarked row takes nothing');
+% the group G of instantGraph, parent of member_of from M, is placed by link
+verifyTrue(testCase, any(strcmp(got, 'G|S1|relation_link')) && any(strcmp(got, 'G|S2|relation_link')));
+verifyEqual(testCase, report.relation_walked, 5, 'PL, GC, ST, K and G walked');
+verifyEqual(testCase, report.link_walked, 4);
+verifyEqual(testCase, report.containment_walked, 1);
 gd = deps.dep(strcmp(deps.document_id, 'GC'));
 verifyTrue(testCase, any(strcmp(gd, 'GCl')) && any(strcmp(gd, 'PL')), ...
     'the cohort read the relation and the plate');
-% derived incrementally, every other document preset, the cohort is the same
-again = did2.database.deriveSessionMembership(docs, p, presetFrom(rows, docs, {'GC'}), true);
+% derived incrementally, every other document preset, each is the same
 full = sort(got);
-verifyEqual(testCase, sort(keysOf(again)), full(startsWith(full, 'GC|')));
+for one = {'GC', 'PL', 'ST', 'K', 'G'}
+    again = did2.database.deriveSessionMembership(docs, p, presetFrom(rows, docs, one), true, place);
+    verifyEqual(testCase, sort(keysOf(again)), full(startsWith(full, [one{1} '|'])), one{1});
+end
+% with connected to marked, Y is in the plate's sessions
+place2 = placement({'RO:0001025', 'BFO:0000050', 'RO:0002170'}, {'OBI:0000272'});
+rows = did2.database.deriveSessionMembership(docs, p, [], true, place2);
+verifyTrue(testCase, any(strcmp(keysOf(rows), 'Y|S1|relation_containment')));
+% with no placement columns (a registry without them) only the link applies
+rows = did2.database.deriveSessionMembership(docs, p, [], true);
+got = keysOf(rows);
+verifyTrue(testCase, any(strcmp(got, 'PL|S1|relation_link')));
+verifyFalse(testCase, any(startsWith(got, 'GC|')));
 % without stated membership nothing is walked
-rows = did2.database.deriveSessionMembership(docs, p, [], false);
-verifyFalse(testCase, any(strcmp(keysOf(rows), 'PL|S1|relation_context')));
+rows = did2.database.deriveSessionMembership(docs, p, [], false, place);
+verifyFalse(testCase, any(strcmp(keysOf(rows), 'PL|S1|relation_link')));
+end
+
+function testTheWalkFillsInOnly(testCase)
+% [the walk fills in only; group-framed statements] (Jess Haley, 2026-12-11,
+% item 1): an entity that states its own sessions keeps exactly those; the
+% walk gives sessions only to what has none of its own. Here PL is in S2 by
+% "participates in", and every relation below is a containment row (`located
+% in`, `part of`), which would otherwise place its child in PL's sessions.
+% The subject P (in S1 by participates in), the entity N (named by an
+% observation framed by the epoch EP, in S1) and the epoch EP itself (part
+% of S1) are each the child of such a row to PL, and none is placed in S2;
+% the observation ON and its time are never walked. U, which states nothing,
+% is placed in S2 by the same kind of row (the control).
+pin = struct('node', 'RO:0000056', 'name', 'participates in');
+loc = term('RO:0001025');
+docs = [instantGraph(), ...
+    fact('EP', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383')), ...
+    fact('EPi', {'directed_relation', 'relation', 'base'}, {'child_id', 'EP', 'parent_id', 'S1'}, ...
+        'relation', term('schema:isPartOf')), ...
+    fact('P', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('N', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('U', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('PL', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('TN', {'time_reference', 'base'}, {'frame_id', 'EP'}, 'timeValue', ...
+        struct('start', struct('seconds', 1), 'end', struct('seconds', 2))), ...
+    fact('ON', {'observation', 'interaction', 'statement', 'base'}, {'entity_id', 'N', 'time_reference_id', 'TN'}), ...
+    fact('Pp', {'directed_relation', 'relation', 'base'}, {'child_id', 'P', 'parent_id', 'S1'}, 'relation', pin), ...
+    fact('PLp', {'directed_relation', 'relation', 'base'}, {'child_id', 'PL', 'parent_id', 'S2'}, 'relation', pin), ...
+    fact('Pl', {'directed_relation', 'relation', 'base'}, {'child_id', 'P', 'parent_id', 'PL'}, 'relation', loc), ...
+    fact('Nl', {'directed_relation', 'relation', 'base'}, {'child_id', 'N', 'parent_id', 'PL'}, 'relation', loc), ...
+    fact('EPl', {'directed_relation', 'relation', 'base'}, {'child_id', 'EP', 'parent_id', 'PL'}, ...
+        'relation', term('BFO:0000050')), ...
+    fact('Ul', {'directed_relation', 'relation', 'base'}, {'child_id', 'U', 'parent_id', 'PL'}, 'relation', loc)];
+place = placement({'RO:0001025', 'BFO:0000050'}, {});
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], true, place);
+got = keysOf(rows);
+verifyEqual(testCase, sort(got(startsWith(got, 'P|'))), {'P|S1|participates_in'}, ...
+    'a subject that participates in a session keeps exactly that session');
+verifyEqual(testCase, sort(got(startsWith(got, 'N|'))), {'N|S1|interaction'}, ...
+    'an entity an interaction names keeps the sessions of the interaction''s time frame');
+verifyEqual(testCase, sort(got(startsWith(got, 'EP|'))), {'EP|S1|included_in'}, ...
+    'an epoch keeps the session it is part of');
+verifyEqual(testCase, sort(got(startsWith(got, 'ON|'))), {'ON|S1|time_reference'}, ...
+    'an interaction keeps the sessions of its time frame');
+verifyEqual(testCase, sort(got(startsWith(got, 'TN|'))), {'TN|S1|frame'});
+verifyEqual(testCase, sort(got(startsWith(got, 'U|'))), {'U|S2|relation_containment'}, ...
+    'the control: an entity that states nothing is placed by the same row');
+verifyFalse(testCase, any(endsWith(got, '|relation_link') & ~startsWith(got, 'G|')), ...
+    'only the group G is placed by link (the plate PL states its session)');
+verifyEqual(testCase, report.containment_walked, 1, 'U only');
+end
+
+function testAStatementFramedByAGroupTakesTheGroupsSessions(testCase)
+% [the walk fills in only; group-framed statements] (Jess Haley, 2026-12-11,
+% item 2): a statement whose time frame is a group is in the group's
+% sessions, as one framed by a session or an epoch is in its own. The epoch
+% group GE has the epochs E1 (part of S1) and E2 (part of S2) as members, so
+% the walk places it in S1 and S2. The wiring time TW is framed by GE ([one
+% epoch group per distinct epoch set]): TW, the manipulation OI timed by it
+% and the observation OJ framed inline by GE are in S1 and S2; the device PB
+% that OI names takes OI's sessions and states them (it is not walked: its
+% `located in` PL3, in S3, gives it nothing), and the strain Q that PB is an
+% instance of is placed by the walk from PB. The wiring relation W (probe PR
+% connected to rig RG, timed by TW) takes its ends' sessions as before.
+pin = struct('node', 'RO:0000056', 'name', 'participates in');
+isPart = term('schema:isPartOf');
+mem = term('RO:0002350');
+secs = struct('start', struct('seconds', 0), 'end', struct('seconds', 10));
+docs = [instantGraph(), ...
+    fact('S3', {'entity', 'base'}, {}, 'type', term('NCIT:C67447')), ...
+    fact('E1', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383')), ...
+    fact('E2', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383')), ...
+    fact('E1i', {'directed_relation', 'relation', 'base'}, {'child_id', 'E1', 'parent_id', 'S1'}, 'relation', isPart), ...
+    fact('E2i', {'directed_relation', 'relation', 'base'}, {'child_id', 'E2', 'parent_id', 'S2'}, 'relation', isPart), ...
+    fact('GE', {'entity', 'base'}, {}, 'type', term('NCIT:C43359')), ...
+    fact('E1m', {'directed_relation', 'relation', 'base'}, {'child_id', 'E1', 'parent_id', 'GE'}, 'relation', mem), ...
+    fact('E2m', {'directed_relation', 'relation', 'base'}, {'child_id', 'E2', 'parent_id', 'GE'}, 'relation', mem), ...
+    fact('TW', {'time_reference', 'base'}, {'frame_id', 'GE'}, 'timeValue', secs), ...
+    fact('RG', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('RGp', {'directed_relation', 'relation', 'base'}, {'child_id', 'RG', 'parent_id', 'S1'}, 'relation', pin), ...
+    fact('PR', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('W', {'directed_relation', 'relation', 'base'}, ...
+        {'child_id', 'PR', 'parent_id', 'RG', 'time_reference_id', 'TW'}, 'relation', term('RO:0002170')), ...
+    fact('PB', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('OI', {'manipulation', 'interaction', 'statement', 'base'}, {'entity_id', 'PB', 'time_reference_id', 'TW'}), ...
+    fact('OJ', {'observation', 'interaction', 'statement', 'base'}, {'entity_id', 'M', 'frame_id', 'GE'}, ...
+        'timeValue', secs), ...
+    fact('PL3', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('PL3p', {'directed_relation', 'relation', 'base'}, {'child_id', 'PL3', 'parent_id', 'S3'}, 'relation', pin), ...
+    fact('PBl', {'directed_relation', 'relation', 'base'}, {'child_id', 'PB', 'parent_id', 'PL3'}, ...
+        'relation', term('RO:0001025')), ...
+    fact('Q', {'entity', 'base'}, {}, 'type', term('NCIT:C14419')), ...
+    fact('PBq', {'directed_relation', 'relation', 'base'}, {'child_id', 'PB', 'parent_id', 'Q'}, ...
+        'relation', term('EMPTY:0000382'))];
+place = placement({'RO:0001025', 'RO:0002170'}, {});
+[rows, report, deps] = did2.database.deriveSessionMembership(docs, passes(), [], true, place);
+got = keysOf(rows);
+both = @(id, via) sort({sprintf('%s|S1|%s', id, via); sprintf('%s|S2|%s', id, via)});
+verifyEqual(testCase, sort(got(startsWith(got, 'GE|'))), both('GE', 'relation_link'), ...
+    'the group, placed by its members');
+verifyEqual(testCase, sort(got(startsWith(got, 'TW|'))), both('TW', 'frame'), ...
+    'a time framed by a group is in the group''s sessions');
+verifyEqual(testCase, sort(got(startsWith(got, 'OI|'))), both('OI', 'time_reference'), ...
+    'an interaction timed by it');
+verifyEqual(testCase, sort(got(startsWith(got, 'OJ|'))), both('OJ', 'frame'), ...
+    'an interaction whose inline time is framed by a group');
+verifyEqual(testCase, sort(got(startsWith(got, 'PB|'))), both('PB', 'interaction'), ...
+    'the entity the interaction names states its sessions and is not walked');
+verifyEqual(testCase, sort(got(startsWith(got, 'Q|'))), both('Q', 'relation_link'), ...
+    'a walked entity reads an entity placed by a group-framed interaction');
+verifyEqual(testCase, sort(got(startsWith(got, 'PR|'))), {'PR|S1|relation_containment'}, ...
+    'the wired probe, in its rig''s sessions ([wiring places a probe in its rig''s sessions])');
+verifyEqual(testCase, report.group_frames, 2, 'TW and OJ');
+verifyEqual(testCase, report.unresolved_frames, 0);
+verifyTrue(testCase, any(strcmp(deps.dep(strcmp(deps.document_id, 'TW')), 'GE')), ...
+    'the time read its group');
+verifyTrue(testCase, any(strcmp(deps.dep(strcmp(deps.document_id, 'PB')), 'OI')), ...
+    'the entity read the interaction');
+% derived incrementally, every other document preset, each is the same
+full = sort(got);
+for one = {'GE', 'TW', 'OI', 'OJ', 'PB', 'Q', 'W'}
+    again = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, one), true, place);
+    verifyEqual(testCase, sort(keysOf(again)), full(startsWith(full, [one{1} '|'])), one{1});
+end
+% without stated membership a group frame is unresolved, as before
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], false, place);
+verifyFalse(testCase, any(ismember(rows.document_id, {'TW', 'OJ', 'GE'})));
+verifyEqual(testCase, report.group_frames, 0);
+verifyEqual(testCase, report.unresolved_frames, 2);
+end
+
+function place = placement(both, sessionLessNodes)
+% the struct did2.database.relationPlacement returns: the relation nodes
+% whose row places its child in its parent's sessions, and the session-less
+% entity types
+place = did2.database.relationPlacement('');
+for k = 1:numel(both)
+    place.both(both{k}) = true;
+end
+place.found = true;
+place.sessionLess.type_nodes = sessionLessNodes;
+place.sessionLess.found = true;
 end
 
 % ---- helpers ----

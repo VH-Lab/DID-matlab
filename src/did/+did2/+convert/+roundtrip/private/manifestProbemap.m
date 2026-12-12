@@ -104,9 +104,10 @@ if isempty(ctx)
     return;
 end
 nav = firstEdge(manifest, 'epoch_file_pattern_id');
+rigDevice = firstEdge(manifest, 'acquisition_system_id');
 epochId = firstEdge(manifest, 'epoch_id');
-if isempty(nav) || isempty(epochId)
-    why{end+1} = 'the manifest names no epoch_file_pattern_id or no epoch_id';
+if (isempty(nav) && isempty(rigDevice)) || isempty(epochId)
+    why{end+1} = 'the manifest names no epoch_file_pattern_id (or acquisition_system_id) or no epoch_id';
     return;
 end
 epoch = ctxDoc(ctx, epochId);
@@ -122,6 +123,13 @@ end
 % docs/plans/did_v2_standing_wiring_plan.md). Both shapes are read.
 systems = {};
 wiredTo = {};
+if ~isempty(rigDevice)
+    % once rigs are stated the manifest names its rig's device
+    % (`acquisition_system_id`; [clock alignment edge names] (2), Jess Haley,
+    % 2026-12-11), which is the system and the wiring's parent at once
+    systems{end+1} = rigDevice;
+    wiredTo{end+1} = rigDevice;
+end
 for k = ctxReferrers(ctx, nav)
     b = ctx.docs{k};
     if did2.convert.isAcquisitionConfiguration(classNameOf(b)) ...

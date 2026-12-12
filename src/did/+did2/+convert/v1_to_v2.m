@@ -306,6 +306,13 @@ batchElementSubjects = did2.convert.elementSubjects('snapshot');   % result.elem
 % subject]).
 did2.convert.fitInputSubjects('reset');
 did2.convert.fitInputSubjects('load', bodies);
+% The `ontologyLabel` node on each document of this batch, read by
+% migrators_j.image_stack: an image's label is its variable, and a labelled
+% mask migrates (Decided by Jess Haley, 2026-12-11 [an image's label is its
+% variable]; 2026-12-12 [labelled masks migrate; maps wait for the dataset
+% map]).
+did2.convert.imageLabels('reset');
+did2.convert.imageLabels('load', bodies);
 % The channel counts every n-trode's epochprobemap rows name, and its
 % geometry's site counts, read by migrators_j.element for the n-trode's
 % "number of electrodes" ([n-trode count from the channel list], Jess Haley,
@@ -317,6 +324,23 @@ did2.convert.nTrodeElectrodeCounts('load', bodies);
 % ([dataset-specific logic leaves the generic migration]).
 did2.convert.probemapSubjects('reset');
 did2.convert.probemapSubjects('load', bodies);
+% The v1 navigators and readers, read by migrators_j.daqsystem to state the
+% rig's epoch file format assertions ([rig output file format assertions],
+% Jess Haley, 2026-12-11): a v1 daqsystem names them by id only.
+% Inside a batch pass (did2.convert.sessionLedger('inPass')) the pass's
+% sub-batch is ADDED to the index rather than replacing it: the rig of a
+% re-migrated document (a syncrule_mapping epochMint folds, a v1 id a rig
+% plan places) is named by documents of the whole batch, not of the sub-batch.
+if ~did2.convert.sessionLedger('inPass')
+    did2.convert.rigFileKinds('reset');
+end
+did2.convert.rigFileKinds('load', bodies);
+% Where each v1 rig's ids go once rigs are stated (did2.convert.rigPlans;
+% [rig v1 ids by own file; syncgraph rebuilt], Jess Haley, 2026-12-11),
+% handed on as result.rig_plans: a batch pass's own v1_to_v2 call reloads the
+% index with its sub-batch only. Empty on a schema that keeps the
+% configuration classes.
+batchRigPlans = did2.convert.rigPlans();
 % The sessions with a v1 epochfiles_ingested, read by migrators_j.element,
 % which builds no `element type` statement for a probe of a kind several types
 % share in such a session and records it instead ([patch element type no
@@ -1157,6 +1181,9 @@ result.migration_report = did2.convert.migrationReport('collect', migrated);
 % relation, and a later v1_to_v2 call resets did2.convert.elementSubjects
 % (see its 'snapshot').
 result.element_subjects = batchElementSubjects;
+% Every v1 rig's plan, taken when this call loaded its indexes
+% (did2.convert.rigPlans), for the batch passes.
+result.rig_plans = batchRigPlans;
 % The `element type` statements pass 1 did not build ([patch element type no
 % longer built], Jess Haley, 2026-11-30), handed on to
 % did2.convert.resolveEpochProbemap, which builds the ones it keeps; taken now,
@@ -1166,6 +1193,12 @@ result.deferred_element_types = did2.convert.deferredElementTypes('snapshot');
 % keeping an `element type` statement ([element type not rebuilt carries the
 % element], Jess Haley, 2026-11-30), counted for the batch pass's report.
 result.element_type_carries = did2.convert.deferredElementTypes('carries');
+% The v1 elements migrators_j.element carried whole as malformed under
+% carry-170, handed on to did2.convert.resolveEpochProbemap: Decided by Jess
+% Haley, 2026-12-11 [an epoch file kept for a malformed element is malformed]
+% (did-schema did_v2_go_forward_class_audit.md); taken now, before a batch
+% pass's own v1_to_v2 call resets the store.
+result.elements_carried_malformed = did2.convert.probemapSubjects('carried');
 
 % PHASE 1, REPORT-ONLY (V_eta_ground_truth_plan.md). Count the data that
 % migrates away without a trace: required depends_on edges left empty, and

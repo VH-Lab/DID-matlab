@@ -56,6 +56,15 @@ function tests = testMigratorsJClockAlignment
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: on a schema that keeps the configuration classes
+% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
+% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
+% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
+% tests the stated shape)
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 % ===================== fixtures (from the WRITER) ==========================
 
 function v1 = syncruleFixture(kind)
@@ -314,6 +323,43 @@ verifyEqual(testCase, p.syncfilename, 'syncfile.txt');
 verifyEqual(testCase, p.number_fullpath_matches, 1);
 end
 
+
+% Decided by Jess Haley, 2026-12-11 (did-schema did_v2_go_forward_class_audit.md):
+% [rig clock alignment shape] (2) a `filefind` rule becomes a directed_relation
+% from daqsystem1's rig (child) to daqsystem2's rig (parent), its method the
+% synchronization file technique with number_fullpath_matches as a parameter,
+% and no file name; [clock alignment terms] (1) EMPTY:0000440, (2)
+% EMPTY:0000558. Once the batch pass has resolved the two systems
+% (resolved_acquisition_system_id, did2.convert.resolveClockAlignment), the
+% migrator writes it beside the configuration.
+function testAResolvedFilefindRuleRelatesItsTwoRigs(testCase)
+v1 = syncruleFixture('filefind');
+v1.depends_on = struct('name', {'resolved_acquisition_system_id', 'resolved_acquisition_system_id'}, ...
+    'value', {'sys_a', 'sys_b'});
+bodies = did2.convert.migrators_j.syncrule(v1);
+rels = bodies(cellfun(@(b) strcmp(did2.unittest.helpers.classKey(b), 'directed_relation'), bodies));
+assertNumElements(testCase, rels, 1, 'one rig relation');
+t = jsonencode(rels{1});
+verifyTrue(testCase, contains(t, '"EMPTY:0000440"'));
+verifyTrue(testCase, contains(t, '"EMPTY:0000558"'), 'the synchronization file technique');
+verifyTrue(testCase, contains(t, '"EMPTY:0000431"'), 'number_fullpath_matches as its setting');
+verifyFalse(testCase, contains(t, 'syncfile.txt'), 'the file name is not stored');
+deps = rels{1}.depends_on;
+child = edgeTarget(deps, 'child_id');
+parent = edgeTarget(deps, 'parent_id');
+verifyNotEmpty(testCase, child);
+verifyNotEqual(testCase, child, parent);
+% the stamped ends ARE the rigs' devices (resolveClockAlignment stamps each
+% acquisition_system's device_id), so the relation names them, not an id
+% minted from them, which no document holds
+verifyEqual(testCase, child, 'sys_a', 'daqsystem1''s rig is the child');
+verifyEqual(testCase, parent, 'sys_b', 'daqsystem2''s rig is the parent');
+% a filematch rule names no rigs and states no relation here (its direction
+% is a team question, did-schema #414)
+m = syncruleFixture('filematch');
+mb = did2.convert.migrators_j.syncrule(m);
+verifyFalse(testCase, any(cellfun(@(b) contains(jsonencode(b), '"EMPTY:0000440"'), mb)));
+end
 
 function testFilematchBecomesAChannellessConfiguration(testCase)
 % A filematch rule (no devices, a file criterion) folds to a channel-less
@@ -840,5 +886,20 @@ v = {};
 deps = depsOf(doc);
 for k = 1:numel(deps)
     if strcmp(deps(k).name, name); v{end+1} = deps(k).value; end %#ok<AGROW>
+end
+end
+
+function v = edgeTarget(deps, name)
+%EDGETARGET One edge's target from a depends_on struct array: did2.build
+%   spells it `document_id` (did2.build.document), a raw v1-shaped edge `value`.
+v = '';
+d = deps(strcmp({deps.name}, name));
+if ~isscalar(d)
+    return;
+end
+if isfield(d, 'document_id') && ~isempty(d.document_id)
+    v = char(d.document_id);
+elseif isfield(d, 'value')
+    v = char(d.value);
 end
 end

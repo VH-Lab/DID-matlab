@@ -179,7 +179,9 @@ for k = 1:numel(out)
             && isfield(b.document_class, 'class_name')
         cn = char(b.document_class.class_name);
     end
-    if strcmp(cn, 'acquisition_reader')
+    % a converted reader: its `acquisition_reader`, or, once rigs are
+    % stated, the format assertion that keeps its id (jRigSuccessor)
+    if any(strcmp(cn, {'acquisition_reader', 'assertion'}))
         tf = false;
         return;
     end

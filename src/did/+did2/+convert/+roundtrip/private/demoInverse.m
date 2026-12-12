@@ -9,6 +9,11 @@ function [v1, spec] = demoInverse(bodies, v1Class)
 %   demoNDI.value is demo.value; for demoNDIMock, mock.ismock is
 %   demo.mock and the demoNDIMock block is empty, as the template has it.
 %
+%   Since [demo class retires; v1 demo deferred] (Jess Haley, 2026-12-11,
+%   did-schema did_v2_go_forward_class_audit.md) the migrators carry these
+%   documents whole as v1 (carry-210, carry-211) and the fold is removed; this
+%   inverse stays for `demo` documents migrated before then.
+%
 %   See also did2.convert.roundtrip.demoNDI, did2.convert.roundtrip.demoNDIMock.
 
 spec = emptySpec();

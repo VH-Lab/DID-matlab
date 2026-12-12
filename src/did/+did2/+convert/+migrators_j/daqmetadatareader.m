@@ -126,6 +126,16 @@ if jRawCarry('daqmetadatareader', src, collision, unplaced, 'carry-100')
     return;
 end
 
+% [rig v1 ids go to their assertions] (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
+% retires `epoch_parameter_reader` the metadata reader's id goes to the format
+% assertion of the file it reads (jRigSuccessor); [PRED rigs settled] (1): a
+% RayoLabStims reader keeps no id.
+if did2.convert.rigsAreStated()
+    bodies = jRigSuccessor(preBody, src, 'daqmetadatareader');
+    return;
+end
+
 blk = struct();
 if isfield(preBody, 'daqmetadatareader') && isstruct(preBody.daqmetadatareader) ...
         && isscalar(preBody.daqmetadatareader)
