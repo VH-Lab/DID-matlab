@@ -141,6 +141,10 @@ p = arrayfun(@(e) double(e.power), c);
 v = arrayfun(@(e) double(e.numeric), c);
 verifyEqual(testCase, v(p == 1), 1, 'slope');
 verifyEqual(testCase, v(p == 0), 0, 'intercept');
+% [clock shift is in om:second-Time] (did_v2_go_forward_class_audit.md): the intercept
+% is in om:second-Time; the slope has no unit
+icpt = c(p == 0);
+verifyEqual(testCase, char(icpt.unit.node), 'om:second-Time', 'the intercept''s unit');
 txt = jsonencode(ca.toStruct());
 verifyTrue(testCase, contains(txt, 'STATO:0000656') && contains(txt, 'STATO:0000657'));
 verifyFalse(testCase, contains(txt, '"cost"'), '[field meanings batch 2] (3): no cost');
