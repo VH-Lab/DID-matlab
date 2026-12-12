@@ -228,7 +228,20 @@ inputNames = did2.convert.inputEdgeNames(inputs, ...
 inputOf = @(nm) firstId(inputs(strcmp(inputNames, nm)));
 names = {'element_id', 'stimulator_id', 'stimulus_control_id', ...
     'stimulus_presentation_id', 'stimulus_response_scalar_parameters_id'};
-values = {firstId(edgeIds(calc, 'entity_id')), firstId(edgeIds(calc, 'instrument_id')), ...
+% [a response reaches its stimulator through its presentation] (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): "the response
+% calculation writes no `instrument_id`; the v1 rebuild takes `stimulator_id`
+% from the `instrument_id` of its input presentation". A response that still
+% names its instrument (one migrated before the edge left `calculation`) is
+% read as it is.
+stimulator = firstId(edgeIds(calc, 'instrument_id'));
+if isempty(stimulator) && ~isempty(inputOf('stimulus_presentation_id'))
+    pres = docIn(bodies, ctx, inputOf('stimulus_presentation_id'));
+    if ~isempty(pres)
+        stimulator = firstId(edgeIds(pres, 'instrument_id'));
+    end
+end
+values = {firstId(edgeIds(calc, 'entity_id')), stimulator, ...
     inputOf('stimulus_control_id'), inputOf('stimulus_presentation_id'), ...
     firstId(edgeIds(calc, 'method_id'))};
 known = {'stimulus_presentation_id', 'stimulus_control_id'};

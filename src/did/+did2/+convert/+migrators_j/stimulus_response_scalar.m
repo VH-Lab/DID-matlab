@@ -354,7 +354,7 @@ calc = jStatement(body, 'calculation', subjectId, ...
     'ValueKind', 'harmonic_component', ...
     'Dimensions', dims, 'Covariates', covs, ...
     'TimeReferenceIds', {did2.document.idOf(anchor)}, ...
-    'InstrumentId', jDependency(body, 'stimulator_id'), ...
+    'InstrumentId', stimulatorEdge(body), ...
     'InputIds', [inputs, derivedFrom], ...
     'SoftwareId', swId, ...
     'OperatingSystemId', osId, ...
@@ -499,5 +499,22 @@ for k = 1:numel(names)
         v = block.(names{k});
         return;
     end
+end
+end
+
+function id = stimulatorEdge(body)
+%STIMULATOREDGE The response's instrument, while a calculation still declares one.
+%   [no rig edges on calculations] and [a response reaches its stimulator
+%   through its presentation] (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-11): "the response calculation writes no
+%   `instrument_id`; the v1 rebuild takes `stimulator_id` from the
+%   `instrument_id` of its input presentation" (every corpus v1 response's
+%   stimulator_id equals its presentation's stimulus_element_id: 20211116 273
+%   of 273, Soph 9,851 of 9,851). On a schema that still declares
+%   `instrument_id` on every interaction the v1 stimulator_id is written there,
+%   as before.
+id = '';
+if did2.convert.declaresEdge('calculation', 'instrument_id')
+    id = jDependency(body, 'stimulator_id');
 end
 end
