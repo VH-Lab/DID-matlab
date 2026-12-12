@@ -76,48 +76,47 @@ end
 
 % ---- hasfield ----
 
-function testSessionIdIsAnsweredFromTheColumn(testCase)
-% `base.session_id` compiles against documents.session_id, which
-% did2.database.sqlitedb fills from the field OR from the `session_id` edge
-% that replaced it (did-schema V_eta_relation_inheritance_plan.md), so one
-% query finds both shapes -- never against the body, where the edge shape
-% has no such path.
+function testSessionIdIsAnsweredFromTheSessionIndex(testCase)
+% `base.session_id` compiles against the session index's rows for a carried
+% did_v1 document's own base.session_id (via 'base.session_id'); the
+% documents table has no session_id column ([session membership is its own
+% table], Jess Haley, 2026-12-01) -- never against the body.
 q = did2.query('base.session_id', 'exact_string', 'sid1');
 [sql, params] = did2.database.compileQuery(q, 'QueryablePaths', {'base.session_id'});
-verifyEqual(testCase, sql, 'documents.session_id = ?');
+verifyEqual(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?))');
 verifyEqual(testCase, params, {'sid1'});
 verifyFalse(testCase, contains(sql, 'json_extract'));
 verifyFalse(testCase, contains(sql, 'queryable_scalar_elem'), ...
-    'a queryable base.session_id must still be answered from the column');
+    'a queryable base.session_id must still be answered from the session index');
 end
 
 function testSessionIdBesideAnEdgeDoesNotTakeTheIndex(testCase)
-% beside a term the plan can start from, the session test is written with a
-% unary + so SQLite does not choose documents_session_id (see
-% sessionScopeFollows); alone, or beside an isa, it is unchanged
+% beside a term the plan can start from, the session test is written as the
+% correlated EXISTS on the session index, so the session is not walked (see
+% sessionScopeFollows); alone, or beside an isa, it is the uncorrelated IN
 sess = did2.query('base.session_id', 'exact_string', 'sid1');
 sql = did2.database.compileQuery(did2.query('', 'depends_on', 'parent', 'id-1') & sess);
-verifySubstring(testCase, sql, '(+documents.session_id = ?)');
+verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
 sql = did2.database.compileQuery(did2.query('base.id', 'exact_string', 'x') & sess, ...
     'QueryablePaths', {'base.id'});
-verifySubstring(testCase, sql, '(+documents.session_id = ?)');
+verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
 sql = did2.database.compileQuery(did2.query('', 'isa', 'demoA') & sess);
-verifySubstring(testCase, sql, '(documents.session_id = ?)');
-verifyFalse(testCase, contains(sql, '+documents.session_id'));
+verifySubstring(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?))');
+verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'));
 sql = did2.database.compileQuery(did2.query('base.id', 'exact_string', 'x') & sess);
-verifyFalse(testCase, contains(sql, '+documents.session_id'), ...
+verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'), ...
     'a path that is not queryable is read from the body and cannot lead');
 sql = did2.database.compileQuery(did2.query('', '~depends_on', 'parent', 'id-1') & sess);
-verifyFalse(testCase, contains(sql, '+documents.session_id'), 'a negated edge cannot lead');
+verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'), 'a negated edge cannot lead');
 sql = did2.database.compileQuery(did2.query('', 'depends_on', '*', 'id-1') & sess);
-verifyFalse(testCase, contains(sql, '+documents.session_id'), 'the wildcard edge is a correlated EXISTS');
+verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'), 'the wildcard edge is a correlated EXISTS');
 end
 
 function testSessionIdNegatedMatchesADocumentWithNone(testCase)
 q = did2.query('base.session_id', '~exact_string', 'sid1');
 [sql, params] = did2.database.compileQuery(q);
 verifyEqual(testCase, sql, ...
-    '(documents.session_id IS NULL OR NOT (documents.session_id = ?))');
+    '(NOT EXISTS (SELECT 1 FROM session_membership sm WHERE sm.via = ''base.session_id'' AND sm.document_id = documents.id AND (sm.session_id = ?)))');
 verifyEqual(testCase, params, {'sid1'});
 end
 
@@ -293,8 +292,8 @@ end
 function testIsaLeadsOnlyWhenItsClassIsSmall(testCase)
 % with the class and session counts (did2.database.sqlitedb gives them) an
 % isa with nothing else to start from leads when its class holds at most 1/8
-% of the session: the uncorrelated IN, and the session test written with a
-% unary +; otherwise, without the counts, negated, or beside a term that
+% of the session: the uncorrelated IN, and the session test written as the
+% correlated EXISTS; otherwise, without the counts, negated, or beside a term that
 % leads, the SQL is what it was
 counts = containers.Map({'small', 'big'}, {10, 500});
 opts = {'ClassCount', @(c) counts(c), 'SessionCount', @(s) 1000};
@@ -303,11 +302,11 @@ small = did2.query('', 'isa', 'small');
 big = did2.query('', 'isa', 'big');
 [sql, params] = did2.database.compileQuery(small & sess, opts{:});
 verifySubstring(testCase, sql, 'documents.id IN (SELECT sc.doc_id FROM superclasses sc WHERE sc.classname = ?)');
-verifySubstring(testCase, sql, '(+documents.session_id = ?)');
+verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
 verifyEqual(testCase, params, {'small', 'sid1'});
 sql = did2.database.compileQuery((small | small) & sess, opts{:});
 verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 2);
-verifySubstring(testCase, sql, '(+documents.session_id = ?)');
+verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
 % only the cheaper of two leads
 sql = did2.database.compileQuery(big & small & sess, opts{:});
 verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 1);
@@ -318,11 +317,11 @@ for q = {big & sess, (small | big) & sess, did2.query('', '~isa', 'small') & ses
     verifyFalse(testCase, contains(sql, 'IN (SELECT sc.doc_id'), sql);
 end
 sql = did2.database.compileQuery(big & sess, opts{:});
-verifyFalse(testCase, contains(sql, '+documents.session_id'), sql);
+verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'), sql);
 % without the counts: unchanged
 sql = did2.database.compileQuery(small & sess);
 verifyFalse(testCase, contains(sql, 'IN (SELECT sc.doc_id'), sql);
-verifyFalse(testCase, contains(sql, '+documents.session_id'), sql);
+verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'), sql);
 end
 
 function testAnOrBesideATermInABranchDoesNotLead(testCase)
@@ -342,14 +341,14 @@ isa_ = @(c) did2.query('', 'isa', c);
 q = (((isa_('a') | isa_('sa')) & isa_('term')) | isa_('ta')) & sess;
 sql = did2.database.compileQuery(q, opts{:});
 verifyFalse(testCase, contains(sql, 'IN (SELECT sc.doc_id'), sql);
-verifyFalse(testCase, contains(sql, '+documents.session_id'), sql);
+verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'), sql);
 verifyEqual(testCase, sql, did2.database.compileQuery(q));
 % the small isa beside a big `or` leads its branch; the `or` keeps EXISTS
 q = (((isa_('big1') | isa_('big2')) & isa_('small')) | isa_('ta')) & sess;
 [sql, params] = did2.database.compileQuery(q, opts{:});
 verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 2, sql);
 verifyEqual(testCase, numel(strfind(sql, 'EXISTS (SELECT 1 FROM superclasses sc')), 2, sql);
-verifySubstring(testCase, sql, '(+documents.session_id = ?)');
+verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
 verifyEqual(testCase, params, {'big1', 'big2', 'small', 'ta', 'sid1'});
 % an `or` alone in its branch is flattened by SQLite, and still leads
 q = ((isa_('a') | isa_('sa')) | isa_('ta')) & sess;

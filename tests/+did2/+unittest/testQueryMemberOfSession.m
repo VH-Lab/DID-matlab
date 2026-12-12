@@ -106,10 +106,12 @@ verifySubstring(testCase, sql2, 'documents.id IN (SELECT sm.document_id FROM ses
 verifyTrue(testCase, exact2);
 end
 
-function testBaseSessionIdIsUnchanged(testCase)
-% the existing scoping query still compiles to the column
+function testBaseSessionIdReadsTheSessionIndex(testCase)
+% the existing scoping query reads the session index's base.session_id rows
+% (the documents.session_id column is dropped, [session membership is its
+% own table])
 [sql, params] = did2.database.compileQuery(did2.query('base.session_id', 'exact_string', 'S1'));
-verifyEqual(testCase, sql, 'documents.session_id = ?');
+verifyEqual(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?))');
 verifyEqual(testCase, params, {'S1'});
 end
 
