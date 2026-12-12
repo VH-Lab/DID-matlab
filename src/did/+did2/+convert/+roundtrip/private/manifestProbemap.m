@@ -359,6 +359,12 @@ else
     if did2.convert.isAcquisitionConfiguration(classNameOf(sys))
         dev = fieldText(did2.document.blockOf(sys, classNameOf(sys)), 'name');
     end
+    if isempty(dev) && strcmp(classNameOf(sys), 'entity')
+        % once rigs are stated the system is the rig's device entity
+        % ([DAQ setup is statements about the rig], Jess Haley, 2026-12-10):
+        % its name is the entity's, which is v1's daqsystem name
+        dev = fieldText(did2.document.blockOf(sys, 'entity'), 'name');
+    end
     if isempty(dev)
         dev = fieldText(baseBlockOf(sys), 'name');
     end

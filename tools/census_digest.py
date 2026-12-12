@@ -4090,6 +4090,42 @@ def _ea_rows(ea, rows, out, indent="          "):
             out.append("%s%10s  %s" % (indent, "(absent)", label))
 
 
+def pass1_stage(r):
+    """("final" | "pre_mint" | None, why): which batch the PASS-1
+    `silent_loss.epoch_association` block counted.
+
+    Derived from the report. Equal populations are NOT enough on their own:
+    PRED in DID corpus run 48944702521 read 20 documents at pass 1, the mint
+    read the same 20 and appended an epoch and its session link (22), and the
+    stated-rig clock fold released a syncgraph and a metadata reader (20 again),
+    so `docs_inspected == migrated_count` while the block plainly predates the
+    mint. The mint's own population settles it: when the mint ran, appended at
+    least one epoch, and read a batch of exactly the pass-1 size, the pass-1
+    block counted the batch BEFORE the mint appended, whatever the final size.
+    Otherwise a block whose population equals `migrated_count` is the final
+    batch (the self-adjusting case: silent_loss recomputed after the passes).
+    """
+    ea = epoch_association(r)
+    if not ea["measured"]:
+        return None, "the block could not be read"
+    pop = _int_or_none(ea["block"].get("docs_inspected"))
+    final = _int_or_none(r.get("migrated_count"))
+    if pop is None or final is None:
+        return None, "the report does not carry both a block population " \
+                     "and a migrated_count"
+    mint, _why = _pass_report(r, "epoch_mint")
+    if mint is not None:
+        mint_pop = _int_or_none(mint.get("documents_inspected"))
+        minted = _int_or_none(mint.get("epochs_minted"))
+        if mint_pop == pop and minted is not None and minted > 0:
+            return "pre_mint", ("epoch_mint read %d document(s), the pass-1 "
+                                "population, and appended %d epoch(s) to it"
+                                % (mint_pop, minted))
+    if pop == final:
+        return "final", "the population equals migrated_count"
+    return "pre_mint", "the population differs from migrated_count"
+
+
 def _epoch_association_population(r):
     """Which batch the epoch-association figures describe, in one line.
 
@@ -4105,9 +4141,17 @@ def _epoch_association_population(r):
     if pop is None or final is None:
         return ("cannot be determined -- the report does not carry both a "
                 "block population and a migrated_count")
-    if pop == final:
+    stage, why = pass1_stage(r)
+    if stage == "final":
         return ("the FINAL migrated batch (%d document(s), equal to "
                 "migrated_count)" % pop)
+    if pop == final:
+        return ("the PASS-1 batch (%d document(s)), the batch did2.convert."
+                "epochMint read BEFORE appending: %s. Its size equals the "
+                "migrated output only because later passes removed as many "
+                "documents as the mint and its followers appended. NOT "
+                "comparable with the post-pass epoch figures. See EPOCH "
+                "DOCUMENT POPULATIONS below." % (pop, why))
     return ("the PASS-1 batch (%d document(s)), which is %d SMALLER than the "
             "migrated output (%d). Batch post-passes -- did2.convert.epochMint "
             "among them -- run after silent_loss is computed, so these counts "
@@ -4562,8 +4606,7 @@ def epoch_populations(r):
         ea_reach = _int_or_none(block.get("chain_docs_reaching_epoch"))
         # THE DERIVED SPLIT. Same population as the final batch => the block was
         # measured on the migrated output and its figures are comparable.
-        reading["ea_is_final_stage"] = (
-            ea_pop is not None and final is not None and ea_pop == final)
+        reading["ea_is_final_stage"] = (pass1_stage(r)[0] == "final")
         bucket = ("commensurable" if reading["ea_is_final_stage"]
                   else "pre_mint")
         if ea_epochs is not None:
@@ -4749,8 +4792,12 @@ def _render_epoch_populations(reading, p, scope):
         p("      *** epochMint included, runs AFTER it and nothing recomputes")
         p("      *** it. So no minted `epoch` document can be in the batch it")
         p("      *** read%s."
-          % ("" if gap is None else ", which is %d document(s) smaller than "
-             "the migrated output" % gap))
+          % ("" if gap is None
+             else ", which is the SAME SIZE as the migrated output only "
+                  "because later passes removed as many documents as the "
+                  "mint appended (the mint read this very batch)" if gap == 0
+             else ", which is %d document(s) smaller than "
+                  "the migrated output" % gap))
         p("      *** A 0 here is a property of WHEN the counter ran.")
         if reading.get("reach_epoch") == 0:
             p("      *** `REACH AN EPOCH` is labelled 'the number the decision")
