@@ -1762,6 +1762,12 @@ result = did2.convert.resolveResponseParameters(result, ...
 % more informative than a captured message.
 result = did2.convert.foldGenericFiles(result, ...
     'Validate', validate, 'TargetVersion', 'did_v2');
+% [an image's label is its variable]; [labelled masks migrate; maps wait for
+% the dataset map]: an image's v1 ontologyLabel consumed where its image took
+% it as its variable. After foldGenericFiles, as in runCorpusDiscovery and
+% testCorpusPRED. CALLED BARE, like the passes above.
+result = did2.convert.consumeImageLabels(result, ...
+    'Validate', validate, 'TargetVersion', 'did_v2');
 % DORMANT BY TEAM DECISION 2026-08-12: the target is ONE statement holding an
 % ARRAY of booleans on a TIME AXIS, and we wait for `axes[]` rather than ship
 % the 1->N decomposition. Called with the DEFAULT (`Decompose` false), so this

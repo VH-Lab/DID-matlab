@@ -115,6 +115,11 @@ end
 if isfield(result, 'relation_endpoints')
     report.relation_endpoints = result.relation_endpoints;
 end
+% Relation terms outside the bound set (did-schema [relation binding
+% required], counts only). Absent is not zero.
+if isfield(result, 'relation_terms')
+    report.relation_terms = result.relation_terms;
+end
 % #52 EVIDENCE (report-only): the per-statement time-reference COUNT
 % DISTRIBUTION and, for the multi-reference ones, the SHAPES. Persisted for the
 % same reason as the censuses around it -- the team decision it feeds is about
@@ -503,6 +508,16 @@ end
 % fold has no place for their dates ([generic stage is lossless], 2026-10-25).
 % `epochMint`'s near miss is the thing this line prevents: a pass wired
 % everywhere, persisted nowhere, whose number existed and could not be seen.
+% `image_label_consumption` (Jess Haley, 2026-12-11 [an image's label is its
+% variable]; 2026-12-12 [labelled masks migrate; maps wait for the dataset
+% map]). PERSISTED BECAUSE it is the record of which labels left the batch:
+% read `consumed` with `image_labels_seen` and `labels_seen` beside it (a zero
+% on a corpus with no image labels is not a zero on one whose images were all
+% carried, which `kept_target_carried` tells apart); `map_label_ids` lists the
+% maps that wait for the dataset map.
+if isfield(result, 'image_label_consumption')
+    report.image_label_consumption = result.image_label_consumption;
+end
 if isfield(result, 'generic_file_fold')
     report.generic_file_fold = result.generic_file_fold;
 end

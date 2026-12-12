@@ -685,6 +685,8 @@ POST_PASSES = [
         ("manifest_entries_path", "file-list entries: paths"),
         ("manifest_entries_not_a_path", "file-list entries: NOT A PATH (refused, never dropped)"),
         ("epochfiles_kept_carry_noted", "  kept whole with a carried_as_v1 note citing carry-190 ([kept epoch-file documents cite carry rows])"),
+        # [an epoch file kept for a malformed element is malformed] (Jess Haley, 2026-12-11)
+        ("epochfiles_kept_malformed_noted", "  kept whole only for an element carried as malformed: note citing carry-170 and the element (malformed by dependency)"),
         # [probe wiring is a relation] (Jess Haley 2026-11-01): one `connected to`
         # directed_relation per (probe, rig, epoch, channels); replaces #73 item
         # 56's shared acquisition_channels document.
@@ -984,6 +986,26 @@ POST_PASSES = [
     # datasets that are not in this gate. The corpora are a SAMPLE. A non-zero
     # `generic_files_seen` is the first line that carries information; the
     # refusal breakdown under it then says why anything did not fold.
+    # Jess Haley 2026-12-11 [an image's label is its variable] and 2026-12-12
+    # [labelled masks migrate; maps wait for the dataset map]: an image's v1
+    # ontologyLabel is consumed where its image migrated with the label as its
+    # variable; a map's label, and the label of a carried image, are kept.
+    # READ `image_labels_seen` FIRST: a corpus with no image labels reads all
+    # zero below it, which says nothing about the pass.
+    ("image_label_consumption", "did2.convert.consumeImageLabels", [
+        ("documents_inspected", "documents inspected"),
+        ("documents_unreadable", "UNREADABLE"),
+        ("labels_seen", "ontologyLabel documents"),
+        ("not_an_image_label", "  not an image label (not touched)"),
+        ("image_labels_seen", "  image labels"),
+        ("consumed", "CONSUMED: the image took the label as its variable"),
+        ("kept_map", "  KEPT: a closest identifier map's label (waits for the dataset map)"),
+        ("kept_target_carried", "  KEPT: its image is carried as v1"),
+        ("kept_target_absent", "  KEPT: its image is not in the batch"),
+        ("kept_variable_differs", "  KEPT: its image's variable is not the label's"),
+        ("migrated_before", "batch before"),
+        ("migrated_after", "batch after"),
+    ]),
     ("generic_file_fold", "did2.convert.foldGenericFiles", [
         ("documents_inspected", "documents inspected"),
         ("documents_unreadable", "UNREADABLE"),
@@ -2650,6 +2672,50 @@ def render_relation_endpoints(r, out):
         p("      %6s  no row: %s %s \"%s\""
           % (row.get("count", "?"), row.get("class", "?"),
              row.get("relation_node", "?"), row.get("relation_name", "?")))
+
+
+def render_relation_terms(r, out):
+    """Relation terms outside the bound set (did-schema
+    did_v2_go_forward_class_audit.md [relation binding required], Jess Haley,
+    2026-12-11): every directed and undirected relation's `relation` term
+    against the set generated from that class's relation_bindings rows, as a
+    required binding would check it. REPORT-ONLY. Denominator first, then the
+    terms outside the set; an absent block is NOT MEASURED, never a zero."""
+    p = out.append if isinstance(out, list) else out
+    rt = r.get("relation_terms")
+    if not isinstance(rt, dict) or "audit_failed" in rt:
+        why = ("audit failed (%s)" % rt.get("audit_failed")) if isinstance(rt, dict) \
+            else "this report carries no relation_terms block"
+        p("    relation terms outside the bound set (REPORT-ONLY): NOT MEASURED -- %s" % why)
+        return
+    p("    relation terms outside the bound set (REPORT-ONLY): %s doc(s) inspected, "
+      "%s relation(s): %s conforming, %s OUTSIDE THE SET, %s MISSING, "
+      "%s value unreadable, %s not measured (sets: %s directed, %s undirected)"
+      % (rt.get("docs_inspected", "?"), rt.get("relations_inspected", "?"),
+         rt.get("relations_conforming", "?"), rt.get("relations_outside_set", "?"),
+         rt.get("relations_missing", "?"), rt.get("relations_value_unreadable", "?"),
+         rt.get("relations_not_measured", "?"), rt.get("set_size_directed", "?"),
+         rt.get("set_size_undirected", "?")))
+    if rt.get("registry_unavailable"):
+        p("      registry UNAVAILABLE: every relation count above is NOT MEASURED")
+    if rt.get("relations_inspected") == 0:
+        p("      (no relation inspected: the count is vacuous, not clean)")
+    rows = rt.get("outside_by_term") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    for row in rows:
+        ex = row.get("example_ids") or []
+        if isinstance(ex, str):
+            ex = [ex]
+        p("      %6s  outside: %s %s \"%s\"  e.g. %s"
+          % (row.get("count", "?"), row.get("class", "?"),
+             row.get("relation_node", "?"), row.get("relation_name", "?"),
+             ", ".join(ex)))
+    ex = rt.get("missing_example_ids") or []
+    if isinstance(ex, str):
+        ex = [ex]
+    if ex:
+        p("      missing, e.g. %s" % ", ".join(ex))
 
 
 def render_dimension_terms(r, out):
@@ -6316,6 +6382,7 @@ def render_report(r, out):
     render_entity_requires(r, out)
     render_dose_ingredients(r, out)
     render_relation_endpoints(r, out)
+    render_relation_terms(r, out)
     render_dimension_terms(r, out)
     render_unnamed_rigs(r, out)
     render_stimulus_control_edges(r, out)

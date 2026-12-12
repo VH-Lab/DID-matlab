@@ -51,7 +51,10 @@ function [result, report] = foldGenericFiles(result, options)
 %   WHAT IT READS AND WRITES (tools/batch_pass_order.py derives and checks the
 %   pass order from these; [migration reliability practices] (c), Jess Haley,
 %   2026-10-26). Read from this file's code, class by class.
-%   BATCH-PASS-READS: generic_file, ontologyLabel, ontology_label,
+%   (It selects only the labels whose document_id names a generic_file; an
+%   image's label is consumeImageLabels', [an image's label is its variable].)
+%   BATCH-PASS-READS: generic_file, ontologyLabel(of a generic file),
+%       ontology_label(of a generic file),
 %       fileReference, file_reference, observation(file carrier),
 %       sampled_body(lightsheet pyramid level), result.source_outputs
 %   BATCH-PASS-ADDS: observation(generic file),

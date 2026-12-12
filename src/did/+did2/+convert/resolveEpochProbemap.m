@@ -189,7 +189,12 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   ([kept epoch-file documents cite carry rows], Jess Haley, 2026-12-02,
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md;
 %   VH-Lab/NDI-matlab#1352; counted epochfiles_kept_carry_noted, and
-%   archives_kept_carry_noted for the archives). The other emissions
+%   archives_kept_carry_noted for the archives). One kept only because every
+%   row without a home is an unwirable row of a v1 element pass 1 carried as
+%   malformed (carry-170) cites carry-170 and that element instead, malformed
+%   by dependency (Decided by Jess Haley, 2026-12-11 [an epoch file kept for
+%   a malformed element is malformed]; RESULT.elements_carried_malformed;
+%   counted epochfiles_kept_malformed_noted). The other emissions
 %   are the per-probe observations and, one per epoch, the shared 'during' anchor
 %   they point at.
 %
@@ -406,6 +411,7 @@ report = struct( ...
     'rename_skipped_non_path_entry', 0, ...
     'rename_skipped_no_rig_device',   0, ...
     'epochfiles_kept_carry_noted',    0, ...
+    'epochfiles_kept_malformed_noted',0, ...
     'archives_kept_carry_noted',      0, ...
     'wiring_relations_minted',        0, ...
     ... % THE TIME MODEL (#484 W1, W2): [a wiring names its epoch group
@@ -700,6 +706,12 @@ elementSubjectOf = did2.convert.elementSubjects('map', result);
 % read: it was never renamed, so it was never read before, and the stamp alone
 % cannot tell it from one handed on (as in did2.convert.foldGenericFiles).
 passOneCarried = passOneCarriedIds(result);
+% [an epoch file kept for a malformed element is malformed] (Decided by Jess Haley, 2026-12-11,
+% did-schema did_v2_go_forward_class_audit.md): the v1 elements pass 1
+% carried whole as malformed under carry-170 (RESULT.elements_carried_malformed,
+% recorded by migrators_j.element), by (session, probe local identifier), as a
+% probe-map row names its probe
+malformedProbeByKey = malformedProbeIndex(result, bodies, classOf, docIds, sessionIds);
 acqEpochIdx = [];
 sampledIdx = [];
 archiveIdxAll = [];
@@ -959,6 +971,10 @@ epochSpecs = struct('src', {}, 'obsIds', {}, 'sid', {}, 'datestamp', {}, ...
 % for its `carried_as_v1` note (noteKeptCarries)
 epochFileKeptWhy = containers.Map('KeyType', 'char', 'ValueType', 'char');
 archiveKeptWhy = containers.Map('KeyType', 'char', 'ValueType', 'char');
+% [an epoch file kept for a malformed element is malformed]: an epochfiles_ingested kept only
+% because its unwirable rows name elements carried as malformed (carry-170):
+% id -> those elements' ids
+epochFileMalformed = containers.Map('KeyType', 'char', 'ValueType', 'char');
 % #73 review item 61: per epochfiles_ingested document, the stimulator
 % manipulations it minted -- the owners of that epoch's metadata archive.
 stimSpecs = struct('manipIds', {}, 'sid', {}, 'epochString', {}, 'navId', {});
@@ -1067,6 +1083,10 @@ for k = 1:n
     % an unresolved type, a row naming no resolvable subject) keeps the WHOLE
     % v1 document as a passthrough, so the row is never silently dropped.
     rowsWithoutHome = 0;
+    % [an epoch file kept for a malformed element is malformed]: of rowsWithoutHome, the
+    % unwirable rows whose probe is a v1 element carried as malformed
+    rowsMalformedDependency = 0;
+    malformedElementIds = {};
     specObsIds = {};
     specManipIds = {};
     % [no stimulator manipulation on a carried row]: this document's
@@ -1220,6 +1240,19 @@ for k = 1:n
             elseif isempty(instrumentId) || isempty(acqSystemId)
                 report.rows_unwirable = report.rows_unwirable + 1;
                 rowsWithoutHome = rowsWithoutHome + 1;
+                if isempty(instrumentId) && ~isempty(probeLocalId) ...
+                        && isKey(malformedProbeByKey, probeKey) ...
+                        && strcmp(malformedProbeByKey(probeKey).subject, char(subjectId))
+                    % no probe entity because its v1 element was carried as
+                    % malformed (carry-170), and the row itself names the
+                    % element's own subject, so the file is kept only because
+                    % of the element: [an epoch file kept for a malformed
+                    % element is malformed]. A row naming another subject is
+                    % itself the fault and keeps carry-190 (the line covers
+                    % the files "kept only because their element is carried")
+                    rowsMalformedDependency = rowsMalformedDependency + 1;
+                    malformedElementIds{end+1} = malformedProbeByKey(probeKey).id; %#ok<AGROW>
+                end
             elseif ~isKey(deviceOfSystem, acqSystemId)
                 % the rig's configuration names no device: no parent to wire
                 % to ([acquisition system is a device entity]; no fallback
@@ -1436,6 +1469,12 @@ for k = 1:n
         epochFileKeptWhy = keepWhy(epochFileKeptWhy, docIds{k}, sprintf( ...
             ['%d of the %d probe-map row(s) of epoch "%s" have no home ' ...
             '(rename_skipped_rows_without_home)'], rowsWithoutHome, numel(rowsPM), es));
+        if rowsMalformedDependency == rowsWithoutHome && ~isempty(docIds{k})
+            % every row without a home is a row of an element carried as
+            % malformed: the document is kept only because of it
+            % ([an epoch file kept for a malformed element is malformed])
+            epochFileMalformed(char(docIds{k})) = strjoin(unique(malformedElementIds, 'stable'), ', ');
+        end
     elseif ~isempty(manifestNonPathEntries(b))
         % [manifest file list is file_paths] (Jess Haley, 2026-12-01): "the
         % build refuses, rather than drops, a non-path entry"; the document
@@ -1720,7 +1759,7 @@ if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies) ...
     % [kept epoch-file documents cite carry rows]: nothing was renamed or
     % retired, so every epochfiles_ingested and archive is kept as it came
     [keptNotes, report] = keptCarryNotes(true(1, n), docIds, classOf, epochFileKeptWhy, ...
-        archiveKeptWhy, passOneCarried, {}, report);
+        archiveKeptWhy, passOneCarried, {}, report, epochFileMalformed);
     result = noteKeptCarries(result, keptNotes);
     if ~isempty(keptEarly)
         result.summary = recountSummary(result);
@@ -2613,7 +2652,7 @@ result.migrated = [kept, appended];
 % [kept epoch-file documents cite carry rows]: an archive the stimulus-log
 % step already noted (carry-170) is not noted again
 [keptNotes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochFileKeptWhy, ...
-    archiveKeptWhy, passOneCarried, {logCarryNotes.id}, report);
+    archiveKeptWhy, passOneCarried, {logCarryNotes.id}, report, epochFileMalformed);
 result = noteKeptCarries(result, [logCarryNotes, keptNotes]);
 result.summary = recountSummary(result);
 result.epoch_probemap_fold = report;
@@ -2662,7 +2701,7 @@ end
 end
 
 function [notes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochFileWhy, ...
-        archiveWhy, passOneCarried, skipIds, report)
+        archiveWhy, passOneCarried, skipIds, report, epochFileMalformed)
 %KEPTCARRYNOTES The `carried_as_v1` notes of the epochfiles_ingested and
 %   ingested archives this pass keeps whole, one per document, citing the
 %   carry register row of its keep ([kept epoch-file documents cite carry
@@ -2678,6 +2717,15 @@ function [notes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochF
 %   noted. A source pass 1 carried as v1 already has its note, and an id in SKIPIDS
 %   (an archive the stimulus-log step noted, carry-170) is not noted again.
 %   Counted epochfiles_kept_carry_noted and archives_kept_carry_noted.
+%   EXCEPT: an epochfiles_ingested in EPOCHFILEMALFORMED (id -> element ids),
+%   kept only because the elements its unwirable rows name were carried as
+%   malformed, with no other keep reason, cites carry-170 and those elements:
+%   malformed by dependency (Decided by Jess Haley, 2026-12-11 [an epoch file
+%   kept for a malformed element is malformed]), counted
+%   epochfiles_kept_malformed_noted instead.
+if nargin < 9 || isempty(epochFileMalformed)
+    epochFileMalformed = containers.Map('KeyType', 'char', 'ValueType', 'char');
+end
 notes = struct('class', {}, 'id', {}, 'detail', {});
 skip = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for i = 1:numel(skipIds)
@@ -2689,7 +2737,16 @@ for k = 1:numel(docIds)
     if ~keptUnchanged(k) || isempty(id) || isKey(passOneCarried, id) || isKey(skip, id)
         continue;
     end
-    if strcmp(classOf{k}, 'epochfiles_ingested') && isKey(epochFileWhy, id)
+    if strcmp(classOf{k}, 'epochfiles_ingested') && isKey(epochFileWhy, id) ...
+            && isKey(epochFileMalformed, id) && ~contains(epochFileWhy(id), '; ')
+        notes(end+1) = struct('class', classOf{k}, 'id', id, 'detail', sprintf( ...
+            ['[carry-170] malformed: kept whole by dependency: its probe-map rows ' ...
+            'name element(s) %s, carried as malformed v1 (carry-170), so they ' ...
+            'cannot be wired: %s ([an epoch file kept for a malformed element is ' ...
+            'malformed], Jess Haley, 2026-12-11)'], epochFileMalformed(id), ...
+            epochFileWhy(id))); %#ok<AGROW>
+        report.epochfiles_kept_malformed_noted = report.epochfiles_kept_malformed_noted + 1;
+    elseif strcmp(classOf{k}, 'epochfiles_ingested') && isKey(epochFileWhy, id)
         notes(end+1) = struct('class', classOf{k}, 'id', id, 'detail', sprintf( ...
             ['[carry-190] needs_mapping: not renamed to ingestion_manifest, so ' ...
             'kept whole: %s %s'], epochFileWhy(id), tag)); %#ok<AGROW>
@@ -5477,6 +5534,43 @@ if isempty(st) || ~isfield(st, 'variable')
 end
 v = st.variable;
 tf = isstruct(v) && isfield(v, 'node') && strcmpi(char(v.node), 'GO:0001508');
+end
+
+function m = malformedProbeIndex(result, bodies, classOf, docIds, sessionIds)
+%MALFORMEDPROBEINDEX (session, probe local identifier) -> struct (id: the v1
+%   element id; subject: its v1 `depends_on subject_id`, which the migrated
+%   subject entity keeps as its id), for
+%   every v1 element of the batch pass 1 carried whole as malformed under
+%   carry-170 (RESULT.elements_carried_malformed, recorded by
+%   migrators_j.element through did2.convert.probemapSubjects): the key a
+%   probe-map row names its probe by (probeLocalIdentifier, epochKey).
+%   Decided by Jess Haley, 2026-12-11 [an epoch file kept for a malformed
+%   element is malformed]. Empty when the result records none.
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+if ~isfield(result, 'elements_carried_malformed') || isempty(result.elements_carried_malformed)
+    return;
+end
+ids = cellstr(result.elements_carried_malformed);
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if isempty(b) || isempty(docIds{k}) || ~strcmp(classOf{k}, 'element') ...
+            || ~any(strcmp(ids, char(docIds{k}))) ...
+            || ~isfield(b, 'element') || ~isstruct(b.element) || ~isfield(b.element, 'name')
+        continue;
+    end
+    ref = [];
+    if isfield(b.element, 'reference'); ref = b.element.reference; end
+    try
+        lid = probeLocalIdentifier(b.element.name, ref);
+    catch
+        lid = '';
+    end
+    if isempty(lid); continue; end
+    key = epochKey(char(sessionIds{k}), lid);
+    if ~isKey(m, key)
+        m(key) = struct('id', char(docIds{k}), 'subject', char(depValueOf(b, 'subject_id')));
+    end
+end
 end
 
 function m = passOneCarriedIds(result)

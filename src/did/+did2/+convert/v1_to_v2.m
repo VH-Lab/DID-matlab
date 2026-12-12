@@ -306,6 +306,13 @@ batchElementSubjects = did2.convert.elementSubjects('snapshot');   % result.elem
 % subject]).
 did2.convert.fitInputSubjects('reset');
 did2.convert.fitInputSubjects('load', bodies);
+% The `ontologyLabel` node on each document of this batch, read by
+% migrators_j.image_stack: an image's label is its variable, and a labelled
+% mask migrates (Decided by Jess Haley, 2026-12-11 [an image's label is its
+% variable]; 2026-12-12 [labelled masks migrate; maps wait for the dataset
+% map]).
+did2.convert.imageLabels('reset');
+did2.convert.imageLabels('load', bodies);
 % The channel counts every n-trode's epochprobemap rows name, and its
 % geometry's site counts, read by migrators_j.element for the n-trode's
 % "number of electrodes" ([n-trode count from the channel list], Jess Haley,
@@ -1186,6 +1193,12 @@ result.deferred_element_types = did2.convert.deferredElementTypes('snapshot');
 % keeping an `element type` statement ([element type not rebuilt carries the
 % element], Jess Haley, 2026-11-30), counted for the batch pass's report.
 result.element_type_carries = did2.convert.deferredElementTypes('carries');
+% The v1 elements migrators_j.element carried whole as malformed under
+% carry-170, handed on to did2.convert.resolveEpochProbemap: Decided by Jess
+% Haley, 2026-12-11 [an epoch file kept for a malformed element is malformed]
+% (did-schema did_v2_go_forward_class_audit.md); taken now, before a batch
+% pass's own v1_to_v2 call resets the store.
+result.elements_carried_malformed = did2.convert.probemapSubjects('carried');
 
 % PHASE 1, REPORT-ONLY (V_eta_ground_truth_plan.md). Count the data that
 % migrates away without a trace: required depends_on edges left empty, and
