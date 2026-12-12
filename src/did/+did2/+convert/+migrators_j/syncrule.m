@@ -325,6 +325,7 @@ if isstruct(params) && isscalar(params)
     extra = setdiff(fieldnames(params), read);
 end
 if ~isempty(extra)
+    % carry-register: carry-008
     did2.convert.reportNote('carried_as_v1', 'syncrule', jCarryId(src), ...
         ['[carry-008] unplaced: ' strjoin(strcat('syncrule.parameters.', reshape(extra, 1, [])), ', ')]);
     bodies = {src};
@@ -334,8 +335,9 @@ id = char(did2.document.idOf(preBody));
 A = did2.convert.rigAlignments(jSid(preBody));
 A = A(strcmp({A.rule_id}, id));
 if isempty(A)
+    % carry-register: carry-214
     did2.convert.reportNote('carried_as_v1', 'syncrule', jCarryId(src), sprintf( ...
-        ['rule %s (%s) relates no two rig devices of its session, so no "temporally ' ...
+        ['[carry-214] awaiting home: rule %s (%s) relates no two rig devices of its session, so no "temporally ' ...
         'aligned with" relation is written ([rig clock alignment shape], [every ' ...
         'device pair aligned])'], id, implClass));
     bodies = {src};
