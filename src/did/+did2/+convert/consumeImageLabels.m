@@ -31,7 +31,8 @@ function [result, report] = consumeImageLabels(result, options)
 %       otherwise: the image did not take its label)
 %
 %   NDI-matlab's second pass applies the same rule in
-%   ndi.migrate.internal.ontologyLabelSubjects (the NDI side of this pass).
+%   ndi.migrate.internal.ontologyLabelSubjects (the NDI side of this pass),
+%   with its copy of the table, ndi.migrate.internal.imageLabelTerm.
 %
 %   ---------------------------------------------------------------------
 %   BATCH-PASS DECLARATION (DID-schema V_eta_OPEN_WORK.md row 107)

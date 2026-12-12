@@ -32,9 +32,10 @@ function t = imageLabelTerm(node)
 %   masks are logical] decided, a `logical` calculation whose variable and
 %   Location condition come from its label's node; (2) a closest identifier
 %   map (EMPTY:0000132) stays carried whole as v1 and is reported by id as
-%   needing the dataset map. The one table of these nodes: image_stack,
-%   did2.convert.consumeImageLabels and NDI-matlab's
-%   ndi.migrate.internal.ontologyLabelSubjects read it.
+%   needing the dataset map. The table of these nodes: image_stack and
+%   did2.convert.consumeImageLabels read it; NDI-matlab keeps a copy,
+%   ndi.migrate.internal.imageLabelTerm (its CI puts DID-matlab V2 on the
+%   path), which its TestOntologyLabelSubjects compares with this one.
 %
 %   See also did2.convert.imageLabels, did2.convert.consumeImageLabels.
 arguments
