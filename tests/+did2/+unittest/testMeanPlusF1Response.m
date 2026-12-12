@@ -514,6 +514,11 @@ end
 
 function verifyRoundTrip(testCase, r, label, expectedLost)
 verifyGreaterThan(testCase, r.fields_inspected, 0, [label ': inspected nothing']);
+% [a response reaches its stimulator through its presentation]: a fixture
+% response whose presentation the batch does not hold loses its v1
+% stimulator_id on a schema with no calculation instrument_id
+expectedLost = [reshape(expectedLost, 1, []), ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1')];
 lost = reshape(sort({r.lost.path}), 1, []);
 verifyEqual(testCase, lost, reshape(sort(expectedLost), 1, []), ...
     sprintf('%s: lost paths are not the listed findings', label));

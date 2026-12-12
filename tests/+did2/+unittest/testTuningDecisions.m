@@ -1667,7 +1667,8 @@ verifyEmpty(testCase, out.passthrough, 'converted');
 calc = firstOfClass(out, 'calculation');
 verifyEqual(testCase, edges(calc, 'input_id'), {'pres_1', 'ctl_1'});
 r = did2.convert.roundtrip.check(v1, out.migrated);
-did2.unittest.helpers.verifyRoundTrip(testCase, r, 'response with its control', {});
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'response with its control', ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1'));   % [a response reaches its stimulator through its presentation]
 n = out.summary.migration_notes.stimulus_control_id;
 verifyEqual(testCase, n.distinct_details, {'input'});
 end
@@ -1685,7 +1686,8 @@ epoch = did2.build.document('entity', ...
     'Id', 'epochdoc_l2', 'SessionId', v1.base.session_id, ...
     'CreationTimestamp', v1.base.datestamp, 'Validate', false);
 r = did2.convert.roundtrip.check(v1, [out.migrated, {epoch}]);
-did2.unittest.helpers.verifyRoundTrip(testCase, r, 'response on its epoch', {});
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'response on its epoch', ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1'));   % [a response reaches its stimulator through its presentation]
 verifyTrue(testCase, any(strcmp('stimulus_response.stimulator_epochid', r.matched)));
 end
 

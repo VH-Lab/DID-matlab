@@ -189,7 +189,9 @@ function v = polynomialValue(coeffs)
 %   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): "a clock
 %   alignment writes two entries, variable slope (STATO:0000656) with power 1
 %   and no unit, and variable intercept (STATO:0000657) with power 0 in second
-%   (UO:0000010); `degree` stays". v1 stored the mapping highest power first
+%   (UO:0000010); `degree` stays". The intercept's unit is om:second-Time
+%   ([clock shift is in om:second-Time], did_v2_go_forward_class_audit.md), the term
+%   registry's second, not UO:0000010. v1 stored the mapping highest power first
 %   (NDI ndi.time.timemapping), so COEFFS(1) is the slope and COEFFS(2) the
 %   intercept. "A polynomial of higher degree waits for a corpus that has one":
 %   a mapping of any other length gives [] once the entries are declared. On a
@@ -203,13 +205,13 @@ end
 if numel(coeffs) ~= 2
     return;
 end
-noUnit = struct('node', '', 'name', '');
+noUnit = [];   % no unit: the field is not given (did2.build refuses a blank term)
 entries = struct( ...
     'variable', {struct('node', 'STATO:0000656', 'name', 'slope'), ...
                  struct('node', 'STATO:0000657', 'name', 'intercept')}, ...
     'symbol', {'', ''}, ...
     'numeric', {coeffs(1), coeffs(2)}, ...
-    'unit', {noUnit, struct('node', 'UO:0000010', 'name', 'second')}, ...
+    'unit', {noUnit, struct('node', 'om:second-Time', 'name', 'second')}, ...
     'power', {1, 0});
 v = struct('coefficients', entries, 'degree', 1);
 end

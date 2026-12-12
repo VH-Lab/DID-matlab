@@ -217,7 +217,15 @@ leaf = findHarmonicCalc(testCase, out);
 b    = leaf.toStruct();
 
 verifyEqual(testCase, depValue(b, 'entity_id'),           'elem_9c027e');
-verifyEqual(testCase, depValue(b, 'instrument_id'),        'stim_5daa03');
+% the stimulator: the response's own instrument_id where the schema declares
+% one on a calculation; else none, the presentation keeps it ([a response
+% reaches its stimulator through its presentation], [no rig edges on
+% calculations], Jess Haley, 2026-12-11)
+if did2.convert.declaresEdge('calculation', 'instrument_id')
+    verifyEqual(testCase, depValue(b, 'instrument_id'), 'stim_5daa03');
+else
+    verifyEmpty(testCase, depValue(b, 'instrument_id'));
+end
 % INVERTED 2026-10-22: ONLY the presentation in input_id. Until then both
 % the presentation and the control record ([control input told apart by its
 % document], Jess Haley 2026-10-21, "a"); superseded by [control as

@@ -26,7 +26,14 @@ cache = did2.schema.cache.shared();
 if ~did2.convert.rigsAreStated()
     return;
 end
+prevEnv = getenv('DID_SCHEMA_PATH');
 cache = did2.unittest.helpers.useNestedSchema(testCase);
+% also DID_SCHEMA_PATH, which a reset of the shared cache reads
+% (did2.schema.cache.shared('-reset') then shared(): defaultSchemaPath).
+% Without it, a migration that resets the cache built on the loaded set
+% again (Quick run 48918144143: flat documents under this pin).
+setenv('DID_SCHEMA_PATH', cache.schemaPath);
+testCase.addTeardown(@() setenv('DID_SCHEMA_PATH', prevEnv));
 if did2.convert.rigsAreStated()
     error('useConfigurationSchema:noConfigurationSchema', ...
         ['DID_NESTED_SCHEMA_PATH (%s) retires the configuration classes too; ' ...

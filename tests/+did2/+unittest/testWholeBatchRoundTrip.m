@@ -14,6 +14,17 @@ function tests = testWholeBatchRoundTrip
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: this file's v1 rigs are fixtures whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 function testACleanBatchRoundTripsWholeWithItsDenominators(testCase)
 [bodies, result] = cleanBatch();
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
