@@ -81,7 +81,10 @@ end
 used = false(1, numel(bodies));
 obs = [];
 for k = 1:numel(bodies)
-    if strcmp(classNameOf(bodies{k}), 'observation')
+    % an observation, or the `logical` calculation a labelled mask migrates to
+    % ([labelled masks migrate; maps wait for the dataset map], Jess Haley,
+    % 2026-12-12); its variable comes from the label, not from the imageStack
+    if any(strcmp(classNameOf(bodies{k}), {'observation', 'calculation'}))
         obs = bodies{k};
         used(k) = true;
         break;
@@ -407,6 +410,12 @@ end
 conds = asCell(conds);
 for k = 1:numel(conds)
     [node, name] = termParts(getIn(conds{k}, 'variable'));
+    if sameCurie(node, 'NCIT:C25341')
+        % a mask's Location condition: from its v1 ontologyLabel ([labelled
+        % masks migrate; maps wait for the dataset map]), not a field of the
+        % imageStack
+        continue;
+    end
     if sameCurie(node, 'AFO:AFR_0001158') && isempty(ts)
         ts = str2double(sourceText(conds{k}));
         if ~isfinite(ts)
