@@ -179,6 +179,22 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   as every entity, its incoming edges), so adding or removing it
 %   re-derives the entity (DEPS).
 %
+%   A BODY OWNED BY A CARRIED V1 DOCUMENT (STATED only): a data body takes
+%   its owner's sessions (VIA `owner`), and the sessions of a document
+%   carried whole as v1 are its own base.session_id (step 11). v1
+%   documents are derived last, so the owner's derived sessions are not
+%   there to read when the bodies are derived (step 9); the body reads the
+%   v1 owner's base.session_id itself, as an entity a carried v1 document
+%   names does (above). A stimulus system's log is a body of the epoch's
+%   stimulus presentation ([stimulus log owned by its presentation], Jess
+%   Haley, 2026-11-19), and B's presentations are carried as
+%   v1 (carry-109); without this the log was in no session, and NDI's
+%   session-scoped search for it found nothing (NDI-matlab B run
+%   48957254682: "No v2 recording of epoch t00001 names an acquisition
+%   system read by reader ...", raised in getprobes, for the vhvis_spike2
+%   stimulus reader). The body reads the v1 document, so adding or removing
+%   it re-derives the body (DEPS).
+%
 %   A BARE-DATE MANIPULATION ([a bare-date manipulation belongs to its
 %   entity's sessions], Jess Haley, 2026-12-10, option b, as relayed to this
 %   build): a manipulation whose own time is a date reading (`start` holds
@@ -506,11 +522,21 @@ for kX = find(strcmp(kinds, 'value') & compute)
 end
 usedBy('value_id', {'interaction', 'dated_manipulation', 'assertion', 'relation'}, 'value');
 
-% 9. a data body: its owner's (a statement, a relation, or a value)
+% 9. a data body: its owner's (a statement, a relation, or a value); where
+% membership is stated, an owner carried whole as v1 gives its own
+% base.session_id (A BODY OWNED BY A CARRIED V1 DOCUMENT): v1 documents come
+% last in the order of the steps, so their derived sessions are not read
 for kX = find(strcmp(kinds, 'data_body') & compute)
     ownX = edgeTargets(docs(kX), 'owner_id');
     for jX = 1:numel(ownX)
-        addFrom(kX, lookupFor(kX, ownX{jX}), 'owner');
+        oX = lookupFor(kX, ownX{jX});
+        if stated && oX > 0 && strcmp(kinds{oX}, 'v1')
+            if ~isempty(char(docs(oX).v1Session))
+                addRow(kX, char(docs(oX).v1Session), 'owner');
+            end
+            continue;
+        end
+        addFrom(kX, oX, 'owner');
     end
 end
 

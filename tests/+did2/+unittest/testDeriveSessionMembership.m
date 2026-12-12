@@ -408,6 +408,39 @@ rows = did2.database.deriveSessionMembership(docs, passes(), [], false);
 verifyFalse(testCase, any(strcmp(rows.document_id, 'DV')));
 end
 
+function testABodyOwnedByACarriedV1DocumentIsInItsSession(testCase)
+% a data body takes its owner's sessions (VIA owner); a document carried
+% whole as v1 is in its own base.session_id. A stimulus log is a body of its
+% presentation ([stimulus log owned by its presentation], Jess Haley,
+% 2026-11-19), and a presentation may be carried as v1 (carry-109): with
+% membership stated, the body is in the presentation's base.session_id,
+% though v1 documents are derived after bodies (NDI-matlab B run
+% 48957254682: the log was in no session)
+docs = [instantGraph(), ...
+    fact('PV1', {'stimulus_presentation'}, {}, 'v1', true, 'v1Session', 'S2'), ...
+    fact('PV0', {'stimulus_presentation'}, {}, 'v1', true, 'v1Session', ''), ...
+    fact('LB', {'opaque_body', 'data_body', 'data', 'base'}, {'owner_id', 'PV1'}), ...
+    fact('LB0', {'opaque_body', 'data_body', 'data', 'base'}, {'owner_id', 'PV0'})];
+[rows, report, deps] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, report.documents, numel(docs), 'the denominator');
+verifyEqual(testCase, got(startsWith(got, 'LB|')), {'LB|S2|owner'}, ...
+    'the body is in its v1 owner''s session');
+verifyFalse(testCase, any(strcmp(rows.document_id, 'LB0')), ...
+    'a v1 owner with no base.session_id gives nothing');
+verifyTrue(testCase, any(strcmp(got, 'PV1|S2|base.session_id')), 'the v1 document keeps its own');
+dd = deps.dep(strcmp(deps.document_id, 'LB'));
+verifyTrue(testCase, any(strcmp(dd, 'PV1')), ...
+    'the body read its v1 owner, so adding or removing it re-derives the body');
+% derived incrementally, with every other document preset, LB is the same
+again = did2.database.deriveSessionMembership(docs, passes(), ...
+    presetFrom(rows, docs, {'LB'}), true);
+verifyEqual(testCase, keysOf(again), {'LB|S2|owner'});
+% did-schema main (STATED false): unchanged
+rows = did2.database.deriveSessionMembership(docs, passes(), [], false);
+verifyFalse(testCase, any(strcmp(rows.document_id, 'LB')));
+end
+
 function testTheIndexWalksRelationsByLinkAndContainment(testCase)
 % [session index walks relations], [session placement is its own column],
 % [relations place by link and by containment] (Jess Haley, 2026-12-11): an
