@@ -1,4 +1,4 @@
-function rigs = statedRigRows(result, docIds)
+function rigs = statedRigRows(batchResult, docIds)
 %STATEDRIGROWS The converted rigs, each standing in for its configuration.
 %
 %   Once rigs are stated (did2.convert.rigsAreStated; did-schema
@@ -8,13 +8,13 @@ function rigs = statedRigRows(result, docIds)
 %   daqsystem's id; no `acquisition_configuration` names its navigator,
 %   reader, metadata readers and device. A batch pass (did2.convert.
 %   resolveEpochProbemap, did2.convert.epochMint) reads them from the rig
-%   plans (did2.convert.rigPlans of RESULT, or of the index when RESULT is
+%   plans (did2.convert.rigPlans of BATCHRESULT, or of the index when BATCHRESULT is
 %   []): one row per plan whose device is in the batch (DOCIDS), with fields
 %   device_id, session_id, name, navigator_id, reader_id and
 %   metadata_reader_ids. Empty when rigs are not stated. DOCIDS is a cell of
 %   the batch's document ids ([] reads every plan whose rig was found).
 %
-%   RIGS = did2.convert.statedRigRows(RESULT, DOCIDS)
+%   RIGS = did2.convert.statedRigRows(BATCHRESULT, DOCIDS)
 %
 %   See also did2.convert.rigPlans, did2.convert.rigsAreStated.
 rigs = struct('device_id', {}, 'session_id', {}, 'name', {}, 'navigator_id', {}, ...
@@ -22,10 +22,10 @@ rigs = struct('device_id', {}, 'session_id', {}, 'name', {}, 'navigator_id', {},
 if ~did2.convert.rigsAreStated()
     return;
 end
-if isempty(result)
+if isempty(batchResult)
     plans = did2.convert.rigPlans();
 else
-    plans = did2.convert.rigPlans(result);
+    plans = did2.convert.rigPlans(batchResult);
 end
 have = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(docIds)
