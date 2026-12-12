@@ -320,8 +320,20 @@ did2.convert.probemapSubjects('load', bodies);
 % The v1 navigators and readers, read by migrators_j.daqsystem to state the
 % rig's epoch file format assertions ([rig output file format assertions],
 % Jess Haley, 2026-12-11): a v1 daqsystem names them by id only.
-did2.convert.rigFileKinds('reset');
+% Inside a batch pass (did2.convert.sessionLedger('inPass')) the pass's
+% sub-batch is ADDED to the index rather than replacing it: the rig of a
+% re-migrated document (a syncrule_mapping epochMint folds, a v1 id a rig
+% plan places) is named by documents of the whole batch, not of the sub-batch.
+if ~did2.convert.sessionLedger('inPass')
+    did2.convert.rigFileKinds('reset');
+end
 did2.convert.rigFileKinds('load', bodies);
+% Where each v1 rig's ids go once rigs are stated (did2.convert.rigPlans;
+% [rig v1 ids by own file; syncgraph rebuilt], Jess Haley, 2026-12-11),
+% handed on as result.rig_plans: a batch pass's own v1_to_v2 call reloads the
+% index with its sub-batch only. Empty on a schema that keeps the
+% configuration classes.
+batchRigPlans = did2.convert.rigPlans();
 % The sessions with a v1 epochfiles_ingested, read by migrators_j.element,
 % which builds no `element type` statement for a probe of a kind several types
 % share in such a session and records it instead ([patch element type no
@@ -1162,6 +1174,9 @@ result.migration_report = did2.convert.migrationReport('collect', migrated);
 % relation, and a later v1_to_v2 call resets did2.convert.elementSubjects
 % (see its 'snapshot').
 result.element_subjects = batchElementSubjects;
+% Every v1 rig's plan, taken when this call loaded its indexes
+% (did2.convert.rigPlans), for the batch passes.
+result.rig_plans = batchRigPlans;
 % The `element type` statements pass 1 did not build ([patch element type no
 % longer built], Jess Haley, 2026-11-30), handed on to
 % did2.convert.resolveEpochProbemap, which builds the ones it keeps; taken now,

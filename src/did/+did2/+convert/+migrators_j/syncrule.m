@@ -193,6 +193,16 @@ if isfield(block, 'parameters') && isstruct(block.parameters) && isscalar(block.
     params = block.parameters;
 end
 
+% [rig clock alignment shape], [every device pair aligned], [rig v1 ids by own
+% file; syncgraph rebuilt] (did-schema did_v2_go_forward_class_audit.md, Jess
+% Haley, 2026-12-11): on a schema that retires `clock_alignment_configuration`
+% (did2.convert.rigsAreStated) the rule becomes its "temporally aligned with"
+% relations between the session's rig devices (statedRule).
+if did2.convert.rigsAreStated()
+    bodies = statedRule(preBody, src, block, params);
+    return;
+end
+
 % `parameters` is an IMMEDIATE field of the `syncrule` block, so universalRenames
 % snake_cases the key `parameters` itself but NOT what is inside it: every read
 % below is one level down and therefore keeps its raw v1 casing. Read snake-first
@@ -281,6 +291,68 @@ if carryUnwritable(preBody, params, {})
 end
 [cfg, software] = configuration(preBody, block, {}, {});
 bodies = [{cfg}, software];
+end
+
+function bodies = statedRule(preBody, src, block, params)
+%STATEDRULE A v1 sync rule as "temporally aligned with" relations between rig devices.
+%
+%   The relations are did2.convert.rigAlignments' rows for this rule: a
+%   `filefind` rule's one relation, from daqsystem1's device (child) to
+%   daqsystem2's (parent), with the synchronization file technique
+%   (EMPTY:0000558); a `filematch` rule's one relation per pair of the
+%   session's acquisition devices, child the device whose name sorts first,
+%   with the shared recording file technique (EMPTY:0000557). Each method
+%   holds the rule's `number_fullpath_matches` as the registered parameter
+%   EMPTY:0000431 "minimum matching file paths" ([clock alignment terms] (2)).
+%   The file name of a filefind rule is not stored ([rig clock alignment
+%   shape] (2): NDI finds the file among the child rig's epoch files by its
+%   format term). The rule's v1 id goes to its (first) relation.
+%
+%   Carried whole as v1, with a note: a rule with a parameter none of the
+%   above reads (carry-008), and a rule that becomes no relation (a rule
+%   class no decision gives a relation, a filefind naming a rig the session
+%   does not hold once, a filematch in a session with fewer than two rigs).
+implClass = char(jGetCharAny(block, {'ndi_syncrule_class', 'ndiSyncruleClass'}));
+read = {};
+switch implClass
+    case 'ndi.time.syncrule.filefind'
+        read = {'number_fullpath_matches', 'syncfilename', 'daqsystem1', 'daqsystem2'};
+    case 'ndi.time.syncrule.filematch'
+        read = {'number_fullpath_matches'};
+end
+extra = {};
+if isstruct(params) && isscalar(params)
+    extra = setdiff(fieldnames(params), read);
+end
+if ~isempty(extra)
+    did2.convert.reportNote('carried_as_v1', 'syncrule', jCarryId(src), ...
+        ['[carry-008] unplaced: ' strjoin(strcat('syncrule.parameters.', reshape(extra, 1, [])), ', ')]);
+    bodies = {src};
+    return;
+end
+id = char(did2.document.idOf(preBody));
+A = did2.convert.rigAlignments(jSid(preBody));
+A = A(strcmp({A.rule_id}, id));
+if isempty(A)
+    did2.convert.reportNote('carried_as_v1', 'syncrule', jCarryId(src), sprintf( ...
+        ['rule %s (%s) relates no two rig devices of its session, so no "temporally ' ...
+        'aligned with" relation is written ([rig clock alignment shape], [every ' ...
+        'device pair aligned])'], id, implClass));
+    bodies = {src};
+    return;
+end
+bodies = cell(1, numel(A));
+for k = 1:numel(A)
+    o = jOpts(preBody, 'Method', did2.convert.registeredTerm(A(k).technique.node, ...
+        A(k).technique.name), 'Id', A(k).id);
+    if ~isempty(A(k).min_paths)
+        o = [o, {'MethodParameters', did2.build.list(did2.build.parameter( ...
+            did2.convert.registeredTerm('EMPTY:0000431', 'minimum matching file paths'), ...
+            'Count', A(k).min_paths))}]; %#ok<AGROW>
+    end
+    bodies{k} = did2.build.directedRelation(A(k).child_id, A(k).parent_id, ...
+        did2.convert.registeredTerm('EMPTY:0000440', 'temporally aligned with'), o{:});
+end
 end
 
 function rel = rigAlignment(preBody, block, systemIds)

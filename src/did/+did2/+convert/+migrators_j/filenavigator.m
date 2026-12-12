@@ -150,6 +150,15 @@ if jRawCarry('filenavigator', src, collision, unplaced, 'carry-100')
     return;
 end
 
+% [rig v1 ids by own file; syncgraph rebuilt] (1) (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
+% retires `epoch_file_pattern` the navigator's id goes to the format assertion
+% of its probe-map file, about its rig's device (jRigSuccessor).
+if did2.convert.rigsAreStated()
+    bodies = jRigSuccessor(preBody, src, 'filenavigator');
+    return;
+end
+
 blk = struct();
 if isfield(preBody, 'filenavigator') && isstruct(preBody.filenavigator) ...
         && isscalar(preBody.filenavigator)
