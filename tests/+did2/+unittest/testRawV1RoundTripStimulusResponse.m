@@ -497,7 +497,18 @@ verifyEqual(testCase, wb.sources_not_migrated_by_decision, 1, describeBatch(wb))
 verifyEqual(testCase, wb.not_migrated_by_decision_by_class ...
     .stimulus_response_scalar_parameters_basic, 1);
 verifyEqual(testCase, wb.sources_unaccounted, 0, describeBatch(wb));
-verifyTrue(testCase, wb.ok, describeBatch(wb));
+if did2.convert.declaresEdge('calculation', 'instrument_id')
+    verifyTrue(testCase, wb.ok, describeBatch(wb));
+else
+    % [a response reaches its stimulator through its presentation] (Jess
+    % Haley, 2026-12-11): this batch holds no presentation, so the
+    % response's v1 stimulator_id is the one failure, and nothing else is
+    verifyEqual(testCase, wb.failures_total, 1, describeBatch(wb));
+    verifyEqual(testCase, wb.failures(1).source_id, 'resp_t', describeBatch(wb));
+    verifyEqual(testCase, cellstr(wb.failures(1).lost), {'depends_on(2).value'}, describeBatch(wb));
+    verifyTrue(testCase, contains(strjoin(cellstr(wb.failures(1).lost_values), ' '), 'el_stim_1'), ...
+        describeBatch(wb));
+end
 end
 
 function testAnUnaccountedSourceFailsTheRun(testCase)
@@ -646,7 +657,8 @@ v1b = v1;
 v1b.stimulus_response_scalar.responses.response_real(2) = 99;
 r = did2.convert.roundtrip.check(v1b, out.migrated);
 verifyFalse(testCase, r.ok);
-verifyEqual(testCase, {r.lost.path}, {'stimulus_response_scalar.responses.response_real'});
+verifyEqual(testCase, sort({r.lost.path}), sort([{'stimulus_response_scalar.responses.response_real'}, ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1')]));   % [a response reaches its stimulator through its presentation]
 end
 
 function testAFieldOutsideTheTemplateIsReportedLost(testCase)
@@ -895,6 +907,11 @@ end
 
 function verifyRoundTrip(testCase, r, label, expectedLost)
 verifyGreaterThan(testCase, r.fields_inspected, 0, [label ': inspected nothing']);
+% [a response reaches its stimulator through its presentation]: a fixture
+% response whose presentation the batch does not hold loses its v1
+% stimulator_id on a schema with no calculation instrument_id
+expectedLost = [reshape(expectedLost, 1, []), ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1')];
 lost = reshape(sort({r.lost.path}), 1, []);
 verifyEqual(testCase, lost, reshape(sort(expectedLost), 1, []), ...
     sprintf('%s: lost paths are not the listed findings; lost: %s', label, describeLost(r)));

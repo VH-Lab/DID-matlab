@@ -239,6 +239,13 @@ if isempty(stimulator) && ~isempty(inputOf('stimulus_presentation_id'))
     pres = docIn(bodies, ctx, inputOf('stimulus_presentation_id'));
     if ~isempty(pres)
         stimulator = firstId(edgeIds(pres, 'instrument_id'));
+        if isempty(stimulator)
+            % a presentation still in its v1 shape (pass 1 hands it on; the
+            % NDI second pass decomposes it) names its stimulator by
+            % `stimulus_element_id`, which the decision found equal to the
+            % response's v1 stimulator_id in every corpus response
+            stimulator = firstId(edgeIds(pres, 'stimulus_element_id'));
+        end
     end
 end
 values = {firstId(edgeIds(calc, 'entity_id')), stimulator, ...

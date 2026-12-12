@@ -47,7 +47,8 @@ nav = byId(out, 'nav_intan');
 rdr = byId(out, 'rdr_intan');
 assertNotEmpty(testCase, nav, 'the navigator''s id is kept');
 assertNotEmpty(testCase, rdr, 'the reader''s id is kept');
-verifyEqual(testCase, did2.unittest.helpers.classKey(nav), 'assertion');
+verifyTrue(testCase, startsWith(did2.unittest.helpers.classKey(nav), 'assertion'), ...
+    'an assertion (its class key names its value kind, e.g. assertion+term)');
 verifyEqual(testCase, depVal(nav, 'entity_id'), 'sys_intan');
 verifyTrue(testCase, contains(jsonencode(nav.toStruct()), 'VH-Lab channel grouping format'), ...
     'the navigator''s id is its probe-map file''s format assertion');
@@ -57,7 +58,7 @@ verifyTrue(testCase, contains(jsonencode(rdr.toStruct()), 'Intan RHD format'), .
 n = 0;
 for k = 1:numel(out.migrated)
     b = out.migrated{k};
-    if strcmp(did2.unittest.helpers.classKey(b), 'assertion') && strcmp(depVal(b, 'entity_id'), 'sys_intan')
+    if startsWith(did2.unittest.helpers.classKey(b), 'assertion') && strcmp(depVal(b, 'entity_id'), 'sys_intan')
         n = n + 1;
     end
 end

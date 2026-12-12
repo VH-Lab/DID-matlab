@@ -4778,6 +4778,14 @@ verifyTrue(testCase, isfield(notes, 'carried_as_v1') && ...
 end
 
 function testDaqreaderNdrWithNoReaderIsCarriedAsItsV1Source(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % [retired classes leave V2] (1) (Jess Haley, 2026-10-25): a daqreader_ndr with
 % no reader class and no reader string is carried by daqreader.m (carry-130).
 % The carry must be the UNTOUCHED v1 source, never the migrator's reading copy
@@ -4802,6 +4810,14 @@ verifyTrue(testCase, isfield(notes, 'carried_as_v1') && ...
 end
 
 function testDaqreaderNdrDeEncodesToDaqreader(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % Chunk c: daqreader_ndr de-encodes onto daqreader -- the ndr subtype fields move
 % (ndr_reader_string -> reader_string, ndi_daqreader_ndr_class dropped) and the
 % daqreader_ndr block is removed. Tested on the migrator FUNCTION

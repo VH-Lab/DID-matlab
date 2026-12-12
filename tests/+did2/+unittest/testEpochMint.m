@@ -49,6 +49,14 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
+% the configuration shape: this file's v1 rigs are fixtures whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % The migrators run inside did2.convert.v1_to_v2, which disarms the
 % TermRegistry strict mode for the call (T19: the check is for imports; a
 % migrator transcribes the source's own terms, which the registry need not
