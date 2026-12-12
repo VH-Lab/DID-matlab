@@ -81,37 +81,37 @@ end
 
 function doc = makeDemoA(name, value, axes, tags, multiscales)
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('demoA.value', value);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('value', value);
 if ~isempty(axes)
-    doc = doc.set('demoA.axes', axes);
+    doc = doc.set('axes', axes);
 end
 if ~isempty(tags)
-    doc = doc.set('demoA.tags', tags);
+    doc = doc.set('tags', tags);
 end
 if ~isempty(multiscales)
-    doc = doc.set('demoA.multiscales', multiscales);
+    doc = doc.set('multiscales', multiscales);
 end
 end
 
 function doc = makeDemoArray(name, axes)
 doc = did2.document.blank('demoArray');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('demoArray.axes', axes);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('axes', axes);
 end
 
 function names = searchNames(testCase, q)
 % Names the database returns, checked against the in-memory evaluator
 % over the same documents.
 hits = testCase.TestData.db.search(q);
-names = sort(cellfun(@(d) d.get('base.name'), hits, 'UniformOutput', false));
+names = sort(cellfun(@(d) d.get('name'), hits, 'UniformOutput', false));
 docs = testCase.TestData.docs;
 expected = {};
 for k = 1:numel(docs)
     if q.matches(docs{k})
-        expected{end+1} = docs{k}.get('base.name'); %#ok<AGROW>
+        expected{end+1} = docs{k}.get('name'); %#ok<AGROW>
     end
 end
 testCase.verifyEqual(names, sort(expected), ...
@@ -121,27 +121,27 @@ end
 % ---- 1. a [*] path over a one-entry array (an object in the JSON) ----
 
 function testStarPathOverAOneEntryArray(testCase)
-q = did2.query('demoA.axes[*].name', 'exact_string', 'x');
+q = did2.query('axes[*].name', 'exact_string', 'x');
 verifyEqual(testCase, searchNames(testCase, q), sort({'oneAxis', 'twoAxes'}));
-q = did2.query('demoA.axes[*].unit', 'contains_string', 'de');
+q = did2.query('axes[*].unit', 'contains_string', 'de');
 verifyEqual(testCase, searchNames(testCase, q), sort({'oneAxis', 'otherTag'}));
-q = did2.query('demoA.axes', 'hasanysubfield_contains_string', 'name', 'z');
+q = did2.query('axes', 'hasanysubfield_contains_string', 'name', 'z');
 verifyEqual(testCase, searchNames(testCase, q), {'otherTag'});
 end
 
 function testNegatedStarPathOverAOneEntryArray(testCase)
-q = did2.query('demoA.axes[*].name', '~exact_string', 'x');
+q = did2.query('axes[*].name', '~exact_string', 'x');
 names = searchNames(testCase, q);
 verifyFalse(testCase, any(strcmp(names, 'oneAxis')));
 verifyTrue(testCase, any(strcmp(names, 'otherTag')));
 end
 
 function testStarHasfieldOverAOneEntryArray(testCase)
-q = did2.query('demoA.axes[*].unit', 'hasfield');
+q = did2.query('axes[*].unit', 'hasfield');
 verifyEqual(testCase, searchNames(testCase, q), sort({'oneAxis', 'otherTag', 'twoAxes'}));
-searchNames(testCase, did2.query('demoA.axes[*].unit', '~hasfield'));
-searchNames(testCase, did2.query('demoA.axes[*]', 'hasfield'));
-searchNames(testCase, did2.query('demoA.axes[*]', '~hasfield'));
+searchNames(testCase, did2.query('axes[*].unit', '~hasfield'));
+searchNames(testCase, did2.query('axes[*]', 'hasfield'));
+searchNames(testCase, did2.query('axes[*]', '~hasfield'));
 end
 
 function testNestedStarPathsOverOneEntryArrays(testCase)
@@ -156,16 +156,16 @@ function testTheSidecarRouteAgrees(testCase)
 % unit and size are in the sidecar, name is not; the one-entry document
 % must be found by both routes
 verifyEqual(testCase, searchNames(testCase, ...
-    did2.query('demoArray.axes[*].unit', 'exact_string', 'pct')), sort({'arrayOne', 'arrayTwo'}));
+    did2.query('axes[*].unit', 'exact_string', 'pct')), sort({'arrayOne', 'arrayTwo'}));
 verifyEqual(testCase, searchNames(testCase, ...
-    did2.query('demoArray.axes[*].name', 'exact_string', 'o')), {'arrayOne'});
-searchNames(testCase, did2.query('demoArray.axes[*].size', '~exact_number', 45));
+    did2.query('axes[*].name', 'exact_string', 'o')), {'arrayOne'});
+searchNames(testCase, did2.query('axes[*].size', '~exact_number', 45));
 % the sidecar has no row for an empty leaf, so these read the body
 verifyEqual(testCase, searchNames(testCase, ...
-    did2.query('demoArray.axes[*].unit', 'exact_string', '')), {'arrayBlank'});
-searchNames(testCase, did2.query('demoArray.axes[*].unit', 'regexp', '^$'));
+    did2.query('axes[*].unit', 'exact_string', '')), {'arrayBlank'});
+searchNames(testCase, did2.query('axes[*].unit', 'regexp', '^$'));
 % a REAL column's affinity turns '45' into 45; the evaluator never equates them
-searchNames(testCase, did2.query('demoArray.axes[*].size', '~exact_string', '45'));
+searchNames(testCase, did2.query('axes[*].size', '~exact_string', '45'));
 end
 
 % ---- 2. hasmember and hasanysubfield_exact_string ----
@@ -173,27 +173,27 @@ end
 function testHasmemberOnATextValueAndOneEntryList(testCase)
 % 'green' is stored as a JSON string on oneAxis, a one-entry array on
 % oneTag and an entry of a longer array on twoAxes
-q = did2.query('demoA.tags', 'hasmember', 'green');
+q = did2.query('tags', 'hasmember', 'green');
 verifyEqual(testCase, searchNames(testCase, q), sort({'oneAxis', 'oneTag', 'twoAxes'}));
-q = did2.query('demoA.tags', '~hasmember', 'green');
+q = did2.query('tags', '~hasmember', 'green');
 verifyEqual(testCase, searchNames(testCase, q), ...
     sort({'arrayBlank', 'arrayOne', 'arrayTwo', 'bare', 'otherTag'}));
-verifyEmpty(testCase, searchNames(testCase, did2.query('demoA.tags', 'hasmember', 'yellow')));
-searchNames(testCase, did2.query('demoA.tags', 'hasmember', 5));
-searchNames(testCase, did2.query('demoA.tags', '~hasmember', 5));
+verifyEmpty(testCase, searchNames(testCase, did2.query('tags', 'hasmember', 'yellow')));
+searchNames(testCase, did2.query('tags', 'hasmember', 5));
+searchNames(testCase, did2.query('tags', '~hasmember', 5));
 end
 
 function testHasmemberUnderAStar(testCase)
-searchNames(testCase, did2.query('demoA.axes[*].name', 'hasmember', 'x'));
-searchNames(testCase, did2.query('demoA.axes[*].name', '~hasmember', 'x'));
+searchNames(testCase, did2.query('axes[*].name', 'hasmember', 'x'));
+searchNames(testCase, did2.query('axes[*].name', '~hasmember', 'x'));
 end
 
 function testHasanysubfieldExactOverAOneEntryArray(testCase)
-q = did2.query('demoA.axes', 'hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'deg'});
+q = did2.query('axes', 'hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'deg'});
 verifyEqual(testCase, searchNames(testCase, q), {'oneAxis'});
-q = did2.query('demoA.axes', 'hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'um'});
+q = did2.query('axes', 'hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'um'});
 verifyEqual(testCase, searchNames(testCase, q), {'twoAxes'});
-q = did2.query('demoA.axes', '~hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'deg'});
+q = did2.query('axes', '~hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'deg'});
 names = searchNames(testCase, q);
 verifyFalse(testCase, any(strcmp(names, 'oneAxis')));
 verifyTrue(testCase, any(strcmp(names, 'twoAxes')));
@@ -203,7 +203,7 @@ end
 
 function testNegatedRegexpAtTopLevel(testCase)
 % was (v IS NULL OR NOT (1=1)): only documents WITHOUT the field
-q = did2.query('demoA.value', '~regexp', '^a');
+q = did2.query('value', '~regexp', '^a');
 names = searchNames(testCase, q);
 verifyTrue(testCase, any(strcmp(names, 'twoAxes')), 'beta does not match ^a');
 verifyTrue(testCase, any(strcmp(names, 'oneAxis')), 'Alpha does not match ^a');
@@ -212,13 +212,13 @@ end
 
 function testNegatedArrayExactNumberAtTopLevel(testCase)
 % no text value equals an array: every document matches the negation
-q = did2.query('demoA.value', '~exact_number', [1 2]);
+q = did2.query('value', '~exact_number', [1 2]);
 verifyEqual(testCase, numel(searchNames(testCase, q)), numel(testCase.TestData.docs));
 end
 
 function testNegatedContainsStringIsCaseSensitive(testCase)
 % NOT LIKE '%alp%' dropped 'Alpha', which the evaluator keeps
-q = did2.query('demoA.value', '~contains_string', 'alp');
+q = did2.query('value', '~contains_string', 'alp');
 names = searchNames(testCase, q);
 verifyTrue(testCase, any(strcmp(names, 'oneAxis')));
 verifyFalse(testCase, any(strcmp(names, 'oneTag')));
@@ -226,11 +226,11 @@ end
 
 function testNegatedUnexpressibleOnTheOtherRoutes(testCase)
 % the json_each, sidecar and session-column routes
-searchNames(testCase, did2.query('demoA.axes[*].name', '~regexp', '^x'));
-searchNames(testCase, did2.query('demoArray.axes[*].unit', '~regexp', '^p'));
-searchNames(testCase, did2.query('demoArray.axes[*].size', '~exact_number', [1 2]));
+searchNames(testCase, did2.query('axes[*].name', '~regexp', '^x'));
+searchNames(testCase, did2.query('axes[*].unit', '~regexp', '^p'));
+searchNames(testCase, did2.query('axes[*].size', '~exact_number', [1 2]));
 searchNames(testCase, did2.query('base.session_id', '~regexp', 'one'));
-searchNames(testCase, did2.query('base.name', '~wildcard', '*AXIS'));
-searchNames(testCase, did2.query('demoA.value', '~exact_string_anycase', 'ALPHA'));
-searchNames(testCase, did2.query('demoA.value', '~lessthan', 10));
+searchNames(testCase, did2.query('name', '~wildcard', '*AXIS'));
+searchNames(testCase, did2.query('value', '~exact_string_anycase', 'ALPHA'));
+searchNames(testCase, did2.query('value', '~lessthan', 10));
 end

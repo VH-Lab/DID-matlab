@@ -69,7 +69,7 @@ end
 function testQueryablePathsHaveNoBlock(testCase)
 paths = testCase.TestData.db.testHookQueryableScalarPaths();
 verifyTrue(testCase, all(ismember({'id', 'name', 'value'}, paths)));
-verifyFalse(testCase, any(ismember({'base.id', 'base.name', 'demoA.value'}, paths)));
+verifyFalse(testCase, any(ismember({'base.id', 'name', 'value'}, paths)));
 end
 
 % ---- add / get ----
@@ -134,20 +134,20 @@ queries = {
     did2.query('axes[*].unit', 'exact_string', 'um')
     and(did2.query('', 'isa', 'demoA'), did2.query('name', 'exact_string', 'bob'))
     did2.query('', 'isa', 'demoArray')
-    did2.query('demoA.value', 'exact_string', 'a1')
-    did2.query('base.name', 'exact_string', 'v1 passthrough')
+    did2.query('value', 'exact_string', 'a1')
+    did2.query('name', 'exact_string', 'v1 passthrough')
     % [class-prefixed reads through the switch window] (Jess Haley,
     % 2026-12-03; removed in step 10): '<class>.<field>' reads a flat
     % document's top-level <field> when <class> is in its chain
-    did2.query('base.name', 'exact_string', 'alice')
-    did2.query('demoA.name', 'exact_string', 'bob')
-    did2.query('demoA.value', '~exact_string', 'a1')
-    did2.query('demoA.value', 'hasfield')
-    did2.query('demoA.value', '~hasfield')
-    did2.query('demoArray.axes[*].unit', 'exact_string', 'um')
-    did2.query('demoArray.value', 'exact_string', 'a1')
-    did2.query('demoB.value', 'exact_string', 'a1')
-    or(did2.query('demoA.value', 'exact_string', 'b2'), did2.query('name', 'exact_string', 'erin'))
+    did2.query('name', 'exact_string', 'alice')
+    did2.query('name', 'exact_string', 'bob')
+    did2.query('value', '~exact_string', 'a1')
+    did2.query('value', 'hasfield')
+    did2.query('value', '~hasfield')
+    did2.query('axes[*].unit', 'exact_string', 'um')
+    did2.query('value', 'exact_string', 'a1')
+    did2.query('value', 'exact_string', 'a1')
+    or(did2.query('value', 'exact_string', 'b2'), did2.query('name', 'exact_string', 'erin'))
     };
 docs = cellfun(@(id) db.get(id), db.allIds(), 'UniformOutput', false);
 fprintf('testSearchesAgreeWithTheEvaluator: %d queries over %d stored documents (%d flat, 1 did_v1)\n', ...
@@ -174,12 +174,12 @@ function testAClassPrefixedPathReadsFlatDocumentsOfThatClass(testCase)
 % and is rechecked (inexact)
 db = testCase.TestData.db;
 flatIds = fill(db);
-q = did2.query('demoA.value', 'exact_string', 'b2');
+q = did2.query('value', 'exact_string', 'b2');
 verifyEqual(testCase, db.searchIds(q), flatIds(2));
 verifyFalse(testCase, db.testHookIsExact(q));
-hits = db.searchIds(did2.query('demoA.value', 'hasfield'));
+hits = db.searchIds(did2.query('value', 'hasfield'));
 verifyEqual(testCase, sort(reshape(hits, 1, [])), sort(flatIds(1:2)));
-verifyEmpty(testCase, db.searchIds(did2.query('demoArray.value', 'hasfield')));
+verifyEmpty(testCase, db.searchIds(did2.query('value', 'hasfield')));
 end
 
 function testASharedNameMatchesEveryClass(testCase)
@@ -226,10 +226,10 @@ end
 
 function doc = nestedDemoA(name, value)
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('base.creation_timestamp', '2024-06-01T12:00:00.000Z');
-doc = doc.set('demoA.value', value);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('creation_timestamp', '2024-06-01T12:00:00.000Z');
+doc = doc.set('value', value);
 end
 
 function doc = flatDemoA(name, value)
@@ -239,10 +239,10 @@ end
 
 function doc = flatDemoArray(name, axes)
 d = did2.document.blank('demoArray');
-d = d.set('base.session_id', sprintf('session-%s', name));
-d = d.set('base.name', name);
-d = d.set('base.creation_timestamp', '2024-06-01T12:00:00.000Z');
-d = d.set('demoArray.axes', axes);
+d = d.set('session_id', sprintf('session-%s', name));
+d = d.set('name', name);
+d = d.set('creation_timestamp', '2024-06-01T12:00:00.000Z');
+d = d.set('axes', axes);
 doc = did2.document(flatten(d.toStruct()));
 end
 

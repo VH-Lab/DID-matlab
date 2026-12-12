@@ -171,13 +171,13 @@ end
 
 function doc = demoA(name, multiscales, flat)
 d = did2.document.blank('demoA');
-d = d.set('base.session_id', sprintf('session-%s', name));
-d = d.set('base.name', name);
+d = d.set('session_id', sprintf('session-%s', name));
+d = d.set('name', name);
 if flat
-    d = d.set('base.creation_timestamp', '2024-06-01T12:00:00.000Z');
+    d = d.set('creation_timestamp', '2024-06-01T12:00:00.000Z');
 end
-d = d.set('demoA.value', name);
-d = d.set('demoA.multiscales', multiscales);
+d = d.set('value', name);
+d = d.set('multiscales', multiscales);
 if flat
     doc = did2.document(flatten(d.toStruct()));
 else
@@ -189,7 +189,7 @@ function p = leafPath(flat, leaf)
 if flat
     p = ['multiscales.' leaf];
 else
-    p = ['demoA.multiscales.' leaf];
+    p = ['multiscales.' leaf];
 end
 end
 

@@ -176,8 +176,8 @@ end
 
 function doc = demoDocument(cache, value)
 doc = cache.buildBlankDocument('demoA');
-doc.base.session_id = did.ido.unique_id();
-doc.demoA.value = value;
+doc.session_id = did.ido.unique_id();
+doc.value = value;
 end
 
 function useDeclaringSchema(testCase)

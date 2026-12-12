@@ -78,7 +78,7 @@ verifyTrue(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
     'BindingConformance must be ARMED after a reset -- the default is on');
 
 doc = blankOf(testCase, 'demoBoundSet');
-doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'not_a_member'));
+doc = doc.set('clock', struct('node', '', 'name', 'not_a_member'));
 verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:bindingValueNotInSet');
 end
@@ -92,7 +92,7 @@ did2.schema.cache.strictMode('-reset');
 verifyFalse(testCase, did2.schema.cache.strictMode('BindingConformance'), ...
     'an explicit 0 must disarm it');
 doc = blankOf(testCase, 'demoBoundSet');
-doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'not_a_member'));
+doc = doc.set('clock', struct('node', '', 'name', 'not_a_member'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, ...
     'disarmed, an out-of-set value must pass');
@@ -106,7 +106,7 @@ end
 function testTheSwitchCanBeArmedDeliberately(testCase)
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundSet');
-doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'not_a_member'));
+doc = doc.set('clock', struct('node', '', 'name', 'not_a_member'));
 verifyError(testCase, ...
     @() doc.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:bindingValueNotInSet');
@@ -117,7 +117,7 @@ end
 function testAMemberOfTheSetPasses(testCase)
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundSet');
-doc = doc.set('demoBoundSet.clock', struct('node', '', 'name', 'dev_local_time'));
+doc = doc.set('clock', struct('node', '', 'name', 'dev_local_time'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'a declared member must pass');
 end
@@ -129,7 +129,7 @@ function testMembershipMatchesOnTheNodeToo(testCase)
 % more precise way -- rejecting the better data is worse than rejecting none.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundNodes');
-doc = doc.set('demoBoundNodes.term', struct('node', 'PATO:0000384', 'name', ''));
+doc = doc.set('term', struct('node', 'PATO:0000384', 'name', ''));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'a member matched by node must pass');
 end
@@ -143,12 +143,12 @@ function testANodeMemberMatchesWhateverCaseItsPrefixIsWrittenIn(testCase)
 % case. Synonyms are covered by testCuriePrefixSpelling.)
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundNodes');
-doc = doc.set('demoBoundNodes.term', struct('node', 'pato:0000384', 'name', ''));
+doc = doc.set('term', struct('node', 'pato:0000384', 'name', ''));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'a member matched by node in another prefix case must pass');
 
 bad = blankOf(testCase, 'demoBoundNodes');
-bad = bad.set('demoBoundNodes.term', struct('node', 'pato:0000999', 'name', ''));
+bad = bad.set('term', struct('node', 'pato:0000999', 'name', ''));
 verifyError(testCase, @() bad.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:bindingValueNotInSet');
 end
@@ -161,11 +161,11 @@ function testBareStringMembersAreReadAsNames(testCase)
 % accept every value of the other.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundChar');
-doc = doc.set('demoBoundChar.clock', 'utc');
+doc = doc.set('clock', 'utc');
 doc.validate('SchemaCache', testCase.TestData.cache);
 
 bad = blankOf(testCase, 'demoBoundChar');
-bad = bad.set('demoBoundChar.clock', 'martian_time');
+bad = bad.set('clock', 'martian_time');
 verifyError(testCase, @() bad.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:bindingValueNotInSet');
 end
@@ -175,7 +175,7 @@ end
 function testAWellFormedCuriePasses(testCase)
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundCurie');
-doc = doc.set('demoBoundCurie.variable', ...
+doc = doc.set('variable', ...
     struct('node', 'UBERON:0000955', 'name', 'brain'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true);
@@ -187,7 +187,7 @@ function testACamelCaseLocalPartPasses(testCase)
 % would reject the one live value set that uses CURIEs today.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundCurie');
-doc = doc.set('demoBoundCurie.variable', ...
+doc = doc.set('variable', ...
     struct('node', 'time:intervalDuring', 'name', 'during'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true);
@@ -201,7 +201,7 @@ function testABareNameIsMalformedNotMissing(testCase)
 % make the repair unreadable.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundCurie');
-doc = doc.set('demoBoundCurie.variable', struct('node', '', 'name', 'age'));
+doc = doc.set('variable', struct('node', '', 'name', 'age'));
 try
     doc.validate('SchemaCache', testCase.TestData.cache);
     verifyFail(testCase, 'expected a binding error');
@@ -217,7 +217,7 @@ function testAnAllBlankTermIsMissingNotMalformed(testCase)
 % and is pinned by testVacuityIsCheckedBeforeBinding below.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundCurie');
-doc = doc.set('demoBoundCurie.variable', struct('node', '  ', 'name', ''));
+doc = doc.set('variable', struct('node', '  ', 'name', ''));
 try
     doc.validate('SchemaCache', testCase.TestData.cache);
     verifyFail(testCase, 'expected a binding error');
@@ -229,7 +229,7 @@ end
 function testAPrefixWithNoColonIsMalformed(testCase)
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundCurie');
-doc = doc.set('demoBoundCurie.variable', ...
+doc = doc.set('variable', ...
     struct('node', 'UBERON_0000955', 'name', 'brain'));
 verifyError(testCase, ...
     @() doc.validate('SchemaCache', testCase.TestData.cache), ...
@@ -245,7 +245,7 @@ function testAnUnexpandablePrefixStillPasses(testCase)
 % finished writing.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundCurie');
-doc = doc.set('demoBoundCurie.variable', struct('node', 'ZZZ:1', 'name', 'x'));
+doc = doc.set('variable', struct('node', 'ZZZ:1', 'name', 'x'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, ...
     'shape is checked; expansion is not, and that is on purpose');
@@ -262,7 +262,7 @@ function testAPreferredBindingNeverRejects(testCase)
 % instead of measuring it.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoPreferred');
-doc = doc.set('demoPreferred.variable', struct('node', '', 'name', 'age'));
+doc = doc.set('variable', struct('node', '', 'name', 'age'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'a `preferred` binding is advisory, by definition');
 end
@@ -275,7 +275,7 @@ function testABindingWithNothingBehindItRejectsNothing(testCase)
 % stops describing the gate.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoKeyedBy');
-doc = doc.set('demoKeyedBy.value', struct('node', '', 'name', 'anything'));
+doc = doc.set('value', struct('node', '', 'name', 'anything'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, ...
     'a binding that names no checkable rule must reject nothing');
@@ -288,7 +288,7 @@ function testAnUnknownNodeFormIsTolerated(testCase)
 % worse than one that says nothing.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoUnknownForm');
-doc = doc.set('demoUnknownForm.variable', struct('node', 'plain', 'name', 'x'));
+doc = doc.set('variable', struct('node', 'plain', 'name', 'x'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true);
 end
@@ -353,7 +353,7 @@ function testANestedNameOnlyVariableIsMalformed(testCase)
 % method.parameters was never read by the check.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct( ...
+doc = doc.set('method', struct('parameters', struct( ...
     'variable', {struct('node', 'UBERON:0000955', 'name', 'brain'), ...
                  struct('node', '', 'name', 'age')}, ...
     'numeric', {1, 2})));
@@ -370,7 +370,7 @@ function testANestedNameOnlyVariableWithNoNodeKeyIsMalformed(testCase)
 % `{name}` alone, the shape a writer that gives no node produces.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct( ...
+doc = doc.set('method', struct('parameters', struct( ...
     'variable', struct('name', 'age'), 'numeric', 3)));
 verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:bindingNodeMalformed');
@@ -380,7 +380,7 @@ function testANestedListGivenAsACellIsCheckedToo(testCase)
 % jsondecode gives a ragged JSON list as a cell of structs.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', {{ ...
+doc = doc.set('method', struct('parameters', {{ ...
     struct('variable', struct('node', 'UBERON:0000955', 'name', 'brain')), ...
     struct('variable', struct('node', '', 'name', 'age'), 'numeric', 2)}}));
 verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
@@ -390,11 +390,11 @@ end
 function testConformingNestedValuesPass(testCase)
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct( ...
+doc = doc.set('method', struct('parameters', struct( ...
     'variable', {struct('node', 'UBERON:0000955', 'name', 'brain'), ...
                  struct('node', 'time:intervalDuring', 'name', 'during')}, ...
     'numeric', {1, 2})));
-doc = doc.set('demoNested.when', struct('clock', struct('node', '', 'name', 'utc')));
+doc = doc.set('when', struct('clock', struct('node', '', 'name', 'utc')));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'conforming nested values must pass');
 end
@@ -410,21 +410,21 @@ cache = testCase.TestData.cache;
 blankOf(testCase, 'demoNested').validate('SchemaCache', cache);
 
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('term', 'x'));
+doc = doc.set('method', struct('term', 'x'));
 doc.validate('SchemaCache', cache);
 
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct('numeric', 1)));
+doc = doc.set('method', struct('parameters', struct('numeric', 1)));
 doc.validate('SchemaCache', cache);
 
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct( ...
+doc = doc.set('method', struct('parameters', struct( ...
     'variable', {struct('node', 'UBERON:0000955', 'name', 'brain'), []}, ...
     'numeric', {1, 2})));
 doc.validate('SchemaCache', cache);
 
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct([])));
+doc = doc.set('method', struct('parameters', struct([])));
 doc.validate('SchemaCache', cache);
 verifyTrue(testCase, true, 'absent nested values must pass');
 end
@@ -434,7 +434,7 @@ function testANestedAllBlankTermIsMissing(testCase)
 % numeric): the same id a block's own field gets.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct( ...
+doc = doc.set('method', struct('parameters', struct( ...
     'variable', struct('node', '', 'name', ''), 'numeric', 1)));
 verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:bindingValueMissing');
@@ -443,7 +443,7 @@ end
 function testANestedSetIsChecked(testCase)
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.when', struct('clock', struct('node', '', 'name', 'martian_time')));
+doc = doc.set('when', struct('clock', struct('node', '', 'name', 'martian_time')));
 verifyError(testCase, @() doc.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:bindingValueNotInSet');
 end
@@ -452,7 +452,7 @@ function testANestedPreferredBindingNeverRejects(testCase)
 % strength gates nested fields exactly as it gates a block's own.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct( ...
+doc = doc.set('method', struct('parameters', struct( ...
     'variable', struct('node', 'UBERON:0000955', 'name', 'brain'), ...
     'unit', struct('node', '', 'name', 'mm'), 'numeric', 1)));
 doc.validate('SchemaCache', testCase.TestData.cache);
@@ -462,7 +462,7 @@ end
 function testNestedFieldsAreNotCheckedWithTheSwitchOff(testCase)
 did2.schema.cache.strictMode('BindingConformance', false);
 doc = blankOf(testCase, 'demoNested');
-doc = doc.set('demoNested.method', struct('parameters', struct( ...
+doc = doc.set('method', struct('parameters', struct( ...
     'variable', struct('name', 'age'), 'numeric', 3)));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'disarmed, the nested check refuses nothing');
@@ -473,7 +473,7 @@ function testABlocksOwnFieldIsStillCheckedAndNamedAsBefore(testCase)
 % error names it '<block>.<field>' as before.
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundCurie');
-doc = doc.set('demoBoundCurie.variable', struct('node', '', 'name', 'age'));
+doc = doc.set('variable', struct('node', '', 'name', 'age'));
 try
     doc.validate('SchemaCache', testCase.TestData.cache);
     verifyFail(testCase, 'expected a binding error');
@@ -500,7 +500,7 @@ end
 
 function doc = blankOf(testCase, className)
 doc = did2.document.blank(className, 'SchemaCache', testCase.TestData.cache);
-doc = doc.set('base.session_id', 'sess_0000111122223333');
+doc = doc.set('session_id', 'sess_0000111122223333');
 end
 
 function dirPath = bindingFixtureDir(fixtureDir)

@@ -120,7 +120,7 @@ function testBuildBlankDocumentStampsSchemaVersion(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
 verifyTrue(testCase, isfield(doc.document_class, 'schema_version'));
 verifyEqual(testCase, doc.document_class.schema_version, 'did_v2');
-verifyFalse(testCase, isfield(doc.base, 'schema_version'));
+verifyFalse(testCase, isfield(doc, 'schema_version'));
 end
 
 function testBuildBlankDocumentEmptyDependsOn(testCase)
@@ -129,42 +129,44 @@ verifyTrue(testCase, isfield(doc, 'depends_on'));
 verifyEmpty(testCase, doc.depends_on);
 end
 
-% ---- buildBlankDocument: class-scoped blocks ----
+% ---- buildBlankDocument: the flat shape ----
+% Every v2 document is flat (did-schema [flat document layout is the
+% target], [no nested v2; layout switch is temporary], Jess Haley): the root
+% class's fields and every other class's are at the top level, with no
+% class block.
 
-function testBuildBlankDocumentHasBaseBlock(testCase)
+function testBuildBlankDocumentHasTheRootFields(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-verifyTrue(testCase, isfield(doc, 'base'));
-verifyTrue(testCase, isfield(doc.base, 'id'));
-verifyTrue(testCase, isfield(doc.base, 'session_id'));
-verifyTrue(testCase, isfield(doc.base, 'name'));
-verifyTrue(testCase, isfield(doc.base, 'datestamp'));
+verifyFalse(testCase, isfield(doc, 'base'));
+verifyTrue(testCase, isfield(doc, 'id'));
+verifyTrue(testCase, isfield(doc, 'session_id'));
+verifyTrue(testCase, isfield(doc, 'name'));
+verifyTrue(testCase, isfield(doc, 'datestamp'));
 end
 
-function testBuildBlankDocumentHasConcreteBlock(testCase)
+function testBuildBlankDocumentHasTheConcreteFields(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-verifyTrue(testCase, isfield(doc, 'demoA'));
-verifyTrue(testCase, isfield(doc.demoA, 'value'));
-verifyEqual(testCase, doc.demoA.value, '');
+verifyFalse(testCase, isfield(doc, 'demoA'));
+verifyTrue(testCase, isfield(doc, 'value'));
+verifyEqual(testCase, doc.value, '');
 end
 
-function testBuildBlankDocumentAllChainBlocksPresent(testCase)
+function testBuildBlankDocumentAllChainFieldsPresent(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoB');
-verifyTrue(testCase, isfield(doc, 'base'));
-verifyTrue(testCase, isfield(doc, 'demoA'));
-verifyTrue(testCase, isfield(doc, 'demoB'));
-verifyTrue(testCase, isfield(doc.demoA, 'value'));
-verifyTrue(testCase, isfield(doc.demoB, 'value_b'));
+verifyFalse(testCase, isfield(doc, 'base') || isfield(doc, 'demoA') || isfield(doc, 'demoB'));
+verifyTrue(testCase, isfield(doc, 'value'));
+verifyTrue(testCase, isfield(doc, 'value_b'));
 end
 
-function testBuildBlankDocumentMintsIdInBaseBlock(testCase)
+function testBuildBlankDocumentMintsId(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-verifyEqual(testCase, numel(doc.base.id), 33);  % did_id format length
+verifyEqual(testCase, numel(doc.id), 33);  % did_id format length
 end
 
-function testBuildBlankDocumentSetsDatestampInBaseBlock(testCase)
+function testBuildBlankDocumentSetsDatestamp(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-verifyEqual(testCase, doc.base.datestamp(1:2), '20');
-verifyEqual(testCase, doc.base.datestamp(end), 'Z');
+verifyEqual(testCase, doc.datestamp(1:2), '20');
+verifyEqual(testCase, doc.datestamp(end), 'Z');
 end
 
 % ---- validateDocument ----
@@ -178,14 +180,14 @@ end
 
 function testValidatePassesAfterFillingSessionId(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-doc.base.session_id = did.ido.unique_id();
+doc.session_id = did.ido.unique_id();
 testCase.TestData.cache.validateDocument(doc);
 end
 
 function testValidateCatchesMaxLength(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-doc.base.session_id = did.ido.unique_id();
-doc.demoA.value = repmat('a', 1, 300);
+doc.session_id = did.ido.unique_id();
+doc.value = repmat('a', 1, 300);
 verifyError(testCase, ...
     @() testCase.TestData.cache.validateDocument(doc), ...
     'did2:validation:maxLength');
@@ -193,15 +195,15 @@ end
 
 function testValidateAcceptsValueAtMaxLength(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-doc.base.session_id = did.ido.unique_id();
-doc.demoA.value = repmat('a', 1, 256);
+doc.session_id = did.ido.unique_id();
+doc.value = repmat('a', 1, 256);
 testCase.TestData.cache.validateDocument(doc);
 end
 
 function testValidateCatchesTypeMismatch(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-doc.base.session_id = did.ido.unique_id();
-doc.demoA.value = 12345;
+doc.session_id = did.ido.unique_id();
+doc.value = 12345;
 verifyError(testCase, ...
     @() testCase.TestData.cache.validateDocument(doc), ...
     'did2:validation:typeMismatch');
@@ -214,12 +216,24 @@ verifyError(testCase, ...
     'did2:validation:missingClassName');
 end
 
-function testValidateMissingClassBlockThrows(testCase)
+function testValidateMissingRequiredFieldThrows(testCase)
 doc = testCase.TestData.cache.buildBlankDocument('demoA');
-doc = rmfield(doc, 'base');
+doc = rmfield(doc, 'id');
 verifyError(testCase, ...
     @() testCase.TestData.cache.validateDocument(doc), ...
-    'did2:validation:missingClassBlock');
+    'did2:validation:missingField');
+end
+
+function testValidateANestedV2DocumentThrows(testCase)
+% [no nested v2; layout switch is temporary]: no nested-v2 reader
+doc = testCase.TestData.cache.buildBlankDocument('demoA');
+doc.session_id = did.ido.unique_id();
+nested = rmfield(doc, {'id', 'session_id', 'name', 'datestamp'});
+nested.base = struct('id', doc.id, 'session_id', doc.session_id, 'name', doc.name, ...
+    'datestamp', doc.datestamp);
+verifyError(testCase, ...
+    @() testCase.TestData.cache.validateDocument(nested), ...
+    'did2:validation:undeclaredField');
 end
 
 function testValidateTruncatedSuperclassesChainThrows(testCase)
@@ -229,9 +243,9 @@ function testValidateTruncatedSuperclassesChainThrows(testCase)
 % (e.g., cloud classLineage) get a complete is-a transitive closure.
 cache = testCase.TestData.cache;
 doc = cache.buildBlankDocument('demoB');
-doc.base.session_id = did.ido.unique_id();
-doc.demoA.value = 'x';
-doc.demoB.value_b = 'y';
+doc.session_id = did.ido.unique_id();
+doc.value = 'x';
+doc.value_b = 'y';
 % Sanity: blank doc validates first.
 cache.validateDocument(doc);
 truncated = doc;
@@ -246,9 +260,9 @@ function testValidateReorderedSuperclassesChainThrows(testCase)
 % Spec requires same order, not just same set.
 cache = testCase.TestData.cache;
 doc = cache.buildBlankDocument('demoB');
-doc.base.session_id = did.ido.unique_id();
-doc.demoA.value = 'x';
-doc.demoB.value_b = 'y';
+doc.session_id = did.ido.unique_id();
+doc.value = 'x';
+doc.value_b = 'y';
 reordered = doc;
 reordered.document_class.superclasses = ...
     doc.document_class.superclasses([2 1]);
@@ -260,8 +274,8 @@ end
 function testValidateMissingSuperclassesFieldThrows(testCase)
 cache = testCase.TestData.cache;
 doc = cache.buildBlankDocument('demoA');
-doc.base.session_id = did.ido.unique_id();
-doc.demoA.value = 'x';
+doc.session_id = did.ido.unique_id();
+doc.value = 'x';
 doc.document_class = rmfield(doc.document_class, 'superclasses');
 verifyError(testCase, ...
     @() cache.validateDocument(doc), ...
@@ -271,8 +285,8 @@ end
 function testValidateBadSuperclassEntryThrows(testCase)
 cache = testCase.TestData.cache;
 doc = cache.buildBlankDocument('demoA');
-doc.base.session_id = did.ido.unique_id();
-doc.demoA.value = 'x';
+doc.session_id = did.ido.unique_id();
+doc.value = 'x';
 doc.document_class.superclasses(1).class_name = '';
 verifyError(testCase, ...
     @() cache.validateDocument(doc), ...
@@ -290,11 +304,10 @@ doc.document_class = struct( ...
     'class_version', '1.0.0', ...
     'superclasses',  []);
 doc.depends_on = struct('name', {}, 'document_id', {});
-doc.base = struct( ...
-    'id',         did.ido.unique_id(), ...
-    'session_id', did.ido.unique_id(), ...
-    'name',       'rig_1', ...
-    'datestamp',  '2026-01-01T00:00:00.000Z');
+doc.id = did.ido.unique_id();
+doc.session_id = did.ido.unique_id();
+doc.name = 'rig_1';
+doc.datestamp = '2026-01-01T00:00:00.000Z';
 cache.validateDocument(doc);
 end
 
@@ -309,8 +322,8 @@ end
 
 function testDocumentValidateRoundTrip(testCase)
 doc = did2.document.blank('demoA');
-doc.set('base.session_id', did.ido.unique_id());
-doc.set('demoA.value', 'hello');
+doc.set('session_id', did.ido.unique_id());
+doc.set('value', 'hello');
 doc.validate();
 end
 
@@ -324,8 +337,8 @@ verifyTrue(testCase, contains(text, '"document_class"'));
 verifyTrue(testCase, contains(text, '"class_name":"demoA"'));
 doc2 = did2.document.fromJSON(text);
 verifyEqual(testCase, doc2.className(), 'demoA');
-verifyTrue(testCase, isfield(doc2.toStruct(), 'base'));
-verifyTrue(testCase, isfield(doc2.toStruct(), 'demoA'));
+verifyTrue(testCase, isfield(doc2.toStruct(), 'id'), 'flat: the id at the top level');
+verifyTrue(testCase, isfield(doc2.toStruct(), 'value'), 'flat: demoA''s field at the top level');
 end
 
 % ---- queryablePaths (step 4) ----
@@ -335,8 +348,8 @@ cache = testCase.TestData.cache;
 cache.loadAllSchemas();
 info = cache.queryablePaths();
 paths = {info.scalar.path};
-expected = {'base.datestamp', 'base.id', 'base.name', 'base.session_id', ...
-    'demoA.value', 'demoB.value_b', 'demoC.value', 'demoFile.value'};
+% flat: a path is the field's own name, one path per name
+expected = sort({'datestamp', 'id', 'name', 'session_id', 'value', 'value_b'});
 verifyEqual(testCase, sort(paths), expected);
 end
 
@@ -348,23 +361,23 @@ cache.loadAllSchemas();
 info = cache.queryablePaths();
 paths = sort({info.array.path});
 verifyEqual(testCase, paths, ...
-    {'demoArray.axes[*].size', 'demoArray.axes[*].unit'});
+    {'axes[*].size', 'axes[*].unit'});
 end
 
 function testQueryablePathsArrayLeafMetadata(testCase)
 cache = testCase.TestData.cache;
 cache.loadAllSchemas();
 info = cache.queryablePaths();
-unitEntry = info.array(strcmp({info.array.path}, 'demoArray.axes[*].unit'));
+unitEntry = info.array(strcmp({info.array.path}, 'axes[*].unit'));
 verifyEqual(testCase, numel(unitEntry), 1);
 verifyEqual(testCase, unitEntry.declaringClass, 'demoArray');
 verifyEqual(testCase, unitEntry.parentField, 'axes');
-verifyEqual(testCase, unitEntry.parentPath, 'demoArray.axes');
+verifyEqual(testCase, unitEntry.parentPath, 'axes');
 verifyEqual(testCase, unitEntry.subField, 'unit');
 verifyEqual(testCase, unitEntry.type, 'char');
 verifyEqual(testCase, unitEntry.affinity, 'TEXT');
 
-sizeEntry = info.array(strcmp({info.array.path}, 'demoArray.axes[*].size'));
+sizeEntry = info.array(strcmp({info.array.path}, 'axes[*].size'));
 verifyEqual(testCase, sizeEntry.type, 'integer');
 verifyEqual(testCase, sizeEntry.affinity, 'INTEGER');
 end
@@ -418,16 +431,16 @@ c.loadAllSchemas();
 info = c.queryablePaths();
 paths = {info.scalar.path};
 % a SCALAR cell contributes one dotted path per leaf sub-field ...
-verifyTrue(testCase, any(strcmp(paths, 'demoCell.reading.volts')));
-verifyTrue(testCase, any(strcmp(paths, 'demoCell.reading.source_unit')));
+verifyTrue(testCase, any(strcmp(paths, 'reading.volts')));
+verifyTrue(testCase, any(strcmp(paths, 'reading.source_unit')));
 % ... and NOT one opaque path for the whole cell.
-verifyFalse(testCase, any(strcmp(paths, 'demoCell.reading')));
-entry = info.scalar(strcmp(paths, 'demoCell.reading.volts'));
+verifyFalse(testCase, any(strcmp(paths, 'reading')));
+entry = info.scalar(strcmp(paths, 'reading.volts'));
 verifyEqual(testCase, numel(entry), 1);
 verifyEqual(testCase, entry.type, 'double');
 verifyEqual(testCase, entry.affinity, 'REAL');
 verifyEqual(testCase, entry.column, 'q_democell_reading_volts');
-unitEntry = info.scalar(strcmp(paths, 'demoCell.reading.source_unit'));
+unitEntry = info.scalar(strcmp(paths, 'reading.source_unit'));
 verifyEqual(testCase, unitEntry.affinity, 'TEXT');
 end
 
@@ -440,12 +453,12 @@ c.loadAllSchemas();
 info = c.queryablePaths();
 paths = {info.array.path};
 % an ARRAY cell (a length-N series of value cells) contributes sidecar paths
-verifyTrue(testCase, any(strcmp(paths, 'demoCell.series[*].volts')));
-entry = info.array(strcmp(paths, 'demoCell.series[*].volts'));
+verifyTrue(testCase, any(strcmp(paths, 'series[*].volts')));
+entry = info.array(strcmp(paths, 'series[*].volts'));
 verifyEqual(testCase, numel(entry), 1);
 verifyEqual(testCase, entry.declaringClass, 'demoCell');
 verifyEqual(testCase, entry.parentField, 'series');
-verifyEqual(testCase, entry.parentPath, 'demoCell.series');
+verifyEqual(testCase, entry.parentPath, 'series');
 verifyEqual(testCase, entry.subField, 'volts');
 verifyEqual(testCase, entry.affinity, 'REAL');
 end
@@ -577,18 +590,17 @@ verifyError(testCase, ...
     'did2:schema:placementOnConcreteClass');
 end
 
-function testBuildBlankDocumentOmitsAbstractBlockWhenAllPlaced(testCase)
+function testBuildBlankDocumentHasThePlacedFields(testCase)
 % demoPlaceConcrete inherits demoAbstractPlacement; abstract class
-% has only placement=concrete_class fields, so its block does not
-% appear on instance bodies.
+% has only placement=concrete_class fields. The document is flat: no class
+% block, and both routed fields at the top level.
 cache = testCase.TestData.cache;
 doc = cache.buildBlankDocument('demoPlaceConcrete');
-verifyTrue(testCase,  isfield(doc, 'base'));
-verifyTrue(testCase,  isfield(doc, 'demoPlaceConcrete'));
+verifyFalse(testCase, isfield(doc, 'base'));
+verifyFalse(testCase, isfield(doc, 'demoPlaceConcrete'));
 verifyFalse(testCase, isfield(doc, 'demoAbstractPlacement'));
-% Both routed fields are present on the concrete block.
-verifyTrue(testCase, isfield(doc.demoPlaceConcrete, 'shared_field'));
-verifyTrue(testCase, isfield(doc.demoPlaceConcrete, 'own_field'));
+verifyTrue(testCase, isfield(doc, 'shared_field'));
+verifyTrue(testCase, isfield(doc, 'own_field'));
 end
 
 function testValidateAcceptsConcretePlacedFieldOnLeafBlock(testCase)
@@ -597,20 +609,19 @@ function testValidateAcceptsConcretePlacedFieldOnLeafBlock(testCase)
 % ancestor with placement=concrete_class.
 cache = testCase.TestData.cache;
 doc = cache.buildBlankDocument('demoPlaceConcrete');
-doc.base.session_id = did.ido.unique_id();
+doc.session_id = did.ido.unique_id();
 cache.validateDocument(doc);
 end
 
 function testValidateRejectsPhantomAbstractBlock(testCase)
 % Attach a `demoAbstractPlacement` block to a doc whose chain
-% includes that abstract class — under the placement rule it should
-% NOT have a body block — and verify the validator flags it as an
-% undeclared top-level block.
+% includes that abstract class: a flat document has no class block, and
+% the validator flags it as an undeclared top-level field.
 cache = testCase.TestData.cache;
 doc = cache.buildBlankDocument('demoPlaceConcrete');
-doc.base.session_id = did.ido.unique_id();
+doc.session_id = did.ido.unique_id();
 doc.demoAbstractPlacement = struct();
 verifyError(testCase, ...
     @() cache.validateDocument(doc), ...
-    'did2:validation:undeclaredBlock');
+    'did2:validation:undeclaredField');
 end

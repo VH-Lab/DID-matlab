@@ -67,32 +67,32 @@ end
 
 function doc = makeDemoArray(name, rows)
 doc = did2.document.blank('demoArray');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
 if isempty(rows)
     axes = struct('name', {}, 'unit', {}, 'size', {});
 else
     axes = struct('name', rows(:, 1)', 'unit', rows(:, 2)', 'size', rows(:, 3)');
 end
-doc = doc.set('demoArray.axes', axes);
+doc = doc.set('axes', axes);
 end
 
 function doc = makeMissing(name)
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('demoA.value', 'v');
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('value', 'v');
 end
 
 function names = searchNames(testCase, q)
 % Names the database returns, checked against the in-memory evaluator.
 hits = testCase.TestData.db.search(q);
-names = sort(cellfun(@(d) d.get('base.name'), hits, 'UniformOutput', false));
+names = sort(cellfun(@(d) d.get('name'), hits, 'UniformOutput', false));
 docs = testCase.TestData.docs;
 expected = {};
 for k = 1:numel(docs)
     if q.matches(docs{k})
-        expected{end+1} = docs{k}.get('base.name'); %#ok<AGROW>
+        expected{end+1} = docs{k}.get('name'); %#ok<AGROW>
     end
 end
 testCase.verifyEqual(names, sort(expected), ...
@@ -107,13 +107,13 @@ rows = mksqlite(db.testHookDbId(), r.sql, r.params{:});
 names = {};
 for k = 1:numel(rows)
     body = jsondecode(rows(k).body);
-    names{end+1} = body.base.name; %#ok<AGROW>
+    names{end+1} = body.name; %#ok<AGROW>
 end
 names = sort(names);
 end
 
 function q = axisIs(name, size)
-q = did2.query('demoArray.axes', 'hasanyelement', and( ...
+q = did2.query('axes', 'hasanyelement', and( ...
     did2.query('name', 'exact_string', name), ...
     did2.query('size', 'exact_number', size)));
 end
@@ -126,8 +126,8 @@ function testIndependentStarsStillMatchAcrossEntries(testCase)
 % (axes stored as an OBJECT) is searched too: a plain `[*]` path not in the
 % sidecar (name) reads an object as one element since 2026-10-21, where it
 % used to raise "malformed JSON".
-q = and(did2.query('demoArray.axes[*].name', 'exact_string', 'orientation'), ...
-    did2.query('demoArray.axes[*].size', 'exact_number', 45));
+q = and(did2.query('axes[*].name', 'exact_string', 'orientation'), ...
+    did2.query('axes[*].size', 'exact_number', 45));
 names = searchNames(testCase, q);
 verifyTrue(testCase, any(strcmp(names, 'falseMatch')));
 verifyTrue(testCase, any(strcmp(names, 'single')));
@@ -143,7 +143,7 @@ end
 function testOneEntryStoredAsAnObjectIsOneElement(testCase)
 % jsonencode writes a 1x1 struct array as an object, not a one-entry
 % array; the SQL must still see it as one element.
-names = searchNames(testCase, did2.query('demoArray.axes', 'hasanyelement', ...
+names = searchNames(testCase, did2.query('axes', 'hasanyelement', ...
     did2.query('name', 'exact_string', 'orientation')));
 verifyEqual(testCase, names, sort({'falseMatch', 'second', 'single'}));
 verifyTrue(testCase, any(strcmp(sqlNames(testCase, axisIs('orientation', 45)), 'single')));
@@ -152,7 +152,7 @@ end
 % ---- comparisons, string operators, and/or ----
 
 function testNumericComparisons(testCase)
-mk = @(op, v) did2.query('demoArray.axes', 'hasanyelement', and( ...
+mk = @(op, v) did2.query('axes', 'hasanyelement', and( ...
     did2.query('name', 'exact_string', 'orientation'), did2.query('size', op, v)));
 verifyEqual(testCase, searchNames(testCase, mk('greaterthan', 50)), {'falseMatch'});
 verifyEqual(testCase, searchNames(testCase, mk('lessthan', 50)), sort({'second', 'single'}));
@@ -161,24 +161,24 @@ verifyEmpty(testCase, searchNames(testCase, mk('greaterthaneq', 91)));
 end
 
 function testStringOperatorsInTheSubquery(testCase)
-q = did2.query('demoArray.axes', 'hasanyelement', and( ...
+q = did2.query('axes', 'hasanyelement', and( ...
     did2.query('name', 'contains_string', 'trast'), ...
     did2.query('size', 'exact_number', 45)));
 verifyEqual(testCase, searchNames(testCase, q), {'falseMatch'});
-q = did2.query('demoArray.axes', 'hasanyelement', and( ...
+q = did2.query('axes', 'hasanyelement', and( ...
     did2.query('name', 'regexp', '^dir'), ...
     did2.query('unit', 'exact_string', 'deg')));
 verifyEqual(testCase, searchNames(testCase, q), {'direction'});
 end
 
 function testNestedAndOrInTheSubquery(testCase)
-q = did2.query('demoArray.axes', 'hasanyelement', and( ...
+q = did2.query('axes', 'hasanyelement', and( ...
     or(did2.query('name', 'exact_string', 'direction'), ...
        did2.query('name', 'exact_string', 'orientation')), ...
     and(did2.query('unit', 'exact_string', 'deg'), ...
         did2.query('size', 'greaterthan', 50))));
 verifyEqual(testCase, searchNames(testCase, q), {'falseMatch'});
-q = did2.query('demoArray.axes', 'hasanyelement', and( ...
+q = did2.query('axes', 'hasanyelement', and( ...
     or(did2.query('name', 'exact_string', 'direction'), ...
        did2.query('name', 'exact_string', 'contrast')), ...
     did2.query('size', 'exact_number', 90)));
@@ -187,11 +187,11 @@ end
 
 function testNegatedLeavesInTheSubquery(testCase)
 % exact (compiled) and inexact (left to the recheck) negated leaves
-q = did2.query('demoArray.axes', 'hasanyelement', and( ...
+q = did2.query('axes', 'hasanyelement', and( ...
     did2.query('name', '~exact_string', 'orientation'), ...
     did2.query('size', 'exact_number', 45)));
 verifyEqual(testCase, searchNames(testCase, q), sort({'direction', 'falseMatch'}));
-q = did2.query('demoArray.axes', 'hasanyelement', and( ...
+q = did2.query('axes', 'hasanyelement', and( ...
     did2.query('name', '~regexp', '^or'), ...
     did2.query('size', 'exact_number', 45)));
 verifyEqual(testCase, searchNames(testCase, q), sort({'direction', 'falseMatch'}));
@@ -201,20 +201,20 @@ end
 
 function testNegationMeansNoElementMatches(testCase)
 % Exact sub-query: NOT EXISTS in SQL.
-q = did2.query('demoArray.axes', '~hasanyelement', ...
+q = did2.query('axes', '~hasanyelement', ...
     did2.query('name', 'exact_string', 'contrast'));
 expected = sort({'single', 'empty', 'missing'});
 verifyEqual(testCase, searchNames(testCase, q), expected);
 verifyEqual(testCase, sqlNames(testCase, q), expected);
 % Inexact sub-query: the SQL is permissive, the recheck decides.
-q = did2.query('demoArray.axes', '~hasanyelement', and( ...
+q = did2.query('axes', '~hasanyelement', and( ...
     did2.query('name', 'exact_string', 'orientation'), ...
     did2.query('size', 'exact_number', 45)));
 verifyEqual(testCase, searchNames(testCase, q), sort({'direction', 'empty', 'falseMatch', 'missing'}));
 end
 
 function testEmptyAndMissingArrays(testCase)
-anyAxis = did2.query('demoArray.axes', 'hasanyelement', did2.query());
+anyAxis = did2.query('axes', 'hasanyelement', did2.query());
 verifyEqual(testCase, searchNames(testCase, anyAxis), ...
     sort({'direction', 'falseMatch', 'second', 'single'}));
 verifyEqual(testCase, sqlNames(testCase, anyAxis), ...
@@ -225,7 +225,7 @@ end
 
 function testSidecarPrefilterIsUsedAndCorrelationKept(testCase)
 db = testCase.TestData.db;
-q = did2.query('demoArray.axes', 'hasanyelement', and( ...
+q = did2.query('axes', 'hasanyelement', and( ...
     did2.query('unit', 'exact_string', 'pct'), ...
     did2.query('size', 'exact_number', 90)));
 r = db.testHookExplain(q);
