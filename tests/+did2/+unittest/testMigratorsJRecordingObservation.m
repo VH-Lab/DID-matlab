@@ -205,6 +205,14 @@ end
 % ===================== multi-channel ======================================
 
 function testMultiChannelProbeIsOneObservationWithAChannelAxis(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % SIGNED: a 32-site probe is ONE observation, NOT N observations -- per epoch
 % now. The channels it owns in the shared file are its channel map, the
 % conditions of the probe's `connected to` relation to the rig (Jess Haley

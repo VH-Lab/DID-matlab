@@ -77,6 +77,18 @@ function [defs, kind] = numericShapeFields(defs, parentName, canonicalNames)
 %           source_value is text (plan section 7, "Not changed"), and
 %           logical's block {logical}, which has no source_unit.
 %
+%   A SERIES THE SCHEMA DECLARES. Once did-schema declares the series in the
+%   class files (a field keyword `series: true` on a numeric value cell's
+%   canonical field(s) and `source_numeric`: the statement's own value holds a
+%   series as arrays there, [one shape for measured numbers]; the keyword
+%   name is Proposed (not decided)), the declaration is used instead of the
+%   inference above: a declared `series: true` holds where the cell is a
+%   statement's own value (it is then not scalar), and is set false where
+%   the cell is embedded elsewhere (a dose's `mass`, a formulation's
+%   `osmolarity`), whose fields hold one number each. A cell that declares
+%   no `series` is still inferred as above, so both schema states read the
+%   same. When every class declares it, the inference can be deleted.
+%
 %   CANONICALNAMES (optional, a cellstr; did2.schema.classCanonical reads it
 %   from a class) names a value class's canonical fields. Omitted or empty,
 %   the cell and its series are recognised from DEFS alone, as above.
@@ -213,8 +225,25 @@ defs = insertAt(defs, names, added, find(strcmp(names, 'value'), 1) + 1);
 end
 
 function defs = cellFields(defs, names, isSeries, canonicalNames)
-% the canonical field(s): those the class's `canonical` list names, else the
-% numeric fields the cell declares first
+% the canonical field(s): those the schema marks `series`; else those the
+% class's `canonical` list names, else the numeric fields the cell declares
+% first
+declared = cellfun(@(d) isstruct(d) && isfield(d, 'series') ...
+    && ~isfield(d, 'numeric_shape'), defs);
+if any(declared)
+    % the schema declares the series (see the header): it holds only in a
+    % statement's own value cell
+    for k = find(declared)
+        if isSeries && isequal(defs{k}.series, true)
+            defs{k}.series = true;
+            defs{k}.mustBeScalar = false;
+        else
+            defs{k}.series = false;
+        end
+    end
+    defs = renameSourceValue(defs, names, isSeries);
+    return;
+end
 if isSeries && ~isempty(canonicalNames)
     for k = 1:numel(defs)
         if any(strcmp(names{k}, canonicalNames))
@@ -238,6 +267,14 @@ if any(strcmp(names, 'source_numeric'))
         defs{j}.series = true;
         defs{j}.mustBeScalar = false;
     end
+    return;
+end
+defs = renameSourceValue(defs, names, isSeries);
+end
+
+function defs = renameSourceValue(defs, names, isSeries)
+% the old shape's `source_value` gains its new name beside it
+if any(strcmp(names, 'source_numeric'))
     return;
 end
 sv = find(strcmp(names, 'source_value'), 1);

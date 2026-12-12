@@ -164,6 +164,7 @@ classdef sqlitedb < handle
         queryableBootstrapOk (1,1) logical = false
         membershipMode = ''          % 'session_id', 'stated', or '' (no schema to ask)
         passesCache = []             % the binding registry's `passes`, read once (passesMap)
+        placementCache = []          % the registry's session placement columns, read once (placementRules)
         rebuildFraction = 0.01       % stated mode: a batch over this share of the database rebuilds the index
         rebuildCap = 200             % stated mode: a batch remove over this many documents rebuilds it
         membershipUpkeep = struct('incremental', 0, 'full', 0, 'derived', 0, 'widened', 0, 'last', {{}})   % test hook
@@ -986,7 +987,7 @@ classdef sqlitedb < handle
             nDocs = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
             if strcmp(mode, 'stated')
                 [rows, ~, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(), obj.passesMap());
+                    obj.membershipFacts(), obj.passesMap(), [], true, obj.placementRules());
                 rebuiltRows = strcat(rows.document_id, '|', rows.session_id, '|', rows.via);
                 rebuiltDeps = strcat(deps.document_id, '|', deps.dep);
             else
@@ -1081,14 +1082,32 @@ classdef sqlitedb < handle
             %     derived_none_by_class, differ_by_class
             %                      N x 2 cells {class name, count}
             %     derivation       deriveSessionMembership's report
+            %     orphans          did2.database.sessionOrphans' report: the
+            %                      v2 documents with no derived session
+            %                      whose kind is not a dataset-level kind
+            %                      the binding registry lists
+            %                      (did2.database.sessionLessKinds; did-schema
+            %                      [dataset-level documents have no session
+            %                      membership], Jess Haley, 2026-12-10); its
+            %                      count is NaN (not measured) when the
+            %                      registry has no list
             %   Printed (denominator first) unless Quiet is true.
             arguments
                 obj
                 opts.Quiet (1,1) logical = false
             end
             obj.ensureConnection();
+            % the flat switch's rules only when the schema states membership
+            facts = obj.membershipFacts();
             [rows, derivation] = did2.database.deriveSessionMembership( ...
-                obj.membershipFacts(), obj.passesMap());
+                facts, obj.passesMap(), [], ...
+                strcmp(obj.effectiveMembershipMode(), 'stated'), obj.placementRules());
+            kinds = did2.database.sessionLessKinds('');
+            try
+                kinds = did2.database.sessionLessKinds(obj.resolveSchemaCache().schemaPath);
+            catch
+            end
+            orphans = did2.database.sessionOrphans(facts, rows, kinds);
             derived = containers.Map('KeyType', 'char', 'ValueType', 'any');
             for k = 1:numel(rows.document_id)
                 id = rows.document_id{k};
@@ -1135,6 +1154,7 @@ classdef sqlitedb < handle
             report.derived_none_by_class = [noneBy.keys()', noneBy.values()'];
             report.differ_by_class = [differBy.keys()', differBy.values()'];
             report.derivation = derivation;
+            report.orphans = orphans;
             if ~opts.Quiet
                 fprintf(['session membership check (report only): %d documents, %d with ' ...
                     'documents.session_id; stated membership derived for %d (%d rows)\n'], ...
@@ -1143,9 +1163,23 @@ classdef sqlitedb < handle
                 fprintf(['  agree %d   agree_and_more %d   differ %d   derived_none %d   ' ...
                     'derived_only %d   neither %d\n'], report.agree, report.agree_and_more, ...
                     report.differ, report.derived_none, report.derived_only, report.neither);
-                fprintf(['  relation fallbacks %d   dataset frames %d   unresolved frames %d   ' ...
-                    'passes rows read %d\n'], derivation.relation_fallbacks, ...
-                    derivation.dataset_frames, derivation.unresolved_frames, derivation.passes_rows);
+                fprintf(['  relation fallbacks %d   dataset frames %d   group frames %d   ' ...
+                    'unresolved frames %d   passes rows read %d\n'], derivation.relation_fallbacks, ...
+                    derivation.dataset_frames, derivation.group_frames, ...
+                    derivation.unresolved_frames, derivation.passes_rows);
+                if orphans.measured
+                    fprintf(['  orphans: %d v2 documents checked (%d carried v1 not checked); ' ...
+                        '%d with a session, %d dataset-level, %d ORPHANS\n'], orphans.checked, ...
+                        orphans.v1_not_checked, orphans.with_membership, orphans.session_less, ...
+                        orphans.orphans);
+                    for k = 1:size(orphans.orphans_by_kind, 1)
+                        fprintf('  orphan       %-40s %d\n', orphans.orphans_by_kind{k, 1}, ...
+                            orphans.orphans_by_kind{k, 2});
+                    end
+                else
+                    fprintf(['  orphans: NOT MEASURED (%d v2 documents; the binding registry ' ...
+                        'lists no session_less_kinds)\n'], orphans.checked);
+                end
                 for k = 1:size(report.derived_none_by_class, 1)
                     fprintf('  derived_none %-40s %d\n', report.derived_none_by_class{k, 1}, ...
                         report.derived_none_by_class{k, 2});
@@ -2624,16 +2658,17 @@ classdef sqlitedb < handle
         % ---- the session index (see "THE SESSION INDEX" in the class help) ----
 
         function mode = detectMembershipMode(obj)
-            % 'stated' when the schema's `base` declares no `session_id`
+            % 'stated' when the schema's root (`base`; `document` after the switch) declares no `session_id`
             % field and no `session_id` edge; 'session_id' when it declares
             % either; '' when no schema can say.
             mode = '';
             try
                 cache = obj.resolveSchemaCache();
-                if ~cache.hasClass('base')
+                root = cache.rootClassName();   % `base`, or `document` after the switch
+                if isempty(root)
                     return;
                 end
-                b = cache.getClass('base');
+                b = cache.getClass(root);
             catch
                 return;
             end
@@ -2704,11 +2739,20 @@ classdef sqlitedb < handle
             % the whole index, rebuilt (the caller owns the transaction)
             mode = obj.effectiveMembershipMode();
             derivation = [];
+            % the documents whose sessions this rebuild changes drop the
+            % derived rows that read them (MEMBERSHIP CHANGES DROP DERIVED
+            % ROWS, membershipChanged): the sessions as they were
+            keepOld = obj.hasDerivedRows();
+            if keepOld
+                mksqlite(obj.dbid, 'DROP TABLE IF EXISTS temp.membership_before');
+                mksqlite(obj.dbid, ['CREATE TEMP TABLE membership_before AS ' ...
+                    'SELECT DISTINCT document_id, session_id FROM session_membership']);
+            end
             mksqlite(obj.dbid, 'DELETE FROM session_membership');
             mksqlite(obj.dbid, 'DELETE FROM session_membership_deps');
             if strcmp(mode, 'stated')
                 [rows, derivation, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(), obj.passesMap());
+                    obj.membershipFacts(), obj.passesMap(), [], true, obj.placementRules());
                 obj.writeMembership(rows, deps);
             else
                 mksqlite(obj.dbid, ['INSERT OR IGNORE INTO session_membership' ...
@@ -2724,6 +2768,18 @@ classdef sqlitedb < handle
                 mksqlite(obj.dbid, 'INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)', ...
                     'session_membership_upkeep', 'incremental');
                 obj.noteMembershipUpkeep();
+            end
+            if keepOld
+                % (A EXCEPT B) UNION (B EXCEPT A), each a subquery: SQLite's
+                % compound operators are left-associative
+                c = mksqlite(obj.dbid, ['SELECT document_id AS d FROM (' ...
+                    'SELECT document_id, session_id FROM temp.membership_before EXCEPT ' ...
+                    'SELECT document_id, session_id FROM session_membership) ' ...
+                    'UNION SELECT document_id AS d FROM (' ...
+                    'SELECT document_id, session_id FROM session_membership EXCEPT ' ...
+                    'SELECT document_id, session_id FROM temp.membership_before)']);
+                mksqlite(obj.dbid, 'DROP TABLE IF EXISTS temp.membership_before');
+                obj.membershipChanged(did2.database.sqlitedb.textColumn(c, 'd'));
             end
             obj.membershipUpkeep.full = obj.membershipUpkeep.full + 1;
         end
@@ -2813,6 +2869,7 @@ classdef sqlitedb < handle
                 obj.edgeTargetsOf(affected), obj.edgeSourcesOf(affected)];
             region = obj.storedIds(region);
             passes = obj.passesMap();
+            place = obj.placementRules();
             while true
                 presetIds = setdiff(region, affected);
                 preset = containers.Map('KeyType', 'char', 'ValueType', 'any');
@@ -2829,7 +2886,7 @@ classdef sqlitedb < handle
                     end
                 end
                 [rows, ~, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(region), passes, preset);
+                    obj.membershipFacts(region), passes, preset, true, place);
                 isIn = strncmp(deps.dep, 'in:', 3);
                 inIds = cellfun(@(x) x(4:end), deps.dep(isIn), 'UniformOutput', false);
                 wanted = [reshape(deps.dep(~isIn), 1, []), obj.edgeSourcesOf(reshape(inIds, 1, []))];
@@ -2840,11 +2897,26 @@ classdef sqlitedb < handle
                 region = [region, missing]; %#ok<AGROW>
                 obj.membershipUpkeep.widened = obj.membershipUpkeep.widened + 1;
             end
+            before = {};
+            if obj.hasDerivedRows()
+                b = mksqlite(obj.dbid, ['SELECT DISTINCT document_id || char(1) || session_id AS k ' ...
+                    'FROM session_membership WHERE document_id IN (SELECT value FROM json_each(?))'], aj);
+                before = did2.database.sqlitedb.textColumn(b, 'k');
+            end
             mksqlite(obj.dbid, ['DELETE FROM session_membership WHERE document_id IN ' ...
                 '(SELECT value FROM json_each(?))'], aj);
             mksqlite(obj.dbid, ['DELETE FROM session_membership_deps WHERE document_id IN ' ...
                 '(SELECT value FROM json_each(?))'], aj);
             obj.writeMembership(rows, deps);
+            if obj.hasDerivedRows()
+                % MEMBERSHIP CHANGES DROP DERIVED ROWS (membershipChanged)
+                mine = ismember(rows.document_id, affected);
+                after = unique(strcat(reshape(rows.document_id(mine), [], 1), char(1), ...
+                    reshape(rows.session_id(mine), [], 1)));
+                moved = setxor(reshape(before, [], 1), reshape(after, [], 1));
+                obj.membershipChanged(unique(cellfun(@(k) k(1:find(k == char(1), 1) - 1), ...
+                    reshape(moved, 1, []), 'UniformOutput', false)));
+            end
             obj.noteMembershipUpkeep();
             obj.membershipUpkeep.incremental = obj.membershipUpkeep.incremental + 1;
             obj.membershipUpkeep.derived = obj.membershipUpkeep.derived + numel(affected);
@@ -2901,7 +2973,11 @@ classdef sqlitedb < handle
             % paths follow the layout: flat on a flat schema, else in the
             % class's block. A document carried whole as v1 is nested in both.
             if obj.flatLayout()
-                P = struct('type', {{'$.type'}}, 'relation', {{'$.relation'}}, ...
+                % an entity's type: `entity_type` (did-schema [timestamps,
+                % entity_type and text_kind], Jess Haley, 2026-12-01), or
+                % `type` as written before the rename (firstDecoded takes
+                % the first present)
+                P = struct('type', {{'$.entity_type', '$.type'}}, 'relation', {{'$.relation'}}, ...
                     'distributive', '$.distributive', 'time', '$.value', ...
                     'inline', '$.time_reference.value');
             else
@@ -3016,6 +3092,24 @@ classdef sqlitedb < handle
             end
         end
 
+        function p = placementRules(obj)
+            % the binding registry's session placement columns and its
+            % session-less kinds (did2.database.relationPlacement: [session
+            % placement is its own column], [relations place by link and by
+            % containment]), read once per open database; empty when the
+            % registry is not found
+            if ~isempty(obj.placementCache)
+                p = obj.placementCache;
+                return;
+            end
+            p = did2.database.relationPlacement('');
+            try
+                p = did2.database.relationPlacement(obj.resolveSchemaCache().schemaPath);
+            catch
+            end
+            obj.placementCache = p;
+        end
+
         function derivedDeleteRow(obj, namespace, scope, key)
             % drop one derived row and its recorded ids (caller owns the transaction)
             mksqlite(obj.dbid, ['DELETE FROM derived_deps WHERE rid IN (SELECT rid FROM derived_rows ' ...
@@ -3037,6 +3131,39 @@ classdef sqlitedb < handle
                 'WHERE doc_id IN (SELECT value FROM json_each(?)))'], j);
             mksqlite(obj.dbid, ['DELETE FROM derived_deps WHERE rid IN (SELECT rid FROM derived_deps ' ...
                 'WHERE doc_id IN (SELECT value FROM json_each(?)))'], j);
+        end
+
+        function tf = hasDerivedRows(obj)
+            % whether any derived row is stored (none: no membership change to act on)
+            r = mksqlite(obj.dbid, ['SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = ''table'' ' ...
+                'AND name = ''derived_rows'') AS t']);
+            tf = logical(r(1).t);
+            if tf
+                r = mksqlite(obj.dbid, 'SELECT EXISTS(SELECT 1 FROM derived_rows) AS e');
+                tf = logical(r(1).e);
+            end
+        end
+
+        function membershipChanged(obj, ids)
+            % MEMBERSHIP CHANGES DROP DERIVED ROWS. A derived row records the
+            % documents its answer was read from, and a reader reads them
+            % through its session's search (member_of_session). Where
+            % membership is stated, a document's sessions change when
+            % another document is added or removed (did2.database.
+            % deriveSessionMembership), without the document itself being
+            % written, so the search that found it, or did not, now answers
+            % otherwise. The rows recording any document whose sessions the
+            % upkeep changed (IDS) are dropped, as a write of it would drop
+            % them (derivedInvalidate; the caller owns the transaction).
+            % NDI-matlab Dab run 48964267403, epochIndexEquivalence: a reader
+            % row read while a stated rig's device was removed (its "epoch
+            % file format" assertion, which takes the device's sessions, was
+            % then in no session) outlived the device's re-adding.
+            ids = ids(~cellfun(@isempty, ids));
+            if isempty(ids)
+                return;
+            end
+            obj.derivedInvalidate(reshape(ids, 1, []));
         end
 
         function ensureFilesTable(obj)

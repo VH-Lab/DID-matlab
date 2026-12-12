@@ -118,6 +118,9 @@ arguments
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 
 % The T19 TermRegistry check is left as the caller set it (armed by default),
 % so a term this pass builds that the registry does not hold is an error,
@@ -174,6 +177,7 @@ report = struct( ...
     'syncrule_refused_total',               0, ...
     'syncrule_configurations_folded',       0, ...
     'syncrule_software_emitted',            0, ...
+    'syncrule_rig_relations_emitted',       0, ...
     'syncrule_fold_quarantined',            0, ...
     'ran',                          false);
 result.clock_alignment_fold = report;
@@ -206,7 +210,7 @@ for k = 1:n
         b = docs{k}.toStruct();
         bodies{k}    = b;
         classes{k}   = classNameOf(b);
-        sessionId{k} = did2.schema.cache.sessionIdOf(b);
+        sessionId{k} = did2.convert.sessionOf(b);
         docId{k}     = baseField(b, 'id');
     catch
         report.documents_unreadable = report.documents_unreadable + 1;
@@ -227,6 +231,18 @@ for k = 1:n
         sessionDocCount(sid) = 1;
         sessionDocId(sid) = docId{k};
     end
+end
+
+% --- once rigs are stated ---------------------------------------------------
+% On a schema that retires `clock_alignment_configuration` and
+% `clock_alignment_policy` (did2.convert.rigsAreStated) pass 1 already wrote
+% each sync rule's device relations (migrators_j.syncrule): neither fold
+% below has anything to do. What is left is the v1 documents a decision lets
+% go, listed as not migrated (stated, below).
+if did2.convert.rigsAreStated()
+    [result, report] = stated(result, docs, classes, docId, report);
+    result.clock_alignment_fold = report;
+    return;
 end
 
 % --- the device-pair syncrule arm -------------------------------------------
@@ -356,6 +372,87 @@ result.clock_alignment_fold = report;
 end
 
 % ===================== the device-pair syncrule arm ========================
+
+function [result, report] = stated(result, docs, classes, docId, report)
+%STATED List the v1 sync graphs and released metadata readers as not migrated.
+%
+%   did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11:
+%   [rig v1 ids by own file; syncgraph rebuilt] (2): "a v1 `syncgraph` keeps no
+%   id under [a rebuilt document may lose its id]: its rule list is rebuilt as
+%   the session's rig relations, its class name is not stored (T22), and the
+%   per-epoch `clock_alignment` documents point at their rig relation ...,
+%   so nothing in v2 references it"; [PRED rigs settled] (1): the v1
+%   `RayoLabStims` metadata reader "keeps no id under [a rebuilt document may
+%   lose its id]" (did2.convert.rigPlan lists it as released). Each such v1
+%   document, which pass 1 left as it was, leaves the batch and is listed in
+%   RESULT.not_migrated (the whole-batch round trip counts it NOT MIGRATED BY
+%   A DECISION); a sync graph a later pass changed is left as it is.
+report.rigs_stated = true;
+report.syncgraphs_not_migrated = 0;
+report.metadata_readers_not_migrated = 0;
+released = containers.Map('KeyType', 'char', 'ValueType', 'char');
+plans = did2.convert.rigPlans(result);
+for p = 1:numel(plans)
+    for r = 1:numel(plans(p).released)
+        released(plans(p).released(r).id) = plans(p).released(r).why;
+    end
+end
+GRAPH_DECISION = '[rig v1 ids by own file; syncgraph rebuilt] (Jess Haley, 2026-12-11)';
+READER_DECISION = '[PRED rigs settled] (Jess Haley, 2026-12-11)';
+rows = struct('id', {}, 'class_name', {}, 'reason', {}, 'decision', {});
+drop = false(1, numel(docs));
+for k = 1:numel(classes)
+    if isempty(docId{k})
+        continue;
+    end
+    switch classes{k}
+        case 'syncgraph'
+            report.syncgraphs_seen = report.syncgraphs_seen + 1;
+            reason = 'its rule list is rebuilt as its session''s device relations; it keeps no id';
+            decision = GRAPH_DECISION;
+            report.syncgraphs_not_migrated = report.syncgraphs_not_migrated + 1;
+        case 'daqmetadatareader'
+            if ~isKey(released, docId{k})
+                continue;
+            end
+            reason = released(docId{k});
+            decision = READER_DECISION;
+            report.metadata_readers_not_migrated = report.metadata_readers_not_migrated + 1;
+        otherwise
+            continue;
+    end
+    did2.convert.migrationReport('notMigrated', docId{k}, classes{k}, reason);
+    rows(end+1) = struct('id', docId{k}, 'class_name', classes{k}, 'reason', reason, ...
+        'decision', decision); %#ok<AGROW>
+    drop(k) = true;
+end
+if ~any(drop)
+    return;
+end
+if isfield(result, 'not_migrated') && ~isempty(result.not_migrated)
+    result.not_migrated = unionRows(result.not_migrated, rows);
+else
+    result.not_migrated = rows;
+end
+result.migrated = docs(~drop);
+result.summary = recountSummary(result);
+end
+
+function out = unionRows(a, b)
+% struct arrays A then B as one, each row holding every field of either ('' for
+% a field its own array lacks)
+names = union(fieldnames(a), fieldnames(b), 'stable');
+c = [num2cell(reshape(a, 1, [])), num2cell(reshape(b, 1, []))];
+for k = 1:numel(c)
+    for f = reshape(names, 1, [])
+        if ~isfield(c{k}, f{1})
+            c{k}.(f{1}) = '';
+        end
+    end
+    c{k} = orderfields(c{k}, names);
+end
+out = [c{:}];
+end
 
 function [docs, report, quarantine] = foldDevicePairRules(docs, bodies, classes, ...
         sessionId, docId, report, options)
@@ -539,8 +636,16 @@ for g = 1:numel(slotOf)
     end
     docs{slotOf(g)} = out.migrated{producedById(ids{1})};   % the configuration, rule's id
     for j = 2:numel(ids)
-        docs{end+1} = out.migrated{producedById(ids{j})}; %#ok<AGROW>
-        report.syncrule_software_emitted = report.syncrule_software_emitted + 1;
+        d = out.migrated{producedById(ids{j})};
+        docs{end+1} = d; %#ok<AGROW>
+        % a filefind rule also states its rigs' directed_relation ([rig
+        % clock alignment shape] (2), migrators_j.syncrule): counted apart,
+        % so the software count stays the software the fold appends
+        if strcmp(emittedClassName(d), 'directed_relation')
+            report.syncrule_rig_relations_emitted = report.syncrule_rig_relations_emitted + 1;
+        else
+            report.syncrule_software_emitted = report.syncrule_software_emitted + 1;
+        end
     end
     report.syncrule_configurations_folded = report.syncrule_configurations_folded + 1;
 end
@@ -622,6 +727,14 @@ d(end+1) = newdep;
 b.depends_on = d;
 end
 
+function cn = emittedClassName(d)
+% the class name of a document v1_to_v2 emitted (a did2.document or a body)
+if isa(d, 'did2.document')
+    d = d.toStruct();
+end
+cn = classNameOf(d);
+end
+
 function cn = classNameOf(b)
 cn = '';
 if isstruct(b) && isfield(b, 'document_class') && isstruct(b.document_class) ...
@@ -685,7 +798,7 @@ if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
         || isfield(b.base, 'session_id')
     return;
 end
-sid = did2.schema.cache.sessionIdOf(b);
+sid = did2.convert.sessionOf(b);
 if ~isempty(sid)
     b.base.session_id = sid;
 end

@@ -33,6 +33,17 @@ function tests = testResolveEpochProbemap
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: this file's v1 rigs are fixtures whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 % ===================== harness =========================================
 
 function [out, rep] = decompose(v1, stripDeviceOf)
@@ -304,7 +315,7 @@ seen = 0;
 for i = 1:numel(bodies)
     db = did2.document.blockOf(bodies{i}, 'data_body');
     hasComp = isfield(db, 'compression') && ~isempty(db.compression);
-    switch char(db.filename)
+    switch char(db.(did2.schema.renamedField('data_body', 'filename')))
         case 'seg.nbf.tgz'
             verifyTrue(testCase, hasComp, 'a .tgz file body states its compression');
             % either shape: the char, or the {term, parameters} block
@@ -509,7 +520,7 @@ bodies = bodiesOfClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 2);
 for i = 1:numel(bodies)
     fi = bodies{i}.files.file_info;
-    switch char(did2.document.blockOf(bodies{i}, 'data_body').filename)
+    switch char(did2.document.blockOf(bodies{i}, 'data_body').(did2.schema.renamedField('data_body', 'filename')))
         case 'ai_group1_seg.nbf_#'
             verifyEqual(testCase, {fi.name}, {'body_data_0', 'body_data_1'});
             verifyEqual(testCase, {fi(1).locations.uid, fi(2).locations.uid}, {'u1', 'u2'});
@@ -799,7 +810,7 @@ for i = 1:numel(ob)
     if any(strcmp(depVals(ob{i}, 'owner_id'), char(did2.document.idOf(o)))); b{end+1} = ob{i}; end %#ok<AGROW>
 end
 assertEqual(testCase, numel(b), 1, 'the spike train owns exactly one body');
-verifyEqual(testCase, char(did2.document.blockOf(b{1}, 'data_body').filename), 'epoch_binary_data.vhsb');
+verifyEqual(testCase, char(did2.document.blockOf(b{1}, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), 'epoch_binary_data.vhsb');
 verifyEqual(testCase, char(b{1}.files.file_info(1).locations.location), '/data/t00sp/neuron.vhsb');
 % F1 (Jess Haley, 2026-10-22 [epoch dissolution before merge]): the observation
 % IS the v1 element_epoch, id preserved, and the acquisition_epoch is gone
@@ -836,7 +847,7 @@ verifyEqual(testCase, char(did2.unittest.helpers.classKey(ref)), 'relative_time_
 % in today's shape its referent is that clock's owner, the device
 ep = docById(out, depVal(ref, 'frame_id'));
 assertNotEmpty(testCase, ep, 'the referent is in the batch');
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(ep, 'entity').type), 'epoch');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(ep)), 'epoch');
 verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't00sx');
 did2.unittest.helpers.verifyClock(testCase, ref.relative_time_reference.value.clock, 'dev_local_time');   % by node [clock terms get nodes]
 verifyEqual(testCase, ref.relative_time_reference.value.start.seconds, 2, 'AbsTol', 1e-12);
@@ -2639,6 +2650,69 @@ verifyTrue(testCase, any(strcmp(names, 'patch-I')), ...
     'CONTROL: the collector records the patch-I term a built statement holds');
 end
 
+function testAnEpochFileKeptOnlyForAMalformedElementCitesCarry170(testCase)
+% Decided by Jess Haley, 2026-12-11 [an epoch file kept for a malformed
+% element is malformed] (did-schema did_v2_go_forward_class_audit.md): an
+% epoch file kept as v1 only because the element its probe-map rows name was
+% carried as malformed is reported malformed by dependency, its note naming
+% that element's id and carry-170 (not carry-190 "needs mapping"). The Dab
+% shape: one probe whose rows name its own animal (L) in one epoch and
+% another (R) in a second, so pass 1 carries it (carry-170) and both rows are
+% unwirable. Both files cite carry-170 (Jess Haley, 2026-12-12: "All 25 cite
+% carry-170 with the element id", the 12 that name the other rat included).
+% CONTROL: testAnEpochFileOfAnElementCarriedForAnotherReasonCitesCarry190.
+subjA = subjectBody('spec_d1', 'sess_d', 'L');
+subjB = subjectBody('spec_d2', 'sess_d', 'R');
+el   = elementBody('el_d', 'sess_d', 'tet', '1', 'n-trode', 1, 'spec_d1');
+daq  = daqsystemBody('acqsys_d', 'sess_d', 'intan1');
+ing1 = ingestedWithDeviceRows('ing_d1', 'sess_d', 't0d1', { ...
+    {'tet', '1', 'n-trode', 'intan1:ai1-4', 'L'}});
+ing2 = ingestedWithDeviceRows('ing_d2', 'sess_d', 't0d2', { ...
+    {'tet', '1', 'n-trode', 'intan1:ai1-4', 'R'}});
+batch = {sessionBody('sd_d', 'sess_d', 'ref'), subjA, subjB, el, daq, ing1, ing2};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyTrue(testCase, startsWith(carryNoteOf(p1, 'el_d'), '[carry-170]'), 'premise: carry-170');
+verifyEqual(testCase, cellstr(p1.elements_carried_malformed), {'el_d'}, ...
+    'pass 1 hands the carried element on');
+[out, rep] = decompose(batch);
+verifyEqual(testCase, rep.rename_skipped_rows_without_home, 2, 'premise: both files kept');
+for id = {'ing_d1', 'ing_d2'}
+    d = carryNoteOf(out, id{1});
+    verifyTrue(testCase, startsWith(d, '[carry-170] malformed: kept whole by dependency: '), ...
+        [id{1} ': ' d]);
+    verifyTrue(testCase, contains(d, 'el_d'), d);
+    verifyTrue(testCase, contains(d, '[an epoch file kept for a malformed element is malformed]'), d);
+    verifyFalse(testCase, contains(d, 'carry-190'), d);
+end
+verifyEqual(testCase, rep.epochfiles_kept_malformed_noted, 2);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 0);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted + rep.epochfiles_kept_malformed_noted, ...
+    rep.epochfiles_ingested_seen - rep.manifests_renamed, 'the counters partition');
+end
+
+function testAnEpochFileOfAnElementCarriedForAnotherReasonCitesCarry190(testCase)
+% CONTROL for [an epoch file kept for a malformed element is malformed]: an
+% element carried for a reason that is not malformed (an n-trode on a class
+% that is not ndi.probe.*, carry-063, needs_mapping: [element types have no
+% default]) leaves its row unwirable too, but the line covers only an element
+% carried as malformed, so the file keeps carry-190.
+subj = subjectBody('spec_e', 'sess_e', 'L');
+el   = elementBody('el_e', 'sess_e', 'tet', '1', 'n-trode', 1, 'spec_e');
+el.element.ndi_element_class = 'ndi.element.timeseries';
+daq  = daqsystemBody('acqsys_e', 'sess_e', 'intan1');
+ing  = ingestedWithDeviceRows('ing_e', 'sess_e', 't0e', { ...
+    {'tet', '1', 'n-trode', 'intan1:ai1-4', 'L'}});
+batch = {sessionBody('sd_e', 'sess_e', 'ref'), subj, el, daq, ing};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyTrue(testCase, startsWith(carryNoteOf(p1, 'el_e'), '[carry-063]'), 'premise: carry-063');
+verifyEmpty(testCase, p1.elements_carried_malformed, 'premise: not carried as malformed');
+[out, rep] = decompose(batch);
+verifyEqual(testCase, rep.rows_unwirable, 1, 'premise');
+d = carryNoteOf(out, 'ing_e');
+verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: '), d);
+verifyEqual(testCase, rep.epochfiles_kept_malformed_noted, 0);
+end
+
 function testAProbeWhoseRowNamesAnotherTypeIsCarriedWithNoStatement(testCase)
 % The el_kodd case of testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord
 % and testAKeptModeStatementIsBuiltWithItsReservedId, as #559 left them,
@@ -2994,7 +3068,13 @@ el.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ..
 el.depends_on = struct('name', {'subject_id'}, 'value', {subjectId});
 el.base = struct('id', docId, 'session_id', sessionId, ...
     'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
-el.element = struct('ndi_element_class', 'ndi.probe.timeseries.mfdaq', ...
+% the class NDI writes for the type (probetype2object.json): [element class
+% not rebuilt is carried] (Jess Haley, 2026-12-11) carries an element whose
+% class does not rebuild, so a fixed ndi.probe.timeseries.mfdaq would carry
+% every stimulator fixture
+ndiClass = did2.convert.elementClassOfKind('probe', typ);
+if isempty(ndiClass); ndiClass = 'ndi.probe.timeseries.mfdaq'; end
+el.element = struct('ndi_element_class', ndiClass, ...
     'name', name, 'reference', reference, 'type', typ, 'direct', direct);
 end
 
@@ -3061,7 +3141,7 @@ verifyEqual(testCase, rep.wiring_epoch_groups_minted, 1);
 verifyEqual(testCase, rep.wiring_group_memberships, 2);
 g = groupEntities(out);
 assertNumElements(testCase, g, 1);
-verifyEqual(testCase, char(did2.document.blockOf(g{1}, 'entity').type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(did2.document.entityTypeOf(g{1}).node), 'NCIT:C43359');
 verifyEqual(testCase, char(did2.document.blockOf(g{1}, 'entity').name), 'epochs t0w1, t0w2');
 members = membersOf(out, char(did2.document.idOf(g{1})));
 verifyEqual(testCase, numel(members), 2, 'each epoch is member_of the group');
@@ -3138,8 +3218,8 @@ function g = groupEntities(result)
 g = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
-    if strcmp(char(d.document_class.class_name), 'entity') && isfield(did2.document.blockOf(d, 'entity'), 'type') ...
-            && isstruct(did2.document.blockOf(d, 'entity').type) && strcmp(char(did2.document.blockOf(d, 'entity').type.node), 'NCIT:C43359')
+    if strcmp(char(d.document_class.class_name), 'entity') && ~isempty(did2.document.entityTypeOf(d)) ...
+            && isstruct(did2.document.entityTypeOf(d)) && strcmp(char(did2.document.entityTypeOf(d).node), 'NCIT:C43359')
         g{end+1} = d; %#ok<AGROW>
     end
 end
@@ -3372,9 +3452,9 @@ function t = entityTypeOf(byId, id)
 t = '';
 if isempty(id) || ~isKey(byId, id); return; end
 d = byId(id);
-ent = did2.document.blockOf(d, 'entity');
-if isfield(ent, 'type') && isfield(ent.type, 'name')
-    t = did2.build.vocabularyHandle('entity_type', ent.type);
+et = did2.document.entityTypeOf(d);   % either layout and name (entity_type on the switch schema)
+if isstruct(et) && isfield(et, 'name')
+    t = did2.build.vocabularyHandle('entity_type', et);
 end
 end
 

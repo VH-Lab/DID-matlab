@@ -100,7 +100,7 @@ for k = 1:n
     if isscalar(swIds) && strcmp(char(getIn(did2.document.blockOf(b, 'base'), 'id')), swIds{1})
         app = struct('name', fieldText(did2.document.blockOf(b, 'entity'), 'name'), 'version', '', 'url', '', ...
             'os', '', 'os_version', '', 'interpreter', '', 'interpreter_version', '');
-        g = getIn(did2.document.blockOf(b, 'entity'), 'global_identifier');
+        g = getRenamed(did2.document.blockOf(b, 'entity'), 'global_identifier');
         if iscell(g) && ~isempty(g); g = g{1}; end
         if ischar(g) || (isstring(g) && isscalar(g)); app.url = char(g); end
         used(k) = true;
@@ -113,6 +113,16 @@ for k = 1:n
     if strcmpi(variable, 'version number') && isequal(edgeIds(b, 'entity_id'), swIds)
         app.version = char(getIn(kindCellOf(b, 'text'), 'text'));
         used(k) = true;
+    end
+end
+if ~isempty(app) && isscalar(swIds) && isempty(app.version) && isempty(app.url)
+    % [software components are named as their repo calls them] (Decided by
+    % Jess Haley, 2026-12-11): a component's version and url are its program's
+    [nm, ver, url, used, isPart] = softwareProgram(bodies, used, swIds{1}, app.name);
+    if isPart
+        app.name = nm;
+        app.version = ver;
+        app.url = url;
     end
 end
 if ~isempty(swIds) && isempty(app)

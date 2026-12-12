@@ -227,6 +227,13 @@ result = did2.unittest.helpers.runBatchPass(result, ...
     'did2.convert.foldGenericFiles', 'generic_file_fold', ...
     @(r) did2.convert.foldGenericFiles(r, 'Validate', true, ...
         'TargetVersion', 'did_v2'));
+% An image's v1 ontologyLabel consumed where its image took it as its variable
+% ([an image's label is its variable]; [labelled masks migrate; maps wait for
+% the dataset map]); after foldGenericFiles, as in runCorpusDiscovery.
+result = did2.unittest.helpers.runBatchPass(result, ...
+    'did2.convert.consumeImageLabels', 'image_label_consumption', ...
+    @(r) did2.convert.consumeImageLabels(r, 'Validate', true, ...
+        'TargetVersion', 'did_v2'));
 
 % TEAM DECISION 2026-08-11: `valid_interval` becomes a boolean-valued
 % `subject_statement`. Wired here for the same reason as the four above, in the
@@ -273,6 +280,77 @@ catch termErr
     fprintf('--- UNREGISTERED TERMS (PRED): NOT MEASURED (%s) ---\n', termErr.message);
 end
 did2.unittest.helpers.printVariableTerms('PRED', result.migrated);
+
+% RELATION ENDPOINT TYPES (VH-Lab/DID-matlab#642), the census runCorpusDiscovery
+% prints for the other corpora, over PRED's FINAL documents: arming
+% strictMode 'RelationEndpointTypes' waits on every corpus reading 0, and PRED,
+% not going through runCorpusDiscovery, was not measured. REPORT ONLY: nothing
+% here gates PRED. Denominator first; writeCorpusReport stores it.
+try
+    result.relation_endpoints = did2.validate.relationEndpoints(result.migrated);
+    re = result.relation_endpoints;
+    fprintf(['relation endpoint types (REPORT-ONLY): %d doc(s) inspected, ' ...
+             '%d relation(s): %d no registry row, %d unconstrained, %d endpoint ' ...
+             'not in batch (not checked), %d conforming, %d VIOLATING\n'], ...
+        re.docs_inspected, re.relations_inspected, re.relations_without_row, ...
+        re.relations_unconstrained, re.relations_endpoint_missing, ...
+        re.relations_conforming, re.relations_violating);
+    if re.registry_unavailable
+        fprintf('    registry UNAVAILABLE: every relation count is NOT MEASURED\n');
+    end
+    for i = 1:numel(re.by_relation_type_pair)
+        row = re.by_relation_type_pair(i);
+        fprintf('    %6d  %s "%s"  %s  (allowed %s)\n', row.count, ...
+            row.relation_node, row.relation_name, row.type_pair, row.allowed);
+    end
+    for i = 1:numel(re.without_row_terms)
+        row = re.without_row_terms(i);
+        fprintf('    %6d  no row: %s %s "%s"\n', row.count, row.class, ...
+            row.relation_node, row.relation_name);
+    end
+catch reErr
+    result.relation_endpoints = struct('audit_failed', reErr.message);
+    fprintf('relation endpoint census skipped: %s\n', reErr.message);
+end
+
+% RELATION TERMS OUTSIDE THE BOUND SET, a batch census (did-schema
+% did_v2_go_forward_class_audit.md [relation binding required], Jess Haley,
+% 2026-12-11: the `relation` binding "becomes required once a corpus count
+% shows nothing would be refused"): every directed and undirected relation in
+% the FINAL set, its `relation` term checked against the set did-schema
+% generates from that class's relation_bindings rows, as a required binding
+% would check it. REPORT ONLY. Denominator first; best-effort.
+try
+    result.relation_terms = did2.validate.relationTerms(result.migrated);
+    rt = result.relation_terms;
+    fprintf(['relation terms outside the bound set (REPORT-ONLY): %d doc(s) ' ...
+             'inspected, %d relation(s): %d conforming, %d OUTSIDE THE SET, ' ...
+             '%d MISSING, %d value unreadable, %d not measured (sets: %d ' ...
+             'directed, %d undirected)\n'], rt.docs_inspected, ...
+        rt.relations_inspected, rt.relations_conforming, rt.relations_outside_set, ...
+        rt.relations_missing, rt.relations_value_unreadable, ...
+        rt.relations_not_measured, rt.set_size_directed, rt.set_size_undirected);
+    if rt.registry_unavailable
+        fprintf('    registry UNAVAILABLE: every relation count is NOT MEASURED\n');
+    end
+    for i = 1:numel(rt.outside_by_term)
+        row = rt.outside_by_term(i);
+        fprintf('    %6d  outside: %s %s "%s"  e.g. %s\n', row.count, row.class, ...
+            row.relation_node, row.relation_name, strjoin(row.example_ids, ', '));
+    end
+    if ~isempty(rt.missing_example_ids)
+        fprintf('    missing, e.g. %s\n', strjoin(rt.missing_example_ids, ', '));
+    end
+catch rtErr
+    result.relation_terms = struct('audit_failed', rtErr.message);
+    fprintf('relation term census skipped: %s\n', rtErr.message);
+end
+
+% THE RIG FILE PATTERN CHECK ([one defined file pattern syntax], [epochs are
+% equal stems], Jess Haley, 2026-12-11), as runCorpusDiscovery runs it:
+% computed here so it reaches the report, asserted at the end. PRED's two
+% rhd_series navigators record no ingested epoch, so they read NOT MEASURED.
+result.rig_file_patterns = did2.unittest.helpers.rigFilePatternCheck('PRED', bodies);
 
 % WRITE THE CENSUS REPORT, before the assertions so a red gate still reports.
 %
@@ -610,6 +688,12 @@ else
     orphanDiag = '';
 end
 verifyEqual(testCase, ri.orphan_count, 0, orphanDiag);
+% ...AND THE TRANSLATED RIG FILE PATTERNS SELECT V1'S FILES AND EPOCHS
+rfp = result.rig_file_patterns;
+verifyEqual(testCase, rfp.failed, 0, sprintf(['PRED: %d rig navigator(s) whose translated ' ...
+    'file patterns do not select v1''s files and epochs (%d different, %d not translated, ' ...
+    'check failed to run: "%s") of %d navigator(s), %d ingested epoch(s)'], rfp.failed, ...
+    rfp.different, rfp.not_translated, rfp.audit_failed, rfp.navigators, rfp.ingested_epochs));
 end
 
 % --- helpers ---

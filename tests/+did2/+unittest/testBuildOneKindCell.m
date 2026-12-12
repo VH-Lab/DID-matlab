@@ -5,15 +5,20 @@ function tests = testBuildOneKindCell
 %   2026-12-02 [a quantity cell is named for its kind]; the rule's name is
 %   Proposed (not decided)).
 %
-%   The rule lands in DID-matlab before did-schema declares it (siblings
-%   first; did-schema #469 declares it later), so no loaded schema declares it
-%   yet. For each schema measured, setupOnce makes two COPIES of it:
+%   The rule landed in DID-matlab before did-schema declared it (siblings
+%   first; did-schema #469). did-schema `main` does not declare it; the flat
+%   switch (did-schema #414) declares it on `value`. For each schema
+%   measured, setupOnce makes two COPIES of it:
 %     'field'  `voltage` gains a second own field named `mass`, the name of
 %              another value kind (a stand-in for a document holding a cell
 %              of the wrong kind; a plain text field, since the rule reads
-%              names, not cell shapes);
-%     'rule'   the same, and `value` declares one_kind_cell, so every value
-%              kind (and every statement through its kind) carries it.
+%              names, not cell shapes), and `value` declares no
+%              one_kind_cell: a schema that declares it has the declaration
+%              taken out, so this copy is the schema without the rule;
+%     'rule'   the same `mass` field, and `value` declares one_kind_cell
+%              (added, or kept where the schema already declares it), so
+%              every value kind (and every statement through its kind)
+%              carries it.
 %   The schemas measured are the loaded one (did-schema `main`: nested, the
 %   cell named `value`; or a flat kind-cell schema when the loaded one is),
 %   and, when the loaded one is nested, its flat kind-cell copy
@@ -133,18 +138,44 @@ for k = 1:numel(m)
         'SchemaCache', c, 'Validate', false};
     did2.build.statement('assertion', ids.subject, did2.build.term('NCIT:C45293', 'Species'), ...
         did2.build.term('NCBITaxon:10090', 'Mus musculus'), 'ValueKind', 'term', common{:});
-    doc = did2.build.document('clock_alignment', struct( ...
-        'value', struct('coefficients', [0.5 1.0001], 'degree', 1), ...
-        'relation', did2.build.term('EMPTY:0000440', 'temporally aligned with'), ...
-        'cost', 0), 'Edges', struct('input_id', ids.a, 'output_id', ids.b, ...
-        'clock_alignment_configuration_id', ids.config, ...
-        'clock_alignment_policy_id', ids.policy), common{:});
+    doc = did2.build.document('clock_alignment', clockAlignmentFields(c), ...
+        'Edges', clockAlignmentEdges(c, ids), common{:});
     [~, ~, name] = c.valueCellIn(doc);
     verifyEqual(testCase, name, expectedCellName(c, 'polynomial'), m(k).label);
 end
 end
 
 % ===================== helpers ===============================================
+
+function f = clockAlignmentFields(c)
+% a clock alignment's fields in the shape schema cache C declares: once the
+% schema retires the configuration classes, coefficient entries naming their
+% power and no `cost` ([a coefficient entry names its power], [field meanings
+% batch 2] (3), Jess Haley, 2026-12-11); before, a matrix and a cost
+rel = did2.build.term('EMPTY:0000440', 'temporally aligned with');
+if did2.convert.declaresEdge('clock_alignment', 'device_alignment_id', c)
+    entries = struct('variable', {did2.build.term('STATO:0000656', 'slope'), ...
+        did2.build.term('STATO:0000657', 'intercept')}, 'symbol', {'', ''}, ...
+        'numeric', {0.5, 1.0001}, 'unit', {[], ...   % the slope has no unit: not given
+        struct('node', 'om:second-Time', 'name', 'second')}, 'power', {1, 0});   % [clock shift is in om:second-Time]
+    f = struct('value', struct('coefficients', entries, 'degree', 1), 'relation', rel);
+else
+    f = struct('value', struct('coefficients', [0.5 1.0001], 'degree', 1), ...
+        'relation', rel, 'cost', 0);
+end
+end
+
+function e = clockAlignmentEdges(c, ids)
+% its edges in the shape C declares: `device_alignment_id` replaces the
+% configuration and policy edges ([clock alignment edge names] (1))
+if did2.convert.declaresEdge('clock_alignment', 'device_alignment_id', c)
+    e = struct('input_id', ids.a, 'output_id', ids.b, 'device_alignment_id', ids.config);
+else
+    e = struct('input_id', ids.a, 'output_id', ids.b, ...
+        'clock_alignment_configuration_id', ids.config, ...
+        'clock_alignment_policy_id', ids.policy);
+end
+end
 
 function doc = voltage(testCase, c, withCell, withMass, external)
 % a voltage observation on schema cache C: its own cell when WITHCELL, the
@@ -232,16 +263,59 @@ insertAfter(f, sprintf('\n    "fields": ['), sprintf([ ...
     '\n            "documentation": "TEST ONLY (testBuildOneKindCell): a field named for another value kind.",' ...
     '\n            "constraints": {}' ...
     '\n        },']));
-if withRule
-    insertAfter(onlyFile(tmp, 'value.json'), sprintf('\n    "rules": ['), sprintf([ ...
+valueFile = onlyFile(tmp, 'value.json');
+already = declaresRuleInFile(valueFile);
+if withRule && ~already
+    insertAfter(valueFile, sprintf('\n    "rules": ['), sprintf([ ...
         '\n        {' ...
         '\n            "name": "one_kind_cell",' ...
         '\n            "fields": [],' ...
         '\n            "statement": "TEST ONLY (testBuildOneKindCell): exactly one kind cell per statement, matching its value-kind superclass."' ...
         '\n        },']));
+elseif ~withRule && already
+    removeRule(valueFile);
 end
 did2.schema.cache.setSchemaPath(tmp);
 c = did2.schema.cache.shared();
+end
+
+function tf = declaresRuleInFile(file)
+% does the class file FILE declare the rule one_kind_cell
+s = jsondecode(fileread(file));
+tf = false;
+if ~isfield(s, 'rules') || isempty(s.rules)
+    return;
+end
+r = s.rules;
+if ~iscell(r); r = num2cell(r); end
+tf = any(cellfun(@(x) isstruct(x) && isfield(x, 'name') ...
+    && strcmp(char(x.name), 'one_kind_cell'), r));
+end
+
+function removeRule(file)
+% take the one_kind_cell rule object out of FILE's `rules` (a text edit; the
+% rule object holds no braces). Exactly one must be found: a missing anchor is
+% an error, never a skip
+txt = fileread(file);
+pat = '\{\s*"name"\s*:\s*"one_kind_cell"[^{}]*\}';
+n = numel(regexp(txt, pat, 'match'));
+if n ~= 1
+    error('testBuildOneKindCell:anchor', '%s: one_kind_cell rule found %d time(s)', file, n);
+end
+if ~isempty(regexp(txt, [',\s*' pat], 'once'))
+    txt = regexprep(txt, [',\s*' pat], '', 'once');     % not the first rule
+else
+    txt = regexprep(txt, [pat '\s*,?'], '', 'once');    % the first (or only) rule
+end
+fid = fopen(file, 'w');
+if fid < 0
+    error('testBuildOneKindCell:write', 'cannot write %s', file);
+end
+fwrite(fid, txt);
+fclose(fid);
+if declaresRuleInFile(file)
+    error('testBuildOneKindCell:anchor', '%s: one_kind_cell still declared after removal', file);
+end
 end
 
 function f = onlyFile(root, name)

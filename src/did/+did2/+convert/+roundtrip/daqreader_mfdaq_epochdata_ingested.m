@@ -59,7 +59,12 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %                               owner observation names (`acquisition_system_id`);
 %                               the archive was joined to its epoch through that
 %                               reader. Empty when the owners name none, or
-%                               more than one
+%                               more than one. Once rigs are stated the
+%                               owner names the rig's device, and the id is
+%                               its recorded-data epoch file format
+%                               assertion's (private/rigReaderOf); that
+%                               device is the archive's device (THE TIME
+%                               MODEL, below)
 %     epochid.epochid           the epoch entity's local_identifier (the
 %                               entity the clock references, or else the
 %                               owners' 'during' anchor, refer to)
@@ -267,7 +272,7 @@ for k = 1:numel(R.members)
         continue;
     end
     if isempty(sessionId)
-        sessionId = char(did2.schema.cache.sessionIdOf(b));
+        sessionId = char(did2.convert.sessionOf(b));
     end
     for o = edgeIds(b, 'owner_id')
         if ~any(strcmp(owners, o{1})); owners{end+1} = o{1}; end %#ok<AGROW>
@@ -310,6 +315,18 @@ for i = 1:numel(owners)
     for s = edgeIds(obs, 'acquisition_system_id')
         sys = ctxDoc(ctx, s{1});
         if isempty(sys); continue; end
+        if isEntityOfType(sys, 'device')
+            % once rigs are stated the owner names the rig's device itself
+            % (`acquisition_system_id`, [clock alignment edge names] (2)): it
+            % is the archive's device, and the v1 reader's id is on its
+            % recorded-data epoch file format assertion ([rig v1 ids by own
+            % file; syncgraph rebuilt] (1), Jess Haley, 2026-12-11;
+            % private/rigReaderOf)
+            if ~any(strcmp(devices, s{1})); devices{end+1} = s{1}; end %#ok<AGROW>
+            r = rigReaderOf(s{1}, ctx);
+            if ~isempty(r) && ~any(strcmp(readers, r)); readers{end+1} = r; end %#ok<AGROW>
+            continue;
+        end
         for r = edgeIds(sys, 'reader_id')
             if ~any(strcmp(readers, r{1})); readers{end+1} = r{1}; end %#ok<AGROW>
         end
@@ -523,12 +540,38 @@ for i = ctxReferrers(ctx, readerId)
         systems{end+1} = char(getIn(did2.document.blockOf(d, 'base'), 'id')); %#ok<AGROW>
     end
 end
+% once rigs are stated no configuration names the reader: its v1 id is on
+% the rig device's recorded-data epoch file format assertion ([rig v1 ids by
+% own file; syncgraph rebuilt] (1), Jess Haley, 2026-12-11), the device is
+% the system, and the epoch's manifest names it by `acquisition_system_id`
+% ([clock alignment edge names] (2))
+statedDevice = '';
+if isempty(systems)
+    a = ctxDoc(ctx, readerId);
+    if ~isempty(a) && strcmp(classNameOf(a), 'assertion')
+        dev = edgeIds(a, 'entity_id');
+        if isscalar(dev) && isEntityOfType(ctxDoc(ctx, dev{1}), 'device')
+            statedDevice = dev{1};
+            systems = {statedDevice};
+        end
+    end
+end
 for s = 1:numel(systems)
-    sys = ctxDoc(ctx, systems{s});
-    for nav = edgeIds(sys, 'epoch_file_pattern_id')
+    if isempty(statedDevice)
+        sys = ctxDoc(ctx, systems{s});
+        holders = edgeIds(sys, 'epoch_file_pattern_id');
+        edgeName = 'epoch_file_pattern_id';
+    else
+        holders = {statedDevice};
+        edgeName = 'acquisition_system_id';
+    end
+    for nav = holders
         for i = ctxReferrers(ctx, nav{1})
             m = ctx.docs{i};
-            if ~strcmp(classNameOf(m), 'ingestion_manifest'); continue; end
+            if ~strcmp(classNameOf(m), 'ingestion_manifest') ...
+                    || ~any(strcmp(edgeIds(m, edgeName), nav{1}))
+                continue;
+            end
             for e = edgeIds(m, 'epoch_id')
                 ent = ctxDoc(ctx, e{1});
                 if isempty(ent); continue; end
@@ -548,6 +591,9 @@ if isempty(epochId); return; end
 % owner (B and Dab: the recording system vhspike2 and the stimulus system
 % vhvis_spike2 each state the epoch's dev_local_time; VH-Lab/DID-matlab#613)
 devices = {};
+if ~isempty(statedDevice)
+    devices = {statedDevice};   % the stated rig's device is its own clock owner
+end
 for s = 1:numel(systems)
     for dv = edgeIds(ctxDoc(ctx, systems{s}), 'device_id')
         if ~isempty(dv{1}) && ~any(strcmp(devices, dv{1})); devices{end+1} = dv{1}; end %#ok<AGROW>

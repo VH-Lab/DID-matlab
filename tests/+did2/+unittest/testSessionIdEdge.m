@@ -127,8 +127,15 @@ function testTheSessionIsReIdOnlyOnTheEdgeShape(testCase)
 % testMembershipIsPartOfOnTheFieldShape).
 s = runJ(sessionV1()).migrated{1}.toStruct();
 verifyEqual(testCase, did2.document.idOf(s), 'sess_09');
-verifyEqual(testCase, edgeTargets(s, 'session_id'), {'sess_09'}, ...
-    'the session entity points at itself');
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored] (Jess Haley, 2026-11-30):
+    % the root declares no session_id, so the entity stores no edge to itself
+    verifyEmpty(testCase, edgeTargets(s, 'session_id'), ...
+        'a schema that states membership stores no session_id edge');
+else
+    verifyEqual(testCase, edgeTargets(s, 'session_id'), {'sess_09'}, ...
+        'the session entity points at itself');
+end
 verifyEqual(testCase, char(did2.unittest.helpers.classKey(s)), 'session');
 end
 
@@ -141,7 +148,14 @@ function testMembershipIsIncludedInOnTheEdgeShape(testCase)
 rel = membershipRelation(runJ(sessionInADatasetV1()));
 verifyEqual(testCase, did2.build.vocabularyHandle('relation', did2.document.blockOf(rel, 'directed_relation').relation), 'included_in');
 verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.node, 'schema:isPartOf');
-verifyEqual(testCase, edgeTargets(rel, 'session_id'), {'dsid_1'});
+if did2.schema.cache.shared().sessionIsStated()
+    % no session_id edge is stored; the relation belongs to the dataset the
+    % migration noted for it (did2.convert.sessionOf)
+    verifyEmpty(testCase, edgeTargets(rel, 'session_id'));
+    verifyEqual(testCase, char(did2.convert.sessionOf(rel)), 'dsid_1');
+else
+    verifyEqual(testCase, edgeTargets(rel, 'session_id'), {'dsid_1'});
+end
 end
 
 

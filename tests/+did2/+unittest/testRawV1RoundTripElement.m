@@ -474,37 +474,39 @@ verifyEqual(testCase, did2.convert.elementClassOfKind('ensemble', 'ensemble'), '
 verifyEqual(testCase, did2.convert.elementClassOfKind('', 'n-trode'), '');
 end
 
-function testAClassThatDoesNotRebuildKeepsItsAssertion(testCase)
-% [ndi element class not kept]: "an element whose class cannot be rebuilt
-% that way is brought to the team". Until then nothing is lost: it keeps the
-% assertion, which wins while written ([assertion wins while written] (1),
-% Jess Haley, 2026-11-10), and is noted `element_class_not_rebuilt`.
+function testAClassThatDoesNotRebuildIsCarried(testCase)
+% INVERTED 2026-12-12 from testAClassThatDoesNotRebuildKeepsItsAssertion,
+% which asserted the element converted with a "software class"
+% (EMPTY:0000401) text assertion and the note `element_class_not_rebuilt`.
+% Decided by Jess Haley, 2026-12-11 [element class not rebuilt is carried]
+% (did-schema did_v2_go_forward_class_audit.md, amending [ndi element class
+% not kept]): "an element whose class does not rebuild is carried whole as v1
+% and reported by id as needing a mapping; the migrator never writes the
+% 'software class' (EMPTY:0000401) assertion on an element (T22)". An n-trode
+% rebuilds as ndi.probe.timeseries.mfdaq; this one's class is
+% ndi.probe.timeseries. It is carried under carry-063, needs_mapping.
 v1 = probeDoc('el_c_odd', 'p', 1, 'n-trode', 'ndi.probe.timeseries');
 out = runRaw(v1);
-verifyEqual(testCase, numel(out.passthrough), 0, 'carried');
-cls = classAssertionsAbout(out, 'el_c_odd');
-verifyNumElements(testCase, cls, 1);
-% [variable terms batch 1] (Decided by Jess Haley, 2026-11-19, did-schema
-% did_v2_go_forward_class_audit.md): its variable is EMPTY:0000401 "software
-% class", looked up by node; the old label 'ndi element class' is not written
-if ~isempty(cls)
-    verifyEqual(testCase, char(did2.document.blockOf(cls{1}, 'statement').variable.node), 'EMPTY:0000401');
-    verifyEqual(testCase, char(did2.document.blockOf(cls{1}, 'statement').variable.name), 'software class', ...
-        'the registry label (did2.convert.registeredTerm)');
-    % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01), F19: the
-    % class name is the assertion's TEXT, not a term
-    verifyTrue(testCase, isfield(cls{1}, 'text'), 'the class name is not text');
-    verifyFalse(testCase, isfield(cls{1}, 'term'), 'the class name is still a term');
-end
-verifyEmpty(testCase, assertionsAbout(out, 'el_c_odd', 'ndi element class'), ...
-    'the old label is still written');
-verifyTrue(testCase, isfield(out.summary.migration_notes, 'element_class_not_rebuilt'), 'not noted');
-if isfield(out.summary.migration_notes, 'element_class_not_rebuilt')
-    verifyTrue(testCase, any(strcmp(out.summary.migration_notes.element_class_not_rebuilt.ids, 'el_c_odd')));
-end
-r = did2.convert.roundtrip.check(v1, elementOutputs(out, 'el_c_odd'));
-verifyEmpty(testCase, r.lost, describeLost(r));
-verifyEmpty(testCase, r.unplaced, strjoin(r.unplaced, '; '));
+docs = elementOutputs(out, 'el_c_odd');
+verifyEqual(testCase, numel(docs), 1, 'one document, the v1 source');
+verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, 'el_c_odd'))), 1, ...
+    'not recorded as carried');
+d = carryNoteFor(out, 'el_c_odd');
+verifyTrue(testCase, startsWith(d, '[carry-063] needs_mapping: '), d);
+verifyTrue(testCase, contains(d, '[element class not rebuilt is carried]'), d);
+verifyTrue(testCase, contains(d, 'ndi.probe.timeseries.mfdaq'), d);
+verifyEmpty(testCase, classAssertionsAbout(out, 'el_c_odd'), 'a class assertion is written');
+verifyFalse(testCase, isfield(out.summary.migration_notes, 'element_class_not_rebuilt'), ...
+    'the old converted-and-noted path is still taken');
+r = did2.convert.roundtrip.check(v1, docs);
+verifyTrue(testCase, r.carried);
+verifyTrue(testCase, r.ok, describeLost(r));
+% the control: the class that rebuilds converts, with no class assertion
+ok = probeDoc('el_c_ok', 'p', 1, 'n-trode', 'ndi.probe.timeseries.mfdaq');
+out = runRaw(ok);
+verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, 'el_c_ok'))), 0, ...
+    'control: carried');
+verifyEmpty(testCase, classAssertionsAbout(out, 'el_c_ok'), 'control: a class assertion is written');
 end
 
 function testTheRoundTripReadsBothClassSpellings(testCase)
@@ -513,12 +515,24 @@ function testTheRoundTripReadsBothClassSpellings(testCase)
 % "software class", by node. An element migrated before that decision holds
 % the label 'ndi element class' and no node; the round trip reads both, and a
 % variable that carries only the node (no label) too.
-v1 = probeDoc('el_c_sp', 'p', 1, 'n-trode', 'ndi.probe.timeseries');
+% Since [element class not rebuilt is carried] (Jess Haley, 2026-12-11) the
+% migrator writes no class assertion, so the assertion an earlier migration
+% wrote is built here with did2.build.statement (as +migrators_j/element.m
+% built it until then: text, F19) and added to a converted element's
+% documents; the round trip still reads already-written data.
+v1 = probeDoc('el_c_sp', 'p', 1, 'n-trode', 'ndi.probe.timeseries.mfdaq');
 out = runRaw(v1);
 docs = elementOutputs(out, 'el_c_sp');
-ix = find(cellfun(@(b) strcmp(char(b.document_class.class_name), 'assertion') ...
-    && isClassVariable(did2.document.blockOf(b, 'statement').variable), docs));
-assertNumElements(testCase, ix, 1, 'the kept class assertion');
+assertEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, 'el_c_sp'))), 0, ...
+    'premise: the element converts');
+assertEmpty(testCase, classAssertionsAbout(out, 'el_c_sp'), 'premise: no class assertion written');
+old = did2.build.statement('assertion', 'el_c_sp', ...
+    struct('node', 'EMPTY:0000401', 'name', 'software class'), ...
+    did2.build.valueCell('text', {'ndi.probe.timeseries'}, 'Canonical', 'text'), ...
+    'ValueKind', 'text', 'SessionId', v1.base.session_id, ...
+    'CreationTimestamp', v1.base.datestamp, 'Validate', false);
+docs{end+1} = old;
+ix = numel(docs);
 spellings = { ...
     'node and registry label', struct('node', 'EMPTY:0000401', 'name', 'software class'); ...
     'node only', struct('node', 'EMPTY:0000401', 'name', ''); ...
@@ -527,7 +541,11 @@ testCase.log(sprintf('DENOMINATOR: %d spelling(s)', size(spellings, 1)));
 for k = 1:size(spellings, 1)
     [label, variable] = spellings{k, :};
     d = docs;
-    d{ix}.statement.variable = variable;
+    if isfield(d{ix}, 'base')
+        d{ix}.statement.variable = variable;   % nested layout
+    else
+        d{ix}.variable = variable;   % flat layout (did-schema #414)
+    end
     [rebuilt, spec] = did2.convert.roundtrip.element(d);
     verifyEqual(testCase, rebuilt.element.ndi_element_class, 'ndi.probe.timeseries', label);
     verifyEmpty(testCase, spec.unplaced, [label ': ' strjoin(spec.unplaced, '; ')]);
@@ -772,8 +790,8 @@ function testGroupIsWrittenAsTheRegistryNamesIt(testCase)
 % NCIT:C43359, not `group`
 out = runRaw({unitDoc('el_unit_m', 'leftcortex_18', 1), neuronDoc('ne_2', 'el_unit_m', 'multi'), unitProbe()});
 ent = elementOutputs(out, 'el_unit_m');
-verifyEqual(testCase, char(did2.document.blockOf(ent{1}, 'entity').type.name), 'Group');
-verifyEqual(testCase, char(did2.document.blockOf(ent{1}, 'entity').type.node), 'NCIT:C43359');
+verifyEqual(testCase, char(did2.document.entityTypeOf(ent{1}).name), 'Group');
+verifyEqual(testCase, char(did2.document.entityTypeOf(ent{1}).node), 'NCIT:C43359');
 end
 
 function testAUnitThatDisagreesWithItsProbeIsCarried(testCase)

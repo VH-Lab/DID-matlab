@@ -104,6 +104,15 @@ function tests = testMigratorsJDaqConfiguration
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: on a schema that keeps the configuration classes
+% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
+% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
+% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
+% tests the stated shape)
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 function teardownOnce(testCase)
 did2.unittest.helpers.restoreSchemaPath(testCase);
 end
@@ -144,6 +153,16 @@ function names = classNames(out)
 names = cell(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
     names{k} = did2.unittest.helpers.classKey(out.migrated{k});
+end
+end
+
+function c = rigClasses(c)
+%RIGCLASSES The classes a converted daqsystem emits: C, and, where membership
+%   is stated and the relation bound (did2.convert.writesParticipation), the rig device's
+%   "participates in" relation to its session ([every rig states its
+%   session], Jess Haley, 2026-12-11; testDaqsystemDeviceParticipatesInItsSession).
+if did2.convert.writesParticipation()
+    c{end+1} = 'directed_relation';
 end
 end
 
@@ -306,7 +325,7 @@ function testDaqreaderCarriesTheEmptySessionSentinel(testCase)
 % verbatim is what satisfies base.session_id's mustBeNonEmpty; a migrator that
 % "cleaned it up" to '' would emit a document that cannot validate.
 out = runJ(daqreaderV1('ndi.daq.reader.mfdaq.intan'));
-verifyEqual(testCase, out.migrated{1}.get('base.session_id'), emptySessionId());
+verifyEqual(testCase, did2.convert.sessionOf(out.migrated{1}), emptySessionId());
 end
 
 function testDaqreaderWithoutAClassNamePassesThrough(testCase)
@@ -380,7 +399,8 @@ verifyTrue(testCase, any(strcmp(names, 'software')));
 reader = firstOfClass(out, 'epoch_parameter_reader');
 verifyEqual(testCase, reader.get('base.id'), 'mdreader_id_1');
 verifyEqual(testCase, ...
-    reader.get('epoch_parameter_reader.file_regex'), '.*\.tsv\>');
+    reader.get(did2.unittest.helpers.renamedPath('epoch_parameter_reader', 'file_regex')), ...
+    filePatternsExpected('.*\.tsv\>'));
 
 sw = firstOfClass(out, 'software');
 verifyEqual(testCase, sw.get('entity.name'), 'ndi.daq.metadatareader');
@@ -419,7 +439,8 @@ verifyEqual(testCase, classNames(out), {'epoch_parameter_reader'});
 reader = out.migrated{1};
 verifyFalse(testCase, hasDependency(reader, 'software_id'));
 verifyEqual(testCase, ...
-    reader.get('epoch_parameter_reader.file_regex'), '.*\.tsv\>');
+    reader.get(did2.unittest.helpers.renamedPath('epoch_parameter_reader', 'file_regex')), ...
+    filePatternsExpected('.*\.tsv\>'));
 end
 
 function testMetadataReaderWithoutAPatternOmitsTheField(testCase)
@@ -486,7 +507,7 @@ function testDaqsystemClassNameNowFoldsToASoftwareEntity(testCase)
 out = runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'}));
 % + the rig's device entity, Jess Haley 2026-11-19 [acquisition system is a
 % device entity] (testDaqsystemMintsTheRigsDevice)
-verifyEqual(testCase, classNames(out), {did2.convert.acquisitionConfigurationClass(), 'software', 'device'});
+verifyEqual(testCase, classNames(out), rigClasses({did2.convert.acquisitionConfigurationClass(), 'software', 'device'}));
 verifyEqual(testCase, out.summary.unconverted_count, 0);
 
 sys = firstOfClass(out, did2.convert.acquisitionConfigurationClass());
@@ -525,7 +546,7 @@ ds = dev.toStruct();
 verifyTrue(testCase, ~isfield(did2.document.blockOf(ds, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(ds, 'entity').local_identifier), ...
     'the rig''s device writes name only, no local_identifier');
 verifyEqual(testCase, depValue(sys, 'device_id'), dev.get('base.id'));
-verifyEqual(testCase, did2.schema.cache.sessionIdOf(dev.toStruct()), 'session_id_1');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(dev, did2.schema.cache.sessionIdOf(dev.toStruct())), 'session_id_1');
 % a fresh id: neither the rig's own (kept by the acquisition_system) nor its software's
 sw = firstOfClass(out, 'software');
 verifyNotEqual(testCase, dev.get('base.id'), 'system_id_1');
@@ -552,8 +573,160 @@ for k = 1:numel(out.migrated)
 end
 verifyNumElements(testCase, devs, 2);
 verifyNotEqual(testCase, devs{1}.get('base.id'), devs{2}.get('base.id'));
-verifyEqual(testCase, sort(cellfun(@(d) char(did2.schema.cache.sessionIdOf(d.toStruct())), ...
+verifyEqual(testCase, sort(cellfun(@(d) char(did2.unittest.helpers.sessionRead(d, did2.schema.cache.sessionIdOf(d.toStruct()))), ...
     devs, 'UniformOutput', false)), {'session_id_1', 'session_id_2'});
+end
+
+function testDaqsystemDeviceParticipatesInItsSession(testCase)
+% [every rig states its session] (Decided by Jess Haley, 2026-12-11, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): where membership is stated,
+% the rig's device has one "participates in" (RO:0000056) relation to the
+% session of its v1 daqsystem's base.session_id; its id is derived from the
+% device and the session, so two runs agree; the run's notes count it. On a
+% schema that stores the session (did-schema main) nothing is written.
+out = runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'}));
+dev = firstOfClass(out, 'device');
+rels = firstOfClass(out, 'directed_relation');
+if ~did2.convert.writesParticipation()
+    verifyEmpty(testCase, rels, 'no participates_in relation where the session is stored');
+    verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
+        && isfield(out.summary.migration_notes, 'session_participation_stated'));
+    return;
+end
+assertNotEmpty(testCase, rels, 'the rig device states no session');
+rb = rels.toStruct();
+verifyEqual(testCase, did2.document.blockOf(rb, 'directed_relation').relation.node, 'RO:0000056');
+verifyEqual(testCase, depValue(rels, 'child_id'), char(dev.get('base.id')));
+verifyEqual(testCase, depValue(rels, 'parent_id'), 'session_id_1');
+verifyEqual(testCase, out.summary.migration_notes.session_participation_stated.count, 1);
+verifyFalse(testCase, isfield(out.summary.migration_notes, 'session_participation_missing'));
+again = firstOfClass(runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'})), 'directed_relation');
+verifyEqual(testCase, did2.document.idOf(again.toStruct()), did2.document.idOf(rb), ...
+    'the relation''s id is derived, not random');
+% two sessions' rigs: one relation each, to its own session, distinct ids
+a = daqsystemV1('ndi.daq.system.mfdaq', {});
+b = a;
+b.base.id = 'system_id_2';
+b.base.session_id = 'session_id_2';
+two = runJ({a, b});
+parents = {};
+ids = {};
+for k = 1:numel(two.migrated)
+    if strcmp(did2.unittest.helpers.classKey(two.migrated{k}), 'directed_relation')
+        parents{end+1} = depValue(two.migrated{k}, 'parent_id'); %#ok<AGROW>
+        ids{end+1} = char(did2.document.idOf(two.migrated{k}.toStruct())); %#ok<AGROW>
+    end
+end
+verifyEqual(testCase, sort(parents), {'session_id_1', 'session_id_2'});
+verifyNotEqual(testCase, ids{1}, ids{2});
+end
+
+% Decided by Jess Haley, 2026-12-11 (did-schema did_v2_go_forward_class_audit.md):
+% [rig output file format assertions], [epoch file format variable], [terms
+% owed by today's decisions] (1): the rig device has one assertion per kind
+% of file its epochs hold, variable "epoch file format", term the format, and
+% one condition, variable "Regular expression" (EDAM:data_1352), holding the
+% translated file pattern ([file patterns are I-Regexp], [epochs are equal
+% stems]). The navigator and reader are read from the batch
+% (did2.convert.rigFileKinds).
+function testDaqsystemStatesItsEpochFileFormats(testCase)
+assumeVEtaSchemas(testCase);
+nav = struct('document_class', struct('class_name', 'filenavigator'), ...
+    'base', struct('id', 'nav_id_1', 'session_id', 'session_id_1', 'name', '', ...
+        'datestamp', '2024-05-01T00:00:00.000Z'), ...
+    'filenavigator', struct('ndi_filenavigator_class', 'ndi.file.navigator.epochdir', ...
+        'fileparameters', '{ ''reference.txt'', ''.*\.rhd\>'', ''vhintan_channelgrouping.txt'', ''vhintan_intan2spike2time.txt'' }', ...
+        'epochprobemap_class', 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab', ...
+        'epochprobemap_fileparameters', '{ ''vhintan_channelgrouping.txt'' }'));
+rdr = struct('document_class', struct('class_name', 'daqreader'), ...
+    'base', struct('id', 'reader_id_1', 'session_id', 'session_id_1', 'name', '', ...
+        'datestamp', '2024-05-01T00:00:00.000Z'), ...
+    'daqreader', struct('ndi_daqreader_class', 'ndi.daq.reader.mfdaq.intan'));
+out = runJ({nav, rdr, daqsystemV1('ndi.daq.system.mfdaq', {})});
+dev = firstOfClass(out, 'device');
+assertNotEmpty(testCase, dev);
+devId = char(dev.get('base.id'));
+texts = {};
+for k = 1:numel(out.migrated)
+    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion+term') ...
+            && strcmp(depValue(out.migrated{k}, 'entity_id'), devId)
+        texts{end+1} = jsonencode(out.migrated{k}.toStruct()); %#ok<AGROW>
+    end
+end
+verifyNumElements(testCase, texts, 4, 'one assertion per file kind');
+expect = {
+    'VH-Lab reference list format',     '([^/]+)/reference\\.txt'
+    'Intan RHD format',                 '([^/]+)/[^/]*\\.rhd'
+    'VH-Lab channel grouping format',   '([^/]+)/vhintan_channelgrouping\\.txt'
+    'linear clock mapping text format', '([^/]+)/vhintan_intan2spike2time\\.txt'};
+for e = 1:size(expect, 1)
+    hit = texts(contains(texts, ['"' expect{e, 1} '"']));
+    verifyNumElements(testCase, hit, 1, expect{e, 1});
+    if isscalar(hit)
+        verifyTrue(testCase, contains(hit{1}, '"epoch file format"'), expect{e, 1});
+        verifyTrue(testCase, contains(hit{1}, '"Regular expression"'), expect{e, 1});
+        verifyTrue(testCase, contains(hit{1}, ['"' expect{e, 2} '"']), expect{e, 1});
+    end
+end
+% without its navigator in the batch the rig states no file format
+alone = runJ(daqsystemV1('ndi.daq.system.mfdaq', {}));
+for k = 1:numel(alone.migrated)
+    verifyFalse(testCase, contains(jsonencode(alone.migrated{k}.toStruct()), '"epoch file format"'));
+end
+end
+
+% Decided by Jess Haley, 2026-12-11 (did-schema did_v2_go_forward_class_audit.md):
+% [PRED rigs settled] (1)-(3) and [stimulus marker signal terms]: PRED's
+% stimulus rig (v1 reader rayolab_intanseries, through NDR 'intan') states its
+% Intan RHD files and its NDI epoch probe map file, and one assertion, variable
+% "stimulus marker signal" (EMPTY:0000586), value "active-low pulse"
+% (EMPTY:0000587), with one condition, digital input channel (EMPTY:0000372),
+% count 1. A rig read by any other reader states no marker.
+function testPredStimulusRigStatesItsStimulusMarkerSignal(testCase)
+assumeVEtaSchemas(testCase);
+nav = struct('document_class', struct('class_name', 'filenavigator'), ...
+    'base', struct('id', 'nav_id_1', 'session_id', 'session_id_1', 'name', '', ...
+        'datestamp', '2024-05-01T00:00:00.000Z'), ...
+    'filenavigator', struct('ndi_filenavigator_class', 'ndi.file.navigator.rhd_series', ...
+        'fileparameters', '{ ''#_\d{6}_\d{6}\.rhd\>'', ''#_\d{6}_\d{6}\._epochprobemap\.txt\>'' }', ...
+        'epochprobemap_class', 'ndi.epoch.epochprobemap_daqsystem', ...
+        'epochprobemap_fileparameters', '{ ''#_\d{6}_\d{6}\._epochprobemap\.txt\>'' }'));
+rdr = struct('document_class', struct('class_name', 'daqreader_ndr'), ...
+    'base', struct('id', 'reader_id_1', 'session_id', 'session_id_1', 'name', '', ...
+        'datestamp', '2024-05-01T00:00:00.000Z'), ...
+    'daqreader', struct('ndi_daqreader_class', 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries'), ...
+    'daqreader_ndr', struct('ndr_reader_string', 'intan', ...
+        'ndi_daqreader_ndr_class', 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries'));
+out = runJ({nav, rdr, daqsystemV1('ndi.daq.system.mfdaq', {})});
+dev = firstOfClass(out, 'device');
+assertNotEmpty(testCase, dev);
+devId = char(dev.get('base.id'));
+texts = {};
+for k = 1:numel(out.migrated)
+    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion+term') ...
+            && strcmp(depValue(out.migrated{k}, 'entity_id'), devId)
+        texts{end+1} = jsonencode(out.migrated{k}.toStruct()); %#ok<AGROW>
+    end
+end
+verifyNumElements(testCase, texts, 3, 'two file kinds and the stimulus marker');
+verifyNumElements(testCase, texts(contains(texts, '"Intan RHD format"')), 1);
+verifyNumElements(testCase, texts(contains(texts, '"NDI epoch probe map format"')), 1);
+marker = texts(contains(texts, '"stimulus marker signal"'));
+verifyNumElements(testCase, marker, 1);
+if isscalar(marker)
+    verifyTrue(testCase, contains(marker{1}, '"EMPTY:0000586"'));
+    verifyTrue(testCase, contains(marker{1}, '"active-low pulse"'));
+    verifyTrue(testCase, contains(marker{1}, '"EMPTY:0000587"'));
+    verifyTrue(testCase, contains(marker{1}, '"digital input channel"'));
+    verifyTrue(testCase, contains(marker{1}, '"count":1'));
+end
+% the same rig read by NDR's plain reader states no marker
+rdr.daqreader.ndi_daqreader_class = 'ndi.daq.reader.mfdaq.ndr';
+rdr.daqreader_ndr.ndi_daqreader_ndr_class = 'ndi.daq.reader.mfdaq.ndr';
+plain = runJ({nav, rdr, daqsystemV1('ndi.daq.system.mfdaq', {})});
+for k = 1:numel(plain.migrated)
+    verifyFalse(testCase, contains(jsonencode(plain.migrated{k}.toStruct()), '"stimulus marker signal"'));
+end
 end
 
 function testAnUnnamedRigIsCarriedAsV1AndReportedMalformed(testCase)
@@ -741,7 +914,7 @@ function testDaqsystemFoldsTheThreeEdges(testCase)
 % software beside it, which is what makes software_id's optionality real rather
 % than theoretical.
 out = runJ(daqsystemV1('', {'md_id_1', 'md_id_2'}));
-verifyEqual(testCase, classNames(out), {did2.convert.acquisitionConfigurationClass(), 'device'});
+verifyEqual(testCase, classNames(out), rigClasses({did2.convert.acquisitionConfigurationClass(), 'device'}));
 sys = out.migrated{1};
 verifyFalse(testCase, hasDependency(sys, 'software_id'));
 verifyEqual(testCase, depValue(sys, 'reader_id'), 'reader_id_1');
@@ -828,7 +1001,7 @@ function testDaqsystemFoldValidatesUnderVEta(testCase)
 assumeVEtaSchemas(testCase);
 out = runJValidated(daqsystemV1('', {'md_id_1', 'md_id_2'}));
 verifyEqual(testCase, out.summary.quarantine_count, 0, reasonsOf(out));
-verifyEqual(testCase, classNames(out), {did2.convert.acquisitionConfigurationClass(), 'device'});
+verifyEqual(testCase, classNames(out), rigClasses({did2.convert.acquisitionConfigurationClass(), 'device'}));
 end
 
 function testDaqsystemClassNameFoldValidatesUnderVEta(testCase)
@@ -846,7 +1019,7 @@ function testDaqsystemClassNameFoldValidatesUnderVEta(testCase)
 assumeVEtaSchemas(testCase);
 out = runJValidated(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'}));
 verifyEqual(testCase, out.summary.quarantine_count, 0, reasonsOf(out));
-verifyEqual(testCase, classNames(out), {did2.convert.acquisitionConfigurationClass(), 'software', 'device'});
+verifyEqual(testCase, classNames(out), rigClasses({did2.convert.acquisitionConfigurationClass(), 'software', 'device'}));
 end
 
 function testTheResidualDaqsystemIsCarriedWholeAsV1(testCase)
@@ -952,5 +1125,15 @@ for k = 1:numel(deps)
             v{end+1} = char(deps(k).value); %#ok<AGROW>
         end
     end
+end
+end
+
+function v = filePatternsExpected(pattern)
+% the stored file parameter: the char `file_regex`, or on a flat schema that
+% renames it the one-entry list `file_patterns` ([field renames for
+% consistency], did-schema #414; did2.schema.renamedField)
+v = pattern;
+if ~strcmp(did2.schema.renamedField('epoch_parameter_reader', 'file_regex'), 'file_regex')
+    v = {pattern};
 end
 end

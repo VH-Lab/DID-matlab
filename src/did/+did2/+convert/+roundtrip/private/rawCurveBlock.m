@@ -61,12 +61,14 @@ function [blk, bad] = rawCurveBlock(leaf, own, responseId)
 %   case (Test code run 41339468679: 20211116's 42 Orientation curves lost
 %   only "Orientation" rebuilt "orientation").
 %
-%   THE LABEL IN THE NOTES ([tuning axes named from the varied property],
-%   Decided by Jess Haley, 2026-11-12): the axis is named from the v1
-%   `independent_parameter`, and a label the axis terms do not restate is
-%   kept as the last line of the curve's notes
-%   (did2.convert.tuningLabelNote). When the notes hold it, it is the label,
-%   exactly as v1 wrote it; otherwise the label is rebuilt as above.
+%   THE CARRIED LABEL ([tuning axes named from the varied property],
+%   Decided by Jess Haley, 2026-11-12, as amended by [notes are not storage],
+%   2026-12-11): the axis is named from the v1 `independent_parameter`, and a
+%   label the axis terms do not restate is a carried field of the curve in
+%   the run's migration report (did2.convert.tuningLabelNote 'carried'). When
+%   the report holds it, it is the label, exactly as v1 wrote it; a curve
+%   migrated before 2026-12-11 holds it as the last line of its notes
+%   ('read'); otherwise the label is rebuilt as above.
 
 if nargin < 2; own = struct(); end
 if nargin < 3; responseId = ''; end
@@ -110,7 +112,11 @@ if isfield(value, 'control') && isstruct(value.control)
 end
 bad = [bad, others(value, {'mean', 'stddev', 'stderr', 'individual', 'control', ...
     'response_unit'}, 'tuning_curve.value')];
-[~, noted, hasLabel] = did2.convert.tuningLabelNote('read', getIn(did2.document.blockOf(leaf, 'statement'), 'notes'));
+[noted, hasLabel] = did2.convert.tuningLabelNote('carried', char(did2.document.idOf(leaf)));
+if ~hasLabel
+    % a curve migrated before [notes are not storage]
+    [~, noted, hasLabel] = did2.convert.tuningLabelNote('read', getIn(did2.document.blockOf(leaf, 'statement'), 'notes'));
+end
 if hasLabel
     blk.independent_variable_label = noted;
 end

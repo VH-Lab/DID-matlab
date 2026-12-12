@@ -28,7 +28,11 @@ end
 % Jess Haley, 2026-12-02; did2.schema.cache/valueCellField)
 cellNames = {'value'};
 try
-    [~, ~, n] = did2.schema.cache.shared().valueCellIn(s);
+    c = did2.schema.migrationCache();   % the migration's SchemaCache, if any
+    if isempty(c)
+        c = did2.schema.cache.shared();
+    end
+    [~, ~, n] = c.valueCellIn(s);
     if ~isempty(n)
         cellNames{end+1} = n;
     end

@@ -49,6 +49,14 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
+% the configuration shape: this file's v1 rigs are fixtures whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % The migrators run inside did2.convert.v1_to_v2, which disarms the
 % TermRegistry strict mode for the call (T19: the check is for imports; a
 % migrator transcribes the source's own terms, which the registry need not
@@ -90,7 +98,7 @@ if ~isempty(id); return; end
 frame = depValueOf(ref, 'frame_id');
 for k = 1:numel(out.migrated)
     if strcmp(char(out.migrated{k}.get('base.id')), frame)
-        id = depValueOf(out.migrated{k}, 'session_id');
+        id = did2.unittest.helpers.sessionRead(out.migrated{k}, depValueOf(out.migrated{k}, 'session_id'));
         return;
     end
 end
@@ -362,7 +370,7 @@ verifyEqual(testCase, numel(ofClass(out, 'epoch')), 1, 'the epoch is still minte
 refs = ofClass(out, refClass());
 assertEqual(testCase, numel(refs), 1, 'one session-anchored reference');
 ep = ofClass(out, 'epoch');
-verifyEqual(testCase, referentOf(out, refs{1}), depValueOf(ep{1}, 'session_id'), ...
+verifyEqual(testCase, referentOf(out, refs{1}), did2.unittest.helpers.sessionRead(ep{1}, depValueOf(ep{1}, 'session_id')), ...
     'anchored on the session the epoch belongs to');
 verifyEqual(testCase, rep.epoch_extent_sources_seen, 1, 'the DENOMINATOR');
 verifyEqual(testCase, rep.epoch_extent_refused_no_system, 1);
@@ -389,7 +397,7 @@ verifyEqual(testCase, numel(ofClass(out, 'epoch')), 1, 'one epoch');
 refs = ofClass(out, refClass());
 assertEqual(testCase, numel(refs), 1, 'ONE session-anchored reference, not three');
 ep = ofClass(out, 'epoch');
-verifyEqual(testCase, referentOf(out, refs{1}), depValueOf(ep{1}, 'session_id'), ...
+verifyEqual(testCase, referentOf(out, refs{1}), did2.unittest.helpers.sessionRead(ep{1}, depValueOf(ep{1}, 'session_id')), ...
     'anchored on the session the epoch belongs to');
 verifyEqual(testCase, rep.epoch_extent_sources_seen, 3, 'the DENOMINATOR');
 verifyEqual(testCase, rep.epoch_extent_refused_no_system, 3);
@@ -886,7 +894,7 @@ lids = sort(cellfun(@(d) char(d.get('entity.local_identifier')), epochs, ...
     'UniformOutput', false));
 verifyEqual(testCase, lids, {'t00070', 't00070'}, ...
     'both keep the v1 handle -- 30 live NDI sites match that string');
-sessEdges = sort(cellfun(@(d) depValue(d.toStruct(), 'session_id'), epochs, ...
+sessEdges = sort(cellfun(@(d) did2.unittest.helpers.sessionRead(d, depValue(d.toStruct(), 'session_id')), epochs, ...
     'UniformOutput', false));
 verifyEqual(testCase, sessEdges, {did2.unittest.helpers.sessionDocumentId('sd_A', 'sess_A'), did2.unittest.helpers.sessionDocumentId('sd_B', 'sess_B')}, ...
     'each epoch points at ITS session document');
@@ -903,7 +911,7 @@ function testTheMintedEpochTypeCarriesItsRegisteredNode(testCase)
 verifyEqual(testCase, rep.epochs_minted, 1);
 epochs = ofClass(out, 'epoch');
 assertEqual(testCase, numel(epochs), 1);
-t = epochs{1}.get('entity.type');
+t = did2.document.entityTypeOf(epochs{1});   % either layout and name
 verifyEqual(testCase, char(t.node), 'EMPTY:0000383');
 verifyNotEmpty(testCase, char(t.name));
 end
@@ -993,9 +1001,17 @@ verifyEqual(testCase, numel(epochs), 1, ...
     'the loop below must have something to loop over');
 for k = 1:numel(epochs)
     s = epochs{k}.toStruct();
-    verifyTrue(testCase, hasDep(s, 'session_id'));
-    verifyNotEmpty(testCase, depValue(s, 'session_id'), ...
-        'a required edge emitted empty is the defect this repair exists to remove');
+    if did2.schema.cache.shared().sessionIsStated()
+        % [session membership is stated, not stored]: no edge is stored;
+        % the epoch's session is the one the migration noted, never empty
+        verifyFalse(testCase, hasDep(s, 'session_id'), 'no session_id edge is stored');
+        verifyNotEmpty(testCase, did2.convert.sessionOf(s), ...
+            'a minted epoch with no session is the defect this repair exists to remove');
+    else
+        verifyTrue(testCase, hasDep(s, 'session_id'));
+        verifyNotEmpty(testCase, depValue(s, 'session_id'), ...
+            'a required edge emitted empty is the defect this repair exists to remove');
+    end
 end
 end
 
@@ -1205,7 +1221,7 @@ verifyEqual(testCase, rep.epochs_minted, 1);
 epochs = ofClass(out, 'epoch');
 d = epochs{1};
 verifyEqual(testCase, char(d.get('entity.local_identifier')), 't00069');
-verifyEqual(testCase, depValue(d.toStruct(), 'session_id'), did2.unittest.helpers.sessionDocumentId('sd_A', 'sess_A'));
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(d, depValue(d.toStruct(), 'session_id')), did2.unittest.helpers.sessionDocumentId('sd_A', 'sess_A'));
 end
 
 function testTheMintEmitsNoEdgeItCannotPopulate(testCase)
@@ -1407,7 +1423,7 @@ verifyEqual(testCase, rep.epochs_minted, 2, ...
 verifyEqual(testCase, rep.metadata_ingested_edges_stamped, 2);
 epochs = ofClass(out, 'epoch');
 verifyNumElements(testCase, epochs, 2);
-owners = cellfun(@(e) depValue(e.toStruct(), 'session_id'), epochs, 'UniformOutput', false);
+owners = cellfun(@(e) did2.unittest.helpers.sessionRead(e, depValue(e.toStruct(), 'session_id')), epochs, 'UniformOutput', false);
 verifyEqual(testCase, sort(owners), sort({did2.unittest.helpers.sessionDocumentId('sd_A', 'sess_A'), ...
     did2.unittest.helpers.sessionDocumentId('sd_B', 'sess_B')}));
 end

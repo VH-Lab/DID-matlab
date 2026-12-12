@@ -162,7 +162,12 @@ verifyEqual(testCase, numel(out.migrated), 3, 'calculation, anchor, software');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
 verifyRoundTrip(testCase, r, 'converted response, session anchor', {});
-accounted = [r.matched, r.not_set];
+% [a response reaches its stimulator through its presentation]: with no
+% presentation in this batch, the v1 stimulator_id (depends_on(2)) is the
+% known finding verifyRoundTrip lists, on a schema with no calculation
+% instrument_id; everywhere else it must be matched
+accounted = [r.matched, r.not_set, ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1')];
 for p = {'base.id', 'base.session_id', 'base.datestamp', 'document_class.class_name', ...
         'depends_on(1).value', 'depends_on(2).value', 'depends_on(4).value', ...
         'depends_on(5).value', 'stimulus_response_scalar.response_type', ...
@@ -497,7 +502,18 @@ verifyEqual(testCase, wb.sources_not_migrated_by_decision, 1, describeBatch(wb))
 verifyEqual(testCase, wb.not_migrated_by_decision_by_class ...
     .stimulus_response_scalar_parameters_basic, 1);
 verifyEqual(testCase, wb.sources_unaccounted, 0, describeBatch(wb));
-verifyTrue(testCase, wb.ok, describeBatch(wb));
+if did2.convert.declaresEdge('calculation', 'instrument_id')
+    verifyTrue(testCase, wb.ok, describeBatch(wb));
+else
+    % [a response reaches its stimulator through its presentation] (Jess
+    % Haley, 2026-12-11): this batch holds no presentation, so the
+    % response's v1 stimulator_id is the one failure, and nothing else is
+    verifyEqual(testCase, wb.failures_total, 1, describeBatch(wb));
+    verifyEqual(testCase, wb.failures(1).source_id, 'resp_t', describeBatch(wb));
+    verifyEqual(testCase, cellstr(wb.failures(1).lost), {'depends_on(2).value'}, describeBatch(wb));
+    verifyTrue(testCase, contains(strjoin(cellstr(wb.failures(1).lost_values), ' '), 'el_stim_1'), ...
+        describeBatch(wb));
+end
 end
 
 function testAnUnaccountedSourceFailsTheRun(testCase)
@@ -646,7 +662,8 @@ v1b = v1;
 v1b.stimulus_response_scalar.responses.response_real(2) = 99;
 r = did2.convert.roundtrip.check(v1b, out.migrated);
 verifyFalse(testCase, r.ok);
-verifyEqual(testCase, {r.lost.path}, {'stimulus_response_scalar.responses.response_real'});
+verifyEqual(testCase, sort({r.lost.path}), sort([{'stimulus_response_scalar.responses.response_real'}, ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1')]));   % [a response reaches its stimulator through its presentation]
 end
 
 function testAFieldOutsideTheTemplateIsReportedLost(testCase)
@@ -755,6 +772,12 @@ function out = runFold(testCase, bodies, extra)
 if nargin < 3; extra = {}; end
 out = runRaw(bodies);
 verifyEmpty(testCase, out.quarantine, 'pass 1 quarantined a fixture');
+% the EXTRA documents stand for a batch pass's output, so they are built as
+% one (did2.convert.sessionLedger 'pass'): where membership is stated their
+% sessions are noted and pass 1's notes are kept, as in a migration
+if ~isempty(extra)
+    asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+end
 for k = 1:numel(extra)
     more = did2.convert.v1_to_v2(extra{k}, 'Validate', false, 'TargetVersion', 'did_v2');
     assert(isempty(more.quarantine), 'a batch-pass fixture did not build');
@@ -769,6 +792,9 @@ function [stamped, epoch] = onEpoch(v1)
 stamped = v1;
 eid = ['epochdoc_' char(v1.base.id)];
 stamped.depends_on(end+1) = struct('name', 'epoch_id', 'value', eid);
+% built as a migration builds it (did2.convert.sessionLedger 'pass'): where
+% membership is stated its session is noted
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 epoch = did2.build.document('entity', ...
     struct('type', did2.convert.registeredTerm( ...
         did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch'), ...
@@ -779,7 +805,10 @@ end
 
 function docs = spikeTrain(unitId, epochId, obsId)
 % the unit's spike-times observation on one epoch, with its own anchor onto
-% the epoch entity, as did2.convert.resolveEpochProbemap makes it
+% the epoch entity, as did2.convert.resolveEpochProbemap makes it (inside a
+% pass: where membership is stated, their sessions are noted as that pass
+% notes them)
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 sid = '41268b6f5c6a3d4e_00000000000000a1';
 ts = '2024-06-01T12:00:00.000Z';
 % the time model's schema (did-schema #449): the epoch's time on its
@@ -883,6 +912,11 @@ end
 
 function verifyRoundTrip(testCase, r, label, expectedLost)
 verifyGreaterThan(testCase, r.fields_inspected, 0, [label ': inspected nothing']);
+% [a response reaches its stimulator through its presentation]: a fixture
+% response whose presentation the batch does not hold loses its v1
+% stimulator_id on a schema with no calculation instrument_id
+expectedLost = [reshape(expectedLost, 1, []), ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1')];
 lost = reshape(sort({r.lost.path}), 1, []);
 verifyEqual(testCase, lost, reshape(sort(expectedLost), 1, []), ...
     sprintf('%s: lost paths are not the listed findings; lost: %s', label, describeLost(r)));

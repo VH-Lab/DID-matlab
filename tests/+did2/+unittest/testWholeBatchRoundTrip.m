@@ -14,6 +14,17 @@ function tests = testWholeBatchRoundTrip
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: this file's v1 rigs are fixtures whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 function testACleanBatchRoundTripsWholeWithItsDenominators(testCase)
 [bodies, result] = cleanBatch();
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -264,9 +275,15 @@ function testAnIdADecisionReleasesIsCountedApartFromLost(testCase)
 [bodies, result] = cleanBatch();
 k = find(strcmp({result.source_outputs.id}, 'wb_subj_2'));
 result.source_outputs(k).class_name = 'daqreader_mfdaq_epochdata_ingested';
+% every document of the source is gone: the entity, and, where the migration
+% writes it (did2.convert.writesParticipation), the subject's "participates
+% in" relation ([every subject states its session]), which would otherwise
+% reference the id
+gone = cellstr(result.source_outputs(k).output_ids);
 keep = true(1, numel(result.migrated));
 for j = 1:numel(result.migrated)
-    keep(j) = ~strcmp(char(result.migrated{j}.get('base.id')), 'wb_subj_2');
+    keep(j) = ~any(strcmp(char(did2.document.idOf(result.migrated{j}.toStruct())), ...
+        [{'wb_subj_2'}, gone]));
 end
 result.migrated = result.migrated(keep);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -870,7 +887,7 @@ times = final(cellfun(@(b) strcmp(b.document_class.class_name, 'time_reference')
 owners = cellfun(@(b) edgeOf(b, 'clock_owner_id'), times, 'UniformOutput', false);
 assertGreaterThanOrEqual(testCase, numel(unique(owners)), 2, ...
     'premise: the epoch''s device-clock time is held once per device');
-assertFalse(testCase, any(cellfun(@(b) strcmp(char(did2.document.blockOf(b, 'base').creation_timestamp), stamps{1}), times)), ...
+assertFalse(testCase, any(cellfun(@(b) strcmp(did2.unittest.helpers.creationTimestampOf(b), stamps{1}), times)), ...
     'premise: no epoch time carries the first archive''s own stamp');
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
@@ -1045,7 +1062,7 @@ for k = 1:numel(logs)
         'The stimulus log of epoch t0001, read by the NDI reader rdr_wb_sl_daq. '), ...
         'the notes open with the key NDI-matlab finds the log by');
 end
-verifyEqual(testCase, sort(cellfun(@(b) char(did2.document.blockOf(b, 'data_body').filename), logs, ...
+verifyEqual(testCase, sort(cellfun(@(b) char(did2.document.blockOf(b, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), logs, ...
     'UniformOutput', false)), {'channel_list.bin', 'evmktx_group1_seg.nbf_#'});
 verifyEmpty(testCase, result.quarantine);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -1616,7 +1633,7 @@ for k = 1:numel(result2.migrated)
     if strcmp(b.document_class.class_name, 'sampled_body')
         if ~isfield(b, 'base') && isfield(b, 'id')
             % a flat body (did-schema #414): the fields are its top level
-            b = rmfield(b, intersect({'filename', 'conditions'}, fieldnames(b)));
+            b = rmfield(b, intersect({'filename', 'file_name', 'conditions'}, fieldnames(b)));
         else
             for blk = {'data_body', 'opaque_body'}
                 if isfield(b, blk{1}) && isfield(b.(blk{1}), 'filename')
@@ -1713,8 +1730,10 @@ end
 function s = slotOf(b)
 s = '';
 if ~isfield(b, 'base') && isfield(b, 'id')
-    % a flat body (did-schema #414): its filename is at the top level
-    if isfield(b, 'filename') && ~isempty(b.filename); s = char(b.filename); end
+    % a flat body (did-schema #414): its filename is at the top level, named
+    % `file_name` on the switched schema ([field renames for consistency])
+    f = did2.schema.renamedFieldOf(b, 'filename');
+    if isfield(b, f) && ~isempty(b.(f)); s = char(b.(f)); end
     return;
 end
 for blk = {'data_body', 'opaque_body'}
@@ -2145,7 +2164,13 @@ v1.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ..
 v1.depends_on = struct('name', {'subject_id'}, 'value', {subjectId});
 v1.base = struct('id', id, 'session_id', sid, 'name', '', ...
     'datestamp', '2024-06-01T12:00:00.000Z');
-v1.element = struct('ndi_element_class', 'ndi.probe.timeseries.mfdaq', ...
+% the class NDI writes for the type (probetype2object.json): [element class
+% not rebuilt is carried] (Jess Haley, 2026-12-11) carries an element whose
+% class does not rebuild, so a fixed ndi.probe.timeseries.mfdaq would carry
+% every stimulator fixture
+ndiClass = did2.convert.elementClassOfKind('probe', type);
+if isempty(ndiClass); ndiClass = 'ndi.probe.timeseries.mfdaq'; end
+v1.element = struct('ndi_element_class', ndiClass, ...
     'name', name, 'reference', reference, 'type', type, 'direct', 1);
 end
 

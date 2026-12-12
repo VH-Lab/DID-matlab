@@ -428,6 +428,27 @@ verifyEqual(testCase, numel(result.migrated), before, ...
     'the pass changed a batch it had nothing to do in');
 end
 
+function testAnEpochEntityIsIndexedByItsLocalIdentifier(testCase)
+% The epoch index reads an epoch that is an `entity` of type epoch (what
+% did2.convert.epochMint mints since did-schema #88) through the entity's own
+% fields: `local_identifier` on its `entity` block in the nested layout, at the
+% top level in the flat one (did2.document.blockOf). That branch once read a
+% variable the loop no longer defined and stopped the whole pass with
+% "Unrecognized function or variable 'ent'" on every batch holding an epoch
+% (20211116 and the fixture corpus, flat-switch CI round 1). Two epochs in one
+% session, so the index keys more than one pair; no valid_interval, so the pass
+% has nothing to decompose and the epoch census is the whole result.
+result = batchOf({sessionDoc(), epochDoc('epoch_doc_1', 't00001'), ...
+    epochDoc('epoch_doc_2', 't00002')});
+result = did2.convert.resolveValidIntervals(result, 'Validate', true, ...
+    'TargetVersion', 'did_v2');
+rep = result.valid_interval_decompose;
+verifyTrue(testCase, rep.ran, 'the pass must report that it ran');
+verifyEqual(testCase, rep.epoch_documents_seen, 2, ...
+    'an epoch entity was not indexed');
+verifyEqual(testCase, rep.documents_unreadable, 0);
+end
+
 function testAnEmptyBatchIsNotAnErrorAndReportsItsDenominator(testCase)
 % "did not run" and "ran and found nothing" must be different readings of the
 % report, not the same one. Operating Rule 5; silentLoss is what happens

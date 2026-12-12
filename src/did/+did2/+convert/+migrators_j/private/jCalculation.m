@@ -66,6 +66,25 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %     + the named class's own blocks (significance, model_fit[],
 %       circular_statistics, interpolated_values)
 %
+%   [one real class per calculator] (Decided by Jess Haley, 2026-12-11,
+%   did-schema docs/plans/did_v2_go_forward_class_audit.md; Waltham-Data-
+%   Science/did-schema#535): once the schema in use declares a named tuning
+%   calculator's own result field on LEAFCLASS (jResultBlock:
+%   orientation_direction_tuning, contrast_tuning, spatial_frequency_tuning,
+%   temporal_frequency_tuning, speed_tuning), `significance`, `model_fit`,
+%   `circular_statistics` and `interpolated_values` are written there and the
+%   `tuning_curve` value keeps the curve only; on a schema without it (did-schema
+%   `main`) they stay where they were. A fit metric the class does not declare
+%   stays unplaced (jTuningCurve). Results with no curve are carried whole.
+%   [calculator provenance is software and technique] (the same day), with
+%   [fitting calculators use curve fitting] and [Hartley is reverse
+%   correlation] (Decided by Jess Haley, 2026-12-11): the method term is the
+%   calculator's technique (jTechniqueTerm): OBI:0200072 "curve fitting data
+%   transformation" for every fitting calculator (each fit's `model` names its
+%   function, its `constraints` its variant), wikidata:Q104861664 "reverse
+%   correlation technique" for Hartley once the registry holds it. The
+%   program is `software_id` (jSoftwareFromApp).
+%
 %   v1 FIELDS WITH NO HOME are listed by jTuningCurve / jContrastSensitivityValue
 %   (and OPTS.Dropped). Until 2026-10-25 they were dropped with one
 %   `field_dropped` note each. Since [generic stage is lossless] and [partly
@@ -109,12 +128,14 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %                declared block that is itself a struct is walked: each
 %                non-empty leaf outside the template is cited on its own);
 %     carry-056  inside the template: a field the writer writes that the fold
-%                has no home for (contrast fits' relative_max_gain, the SF /
-%                TF `abs` block's response_units when it names another
-%                response than the main block's, stimulus_tuningcurve.stimid,
-%                tuningcurve_calc.log, ...). A recognised response_units
-%                spelling is placed ([spelling is notation], Jess Haley,
-%                2026-10-26).
+%                has no home for (the SF / TF `abs` block's response_units
+%                when it names another response than the main block's,
+%                stimulus_tuningcurve.stimid, ...). A recognised
+%                response_units spelling is placed ([spelling is notation],
+%                Jess Haley, 2026-10-26). A contrast fit's relative_max_gain
+%                is placed in the fit entry's `metrics` ([contrast metrics
+%                added], jTuningCurve) and tuningcurve_calc.log in `notes`
+%                ([tuning log in notes]); neither carries the document.
 %   Field names are compared case-insensitively (the fold lower-cases fit
 %   field names). The note is jRawCarry's, as for every other family.
 %
@@ -252,7 +273,9 @@ end
 % system is known, absent when the source never recorded it" -- so a missing
 % OS no longer passes the document through; the edge is simply omitted.
 subjectId = jSubjectOf(preBody, {'element_id', 'subject_id'});
-[software, swId, execEnv] = jSoftwareFromApp(preBody);
+% [software components are named as their repo calls them] (Decided by Jess
+% Haley, 2026-12-11): the calculator is a component, part of its program
+[software, swId, execEnv] = jSoftwareFromApp(preBody, 'Components', true);
 [runDocs, osId, interpreterId] = jRunEntities(preBody, execEnv);
 if isempty(subjectId)
     bodies = {preBody};
@@ -300,7 +323,7 @@ else
         'interpolated_values', 'full_width_half_height');
     [value, valueAxes, leafFields, dropped, response, tuningExtra] = ...
         jTuningCurve(srcBlk, family, 'Rebuilt', curve.rebuilt, 'HalfHeight', halfHeight, ...
-        'VariedParameters', curve.varied);
+        'VariedParameters', curve.varied, 'LeafClass', leafClass);
     if isfield(tuningExtra, 'notes') && ~isempty(tuningExtra.notes)
         % T14: the reason each half-height value is NaN (no other family
         % writes notes here; a raw curve's are its log)
@@ -309,10 +332,18 @@ else
     if strcmp(family, 'stimulus') && isfield(tuningExtra, 'labelNote') ...
             && ~isempty(tuningExtra.labelNote)
         % [tuning axes named from the varied property] (Decided by Jess
-        % Haley, 2026-11-12): the v1 label text is kept in notes, one last
-        % line after the log
-        curve.notes = did2.convert.tuningLabelNote('write', curve.notes, ...
+        % Haley, 2026-11-12), as amended by [notes are not storage] (Decided
+        % by Jess Haley, 2026-12-11: "no code writes data into
+        % `statement.notes` or parses it back; the v1 tuning label goes to the
+        % migration report's `carried_fields`"): the v1 label the axis terms
+        % do not restate is a carried field of the curve, not a line of its
+        % notes (did2.convert.tuningLabelNote('carry', ...))
+        did2.convert.tuningLabelNote('carry', char(did2.document.idOf(preBody)), ...
             tuningExtra.labelNote);
+    else
+        % nothing to carry: a label an earlier migration of this id carried
+        % in the run's report is no longer this curve's
+        did2.convert.tuningLabelNote('carry', char(did2.document.idOf(preBody)), []);
     end
 end
 % [generic stage is lossless] and [partly placed is carried as v1] (Jess Haley,
@@ -492,6 +523,9 @@ end
 if isFit
     % [tuning fits use curve fitting now] (Jess Haley, 2026-10-27)
     f.method = fitMethod(value, params, {});
+    % [calculator provenance is software and technique] (Decided by Jess
+    % Haley, 2026-12-11): the technique, once the registry holds it
+    f.method.term = jTechniqueTerm(family, f.method.term);
 elseif strcmp(family, 'csf')
     % [method terms are general] (Jess Haley, 2026-10-26, did-schema
     % V_eta_go_forward_class_audit.md): the method term names the general
@@ -501,8 +535,8 @@ elseif strcmp(family, 'csf')
     % named by symbol]), so its term is OBI:0200072 "curve fitting
     % data transformation"; the calculator (METHODNAME) is the `software`
     % entity on software_id. The parameters are the v1 settings, as before.
-    f.method = jMethod(did2.convert.registeredTerm('OBI:0200072', ...
-        'curve fitting data transformation'), params);
+    f.method = jMethod(jTechniqueTerm(family, did2.convert.registeredTerm('OBI:0200072', ...
+        'curve fitting data transformation')), params);
 else
     % [data analysis is the general method] (Decided by Jess Haley, 2026-10-30,
     % did-schema V_eta_go_forward_class_audit.md; docs/V2_PLAN.md G29): a
@@ -510,7 +544,7 @@ else
     % takes EDAM:operation_2945 "Data analysis", per [method terms are
     % general]; the calculator (METHODNAME) stays the `software` entity on
     % software_id. The parameters are the v1 settings, as before.
-    f.method = jMethod(DATA_ANALYSIS(), params);
+    f.method = jMethod(jTechniqueTerm(family, DATA_ANALYSIS()), params);
 end
 % [interpolated values are a list] (Decided by Jess Haley, 2026-10-30, did-schema
 % V_eta_go_forward_class_audit.md; docs/V2_PLAN.md G5): a tuning calculation's
@@ -581,6 +615,43 @@ if ~isempty(absFits)
         value.model_fit = did2.build.list(absFits);
     end
 end
+fitsForNotes = [];
+if isstruct(value) && isfield(value, 'model_fit')
+    fitsForNotes = value.model_fit;
+end
+resultBlock = '';
+if isFit
+    resultBlock = jResultBlock(leafClass);
+end
+if ~isempty(resultBlock)
+    % [one real class per calculator] (Decided by Jess Haley, 2026-12-11,
+    % did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+    % calculator's own results are its class's block, named for the
+    % calculator (jResultBlock); the value keeps the curve
+    rb = struct();
+    for nm = {'significance', 'model_fit'}
+        if isfield(value, nm{1})
+            rb.(nm{1}) = value.(nm{1});
+            value = rmfield(value, nm{1});
+        end
+    end
+    for nm = {'circular_statistics', 'interpolated_values'}
+        if isfield(f, nm{1})
+            rb.(nm{1}) = f.(nm{1});
+            f = rmfield(f, nm{1});
+        end
+    end
+    if ~isempty(fieldnames(rb))
+        f.(resultBlock) = rb;
+    end
+    if isempty(fieldnames(value))
+        % results with no curve: the `tuning_curve` cell would be empty,
+        % which value_inline_or_body refuses; carried whole, as a document
+        % with no curve is above
+        bodies = {preBody};
+        return;
+    end
+end
 leaf = jStatement(preBody, leafClass, subjectId, ...
     variable, value, ...
     'Dimensions', axisPart(valueAxes, 'dimensions'), ...
@@ -633,8 +704,8 @@ end
 % 'term and symbol', 'symbol label' on a schema before `symbol`, or 'no
 % coefficients'), so a corpus report counts the fits of each model exactly
 if any(strcmp(family, {'oridir', 'contrast', 'sf', 'tf', 'csf', 'speed'})) ...
-        && isstruct(value) && isfield(value, 'model_fit')
-    fitNotes(value.model_fit, family, className, char(did2.document.idOf(preBody)));
+        && ~isempty(fitsForNotes)
+    fitNotes(fitsForNotes, family, className, char(did2.document.idOf(preBody)));
 end
 % [tuning label choices confirmed] (Decided by Jess Haley, 2026-11-17,
 % did-schema docs/plans/did_v2_go_forward_class_audit.md): a raw curve whose
@@ -743,7 +814,7 @@ absFits = [];
 reasons = {};
 av = absBlk.value;
 if isfield(av, 'model_fit') && ~isempty(av.model_fit)
-    if jSchemaHasPath('tuning_curve', {'value', 'model_fit', 'response_transform'})
+    if jFitPath(leafClass, {'response_transform'})
         absFits = av.model_fit;
     else
         reasons{end+1} = sprintf(['[carry-056] %s.abs (its fits: the schema in use ' ...
@@ -795,7 +866,12 @@ function tf = summaryDeclares(leafClass, name, sub)
 %SUMMARYDECLARES Does the loaded schema declare field SUB of the tuning
 %   summary NAME where it declares NAME: in tuning_curve.value once it is
 %   there ([tuning summaries in the value]), else on LEAFCLASS's own block.
-if summaryInValue(name)
+b = jResultBlock(leafClass);
+if ~isempty(b)
+    % [one real class per calculator] (Decided by Jess Haley, 2026-12-11):
+    % in the calculator's own block
+    tf = jSchemaHasPath(leafClass, {b, name, sub});
+elseif summaryInValue(name)
     tf = jSchemaHasPath('tuning_curve', {'value', name, sub});
 else
     tf = jSchemaHasPath(leafClass, {name, sub});

@@ -314,6 +314,9 @@ arguments
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 
 % The T19 TermRegistry check is left as the caller set it (armed by default),
 % so a term this pass builds that the registry does not hold is an error,
@@ -639,6 +642,8 @@ for k = 1:n
 
     sid = depValue(bodies{k}, 'session_id');
     if isempty(sid); sid = baseField(bodies{k}, 'session_id'); end
+    % a stated session: noted outside the body (did2.convert.sessionLedger)
+    if isempty(sid); sid = did2.convert.sessionLedger('lookup', bodies{k}); end
     ts = baseField(bodies{k}, 'creation_timestamp');
     if isempty(ts); ts = baseField(bodies{k}, 'datestamp'); end
     % [v1 name goes to the class's own name field] (Decided by Jess Haley,
@@ -851,6 +856,8 @@ end
 function sid = sessionOf(b)
 sid = depValue(b, 'session_id');
 if isempty(sid); sid = baseField(b, 'session_id'); end
+% a stated session: noted outside the body (did2.convert.sessionLedger)
+if isempty(sid); sid = did2.convert.sessionLedger('lookup', b); end
 end
 
 % ===================== the spike-times input ===============================

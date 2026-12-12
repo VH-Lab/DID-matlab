@@ -69,13 +69,13 @@ if isempty(ds)
     return;
 end
 [base, entity] = rebuildBase(ds);
-dsOwn = {'type', 'global_identifier', 'name'};
+dsOwn = {'type', 'entity_type', 'global_identifier', 'global_identifiers', 'name'};   % the type: `entity_type` after did-schema renames it
 if ~isempty(ctx)
     dsOwn{end+1} = 'local_identifier';   % shared (above)
 end
 spec.unplaced = [spec.unplaced, others(entity, dsOwn, 'dataset entity')];
 cloudId = '';
-gids = asCell(getIn(did2.document.blockOf(ds, 'entity'), 'global_identifier'));
+gids = asCell(getRenamed(did2.document.blockOf(ds, 'entity'), 'global_identifier'));
 for k = 1:numel(gids)
     g = char(gids{k});
     if startsWith(g, 'ndicloud:') && isempty(cloudId)
@@ -90,9 +90,9 @@ if ~isempty(org) || ~isempty(rel)
         spec.unplaced{end+1} = 'an organization without its hosted_by relation, or the reverse';
     else
         [~, oe] = rebuildBase(org);
-        spec.unplaced = [spec.unplaced, others(oe, {'type', 'global_identifier'}, ...
+        spec.unplaced = [spec.unplaced, others(oe, {'type', 'entity_type', 'global_identifier', 'global_identifiers'}, ...
             'organization entity')];
-        ogids = asCell(getIn(did2.document.blockOf(org, 'entity'), 'global_identifier'));
+        ogids = asCell(getRenamed(did2.document.blockOf(org, 'entity'), 'global_identifier'));
         for k = 1:numel(ogids)
             g = char(ogids{k});
             if startsWith(g, 'ndicloud:') && isempty(orgName)

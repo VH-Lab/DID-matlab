@@ -67,8 +67,7 @@ roundTripCases(testCase, { ...
     'contrast sensitivity corpus vintage', ...
         corpusVintage(writerOutput('contrastsensitivity_calc')), false; ...
     'contrast tuning writer output', writerOutput('contrasttuning_calc'), ...
-        ~did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-        {'value', 'model_fit', 'metrics', 'relative_max_gain'}); ...
+        ~did2.unittest.helpers.fitDeclares({'metrics', 'relative_max_gain'}); ...
     'SF tuning writer output', writerOutput('spatial_frequency_tuning_calc'), false; ...
     'TF tuning writer output', writerOutput('temporal_frequency_tuning_calc'), false; ...
     'tuningcurve writer output', writerOutput('tuningcurve_calc'), true});
@@ -108,10 +107,20 @@ for moved = [false true]
             if strcmp(char(d.document_class.class_name), leafClass); leaf = d; break; end
         end
         assertNotEmpty(testCase, leaf, [label ': no ' leafClass]);
+        [blockName, inBlock] = did2.unittest.helpers.resultBlockName(leafClass);
         for n = names
             inV = isfield(did2.unittest.helpers.valueCell(leaf), n{1});
             onCalc = isfield(leaf, leafClass) && isstruct(leaf.(leafClass)) ...
                 && isfield(leaf.(leafClass), n{1});
+            if inBlock
+                % [one real class per calculator] (Jess Haley, 2026-12-11):
+                % in the calculator's own block, in the value never
+                blk = getBlock(leaf, leafClass, blockName);
+                verifyTrue(testCase, isstruct(blk) && isfield(blk, n{1}), ...
+                    sprintf('%s: %s in the %s block?', label, n{1}, blockName));
+                verifyFalse(testCase, inV, sprintf('%s: %s in the value?', label, n{1}));
+                continue;
+            end
             verifyEqual(testCase, inV, inValue, sprintf('%s: %s in the value?', label, n{1}));
             verifyEqual(testCase, onCalc, ~inValue, sprintf('%s: %s on the calculator?', label, n{1}));
         end
@@ -285,8 +294,7 @@ verifyCarriedFor(testCase, v1, 'extra_block', 'carry-100');
 v1 = writerOutput('contrasttuning_calc');
 v1.contrast_tuning.fit.naka_rushton_RB_note = 'x';
 verifyCarriedFor(testCase, v1, 'contrast_tuning.fit.naka_rushton_RB_note', 'carry-100');
-if ~did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-        {'value', 'model_fit', 'metrics', 'relative_max_gain'})
+if ~did2.unittest.helpers.fitDeclares({'metrics', 'relative_max_gain'})
     % ([contrast metrics added], 2026-10-27: placed once did-schema declares it)
     verifyCarriedFor(testCase, v1, 'contrast_tuning.fit.naka_rushton_RB_relative_max_gain', 'carry-056');
 end
@@ -498,4 +506,15 @@ s.document_class.class_name = name;
 s.document_class.property_list_name = name;
 s.(name) = s.(old);
 s = rmfield(s, old);
+end
+
+function b = getBlock(leaf, leafClass, blockName)
+% the calculator's own block: top level of a flat leaf, in the class block of
+% a nested one ([one real class per calculator])
+b = [];
+if isfield(leaf, blockName)
+    b = leaf.(blockName);
+elseif isfield(leaf, leafClass) && isstruct(leaf.(leafClass)) && isfield(leaf.(leafClass), blockName)
+    b = leaf.(leafClass).(blockName);
+end
 end

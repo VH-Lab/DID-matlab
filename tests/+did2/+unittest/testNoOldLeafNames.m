@@ -167,8 +167,10 @@ names = names(~ismember(names, [namedCalculators(), commentExcluded()]));
 end
 
 function names = commentExcluded()
-% Not statement class names (the code ALLOW list's two strings).
-names = {'migrated_recording_observation', 'pyraview_kept_no_recording_observation'};
+% Not statement class names (the code ALLOW list's strings): two report
+% stamps and deriveSessionMembership's two membership rule names
+names = {'migrated_recording_observation', 'pyraview_kept_no_recording_observation', ...
+    'dated_manipulation', 'bare_date_manipulation'};
 end
 
 function tf = hasExemption(comment)
@@ -211,6 +213,10 @@ allow = {
         'a report counter name'
     '+convert/foldGenericFiles.m', '_observation', ...
         'MATCHER: accepts an old-vintage joined observation name on input (endsWith)'
+    '+database/deriveSessionMembership.m', 'dated_manipulation', ...
+        'a membership rule''s name (the `via` of an index row, a report key), never a class'
+    '+database/deriveSessionMembership.m', 'bare_date_manipulation', ...
+        'a membership rule''s name (the `via` of an index row, a report key), never a class'
     };
 tf = false;
 for k = 1:size(allow, 1)

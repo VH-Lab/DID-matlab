@@ -221,8 +221,7 @@ out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function tf = contrastMetricsDeclared()
-tf = did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-    {'value', 'model_fit', 'metrics', 'relative_max_gain'});
+tf = did2.unittest.helpers.fitDeclares({'metrics', 'relative_max_gain'});
 end
 
 function verifyCarriedUnder(testCase, v1, path, row)

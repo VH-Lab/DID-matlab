@@ -475,13 +475,13 @@ docs = struct();
 fitDoc = @(shape) fitStatement(testCase, shape);
 docs.new = fitDoc('new');
 cache.validateDocument(docs.new);
-newCoef = did2.unittest.helpers.valueCell(docs.new).model_fit.coefficients;
+newCoef = did2.unittest.helpers.tuningSummary(docs.new, 'model_fit').coefficients;
 verifyEqual(testCase, [newCoef.numeric], [12.1 30]);
 verifyFalse(testCase, isfield(newCoef, 'value'));
 if did2.unittest.helpers.oldListShapeDeclared()
     docs.old = fitDoc('old');
     cache.validateDocument(docs.old);
-    oldCoef = did2.unittest.helpers.valueCell(docs.old).model_fit.coefficients;
+    oldCoef = did2.unittest.helpers.tuningSummary(docs.old, 'model_fit').coefficients;
 else
     % did-schema without the old shape: refused by the builder; the old
     % coefficients {variable, value} written by hand
@@ -605,11 +605,26 @@ end
 end
 
 function doc = fitStatement(testCase, shape)
+% [one real class per calculator] (Decided by Jess Haley, 2026-12-11): the
+% orientation/direction calculator's own block once the schema declares it
+cls = 'tuning_curve_calculation';
+target = 'tuning_curve_calculation.tuning_curve.value.model_fit';
+fields = struct();
+[blk, inBlock] = did2.unittest.helpers.resultBlockName('orientation_direction_tuning_calculation');
+if inBlock
+    cls = 'orientation_direction_tuning_calculation';
+    target = [cls '.' blk '.model_fit'];
+end
 f = did2.build.fitEntry('von Mises', 'Coefficients', {reg('preferred-direction response amplitude'), 12.1; reg('direction tuning width'), 30}, ...
-    'Shape', shape, 'Target', 'tuning_curve_calculation.tuning_curve.value.model_fit');
-v = struct('mean', [1 2 3 4], 'model_fit', f);
-doc = did2.build.statement('tuning_curve_calculation', did.ido.unique_id(), ...
-    reg('neural response'), v, 'Dimensions', did2.build.dimension(reg('Direction'), 4), ...
+    'Shape', shape, 'Target', target);
+v = struct('mean', [1 2 3 4]);
+if inBlock
+    fields.(blk) = struct('model_fit', f);
+else
+    v.model_fit = f;
+end
+doc = did2.build.statement(cls, did.ido.unique_id(), ...
+    reg('neural response'), v, 'Fields', fields, 'Dimensions', did2.build.dimension(reg('Direction'), 4), ...
     'Covariates', did2.build.covariate(reg('Direction'), 0, 'Unit', 'degree', ...
         'Value', [0 90 180 270], 'Shape', shape), ...
     'TimeReferenceIds', {did.ido.unique_id()}, 'SessionId', testCase.TestData.sid);

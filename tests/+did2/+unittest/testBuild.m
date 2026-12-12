@@ -39,7 +39,7 @@ if ~isPost73(cache)
     assumeFail(testCase, sprintf(['did2.build targets the #73 V_eta schema; ' ...
         'the loaded schema (%s) predates it (no data.dimensions.n -- ' ...
         'data_body AMENDMENT 6 -- or no ' ...
-        'base.creation_timestamp). test-builder.yml runs these tests ' ...
+        'root creation_timestamp). test-builder.yml runs these tests ' ...
         'against did-schema main.'], cache.schemaPath));
 end
 testCase.TestData.sid = did.ido.unique_id();
@@ -51,11 +51,15 @@ end
 
 function tf = isPost73(cache)
 tf = false;
-if ~cache.hasClass('data') || ~cache.hasClass('base')
+% the root class: `base` (did-schema main) or `document` once the flat switch
+% names it so, declaring `document_creation_timestamp` (did-schema #414,
+% [flat document layout is the target]); did2.schema.cache/rootClassName
+root = cache.rootClassName();
+if ~cache.hasClass('data') || isempty(root)
     return;
 end
-baseNames = cellfun(@(d) char(d.name), cache.ownFields('base'), 'UniformOutput', false);
-if ~any(strcmp(baseNames, 'creation_timestamp'))
+rootNames = cellfun(@(d) char(d.name), cache.ownFields(root), 'UniformOutput', false);
+if ~any(ismember({'creation_timestamp', 'document_creation_timestamp'}, rootNames))
     return;
 end
 dataFields = cache.ownFields('data');
@@ -101,7 +105,14 @@ doc = did2.build.document(cls, fields, 'SessionId', sid);
 verifyEqual(testCase, doc.document_class.class_name, cls);
 verifyEqual(testCase, doc.document_class.schema_version, 'did_v2');
 verifyEqual(testCase, {doc.document_class.superclasses.class_name}, supers);
-verifyEqual(testCase, sessionIdWritten(doc), sid);
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored]: the root declares no
+    % session_id, so 'SessionId' writes nothing (did2.build.document)
+    verifyEmpty(testCase, sessionIdWritten(doc), ...
+        'a schema that states membership stores no session id');
+else
+    verifyEqual(testCase, sessionIdWritten(doc), sid);
+end
 verifyNotEmpty(testCase, did2.document.idOf(doc));
 if isfield(doc, 'base')
     % nested: base.name is did_v1 only (#73 item 54). A flat document has no
@@ -109,7 +120,7 @@ if isfield(doc, 'base')
     verifyFalse(testCase, isfield(doc.base, 'name'), ...
         'base.name is did_v1 only (#73 item 54); a V_eta document never writes it');
 end
-verifyMatches(testCase, did2.document.blockOf(doc, 'base').creation_timestamp, ...
+verifyMatches(testCase, createdAt(doc), ...
     '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$');
 verifyEqual(testCase, did2.document.blockOf(doc, cls).local_identifier, 'mouse 7');
 verifyFalse(testCase, isfield(did2.document.blockOf(doc, cls), 'description') || isfield(did2.document.blockOf(doc, cls), 'notes'), ...
@@ -123,7 +134,7 @@ doc = did2.build.document(cls, fields, ...
     'SessionId', testCase.TestData.sid, 'Id', id, ...
     'CreationTimestamp', '2024-03-01T09:00:00.000Z');
 verifyEqual(testCase, did2.document.idOf(doc), id);
-verifyEqual(testCase, did2.document.blockOf(doc, 'base').creation_timestamp, '2024-03-01T09:00:00.000Z');
+verifyEqual(testCase, createdAt(doc), '2024-03-01T09:00:00.000Z');
 end
 
 function testSessionIdIsWrittenWhereTheSchemaDeclaresIt(testCase)
@@ -134,7 +145,15 @@ sid = testCase.TestData.sid;
 [cls, fields] = subjectSpec('m1');
 doc = did2.build.document(cls, fields, 'SessionId', sid);
 names = {doc.depends_on.name};
-if did2.schema.cache.shared().sessionIdIsEdge()
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored] (did-schema
+    % did_v2_go_forward_class_audit.md, Jess Haley 2026-11-30): the root
+    % declares no session_id, as a field or as an edge, so neither is written
+    verifyFalse(testCase, any(strcmp(names, 'session_id')), ...
+        'a schema that states membership writes no session_id edge');
+    verifyFalse(testCase, isfield(doc, 'session_id'), ...
+        'a schema that states membership writes no session_id field');
+elseif did2.schema.cache.shared().sessionIdIsEdge()
     verifyFalse(testCase, isfield(did2.document.blockOf(doc, 'base'), 'session_id'), ...
         'on the edge shape base.session_id must not be written as well');
     verifyEqual(testCase, nnz(strcmp(names, 'session_id')), 1, ...
@@ -188,7 +207,14 @@ end
 % the required field: `subject.local_identifier`, or `entity.type` since 2026-10-08
 verifyError(testCase, @() did2.build.document(cls, struct(), 'SessionId', sid), ...
     'did2:build:missingField');
-verifyError(testCase, @() did2.build.document(cls, fields), 'did2:build:missingField');
+if did2.schema.cache.shared().sessionIsStated()
+    % no session is stored where membership is stated: leaving 'SessionId'
+    % out is not a missing field (did2.build.document)
+    doc = did2.build.document(cls, fields);
+    verifyNotEmpty(testCase, did2.document.idOf(doc));
+else
+    verifyError(testCase, @() did2.build.document(cls, fields), 'did2:build:missingField');
+end
 [stmt, ~] = vetaNamesOf();
 verifyError(testCase, @() did2.build.document(stmt, struct(), ...
     'SessionId', sid), 'did2:build:abstractClass');
@@ -1692,11 +1718,11 @@ end
 if did2.schema.cache.shared().hasClass('subject')
     cls = 'subject';
     fields = struct('local_identifier', localId);
-    supers = {'entity', 'base'};
+    supers = {'entity', did2.schema.cache.shared().rootClassName()};
 else
     cls = 'entity';
     fields = struct('type', did2.build.term('', 'organism'), 'local_identifier', localId);
-    supers = {'base'};
+    supers = {did2.schema.cache.shared().rootClassName()};
 end
 end
 
@@ -1717,6 +1743,23 @@ function tf = composes()
 % true on a schema whose statement directions take a value kind (2026-10-08)
 c = did2.schema.cache.shared();
 tf = c.hasClass('observation') && ~isempty(c.valueKindRule('observation'));
+end
+
+function t = createdAt(doc)
+% the creation timestamp a built document carries, under the name the root
+% class declares: base.creation_timestamp, or the flat document's top-level
+% document_creation_timestamp (did-schema #414, [flat document layout is the
+% target]; did2.build.document writes whichever the root declares)
+arguments
+    doc (1,1) struct
+end
+
+root = did2.document.blockOf(doc, did2.schema.cache.shared().rootClassName());
+if isfield(root, 'document_creation_timestamp')
+    t = root.document_creation_timestamp;
+else
+    t = root.creation_timestamp;
+end
 end
 
 function sid = sessionIdWritten(doc)

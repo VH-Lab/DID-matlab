@@ -257,6 +257,12 @@ function report = wholeBatch(v1Bodies, result)
 %                              batch pass)
 %     failures_total, failures_by_class   compared sources that are not
 %                              clean, counted exactly
+%     lost_by_class_path       struct array {class_name, path, count}: every
+%                              lost field of every failing source, counted
+%                              exactly per v1 class and round-trip path (the
+%                              failures sample below holds at most 5 sources
+%                              a class; this holds them all), sorted by
+%                              class, then path
 %     failures                 struct array {source_id, class_name, lost,
 %                              lost_values, invented, unplaced, deferred
 %                              (the paths deferred to the second pass)}: in batch
@@ -299,6 +305,9 @@ end
 % archive's epoch clocks) finds it; unchanged on today's schema
 ctx = batchContext(did2.convert.roundtrip.timeReferenceView(finalBodies, finalBodies));
 notMigrated = notMigratedIds(result);
+% an accepted loss's PATHSOF may ask whether an id a v1 document names was
+% not migrated by a decision (releasedMetadataReaderEdges)
+ctx.not_migrated = notMigrated;
 passBody = passthroughBodies(result);
 passOutputs = batchPassOutputs(result);
 
@@ -330,11 +339,13 @@ report = struct('sources_inspected', numel(bodies), 'final_documents', numel(fin
     'source_rows_out_of_range', 0, 'sources_unaccounted', 0, ...
     'sources_unaccounted_ids', {{}}, ...
     'unattributed_documents', 0, 'failures_total', 0, 'failures_by_class', struct(), ...
+    'lost_by_class_path', struct('class_name', {}, 'path', {}, 'count', {}), ...
     'failures', struct('source_id', {}, 'class_name', {}, 'lost', {}, ...
         'lost_values', {}, 'invented', {}, 'unplaced', {}, 'deferred', {}), 'ok', false);
 accepted = ACCEPTED_LOSSES();
 [report.accepted_id_check, idReferenced] = acceptedIdCheck(bodies, rows, accepted, ctx, notMigrated);
 sampled = struct();
+lostCounts = containers.Map('KeyType', 'char', 'ValueType', 'double');   % lost_by_class_path
 uidIndex = [];   % bodyUidIndex, built on first use (uidIndexBuilt)
 uidIndexBuilt = false;
 attributed = false(1, numel(final));
@@ -503,6 +514,14 @@ for r = 1:numel(rows)
     else
         report.failures_total = report.failures_total + 1;
         report.failures_by_class = bump(report.failures_by_class, cls);
+        for j = 1:numel(c.lost)
+            key = [cls, char(9), char(c.lost(j).path)];
+            if isKey(lostCounts, key)
+                lostCounts(key) = lostCounts(key) + 1;
+            else
+                lostCounts(key) = 1;
+            end
+        end
         f = matlab.lang.makeValidName(cls);
         nThis = 0;
         if isfield(sampled, f); nThis = sampled.(f); end
@@ -518,6 +537,12 @@ for r = 1:numel(rows)
     end
 end
 report.unattributed_documents = nnz(~attributed);
+keys = sort(lostCounts.keys());
+for j = 1:numel(keys)
+    parts = strsplit(keys{j}, char(9));
+    report.lost_by_class_path(end+1) = struct('class_name', parts{1}, ...
+        'path', strjoin(parts(2:end), char(9)), 'count', lostCounts(keys{j}));
+end
 report.sources_without_row = nnz(~hasRow);
 for k = find(~hasRow)
     cls = v1ClassName(bodies{k});
@@ -823,6 +848,265 @@ a(end+1) = struct('name', 'openMINDS graph derived from its form', ...
     'decision', '[metadata editor graph compared with its form] (Jess Haley, 2026-11-20)', ...
     'classes', {{'openminds'}}, 'paths', {{'base.id'}}, ...
     'id', true, 'when', [], 'listed', true, 'pathsOf', []);
+[a.ignoreReferrers] = deal({});
+% [rig v1 ids by own file; syncgraph rebuilt] (2) (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): "a v1
+% `syncgraph` keeps no id under [a rebuilt document may lose its id]: its rule
+% list is rebuilt as the session's rig relations, its class name is not stored
+% (T22), and the per-epoch `clock_alignment` documents point at their rig
+% relation ..., so nothing in v2 references it". LISTED: only a syncgraph
+% did2.convert.resolveClockAlignment recorded in RESULT.not_migrated (once
+% rigs are stated). The v1 syncrule_mappings that name it by syncgraph_id do
+% not count against it (IGNOREREFERRERS): their clock alignments point at
+% their device relation instead, and their rebuilt syncgraph_id is the
+% accepted loss below.
+a(end+1) = struct('name', 'sync graph rebuilt as device relations', ...
+    'decision', '[rig v1 ids by own file; syncgraph rebuilt] (Jess Haley, 2026-12-11)', ...
+    'classes', {{'syncgraph'}}, 'paths', {{'base.id'}}, ...
+    'id', true, 'when', [], 'listed', true, 'pathsOf', [], ...
+    'ignoreReferrers', {{'syncrule_mapping'}});
+a(end+1) = struct('name', 'clock mapping sync graph', ...
+    'decision', '[rig v1 ids by own file; syncgraph rebuilt] (Jess Haley, 2026-12-11)', ...
+    'classes', {{'syncrule_mapping'}}, 'paths', {{}}, ...
+    'id', false, 'when', @alignmentNamesDevices, 'listed', false, ...
+    'pathsOf', @syncgraphEdgePath, 'ignoreReferrers', {{}});
+% [PRED rigs settled] (1) (Jess Haley, 2026-12-11): the v1 `RayoLabStims`
+% metadata reader, "which reads nothing from disk and returns
+% `struct('stimid', 1)`, keeps no id under [a rebuilt document may lose its
+% id]". LISTED: only one did2.convert.resolveClockAlignment recorded in
+% RESULT.not_migrated; its v1 daqsystem's daqmetadatareader_id names it, and
+% the daqsystem became its device, which names none.
+a(end+1) = struct('name', 'Rayo lab stimulus metadata reader', ...
+    'decision', '[PRED rigs settled] (Jess Haley, 2026-12-11)', ...
+    'classes', {{'daqmetadatareader'}}, 'paths', {{'base.id'}}, ...
+    'id', true, 'when', [], 'listed', true, 'pathsOf', [], ...
+    'ignoreReferrers', {{'daqsystem'}});
+% [tenets T21 and T22] (Jess Haley, 2026-12-11), T22 "A document never stores
+% a code class name": once rigs are stated ([DAQ setup is statements about the
+% rig], [clock alignment setup is statements about the rigs]) NDI chooses its
+% daq system, reader, navigator and sync rule classes in code, so the v1
+% class names a stated rig's documents held, and the class a sync mapping
+% endpoint named, are not stored and the round trip rebuilds them empty: a
+% decided loss, not a failure. Accepted only while the loaded schema states
+% rigs (did2.convert.rigsAreStated). The navigator's probe-map class
+% (`epochprobemap_class`), the metadata reader's class and the NDR reader's
+% class are such names too: [DAQ setup is statements about the rig] (Jess
+% Haley, 2026-12-10) "stores no class name as data" and supersedes [probe map
+% class name]'s field, and the rig's probe-map and stimulus files are known
+% by their format terms ([rig output file format assertions]).
+a(end+1) = struct('name', 'class name not stored (T22)', ...
+    'decision', '[tenets T21 and T22] (Jess Haley, 2026-12-11)', ...
+    'classes', {{'daqsystem', 'daqreader', 'daqreader_ndr', 'filenavigator', 'syncrule', ...
+        'syncrule_mapping', 'daqmetadatareader'}}, ...
+    'paths', {{'daqsystem.ndi_daqsystem_class', 'daqreader.ndi_daqreader_class', ...
+        'filenavigator.ndi_filenavigator_class', 'syncrule.ndi_syncrule_class', ...
+        'syncrule_mapping.epochnode_a.objectclass', 'syncrule_mapping.epochnode_b.objectclass', ...
+        'filenavigator.epochprobemap_class', 'daqmetadatareader.ndi_daqmetadatareader_class', ...
+        'daqreader_ndr.ndi_daqreader_ndr_class'}}, ...
+    'id', false, 'when', @rigsStated, 'listed', false, 'pathsOf', [], ...
+    'ignoreReferrers', {{}});
+% [one defined file pattern syntax] (Jess Haley, 2026-12-11): "v2 stores a
+% rig's file name patterns in one defined syntax, not v1's MATLAB-dialect
+% strings. Migration translates every v1 pattern into it, and a corpus run
+% fails if a translated pattern selects a different file set than v1 did";
+% [epochs are equal stems] (Jess Haley, 2026-12-11): the check covers v1's
+% epochs too. So a navigator's and a metadata reader's v1 pattern strings are
+% not kept, and the round trip rebuilds them empty: a decided loss, whose
+% proof is the corpus check (did2.unittest.helpers.rigFilePatternCheck, which
+% fails the corpus). Accepted only while the loaded schema states rigs and the
+% source's documents state a translated pattern (patternStated: its epoch
+% file format assertion holds a "Regular expression", EDAM:data_1352,
+% condition).
+a(end+1) = struct('name', 'v1 file pattern spelling', ...
+    'decision', ['[one defined file pattern syntax] (Jess Haley, 2026-12-11); ' ...
+        '[epochs are equal stems] (Jess Haley, 2026-12-11)'], ...
+    'classes', {{'filenavigator', 'daqmetadatareader'}}, ...
+    'paths', {{'filenavigator.fileparameters', 'filenavigator.epochprobemap_fileparameters', ...
+        'daqmetadatareader.tab_separated_file_parameter'}}, ...
+    'id', false, 'when', @patternStated, 'listed', false, 'pathsOf', [], ...
+    'ignoreReferrers', {{}});
+% [a clock mapping points at its own device pair] (Jess Haley, 2026-12-12):
+% "a migrated clock alignment's `device_alignment_id` points at the
+% "temporally aligned with" relation of the two devices it actually relates,
+% chosen by that device pair; the v1 `syncrule_id` only breaks a tie". B's
+% v1 mappings all name the filefind rule (vhintan and vhvis_spike2) while
+% relating vhspike2 and vhvis_spike2, so the rebuilt syncrule_id is the id of
+% the relation the alignment names, not v1's rule's. Accepted only when the
+% relation that keeps v1's rule id relates another device pair than the one
+% the alignment names (syncruleOfAnotherPair); a different id on the same
+% pair is still lost.
+a(end+1) = struct('name', 'clock mapping rule of another device pair', ...
+    'decision', '[a clock mapping points at its own device pair] (Jess Haley, 2026-12-12)', ...
+    'classes', {{'syncrule_mapping'}}, 'paths', {{}}, ...
+    'id', false, 'when', [], 'listed', false, ...
+    'pathsOf', @syncruleOfAnotherPair, 'ignoreReferrers', {{}});
+% [PRED rigs settled] (1) (Jess Haley, 2026-12-11): the v1 `RayoLabStims`
+% metadata reader "keeps no id" (the 'Rayo lab stimulus metadata reader'
+% entry above). Its v1 daqsystem's daqmetadatareader_id_<n> edge names that
+% id, and the daqsystem's device, which names none, rebuilds no such edge:
+% the same decided loss, seen from the daqsystem. Accepted only for an edge
+% whose id RESULT.not_migrated lists and the batch does not hold
+% (releasedMetadataReaderEdges).
+a(end+1) = struct('name', 'edge to a released metadata reader', ...
+    'decision', '[PRED rigs settled] (Jess Haley, 2026-12-11)', ...
+    'classes', {{'daqsystem'}}, 'paths', {{}}, ...
+    'id', false, 'when', @rigsStated, 'listed', false, ...
+    'pathsOf', @releasedMetadataReaderEdges, 'ignoreReferrers', {{}});
+% [reader nickname spelling not kept] (Jess Haley, 2026-12-10): "which of a
+% reader's equivalent nicknames a v1 `daqreader_ndr.ndr_reader_string` used is
+% not kept: the migration states the reader by what the nickname means, and
+% the round trip restores a canonical nickname; the spelling is a recorded
+% accepted loss, not a failure". Accepted only when the v1 nickname and the
+% rebuilt one name the same NDR reader (sameNdrReader).
+a(end+1) = struct('name', 'reader nickname spelling', ...
+    'decision', '[reader nickname spelling not kept] (Jess Haley, 2026-12-10)', ...
+    'classes', {{'daqreader_ndr'}}, 'paths', {{'daqreader_ndr.ndr_reader_string'}}, ...
+    'id', false, 'when', @sameNdrReader, 'listed', false, 'pathsOf', [], ...
+    'ignoreReferrers', {{}});
+end
+
+function tf = patternStated(~, docs, ~)
+% rigs are stated and one of DOCS is an epoch file format assertion holding a
+% translated pattern ("Regular expression", EDAM:data_1352, condition)
+tf = false;
+if ~did2.convert.rigsAreStated()
+    return;
+end
+for k = 1:numel(docs)
+    if strcmp(classNameOf(docs{k}), 'assertion')
+        txt = '';
+        try
+            txt = jsonencode(docs{k});
+        catch
+        end
+        if contains(txt, 'EMPTY:0000548') && contains(txt, 'EDAM:data_1352')
+            tf = true;
+            return;
+        end
+    end
+end
+end
+
+function tf = rigsStated(~, ~, ~)
+% the loaded schema states rigs (did2.convert.rigsAreStated)
+tf = did2.convert.rigsAreStated();
+end
+
+function tf = alignmentNamesDevices(~, docs, ~)
+% the clock alignment points at a device relation (`device_alignment_id`),
+% not at a policy: once rigs are stated
+tf = false;
+for k = 1:numel(docs)
+    if strcmp(classNameOf(docs{k}), 'clock_alignment') ...
+            && ~isempty(edgeIds(docs{k}, 'device_alignment_id'))
+        tf = true;
+        return;
+    end
+end
+end
+
+function paths = syncgraphEdgePath(v1, ~, ~)
+% the leaf path of a v1 mapping's syncgraph_id
+paths = {};
+if ~isstruct(v1) || ~isfield(v1, 'depends_on') || ~isstruct(v1.depends_on)
+    return;
+end
+for k = 1:numel(v1.depends_on)
+    if isfield(v1.depends_on(k), 'name') && strcmp(char(v1.depends_on(k).name), 'syncgraph_id')
+        paths{end+1} = sprintf('depends_on(%d).value', k); %#ok<AGROW>
+    end
+end
+end
+
+function paths = syncruleOfAnotherPair(v1, docs, ctx)
+% the leaf path of a v1 mapping's syncrule_id when the clock alignment in DOCS
+% names (`device_alignment_id`) a relation whose device pair differs from the
+% pair of the relation that keeps v1's rule id ([a clock mapping points at its
+% own device pair]); {} when either relation is not in CTX, or they are one
+% relation, or they relate the same pair
+paths = {};
+if isempty(ctx) || ~isstruct(v1) || ~isfield(v1, 'depends_on') || ~isstruct(v1.depends_on)
+    return;
+end
+k = 0;
+for j = 1:numel(v1.depends_on)
+    if isfield(v1.depends_on(j), 'name') && strcmp(char(v1.depends_on(j).name), 'syncrule_id')
+        k = j;
+        break;
+    end
+end
+if k == 0
+    return;
+end
+ruleId = char(v1.depends_on(k).value);
+own = '';
+for j = 1:numel(docs)
+    if strcmp(classNameOf(docs{j}), 'clock_alignment')
+        ids = edgeIds(docs{j}, 'device_alignment_id');
+        if ~isempty(ids); own = ids{1}; end
+        break;
+    end
+end
+if isempty(ruleId) || isempty(own) || strcmp(own, ruleId)
+    return;
+end
+relOwn = ctxDoc(ctx, own);
+relRule = ctxDoc(ctx, ruleId);
+if isempty(relOwn) || isempty(relRule)
+    return;
+end
+pairOwn = sort([edgeIds(relOwn, 'child_id'), edgeIds(relOwn, 'parent_id')]);
+pairRule = sort([edgeIds(relRule, 'child_id'), edgeIds(relRule, 'parent_id')]);
+if numel(pairOwn) ~= 2 || numel(pairRule) ~= 2 || isequal(pairOwn, pairRule)
+    return;
+end
+paths = {sprintf('depends_on(%d).value', k)};
+end
+
+function paths = releasedMetadataReaderEdges(v1, ~, ctx)
+% the leaf paths (name and value) of V1's daqmetadatareader_id* edges whose id
+% RESULT.not_migrated lists (CTX.not_migrated, set by wholeBatch) and the
+% batch does not hold ([PRED rigs settled] (1))
+paths = {};
+if isempty(ctx) || ~isfield(ctx, 'not_migrated') || ~isstruct(v1) ...
+        || ~isfield(v1, 'depends_on') || ~isstruct(v1.depends_on)
+    return;
+end
+for j = 1:numel(v1.depends_on)
+    if ~isfield(v1.depends_on(j), 'name') || ~startsWith(char(v1.depends_on(j).name), 'daqmetadatareader_id')
+        continue;
+    end
+    id = char(v1.depends_on(j).value);
+    if ~isempty(id) && isKey(ctx.not_migrated, id) && isempty(ctxDoc(ctx, id))
+        paths = [paths, {sprintf('depends_on(%d).name', j), sprintf('depends_on(%d).value', j)}]; %#ok<AGROW>
+    end
+end
+end
+
+function tf = sameNdrReader(v1, docs, ~)
+% V1's ndr_reader_string and the canonical nickname the round trip restores
+% (roundtrip.daqreader_ndr) name one NDR reader: NDR-matlab maps `intan`,
+% `RHD` and `intanRHD` to ndr.reader.intan_rhd, and `tif`, `tiff`,
+% `multipagetiff`, `tiffstack` to ndr.reader.tiffstack ([reader nickname
+% spelling not kept], Jess Haley, 2026-12-10)
+tf = false;
+if ~isstruct(v1) || ~isfield(v1, 'daqreader_ndr') || ~isfield(v1.daqreader_ndr, 'ndr_reader_string')
+    return;
+end
+groups = {{'intan', 'rhd', 'intanrhd'}, {'tif', 'tiff', 'multipagetiff', 'tiffstack'}};
+nick = lower(char(v1.daqreader_ndr.ndr_reader_string));
+for g = 1:numel(groups)
+    if any(strcmp(nick, groups{g}))
+        txt = '';
+        try
+            txt = jsonencode(docs);
+        catch
+        end
+        tf = ~isempty(txt) && ((g == 1 && contains(txt, 'EMPTY:0000549')) || ...
+            (g == 2 && contains(txt, 'EDAM:format_3591')));
+        return;
+    end
+end
 end
 
 function paths = removedFileLocations(v1, docs, ctx)
@@ -1071,6 +1355,7 @@ ids = {};
 classes = {};
 owners = [];
 losses = {};
+ignores = {};
 for r = 1:numel(rows)
     row = rows(r);
     if row.input_index < 1 || row.input_index > numel(bodies)
@@ -1088,6 +1373,7 @@ for r = 1:numel(rows)
     owners(end+1) = row.input_index; %#ok<AGROW>
     a = acceptedIdLoss(accepted, cls, isKey(notMigrated, id));
     if a.listed; losses{end+1} = a.name; else; losses{end+1} = ''; end %#ok<AGROW>
+    ignores{end+1} = a.ignoreReferrers; %#ok<AGROW>
 end
 check.ids_checked = numel(ids);
 if isempty(ids)
@@ -1105,6 +1391,7 @@ for k = 1:numel(bodies)
     % it names ([metadata editor graph compared with its form]: a dropped
     % graph's documents name each other), so it does not count against it
     kLoss = '';
+    kClass = v1ClassName(bodies{k});
     kId = v1Id(bodies{k});
     if ~isempty(kId) && isKey(notMigrated, kId)
         ka = acceptedIdLoss(accepted, v1ClassName(bodies{k}), true);
@@ -1116,6 +1403,9 @@ for k = 1:numel(bodies)
         end
         if ~isempty(kLoss) && strcmp(kLoss, losses{i})
             continue;
+        end
+        if any(strcmp(kClass, ignores{i}))
+            continue;   % a referrer whose reference a decision drops (ignoreReferrers)
         end
         referenced(ids{i}) = true;
         check.referenced(end+1) = struct('id', ids{i}, 'class_name', classes{i}, ...

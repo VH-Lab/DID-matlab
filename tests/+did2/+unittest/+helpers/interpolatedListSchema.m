@@ -89,7 +89,13 @@ switch className
         cls = 'contrast_sensitivity';
         path = {'value', 'interpolated_values'};
     otherwise
-        if did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'interpolated_values'})
+        [blockName, inBlock] = did2.unittest.helpers.resultBlockName(className);
+        if inBlock
+            % [one real class per calculator] (Jess Haley, 2026-12-11): the
+            % calculator's own block
+            cls = className;
+            path = {blockName, 'interpolated_values'};
+        elseif did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'interpolated_values'})
             % [tuning summaries in the value]: the calculators' one home
             cls = 'tuning_curve';
             path = {'value', 'interpolated_values'};

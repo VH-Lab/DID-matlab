@@ -40,6 +40,29 @@ report = struct( ...
     'by_class',          result.summary.by_class, ...
     'quarantine_reasons', reasons);
 
+% THE LAYOUT THE REPORTED DOCUMENTS WERE WRITTEN IN, at the top level.
+% did-schema tools/bar2_gap.py reads `layout` here for FLAT LAYOUT, which
+% GENERIC MIGRATION DONE requires ([flat layout is part of generic migration],
+% Jess Haley, 2026-12-01, did-schema did_v2_go_forward_class_audit.md): "flat"
+% passes, absent or anything else reads as nested and fails. It is asked of
+% the schema the run loaded (did2.schema.cache/layout: 'flat' when
+% did_schema_meta.json says "layout": "flat", else 'nested'), the same switch
+% every writer reads. A cache that cannot be made writes no `layout`, and the
+% reason under `layout_not_measured`; it is never guessed.
+try
+    report.layout = char(did2.schema.cache.shared().layout);
+catch layoutErr
+    report.layout_not_measured = layoutErr.message;
+end
+
+% THE CORPUS FILTER (VH-Lab/DID-matlab#637): which documents of the zip this
+% run read. `total` above counts the KEPT documents; this block carries
+% documents_read / documents_kept / documents_excluded beside it, so a filtered
+% total is never read as the zip's. ABSENT when the corpus ran unfiltered.
+if isfield(result, 'corpus_filter')
+    report.corpus_filter = result.corpus_filter;
+end
+
 % did-schema #88: an epoch, an animal, a probe are all ONE `entity` class told
 % apart by `type`, so `by_class` counts them all under `entity`. The census
 % digest's epoch-population cross-check needs the epoch count, so the entity
@@ -99,6 +122,16 @@ end
 % is not zero.
 if isfield(result, 'relation_endpoints')
     report.relation_endpoints = result.relation_endpoints;
+end
+% The rig file pattern check (did-schema [one defined file pattern syntax],
+% [epochs are equal stems]): a gate in the corpus drivers. Absent is not zero.
+if isfield(result, 'rig_file_patterns')
+    report.rig_file_patterns = result.rig_file_patterns;
+end
+% Relation terms outside the bound set (did-schema [relation binding
+% required], counts only). Absent is not zero.
+if isfield(result, 'relation_terms')
+    report.relation_terms = result.relation_terms;
 end
 % #52 EVIDENCE (report-only): the per-statement time-reference COUNT
 % DISTRIBUTION and, for the multi-reference ones, the SHAPES. Persisted for the
@@ -322,6 +355,14 @@ end
 if isfield(result, 'whole_batch_round_trip')
     report.whole_batch_round_trip = result.whole_batch_round_trip;
 end
+% THE NESTED-TO-FLAT REWRITE'S INTEGRITY (did-schema #414 acceptance item
+% "Integrity check of the rewrite", under [flat document layout is the
+% target]): REPORT-ONLY, denominators first; a sweep that could not run
+% persists `audit_failed` (did2.unittest.helpers.layoutRewriteIntegrity,
+% run in runCorpusDiscovery).
+if isfield(result, 'layout_rewrite_integrity')
+    report.layout_rewrite_integrity = result.layout_rewrite_integrity;
+end
 % EPOCH-STRING RETENTION: did a did_v1 epoch-id string survive the migration,
 % either still spelled out on a migrated document or as a minted `epoch` entity?
 % Persisted because until this run the instrument had never executed on real
@@ -480,6 +521,16 @@ end
 % fold has no place for their dates ([generic stage is lossless], 2026-10-25).
 % `epochMint`'s near miss is the thing this line prevents: a pass wired
 % everywhere, persisted nowhere, whose number existed and could not be seen.
+% `image_label_consumption` (Jess Haley, 2026-12-11 [an image's label is its
+% variable]; 2026-12-12 [labelled masks migrate; maps wait for the dataset
+% map]). PERSISTED BECAUSE it is the record of which labels left the batch:
+% read `consumed` with `image_labels_seen` and `labels_seen` beside it (a zero
+% on a corpus with no image labels is not a zero on one whose images were all
+% carried, which `kept_target_carried` tells apart); `map_label_ids` lists the
+% maps that wait for the dataset map.
+if isfield(result, 'image_label_consumption')
+    report.image_label_consumption = result.image_label_consumption;
+end
 if isfield(result, 'generic_file_fold')
     report.generic_file_fold = result.generic_file_fold;
 end
@@ -616,8 +667,8 @@ for k = 1:numel(migrated)
     try
         b = migrated{k}.toStruct();
         if ~strcmp(char(b.document_class.class_name), 'entity'); continue; end
-        e = did2.document.blockOf(b, 'entity');   % either layout
-        t = matlab.lang.makeValidName(char(e.type.name));
+        et = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+        t = matlab.lang.makeValidName(char(et.name));
         if isfield(counts, t)
             counts.(t) = counts.(t) + 1;
         else
@@ -637,8 +688,7 @@ for k = 1:numel(migrated)
     try
         b = migrated{k}.toStruct();
         if ~strcmp(char(b.document_class.class_name), 'entity'); continue; end
-        e = did2.document.blockOf(b, 'entity');   % either layout
-        t = e.type;
+        t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
         node = '';
         if isfield(t, 'node') && ~isempty(t.node); node = strtrim(char(t.node)); end
         name = char(t.name);

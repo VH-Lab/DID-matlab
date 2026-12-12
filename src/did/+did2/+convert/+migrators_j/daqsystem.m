@@ -8,6 +8,15 @@ function bodies = daqsystem(preBody)
 %   acquisition_system. A rig with no name is malformed and is carried
 %   unchanged as v1 (see "A RIG WITH NO NAME" in the body).
 %
+%   ON A SCHEMA THAT RETIRES THE CONFIGURATION CLASSES (did2.convert.
+%   rigsAreStated; did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+%   2026-12-10 [DAQ setup is statements about the rig], 2026-12-11 [rig v1
+%   ids go to their assertions], [rig v1 ids by own file; syncgraph
+%   rebuilt]) the daqsystem becomes its rig's device entity, keeping the
+%   daqsystem's id, with its "participates in" relation and the "epoch file
+%   format" assertions no other v1 document's id goes to (statedRig, below).
+%   The shape described next is the one written on a schema that keeps them.
+%
 %   CURRENT SHAPE (did-schema #88; the signed 2026-08-08 text further down
 %   says `<- entity`; Jess Haley 2026-10-22 [audit mechanical
 %   fixes 2] retired the stale names below, [required acquisition edges] H2a):
@@ -331,6 +340,11 @@ if isempty(srcName)
     return;
 end
 
+if did2.convert.rigsAreStated()
+    bodies = statedRig(preBody, src, srcName);
+    return;
+end
+
 blk = struct();
 if isfield(preBody, 'daqsystem') && isstruct(preBody.daqsystem) ...
         && isscalar(preBody.daqsystem)
@@ -448,7 +462,148 @@ if strcmp(did2.convert.acquisitionConfigurationClass(), 'acquisition_configurati
 else
     out = did2.build.document('acquisition_system', f, o{:});
 end
-bodies = [{out}, software, device];
+% [every rig states its session] (Decided by Jess Haley, 2026-12-11,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md): where membership
+% is stated, the rig's device "participates in" (RO:0000056) the session this
+% v1 daqsystem's base.session_id names (private/jParticipatesIn); nothing on
+% a schema that stores the session.
+rels = jParticipatesIn(preBody, edges.device_id, 'daqsystem');
+formats = rigFileFormatAssertions(preBody, edges.device_id, navId, readerId);
+bodies = [{out}, software, device, rels, formats];
+end
+
+function bodies = statedRig(preBody, src, srcName)
+%STATEDRIG The rig as its device entity and the facts stated about it.
+%
+%   On a schema that retires the configuration classes
+%   (did2.convert.rigsAreStated), did-schema did_v2_go_forward_class_audit.md:
+%   [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10): "a rig's
+%   acquisition setup is stated as facts about the rig's `device` entity ...
+%   The four configuration classes and the class-string software entities
+%   retire"; [rig v1 ids go to their assertions] (2026-12-11): "the
+%   `daqsystem` id goes to the rig `device` entity". So the v1 daqsystem
+%   becomes:
+%     - the rig's device entity, keeping the daqsystem's id and named by its
+%       base.name ([migration mints the device by name]);
+%     - its "participates in" relation to its session ([every rig states its
+%       session]);
+%     - one "epoch file format" assertion per kind of epoch file whose v1 id
+%       did2.convert.rigPlan gives to no other v1 document (each kind that
+%       takes the navigator's, reader's or a metadata reader's id is written
+%       by that document's migrator, so that each v1 document's successor is
+%       its own output);
+%     - the stimulus marker assertion of a Rayo lab stimulus rig.
+%   No `acquisition_configuration` and no software entity naming a class is
+%   written (T22). A daqsystem whose navigator is not in the batch is carried
+%   whole as v1: its file kinds cannot be stated.
+P = did2.convert.rigPlan(char(did2.document.idOf(preBody)));
+if ~P.found
+    % carry-register: carry-213
+    did2.convert.reportNote('carried_as_v1', 'daqsystem', jCarryId(src), ...
+        sprintf(['[carry-213] malformed: rig %s: its filenavigator is not in the batch, so its epoch file ' ...
+        'formats cannot be stated ([DAQ setup is statements about the rig])'], srcName));
+    bodies = {src};
+    return;
+end
+deviceId = P.device_id;
+device = {jEntity(preBody, 'device', struct('name', srcName), 'Id', deviceId)};
+rels = jParticipatesIn(preBody, deviceId, 'daqsystem');
+formats = {};
+for k = 1:numel(P.kinds)
+    if ~P.kinds(k).stated
+        did2.convert.reportNote('rig_file_kind_not_stated', 'daqsystem', deviceId, ...
+            sprintf('%s: %s', P.kinds(k).v1_pattern, P.kinds(k).why));
+        continue;
+    end
+    if ~isempty(P.kinds(k).id)
+        continue;   % written by the migrator of the v1 document whose id it keeps
+    end
+    formats{end+1} = jRigFormatAssertion(preBody, deviceId, P.kinds(k), ''); %#ok<AGROW>
+end
+for k = 1:numel(P.unplaced)
+    did2.convert.reportNote('rig_v1_id_not_placed', 'daqsystem', deviceId, ...
+        sprintf('the %s %s: %s', P.unplaced(k).role, P.unplaced(k).id, P.unplaced(k).why));
+end
+K = did2.convert.rigFileKinds('get', {P.navigator_id, P.reader_id});
+bodies = [device, rels, formats, stimulusMarkerAssertion(preBody, deviceId, K)];
+end
+
+function docs = rigFileFormatAssertions(preBody, deviceId, navId, readerId)
+%RIGFILEFORMATASSERTIONS The rig device's epoch file format assertions.
+%
+%   One assertion per kind of file the rig's epochs hold (one per v1
+%   navigator pattern), about the rig's device: `variable` "epoch file
+%   format" (EMPTY:0000548), `term` the files' format
+%   (did2.convert.rigFileFormat), and one condition, variable "Regular
+%   expression" (EDAM:data_1352), holding the v1 pattern translated to a rig
+%   file pattern (did2.convert.rigfiles.translate).
+%   did-schema did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+%   2026-12-11: [rig output file format assertions] ("one assertion per kind
+%   of file it writes ... `term` the file's format, and one `conditions`
+%   entry holding the file name pattern"), [epoch file format variable],
+%   [terms owed by today's decisions] (1), [file patterns are I-Regexp],
+%   [epochs are equal stems].
+%
+%   The assertions take new ids, and the v1 configuration documents are
+%   still written beside them: where the `filenavigator`, `daqreader` and
+%   `daqmetadatareader` ids go ([rig v1 ids go to their assertions]) waits on
+%   the team's answer to the id collision of the navigator and reader ids
+%   (did-schema #414), and the configuration classes retire with it.
+%   A kind with no translation or no decided format term is not stated; the
+%   run reports it (`rig_file_kind_not_stated`), and the rig's other kinds
+%   are still stated.
+docs = {};
+K = did2.convert.rigFileKinds('get', {navId, readerId});
+if isempty(K)
+    return;
+end
+variable = did2.convert.registeredTerm('EMPTY:0000548', 'epoch file format');
+regex = did2.convert.registeredTerm('EDAM:data_1352', 'Regular expression');
+for k = 1:numel(K.patterns)
+    [pattern, ok, why] = did2.convert.rigfiles.translate(K.patterns{k}, K.navigator_class);
+    [format, found] = did2.convert.rigFileFormat(K.patterns{k}, K.ndr_reader);
+    if ~ok || ~found
+        if ok
+            why = 'no decided format term';
+        end
+        did2.convert.reportNote('rig_file_kind_not_stated', 'daqsystem', ...
+            char(did2.document.idOf(preBody)), sprintf('%s: %s', K.patterns{k}, why));
+        continue;
+    end
+    o = jOpts(preBody, 'ValueKind', 'term', ...
+        'Conditions', did2.build.condition(regex, 'Text', pattern), ...
+        'Id', did2.convert.mintId('rig file format'));
+    docs{end+1} = did2.build.statement('assertion', deviceId, variable, ...
+        did2.convert.registeredTerm(format.node, format.name), o{:}); %#ok<AGROW>
+end
+docs = [docs, stimulusMarkerAssertion(preBody, deviceId, K)];
+end
+
+function docs = stimulusMarkerAssertion(preBody, deviceId, K)
+%STIMULUSMARKERASSERTION The stimulus marker wiring of a rig read as Rayo lab stimuli.
+%
+%   v1 reads PRED's stimulus rig with
+%   ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries, whose help says
+%   "Digital input 1 idles high (logical 1) and pulses low (logical 0) during
+%   a stimulus presentation". did-schema did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-12-11 [stimulus marker signal terms] ([PRED
+%   rigs settled] (3)): the rig states one assertion, variable "stimulus
+%   marker signal" (EMPTY:0000586), value "active-low pulse" (EMPTY:0000587),
+%   and one condition, variable digital input channel (EMPTY:0000372), count
+%   1. NDI chooses the reader from this assertion and the rig's Intan RHD
+%   format. The assertion takes a new id: the v1 reader's id is the recorded
+%   data's format assertion's ([rig v1 ids by own file; syncgraph rebuilt]).
+docs = {};
+if ~strcmp(K.reader_class, 'ndi.setup.daq.reader.mfdaq.stimulus.rayolab_intanseries')
+    return;
+end
+o = jOpts(preBody, 'ValueKind', 'term', ...
+    'Conditions', did2.build.condition( ...
+        did2.convert.registeredTerm('EMPTY:0000372', 'digital input channel'), 'Count', 1), ...
+    'Id', did2.convert.mintId('rig stimulus marker'));
+docs = {did2.build.statement('assertion', deviceId, ...
+    did2.convert.registeredTerm('EMPTY:0000586', 'stimulus marker signal'), ...
+    did2.convert.registeredTerm('EMPTY:0000587', 'active-low pulse'), o{:})};
 end
 
 function ids = dependencyFamily(bodyStruct, baseName)

@@ -25,13 +25,14 @@ if ~isstruct(doc) || ~isfield(doc, 'document_class')
     return;
 end
 name = char(doc.document_class.class_name);
-ent = did2.document.blockOf(doc, 'entity');   % either layout (did-schema #414)
-if strcmp(name, 'entity') && isstruct(ent) ...
-        && isfield(ent, 'type') && isstruct(ent.type) ...
-        && isfield(ent.type, 'name') && ~isempty(ent.type.name)
+% either layout and either name: `entity.type` nested, `entity_type` once
+% did-schema switches (#414, [timestamps, entity_type and text_kind])
+et = did2.document.entityTypeOf(doc);
+if strcmp(name, 'entity') && isstruct(et) && isscalar(et) ...
+        && isfield(et, 'name') && ~isempty(et.name)
     % by node: the stored name is the ontology label ("recording epoch",
     % "Data Set"; did-schema [vocabulary nodes] L1, L2), the key the handle
-    name = did2.build.vocabularyHandle('entity_type', ent.type);
+    name = did2.build.vocabularyHandle('entity_type', et);
     return;
 end
 if any(strcmp(name, {'observation', 'assertion', 'manipulation', 'calculation'}))

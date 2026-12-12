@@ -1,4 +1,4 @@
-function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
+function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, stated, place)
 %DERIVESESSIONMEMBERSHIP Each document's sessions, from its stated links.
 %
 %   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES)
@@ -27,6 +27,23 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   is the same as in a run over every document, provided DOCS holds every
 %   document its DEPS name (sqlitedb widens DOCS until it does).
 %
+%   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES, PRESET, STATED)
+%   with STATED true also applies the two rules of the flat switch, which
+%   hold only once membership is stated (the schema's root declares no
+%   `session_id`; sqlitedb's 'stated' mode): A BARE-DATE MANIPULATION, and a
+%   session's extent found by the times it frames (THE RELATION RULE).
+%   STATED false (the default; PRESET may be []) derives exactly as before
+%   the switch, so did-schema main's output does not change.
+%
+%   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES, PRESET, STATED, PLACE)
+%   gives the walk of relations (step 5c, STATED only) the binding
+%   registry's placement columns: PLACE is the struct
+%   did2.database.relationPlacement returns (fields `both`, a
+%   containers.Map from a relation's node and name to true for every row
+%   whose `places_child_in_parent_sessions` says yes, and `sessionLess`, the
+%   struct did2.database.sessionLessKinds returns). Absent or [], no row
+%   places its child and no kind is session-less.
+%
 %   DOCS is a struct array, one element per document, with fields
 %     id          the document's id
 %     chain       cellstr: its class and every superclass
@@ -53,9 +70,25 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %     session                 a session entity is a member of itself
 %     included_in             an epoch, by its `included_in` relation to a session
 %     frame                   a time's (or an inline time's) `frame_id`: a session,
-%                             or an epoch's session; the dataset gives none
+%                             an epoch's session, or (STATED only) a group's
+%                             sessions; the dataset gives none
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
+%     v1_link                 an entity, through a document carried whole as
+%                             v1 that names it: that document's
+%                             base.session_id (STATED only; see A CARRIED V1
+%                             DOCUMENT NAMING AN ENTITY)
+%     relation_link           an entity no interaction names and that states
+%                             no "participates in": the sessions of a
+%                             document a relation it is the parent of (or an
+%                             end of, undirected) points from, transitively
+%                             (STATED only; see THE WALK OF RELATIONS)
+%     relation_containment    the same entity, as the child of a relation
+%                             whose row places its child in its parent's
+%                             sessions: the parent's sessions
+%     participates_in         an entity (a subject or a rig), by its
+%                             "participates in" (RO:0000056) relation to a
+%                             session
 %     method                  a method, or a pipeline entity, through an
 %                             interaction that names it by `method_id`; a
 %                             method also through a data body or a
@@ -69,6 +102,10 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %     entity                  an assertion: its entity's sessions
 %     passes                  an assertion: the sessions of an entity it reaches
 %                             through relations whose `passes` carries it
+%     bare_date_manipulation  a manipulation whose time is a date with no
+%                             frame: every session of the entity it acts on
+%                             (`entity_id`) and of those its relations pass
+%                             it to, as an assertion's
 %     coordinate_system       a coordinate_system: the statements, data bodies
 %                             and standalone values naming it by
 %                             `coordinate_system_id`
@@ -79,13 +116,107 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %     base.session_id         a document carried whole as v1
 %   A migration document has no session.
 %
+%   AN INLINE TIME NAMES ITS FRAME ([an interaction's time is shared or
+%   inline, and names its frame], Jess Haley, 2026-12-10): an interaction's
+%   time is shared (`time_reference_id`, read through the time document) or
+%   inline, whose `frame_id` edge is on the interaction itself; both are read
+%   (step 4: VIA `frame` for an inline frame, `time_reference` for a shared
+%   time), on either schema. A frame query (did2.query depends_on
+%   `frame_id`) finds an inline-framed interaction beside the shared times
+%   framed there, since the inline frame is the interaction's own edge.
+%
 %   WHAT NAMES AN ENTITY. An interaction names the entities its edges point at,
 %   except the edges of its time (`time_reference_id`, `frame_id`,
 %   `origin_id`, `clock_owner_id`), which say when, not about what. A
 %   session, epoch or dataset entity is not given sessions this way: a session
 %   is its own, an epoch is its `included_in` session's, the dataset none.
 %   An entity's sessions do not come from its relations ([a relation's
-%   sessions]: no cycle).
+%   sessions]: no cycle), with one exception, below.
+%
+%   A SUBJECT OR A RIG STATES ITS SESSION ([every subject states its
+%   session], [every rig states its session], Jess Haley, 2026-12-11): an
+%   entity that is the child of a "participates in" (RO:0000056) relation
+%   whose parent is a session entity is a member of that session (VIA
+%   `participates_in`), as an epoch is of the session it is `included_in`.
+%   It is read with the memberships interactions imply (step 5), on either
+%   schema (on did-schema main no such relation is written). The relation
+%   itself is untimed and takes its ends' sessions as any relation does.
+%
+%   THE WALK OF RELATIONS ([session index walks relations], [session
+%   placement is its own column], [relations place by link and by
+%   containment], Jess Haley, 2026-12-11; STATED only): an entity that no
+%   interaction names and that states no "participates in" (its membership
+%   is still empty after steps 5 and 5a) is placed by the relations it is an
+%   end of, whatever their `passes`: (1) on every relation, the parent (or
+%   each end of an undirected relation) is in the sessions of the child (of
+%   each other end), VIA `relation_link`; (2) on a relation whose binding row
+%   says yes in `places_child_in_parent_sessions` (PLACE.both), the child is
+%   also in the parent's sessions, VIA `relation_containment`. An entity of a
+%   session-less kind (PLACE.sessionLess) is never placed this way. The
+%   sessions given are those of an entity, an epoch or a session (a session
+%   gives itself) at the other end, repeated until nothing changes, so a
+%   chain of relations is followed. Each walked entity reads the relation and
+%   the end it takes sessions from, so adding or removing either re-derives
+%   it (DEPS). Sessions, epochs and the dataset are never walked: a session
+%   is its own, an epoch its `included_in` session's, the dataset none. THE
+%   WALK FILLS IN ONLY ([the walk fills in only; group-framed statements],
+%   Jess Haley, 2026-12-11, item 1): an entity that states its own sessions
+%   (a subject or rig by `participates in`, an entity an interaction names,
+%   through the interaction's time frame) keeps exactly those, and an
+%   interaction or a time is never walked.
+%
+%   A CARRIED V1 DOCUMENT NAMING AN ENTITY (STATED only): T21 places
+%   probes, elements, recordings and calculations by the documents that
+%   name them ([tenets T21 and T22], Jess Haley, 2026-12-11), and a
+%   document carried whole as v1 that names a device is a link that keeps
+%   the device's element ([a carried v1 document naming a device is a
+%   link], Jess Haley, 2026-11-30: "Carrying a document as v1 loses
+%   nothing, its device's element included"). So an entity a carried v1
+%   document names by any edge is in that document's base.session_id (VIA
+%   `v1_link`), read with the interactions that name it (step 5), so it is
+%   not walked. For 20211116 that is `vhvis_spike2`, named only by its 11
+%   carried stimulus presentations. The entity reads the v1 document (and,
+%   as every entity, its incoming edges), so adding or removing it
+%   re-derives the entity (DEPS).
+%
+%   A BODY OWNED BY A CARRIED V1 DOCUMENT (STATED only): a data body takes
+%   its owner's sessions (VIA `owner`), and the sessions of a document
+%   carried whole as v1 are its own base.session_id (step 11). v1
+%   documents are derived last, so the owner's derived sessions are not
+%   there to read when the bodies are derived (step 9); the body reads the
+%   v1 owner's base.session_id itself, as an entity a carried v1 document
+%   names does (above). A stimulus system's log is a body of the epoch's
+%   stimulus presentation ([stimulus log owned by its presentation], Jess
+%   Haley, 2026-11-19), and B's presentations are carried as
+%   v1 (carry-109); without this the log was in no session, and NDI's
+%   session-scoped search for it found nothing (NDI-matlab B run
+%   48957254682: "No v2 recording of epoch t00001 names an acquisition
+%   system read by reader ...", raised in getprobes, for the vhvis_spike2
+%   stimulus reader). The body reads the v1 document, so adding or removing
+%   it re-derives the body (DEPS).
+%
+%   A BARE-DATE MANIPULATION ([a bare-date manipulation belongs to its
+%   entity's sessions], Jess Haley, 2026-12-10, option b, as relayed to this
+%   build): a manipulation whose own time is a date reading (`start` holds
+%   `datetime`) on no frame -- neither the manipulation nor any time it names
+%   by `time_reference_id` has a `frame_id` (a treatment, treatment_drug or
+%   virus_injection onset that v1 wrote as a calendar date) -- has no session
+%   from its time. It belongs to EVERY session of the entity it acts on, and
+%   to those its relations' `passes` carry it to, as an assertion does: over-
+%   include rather than drop, like [a timed relation falls back to all its
+%   ends' sessions]. The time itself stays unframed. It is derived after the
+%   entities and before the relations (its own kind, `dated_manipulation`),
+%   so it gives no entity sessions and a relation naming it as an end reads
+%   its sessions; a manipulation whose time is not in DOCS is not read as
+%   bare. Only with STATED true.
+%   Widened by [a calendar-dated unframed time belongs to its entity's
+%   sessions] (Jess Haley, 2026-12-11, as relayed to this build; did-schema
+%   PR #540): the rule holds for every INTERACTION (an observation timed by
+%   an unframed UTC window too, not only a manipulation), and a time with no
+%   frame and no date reading counts as calendar-dated when its `origin_id`
+%   chain, every time of it unframed, ends at a date reading (a time written
+%   before a dated time, origin relation "precedes"). The kind and the `via`
+%   keep their names, `dated_manipulation` and `bare_date_manipulation`.
 %
 %   A SUPPORTING DOCUMENT ([a supporting document belongs to the sessions
 %   that use it]) has no membership of its own; it belongs to the sessions of
@@ -111,11 +242,30 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset)
 %   whose every end session has a reading on its clock takes the sessions
 %   whose reading overlaps its own (ends inclusive); otherwise it falls back
 %   to every session of its ends, and VIA says so ([a timed relation falls
-%   back to all its ends' sessions]: the fallback is per relation).
+%   back to all its ends' sessions]: the fallback is per relation). A
+%   session's readings are those of the times it names by
+%   `time_reference_id` and, with STATED true, of the times whose `frame_id`
+%   is the session ([a session's extent is framed by the session],
+%   2026-12-03).
+%
+%   A STATEMENT FRAMED BY A GROUP ([the walk fills in only; group-framed
+%   statements], Jess Haley, 2026-12-11, item 2; STATED only): a time, or an
+%   interaction's inline time, whose `frame_id` is a group entity (e.g. a
+%   probe wiring framed by its epoch group, [one epoch group per distinct
+%   epoch set]) is in the group's sessions (VIA `frame`), as one framed by a
+%   session or an epoch is in its own; an interaction naming that time takes
+%   them (VIA `time_reference`), and the entities the interaction names take
+%   the interaction's (VIA `interaction`, or `method`). A group's sessions are
+%   found by THE WALK OF RELATIONS, so these are derived with the walk, in
+%   the same loop, repeated until nothing changes; an entity such an
+%   interaction names states its own sessions and is not walked. Each reads
+%   the document it takes sessions from (DEPS). REPORT counts the frames on
+%   a group (`group_frames`). With STATED false a group frame is unresolved,
+%   as before.
 %
 %   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
-%   epochs, times, interactions, entities, relations, assertions, standalone
-%   values, data bodies, then methods, coordinate_systems and purposes, then
+%   epochs, times, interactions, entities, bare-date manipulations,
+%   relations, assertions, standalone values, data bodies, then methods, coordinate_systems and purposes, then
 %   v1 documents. A document reads another's
 %   sessions only when the other comes earlier: an earlier kind, or the same
 %   kind earlier in ORDER; otherwise it reads none (a relation whose end is
@@ -146,6 +296,13 @@ end
 if nargin < 3 || isempty(preset)
     preset = containers.Map('KeyType', 'char', 'ValueType', 'any');
 end
+if nargin < 4 || isempty(stated)
+    stated = false;
+end
+if nargin < 5 || isempty(place)
+    place = did2.database.relationPlacement('');
+end
+stated = logical(stated);
 % The parent's own variables end in X unless a nested function is meant to
 % share them: MATLAB shares a variable between a nested function and its
 % parent whenever both use the name, so the helpers below use none of these.
@@ -190,9 +347,19 @@ for kX = 1:n
     end
 end
 reads = repmat({{}}, 1, n);   % what each derived document read (DEPS)
+% [a bare-date manipulation belongs to its entity's sessions]: its own kind,
+% derived after the entities it reads (see A BARE-DATE MANIPULATION); only
+% when membership is stated
+for kX = find(strcmp(kinds, 'interaction') & stated)
+    if isBareDateManipulation(kX)
+        kinds{kX} = 'dated_manipulation';
+        steps(kX) = stepOf('dated_manipulation');
+    end
+end
 report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind', struct(), ...
     'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
-    'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
+    'relation_walked', 0, 'link_walked', 0, 'containment_walked', 0, ...
+    'group_frames', 0, 'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
 
 % 1. a session is its own
 for kX = find(strcmp(kinds, 'session') & compute)
@@ -209,6 +376,15 @@ for kX = find(strcmp(kinds, 'relation'))
     end
 end
 
+% a statement framed by a group (A STATEMENT FRAMED BY A GROUP): what takes
+% a group's sessions, and what takes those, once the walk has placed the
+% group: rows [receiver, source, via index into pullVias]; derived in the
+% walk's loop (5c)
+pullVias = {'frame', 'time_reference', 'interaction', 'method'};
+pulls = zeros(0, 3);
+groupFramed = false(1, n);   % a time or an interaction framed by a group
+groupNamed = false(1, n);    % an entity a group-framed interaction names
+
 % 3. a time: its frame
 for kX = find(strcmp(kinds, 'time_reference') & compute)
     addFrames(kX);
@@ -219,7 +395,13 @@ for kX = find(strcmp(kinds, 'interaction') & compute)
     addFrames(kX);
     timesX = edgeTargets(docs(kX), 'time_reference_id');
     for jX = 1:numel(timesX)
-        addFrom(kX, lookupFor(kX, timesX{jX}), 'time_reference');
+        tX = lookupFor(kX, timesX{jX});
+        addFrom(kX, tX, 'time_reference');
+        if tX > 0 && groupFramed(tX)
+            % its shared time takes the group's sessions in the walk's loop
+            pulls(end+1, :) = [kX, tX, 2]; %#ok<AGROW>
+            groupFramed(kX) = true;
+        end
     end
 end
 
@@ -228,7 +410,7 @@ timeEdges = {'time_reference_id', 'frame_id', 'origin_id', 'clock_owner_id'};
 for kX = find(strcmp(kinds, 'entity') & compute)
     read(kX, ['in:' ids{kX}]);
 end
-for kX = find(strcmp(kinds, 'interaction'))
+for kX = find(ismember(kinds, {'interaction', 'dated_manipulation'}))
     edX = docs(kX).edges;
     for jX = 1:numel(edX)
         nameX = char(edX(jX).name);
@@ -237,23 +419,92 @@ for kX = find(strcmp(kinds, 'interaction'))
         end
         eX = lookup(char(edX(jX).target));
         if eX > 0 && strcmp(kinds{eX}, 'entity')
-            if strcmp(nameX, 'method_id')
+            if stated
+                % whether it is bare-dated (which gives the entity nothing)
+                % is read from its times ([a calendar-dated unframed time
+                % belongs to its entity's sessions]: any interaction)
+                readTimes(eX, kX);
+            end
+            if strcmp(kinds{kX}, 'dated_manipulation')
+                continue;
+            elseif strcmp(nameX, 'method_id')
                 addFrom(eX, kX, 'method');
+                viaX = 4;
             else
                 addFrom(eX, kX, 'interaction');
+                viaX = 3;
             end
+            if compute(eX) && framedByGroup(eX, kX)
+                % the entity states its sessions through the interaction,
+                % whose sessions are its group's: it is not walked; when
+                % they come from the walk's loop, it takes them there
+                groupNamed(eX) = true;
+                if groupFramed(kX)
+                    pulls(end+1, :) = [eX, kX, viaX]; %#ok<AGROW>
+                end
+            end
+        end
+    end
+end
+
+% 5. (also) an entity a document carried whole as v1 names: that document's
+% base.session_id (A CARRIED V1 DOCUMENT NAMING AN ENTITY; stated only). The
+% v1 document's own field is read, not its derived membership, so the order
+% of the steps does not apply.
+if stated
+    for kX = find(strcmp(kinds, 'v1'))
+        sidX = char(docs(kX).v1Session);
+        if isempty(sidX)
+            continue;
+        end
+        edX = docs(kX).edges;
+        for jX = 1:numel(edX)
+            eX = lookup(char(edX(jX).target));
+            if eX > 0 && strcmp(kinds{eX}, 'entity') && compute(eX)
+                read(eX, ids{kX});
+                addRow(eX, sidX, 'v1_link');
+            end
+        end
+    end
+end
+
+% 5a. a subject or a rig: the sessions it "participates in" ([every subject
+% states its session], [every rig states its session])
+for kX = find(strcmp(kinds, 'relation'))
+    if isVocab(docs(kX).relation, 'relation', 'participates_in')
+        participatesIn(kX);
+    end
+end
+
+% 5c. an entity no interaction names and that states no "participates in":
+% the sessions of the documents its relations place it by (THE WALK OF
+% RELATIONS), transitively; only where membership is stated
+walkRelations();
+
+% 5b. a bare-date manipulation: its entity's, and those its relations pass
+% it to, as an assertion's ([a bare-date manipulation belongs to its entity's
+% sessions]); before the relations, so a relation naming it as an end reads
+% its sessions
+children = passChildren();
+for kX = find(strcmp(kinds, 'dated_manipulation') & compute)
+    entX = edgeTargets(docs(kX), 'entity_id');
+    for jX = 1:numel(entX)
+        addSessions(kX, endSessions(kX, entX{jX}), 'bare_date_manipulation');
+        reachedX = reach(kX, entX{jX}, logical(docs(kX).distributive));
+        for rX = 1:numel(reachedX)
+            addSessions(kX, endSessions(kX, reachedX{rX}), 'bare_date_manipulation');
         end
     end
 end
 
 % 6. a relation
 readings = cell(1, n);   % each document's reading, filled on first use
+framedBy = framedTimes();   % a session's times, found by their frame_id (stated only)
 for kX = find(strcmp(kinds, 'relation') & compute)
     relationSessions(kX);
 end
 
 % 7. an assertion: its entity's, and those its relations pass it to
-children = passChildren();
 for kX = find(strcmp(kinds, 'assertion') & compute)
     entX = edgeTargets(docs(kX), 'entity_id');
     for jX = 1:numel(entX)
@@ -269,13 +520,23 @@ end
 for kX = find(strcmp(kinds, 'value') & compute)
     read(kX, ['in:' ids{kX}]);
 end
-usedBy('value_id', {'interaction', 'assertion', 'relation'}, 'value');
+usedBy('value_id', {'interaction', 'dated_manipulation', 'assertion', 'relation'}, 'value');
 
-% 9. a data body: its owner's (a statement, a relation, or a value)
+% 9. a data body: its owner's (a statement, a relation, or a value); where
+% membership is stated, an owner carried whole as v1 gives its own
+% base.session_id (A BODY OWNED BY A CARRIED V1 DOCUMENT): v1 documents come
+% last in the order of the steps, so their derived sessions are not read
 for kX = find(strcmp(kinds, 'data_body') & compute)
     ownX = edgeTargets(docs(kX), 'owner_id');
     for jX = 1:numel(ownX)
-        addFrom(kX, lookupFor(kX, ownX{jX}), 'owner');
+        oX = lookupFor(kX, ownX{jX});
+        if stated && oX > 0 && strcmp(kinds{oX}, 'v1')
+            if ~isempty(char(docs(oX).v1Session))
+                addRow(kX, char(docs(oX).v1Session), 'owner');
+            end
+            continue;
+        end
+        addFrom(kX, oX, 'owner');
     end
 end
 
@@ -285,14 +546,15 @@ end
 for kX = find(ismember(kinds, {'method', 'coordinate_system'}) & compute)
     read(kX, ['in:' ids{kX}]);
 end
-usedBy('method_id', {'interaction', 'data_body', 'value'}, 'method');
-usedBy('coordinate_system_id', {'interaction', 'assertion', 'data_body', 'value'}, ...
+usedBy('method_id', {'interaction', 'dated_manipulation', 'data_body', 'value'}, 'method');
+usedBy('coordinate_system_id', {'interaction', 'dated_manipulation', 'assertion', ...
+    'data_body', 'value'}, ...
     'coordinate_system');
 for kX = find(strcmp(kinds, 'purpose') & compute)
     intX = edgeTargets(docs(kX), 'interaction_id');
     for jX = 1:numel(intX)
         iX = lookupFor(kX, intX{jX});
-        if iX > 0 && strcmp(kinds{iX}, 'interaction')
+        if iX > 0 && any(strcmp(kinds{iX}, {'interaction', 'dated_manipulation'}))
             addFrom(kX, iX, 'purpose');
         end
     end
@@ -338,7 +600,8 @@ depAllX = vertcat(cell(0, 2), depCellsX{:});
 deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
 
 % ---- nested helpers (they share mem, docs, kinds, steps, order, compute,
-% reads, ids, byId, report, readings, children and passes with the parent) ----
+% reads, ids, byId, report, readings, children, passes, place, stated, pulls,
+% pullVias, groupFramed and groupNamed with the parent) ----
 
     function usedBy(edgeName, userKinds, want)
         % every document of a USERKINDS kind naming a WANT document by
@@ -353,6 +616,73 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 if t > 0 && strcmp(kinds{t}, want)
                     addFrom(t, u, want);
                 end
+            end
+        end
+    end
+
+    function tf = isBareDateManipulation(m)
+        % an interaction M whose time is calendar-dated on no frame (see A
+        % BARE-DATE MANIPULATION): its own inline time, or a time it names by
+        % `time_reference_id`, is a date reading, or counts from one through
+        % its `origin_id` chain ([a calendar-dated unframed time belongs to
+        % its entity's sessions]); a time it names that is not in DOCS, or not
+        % a time_reference, or that has a frame, makes it not bare
+        tf = false;
+        if ~isempty(edgeTargets(docs(m), 'frame_id'))
+            return;
+        end
+        dated = isDateReading(docs(m).timeValue) || datedByOrigin(m, m);
+        tr = edgeTargets(docs(m), 'time_reference_id');
+        for i = 1:numel(tr)
+            t = lookupFor(m, tr{i});
+            if t == 0 || ~strcmp(kinds{t}, 'time_reference') ...
+                    || ~isempty(edgeTargets(docs(t), 'frame_id'))
+                return;
+            end
+            dated = dated || isDateReading(docs(t).timeValue) || datedByOrigin(m, t);
+        end
+        tf = dated;
+    end
+
+    function tf = datedByOrigin(r, t)
+        % [a calendar-dated unframed time belongs to its entity's sessions]:
+        % whether document T's `origin_id` chain, every time of it on no
+        % frame, ends at a calendar-dated time (a date reading), e.g. a time
+        % written before another (origin relation "precedes") whose origin is
+        % a dated time. Document R reads every time on the chain. A time not
+        % in DOCS, not a time_reference, or framed, ends the chain undated; a
+        % cycle ends it undated.
+        tf = false;
+        seen = t;
+        cur = t;
+        while true
+            og = edgeTargets(docs(cur), 'origin_id');
+            if isempty(og)
+                return;
+            end
+            nxt = lookupFor(r, og{1});
+            if nxt == 0 || any(seen == nxt) || ~strcmp(kinds{nxt}, 'time_reference') ...
+                    || ~isempty(edgeTargets(docs(nxt), 'frame_id'))
+                return;
+            end
+            if isDateReading(docs(nxt).timeValue)
+                tf = true;
+                return;
+            end
+            seen(end+1) = nxt; %#ok<AGROW>
+            cur = nxt;
+        end
+    end
+
+    function readTimes(r, m)
+        % document R read whether interaction M is bare-dated: M's times and
+        % their origin chains
+        datedByOrigin(r, m);
+        tr = edgeTargets(docs(m), 'time_reference_id');
+        for i = 1:numel(tr)
+            t = lookupFor(r, tr{i});
+            if t > 0
+                datedByOrigin(r, t);
             end
         end
     end
@@ -407,6 +737,180 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         end
     end
 
+    function walkRelations()
+        % THE WALK (5c). The entities walked are those derived here whose
+        % membership is still empty after steps 5 and 5a, and whose kind is
+        % not session-less. Each relation gives each walked end the sessions
+        % of the ends it is placed by (see THE WALK OF RELATIONS): a parent
+        % those of its children, an end of an undirected relation those of
+        % the other ends (both VIA relation_link), and, where the row says
+        % so, a child those of its parents (VIA relation_containment),
+        % repeated until nothing changes. A walked end reads the relation and
+        % every end it is placed by, found in DOCS or not, so the incremental
+        % upkeep widens its region to them (DEPS).
+        if ~stated
+            return;
+        end
+        pairs = zeros(0, 4);   % [walked entity, end it is placed by, relation, 1 link | 2 containment]
+        walked = false(1, n);
+        for e = find(strcmp(kinds, 'entity') & compute)
+            % THE WALK FILLS IN ONLY: an entity a group-framed interaction
+            % names has its own sessions (from that interaction, below)
+            walked(e) = isempty(mem{e}) && ~isSessionLessDoc(docs(e)) && ~groupNamed(e);
+        end
+        for r = find(strcmp(kinds, 'relation') & any(walked))
+            ch = edgeTargets(docs(r), 'child_id');
+            pa = edgeTargets(docs(r), 'parent_id');
+            rl = edgeTargets(docs(r), 'relatum_id');
+            both = placesBoth(docs(r).relation);
+            links = cell(0, 3);   % {receiving end, end it is placed by, how}
+            for a = 1:numel(pa)
+                for b = 1:numel(ch)
+                    links(end+1, :) = {pa{a}, ch{b}, 1}; %#ok<AGROW>
+                    if both
+                        links(end+1, :) = {ch{b}, pa{a}, 2}; %#ok<AGROW>
+                    end
+                end
+            end
+            for a = 1:numel(rl)
+                for b = 1:numel(rl)
+                    if a ~= b && ~strcmp(rl{a}, rl{b})
+                        links(end+1, :) = {rl{a}, rl{b}, 1}; %#ok<AGROW>
+                    end
+                end
+            end
+            for q = 1:size(links, 1)
+                e = lookup(links{q, 1});
+                if e == 0 || ~walked(e) || strcmp(links{q, 1}, links{q, 2})
+                    continue;
+                end
+                read(e, ids{r});
+                read(e, char(links{q, 2}));
+                o = lookup(links{q, 2});
+                if o > 0 && any(strcmp(kinds{o}, {'entity', 'epoch', 'session'}))
+                    pairs(end+1, :) = [e, o, r, links{q, 3}]; %#ok<AGROW>
+                end
+            end
+        end
+        % the statements framed by a group (A STATEMENT FRAMED BY A GROUP)
+        % take their sessions in the same loop as the walk, since a group's
+        % sessions come from the walk and a walked entity may take sessions
+        % from an entity such a statement names
+        vias = [{'relation_link', 'relation_containment'}, pullVias];
+        pairs = [pairs; pulls(:, 1:2), zeros(size(pulls, 1), 1), pulls(:, 3) + 2];
+        if isempty(pairs)
+            return;
+        end
+        changed = true;
+        while changed
+            changed = false;
+            for q = 1:size(pairs, 1)
+                e = pairs(q, 1);
+                o = pairs(q, 2);
+                if isempty(mem{o})
+                    continue;
+                end
+                before = size(mem{e}, 1);
+                addSessions(e, reshape(unique(mem{o}(:, 1)), 1, []), vias{pairs(q, 4)});
+                if size(mem{e}, 1) > before
+                    changed = true;
+                end
+            end
+        end
+        placed = walked & ~cellfun(@isempty, mem);
+        report.relation_walked = sum(placed);
+        for e = find(placed)
+            v = mem{e}(:, 2);
+            report.link_walked = report.link_walked + any(strcmp(v, 'relation_link'));
+            report.containment_walked = report.containment_walked + any(strcmp(v, 'relation_containment'));
+        end
+    end
+
+    function tf = framedByGroup(r, k)
+        % whether interaction K's time (inline, or a time it names) is
+        % framed by a group, read on behalf of document R (STATED only)
+        tf = false;
+        if ~stated
+            return;
+        end
+        fr = edgeTargets(docs(k), 'frame_id');
+        tr = edgeTargets(docs(k), 'time_reference_id');
+        for i = 1:numel(tr)
+            t = lookupFor(r, tr{i});
+            if t > 0 && strcmp(kinds{t}, 'time_reference')
+                fr = [fr, edgeTargets(docs(t), 'frame_id')]; %#ok<AGROW>
+            end
+        end
+        for i = 1:numel(fr)
+            g = lookupFor(r, fr{i});
+            if g > 0 && strcmp(kinds{g}, 'entity') ...
+                    && isVocab(docs(g).type, 'entity_type', 'group')
+                tf = true;
+                return;
+            end
+        end
+    end
+
+    function tf = placesBoth(term)
+        % whether the binding row of relation TERM places its child in its
+        % parent's sessions (PLACE.both), by node first, then by name
+        tf = false;
+        m = place.both;
+        if isstruct(term) && isscalar(term)
+            if isfield(term, 'node') && ~isempty(term.node) && isKey(m, char(term.node))
+                tf = true;
+                return;
+            end
+            if isfield(term, 'name') && ~isempty(term.name) && isKey(m, char(term.name))
+                tf = true;
+            end
+        elseif (ischar(term) || isstring(term)) && ~isempty(term) && isKey(m, char(term))
+            tf = true;
+        end
+    end
+
+    function tf = isSessionLessDoc(d)
+        % whether document D is of a kind the registry lists as session-less
+        tf = false;
+        sl = place.sessionLess;
+        chain = cellstr(d.chain);
+        if any(ismember(chain, sl.classes))
+            tf = true;
+            return;
+        end
+        t = d.type;
+        if iscell(t) && ~isempty(t); t = t{1}; end
+        if ~isstruct(t) || isempty(t)
+            return;
+        end
+        t = t(1);
+        if isfield(t, 'node') && ~isempty(t.node)
+            tf = any(strcmp(sl.type_nodes, char(t.node)));
+        elseif isfield(t, 'name') && ~isempty(t.name)
+            tf = any(strcmpi(sl.type_names, char(t.name)));
+        end
+    end
+
+    function participatesIn(k)
+        % an entity (the child) takes the session its participates_in
+        % relation K names (the parent)
+        child = edgeTargets(docs(k), 'child_id');
+        parent = edgeTargets(docs(k), 'parent_id');
+        for i = 1:numel(child)
+            e = lookup(child{i});
+            if e == 0 || ~strcmp(kinds{e}, 'entity')
+                continue;
+            end
+            read(e, ids{k});
+            for j = 1:numel(parent)
+                s = lookupFor(e, parent{j});
+                if s > 0 && strcmp(kinds{s}, 'session')
+                    addRow(e, parent{j}, 'participates_in');
+                end
+            end
+        end
+    end
+
     function k = lookup(id)
         k = 0;
         id = char(id);
@@ -443,18 +947,23 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
     function addFrames(k)
         f = edgeTargets(docs(k), 'frame_id');
         for i = 1:numel(f)
-            [sids, how] = frameSessions(k, f{i});
+            [sids, how, g] = frameSessions(k, f{i});
             switch how
                 case 'dataset'
                     report.dataset_frames = report.dataset_frames + 1;
                 case 'unresolved'
                     report.unresolved_frames = report.unresolved_frames + 1;
+                case 'group'
+                    % the group's sessions, once the walk has found them
+                    report.group_frames = report.group_frames + 1;
+                    pulls(end+1, :) = [k, g, 1];
+                    groupFramed(k) = true;
             end
             addSessions(k, sids, 'frame');
         end
     end
 
-    function [sids, how] = frameSessions(r, id)
+    function [sids, how, f] = frameSessions(r, id)
         sids = {};
         how = 'session';
         f = lookupFor(r, id);
@@ -469,6 +978,13 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 sids = memOf(r, f);
             case 'dataset'
                 how = 'dataset';
+            case 'entity'
+                % a group (STATED only): its sessions come from the walk
+                if stated && isVocab(docs(f).type, 'entity_type', 'group')
+                    how = 'group';
+                else
+                    how = 'unresolved';
+                end
             otherwise
                 how = 'unresolved';
         end
@@ -515,7 +1031,13 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         end
         mine = readingsOf(k, times);
         keep = false(1, numel(sids));
-        comparable = ~isempty(mine);
+        % a relation's time with a start and no end (a stay still open, e.g.
+        % a patch on a plate never filmed) is not an instant: whether it
+        % overlaps a session cannot be decided (T17 amendment), so it falls
+        % back to every session of its ends ([a timed relation falls back to
+        % all its ends' sessions]). An interaction's instant is unaffected:
+        % this is the relation's own time only.
+        comparable = ~isempty(mine) && ~anyOpenEnded(k, times);
         for i = 1:numel(sids)
             if ~comparable
                 break;
@@ -523,7 +1045,18 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             s = lookupFor(k, sids{i});
             theirs = {};
             if s > 0
-                theirs = readingsOf(k, edgeTargets(docs(s), 'time_reference_id'));
+                % the session's times: those it names (the old shape) and
+                % those framed by it ([a session's extent is framed by the
+                % session]; as [times are linked from the time, not the
+                % epoch] finds an epoch's)
+                own = edgeTargets(docs(s), 'time_reference_id');
+                if stated
+                    read(k, ['in:' sids{i}]);
+                end
+                if isKey(framedBy, sids{i})
+                    own = unique([own, framedBy(sids{i})], 'stable');
+                end
+                theirs = readingsOf(k, own);
             end
             [same, over] = compareReadings(mine, theirs);
             if ~same
@@ -554,6 +1087,33 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 out{end+1} = v; %#ok<AGROW>
             end
         end
+    end
+
+    function tf = anyOpenEnded(r, timeIds)
+        % true when any of the times TIMEIDS has a start and no end
+        tf = false;
+        for i = 1:numel(timeIds)
+            t = lookupFor(r, timeIds{i});
+            if t == 0
+                continue;
+            end
+            v = docs(t).timeValue;
+            if ~isstruct(v) || ~isscalar(v) || ~isfield(v, 'start') || ~isstruct(v.start) ...
+                    || ~isscalar(v.start)
+                continue;
+            end
+            if ~isfield(v, 'end') || ~isstruct(v.end) || ~isscalar(v.end) || ~hasPoint(v.end)
+                tf = true;
+                return;
+            end
+        end
+    end
+
+    function tf = hasPoint(p)
+        % does the time point P state a date-time or a number of seconds?
+        tf = (isfield(p, 'datetime') && ~isempty(p.datetime)) || ...
+            (isfield(p, 'seconds') && isnumeric(p.seconds) && isscalar(p.seconds) ...
+            && isfinite(p.seconds));
     end
 
     function r = readingOf(t)
@@ -605,6 +1165,22 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 key = ['frame:' strjoin(frames, ',') '|owner:' strjoin(sort(owner), ',')];
             end
             r = {key, lo, hi};
+        end
+    end
+
+    function m = framedTimes()
+        % frame id -> the ids of the time_reference documents framed by it
+        % (empty unless membership is stated)
+        m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+        for i = find(strcmp(kinds, 'time_reference') & stated)
+            f = edgeTargets(docs(i), 'frame_id');
+            for j = 1:numel(f)
+                if isKey(m, f{j})
+                    m(f{j}) = [m(f{j}), ids(i)];
+                else
+                    m(f{j}) = ids(i);
+                end
+            end
         end
     end
 
@@ -738,6 +1314,8 @@ switch kind
         s = 6;
     case 'assertion'
         s = 7;
+    case 'dated_manipulation'
+        s = 5.5;   % after the entities it reads, before the relations that read it
     case 'value'
         s = 8;
     case 'data_body'
@@ -749,6 +1327,16 @@ switch kind
     otherwise
         s = 0;
 end
+end
+
+function tf = isDateReading(v)
+% a reading whose start is a date (`datetime`), not seconds
+tf = false;
+if iscell(v) && ~isempty(v); v = v{1}; end
+if ~isstruct(v) || isempty(v); return; end
+v = v(1);
+tf = isfield(v, 'start') && isstruct(v.start) && ~isempty(v.start) ...
+    && isfield(v.start, 'datetime') && ~isempty(v.start(1).datetime);
 end
 
 function tf = isVocab(term, kind, handle)

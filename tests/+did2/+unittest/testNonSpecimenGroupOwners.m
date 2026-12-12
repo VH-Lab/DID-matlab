@@ -34,6 +34,17 @@ function tests = testNonSpecimenGroupOwners
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: this file's v1 rigs are fixtures whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 function testEachNonSpecimenGroupHasItsOwnOwner(testCase)
 [~, result, rep] = groupBatch(testCase, 'ns_a', 'c1', true);
 % denominators first
@@ -241,7 +252,7 @@ ids = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if strcmp(char(d.document_class.class_name), 'opaque_body') ...
-            && strcmp(char(did2.document.blockOf(d, 'data_body').filename), slot)
+            && strcmp(char(did2.document.blockOf(d, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), slot)
         ids = [ids, depVals(d, 'owner_id')]; %#ok<AGROW>
     end
 end
@@ -364,7 +375,13 @@ v1.document_class = struct('class_name', 'element', 'class_version', '1.0.0', ..
 v1.depends_on = struct('name', {'subject_id'}, 'value', {subjectId});
 v1.base = struct('id', id, 'session_id', sid, 'name', '', ...
     'datestamp', '2024-06-01T12:00:00.000Z');
-v1.element = struct('ndi_element_class', 'ndi.probe.timeseries.mfdaq', ...
+% the class NDI writes for the type (probetype2object.json): [element class
+% not rebuilt is carried] (Jess Haley, 2026-12-11) carries an element whose
+% class does not rebuild, so a fixed ndi.probe.timeseries.mfdaq would carry
+% every stimulator fixture
+ndiClass = did2.convert.elementClassOfKind('probe', type);
+if isempty(ndiClass); ndiClass = 'ndi.probe.timeseries.mfdaq'; end
+v1.element = struct('ndi_element_class', ndiClass, ...
     'name', name, 'reference', reference, 'type', type, 'direct', 1);
 end
 
@@ -448,7 +465,7 @@ ids = {};
 for k = 1:numel(result.migrated)
     d = result.migrated{k}.toStruct();
     if strcmp(char(d.document_class.class_name), 'opaque_body') ...
-            && strcmp(char(did2.document.blockOf(d, 'data_body').filename), slot)
+            && strcmp(char(did2.document.blockOf(d, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), slot)
         ids = depVals(d, 'owner_id');
         return;
     end

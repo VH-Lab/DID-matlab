@@ -229,7 +229,7 @@ for k = 1:numel(srcBodies)
     if isempty(hits); continue; end
     report.v1_documents_with_string = report.v1_documents_with_string + 1;
     report.v1_strings_read = report.v1_strings_read + numel(hits);
-    sid = did2.schema.cache.sessionIdOf(b);
+    sid = did2.convert.sessionOf(b);
     crow = classRows(cn);
     crow.documents_with_string = crow.documents_with_string + 1;
     for j = 1:numel(hits)
@@ -260,7 +260,7 @@ stillString = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 asEpochDoc  = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(dstBodies)
     b   = dstBodies{k};
-    sid = did2.schema.cache.sessionIdOf(b);
+    sid = did2.convert.sessionOf(b);
     hits = did2.validate.epochStrings(b);
     for j = 1:numel(hits)
         stillString(pairKey(sid, hits(j).value)) = true;
@@ -391,10 +391,11 @@ lid = '';
 switch classNameOf(b)
     case 'entity'
         ent = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
-        if ~(isstruct(ent) && isscalar(ent) && isfield(ent, 'type'))
+        et = did2.document.entityTypeOf(b);   % `entity_type`, or `type` before the rename
+        if ~(isstruct(ent) && isscalar(ent) && ~isempty(et))
             return;
         end
-        if ~strcmp(did2.build.vocabularyHandle('entity_type', ent.type), 'epoch')
+        if ~strcmp(did2.build.vocabularyHandle('entity_type', et), 'epoch')
             return;
         end
         tf = true;

@@ -268,7 +268,15 @@ function testTheOtherFourEdgesAreUntouched(testCase)
 % input, the unit's spike times for the response's epoch.
 [~, leaf] = foldPair(testCase, 'F1');
 verifyEqual(testCase, depValue(leaf, 'entity_id'),      'elem_9c027e');
-verifyEqual(testCase, depValue(leaf, 'instrument_id'),  'stim_5daa03');
+% the stimulator: the response's own instrument_id where the schema declares
+% one on a calculation; else none, the presentation keeps it ([a response
+% reaches its stimulator through its presentation], [no rig edges on
+% calculations], Jess Haley, 2026-12-11)
+if did2.convert.declaresEdge('calculation', 'instrument_id')
+    verifyEqual(testCase, depValue(leaf, 'instrument_id'), 'stim_5daa03');
+else
+    verifyEmpty(testCase, depValue(leaf, 'instrument_id'));
+end
 verifyEqual(testCase, inputSet(leaf), sort({'pres_b671ff', SPIKES_ID()}));
 verifyNotEmpty(testCase, depValue(leaf, 'time_reference_id'));
 end

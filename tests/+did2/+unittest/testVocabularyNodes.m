@@ -50,7 +50,13 @@ function testEveryNodeIsInTheSchemasBoundSet(testCase)
 % the code's map names only nodes the loaded schema binds (by node), so a
 % writer's handle always finds its row
 c = did2.schema.cache.shared();
-for spec = {{'directed_relation', 'relation', 'relation'}, {'entity', 'type', 'entity_type'}}
+% the entity's type field: `type`, or `entity_type` once did-schema renames it
+% ([timestamps, entity_type and text_kind], Jess Haley, 2026-12-01)
+typeField = 'type';
+if ~isempty(boundValues(c, 'entity', 'entity_type'))
+    typeField = 'entity_type';
+end
+for spec = {{'directed_relation', 'relation', 'relation'}, {'entity', typeField, 'entity_type'}}
     s = spec{1};
     bound = boundNodes(c, s{1}, s{2});
     if isempty(bound)
@@ -112,7 +118,7 @@ verifyEqual(testCase, did2.document.blockOf(rel, 'directed_relation').relation.n
     boundName(did2.schema.cache.shared(), 'directed_relation', 'relation', 'RO:0002350'));
 ent = did2.build.document('entity', struct('type', did2.build.term('', 'epoch'), ...
     'local_identifier', 'e1'), 'SessionId', sid);
-verifyEqual(testCase, did2.document.blockOf(ent, 'entity').type.node, 'EMPTY:0000383');
+verifyEqual(testCase, did2.document.entityTypeOf(ent).node, 'EMPTY:0000383');
 end
 
 function testAHandleStillFindsItsRowWhenTheSchemaStoresTheLabel(testCase)
@@ -216,7 +222,7 @@ verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ...
     struct('node', 'OBI:0001876', 'name', 'cell culture')), 'culture');
 ent = did2.build.document('entity', struct('type', did2.build.term('', 'culture'), ...
     'local_identifier', 'c1'), 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, did2.document.blockOf(ent, 'entity').type.node, 'OBI:0001876');
+verifyEqual(testCase, did2.document.entityTypeOf(ent).node, 'OBI:0001876');
 end
 
 function testCultureHasNoNodeWhileTheSchemaBindsNone(testCase)
@@ -232,9 +238,9 @@ verifyTrue(testCase, did2.build.isVocabulary(struct('node', '', 'name', 'culture
     'entity_type', 'culture'));
 ent = did2.build.document('entity', struct('type', did2.build.term('', 'culture'), ...
     'local_identifier', 'c1'), 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyFalse(testCase, isfield(ent.entity.type, 'node') && ~isempty(ent.entity.type.node), ...
+verifyFalse(testCase, isfield(did2.document.entityTypeOf(ent), 'node') && ~isempty(did2.document.entityTypeOf(ent).node), ...
     'no node is written while the schema binds none');
-verifyEqual(testCase, char(ent.entity.type.name), 'culture');
+verifyEqual(testCase, char(did2.document.entityTypeOf(ent).name), 'culture');
 % [culture renamed cell culture] (Jess Haley, 2026-11-10): a node-less
 % document named "cell culture" matches too, and answers the handle
 verifyTrue(testCase, did2.build.isVocabulary(struct('node', '', 'name', 'cell culture'), ...
@@ -261,16 +267,22 @@ verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', ...
     struct('node', '', 'name', 'cell culture')), 'culture');
 ent = did2.build.document('entity', struct('type', did2.build.term('', 'culture'), ...
     'local_identifier', 'c1'), 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, did2.document.blockOf(ent, 'entity').type.node, 'OBI:0001876');
-verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').type.name), 'cell culture');
+verifyEqual(testCase, did2.document.entityTypeOf(ent).node, 'OBI:0001876');
+verifyEqual(testCase, char(did2.document.entityTypeOf(ent).name), 'cell culture');
 end
 
 function n = cultureRowNode(c)
 % the node of the schema's culture row, named "culture" (before did-schema
 % #320) or "cell culture" (after, [culture renamed cell culture])
-n = boundNodeNamed(c, 'entity', 'type', 'culture');
+% the entity's type field: `type`, or `entity_type` once did-schema renames it
+% ([timestamps, entity_type and text_kind], Jess Haley, 2026-12-01)
+f = 'type';
+if ~isempty(boundValues(c, 'entity', 'entity_type'))
+    f = 'entity_type';
+end
+n = boundNodeNamed(c, 'entity', f, 'culture');
 if isempty(n)
-    n = boundNodeNamed(c, 'entity', 'type', 'cell culture');
+    n = boundNodeNamed(c, 'entity', f, 'cell culture');
 end
 end
 

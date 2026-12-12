@@ -70,7 +70,7 @@ docOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 countOf = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
     if ~isSessionDocument(bodies{k}, classes{k}); continue; end
-    sid = did2.schema.cache.sessionIdOf(bodies{k});
+    sid = did2.convert.sessionOf(bodies{k});
     id = baseField(bodies{k}, 'id');
     if isempty(sid) || isempty(id); continue; end
     if isKey(countOf, sid)
@@ -84,7 +84,7 @@ end
 for j = 1:numel(marked)
     k = marked(j);
     b = removeEdge(bodies{k}, MARKER);
-    sid = did2.schema.cache.sessionIdOf(b);
+    sid = did2.convert.sessionOf(b);
     if isempty(sid) || ~isKey(countOf, sid)
         report.observations_without_session = report.observations_without_session + 1;
     elseif countOf(sid) > 1
@@ -121,11 +121,10 @@ end
 if ~strcmp(cls, 'entity') || ~isstruct(b)
     return;
 end
-e = did2.document.blockOf(b, 'entity');   % either layout
-if isempty(e) || ~isfield(e, 'type')
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+if isempty(t)
     return;
 end
-t = e.type;
 if iscell(t) && ~isempty(t); t = t{1}; end
 if isstruct(t) || ischar(t) || isstring(t)
     tf = did2.build.isVocabulary(t, 'entity_type', 'session');   % by node (L2)

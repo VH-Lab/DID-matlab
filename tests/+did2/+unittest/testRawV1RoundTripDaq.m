@@ -53,6 +53,12 @@ end
 function setupOnce(testCase)
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+% the configuration shape: on a schema that keeps the configuration classes
+% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
+% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
+% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
+% tests the stated shape)
+did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 % ===================== the switch ======================================
@@ -489,7 +495,7 @@ function testTheRigsDeviceRoundTripsAndIsChecked(testCase)
 v1 = writerDaqsystem('vhvis_spike2', {'mdr_1'});
 docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
 classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), docs, 'UniformOutput', false);
-verifyEqual(testCase, classes, {did2.convert.acquisitionConfigurationClass(), 'software', 'device'});
+verifyEqual(testCase, classes, rigClasses({did2.convert.acquisitionConfigurationClass(), 'software', 'device'}));
 dev = docs{strcmp(classes, 'device')};
 verifyEqual(testCase, char(did2.document.blockOf(dev, 'entity').name), 'vhvis_spike2');
 verifyTrue(testCase, ~isfield(did2.document.blockOf(dev, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(dev, 'entity').local_identifier), ...
@@ -527,6 +533,10 @@ function testTheConfigurationRoundTripsUnderEitherClassName(testCase)
 % did-schema renames the class, so the daqsystem round trip, and the sync
 % rule's (which finds its rigs through rigSystem), rebuild v1 exactly from a
 % configuration under either name.
+% the two migrations below and the round trips are one run for the session
+% ledger (did2.convert.sessionLedger 'pass'): where membership is stated the
+% second v1_to_v2 call must not forget the sessions the first one noted
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 names = did2.convert.acquisitionConfigurationNames();
 verifyEqual(testCase, names, {'acquisition_configuration', 'acquisition_system'});
 verifyTrue(testCase, all(cellfun(@did2.convert.isAcquisitionConfiguration, names)));
@@ -563,7 +573,7 @@ did2.unittest.helpers.acquisitionConfigurationSchema(testCase);
 v1 = writerDaqsystem('vhvis_spike2', {'mdr_1'});
 docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
 classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), docs, 'UniformOutput', false);
-verifyEqual(testCase, classes, {'acquisition_configuration', 'software', 'device'});
+verifyEqual(testCase, classes, rigClasses({'acquisition_configuration', 'software', 'device'}));
 cfg = docs{1};
 verifyEqual(testCase, char(did2.document.blockOf(cfg, 'acquisition_configuration').name), 'vhvis_spike2');
 verifyFalse(testCase, isfield(cfg, 'acquisition_system'));
@@ -1001,4 +1011,14 @@ function [batch, rule] = filefindBatch()
 %   its navigator and reader), and the rule, in one session.
 rule = writerSyncrule('rule_ff', 'ndi.time.syncrule.filefind', filefindParameters());
 batch = {writerDaqsystem('vhintan', {}), writerDaqsystem('vhvis_spike2', {'mdr_1'}), rule};
+end
+
+function c = rigClasses(c)
+% the classes a converted daqsystem emits: C, and, where the migration writes
+% it (did2.convert.writesParticipation), the rig device's "participates in"
+% relation to its session ([every rig states its session], Jess Haley,
+% 2026-12-11), which the round trip accounts for
+if did2.convert.writesParticipation()
+    c{end+1} = 'directed_relation';
+end
 end

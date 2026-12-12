@@ -73,7 +73,7 @@ for r = 1:numel(rows)
         req = cellstr(rows{r}.requires);
     end
     req = reshape(req, 1, []);
-    alt = ALTERNATIVES();
+    alt = ALTERNATIVES(opts.SchemaCache);
     ty = lower(char(rows{r}.type));
     for a = 1:size(alt, 1)
         if strcmp(ty, alt{a, 1})
@@ -105,13 +105,14 @@ for k = 1:numel(bodies)
         continue;
     end
     ent = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
+    et = did2.document.entityTypeOf(b);   % `entity_type`, or `type` before the rename
     report.entities_inspected = report.entities_inspected + 1;
     t = '';
-    if isfield(ent, 'type') && isstruct(ent.type) && isfield(ent.type, 'node') ...
-            && isKey(typeByNode, lower(strtrim(char(ent.type.node))))
-        t = typeByNode(lower(strtrim(char(ent.type.node))));
-    elseif isfield(ent, 'type') && isstruct(ent.type) && isfield(ent.type, 'name')
-        t = lower(strtrim(char(ent.type.name)));
+    if isstruct(et) && isfield(et, 'node') ...
+            && isKey(typeByNode, lower(strtrim(char(et.node))))
+        t = typeByNode(lower(strtrim(char(et.node))));
+    elseif isstruct(et) && isfield(et, 'name')
+        t = lower(strtrim(char(et.name)));
     end
     if isempty(t)
         report.entities_untyped = report.entities_untyped + 1;
@@ -143,9 +144,17 @@ for k = 1:numel(bodies)
 end
 end
 
-function a = ALTERNATIVES()
-% {entity type, required field, the fields any one of which satisfies it}
-a = {'organization', 'name', {'name', 'global_identifier'}};
+function a = ALTERNATIVES(cache)
+% {entity type, required field, the fields any one of which satisfies it}.
+% The identifier field is named as the schema names it: `global_identifiers`
+% on a flat schema that declares it ([field renames for consistency], Jess
+% Haley, 2026-12-01, did-schema #414; did2.schema.renamedField).
+gid = 'global_identifier';
+try
+    gid = did2.schema.renamedField('entity', gid, cache);
+catch
+end
+a = {'organization', 'name', {'name', gid}};
 end
 
 function rows = registryRows(cache)

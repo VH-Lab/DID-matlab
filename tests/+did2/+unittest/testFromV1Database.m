@@ -66,7 +66,7 @@ cleanup = onCleanup(@() db.close()); %#ok<NASGU>
 % the 3 migrated documents, the run's `migration` document and its report
 % ([migration record writer], Jess Haley, 2026-11-01: a DID-only run writes
 % its own record)
-verifyEqual(testCase, db.count(), 3 + 2);
+verifyEqual(testCase, db.count(), 3 + 2 + numel(result.migration_record.tool_ids));   % + the tool's software entity where the schema names it ([migration record restored])
 end
 
 % ---- dumbjsondb -> v2 ----
@@ -88,7 +88,7 @@ verifyEqual(testCase, result.summary.quarantine_count, 0);
 
 db = did2.database.sqlitedb(testCase.TestData.dstPath);
 cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-verifyEqual(testCase, db.count(), 2 + 2);   % + the migration record
+verifyEqual(testCase, db.count(), 2 + 2 + numel(result.migration_record.tool_ids));   % + the migration record (and its tool)
 end
 
 % ---- the migration record ----
@@ -117,16 +117,29 @@ m = db.get(rec.migration_id);
 verifyEqual(testCase, m.className(), 'migration');
 method = m.get('migration.method');
 verifyEqual(testCase, char(method.term.node), 'EDAM:operation_3434');
-names = arrayfun(@(p) char(p.variable.name), method.parameters, 'UniformOutput', false);
-% (the stored list reads back as a column)
-% INVERTED 2026-11-30 ([migration record writes no format parameters], Jess
-% Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
-% "source format" (did_v1) and "target format" (did_v2) parameters are no
-% longer written
-verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
-verifyEqual(testCase, char(method.parameters(1).text), 'DID-matlab');
 ms = m.toStruct();
-sid = ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id;
+if migrationDeclares('software_id')
+    % [migration record restored] (Jess Haley, 2026-12-11): the tool is the
+    % software entity the record names by software_id, written with it
+    verifyTrue(testCase, ~isfield(method, 'parameters') || isempty(method.parameters));
+    verifyNotEmpty(testCase, rec.tool_ids);
+    verifyEqual(testCase, edgeValue(ms, 'software_id'), rec.tool_ids{1});
+    verifyEqual(testCase, db.get(rec.tool_ids{1}).className(), 'entity');
+else
+    names = arrayfun(@(p) char(p.variable.name), method.parameters, 'UniformOutput', false);
+    % (the stored list reads back as a column)
+    % INVERTED 2026-11-30 ([migration record writes no format parameters], Jess
+    % Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+    % "source format" (did_v1) and "target format" (did_v2) parameters are no
+    % longer written
+    verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
+    verifyEqual(testCase, char(method.parameters(1).text), 'DID-matlab');
+end
+% the session the record belongs to: its stored session_id edge, or, on a
+% schema that states membership, the anchor the migration noted
+% (did2.convert.sessionOf; verifyNoStoredSession checks nothing is stored)
+verifyNoStoredSession(testCase, ms);
+sid = did2.convert.sessionOf(ms);
 verifyEqual(testCase, char(sid), 'aabb1122ccdd3344_9900aabbccddeeff', ...
     'no dataset in the run: the record points at the session');
 body = db.get(rec.report_id);
@@ -157,14 +170,16 @@ verifyNumElements(testCase, rec.report_ids, 2);
 verifyNumElements(testCase, rec.report, 2);
 db = did2.database.sqlitedb(testCase.TestData.dstPath);
 cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-verifyEqual(testCase, db.count(), 3 + 2 * 2, 'three documents, two records and two reports');
+verifyEqual(testCase, db.count(), 3 + 2 * 2 + numel(result.migration_record.tool_ids), ...
+    'three documents, two records and two reports (and the one tool both name)');
 anchors = cell(1, 2);
 docs = zeros(1, 2);
 for k = 1:2
     m = db.get(rec.migration_ids{k});
     verifyEqual(testCase, m.className(), 'migration');
     ms = m.toStruct();
-    anchors{k} = char(ms.depends_on(strcmp({ms.depends_on.name}, 'session_id')).document_id);
+    verifyNoStoredSession(testCase, ms);
+    anchors{k} = char(did2.convert.sessionOf(ms));
     bs = db.get(rec.report_ids{k}).toStruct();
     verifyEqual(testCase, char(bs.depends_on(strcmp({bs.depends_on.name}, 'owner_id')).document_id), ...
         rec.migration_ids{k}, 'each report is attached to its own record');
@@ -202,8 +217,14 @@ verifyEqual(testCase, [report(1).counts.documents, report(2).counts.documents], 
 for k = 1:2
     m = records{2 * k - 1}.toStruct();
     verifyEqual(testCase, m.document_class.class_name, 'migration');
-    verifyEqual(testCase, char(m.depends_on(strcmp({m.depends_on.name}, 'session_id')).document_id), ds{k});
+    verifyNoStoredSession(testCase, m);
+    verifyEqual(testCase, char(did2.convert.sessionOf(m)), ds{k});
     verifyEqual(testCase, report(k).counts.run.source_documents, 9);
+    if migrationDeclares('entity_id')
+        % [migration record restored] (Jess Haley, 2026-12-11): each record
+        % points at its dataset by entity_id, stored on the document
+        verifyEqual(testCase, edgeValue(m, 'entity_id'), ds{k});
+    end
 end
 verifyNotEqual(testCase, records{1}.get('base.id'), records{3}.get('base.id'));
 % a document belonging to neither dataset: not decided
@@ -225,16 +246,27 @@ testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 sid = 'se00000000000003_0000000000000003';
 docs = {entityDoc(sid, 'session', sid), ...
     entityDoc('ob00000000000003_0000000000000000', 'organism', sid)};
-[records, report] = did2.convert.migrationRecord(docs, 'Validate', false, ...
+[records, report, tools] = did2.convert.migrationRecord(docs, 'Validate', false, ...
     'Version', 'test');
 verifyNumElements(testCase, records, 2);
 verifyEqual(testCase, report.counts.documents, 2);
 m = records{1}.toStruct();
 verifyEqual(testCase, m.document_class.class_name, 'migration');
-p = did2.document.blockOf(m, 'migration').method.parameters;
-if isstruct(p); p = num2cell(p); end
-names = cellfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
-verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
+if migrationDeclares('software_id')
+    % [migration record restored] (Jess Haley, 2026-12-11): the tool is the
+    % software entity the record names, not text parameters
+    verifyMigrationTool(testCase, m, tools, 'DID-matlab@test');
+else
+    verifyEmpty(testCase, tools);
+    p = did2.document.blockOf(m, 'migration').method.parameters;
+    if isstruct(p); p = num2cell(p); end
+    names = cellfun(@(x) char(x.variable.name), p, 'UniformOutput', false);
+    verifyEqual(testCase, reshape(names, 1, []), {'software', 'version number'});
+end
+if migrationDeclares('entity_id')
+    verifyEqual(testCase, edgeValue(m, 'entity_id'), sid, ...
+        'the record points at the session it migrated (no dataset)');
+end
 verifyTrue(testCase, did2.schema.cache.strictMode('TermRegistry'), ...
     'the pass left the check on');
 verifyError(testCase, @() did2.build.parameter('source format', 'Text', 'did_v1'), ...
@@ -302,7 +334,7 @@ verifyEqual(testCase, result.summary.migrated_count, 1);
 
 db = did2.database.sqlitedb(testCase.TestData.dstPath);
 cleanup = onCleanup(@() db.close()); %#ok<NASGU>
-verifyEqual(testCase, db.count(), 1 + 2);   % + the migration record
+verifyEqual(testCase, db.count(), 1 + 2 + numel(result.migration_record.tool_ids));   % + the migration record (and its tool)
 end
 
 % ---- bad source ----
@@ -407,4 +439,65 @@ d.depends_on = struct('name', {'session_id', 'child_id', 'parent_id'}, ...
 d.base = struct('id', id, 'datestamp', '2024-06-01T12:00:00.000Z');
 d.directed_relation = struct('relation', struct('node', did2.build.vocabulary('relation', 'included_in'), ...
     'name', 'included in'));
+end
+
+function tf = migrationDeclares(edgeName)
+% whether the loaded schema's `migration` class declares EDGENAME
+tf = false;
+try
+    c = did2.schema.cache.shared().getClass('migration');
+catch
+    return;
+end
+if ~isfield(c, 'depends_on') || isempty(c.depends_on); return; end
+deps = c.depends_on;
+if isstruct(deps); deps = num2cell(deps); end
+tf = any(cellfun(@(d) isstruct(d) && isfield(d, 'name') && strcmp(char(d.name), edgeName), deps));
+end
+
+function v = edgeValue(ms, name)
+v = '';
+if ~isfield(ms, 'depends_on') || isempty(ms.depends_on); return; end
+hit = find(strcmp({ms.depends_on.name}, name), 1);
+if isempty(hit); return; end
+e = ms.depends_on(hit);
+if isfield(e, 'value'); v = char(e.value); elseif isfield(e, 'document_id'); v = char(e.document_id); end
+end
+
+function verifyMigrationTool(testCase, ms, tools, localId)
+% the record names the software entity of DID-matlab by software_id, states
+% no tool parameters, and TOOLS holds that entity and its version assertion
+swId = edgeValue(ms, 'software_id');
+verifyNotEmpty(testCase, swId, 'the record names its tool by software_id');
+meth = did2.document.blockOf(ms, 'migration').method;
+verifyTrue(testCase, ~isfield(meth, 'parameters') || isempty(meth.parameters), ...
+    'no text parameters name the tool');
+assertNumElements(testCase, tools, 2, 'the software entity and its version assertion');
+ent = tools{1}.toStruct();
+verifyEqual(testCase, char(did2.document.idOf(ent)), swId);
+verifyEqual(testCase, char(did2.document.blockOf(ent, 'entity').local_identifier), localId);
+eb = did2.document.blockOf(ent, 'entity');
+if isfield(eb, 'entity_type')
+    t = eb.entity_type;   % a flat schema ([timestamps, entity_type and text_kind])
+else
+    t = eb.type;
+end
+verifyEqual(testCase, char(t.node), 'IAO:0000010');
+end
+
+function verifyNoStoredSession(testCase, ms)
+% on a schema that states membership (did2.schema.cache/sessionIsStated;
+% [session membership is stated, not stored], Jess Haley, 2026-11-30) the
+% record stores no session_id, as a field or an edge; on any other schema
+% it stores exactly one session_id edge
+names = {};
+if isfield(ms, 'depends_on') && ~isempty(ms.depends_on)
+    names = {ms.depends_on.name};
+end
+if did2.schema.cache.shared().sessionIsStated()
+    verifyFalse(testCase, any(strcmp(names, 'session_id')), 'no session_id edge is stored');
+    verifyFalse(testCase, isfield(ms, 'session_id'), 'no session_id field is stored');
+elseif did2.schema.cache.shared().sessionIdIsEdge()
+    verifyEqual(testCase, nnz(strcmp(names, 'session_id')), 1, 'one session_id edge');
+end
 end

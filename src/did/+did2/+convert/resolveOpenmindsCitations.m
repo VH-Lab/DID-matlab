@@ -346,6 +346,9 @@ arguments
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % Ids this pass mints are derived from their source document's id and role,
 % counted in one context for the run (did2.convert.mintId; practice (b) of
 % [migration reliability practices], Jess Haley, 2026-10-26).
@@ -1509,7 +1512,7 @@ id = '';
 if isstruct(s) && ((isfield(s, 'base') && isstruct(s.base)) || isfield(s, 'id'))
     % the field, or the `session_id` edge that replaced it (did2.schema.cache.sessionIdOf);
     % nested or flat (idOf reads `base.id` or the top-level `id`)
-    id = did2.schema.cache.sessionIdOf(s);
+    id = did2.convert.sessionOf(s);
     if isempty(id) && ~isempty(did2.document.idOf(s))
         id = char(did2.document.idOf(s));
     end

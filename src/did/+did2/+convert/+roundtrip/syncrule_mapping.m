@@ -84,7 +84,14 @@ coeffs = getIn(kindCellOf(ca, 'polynomial'), 'coefficients');
 if isempty(coeffs)
     coeffs = getIn(did2.document.blockOf(ca, 'clock_alignment'), 'value', 'coefficients');
 end
+coeffs = coefficientVector(coeffs);
 cost = getIn(did2.document.blockOf(ca, 'clock_alignment'), 'cost');
+if isempty(cost)
+    % [field meanings batch 2] (3) (did-schema did_v2_go_forward_class_audit.md,
+    % Jess Haley, 2026-12-11): `cost` leaves `clock_alignment`, "the v1
+    % rebuild writes 1" (NDI's filematch and filefind rules fix it at 1)
+    cost = 1;
+end
 
 blk = struct();
 blk.cost = cost;
@@ -129,9 +136,17 @@ for k = find(~used(1:nOwn))
 end
 
 v1.document_class = struct('class_name', 'syncrule_mapping');
+% Once rigs are stated the alignment names its device relation
+% (`device_alignment_id`, [clock alignment edge names] (1)): that relation's id
+% is its v1 rule's for a filefind rule and a filematch rule's first pair
+% (did2.convert.rigAlignments); the v1 syncgraph keeps no id ([rig v1 ids by
+% own file; syncgraph rebuilt] (2)), so syncgraph_id is not rebuilt.
+ruleId = firstId(ca, 'clock_alignment_configuration_id');
+if isempty(ruleId)
+    ruleId = firstId(ca, 'device_alignment_id');
+end
 v1.depends_on = struct('name', {'syncgraph_id', 'syncrule_id'}, ...
-    'value', {firstId(ca, 'clock_alignment_policy_id'), ...
-    firstId(ca, 'clock_alignment_configuration_id')});
+    'value', {firstId(ca, 'clock_alignment_policy_id'), ruleId});
 v1.base = struct('id', base.id, 'session_id', base.session_id, ...
     'datestamp', base.datestamp);
 v1.syncrule_mapping = blk;
@@ -189,7 +204,7 @@ if isempty(epoch)
     why = 'no epoch entity holds its reference';
 else
     node.epoch_id = fieldText(did2.document.blockOf(epoch, 'entity'), 'local_identifier');
-    node.epoch_session_id = char(did2.schema.cache.sessionIdOf(epoch));
+    node.epoch_session_id = char(did2.convert.sessionOf(epoch));
 end
 
 % the acquisition system the reference is on, and its software. The referent
@@ -235,13 +250,20 @@ end
 % the epoch's manifest, read by the system's file navigator: the v1
 % epochfiles_ingested, or the ingestion_manifest the batch pass renamed it to
 navIds = edgeIds(sys, 'epoch_file_pattern_id');
+manifestEdge = 'epoch_file_pattern_id';
+if isempty(navIds) && strcmp(classNameOf(sys), 'entity')
+    % once rigs are stated a manifest names the rig's device
+    % (`acquisition_system_id`, [clock alignment edge names] (2))
+    navIds = {char(did2.document.idOf(sys))};
+    manifestEdge = 'acquisition_system_id';
+end
 for k = 1:numel(bodies)
     b = bodies{k};
     if isempty(navIds); break; end
     switch classNameOf(b)
         case 'epochfiles_ingested'
             if strcmp(fieldText(getIn(b, 'epochfiles_ingested'), 'epoch_id'), node.epoch_id) ...
-                    && strcmp(char(did2.schema.cache.sessionIdOf(b)), char(sessionId)) ...
+                    && strcmp(char(did2.convert.sessionOf(b)), char(sessionId)) ...
                     && any(strcmp(edgeIds(b, 'filenavigator_id'), navIds{1}))
                 node.epochprobemap = fieldText(b.epochfiles_ingested, 'epochprobemap');
                 used(k) = true;
@@ -249,7 +271,7 @@ for k = 1:numel(bodies)
             end
         case 'ingestion_manifest'
             if ~isempty(epoch) && any(strcmp(edgeIds(b, 'epoch_id'), char(did2.document.idOf(epoch)))) ...
-                    && any(strcmp(edgeIds(b, 'epoch_file_pattern_id'), navIds{1}))
+                    && any(strcmp(edgeIds(b, manifestEdge), navIds{1}))
                 [pm, bad, ~, deferredRows] = manifestProbemap(b, ctx);
                 node.epochprobemap = pm;
                 nDeferred = numel(deferredRows);
@@ -363,4 +385,23 @@ function id = firstId(body, name)
 ids = edgeIds(body, name);
 id = '';
 if ~isempty(ids); id = ids{1}; end
+end
+
+function c = coefficientVector(coeffs)
+%COEFFICIENTVECTOR The mapping's coefficients, highest power first.
+%   [a coefficient entry names its power] (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): "the v1 rebuild
+%   orders the entries by power, highest first". A matrix (the shape before)
+%   is read as it is.
+c = coeffs;
+if iscell(coeffs)
+    coeffs = [coeffs{:}];
+end
+if ~isstruct(coeffs) || ~isfield(coeffs, 'numeric') || ~isfield(coeffs, 'power')
+    return;
+end
+p = arrayfun(@(e) double(e.power), coeffs);
+v = arrayfun(@(e) double(e.numeric), coeffs);
+[~, order] = sort(p, 'descend');
+c = v(order);
 end

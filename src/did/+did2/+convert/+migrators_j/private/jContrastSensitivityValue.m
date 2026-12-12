@@ -42,7 +42,13 @@ function [value, valueAxes, dropped, meanPlusF1] = jContrastSensitivityValue(blo
 %   saturation_index element j. The value model has no per-fit spatial
 %   frequency field, so a fit's spatial frequency is its POSITION: the j-th
 %   fit of a variant is the one at the j-th position of the value's one
-%   spatial frequency dimension (whose covariate holds the frequencies). The
+%   spatial frequency dimension (whose covariate holds the frequencies).
+%   AMENDED 2026-12-11 ([contrast fits name their frequency], Decided by Jess
+%   Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): once the
+%   schema in use declares contrast_sensitivity.value.model_fit.conditions,
+%   each fit also names its frequency, one `conditions` entry {variable
+%   Spatial Frequency NCIT:C75389, numeric, unit cycles per degree (staged)};
+%   the order is kept, so a reader of either shape pairs them the same. The
 %   entries are written variant by variant (RB, RBN, RBNS), each in
 %   spatial-frequency order. A variant array that cannot be split that way (a
 %   parameters matrix whose columns are not one per spatial frequency, or more
@@ -166,6 +172,12 @@ fitC50 = halfMaximumName('model_fit');
 % [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03): see
 % NAMED BY TERM in the header
 named = jFitSymbolsDeclared('contrast_sensitivity');
+% [contrast fits name their frequency] (Decided by Jess Haley, 2026-12-11,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md): each fit names the
+% spatial frequency it was made at as a `conditions` entry, once the schema in
+% use declares it (siblings first); before, a fit is paired with its frequency
+% by its position in the list only
+nameFrequency = jSchemaHasPath('contrast_sensitivity', {'value', 'model_fit', 'conditions'});
 [~, contrast] = did2.convert.tuningFitModels('contrast');
 response = jResponseVariable([]);   % as jCalculation states the variable
 variants = {'RB', 'RBN', 'RBNS'};
@@ -245,6 +257,12 @@ for i = 1:numel(variants)
         if named
             % the fit's variables: contrast (`c`) and the response (`R`)
             entry = jFitVariables(entry, row, contrast, response, []);
+        end
+        if nameFrequency && isnumeric(sf) && numel(sf) == n
+            entry.conditions = did2.build.list(struct( ...
+                'variable', did2.convert.registeredTerm('NCIT:C75389', 'Spatial Frequency'), ...
+                'numeric', double(sf(j)), ...
+                'unit', did2.convert.registeredTerm('', 'cycles per degree')));
         end
         for m = 1:numel(metrics)
             if isempty(pieces{m}); continue; end

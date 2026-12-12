@@ -156,6 +156,18 @@ if jRawCarry('syncgraph', src, collision, unplaced, 'carry-100')
     return;
 end
 
+% [rig v1 ids by own file; syncgraph rebuilt] (2) (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
+% retires `clock_alignment_policy` (did2.convert.rigsAreStated) "a v1
+% `syncgraph` keeps no id under [a rebuilt document may lose its id]: its rule
+% list is rebuilt as the session's rig relations, its class name is not stored
+% (T22)". Pass 1 leaves it as it is; did2.convert.resolveClockAlignment lists
+% it as not migrated, once the batch is whole.
+if did2.convert.rigsAreStated()
+    bodies = {src};
+    return;
+end
+
 block = struct();
 if isfield(preBody, 'syncgraph') && isstruct(preBody.syncgraph)
     block = preBody.syncgraph;

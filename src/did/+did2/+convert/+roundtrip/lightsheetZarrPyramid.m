@@ -93,6 +93,19 @@ if ~isempty(at)
     label = notes(1:at(end) - 1);
     tail = notes(at(end) + numel(SEPARATOR):end);
 end
+% [notes are not storage] (Jess Haley, 2026-12-11): the NGFF name and type
+% the migrator carried in the run's migration report (fields pyramid_name and
+% pyramid_type), when no batch pass placed them in a store body; an
+% observation migrated before holds them in the notes tail above
+cf = did2.convert.migrationReport('carriedFields', obsId);
+for nm = {'pyramid_name', 'name'; 'pyramid_type', 'type'}'
+    if isempty(cf); break; end
+    hit = find(strcmp({cf.field}, nm{1}), 1);
+    if ~isempty(hit) && ~isempty(cf(hit).value)
+        tail = [tail '; ' sprintf('NGFF multiscales %s "%s"', nm{2}, ...
+            char(string(cf(hit).value)))]; %#ok<AGROW>
+    end
+end
 % a pyramid with no source file: its own file-less store body carries the text
 for k = 1:n
     if ~used(k) && strcmp(classNameOf(bodies{k}), 'opaque_body') ...

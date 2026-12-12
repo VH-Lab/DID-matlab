@@ -104,7 +104,9 @@ function bodies = daqmetadatareader(preBody)
 %     base.id, session_id, datestamp  -> the epoch_parameter_reader's
 %     base.name                       -> not written (the writer leaves '')
 %     ndi_daqmetadatareader_class     -> the software entity's name
-%     tab_separated_file_parameter    -> file_regex
+%     tab_separated_file_parameter    -> file_regex (file_patterns, a
+%                                        one-entry list, on a flat schema
+%                                        that renames it)
 %
 %   What the renamed path would have discarded is carried, carry-100, as
 %   before; a field or edge no part of this migrator reads now carries the
@@ -121,6 +123,16 @@ src = preBody;
     {{'ndi_daqmetadatareader_class', 'tab_separated_file_parameter'}}), {});
 if jRawCarry('daqmetadatareader', src, collision, unplaced, 'carry-100')
     bodies = {src};
+    return;
+end
+
+% [rig v1 ids go to their assertions] (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
+% retires `epoch_parameter_reader` the metadata reader's id goes to the format
+% assertion of the file it reads (jRigSuccessor); [PRED rigs settled] (1): a
+% RayoLabStims reader keeps no id.
+if did2.convert.rigsAreStated()
+    bodies = jRigSuccessor(preBody, src, 'daqmetadatareader');
     return;
 end
 
@@ -157,8 +169,18 @@ end
 % the tab-separated file parameter is its `file_regex`.
 edges = struct();
 if ~isempty(swId); edges.software_id = swId; end
+% [field renames for consistency] (Jess Haley, 2026-12-01, did-schema #414):
+% on a flat schema that declares it, `file_patterns`, a one-entry list
+% (did2.schema.renamedField); `file_regex`, the char, otherwise.
 f = struct();
-if ~isempty(filePattern); f.file_regex = filePattern; end
+if ~isempty(filePattern)
+    name = did2.schema.renamedField('epoch_parameter_reader', 'file_regex');
+    if strcmp(name, 'file_regex')
+        f.file_regex = filePattern;
+    else
+        f.(name) = {filePattern};
+    end
+end
 o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 reader = did2.build.document('epoch_parameter_reader', f, o{:});
 bodies = [{reader}, software];

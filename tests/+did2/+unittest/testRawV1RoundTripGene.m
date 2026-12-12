@@ -29,7 +29,9 @@ function tests = testRawV1RoundTripGene
 %   (testGeneList* below); since 2026-11-07 ([gene-list facts split],
 %   [gene-list history entities]) its two namespaces are conditions on that
 %   body and its annotation and assembly are Data Set entities it is derived
-%   from. geneListMapping CONVERTS on a schema that declares
+%   from. A standalone geneExpression is malformed since 2026-12-11 ([section-only
+%   classes fold in]): testAStandaloneGeneExpressionIsMalformed. geneListMapping
+%   CONVERTS on a schema that declares
 %   the covariate `index` (and, for a symmetric mapping, `relatum_id`): a
 %   relation between the two lists, a `logical` or `score` value and
 %   mapping.tsv as its opaque_body (testGeneListMapping* below, on a schema
@@ -98,6 +100,23 @@ v1.spatialGeneExpressionROI.area = 12;
 verifyCarried(testCase, v1, 'spatialGeneExpressionROI.area');
 v1 = did2.unittest.helpers.setDependency(roi(), 'subject_id', '41268b6f5c6a3d4e_6e00000000000001');
 verifyCarried(testCase, v1, 'depends_on(subject_id)');
+end
+
+function testAStandaloneGeneExpressionIsMalformed(testCase)
+% Decided by Jess Haley, 2026-12-11 [section-only classes fold in]: a
+% `geneExpression` only ever appears as a section of a
+% spatialGeneExpressionPyramid, so a standalone one (the template's own values,
+% no writer makes one) is malformed: carried whole as v1 under carry-100 and
+% reported by id with the reason. It passed through under its migrator before.
+v1 = geneExpression();
+out = did2.convert.v1_to_v2({v1}, 'Validate', true, 'TargetVersion', 'did_v2');
+verifyEmpty(testCase, out.quarantine);
+verifyFalse(testCase, any(strcmp(did2.convert.rawV1Classes(), 'geneExpression')));
+verifyTrue(testCase, out.source_outputs(1).carried);
+verifyEqual(testCase, out.summary.legacy_ndi_document.bodies_carried_parent_only, 1);
+d = out.summary.migration_notes.carried_as_v1.distinct_details{1};
+verifyTrue(testCase, startsWith(d, '[carry-100] malformed: geneExpression only appears'), d);
+verifyTrue(testCase, contains(d, 'spatialGeneExpressionPyramid'), d);
 end
 
 function testTheROIIsNoLongerQuarantined(testCase)
@@ -188,7 +207,7 @@ rels = docs(strcmp(names, 'directed_relation'));
 entNames = cellfun(@(e) did2.document.blockOf(e, 'entity').name, ents, 'UniformOutput', false);
 verifyEqual(testCase, sort(entNames), {'GRCm39', 'Xenium panel v1'});
 for k = 1:2
-    verifyEqual(testCase, did2.document.blockOf(ents{k}, 'entity').type.node, 'NCIT:C47824');
+    verifyEqual(testCase, did2.document.entityTypeOf(ents{k}).node, 'NCIT:C47824');
 end
 ann = ents{strcmp(entNames, 'Xenium panel v1')};
 asm = ents{strcmp(entNames, 'GRCm39')};
@@ -255,8 +274,8 @@ out = runRaw(v1);
 verifyNumElements(testCase, records, 2);
 verifyNumElements(testCase, report, 1);
 m = records{1}.toStruct();
-verifyEqual(testCase, char(m.depends_on(strcmp({m.depends_on.name}, 'session_id')).document_id), ...
-    char(v1.base.session_id));
+verifyEqual(testCase, char(did2.convert.sessionOf(m)), ...
+    char(v1.base.session_id));   % the stored edge, or the noted session where membership is stated
 end
 
 function testGeneListRoundTrip(testCase)
@@ -506,7 +525,6 @@ f = { ...
     'spatialGeneExpressionCells, makeCells', cells(), 'spatialGeneExpressionCells', ...
         'spatial_gene_expression_cells'; ...
     'cellTypeLabels, makeCellTypeLabels', cellTypeLabels(), 'cellTypeLabels', 'cell_type_labels'; ...
-    'geneExpression, template', geneExpression(), 'geneExpression', 'gene_expression'; ...
     'geneListMapping, template', geneListMapping(), 'geneListMapping', 'gene_list_mapping'; ...
     'spatialGeneExpressionROI, makeROI', roi(), 'spatialGeneExpressionROI', ...
         'spatial_gene_expression_roi'};

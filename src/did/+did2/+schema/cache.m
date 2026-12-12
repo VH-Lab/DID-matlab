@@ -805,10 +805,11 @@ classdef cache < handle
                 obj
             end
             tf = false;
-            if ~obj.hasClass('base')
+            root = obj.rootClassName();
+            if isempty(root)
                 return;
             end
-            s = obj.getClass('base');
+            s = obj.getClass(root);
             if ~isfield(s, 'depends_on') || isempty(s.depends_on)
                 return;
             end
@@ -817,6 +818,29 @@ classdef cache < handle
                 d = deps{k};
                 if isstruct(d) && isfield(d, 'name') && strcmp(char(d.name), 'session_id')
                     tf = true;
+                    return;
+                end
+            end
+        end
+
+        function name = rootClassName(obj)
+            % rootClassName - the schema's root class: `document` (did-schema
+            %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+            %   Haley, 2026-11-30 [flat document layout is the target]: "the
+            %   root class is `document`, declaring `id` and
+            %   `creation_timestamp` as top-level fields"), else `base` (the
+            %   name before the switch), whichever the loaded set holds with
+            %   no superclass. '' when neither is readable.
+            %
+            %   ASKED OF THE SCHEMA, as isFlat is, so one code base reads the
+            %   root of either schema.
+            arguments
+                obj
+            end
+            name = '';
+            for c = {'document', 'base'}
+                if obj.hasClass(c{1}) && isempty(obj.superclasses(c{1}))
+                    name = c{1};
                     return;
                 end
             end
@@ -843,6 +867,51 @@ classdef cache < handle
                 obj
             end
             tf = strcmp(obj.layout, 'flat');
+        end
+
+        function tf = sessionIsStated(obj)
+            % sessionIsStated - true when the loaded schema is flat (isFlat)
+            %   AND its root class (`base`, or `document` once the root is
+            %   renamed) declares no `session_id`, as a field or as an edge:
+            %   a document's sessions are then stated by its links, never
+            %   stored on it (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+            %   Decided by Jess Haley, 2026-11-30 [session membership is
+            %   stated, not stored]).
+            %
+            %   ASKED OF THE SCHEMA, as isFlat and sessionIdIsEdge are. On
+            %   did-schema `main` (no layout key, `session_id` an edge) and on
+            %   a flat schema that still declares the edge it is false, and
+            %   every writer writes the session id as today. When it is true,
+            %   did2.build.document accepts 'SessionId' and writes nothing
+            %   for it, and did2.convert.v1_to_v2 strips a v1 `base.session_id`
+            %   from each v2 body it emits. NDI-matlab mirrors this predicate
+            %   as ndi.v2.sessionIsStated.
+            arguments
+                obj
+            end
+            tf = false;
+            if ~obj.isFlat()
+                return;
+            end
+            for root = {'base', 'document'}
+                if ~obj.hasClass(root{1})
+                    continue;
+                end
+                s = obj.getClass(root{1});
+                for list = {'fields', 'depends_on'}
+                    if ~isfield(s, list{1}) || isempty(s.(list{1}))
+                        continue;
+                    end
+                    defs = did2.schema.cache.asCellOfDefs(s.(list{1}));
+                    for k = 1:numel(defs)
+                        d = defs{k};
+                        if isstruct(d) && isfield(d, 'name') && strcmp(char(d.name), 'session_id')
+                            return;
+                        end
+                    end
+                end
+            end
+            tf = true;
         end
 
         function [name, def, owner] = valueCellField(obj, className, kind)
@@ -3927,7 +3996,7 @@ classdef cache < handle
                     end
                 end
             end
-            if strcmp(blockClass, 'base')
+            if any(strcmp(blockClass, {'base', 'document'}))   % the root (rootClassName)
                 if isfield(block, 'id')
                     block.id = did.ido.unique_id();
                 end

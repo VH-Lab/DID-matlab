@@ -59,9 +59,11 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %       in the value], Decided by Jess Haley, 2026-11-10), else on the named
 %       calculation's own block.
 %     DROPPED   cellstr naming every v1 field this mapping has no home for
-%       (reported by the port, never silently): e.g. contrast fits'
-%       relative_max_gain / saturation_index / sensitivity, SF/TF's `abs`
-%       block, stimulus_tuningcurve's stimid / presentation numbers.
+%       (reported by the port, never silently): e.g. stimulus_tuningcurve's
+%       stimid / presentation numbers. A contrast fit's relative_max_gain /
+%       saturation_index / sensitivity go in the fit entry's `metrics` and
+%       SF/TF's `abs` block is folded as 'absolute value' fit entries (both
+%       below), once the schema in use declares them.
 %   The raw curve's per-trial responses keep BOTH halves NDI stores:
 %   `individual` / `control.individual` are keys x trials x 2 ([real, imag]
 %   last) when v1 carries the *_imaginary half, keys x trials otherwise (Jess
@@ -144,10 +146,15 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %
 %   CONTRAST METRICS ([contrast metrics added], 2026-10-27): a contrast fit's
 %   relative_max_gain, saturation_index and sensitivity (10 entries) go in the
-%   fit entry's `metrics`, named as on `contrast_sensitivity`. The fields are a
-%   did-schema change (Build pending there): each is written only when the
-%   schema in use declares it (jSchemaHasPath); until then it stays unplaced
-%   and carries the document (carry-056), as before.
+%   fit entry's `metrics`, named as on `contrast_sensitivity`. did-schema
+%   declares them (Built: did-schema 3a1b316, `tuning_curve.json`
+%   `value.model_fit.metrics`), so they are placed and carry nothing: Decided
+%   by Jess Haley, 2026-12-11 [calculator gaps closed] (did-schema
+%   did_v2_go_forward_class_audit.md) found every v1 result field placed and
+%   asked that this text stop calling them carry-056. Each is still written
+%   only when the schema in use declares it (jSchemaHasPath); only a schema
+%   that does not (one older than 3a1b316) leaves it unplaced, carrying the
+%   document (carry-056).
 %
 %   THE `abs` BLOCK ([absolute-value fits are fit entries], Decided by Jess
 %   Haley, 2026-10-28, with [interpolated values are a list], 2026-10-30): an
@@ -157,6 +164,17 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %   entries and its fitless as an interpolated_values entry of the SAME
 %   calculation, each with response_transform 'absolute value'. Its unplaced
 %   fields are listed in DROPPED under 'abs.'.
+%
+%   OPTS.LeafClass: the named calculation the result folds into. [one real
+%   class per calculator] (Decided by Jess Haley, 2026-12-11, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): once the schema in use
+%   declares the calculator's own block on that class (jResultBlock), the
+%   fit entries are checked against that block's `model_fit` (jFitPath): a
+%   metric the class does not declare stays unplaced and carries the
+%   document (carry-056), and the symbol and contrast-metric checks read the
+%   class. jCalculation places `significance` and `model_fit` (returned in
+%   VALUE, as before) and LEAFFIELDS in that block. '' (or a schema without
+%   the block): tuning_curve.value, as before.
 %
 %   OPTS.Rebuilt (family 'stimulus'): raw-curve fields the caller rebuilds
 %   from other documents, so they are placed ([tuning stimids rebuild]:
@@ -235,6 +253,7 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 arguments
     srcBlk
     family (1,:) char
+    opts.LeafClass (1,:) char = ''   % the named calculation (jResultBlock, jFitPath)
     opts.Rebuilt = {}
     opts.HalfHeight (1,1) logical = false
     opts.VariedParameters = {}
@@ -284,7 +303,17 @@ if ischar(rt) && ~isempty(rt)
     if ~isempty(h); value.harmonic = h; end
 end
 co = getf(props, {'coordinates'});
-if ischar(co) && ~isempty(co); value.coordinates = co; end
+if ischar(co) && ~isempty(co)
+    % [one type per value slot path] V1 (Decided by Jess Haley, 2026-12-02,
+    % did-schema did_v2_go_forward_class_audit.md): the closed list
+    % compass | cartesian is `angle_convention` once the schema in use
+    % declares it (did-schema #414); `coordinates` before
+    if jSchemaHasPath('tuning_curve', {'value', 'angle_convention'})
+        value.angle_convention = co;
+    else
+        value.coordinates = co;
+    end
+end
 % every other `properties` field was read by nothing and listed nowhere: it is
 % unplaced too ([generic stage is lossless], Jess Haley, 2026-10-25)
 readProps = {'response_units', 'responseUnits', 'response_type', 'responseType', 'coordinates'};
@@ -394,8 +423,8 @@ end
 % ---- model fits -------------------------------------------------------------
 % [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03; see NAMED
 % BY SYMBOL): what a fit of a model row needs to name its variables
-fitContext = struct('named', jFitSymbolsDeclared('tuning_curve'), ...
-    'response', response.variable, 'axes', valueAxes);
+fitContext = struct('named', fitSymbolsDeclared(opts.LeafClass), ...
+    'response', response.variable, 'axes', valueAxes, 'leafClass', opts.LeafClass);
 fits = {};
 names = fieldnames(srcBlk);
 for k = 1:numel(names)
@@ -422,7 +451,7 @@ if any(strcmp(family, {'sf', 'tf'}))
     [ab, abName] = getfn(srcBlk, {'abs'});
     if ~isempty(abName) && isstruct(ab) && isscalar(ab)
         absHandled = true;
-        [av, ~, alf, ad, aresp, aextra] = jTuningCurve(ab, family);
+        [av, ~, alf, ad, aresp, aextra] = jTuningCurve(ab, family, 'LeafClass', opts.LeafClass);
         dropped = [dropped, prefixed('abs.', ad)];
         % [a tuning curve from mean+F1 names its calculation]: an abs block's
         % response type has no home beside the absolute-value fits
@@ -953,7 +982,7 @@ if strcmp(family, 'contrast')
     for f = {'relative_max_gain', 'saturation_index', 'sensitivity'}
         [x, nm] = getfn(s, f);
         if isempty(nm) || ~isnumeric(x) || isempty(x) ...
-                || ~jSchemaHasPath('tuning_curve', {'value', 'model_fit', 'metrics', f{1}})
+                || ~jFitPath(ctx.leafClass, {'metrics', f{1}})
             continue;
         end
         if strcmp(f{1}, 'sensitivity')
@@ -964,6 +993,17 @@ if strcmp(family, 'contrast')
             continue;
         end
         used{end+1} = nm; %#ok<AGROW>
+    end
+end
+if ~isempty(jResultBlock(ctx.leafClass))
+    % [one real class per calculator] (Decided by Jess Haley, 2026-12-11):
+    % the class declares its own metrics; one it does not declare has no home
+    % and carries the document (carry-056), named by its v2 name
+    for f = reshape(fieldnames(m), 1, [])
+        if ~jFitPath(ctx.leafClass, {'metrics', f{1}})
+            m = rmfield(m, f{1});
+            dropped{end+1} = ['metrics.' f{1}]; %#ok<AGROW>
+        end
     end
 end
 if ~isempty(fieldnames(m)); e.metrics = m; end
@@ -984,6 +1024,14 @@ if isnumeric(y) && ~isempty(y) && ~isempty(xs) && all(cellfun(@numel, xs) == num
     used{end+1} = yn;
 end
 dropped = [dropped, reshape(stated(s, setdiff(fieldnames(s), [used, dropped])), 1, [])];
+end
+
+function tf = fitSymbolsDeclared(leafClass)
+% jFitSymbolsDeclared, asked where LEAFCLASS's fits go (jFitPath)
+tf = true;
+for list = {'coefficients', 'constraints', 'independent_variables', 'dependent_variable'}
+    tf = tf && jFitPath(leafClass, {list{1}, 'symbol'});
+end
 end
 
 function [p, ok, syms] = storedCoefficients(s, p, spec)

@@ -56,6 +56,15 @@ function tests = testMigratorsJClockAlignment
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: on a schema that keeps the configuration classes
+% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
+% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
+% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
+% tests the stated shape)
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 % ===================== fixtures (from the WRITER) ==========================
 
 function v1 = syncruleFixture(kind)
@@ -315,6 +324,43 @@ verifyEqual(testCase, p.number_fullpath_matches, 1);
 end
 
 
+% Decided by Jess Haley, 2026-12-11 (did-schema did_v2_go_forward_class_audit.md):
+% [rig clock alignment shape] (2) a `filefind` rule becomes a directed_relation
+% from daqsystem1's rig (child) to daqsystem2's rig (parent), its method the
+% synchronization file technique with number_fullpath_matches as a parameter,
+% and no file name; [clock alignment terms] (1) EMPTY:0000440, (2)
+% EMPTY:0000558. Once the batch pass has resolved the two systems
+% (resolved_acquisition_system_id, did2.convert.resolveClockAlignment), the
+% migrator writes it beside the configuration.
+function testAResolvedFilefindRuleRelatesItsTwoRigs(testCase)
+v1 = syncruleFixture('filefind');
+v1.depends_on = struct('name', {'resolved_acquisition_system_id', 'resolved_acquisition_system_id'}, ...
+    'value', {'sys_a', 'sys_b'});
+bodies = did2.convert.migrators_j.syncrule(v1);
+rels = bodies(cellfun(@(b) strcmp(did2.unittest.helpers.classKey(b), 'directed_relation'), bodies));
+assertNumElements(testCase, rels, 1, 'one rig relation');
+t = jsonencode(rels{1});
+verifyTrue(testCase, contains(t, '"EMPTY:0000440"'));
+verifyTrue(testCase, contains(t, '"EMPTY:0000558"'), 'the synchronization file technique');
+verifyTrue(testCase, contains(t, '"EMPTY:0000431"'), 'number_fullpath_matches as its setting');
+verifyFalse(testCase, contains(t, 'syncfile.txt'), 'the file name is not stored');
+deps = rels{1}.depends_on;
+child = edgeTarget(deps, 'child_id');
+parent = edgeTarget(deps, 'parent_id');
+verifyNotEmpty(testCase, child);
+verifyNotEqual(testCase, child, parent);
+% the stamped ends ARE the rigs' devices (resolveClockAlignment stamps each
+% acquisition_system's device_id), so the relation names them, not an id
+% minted from them, which no document holds
+verifyEqual(testCase, child, 'sys_a', 'daqsystem1''s rig is the child');
+verifyEqual(testCase, parent, 'sys_b', 'daqsystem2''s rig is the parent');
+% a filematch rule names no rigs and states no relation here (its direction
+% is a team question, did-schema #414)
+m = syncruleFixture('filematch');
+mb = did2.convert.migrators_j.syncrule(m);
+verifyFalse(testCase, any(cellfun(@(b) contains(jsonencode(b), '"EMPTY:0000440"'), mb)));
+end
+
 function testFilematchBecomesAChannellessConfiguration(testCase)
 % A filematch rule (no devices, a file criterion) folds to a channel-less
 % configuration + its software entity. UPDATED for #88: the criterion is a
@@ -357,7 +403,7 @@ out = runJ(syncgraphFixture({'rule_a', 'rule_b', 'rule_c'}));
 policy = findClass(testCase, out, 'clock_alignment_policy');
 verifyEqual(testCase, policy.get('base.id'), 'graph_0001', ...
     'base.id must survive, or syncrule_mapping.syncgraph_id and the live NDI query break');
-verifyEqual(testCase, depVal(policy, 'session_id'), 'sess_0001');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), 'sess_0001');
 end
 
 
@@ -369,7 +415,7 @@ v1.depends_on(end+1) = struct('name', 'session_document_id', 'value', 'sessdoc_1
 out = runJ(v1);
 policy = findClass(testCase, out, 'clock_alignment_policy');
 verifyEqual(testCase, policy.get('base.id'), 'graph_0001');
-verifyEqual(testCase, depVal(policy, 'session_id'), ...
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), ...
     did2.unittest.helpers.sessionDocumentId('sessdoc_1', 'sess_0001'), ...
     'the edge must name the session DOCUMENT, never base.session_id');
 verifyEqual(testCase, depVals(policy, 'clock_alignment_configuration_id'), ...
@@ -391,7 +437,7 @@ out = runJ(v1);
 policy = findClass(testCase, out, 'clock_alignment_policy');
 deps = depsOf(policy);
 verifyFalse(testCase, any(startsWith({deps.name}, 'clock_alignment_configuration_')));
-verifyEqual(testCase, depVal(policy, 'session_id'), ...
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), ...
     did2.unittest.helpers.sessionDocumentId('sessdoc_1', 'sess_0001'));
 end
 
@@ -639,7 +685,14 @@ report = did2.validate.references(out.migrated, 'KnownIds', ...
 % DENOMINATOR FIRST: an orphan count means nothing without the edges inspected.
 % 9: the handed-on syncrule is the v1 document ([handed-on are v1 as written], Jess Haley, 2026-11-03), whose
 % session is a base field, not an edge (it was 10 with a did_v2 passthrough)
-verifyGreaterThanOrEqual(testCase, report.edges_examined, 9);
+% Where membership is stated ([session membership is stated, not stored],
+% Jess Haley, 2026-11-30) the three migrated documents store no session_id
+% edge: 6.
+minEdges = 9;
+if did2.schema.cache.shared().sessionIsStated()
+    minEdges = 6;
+end
+verifyGreaterThanOrEqual(testCase, report.edges_examined, minEdges);
 if report.orphan_count > 0
     verifyFail(testCase, sprintf('%d orphan edge(s), first: %s.%s -> %s', ...
         report.orphan_count, report.orphans(1).doc_class, ...
@@ -833,5 +886,20 @@ v = {};
 deps = depsOf(doc);
 for k = 1:numel(deps)
     if strcmp(deps(k).name, name); v{end+1} = deps(k).value; end %#ok<AGROW>
+end
+end
+
+function v = edgeTarget(deps, name)
+%EDGETARGET One edge's target from a depends_on struct array: did2.build
+%   spells it `document_id` (did2.build.document), a raw v1-shaped edge `value`.
+v = '';
+d = deps(strcmp({deps.name}, name));
+if ~isscalar(d)
+    return;
+end
+if isfield(d, 'document_id') && ~isempty(d.document_id)
+    v = char(d.document_id);
+elseif isfield(d, 'value')
+    v = char(d.value);
 end
 end
