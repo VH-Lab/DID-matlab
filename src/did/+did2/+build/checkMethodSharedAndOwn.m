@@ -3,7 +3,7 @@ function checkMethodSharedAndOwn(statement, method, docs)
 %
 %   did2.build.checkMethodSharedAndOwn(STATEMENT, METHOD) raises
 %   did2:build:ruleViolated unless
-%     * STATEMENT's `method_id` edge names METHOD (its base.id),
+%     * STATEMENT's `method_id` edge names METHOD (its id),
 %     * STATEMENT's inline `method.term`, if it has an inline method, is empty,
 %       and
 %     * no variable of STATEMENT's inline `method.parameters` is also a
@@ -47,21 +47,10 @@ if ~isequal(named, {mid})
          'method given (%s).'], did2.document.idOf(statement), strjoin(named, ', '), mid);
 end
 inline = [];
-if isFlatDoc(statement)
-    % a flat statement: its inline method is its top-level `method`
-    if isfield(statement, 'method') && isstruct(statement.method) ...
-            && isscalar(statement.method)
-        inline = statement.method;
-    end
-else
-    for b = reshape(fieldnames(statement), 1, [])
-        blk = statement.(b{1});
-        if isstruct(blk) && isscalar(blk) && isfield(blk, 'method') && isstruct(blk.method) ...
-                && isscalar(blk.method)
-            inline = blk.method;
-            break;
-        end
-    end
+% a (flat) statement's inline method is its top-level `method`
+if isfield(statement, 'method') && isstruct(statement.method) ...
+        && isscalar(statement.method)
+    inline = statement.method;
 end
 if isempty(inline)
     return;
