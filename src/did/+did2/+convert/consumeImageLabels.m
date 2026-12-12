@@ -25,7 +25,8 @@ function [result, report] = consumeImageLabels(result, options)
 %       'image' or 'mask'); a map's label is kept (`kept_map`, its ids in
 %       `map_label_ids`), any other label is not touched (`not_an_image_label`)
 %     - its `document_id` names a document in the batch (`kept_target_absent`)
-%       that is not carried as v1 (`kept_target_carried`)
+%       that migrated to an observation or calculation, not one carried as v1
+%       or handed on in its v1 class (`kept_target_carried`)
 %     - that document's variable is the label's (`kept_variable_differs`
 %       otherwise: the image did not take its label)
 %
@@ -138,7 +139,10 @@ for k = 1:n
         continue;
     end
     img = structs{byId(target)};
-    if did2.schema.isV1Stamp(img, 'Explicit', true)
+    if did2.schema.isV1Stamp(img, 'Explicit', true) || ~isfield(img, 'document_class') ...
+            || ~any(strcmp(char(img.document_class.class_name), {'observation', 'calculation'}))
+        % carried: stamped did_v1, or handed on in its v1 class (a
+        % subject-less imageStack is passed through unstamped)
         report.kept_target_carried = report.kept_target_carried + 1;
         continue;
     end
