@@ -95,10 +95,7 @@ off = containers.Map('KeyType', 'char', 'ValueType', 'any');
 placed = containers.Map('KeyType', 'char', 'ValueType', 'any');   % class -> field -> block
 cache = [];
 try
-    c = did2.schema.cache.shared();
-    if c.isFlat()
-        cache = c;
-    end
+    cache = did2.schema.cache.shared();   % every v2 document is flat
 catch
 end
 for d = 1:numel(docs)

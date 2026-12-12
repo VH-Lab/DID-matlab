@@ -1,6 +1,6 @@
 function tests = testResolveDatasetEntitiesBothLayouts
 %TESTRESOLVEDATASETENTITIESBOTHLAYOUTS did2.convert.resolveDatasetEntities
-%   gives the same result on a nested schema and on a flat copy of it.
+%   on flat documents.
 %
 %   The pass read the entity type, local_identifier and global_identifier,
 %   the relation of a membership, and base.name through did2.document/get
@@ -14,9 +14,10 @@ function tests = testResolveDatasetEntitiesBothLayouts
 %
 %   The same v1 batch (a dataset_remote, two v1 session documents stored with
 %   the dataset, and a session_in_a_dataset naming a session that is not in
-%   the batch) is migrated and resolved once on the nested schema and once on
-%   a flat copy with kind cells (did2.unittest.helpers.flatLayoutSchema), and
-%   the two reports and outcomes are compared.
+%   the batch) is migrated and resolved on a copy of the loaded set with kind
+%   cells (did2.unittest.helpers.flatLayoutSchema), and the report and the
+%   outcome are checked. Until 2026-12-12 the batch was also resolved on a
+%   nested schema set and the two compared; that layout's code is removed.
 tests = functiontests(localfunctions);
 end
 
@@ -25,13 +26,8 @@ did2.unittest.helpers.installSchemaPath(testCase, 'skipping the both-layout data
 testCase.addTeardown(@() did2.unittest.helpers.restoreSchemaPath(testCase));
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nested = did2.unittest.helpers.useNestedSchema(testCase);
-testCase.assertFalse(nested.isFlat(), 'the premise is a nested schema');
-[outN, repN] = resolve();
-[~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
-testCase.assertTrue(flat.isFlat(), 'the copy is flat');
+did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
 [outF, repF] = resolve();
-testCase.TestData.nested = struct('out', outN, 'rep', repN);
 testCase.TestData.flat = struct('out', outF, 'rep', repF);
 end
 
@@ -45,38 +41,25 @@ verifyFalse(testCase, isfield(s, 'entity'), 'the dataset entity is flat (no enti
 verifyTrue(testCase, isfield(s, 'id'));
 end
 
-function testTheReportsAreTheSame(testCase)
-n = testCase.TestData.nested.rep;
+function testTheReportReadsTheBatch(testCase)
 f = testCase.TestData.flat.rep;
-verifyTrue(testCase, n.ran && f.ran, 'the pass ran on both schemas');
-verifyGreaterThan(testCase, n.migrated_before, 0, 'the denominator');
-names = {'migrated_before', 'migrated_after', 'dataset_entities_seen', ...
-    'distinct_dataset_ids', 'duplicates_dropped_poorer_richness', ...
-    'duplicate_ties_incumbent_kept', 'membership_relations_seen', ...
-    'membership_kept_child_present', 'membership_dropped_child_absent', ...
-    'membership_dropped_no_child_edge', 'session_entities_dropped_dataset_id', ...
-    'dataset_local_identifier_from_session', 'dataset_local_identifier_conflicts', ...
-    'documents_removed'};
-for k = 1:numel(names)
-    verifyEqual(testCase, f.(names{k}), n.(names{k}), names{k});
-end
+verifyTrue(testCase, f.ran, 'the pass ran');
+verifyGreaterThan(testCase, f.migrated_before, 0, 'the denominator');
 % the control: the batch exercises the reads this pass makes
-verifyEqual(testCase, n.session_entities_dropped_dataset_id, 2);
-verifyEqual(testCase, n.dataset_local_identifier_from_session, 1);
-verifyEqual(testCase, n.dataset_local_identifier_conflicts, 1);
-fprintf('membership relations seen: nested %d, flat %d\n', ...
-    n.membership_relations_seen, f.membership_relations_seen);
+verifyEqual(testCase, f.session_entities_dropped_dataset_id, 2);
+verifyEqual(testCase, f.dataset_local_identifier_from_session, 1);
+verifyEqual(testCase, f.dataset_local_identifier_conflicts, 1);
+verifyEqual(testCase, f.distinct_dataset_ids, 1);
+fprintf('membership relations seen: %d\n', f.membership_relations_seen);
 end
 
-function testTheDatasetEntityIsTheSame(testCase)
-for run = {'nested', 'flat'}
-    ds = datasetEntities(testCase.TestData.(run{1}).out.migrated);
-    assertNumElements(testCase, ds, 1, run{1});
-    e = did2.document.blockOf(ds{1}, 'entity');
-    verifyEqual(testCase, char(did2.document.idOf(ds{1})), 'dsid_1', run{1});
-    verifyEqual(testCase, char(e.local_identifier), 'first_ref', ...
-        [run{1} ': the first reference is kept; the second does not overwrite it']);
-end
+function testTheDatasetEntity(testCase)
+ds = datasetEntities(testCase.TestData.flat.out.migrated);
+assertNumElements(testCase, ds, 1);
+e = did2.document.blockOf(ds{1}, 'entity');
+verifyEqual(testCase, char(did2.document.idOf(ds{1})), 'dsid_1');
+verifyEqual(testCase, char(e.local_identifier), 'first_ref', ...
+    'the first reference is kept; the second does not overwrite it');
 end
 
 % ------------------------------------------------------------------ fixtures
@@ -91,9 +74,8 @@ end
 function ds = datasetEntities(docs)
 ds = {};
 for k = 1:numel(docs)
-    b = did2.document.blockOf(docs{k}, 'entity');
-    if isstruct(b) && isscalar(b) && isfield(b, 'type') ...
-            && did2.build.isVocabulary(b.type, 'entity_type', 'dataset')
+    ty = did2.document.entityTypeOf(docs{k});   % `entity_type`, or `type` before the rename
+    if ~isempty(ty) && did2.build.isVocabulary(ty, 'entity_type', 'dataset')
         ds{end+1} = docs{k}; %#ok<AGROW>
     end
 end

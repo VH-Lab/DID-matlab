@@ -16,17 +16,19 @@ function tests = testFlatFieldRenames
 %   The tests check that
 %     - did2.schema.fieldRenames holds exactly those eight names (written out
 %       here, not read from the code under test), and not reader_string;
-%     - did2.schema.renamedField gives the old name on a nested schema and on
-%       a flat copy of it that declares the old names, and the new name on a
-%       flat copy whose class files declare the new names (made here by
-%       renaming the declarations in a copy, as did-schema #414 will);
+%     - did2.schema.renamedField gives the new name on the loaded schema,
+%       whose class files declare the new names, and the old name on a copy
+%       of it whose declarations are renamed back to the old names;
 %     - did2.schema.renamedFieldOf reads whichever name a document carries;
 %     - the filenavigator migrator writes file_patterns, probe_map_patterns
-%       and probe_map_class on the renamed flat copy, and its inverse
+%       and probe_map_class on a schema that keeps the configuration classes
+%       (did2.unittest.helpers.useConfigurationSchema), and its inverse
 %       rebuilds the v1 document from them;
 %     - did2.convert.readerFormat maps a reader string to its file-format term
 %       and back, by node first, and finds nothing for a string with no term.
-%   The denominator (class files renamed in the copy) is printed first.
+%   The denominator (class files renamed back in the copy) is printed first.
+%   Until 2026-12-12 the old names were read on a nested schema set; that
+%   layout's code is removed.
 %
 %   Run with:  results = runtests('did2.unittest.testFlatFieldRenames');
 
@@ -37,16 +39,21 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 flat field-rename tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nested = did2.unittest.helpers.useNestedSchema(testCase);
-testCase.TestData.nestedNames = namesOn(nested);
-testCase.TestData.nested = nested;   % stays the nested set's cache after the switch below
-[~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
-testCase.TestData.flatCopyNames = namesOn(flat);
-% rename the declarations in the flat copy, as the switched schema names them
-edited = renameDeclarations(flat.schemaPath);
-did2.schema.cache.setSchemaPath(flat.schemaPath);   % re-read the edited files
+% the loaded set, keeping the configuration classes the file navigator writes
+cfg = did2.unittest.helpers.useConfigurationSchema(testCase);
+src = cfg.schemaPath;
+% a copy of it whose declarations carry the old names
+old = tempname;
+mkdir(old);
+testCase.addTeardown(@() rmdir(old, 's'));
+did2.schema.cache.copySchemaSet(src, old);
+edited = renameDeclarations(old);
+did2.schema.cache.setSchemaPath(old);
+testCase.TestData.oldNamed = did2.schema.cache.shared();   % stays this cache after the switch below
+testCase.TestData.oldCopyNames = namesOn(testCase.TestData.oldNamed);
+did2.schema.cache.setSchemaPath(src);
 testCase.TestData.edited = edited;
-fprintf('testFlatFieldRenames: %d class file(s) renamed in the flat copy: %s\n', ...
+fprintf('testFlatFieldRenames: %d class file(s) renamed back to the old names in the copy: %s\n', ...
     numel(edited), strjoin(edited, ', '));
 end
 
@@ -71,25 +78,16 @@ end
 
 % ===================== the writer's name ======================================
 
-function testANestedSchemaKeepsTheOldNames(testCase)
-n = testCase.TestData.nestedNames;
+function testACopyThatDeclaresTheOldNamesKeepsThem(testCase)
+% a field the class files still declare under its old name keeps it
+n = testCase.TestData.oldCopyNames;
+verifyNotEmpty(testCase, testCase.TestData.edited, 'nothing was renamed back: nothing was measured');
 for k = 1:size(n, 1)
     verifyEqual(testCase, n{k, 3}, n{k, 2}, sprintf('%s.%s', n{k, 1}, n{k, 2}));
 end
 end
 
-function testAFlatCopyThatDeclaresTheOldNamesKeepsThem(testCase)
-% the layout key alone does not rename a field the class files still declare
-% (did2.unittest.helpers.flatLayoutSchema adds the key and nothing else)
-n = testCase.TestData.flatCopyNames;
-for k = 1:size(n, 1)
-    verifyEqual(testCase, n{k, 3}, n{k, 2}, sprintf('%s.%s', n{k, 1}, n{k, 2}));
-end
-end
-
-function testAFlatSchemaThatDeclaresTheNewNamesUsesThem(testCase)
-c = did2.schema.cache.shared();
-verifyTrue(testCase, c.isFlat());
+function testASchemaThatDeclaresTheNewNamesUsesThem(testCase)
 verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifiers');
 verifyEqual(testCase, did2.schema.renamedField('epoch_file_pattern', 'file_pattern'), 'file_patterns');
 verifyEqual(testCase, did2.schema.renamedField('epoch_file_pattern', 'epoch_map_pattern'), 'probe_map_patterns');
@@ -149,11 +147,8 @@ function testTheMigrationsSchemaCacheChoosesTheNames(testCase)
 % a migrator is called with no cache: did2.schema.renamedField asks the
 % cache the migration was given (did2.schema.migrationCache), not the
 % shared one. Here the shared set declares the new names and the
-% migration's SchemaCache is the nested set, which keeps the old ones.
-nested = testCase.TestData.nested;
-verifyFalse(testCase, nested.isFlat());
-verifyTrue(testCase, did2.schema.cache.shared().isFlat());
-restore = did2.schema.migrationCache('use', nested);
+% migration's SchemaCache is the copy that declares the old ones.
+restore = did2.schema.migrationCache('use', testCase.TestData.oldNamed);
 verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifier');
 clear restore
 verifyEmpty(testCase, did2.schema.migrationCache(), 'the registration ends with its scope');
@@ -224,9 +219,9 @@ end
 
 function edited = renameDeclarations(root)
 % rename the field declarations of the plain renames in the class files under
-% ROOT (a text edit at the fixed indentation of a class's own fields; each
-% anchor must match once). A file that already declares the new name (the
-% switched schema) is left as it is.
+% ROOT BACK to their old names (a text edit at the fixed indentation of a
+% class's own fields; each anchor must match once). A file that already
+% declares the old name is left as it is.
 plan = { ...
     'entity', {'global_identifier', 'global_identifiers'}; ...
     'epoch_file_pattern', {'file_pattern', 'file_patterns'; ...
@@ -247,14 +242,14 @@ for p = 1:size(plan, 1)
     pairs = plan{p, 2};
     changed = false;
     for r = 1:size(pairs, 1)
-        to = sprintf('\n            "name": "%s",', pairs{r, 2});
+        to = sprintf('\n            "name": "%s",', pairs{r, 1});
         if contains(txt, to)
-            continue;   % already the new name
+            continue;   % already the old name
         end
-        from = sprintf('\n            "name": "%s",', pairs{r, 1});
+        from = sprintf('\n            "name": "%s",', pairs{r, 2});
         if numel(strfind(txt, from)) ~= 1
             error('testFlatFieldRenames:anchor', '%s: %d top-level `%s` fields', ...
-                file, numel(strfind(txt, from)), pairs{r, 1});
+                file, numel(strfind(txt, from)), pairs{r, 2});
         end
         txt = strrep(txt, from, to);
         changed = true;

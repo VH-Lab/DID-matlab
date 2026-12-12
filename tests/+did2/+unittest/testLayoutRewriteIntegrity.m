@@ -7,12 +7,12 @@ function tests = testLayoutRewriteIntegrity
 %
 %   Five documents: a session entity, a subject entity, a time framed by the
 %   subject, a time framed by an id that is in no document (the one edge
-%   that must not resolve), and a carried did_v1 document. On a nested
-%   loaded schema (did-schema main) the rewrite is measured: ids, classes and
-%   edges unchanged, the same count per class, each document back from the
-%   flat layout unchanged. On a flat loaded schema (the switch) the rewrite
-%   and the round trip read NOT MEASURED, never zero. Either way the
-%   denominators come first and the dangling edge is the one unresolved.
+%   that must not resolve), and a carried did_v1 document. Every v2 document
+%   is flat ([no nested v2; layout switch is temporary]), so the rewrite and
+%   the round trip read NOT MEASURED, never zero; the denominators come
+%   first and the dangling edge is the one unresolved. Until 2026-12-12 the
+%   rewrite was also measured on a nested loaded schema; that layout's code
+%   is removed.
 %
 %   UNVERIFIED when written: no MATLAB where it was written; CI is its first
 %   run.
@@ -49,46 +49,9 @@ verifyEqual(testCase, r.edges.after.documents, 4);
 verifyEqual(testCase, r.edges.after.unresolved, 1, 'the time framed by nothing');
 verifyGreaterThan(testCase, r.edges.after.resolved, 0, 'no edge was read: nothing measured');
 verifyEqual(testCase, r.edges.after.sample{1}.id, 'tr_dangling');
-if strcmp(r.layout, 'nested')
-    verifyEqual(testCase, r.edges.before.unresolved, 1);
-    verifyEqual(testCase, r.edges.before.edges, r.edges.after.edges, ...
-        'the rewrite changed the number of edges');
-end
 end
 
-function testOnANestedSchemaTheRewriteKeepsIdsEdgesAndClasses(testCase)
-c = did2.schema.cache.shared();
-assumeFalse(testCase, c.isFlat(), ...
-    'the loaded schema is flat: there is no nested layout to rewrite (the next test)');
-r = did2.unittest.helpers.layoutRewriteIntegrity(docs());
-verifyEqual(testCase, r.layout, 'nested');
-verifyEqual(testCase, r.rewrite.rewritten, 4);
-verifyEqual(testCase, r.rewrite.flatten_failed, 0);
-verifyEqual(testCase, r.rewrite.id_changed, 0);
-verifyEqual(testCase, r.rewrite.class_changed, 0);
-verifyEqual(testCase, r.rewrite.edges_changed, 0);
-verifyTrue(testCase, r.class_counts.match);
-verifyEqual(testCase, r.round_trip.compared, 4);
-verifyEqual(testCase, r.round_trip.equal, 4, sampleText(r.round_trip));
-end
-
-function testOnANestedSchemaAChangedRoundTripIsReported(testCase)
-% CONTROL: a field no class of the chain declares cannot go back, and the
-% round trip says so (report-only: it does not throw)
-c = did2.schema.cache.shared();
-assumeFalse(testCase, c.isFlat(), 'the loaded schema is flat');
-d = docs();
-s = d{2};
-s.entity.not_declared_anywhere = 'x';
-d{2} = s;
-r = did2.unittest.helpers.layoutRewriteIntegrity(d);
-verifyEqual(testCase, r.round_trip.differ, 1);
-verifyEqual(testCase, r.round_trip.sample{1}.id, 'ent_subject');
-end
-
-function testOnAFlatSchemaTheRewriteIsNotMeasured(testCase)
-c = did2.schema.cache.shared();
-assumeTrue(testCase, c.isFlat(), 'the loaded schema is nested (the test before)');
+function testTheRewriteIsNotMeasured(testCase)
 r = did2.unittest.helpers.layoutRewriteIntegrity(docs());
 verifyEqual(testCase, r.layout, 'flat');
 verifyTrue(testCase, isfield(r.rewrite, 'not_measured'));

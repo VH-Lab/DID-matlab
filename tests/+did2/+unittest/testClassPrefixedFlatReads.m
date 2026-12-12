@@ -23,8 +23,8 @@ function tests = testClassPrefixedFlatReads
 %       and a top-level field named like a class (a kind cell) is read
 %       literally;
 %     - set() still writes the literal path;
-%     - did2.database.compileQuery ('Flat') compiles the same read as an
-%       inexact `or`, and nothing changes without 'Flat'.
+%     - did2.database.compileQuery compiles the same read as an inexact
+%       `or`, and a first segment no stored chain holds as written.
 %
 %   Run with:  results = runtests('did2.unittest.testClassPrefixedFlatReads');
 
@@ -146,7 +146,7 @@ end
 
 function testCompileQueryReadsTheRestOnAFlatDatabase(testCase)
 q = did2.query('entity.local_identifier', 'exact_string', 'mouse 7');
-[sqlFlat, pFlat, exactFlat] = did2.database.compileQuery(q, 'Flat', true);
+[sqlFlat, pFlat, exactFlat] = did2.database.compileQuery(q);
 verifySubstring(testCase, sqlFlat, '$.entity.local_identifier');
 verifySubstring(testCase, sqlFlat, '$.local_identifier');
 verifySubstring(testCase, sqlFlat, ' OR ');
@@ -156,22 +156,19 @@ verifyEqual(testCase, numel(pFlat), sum(sqlFlat == '?'));
 verifyFalse(testCase, exactFlat);
 % negated: left to the recheck
 [sqlNeg, ~, exactNeg] = did2.database.compileQuery(did2.query('entity.local_identifier', ...
-    '~exact_string', 'mouse 7'), 'Flat', true);
+    '~exact_string', 'mouse 7'));
 verifyEqual(testCase, sqlNeg, '1=1');
 verifyFalse(testCase, exactNeg);
 end
 
-function testCompileQueryIsUnchangedWhenNestedOrNotAClass(testCase)
+function testCompileQueryIsUnchangedWhenNotAClass(testCase)
 q = did2.query('entity.local_identifier', 'exact_string', 'mouse 7');
-sqlNested = did2.database.compileQuery(q);
-verifyFalse(testCase, contains(sqlNested, '$.local_identifier'));
-verifyFalse(testCase, contains(sqlNested, 'sc.classname'));
 % a first segment no stored chain holds is compiled as written
 present = containers.Map({'base', 'demoA'}, {true, true});
-[sqlFlat, ~] = did2.database.compileQuery(q, 'Flat', true, 'PresentClasses', present);
+[sqlFlat, ~] = did2.database.compileQuery(q, 'PresentClasses', present);
 verifyFalse(testCase, contains(sqlFlat, '$.local_identifier'));
 % base.id keeps its own compile (documents.id)
-sqlId = did2.database.compileQuery(did2.query('base.id', 'exact_string', 'x'), 'Flat', true);
+sqlId = did2.database.compileQuery(did2.query('base.id', 'exact_string', 'x'));
 verifySubstring(testCase, sqlId, 'documents.id');
 verifyFalse(testCase, contains(sqlId, 'sc.classname'));
 end

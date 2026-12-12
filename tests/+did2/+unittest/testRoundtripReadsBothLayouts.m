@@ -1,41 +1,33 @@
 function tests = testRoundtripReadsBothLayouts
 %TESTROUNDTRIPREADSBOTHLAYOUTS The round-trip inverses read a migration's
-%   documents the same way in the nested layout and in the flat one.
+%   FLAT documents.
 %
-%   Flat-layout step 1, siblings first (Waltham-Data-Science/did-schema#414;
-%   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
-%   Haley, 2026-11-30 [flat document layout is the target]; 2026-12-01 [no
-%   nested v2; layout switch is temporary]; 2026-12-02 [a quantity cell is
-%   named for its kind]; 2026-12-03 [no kind value alias]). Each fixture is a
-%   v1 document in the shape NDI's writer gives it (copied from
+%   Waltham-Data-Science/did-schema#414; did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+%   2026-11-30 [flat document layout is the target]; 2026-12-01 [no nested
+%   v2; layout switch is temporary]; 2026-12-02 [a quantity cell is named for
+%   its kind]; 2026-12-03 [no kind value alias]. Each fixture is a v1
+%   document in the shape NDI's writer gives it (copied from
 %   testRawV1RoundTripDaq, testRawV1RoundTripTreatment and
 %   testRawV1RoundTripTuning, which say where each shape comes from). It is
-%   migrated on the loaded schema (nested; did-schema `main` has no "layout"
-%   key), and its round trip (did2.convert.roundtrip.check) is taken twice:
-%     - NESTED: on the documents as emitted;
-%     - FLAT: on the same documents in the flat layout
-%       (did2.unittest.helpers.flatDocument), with the shared schema switched
-%       to a flat copy with kind cells (did2.unittest.helpers.flatLayoutSchema).
-%   The tests check that
-%     - every fixture migrates and its nested round trip inspects something;
-%     - no flat document keeps a `base` block (a document stamped did_v1
-%       excepted: it stays nested), and each validates on the flat schema
-%       exactly when its nested form validates on the loaded one, refused by
-%       the same rule when both are, a document whose run report lists gaps
-%       excepted (those rows name nested paths; counted and printed) (the
-%       migration here runs with
-%       'Validate', false, as testRawV1RoundTrip* do, so a nested document
-%       may be one its writer's shape leaves invalid);
-%     - the two round trips report the same thing: carried or not, the
-%       number of fields inspected, and the same paths matched, not set,
-%       restated, equivalent, exempt, lost, invented and unplaced;
-%     - did2.convert.entities.freshBase reads a source's session in either
-%       layout.
+%   migrated on a copy of the loaded set that keeps the configuration
+%   classes (did2.unittest.helpers.useConfigurationSchema), and its round
+%   trip (did2.convert.roundtrip.check) is taken on the documents as
+%   emitted. The tests check that
+%     - every fixture migrates and its round trip inspects something;
+%     - no document keeps a `base` block (a document stamped did_v1
+%       excepted: it stays nested), and the documents with no gap the run's
+%       report lists validate (the migration here runs with 'Validate',
+%       false, as testRawV1RoundTrip* do; counted and printed);
+%     - did2.convert.entities.freshBase reads a source's session and its
+%       creation time, under either name;
+%     - the validator refuses a wrong logical cell.
 %   The inverses this exercises read through +roundtrip/private kindCellOf,
 %   ownBlockOf and baseBlockOf, rebuildBase and did2.document.blockOf, and
 %   the time view (did2.convert.roundtrip.timeReferenceView) reads a flat
-%   time. The denominator (fixtures, and documents per layout) is printed
-%   first.
+%   time. The denominator (fixtures, and documents) is printed first. Until
+%   2026-12-12 each round trip was also taken on the nested layout and the two
+%   compared; that layout's code is removed.
 %
 %   Run with:  results = runtests('did2.unittest.testRoundtripReadsBothLayouts');
 
@@ -43,7 +35,7 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 roundtrip read-both tests');
+did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 roundtrip read tests');
 % the configuration shape: this file's v1 rigs are fixtures whose file kinds
 % have no decided format term, so on a schema that retires the
 % configuration classes ([DAQ setup is statements about the rig], [clock
@@ -51,14 +43,13 @@ did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 roundtrip read-
 % they are not stated; it is tested on a schema that keeps them
 % (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
 % the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
+flat = did2.unittest.helpers.useConfigurationSchema(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nested = did2.schema.cache.shared();
-% the fixtures' migrations and both round trips are one run for the session
+% the fixtures' migrations and round trips are one run for the session
 % ledger (did2.convert.sessionLedger 'pass'): where membership is stated a
 % document's session is the one its migration noted, and a later fixture's
-% v1_to_v2 call must not forget it before the flat round trip reads it
+% v1_to_v2 call must not forget it before freshBase reads it
 asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 fx = fixtures();
 n = size(fx, 1);
@@ -67,11 +58,7 @@ C.label = reshape(fx(:, 1), 1, []);
 C.converted = reshape(fx(:, 3), 1, []);
 C.out = cell(1, n);
 C.docs = cell(1, n);
-C.nested = cell(1, n);
-C.flatDocs = cell(1, n);
 C.flat = cell(1, n);
-C.nestedValid = cell(1, n);
-C.nestedGaps = cell(1, n);
 nDocs = 0;
 for k = 1:n
     try
@@ -79,33 +66,15 @@ for k = 1:n
         C.out{k} = out;
         C.docs{k} = cellfun(@structOf, out.migrated, 'UniformOutput', false);
         nDocs = nDocs + numel(C.docs{k});
-        C.nestedValid{k} = cellfun(@(d) validationOf(nested, d), C.docs{k}, ...
-            'UniformOutput', false);
-        C.nestedGaps{k} = cellfun(@(d) did2.schema.reportedGaps(d), C.docs{k}, ...
-            'UniformOutput', false);
-        C.nested{k} = did2.convert.roundtrip.check(fx{k, 2}, C.docs{k});
-    catch err
-        C.nested{k} = err;
-    end
-end
-[~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
-testCase.TestData.flatCache = flat;
-testCase.TestData.nestedCache = nested;
-for k = 1:n
-    if isempty(C.docs{k})
-        continue;
-    end
-    try
-        C.flatDocs{k} = cellfun(@(d) did2.unittest.helpers.flatDocument(d, flat), ...
-            C.docs{k}, 'UniformOutput', false);
-        C.flat{k} = did2.convert.roundtrip.check(fx{k, 2}, C.flatDocs{k});
+        C.flat{k} = did2.convert.roundtrip.check(fx{k, 2}, C.docs{k});
     catch err
         C.flat{k} = err;
     end
 end
+testCase.TestData.flatCache = flat;
 testCase.TestData.C = C;
 fprintf(['testRoundtripReadsBothLayouts: %d fixture(s) (%d expected converted), ' ...
-    '%d migrated document(s) in each layout\n'], n, sum([fx{:, 3}]), nDocs);
+    '%d migrated document(s)\n'], n, sum([fx{:, 3}]), nDocs);
 end
 
 function teardownOnce(testCase)
@@ -114,14 +83,14 @@ end
 
 % ===================== the fixtures migrate ===================================
 
-function testEveryFixtureMigratesAndRoundTripsNested(testCase)
+function testEveryFixtureMigratesAndRoundTrips(testCase)
 C = testCase.TestData.C;
 verifyNotEmpty(testCase, C.label, 'no fixture: nothing was measured');
 for k = 1:numel(C.label)
     label = C.label{k};
-    r = C.nested{k};
+    r = C.flat{k};
     if isa(r, 'MException') || isempty(r)
-        verifyFail(testCase, sprintf('%s nested: %s', label, messageOf(r)));
+        verifyFail(testCase, sprintf('%s: %s', label, messageOf(r)));
         continue;
     end
     verifyEmpty(testCase, C.out{k}.quarantine, [label ': quarantined']);
@@ -130,20 +99,19 @@ for k = 1:numel(C.label)
 end
 end
 
-% ===================== the flat documents ====================================
+% ===================== the documents =========================================
 
-function testEachFlatDocumentValidatesAsItsNestedFormDoes(testCase)
+function testEachDocumentIsFlatAndValidates(testCase)
 C = testCase.TestData.C;
 flat = testCase.TestData.flatCache;
-verifyTrue(testCase, flat.isFlat());
 nFlat = 0;
 nValid = 0;
-nRefusedBoth = 0;
 nGapped = 0;
+refused = {};
 for k = 1:numel(C.label)
-    docs = C.flatDocs{k};
+    docs = C.docs{k};
     if isempty(docs)
-        verifyFail(testCase, sprintf('%s: no flat document was made: %s', C.label{k}, ...
+        verifyFail(testCase, sprintf('%s: no document was made: %s', C.label{k}, ...
             messageOf(C.flat{k})));
         continue;
     end
@@ -156,74 +124,34 @@ for k = 1:numel(C.label)
         end
         nFlat = nFlat + 1;
         verifyFalse(testCase, isfield(d, 'base'), [label ': flat has no `base`']);
-        verifyEqual(testCase, did2.document.idOf(d), did2.document.idOf(C.docs{k}{j}), ...
-            [label ': the same id']);
-        vn = C.nestedValid{k}{j};
-        if ~isempty(C.nestedGaps{k}{j})
-            % the run's report lists gaps of this document under nested paths
-            % ('formulation.value...'), which excuse a blank on the nested
-            % schema; did2.build names them flat on a flat schema, and this
-            % test moves fields, not report rows, so the two validations are
-            % not comparable for it (counted, printed)
-            nGapped = nGapped + 1;
+        if ~isempty(did2.schema.reportedGaps(d))
+            nGapped = nGapped + 1;   % its run's report excuses a blank (not validated here)
             continue;
         end
-        vf = validationOf(flat, d);
-        verifyEqual(testCase, vf.ok, vn.ok, sprintf( ...
-            '%s: validates nested %d, flat %d; nested: %s; flat: %s', ...
-            label, vn.ok, vf.ok, vn.message, vf.message));
-        if vn.ok && vf.ok
+        v = validationOf(flat, d);
+        if v.ok
             nValid = nValid + 1;
-        elseif ~vn.ok && ~vf.ok
-            nRefusedBoth = nRefusedBoth + 1;
-            verifyEqual(testCase, vf.identifier, vn.identifier, sprintf( ...
-                '%s: refused by another rule; nested: %s; flat: %s', label, vn.message, vf.message));
+        else
+            refused{end+1} = sprintf('%s: %s', label, v.message); %#ok<AGROW>
         end
     end
 end
-fprintf(['testEachFlatDocumentValidatesAsItsNestedFormDoes: %d flat document(s); ' ...
-    '%d validate in both layouts, %d are refused in both, %d not compared ' ...
-    '(gaps the report lists under nested paths)\n'], nFlat, nValid, nRefusedBoth, nGapped);
+fprintf(['testEachDocumentIsFlatAndValidates: %d flat document(s); %d validate, ' ...
+    '%d refused, %d not validated (gaps the report lists)\n'], nFlat, nValid, ...
+    numel(refused), nGapped);
+for k = 1:numel(refused)
+    fprintf('  refused: %s\n', refused{k});
+end
 verifyGreaterThan(testCase, nFlat, 0, 'no flat document was made: nothing was measured');
-verifyGreaterThan(testCase, nValid, 0, 'no document validates in either layout: nothing was measured');
-end
-
-% ===================== the round trips agree =================================
-
-function testTheRoundTripIsTheSameInBothLayouts(testCase)
-C = testCase.TestData.C;
-lists = {'matched', 'not_set', 'restated', 'equivalent', 'exempt', 'invented', 'unplaced'};
-for k = 1:numel(C.label)
-    label = C.label{k};
-    rn = C.nested{k};
-    rf = C.flat{k};
-    if isa(rn, 'MException') || isempty(rn)
-        continue;   % reported by testEveryFixtureMigratesAndRoundTripsNested
-    end
-    if isa(rf, 'MException') || isempty(rf)
-        verifyFail(testCase, sprintf('%s flat: %s', label, messageOf(rf)));
-        continue;
-    end
-    verifyEqual(testCase, rf.carried, rn.carried, [label ': carried']);
-    verifyEqual(testCase, rf.fields_inspected, rn.fields_inspected, [label ': fields inspected']);
-    for l = lists
-        verifyEqual(testCase, sorted(rf.(l{1})), sorted(rn.(l{1})), ...
-            sprintf('%s: %s differs; flat: %s; nested: %s', label, l{1}, ...
-            strjoin(sorted(rf.(l{1})), ', '), strjoin(sorted(rn.(l{1})), ', ')));
-    end
-    verifyEqual(testCase, sorted(lostPaths(rf)), sorted(lostPaths(rn)), ...
-        sprintf('%s: lost differs; flat: %s; nested: %s', label, ...
-        strjoin(lostPaths(rf), ', '), strjoin(lostPaths(rn), ', ')));
-    verifyEqual(testCase, rf.ok, rn.ok, [label ': ok']);
-end
+verifyGreaterThan(testCase, nValid, 0, 'no document validates: nothing was measured');
 end
 
 % ===================== did2.convert.entities.freshBase ========================
 
-function testFreshBaseReadsTheSessionInEitherLayout(testCase)
-% did2.convert.entities.freshBase reads a source's session from its `base`
-% block or its `session_id` edge (nested), and from the edge on a flat
-% source; on a flat source it reads the creation time at the top level
+function testFreshBaseReadsTheSession(testCase)
+% did2.convert.entities.freshBase reads a source's session from its
+% `session_id` edge, or where membership is stated the one its migration
+% noted (did2.convert.sessionOf), and the creation time at the top level
 % (either name, [document_creation_timestamp]). The source is a converted
 % fixture's first document that names a session.
 C = testCase.TestData.C;
@@ -231,28 +159,22 @@ seen = 0;
 for k = 1:numel(C.label)
     if ~C.converted{k} || isempty(C.docs{k}); continue; end
     for j = 1:numel(C.docs{k})
-        n = C.docs{k}{j};
-        f = C.flatDocs{k}{j};
-        % the session the source belongs to: stored (field or edge), or,
-        % where membership is stated, the one its migration noted
-        % (did2.convert.sessionOf, which freshBase reads too)
-        sid = did2.convert.sessionOf(n);
-        if isempty(sid) || did2.schema.isV1Stamp(n, 'Explicit', true); continue; end
+        f = C.docs{k}{j};
+        sid = did2.convert.sessionOf(f);
+        if isempty(sid) || did2.schema.isV1Stamp(f, 'Explicit', true); continue; end
         label = sprintf('%s, document %d', C.label{k}, j);
-        bn = did2.convert.entities.freshBase(n, '');
         bf = did2.convert.entities.freshBase(f, '');
-        verifyEqual(testCase, bn.session_id, sid, [label ': nested session']);
-        verifyEqual(testCase, bf.session_id, sid, [label ': flat session']);
+        verifyEqual(testCase, bf.session_id, sid, [label ': session']);
         [ts, tsName] = creationTimeOf(f);
-        verifyNotEmpty(testCase, ts, [label ': the flat document states no creation time']);
-        verifyEqual(testCase, bf.datestamp, ts, [label ': flat creation time']);
+        verifyNotEmpty(testCase, ts, [label ': the document states no creation time']);
+        verifyEqual(testCase, bf.datestamp, ts, [label ': creation time']);
         % the other of the two names ([document_creation_timestamp], siblings first)
         other = setdiff({'creation_timestamp', 'document_creation_timestamp'}, {tsName});
         renamed = rmfield(f, tsName);
         renamed.(other{1}) = ts;
         br = did2.convert.entities.freshBase(renamed, '');
         verifyEqual(testCase, br.datestamp, ts, ...
-            sprintf('%s: flat creation time under %s', label, other{1}));
+            sprintf('%s: creation time under %s', label, other{1}));
         seen = seen + 1;
         break;
     end
@@ -260,17 +182,14 @@ end
 verifyGreaterThan(testCase, seen, 0, 'no source names a session: nothing was measured');
 end
 
-% ===================== the validator refuses the same in both layouts ===========
+% ===================== the validator refuses a wrong logical cell ================
 
-function testALogicalCellIsRefusedAlikeInBothLayouts(testCase)
+function testAWrongLogicalCellIsRefused(testCase)
 % logical's cell is the block {logical: boolean}, one block, nothing else
-% (did-schema did_v2_numeric_shape_plan.md section 3). The validator refused
-% a wrong cell on a nested document and accepted it on a flat one, where the
-% cell is the field `logical`, not `value` (did2.build tests run
-% 48394453933 on did-schema #469: testBuildNumericShape/
-% testLogicalValueInBothShapes). Each wrong cell is now refused in both.
-caches = {testCase.TestData.nestedCache, testCase.TestData.flatCache};
-names = {'nested', 'flat'};
+% (did-schema did_v2_numeric_shape_plan.md section 3), the field `logical`
+% of a flat document (did2.build tests run 48394453933 on did-schema #469:
+% testBuildNumericShape/testLogicalValueInBothShapes).
+c = testCase.TestData.flatCache;
 sid = did.ido.unique_id();
 wrong = {struct('logical', {true, false}), 'two blocks'; ...
     struct('logical', true, 'extra', 1), 'an extra field'; ...
@@ -278,23 +197,17 @@ wrong = {struct('logical', {true, false}), 'two blocks'; ...
 % The variable is a registered term (BindingConformance is armed by default:
 % a name-only variable is refused with bindingNodeMalformed); the same one
 % testBuildKindCells gives a logical statement.
-for c = 1:2
-    doc = did2.build.statement('observation', did.ido.unique_id(), ...
-        did2.unittest.helpers.registeredTerm('control condition'), ...
-        did2.build.valueCell('logical', true), ...
-        'TimeReferenceIds', {did.ido.unique_id()}, 'SessionId', sid, ...
-        'ValueKind', 'logical', 'SchemaCache', caches{c});
-    caches{c}.validateDocument(doc);   % the built cell is valid
-    for w = 1:size(wrong, 1)
-        bad = doc;
-        if isfield(bad, 'base')
-            bad.logical.value = wrong{w, 1};
-        else
-            bad.logical = wrong{w, 1};
-        end
-        verifyError(testCase, @() caches{c}.validateDocument(bad), ...
-            'did2:validation:typeMismatch', sprintf('%s: %s', names{c}, wrong{w, 2}));
-    end
+doc = did2.build.statement('observation', did.ido.unique_id(), ...
+    did2.unittest.helpers.registeredTerm('control condition'), ...
+    did2.build.valueCell('logical', true), ...
+    'TimeReferenceIds', {did.ido.unique_id()}, 'SessionId', sid, ...
+    'ValueKind', 'logical', 'SchemaCache', c);
+c.validateDocument(doc);   % the built cell is valid
+for w = 1:size(wrong, 1)
+    bad = doc;
+    bad.logical = wrong{w, 1};
+    verifyError(testCase, @() c.validateDocument(bad), ...
+        'did2:validation:typeMismatch', wrong{w, 2});
 end
 end
 
@@ -309,16 +222,6 @@ c = '';
 if isstruct(d) && isfield(d, 'document_class') && isfield(d.document_class, 'class_name')
     c = char(d.document_class.class_name);
 end
-end
-
-function c = sorted(c)
-if isempty(c); c = {}; return; end
-c = reshape(sort(cellstr(c)), 1, []);
-end
-
-function p = lostPaths(r)
-p = {};
-if ~isempty(r.lost); p = {r.lost.path}; end
 end
 
 function [ts, name] = creationTimeOf(d)

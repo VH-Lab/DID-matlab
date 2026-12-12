@@ -83,7 +83,6 @@ end
 
 function testTheCopyHasNoSessionId(testCase)
 c = did2.schema.cache.shared();
-verifyTrue(testCase, c.isFlat());
 verifyFalse(testCase, c.sessionIdIsEdge());
 verifyTrue(testCase, c.sessionIsStated(), ...
     'flat with no session_id: the builder and the migration write none');

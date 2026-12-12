@@ -9,23 +9,20 @@ function tests = testBuildKindCells
 %   external]; 2026-12-03 [external is declared on value, not in the kind
 %   cell]; did-schema #414).
 %
-%   did-schema does not declare kind cells yet. setupOnce builds each writer's
-%   document on the loaded (nested) schema, then on a FLAT copy whose value
-%   kinds name their cell for the kind and whose `value` declares `external`
-%   (did2.unittest.helpers.flatLayoutSchema, 'KindCells', true), with the same
-%   inputs, ids and timestamps. Callers are unchanged: they pass `value` and
-%   'DataBody' as today. The tests check that
-%     - on the kind-cell schema the cell is named for the kind, there is no
-%       `value` and no `data_body`, and `external` is top-level, never in
-%       the cell;
-%     - the cell holds what the nested `value` holds, and `external` what
-%       `data_body` says;
-%     - did2.schema.cache/valueCellIn reads cell and flag in both;
-%     - did2.read.canonical reads the same numbers from both;
-%     - the value rule (value_inline_or_body) holds on both, in the builder
-%       and the validator;
-%     - each document validates on its schema and round trips through JSON.
-%   The denominator (writers built, kinds renamed) is printed first.
+%   setupOnce builds each writer's document on a copy of the loaded schema
+%   set, whose value kinds name their cell for the kind and whose `value`
+%   declares `external` (did2.unittest.helpers.flatLayoutSchema, 'KindCells',
+%   true). Callers pass `value` and 'DataBody'. The tests check that
+%     - the cell is named for the kind, there is no `value` and no
+%       `data_body`, and `external` is top-level, never in the cell;
+%     - did2.schema.cache/valueCellIn reads cell and flag;
+%     - did2.read.canonical reads the numbers;
+%     - the value rule (value_inline_or_body) holds, in the builder and the
+%       validator;
+%     - each document validates and round trips through JSON.
+%   The denominator (writers built, kinds) is printed first. Until
+%   2026-12-12 each document was also built on a nested schema set and the
+%   two compared; that layout's code is removed.
 %
 %   Run with:  results = runtests('did2.unittest.testBuildKindCells');
 
@@ -36,9 +33,6 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 kind-cell tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-% the nested set this file compares with its flat copy, on either loaded schema
-nested = did2.unittest.helpers.useNestedSchema(testCase);
-testCase.TestData.nestedIsFlat = nested.isFlat();
 ids = struct();
 for n = {'sid', 'subject', 'timeref', 'voltage', 'external', 'term', 'logical', ...
         'chemical', 'alignment', 'a', 'b', 'config', 'policy'}
@@ -47,13 +41,11 @@ end
 testCase.TestData.ids = ids;
 w = writerList();
 testCase.TestData.writers = w;
-testCase.TestData.nested = nested;
-testCase.TestData.nestedDocs = buildAll(w, ids, nested);
 [~, flat, kinds] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
 testCase.TestData.flat = flat;
 testCase.TestData.kinds = kinds;
 testCase.TestData.flatDocs = buildAll(w, ids, flat);
-fprintf('testBuildKindCells: %d value kind(s) named for their kind in the copy; %d writer(s): %s\n', ...
+fprintf('testBuildKindCells: %d value kind(s) named for their kind; %d writer(s): %s\n', ...
     numel(kinds), numel(w), strjoin({w.name}, ', '));
 end
 
@@ -63,8 +55,7 @@ end
 
 % ===================== the schema ============================================
 
-function testTheCopyNamesEachCellForItsKind(testCase)
-assumeLoadedSchemaIsNested(testCase);
+function testTheSchemaNamesEachCellForItsKind(testCase)
 c = testCase.TestData.flat;
 kinds = testCase.TestData.kinds;
 verifyNotEmpty(testCase, kinds, 'no value kind renamed: nothing was measured');
@@ -76,14 +67,10 @@ for k = 1:numel(kinds)
     subs = cellfun(@(d) char(d.name), defsOf(def.fields), ...
         'UniformOutput', false);
     verifyFalse(testCase, any(strcmp(subs, 'external')), [kinds{k} ': the cell carries no flag']);
-    [nName, ~, nOwner] = testCase.TestData.nested.valueCellField(kinds{k});
-    verifyEqual(testCase, nName, 'value', [kinds{k} ': today''s schema names it value']);
-    verifyEqual(testCase, nOwner, kinds{k});
 end
 % a direction takes its kind's cell; a class with two parents its own kind's
 verifyEqual(testCase, c.valueCellField('observation', 'temperature'), 'temperature');
 verifyEqual(testCase, c.valueCellField('clock_alignment'), 'polynomial');
-verifyEqual(testCase, testCase.TestData.nested.valueCellField('clock_alignment'), 'value');
 verifyEqual(testCase, c.valueCellField('entity'), '', 'an entity holds no value cell');
 own = cellfun(@(d) char(d.name), c.ownFields('value'), 'UniformOutput', false);
 verifyTrue(testCase, any(strcmp(own, 'external')) && ~any(strcmp(own, 'data_body')), ...
@@ -131,86 +118,70 @@ end
 
 % ===================== the writers ===========================================
 
-function testEveryWriterBuildsOnBothSchemas(testCase)
+function testEveryWriterBuilds(testCase)
 w = testCase.TestData.writers;
 for k = 1:numel(w)
-    n = testCase.TestData.nestedDocs{k};
     f = testCase.TestData.flatDocs{k};
-    verifyFalse(testCase, isa(n, 'MException'), sprintf('%s, nested: %s', w(k).name, messageOf(n)));
-    verifyFalse(testCase, isa(f, 'MException'), sprintf('%s, kind cells: %s', w(k).name, messageOf(f)));
+    verifyFalse(testCase, isa(f, 'MException'), sprintf('%s: %s', w(k).name, messageOf(f)));
 end
 end
 
 function testTheCellIsNamedForItsKind(testCase)
-assumeLoadedSchemaIsNested(testCase);
-[w, nd, fd] = built(testCase);
+[w, fd] = built(testCase);
 for k = 1:numel(w)
     f = fd{k};
-    n = nd{k};
     what = w(k).name;
     verifyFalse(testCase, isfield(f, 'value'), [what ': no `value`']);
     verifyFalse(testCase, isfield(f, 'data_body'), [what ': no `data_body`']);
     if w(k).external
         verifyEqual(testCase, f.external, true, [what ': `external` at the top level']);
         verifyFalse(testCase, isfield(f, w(k).cell), [what ': no inline cell']);
-        verifyTrue(testCase, n.value.data_body, [what ': nested, `data_body` on the value block']);
-        verifyFalse(testCase, isfield(n.(w(k).owner), 'value'), what);
         continue;
     end
     verifyTrue(testCase, isfield(f, w(k).cell), [what ': the cell is named for its kind']);
     fv = f.(w(k).cell);
     verifyFalse(testCase, isstruct(fv) && isfield(fv, 'external'), [what ': no flag in the cell']);
-    nv = n.(w(k).owner).value;
-    verifyEqual(testCase, fv, nv, [what ': the cell holds what `value` holds']);
+    verifyNotEmpty(testCase, fv, [what ': the cell holds the value']);
 end
 end
 
-function testValueCellInReadsBothSchemas(testCase)
-assumeLoadedSchemaIsNested(testCase);
-[w, nd, fd] = built(testCase);
+function testValueCellInReadsCellAndFlag(testCase)
+[w, fd] = built(testCase);
 for k = 1:numel(w)
-    [nv, nx, nn] = testCase.TestData.nested.valueCellIn(nd{k});
     [fv, fx, fn] = testCase.TestData.flat.valueCellIn(fd{k});
-    verifyEqual(testCase, nn, 'value', w(k).name);
     verifyEqual(testCase, fn, w(k).cell, w(k).name);
-    verifyEqual(testCase, fx, nx, [w(k).name ': the same data-body flag']);
     verifyEqual(testCase, fx, w(k).external, w(k).name);
     if ~w(k).external
-        verifyEqual(testCase, fv, nv, w(k).name);
+        verifyEqual(testCase, fv, fd{k}.(w(k).cell), w(k).name);
     end
 end
 end
 
-function testCanonicalReadsTheSameNumbers(testCase)
-[w, nd, fd] = built(testCase);
+function testCanonicalReadsTheNumbers(testCase)
+[w, fd] = built(testCase);
 measured = 0;
+expected = struct('voltage_observation', [0.01 0.02 0.03], 'logical_assertion', [1 0 1]);
 for k = find(strcmp({w.name}, 'voltage observation') | strcmp({w.name}, 'logical assertion'))
-    did2.schema.cache.setSchemaPath(testCase.TestData.nested.schemaPath);
-    rn = did2.read.canonical(nd{k});
     did2.schema.cache.setSchemaPath(testCase.TestData.flat.schemaPath);
     rf = did2.read.canonical(fd{k});
-    verifyEqual(testCase, rf.numbers, rn.numbers, w(k).name);
-    verifyEqual(testCase, rf.field, rn.field, w(k).name);
     verifyNotEmpty(testCase, rf.numbers, w(k).name);
+    verifyEqual(testCase, double(reshape(rf.numbers, 1, [])), ...
+        expected.(strrep(w(k).name, ' ', '_')), 'AbsTol', 1e-12, w(k).name);
     measured = measured + 1;
 end
 verifyEqual(testCase, measured, 2, 'the two numeric writers were read');
 end
 
 function testEachValidatesAndRoundTrips(testCase)
-[w, nd, fd] = built(testCase);
-caches = {testCase.TestData.nested, testCase.TestData.flat};
+[w, fd] = built(testCase);
+c = testCase.TestData.flat;
 for k = 1:numel(w)
-    docs = {nd{k}, fd{k}};
-    for L = 1:2
-        c = caches{L};
-        c.validateDocument(docs{L});   % no error
-        txt = did2.document(docs{L}).toJSON('SchemaCache', c);
-        back = c.rehydrate(jsondecode(txt));
-        verifyEqual(testCase, did2.document(back).toJSON('SchemaCache', c), txt, ...
-            sprintf('%s (%d): JSON text after a round trip', w(k).name, L));
-        c.validateDocument(back);   % no error
-    end
+    c.validateDocument(fd{k});   % no error
+    txt = did2.document(fd{k}).toJSON('SchemaCache', c);
+    back = c.rehydrate(jsondecode(txt));
+    verifyEqual(testCase, did2.document(back).toJSON('SchemaCache', c), txt, ...
+        sprintf('%s: JSON text after a round trip', w(k).name));
+    c.validateDocument(back);   % no error
 end
 end
 
@@ -253,9 +224,8 @@ end
 % ===================== writers ===============================================
 
 function w = writerList()
-% name, the kind cell's name on the kind-cell schema, the class that
-% declares it (its block on the nested schema), and whether the value is in
-% data bodies
+% name, the kind cell's name, the class that declares it, and whether the
+% value is in data bodies
 w = struct('name', {}, 'cell', {}, 'owner', {}, 'external', {});
 w(end+1) = struct('name', 'voltage observation', 'cell', 'voltage', 'owner', 'voltage', 'external', false);
 w(end+1) = struct('name', 'intensity observation in bodies', 'cell', 'intensity', 'owner', 'intensity', 'external', true);
@@ -311,15 +281,13 @@ for k = 1:numel(w)
 end
 end
 
-function [w, nd, fd] = built(testCase)
+function [w, fd] = built(testCase)
 w = testCase.TestData.writers;
-nd = testCase.TestData.nestedDocs;
 fd = testCase.TestData.flatDocs;
-ok = ~cellfun(@(d) isa(d, 'MException'), nd) & ~cellfun(@(d) isa(d, 'MException'), fd);
+ok = ~cellfun(@(d) isa(d, 'MException'), fd);
 w = w(ok);
-nd = nd(ok);
 fd = fd(ok);
-assertNotEmpty(testCase, w, 'no writer built on both schemas: nothing to measure');
+assertNotEmpty(testCase, w, 'no writer built: nothing to measure');
 end
 
 function c = defsOf(raw)
@@ -338,18 +306,6 @@ m = '';
 if isa(x, 'MException')
     m = sprintf('%s: %s', x.identifier, x.message);
 end
-end
-
-function assumeLoadedSchemaIsNested(testCase)
-%ASSUMELOADEDSCHEMAISNESTED Skip a test whose premise is a nested loaded schema.
-%   On a schema that already says flat (did-schema #469) the "nested" side of
-%   this file is flat too, so the test has nothing to compare; it is
-%   filtered (assumeFalse) with the reason, never passed or deleted.
-assumeFalse(testCase, testCase.TestData.nestedIsFlat, ...
-    ['the loaded schema already says "layout": "flat" (did-schema #469, the ' ...
-     'switch): this test measures the nested layout beside the flat one, and ' ...
-     'there is no nested v2 layout to measure ([no nested v2; layout switch ' ...
-     'is temporary])']);
 end
 
 function t = reg(name)
