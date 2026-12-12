@@ -2739,6 +2739,15 @@ classdef sqlitedb < handle
             % the whole index, rebuilt (the caller owns the transaction)
             mode = obj.effectiveMembershipMode();
             derivation = [];
+            % the documents whose sessions this rebuild changes drop the
+            % derived rows that read them (MEMBERSHIP CHANGES DROP DERIVED
+            % ROWS, membershipChanged): the sessions as they were
+            keepOld = obj.hasDerivedRows();
+            if keepOld
+                mksqlite(obj.dbid, 'DROP TABLE IF EXISTS temp.membership_before');
+                mksqlite(obj.dbid, ['CREATE TEMP TABLE membership_before AS ' ...
+                    'SELECT DISTINCT document_id, session_id FROM session_membership']);
+            end
             mksqlite(obj.dbid, 'DELETE FROM session_membership');
             mksqlite(obj.dbid, 'DELETE FROM session_membership_deps');
             if strcmp(mode, 'stated')
@@ -2759,6 +2768,18 @@ classdef sqlitedb < handle
                 mksqlite(obj.dbid, 'INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)', ...
                     'session_membership_upkeep', 'incremental');
                 obj.noteMembershipUpkeep();
+            end
+            if keepOld
+                % (A EXCEPT B) UNION (B EXCEPT A), each a subquery: SQLite's
+                % compound operators are left-associative
+                c = mksqlite(obj.dbid, ['SELECT document_id AS d FROM (' ...
+                    'SELECT document_id, session_id FROM temp.membership_before EXCEPT ' ...
+                    'SELECT document_id, session_id FROM session_membership) ' ...
+                    'UNION SELECT document_id AS d FROM (' ...
+                    'SELECT document_id, session_id FROM session_membership EXCEPT ' ...
+                    'SELECT document_id, session_id FROM temp.membership_before)']);
+                mksqlite(obj.dbid, 'DROP TABLE IF EXISTS temp.membership_before');
+                obj.membershipChanged(did2.database.sqlitedb.textColumn(c, 'd'));
             end
             obj.membershipUpkeep.full = obj.membershipUpkeep.full + 1;
         end
@@ -2876,11 +2897,26 @@ classdef sqlitedb < handle
                 region = [region, missing]; %#ok<AGROW>
                 obj.membershipUpkeep.widened = obj.membershipUpkeep.widened + 1;
             end
+            before = {};
+            if obj.hasDerivedRows()
+                b = mksqlite(obj.dbid, ['SELECT DISTINCT document_id || char(1) || session_id AS k ' ...
+                    'FROM session_membership WHERE document_id IN (SELECT value FROM json_each(?))'], aj);
+                before = did2.database.sqlitedb.textColumn(b, 'k');
+            end
             mksqlite(obj.dbid, ['DELETE FROM session_membership WHERE document_id IN ' ...
                 '(SELECT value FROM json_each(?))'], aj);
             mksqlite(obj.dbid, ['DELETE FROM session_membership_deps WHERE document_id IN ' ...
                 '(SELECT value FROM json_each(?))'], aj);
             obj.writeMembership(rows, deps);
+            if obj.hasDerivedRows()
+                % MEMBERSHIP CHANGES DROP DERIVED ROWS (membershipChanged)
+                mine = ismember(rows.document_id, affected);
+                after = unique(strcat(reshape(rows.document_id(mine), [], 1), char(1), ...
+                    reshape(rows.session_id(mine), [], 1)));
+                moved = setxor(reshape(before, [], 1), reshape(after, [], 1));
+                obj.membershipChanged(unique(cellfun(@(k) k(1:find(k == char(1), 1) - 1), ...
+                    reshape(moved, 1, []), 'UniformOutput', false)));
+            end
             obj.noteMembershipUpkeep();
             obj.membershipUpkeep.incremental = obj.membershipUpkeep.incremental + 1;
             obj.membershipUpkeep.derived = obj.membershipUpkeep.derived + numel(affected);
@@ -3095,6 +3131,39 @@ classdef sqlitedb < handle
                 'WHERE doc_id IN (SELECT value FROM json_each(?)))'], j);
             mksqlite(obj.dbid, ['DELETE FROM derived_deps WHERE rid IN (SELECT rid FROM derived_deps ' ...
                 'WHERE doc_id IN (SELECT value FROM json_each(?)))'], j);
+        end
+
+        function tf = hasDerivedRows(obj)
+            % whether any derived row is stored (none: no membership change to act on)
+            r = mksqlite(obj.dbid, ['SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = ''table'' ' ...
+                'AND name = ''derived_rows'') AS t']);
+            tf = logical(r(1).t);
+            if tf
+                r = mksqlite(obj.dbid, 'SELECT EXISTS(SELECT 1 FROM derived_rows) AS e');
+                tf = logical(r(1).e);
+            end
+        end
+
+        function membershipChanged(obj, ids)
+            % MEMBERSHIP CHANGES DROP DERIVED ROWS. A derived row records the
+            % documents its answer was read from, and a reader reads them
+            % through its session's search (member_of_session). Where
+            % membership is stated, a document's sessions change when
+            % another document is added or removed (did2.database.
+            % deriveSessionMembership), without the document itself being
+            % written, so the search that found it, or did not, now answers
+            % otherwise. The rows recording any document whose sessions the
+            % upkeep changed (IDS) are dropped, as a write of it would drop
+            % them (derivedInvalidate; the caller owns the transaction).
+            % NDI-matlab Dab run 48964267403, epochIndexEquivalence: a reader
+            % row read while a stated rig's device was removed (its "epoch
+            % file format" assertion, which takes the device's sessions, was
+            % then in no session) outlived the device's re-adding.
+            ids = ids(~cellfun(@isempty, ids));
+            if isempty(ids)
+                return;
+            end
+            obj.derivedInvalidate(reshape(ids, 1, []));
         end
 
         function ensureFilesTable(obj)
