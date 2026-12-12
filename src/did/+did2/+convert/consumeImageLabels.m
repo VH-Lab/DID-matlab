@@ -41,10 +41,11 @@ function [result, report] = consumeImageLabels(result, options)
 %   ---------------------------------------------------------------------
 %
 %   WHAT IT READS AND WRITES (tools/batch_pass_order.py).
-%   BATCH-PASS-READS: ontologyLabel, observation(image), calculation(image mask)
+%   BATCH-PASS-READS: ontologyLabel(of an image), observation(image),
+%       calculation(image mask)
 %   BATCH-PASS-ADDS: NONE -- it builds no document
 %   BATCH-PASS-CHANGES: NONE -- it changes no document it keeps
-%   BATCH-PASS-REMOVES: ontologyLabel
+%   BATCH-PASS-REMOVES: ontologyLabel(of an image)
 %
 %   REPORT (also RESULT.image_label_consumption), denominators first:
 %     documents_inspected, documents_unreadable, labels_seen,
