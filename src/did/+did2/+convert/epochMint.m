@@ -3646,6 +3646,10 @@ if ~isempty(objClass)
     cls = '';
     if isKey(sysIdx.softwareOf, sysId) && isKey(sysIdx.lidOf, sysIdx.softwareOf(sysId))
         cls = regexprep(sysIdx.lidOf(sysIdx.softwareOf(sysId)), '@.*$', '');
+    elseif isfield(sysIdx, 'classOf') && isKey(sysIdx.classOf, sysId)
+        % a stated rig keeps no software entity (T22): its v1 daqsystem's
+        % class, held by the migration and never written
+        cls = sysIdx.classOf(sysId);
     end
     if ~strcmp(cls, objClass); why = 'objectclass is not the system''s class'; return; end
 end
@@ -4473,6 +4477,9 @@ idx.softwareOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.navOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.manifests = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.deviceOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
+% a stated rig's v1 daqsystem class (did2.convert.statedRigRows system_class):
+% read for the endpoint check only, never written ([tenets T21 and T22])
+idx.classOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:n
     b = bodies{k};
     if ~isstruct(b); continue; end
@@ -4550,6 +4557,7 @@ end
 for r = reshape(did2.convert.statedRigRows(result, {}), 1, [])
     id = r.device_id;
     if ~isempty(r.navigator_id); idx.navOf(id) = r.navigator_id; end
+    if isfield(r, 'system_class') && ~isempty(r.system_class); idx.classOf(id) = r.system_class; end
     idx.deviceOf(id) = id;
     key = pairKey(r.session_id, r.name);
     if isKey(idx.systems, key)

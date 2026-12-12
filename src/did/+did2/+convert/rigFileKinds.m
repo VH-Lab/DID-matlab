@@ -16,9 +16,10 @@ function out = rigFileKinds(action, arg)
 %   their assertions], [rig v1 ids by own file; syncgraph rebuilt], Jess
 %   Haley, 2026-12-11):
 %   S = did2.convert.rigFileKinds('system', ID) is the daqsystem of id ID: a
-%   struct with fields id, name, session_id, navigator_id, reader_id and
-%   metadata_reader_ids (cellstr, in v1's order); [] when it is not in the
-%   batch.
+%   struct with fields id, name, session_id, navigator_id, reader_id,
+%   metadata_reader_ids (cellstr, in v1's order) and system_class (v1's
+%   ndi_daqsystem_class, for the migration's checks only and never written,
+%   [tenets T21 and T22]); [] when it is not in the batch.
 %   S = did2.convert.rigFileKinds('systems') is every indexed daqsystem, as a
 %   struct array of that shape, in batch order.
 %   ID = did2.convert.rigFileKinds('systemOf', V1ID) is the id of the
@@ -133,11 +134,20 @@ switch action
                     end
                     rules(id) = r;
                 case 'daqsystem'
+                    % system_class: v1's ndi_daqsystem_class, held for the
+                    % migration's own checks only (a sync mapping endpoint's
+                    % objectclass) and never written ([tenets T21 and T22]:
+                    % a document never stores a code class name)
+                    sysClass = '';
+                    if isfield(b, 'daqsystem') && isstruct(b.daqsystem) && isscalar(b.daqsystem)
+                        sysClass = textOf(b.daqsystem, 'ndi_daqsystem_class');
+                    end
                     sys = struct('id', id, 'name', textOf(b.base, 'name'), ...
                         'session_id', textOf(b.base, 'session_id'), ...
                         'navigator_id', edgeOf(b, 'filenavigator_id'), ...
                         'reader_id', edgeOf(b, 'daqreader_id'), ...
-                        'metadata_reader_ids', {edgeFamily(b, 'daqmetadatareader_id')});
+                        'metadata_reader_ids', {edgeFamily(b, 'daqmetadatareader_id')}, ...
+                        'system_class', sysClass);
                     if ~isKey(systems, id)
                         systemOrder{end+1} = id; %#ok<AGROW>
                     end
@@ -169,7 +179,7 @@ switch action
         end
     case 'systems'
         out = struct('id', {}, 'name', {}, 'session_id', {}, 'navigator_id', {}, ...
-            'reader_id', {}, 'metadata_reader_ids', {});
+            'reader_id', {}, 'metadata_reader_ids', {}, 'system_class', {});
         for k = 1:numel(systemOrder)
             out(end+1) = systems(systemOrder{k}); %#ok<AGROW>
         end

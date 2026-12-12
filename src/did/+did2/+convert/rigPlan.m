@@ -54,7 +54,7 @@ arguments
 end
 
 P = struct('device_id', '', 'name', '', 'session_id', '', 'navigator_id', '', ...
-    'reader_id', '', 'metadata_reader_ids', {{}}, 'found', false, ...
+    'reader_id', '', 'metadata_reader_ids', {{}}, 'system_class', '', 'found', false, ...
     'kinds', emptyKinds(), ...
     'unplaced', struct('id', {}, 'role', {}, 'why', {}), ...
     'released', struct('id', {}, 'role', {}, 'why', {}));
@@ -68,6 +68,9 @@ P.session_id = S.session_id;
 P.navigator_id = S.navigator_id;
 P.reader_id = S.reader_id;
 P.metadata_reader_ids = S.metadata_reader_ids;
+if isfield(S, 'system_class')
+    P.system_class = S.system_class;   % transient: never written (T22)
+end
 K = did2.convert.rigFileKinds('get', {S.navigator_id, S.reader_id});
 if isempty(K)
     return;
