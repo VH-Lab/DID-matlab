@@ -1,4 +1,4 @@
-function [v1, spec] = daqsystem(bodies)
+function [v1, spec] = daqsystem(bodies, ctx)
 %DAQSYSTEM Rebuild a v1 `daqsystem` from what the migration made of it.
 %
 %   [V1, SPEC] = did2.convert.roundtrip.daqsystem(BODIES). V1 is the
@@ -33,6 +33,7 @@ function [v1, spec] = daqsystem(bodies)
 
 arguments
     bodies cell
+    ctx = []
 end
 
 CLASS = 'daqsystem';
@@ -40,6 +41,13 @@ spec = emptySpec();
 v1 = struct();
 if isscalar(bodies) && strcmp(classNameOf(bodies{1}), CLASS)
     v1 = undoOutbound(bodies{1});
+    return;
+end
+% once rigs are stated (did2.convert.rigsAreStated) the daqsystem became
+% its device entity and the facts stated about it ([DAQ setup is statements about the rig], [rig v1 ids by own
+% file; syncgraph rebuilt], Jess Haley, 2026-12-10/11; private/statedRigInverse)
+if ~any(cellfun(@(b) did2.convert.isAcquisitionConfiguration(classNameOf(b)), bodies)) && did2.convert.rigsAreStated()
+    [v1, spec] = statedRigInverse('daqsystem', bodies, ctx);
     return;
 end
 % the configuration under either class name ([acquisition configuration

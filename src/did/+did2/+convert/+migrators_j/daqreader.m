@@ -134,6 +134,16 @@ if jRawCarry('daqreader', src, collision, unplaced, 'carry-100')
     return;
 end
 
+% [rig v1 ids by own file; syncgraph rebuilt] (1) (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
+% retires `acquisition_reader` the reader's id goes to its rig's recorded-data
+% epoch file format assertion (jRigSuccessor); NDI chooses the reader class in
+% code from the format (T22, [reader lookup in NDI code]).
+if did2.convert.rigsAreStated()
+    bodies = jRigSuccessor(preBody, src, 'daqreader');
+    return;
+end
+
 blk = struct();
 if isfield(preBody, 'daqreader') && isstruct(preBody.daqreader) ...
         && isscalar(preBody.daqreader)

@@ -1,4 +1,4 @@
-function [v1, spec] = filenavigator(bodies)
+function [v1, spec] = filenavigator(bodies, ctx)
 %FILENAVIGATOR Rebuild a v1 `filenavigator` from what the migration made of it.
 %
 %   [V1, SPEC] = did2.convert.roundtrip.filenavigator(BODIES). V1 is the file
@@ -25,6 +25,7 @@ function [v1, spec] = filenavigator(bodies)
 
 arguments
     bodies cell
+    ctx = []
 end
 
 CLASS = 'filenavigator';
@@ -32,6 +33,13 @@ spec = emptySpec();
 v1 = struct();
 if isscalar(bodies) && strcmp(classNameOf(bodies{1}), CLASS)
     v1 = undoOutbound(bodies{1});
+    return;
+end
+% once rigs are stated (did2.convert.rigsAreStated) the filenavigator became
+% the epoch file format assertion that keeps its id ([DAQ setup is statements about the rig], [rig v1 ids by own
+% file; syncgraph rebuilt], Jess Haley, 2026-12-10/11; private/statedRigInverse)
+if ~any(cellfun(@(b) strcmp(classNameOf(b), 'epoch_file_pattern'), bodies)) && did2.convert.rigsAreStated()
+    [v1, spec] = statedRigInverse('filenavigator', bodies, ctx);
     return;
 end
 [doc, ~, swName, spec] = daqParts(bodies, 'epoch_file_pattern', spec);

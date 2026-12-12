@@ -18,6 +18,15 @@ function tests = testClockAlignmentFold
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: on a schema that keeps the configuration classes
+% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
+% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
+% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
+% tests the stated shape)
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 % ===================== the fold ============================================
 
 function testSyncgraphFoldsToPolicyWhenTheSessionResolves(testCase)
