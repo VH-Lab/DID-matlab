@@ -35,7 +35,7 @@ prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 ids = struct();
 for n = {'sid', 'subject', 'timeref', 'voltage', 'external', 'term', 'logical', ...
-        'chemical', 'alignment', 'a', 'b', 'config', 'policy'}
+        'chemical', 'alignment', 'a', 'b', 'deviceAlignment'}
     ids.(n{1}) = did.ido.unique_id();
 end
 testCase.TestData.ids = ids;
@@ -262,7 +262,8 @@ switch name
         doc = did2.build.document('clock_alignment', struct( ...
             'value', struct('coefficients', [0.5 1.0001], 'degree', 1), ...
             'relation', did2.build.term('EMPTY:0000440', 'temporally aligned with'), ...
-            'cost', 0), 'Edges', struct('input_id', ids.a, 'output_id', ids.b), 'Id', ids.alignment, common{:});
+            'cost', 0), 'Edges', struct('input_id', ids.a, 'output_id', ids.b, ...
+            'device_alignment_id', ids.deviceAlignment), 'Id', ids.alignment, common{:});
     otherwise
         error('testBuildKindCells:writer', 'no writer "%s"', name);
 end

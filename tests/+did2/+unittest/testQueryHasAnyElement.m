@@ -202,7 +202,7 @@ end
 function testCompilesToOneCorrelatedExists(testCase)
 [sql, params] = did2.database.compileQuery(paramIs('orientation', 45));
 verifySubstring(testCase, sql, 'EXISTS (SELECT 1 FROM json_each(');
-verifySubstring(testCase, sql, '''$.demoA.parameters''');
+verifySubstring(testCase, sql, '''$.parameters''');
 verifySubstring(testCase, sql, ') hae1 WHERE ');
 verifySubstring(testCase, sql, 'json_extract((CASE WHEN hae1.type = ''object'' THEN hae1.value END), ''$.variable.name'') = ?');
 verifySubstring(testCase, sql, 'json_extract((CASE WHEN hae1.type = ''object'' THEN hae1.value END), ''$.quantity.value'')');

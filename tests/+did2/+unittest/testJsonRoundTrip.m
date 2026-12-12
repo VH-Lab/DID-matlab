@@ -206,8 +206,10 @@ s = doc.toStruct();
 out = cache.rehydrate(s);
 verifyTrue(testCase, isstruct(out), ...
     'rehydrate did not return a struct for a class with a fieldless block.');
-verifyTrue(testCase, isfield(out, cls), ...
-    'rehydrate dropped the fieldless block it was iterating over.');
+% a flat document has no block to drop ([no nested v2; layout switch is
+% temporary], Jess Haley, 2026-12-01): its keys come back as they went in
+verifyEqual(testCase, sort(fieldnames(out)), sort(fieldnames(s)), ...
+    'rehydrate changed the keys of a class with a fieldless block.');
 end
 
 function testRehydrateIsANoOpForAnUnknownClass(testCase)

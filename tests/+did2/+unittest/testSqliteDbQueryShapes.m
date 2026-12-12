@@ -121,27 +121,27 @@ end
 % ---- 1. a [*] path over a one-entry array (an object in the JSON) ----
 
 function testStarPathOverAOneEntryArray(testCase)
-q = did2.query('axes[*].name', 'exact_string', 'x');
+q = inClass('demoA', did2.query('axes[*].name', 'exact_string', 'x'));
 verifyEqual(testCase, searchNames(testCase, q), sort({'oneAxis', 'twoAxes'}));
-q = did2.query('axes[*].unit', 'contains_string', 'de');
+q = inClass('demoA', did2.query('axes[*].unit', 'contains_string', 'de'));
 verifyEqual(testCase, searchNames(testCase, q), sort({'oneAxis', 'otherTag'}));
-q = did2.query('axes', 'hasanysubfield_contains_string', 'name', 'z');
+q = inClass('demoA', did2.query('axes', 'hasanysubfield_contains_string', 'name', 'z'));
 verifyEqual(testCase, searchNames(testCase, q), {'otherTag'});
 end
 
 function testNegatedStarPathOverAOneEntryArray(testCase)
-q = did2.query('axes[*].name', '~exact_string', 'x');
+q = inClass('demoA', did2.query('axes[*].name', '~exact_string', 'x'));
 names = searchNames(testCase, q);
 verifyFalse(testCase, any(strcmp(names, 'oneAxis')));
 verifyTrue(testCase, any(strcmp(names, 'otherTag')));
 end
 
 function testStarHasfieldOverAOneEntryArray(testCase)
-q = did2.query('axes[*].unit', 'hasfield');
+q = inClass('demoA', did2.query('axes[*].unit', 'hasfield'));
 verifyEqual(testCase, searchNames(testCase, q), sort({'oneAxis', 'otherTag', 'twoAxes'}));
-searchNames(testCase, did2.query('axes[*].unit', '~hasfield'));
-searchNames(testCase, did2.query('axes[*]', 'hasfield'));
-searchNames(testCase, did2.query('axes[*]', '~hasfield'));
+searchNames(testCase, inClass('demoA', did2.query('axes[*].unit', '~hasfield')));
+searchNames(testCase, inClass('demoA', did2.query('axes[*]', 'hasfield')));
+searchNames(testCase, inClass('demoA', did2.query('axes[*]', '~hasfield')));
 end
 
 function testNestedStarPathsOverOneEntryArrays(testCase)
@@ -156,16 +156,16 @@ function testTheSidecarRouteAgrees(testCase)
 % unit and size are in the sidecar, name is not; the one-entry document
 % must be found by both routes
 verifyEqual(testCase, searchNames(testCase, ...
-    did2.query('axes[*].unit', 'exact_string', 'pct')), sort({'arrayOne', 'arrayTwo'}));
+    inClass('demoArray', did2.query('axes[*].unit', 'exact_string', 'pct'))), sort({'arrayOne', 'arrayTwo'}));
 verifyEqual(testCase, searchNames(testCase, ...
-    did2.query('axes[*].name', 'exact_string', 'o')), {'arrayOne'});
-searchNames(testCase, did2.query('axes[*].size', '~exact_number', 45));
+    inClass('demoArray', did2.query('axes[*].name', 'exact_string', 'o'))), {'arrayOne'});
+searchNames(testCase, inClass('demoArray', did2.query('axes[*].size', '~exact_number', 45)));
 % the sidecar has no row for an empty leaf, so these read the body
 verifyEqual(testCase, searchNames(testCase, ...
-    did2.query('axes[*].unit', 'exact_string', '')), {'arrayBlank'});
-searchNames(testCase, did2.query('axes[*].unit', 'regexp', '^$'));
+    inClass('demoArray', did2.query('axes[*].unit', 'exact_string', ''))), {'arrayBlank'});
+searchNames(testCase, inClass('demoArray', did2.query('axes[*].unit', 'regexp', '^$')));
 % a REAL column's affinity turns '45' into 45; the evaluator never equates them
-searchNames(testCase, did2.query('axes[*].size', '~exact_string', '45'));
+searchNames(testCase, inClass('demoArray', did2.query('axes[*].size', '~exact_string', '45')));
 end
 
 % ---- 2. hasmember and hasanysubfield_exact_string ----
@@ -184,16 +184,16 @@ searchNames(testCase, did2.query('tags', '~hasmember', 5));
 end
 
 function testHasmemberUnderAStar(testCase)
-searchNames(testCase, did2.query('axes[*].name', 'hasmember', 'x'));
-searchNames(testCase, did2.query('axes[*].name', '~hasmember', 'x'));
+searchNames(testCase, inClass('demoA', did2.query('axes[*].name', 'hasmember', 'x')));
+searchNames(testCase, inClass('demoA', did2.query('axes[*].name', '~hasmember', 'x')));
 end
 
 function testHasanysubfieldExactOverAOneEntryArray(testCase)
-q = did2.query('axes', 'hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'deg'});
+q = inClass('demoA', did2.query('axes', 'hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'deg'}));
 verifyEqual(testCase, searchNames(testCase, q), {'oneAxis'});
-q = did2.query('axes', 'hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'um'});
+q = inClass('demoA', did2.query('axes', 'hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'um'}));
 verifyEqual(testCase, searchNames(testCase, q), {'twoAxes'});
-q = did2.query('axes', '~hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'deg'});
+q = inClass('demoA', did2.query('axes', '~hasanysubfield_exact_string', {'name', 'unit'}, {'x', 'deg'}));
 names = searchNames(testCase, q);
 verifyFalse(testCase, any(strcmp(names, 'oneAxis')));
 verifyTrue(testCase, any(strcmp(names, 'twoAxes')));
@@ -226,11 +226,20 @@ end
 
 function testNegatedUnexpressibleOnTheOtherRoutes(testCase)
 % the json_each, sidecar and session-column routes
-searchNames(testCase, did2.query('axes[*].name', '~regexp', '^x'));
-searchNames(testCase, did2.query('axes[*].unit', '~regexp', '^p'));
-searchNames(testCase, did2.query('axes[*].size', '~exact_number', [1 2]));
+searchNames(testCase, inClass('demoA', did2.query('axes[*].name', '~regexp', '^x')));
+searchNames(testCase, inClass('demoArray', did2.query('axes[*].unit', '~regexp', '^p')));
+searchNames(testCase, inClass('demoArray', did2.query('axes[*].size', '~exact_number', [1 2])));
 searchNames(testCase, did2.query('base.session_id', '~regexp', 'one'));
 searchNames(testCase, did2.query('name', '~wildcard', '*AXIS'));
 searchNames(testCase, did2.query('value', '~exact_string_anycase', 'ALPHA'));
 searchNames(testCase, did2.query('value', '~lessthan', 10));
+end
+
+function q = inClass(className, q)
+% The class the query asked for by its block before the flat layout (a
+% `demoA.axes` path matched demoA documents only). Flat, `axes` is one name
+% that demoA and demoArray both declare, and a query on it returns both
+% classes' matches ([shared-name query allowed]); these tests are about the
+% array shapes, so each keeps its class with an isa.
+q = and(did2.query('', 'isa', className), q);
 end

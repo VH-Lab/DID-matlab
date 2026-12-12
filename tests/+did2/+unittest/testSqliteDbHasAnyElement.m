@@ -78,7 +78,10 @@ doc = doc.set('axes', axes);
 end
 
 function doc = makeMissing(name)
-doc = did2.document.blank('demoA');
+% a document with no `axes` at all. demoA declared it in its own block
+% before the flat layout (so `demoArray.axes` was missing from it); flat,
+% `axes` is one name demoA declares too, so a class without it is used.
+doc = did2.document.blank('demoFile');
 doc = doc.set('session_id', sprintf('session-%s', name));
 doc = doc.set('name', name);
 doc = doc.set('value', 'v');

@@ -326,7 +326,7 @@ cases = { ...
     'demoBoundSet',   'clock',    struct('node', '', 'name', 'not_a_member')};
 for k = 1:size(cases, 1)
     doc = blankOf(testCase, cases{k, 1});
-    doc = doc.set([cases{k, 1} '.' cases{k, 2}], cases{k, 3});
+    doc = doc.set(cases{k, 2}, cases{k, 3});
     try
         doc.validate('SchemaCache', cache);
         verifyFail(testCase, sprintf('case %d should have errored', k));
@@ -362,7 +362,7 @@ try
     verifyFail(testCase, 'expected a binding error');
 catch err
     verifyEqual(testCase, err.identifier, 'did2:validation:bindingNodeMalformed');
-    verifySubstring(testCase, err.message, 'demoNested.method.parameters(2).variable');
+    verifySubstring(testCase, err.message, '"method.parameters(2).variable"');
 end
 end
 
@@ -469,8 +469,10 @@ verifyTrue(testCase, true, 'disarmed, the nested check refuses nothing');
 end
 
 function testABlocksOwnFieldIsStillCheckedAndNamedAsBefore(testCase)
-% Top-level behaviour unchanged: the block's own field is checked, and the
-% error names it '<block>.<field>' as before.
+% Top-level behaviour unchanged: the class's own field is checked, and the
+% error names it by its path (a flat document's field has no block: the
+% '<block>.<field>' name went with the nested layout, [no nested v2; layout
+% switch is temporary], Jess Haley, 2026-12-01).
 did2.schema.cache.strictMode('BindingConformance', true);
 doc = blankOf(testCase, 'demoBoundCurie');
 doc = doc.set('variable', struct('node', '', 'name', 'age'));
@@ -479,7 +481,7 @@ try
     verifyFail(testCase, 'expected a binding error');
 catch err
     verifyEqual(testCase, err.identifier, 'did2:validation:bindingNodeMalformed');
-    verifySubstring(testCase, err.message, 'Field "demoBoundCurie.variable"');
+    verifySubstring(testCase, err.message, 'Field "variable"');
 end
 end
 
