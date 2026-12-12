@@ -2551,6 +2551,37 @@ class TestEpochPopulations(DigestCase):
         self.assertIn("<epoch document populations disagree>", failed)
         self.assertIn("7 (epoch_association", text)
 
+    def test_an_equal_size_pass_one_batch_the_mint_read_stays_pre_mint(self):
+        # THE PRED SHAPE of DID corpus run 48944702521: pass 1 read 20, the
+        # mint read the same 20 and appended an epoch (+ its session link),
+        # the stated-rig clock fold released two documents, final 20. Equal
+        # sizes by coincidence; the block still predates the mint, so its 0
+        # is not a post-mint figure and is not a disagreement.
+        self._corpus("A", migrated_count=1000,
+                     ea={"docs_inspected": 1000, "epoch_documents": 0},
+                     epoch_mint={"documents_inspected": 1000},
+                     valid_interval_decompose={"documents_inspected": 1002})
+        text, failed = self.run_digest()
+        self.assertEqual(failed, [])
+        block = self._block(text)
+        self.assertIn("-> AGREE (3 figure(s), all 100).", block)
+        self.assertIn("MEASURED PRE-MINT", block)
+        self.assertIn("SAME SIZE as the migrated output", block)
+        self.assertIn("the batch did2.convert.epochMint read BEFORE appending",
+                      text)
+        self.assertNotIn("POPULATION: the FINAL migrated batch", text)
+
+    def test_an_equal_size_batch_the_mint_did_not_read_is_still_final(self):
+        # The self-adjusting case is kept: the mint read a DIFFERENT batch, so
+        # a pass-1 population equal to migrated_count is the final batch and
+        # a wrong figure there is still caught.
+        self._corpus("A", migrated_count=1000,
+                     ea={"docs_inspected": 1000, "epoch_documents": 0},
+                     epoch_mint={"documents_inspected": 900},
+                     valid_interval_decompose={"documents_inspected": 1000})
+        text, failed = self.run_digest()
+        self.assertIn("<epoch document populations disagree>", failed)
+
     def test_reach_an_epoch_is_announced_as_real_when_measured_late(self):
         self._corpus("A", migrated_count=1000,
                      ea={"docs_inspected": 1000, "epoch_documents": 100,
