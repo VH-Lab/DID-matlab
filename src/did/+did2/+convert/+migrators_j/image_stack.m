@@ -2,7 +2,11 @@ function bodies = image_stack(preBody)
 %IMAGE_STACK Brainstorm-J migrator: did_v1 image_stack -> a body-backed
 %   `observation` with value kind `intensity` (a mask, a label map, or a
 %   raster whose label says it is derived is carried as v1) + a sampled_body
-%   (+ the shared session anchor).
+%   (+ the shared session anchor). The image's v1 `ontologyLabel` is its
+%   variable, and a mask it labels migrates as a `logical` calculation; a
+%   closest identifier map it labels stays carried ([an image's label is its
+%   variable], [labelled masks migrate; maps wait for the dataset map]; see
+%   THE IMAGE'S LABEL below).
 %
 %   Routed from did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %   image_stack / image_stack_parameters are a pre-Brainstorm-I standalone image
@@ -376,7 +380,30 @@ end
 % that reads as a MASK (and not as a map) is carried citing carry-154; a map,
 % or a label reading as both, is carried citing carry-025 as before.
 label = getCharField(stackBlk, 'label');
-if isMaskOrMap(label)
+% THE IMAGE'S LABEL (Decided by Jess Haley, 2026-12-11 [an image's label is
+% its variable]; 2026-12-12 [labelled masks migrate; maps wait for the dataset
+% map]; did-schema did_v2_go_forward_class_audit.md, did-schema #535): the
+% v1 `ontologyLabel` naming this image (did2.convert.imageLabels, indexed by
+% v1_to_v2) gives the statement's variable, and for a mask its Location
+% condition (did2.convert.imageLabelTerm). A labelled mask migrates as a
+% `logical` calculation ([migrated masks are logical]) and leaves carry-154 /
+% carry-025; a closest identifier map stays carried, reported by id as
+% needing the dataset map. An image with no such label is read as before.
+labelTerm = did2.convert.imageLabelTerm('');
+if ~strcmp(srcClass, 'image')
+    labelTerm = did2.convert.imageLabelTerm(did2.convert.imageLabels('get', ...
+        baseField(preBody, 'id', '')));
+end
+if strcmp(labelTerm.role, 'map')
+    % carry-register: carry-025
+    did2.convert.reportNote('carried_as_v1', noteClass, ...
+        baseField(preBody, 'id', ''), ['[carry-025] needs_mapping: a closest ' ...
+        'identifier map (its label ' labelTerm.node '), which waits for the ' ...
+        'dataset map ([labelled masks migrate; maps wait for the dataset map])']);
+    bodies = {preBody};
+    return;
+end
+if isempty(labelTerm.role) && isMaskOrMap(label)
     if isMask(label) && ~isMap(label)
         why = ['needs_mapping: a mask whose region the generic stage cannot ' ...
             'read (calculation, logical, of the region it marks) ' ...
@@ -498,13 +525,37 @@ if strcmp(srcClass, 'image')
         notes = '';
     end
 end
-obs = jStatement(src, 'observation', subjectId, ...
-    ... % NCIT:C221750 "Imaging Signal Intensity", by node: [variable terms
-    ... % batch 1] (Jess Haley, 2026-11-19; 'image intensity' before)
-    did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity'), [], ...
-    'DataBody', true, 'DatumType', datumType, 'SourceDatumType', sourceDatumType, ...
-    'Conditions', conds, 'Notes', notes, 'Gaps', gaps, ...
-    timeOpt{:}, 'Id', stackId, extra{:}, 'ValueKind', 'intensity');
+if strcmp(labelTerm.role, 'mask')
+    % [labelled masks migrate; maps wait for the dataset map] (1): "a
+    % `logical` calculation whose variable and Location condition come from
+    % its label's node" ([migrated masks are logical]: one per mask, 1 =
+    % inside; no method, because none is recorded). Location is NCIT:C25341.
+    location = did2.build.condition( ...
+        did2.convert.registeredTerm('NCIT:C25341', 'Location'), 'Term', labelTerm.location);
+    if isempty(conds)
+        conds = location;
+    else
+        conds = did2.build.list(conds, location);
+    end
+    obs = jStatement(src, 'calculation', subjectId, labelTerm.variable, [], ...
+        'DataBody', true, 'DatumType', datumType, 'SourceDatumType', sourceDatumType, ...
+        'Conditions', conds, 'Notes', notes, 'Gaps', gaps, ...
+        timeOpt{:}, 'Id', stackId, extra{:}, 'ValueKind', 'logical');
+else
+    variable = did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity');
+    if strcmp(labelTerm.role, 'image')
+        % [an image's label is its variable]: the label's node (its
+        % replacement where empty-ontology names one)
+        variable = labelTerm.variable;
+    end
+    obs = jStatement(src, 'observation', subjectId, ...
+        ... % NCIT:C221750 "Imaging Signal Intensity", by node: [variable terms
+        ... % batch 1] (Jess Haley, 2026-11-19; 'image intensity' before)
+        variable, [], ...
+        'DataBody', true, 'DatumType', datumType, 'SourceDatumType', sourceDatumType, ...
+        'Conditions', conds, 'Notes', notes, 'Gaps', gaps, ...
+        timeOpt{:}, 'Id', stackId, extra{:}, 'ValueKind', 'intensity');
+end
 % DATUM ORDER 'F': the stack is a MATLAB array in the source's dimension order,
 % column-major (a judgment call, recorded in the port report).
 o = jOpts(src, 'DatumOrder', 'F');

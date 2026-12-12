@@ -984,6 +984,26 @@ POST_PASSES = [
     # datasets that are not in this gate. The corpora are a SAMPLE. A non-zero
     # `generic_files_seen` is the first line that carries information; the
     # refusal breakdown under it then says why anything did not fold.
+    # Jess Haley 2026-12-11 [an image's label is its variable] and 2026-12-12
+    # [labelled masks migrate; maps wait for the dataset map]: an image's v1
+    # ontologyLabel is consumed where its image migrated with the label as its
+    # variable; a map's label, and the label of a carried image, are kept.
+    # READ `image_labels_seen` FIRST: a corpus with no image labels reads all
+    # zero below it, which says nothing about the pass.
+    ("image_label_consumption", "did2.convert.consumeImageLabels", [
+        ("documents_inspected", "documents inspected"),
+        ("documents_unreadable", "UNREADABLE"),
+        ("labels_seen", "ontologyLabel documents"),
+        ("not_an_image_label", "  not an image label (not touched)"),
+        ("image_labels_seen", "  image labels"),
+        ("consumed", "CONSUMED: the image took the label as its variable"),
+        ("kept_map", "  KEPT: a closest identifier map's label (waits for the dataset map)"),
+        ("kept_target_carried", "  KEPT: its image is carried as v1"),
+        ("kept_target_absent", "  KEPT: its image is not in the batch"),
+        ("kept_variable_differs", "  KEPT: its image's variable is not the label's"),
+        ("migrated_before", "batch before"),
+        ("migrated_after", "batch after"),
+    ]),
     ("generic_file_fold", "did2.convert.foldGenericFiles", [
         ("documents_inspected", "documents inspected"),
         ("documents_unreadable", "UNREADABLE"),

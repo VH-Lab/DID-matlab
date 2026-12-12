@@ -306,6 +306,13 @@ batchElementSubjects = did2.convert.elementSubjects('snapshot');   % result.elem
 % subject]).
 did2.convert.fitInputSubjects('reset');
 did2.convert.fitInputSubjects('load', bodies);
+% The `ontologyLabel` node on each document of this batch, read by
+% migrators_j.image_stack: an image's label is its variable, and a labelled
+% mask migrates (Decided by Jess Haley, 2026-12-11 [an image's label is its
+% variable]; 2026-12-12 [labelled masks migrate; maps wait for the dataset
+% map]).
+did2.convert.imageLabels('reset');
+did2.convert.imageLabels('load', bodies);
 % The channel counts every n-trode's epochprobemap rows name, and its
 % geometry's site counts, read by migrators_j.element for the n-trode's
 % "number of electrodes" ([n-trode count from the channel list], Jess Haley,
