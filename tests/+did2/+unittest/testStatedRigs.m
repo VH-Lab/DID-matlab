@@ -41,6 +41,27 @@ for k = 1:numel(out.migrated)
 end
 end
 
+function testTheV1SystemClassIsHeldForTheMigrationAndNeverWritten(testCase)
+% a sync mapping endpoint's v1 objectclass is checked against its rig's v1
+% daqsystem class (did2.convert.epochMint syncEndpointReference); a stated
+% rig keeps no software entity, so the migration holds that class on its
+% rig plan (statedRigRows system_class) and writes it nowhere ([tenets T21
+% and T22]: a document never stores a code class name). Without it every B
+% mapping was withheld ("objectclass is not the system's class") and carried
+% with a syncgraph_id naming the syncgraph that is not kept (DID-matlab corpus
+% run 48918330221: 2,484 orphans).
+out = runJ(intanRig());
+rows = did2.convert.statedRigRows(out, {});
+assertTrue(testCase, isfield(rows, 'system_class'));
+r = rows(strcmp({rows.device_id}, 'sys_intan'));
+assertNumElements(testCase, r, 1);
+verifyEqual(testCase, r.system_class, 'ndi.daq.system.mfdaq');
+for k = 1:numel(out.migrated)
+    verifyFalse(testCase, contains(jsonencode(out.migrated{k}.toStruct()), 'ndi.daq.system.mfdaq'), ...
+        'the v1 class is held, never written');
+end
+end
+
 function testEachV1IdGoesToItsFormatAssertion(testCase)
 out = runJ(intanRig());
 nav = byId(out, 'nav_intan');

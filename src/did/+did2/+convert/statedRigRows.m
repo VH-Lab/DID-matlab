@@ -18,7 +18,7 @@ function rigs = statedRigRows(batchResult, docIds)
 %
 %   See also did2.convert.rigPlans, did2.convert.rigsAreStated.
 rigs = struct('device_id', {}, 'session_id', {}, 'name', {}, 'navigator_id', {}, ...
-    'reader_id', {}, 'metadata_reader_ids', {});
+    'reader_id', {}, 'metadata_reader_ids', {}, 'system_class', {});
 if ~did2.convert.rigsAreStated()
     return;
 end
@@ -36,8 +36,12 @@ for p = 1:numel(plans)
     if ~P.found || isempty(P.name) || (~isempty(docIds) && ~isKey(have, P.device_id))
         continue;
     end
+    sysClass = '';
+    if isfield(P, 'system_class')
+        sysClass = P.system_class;
+    end
     rigs(end+1) = struct('device_id', P.device_id, 'session_id', P.session_id, ...
         'name', P.name, 'navigator_id', P.navigator_id, 'reader_id', P.reader_id, ...
-        'metadata_reader_ids', {P.metadata_reader_ids}); %#ok<AGROW>
+        'metadata_reader_ids', {P.metadata_reader_ids}, 'system_class', sysClass); %#ok<AGROW>
 end
 end

@@ -35,6 +35,30 @@ verifyFalse(testCase, any(strcmp(got, 'R|S1|relation_time')), ...
 verifyEqual(testCase, report.relation_fallbacks, 0);
 end
 
+function testARelationTimeWithAStartAndNoEndFallsBackToEverySessionOfItsEnds(testCase)
+% A stay that never ended (NDI's Haley import: a patch on plate 13, which was
+% never filmed, has a "contained in" stay with a start and no end) cannot be
+% compared with a session's extent: whether it overlaps is undecidable (T17
+% amendment), so it takes every session of its ends ([a timed relation falls
+% back to all its ends' sessions]), not none. The same start read as an
+% instant would overlap neither S1 nor S2.
+docs = instantGraph();
+k = find(strcmp({docs.id}, 'TR'));
+docs(k).timeValue = struct('start', struct('datetime', '2024-01-03T10:30:00Z'));
+[rows, report] = did2.database.deriveSessionMembership(docs, passes());
+got = keysOf(rows);
+verifyTrue(testCase, any(strcmp(got, 'R|S1|relation_time_fallback')), strjoin(got, ', '));
+verifyTrue(testCase, any(strcmp(got, 'R|S2|relation_time_fallback')), strjoin(got, ', '));
+verifyFalse(testCase, any(startsWith(got, 'R|') & endsWith(got, '|relation_time')), ...
+    'an open stay is not compared as an instant');
+verifyEqual(testCase, report.relation_fallbacks, 1);
+% CONTROL: the same relation with an end on day 2 is compared as before
+docs(k).timeValue = dates('2024-01-02T10:30:00Z', '2024-01-02T10:40:00Z');
+got = keysOf(did2.database.deriveSessionMembership(docs, passes()));
+verifyTrue(testCase, any(strcmp(got, 'R|S2|relation_time')));
+verifyFalse(testCase, any(strcmp(got, 'R|S1|relation_time')));
+end
+
 function testASessionsExtentIsFoundByItsFrame(testCase)
 % [a session's extent is framed by the session] (Jess Haley, 2026-12-03): a
 % session entity names no time (T1: entities hold identity); its extent is

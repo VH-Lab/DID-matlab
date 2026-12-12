@@ -1005,7 +1005,13 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         end
         mine = readingsOf(k, times);
         keep = false(1, numel(sids));
-        comparable = ~isempty(mine);
+        % a relation's time with a start and no end (a stay still open, e.g.
+        % a patch on a plate never filmed) is not an instant: whether it
+        % overlaps a session cannot be decided (T17 amendment), so it falls
+        % back to every session of its ends ([a timed relation falls back to
+        % all its ends' sessions]). An interaction's instant is unaffected:
+        % this is the relation's own time only.
+        comparable = ~isempty(mine) && ~anyOpenEnded(k, times);
         for i = 1:numel(sids)
             if ~comparable
                 break;
@@ -1055,6 +1061,33 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 out{end+1} = v; %#ok<AGROW>
             end
         end
+    end
+
+    function tf = anyOpenEnded(r, timeIds)
+        % true when any of the times TIMEIDS has a start and no end
+        tf = false;
+        for i = 1:numel(timeIds)
+            t = lookupFor(r, timeIds{i});
+            if t == 0
+                continue;
+            end
+            v = docs(t).timeValue;
+            if ~isstruct(v) || ~isscalar(v) || ~isfield(v, 'start') || ~isstruct(v.start) ...
+                    || ~isscalar(v.start)
+                continue;
+            end
+            if ~isfield(v, 'end') || ~isstruct(v.end) || ~isscalar(v.end) || ~hasPoint(v.end)
+                tf = true;
+                return;
+            end
+        end
+    end
+
+    function tf = hasPoint(p)
+        % does the time point P state a date-time or a number of seconds?
+        tf = (isfield(p, 'datetime') && ~isempty(p.datetime)) || ...
+            (isfield(p, 'seconds') && isnumeric(p.seconds) && isscalar(p.seconds) ...
+            && isfinite(p.seconds));
     end
 
     function r = readingOf(t)
