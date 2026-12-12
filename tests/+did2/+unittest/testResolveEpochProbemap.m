@@ -2639,6 +2639,50 @@ verifyTrue(testCase, any(strcmp(names, 'patch-I')), ...
     'CONTROL: the collector records the patch-I term a built statement holds');
 end
 
+function testAnEpochFileKeptOnlyForAMalformedElementCitesCarry170(testCase)
+% Decided by Jess Haley, 2026-12-11 [an epoch file kept for a malformed
+% element is malformed] (did-schema did_v2_go_forward_class_audit.md): an
+% epochfiles_ingested kept as v1 only because the element its probe-map rows
+% name was carried as malformed (carry-170) is reported malformed by
+% dependency: its note names that element's id and carry-170, not carry-190.
+% The fixture of testAStimulatorRowNamingAnotherSubjectIsCarriedWhole: the
+% stimulator's row names spec_m2, not its own spec_m1, so pass 1 carries it
+% (carry-170) and its one row is unwirable. CONTROL: the same epoch with a
+% second row that names no subject of the batch has another reason to be
+% kept, so it still cites carry-190.
+subjA = subjectBody('spec_d1', 'sess_d', 'L');
+subjB = subjectBody('spec_d2', 'sess_d', 'R');
+stim = elementBody('stim_d', 'sess_d', 'vis', '1', 'stimulator', 1, 'spec_d1');
+daq  = daqsystemBody('acqsys_d', 'sess_d', 'vis');
+ing  = ingestedWithDeviceRows('ing_d', 'sess_d', 't0d', { ...
+    {'vis', '1', 'stimulator', 'vis:mk1', 'R'}});
+batch = {sessionBody('sd_d', 'sess_d', 'ref'), subjA, subjB, stim, daq, ing};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyTrue(testCase, startsWith(carryNoteOf(p1, 'stim_d'), '[carry-170]'), 'premise: carry-170');
+verifyEqual(testCase, cellstr(p1.elements_carried_malformed), {'stim_d'}, ...
+    'pass 1 hands the carried element on');
+[out, rep] = decompose(batch);
+verifyEqual(testCase, rep.rename_skipped_rows_without_home, 1, 'premise');
+verifyEqual(testCase, rep.rows_unwirable, 1, 'premise');
+d = carryNoteOf(out, 'ing_d');
+verifyTrue(testCase, startsWith(d, '[carry-170] malformed: kept whole by dependency: '), d);
+verifyTrue(testCase, contains(d, 'stim_d'), d);
+verifyTrue(testCase, contains(d, '[an epoch file kept for a malformed element is malformed]'), d);
+verifyFalse(testCase, contains(d, 'carry-190'), d);
+verifyEqual(testCase, rep.epochfiles_kept_malformed_noted, 1);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 0);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted + rep.epochfiles_kept_malformed_noted, ...
+    rep.epochfiles_ingested_seen - rep.manifests_renamed, 'the counters partition');
+% CONTROL: a second row naming no subject of the batch
+ing2 = ingestedWithDeviceRows('ing_d2', 'sess_d', 't0d', { ...
+    {'vis', '1', 'stimulator', 'vis:mk1', 'R'}, ...
+    {'vis', '1', 'stimulator', 'vis:mk2', 'x@lab'}});
+[out2, rep2] = decompose({sessionBody('sd_d', 'sess_d', 'ref'), subjA, subjB, stim, daq, ing2});
+d2 = carryNoteOf(out2, 'ing_d2');
+verifyTrue(testCase, startsWith(d2, '[carry-190] needs_mapping: '), d2);
+verifyEqual(testCase, rep2.epochfiles_kept_malformed_noted, 0);
+end
+
 function testAProbeWhoseRowNamesAnotherTypeIsCarriedWithNoStatement(testCase)
 % The el_kodd case of testTheModeIsKeptWhereTheRecordingsDoNotRebuildTheWord
 % and testAKeptModeStatementIsBuiltWithItsReservedId, as #559 left them,

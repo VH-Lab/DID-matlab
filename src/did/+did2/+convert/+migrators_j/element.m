@@ -414,6 +414,9 @@ if ~strcmp(strtrim(type), 'stimulator')
             sprintf(['[carry-170] malformed: its epochprobemap rows name %d subjects (%s); ' ...
             'a v1 element names one ([dataset-specific logic leaves the generic ' ...
             'migration])'], numel(rowSubjects), strjoin(rowSubjects, ', ')));
+        % [an epoch file kept for a malformed element is malformed] (Jess
+        % Haley, 2026-12-11): recorded, so resolveEpochProbemap can cite it
+        did2.convert.probemapSubjects('markCarried', elementId);
         v2Body = {preBody};
         return;
     end
@@ -432,6 +435,9 @@ if ~isempty(otherSubjects)
     did2.convert.reportNote('carried_as_v1', 'element', elementId, ...
         sprintf(['[carry-170] malformed: its epochprobemap rows name a subject ' ...
         'other than its own (%s)'], strjoin(otherSubjects, ', ')));
+    % [an epoch file kept for a malformed element is malformed] (Jess Haley,
+    % 2026-12-11): recorded, so resolveEpochProbemap can cite this carry
+    did2.convert.probemapSubjects('markCarried', elementId);
     v2Body = {preBody};
     return;
 end
@@ -450,6 +456,9 @@ if ~isempty(otherTypes)
         sprintf(['[carry-170] malformed: its epochprobemap rows name a type ' ...
         'other than its own "%s" (%s) ([probe map type mismatch is malformed])'], ...
         strtrim(type), strjoin(strcat('"', otherTypes, '"'), ', ')));
+    % [an epoch file kept for a malformed element is malformed] (Jess Haley,
+    % 2026-12-11): recorded, so resolveEpochProbemap can cite this carry
+    did2.convert.probemapSubjects('markCarried', elementId);
     v2Body = {preBody};
     return;
 end
