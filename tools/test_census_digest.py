@@ -5518,3 +5518,50 @@ def test_relation_terms_absent_is_not_measured_and_present_prints_denominator():
     census_digest.render_relation_terms({"relation_terms": {
         "docs_inspected": 3, "relations_inspected": 0}}, out)
     assert "vacuous" in out[1]
+
+
+class TestRigFilePatterns(DigestCase):
+    """[one defined file pattern syntax], [epochs are equal stems] (Jess Haley,
+    2026-12-11): a translated pattern selecting another file or epoch set than
+    v1 fails the corpus; the digest fails on the same condition. Absent is
+    NOT MEASURED, never a pass and never a failure."""
+
+    def _block(self, **over):
+        b = {"documents_read": 100, "navigators": 3, "ingested_epochs": 240,
+             "equal": 2, "different": 0, "not_measured": 1, "not_translated": 0,
+             "epochs_equal": 240, "epochs_v1_only": 0, "epochs_v2_only": 0,
+             "failed": 0, "audit_failed": "",
+             "rows": [{"navigator_id": "n3", "rig": "vhintan", "navigator_class": "epochdir",
+                       "status": "not measured", "ingested_epochs": 0, "v2_epochs": 0,
+                       "equal_epochs": 0, "v1_only": 0, "v2_only": 0,
+                       "reason": "no ingested epoch"}]}
+        b.update(over)
+        return b
+
+    def test_equal_sets_pass_with_their_denominators(self):
+        self.write("A", {"corpus": "A", "rig_file_patterns": self._block()})
+        text, failed = self.run_digest()
+        self.assertNotIn(census_digest.RIG_FILE_PATTERNS_DIFFER, failed)
+        self.assertIn("3 navigator(s), 240 ingested epoch(s): 2 equal, 0 DIFFERENT", text)
+        self.assertIn("not measured   vhintan n3", text)
+
+    def test_a_different_set_fails_the_digest(self):
+        self.write("A", {"corpus": "A", "rig_file_patterns": self._block(
+            different=1, failed=1, epochs_v1_only=4)})
+        text, failed = self.run_digest()
+        self.assertIn(census_digest.RIG_FILE_PATTERNS_DIFFER, failed)
+        self.assertIn("FAILED in: A", text)
+
+    def test_a_check_that_did_not_run_fails(self):
+        self.write("A", {"corpus": "A", "rig_file_patterns": self._block(
+            audit_failed="boom", failed=1)})
+        text, failed = self.run_digest()
+        self.assertIn(census_digest.RIG_FILE_PATTERNS_DIFFER, failed)
+        self.assertIn("THE CHECK FAILED TO RUN: boom", text)
+
+    def test_an_absent_block_is_not_measured_and_named(self):
+        self.write("A", {"corpus": "A"})
+        text, failed = self.run_digest()
+        self.assertNotIn(census_digest.RIG_FILE_PATTERNS_DIFFER, failed)
+        self.assertIn("rig file pattern check: NOT MEASURED", text)
+        self.assertIn("(NOT MEASURED: A)", text)

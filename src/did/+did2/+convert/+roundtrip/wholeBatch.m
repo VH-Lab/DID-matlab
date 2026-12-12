@@ -905,6 +905,26 @@ a(end+1) = struct('name', 'class name not stored (T22)', ...
         'daqreader_ndr.ndi_daqreader_ndr_class'}}, ...
     'id', false, 'when', @rigsStated, 'listed', false, 'pathsOf', [], ...
     'ignoreReferrers', {{}});
+% [one defined file pattern syntax] (Jess Haley, 2026-12-11): "v2 stores a
+% rig's file name patterns in one defined syntax, not v1's MATLAB-dialect
+% strings. Migration translates every v1 pattern into it, and a corpus run
+% fails if a translated pattern selects a different file set than v1 did";
+% [epochs are equal stems] (Jess Haley, 2026-12-11): the check covers v1's
+% epochs too. So a navigator's and a metadata reader's v1 pattern strings are
+% not kept, and the round trip rebuilds them empty: a decided loss, whose
+% proof is the corpus check (did2.unittest.helpers.rigFilePatternCheck, which
+% fails the corpus). Accepted only while the loaded schema states rigs and the
+% source's documents state a translated pattern (patternStated: its epoch
+% file format assertion holds a "Regular expression", EDAM:data_1352,
+% condition).
+a(end+1) = struct('name', 'v1 file pattern spelling', ...
+    'decision', ['[one defined file pattern syntax] (Jess Haley, 2026-12-11); ' ...
+        '[epochs are equal stems] (Jess Haley, 2026-12-11)'], ...
+    'classes', {{'filenavigator', 'daqmetadatareader'}}, ...
+    'paths', {{'filenavigator.fileparameters', 'filenavigator.epochprobemap_fileparameters', ...
+        'daqmetadatareader.tab_separated_file_parameter'}}, ...
+    'id', false, 'when', @patternStated, 'listed', false, 'pathsOf', [], ...
+    'ignoreReferrers', {{}});
 % [a clock mapping points at its own device pair] (Jess Haley, 2026-12-12):
 % "a migrated clock alignment's `device_alignment_id` points at the
 % "temporally aligned with" relation of the two devices it actually relates,
@@ -943,6 +963,28 @@ a(end+1) = struct('name', 'reader nickname spelling', ...
     'classes', {{'daqreader_ndr'}}, 'paths', {{'daqreader_ndr.ndr_reader_string'}}, ...
     'id', false, 'when', @sameNdrReader, 'listed', false, 'pathsOf', [], ...
     'ignoreReferrers', {{}});
+end
+
+function tf = patternStated(~, docs, ~)
+% rigs are stated and one of DOCS is an epoch file format assertion holding a
+% translated pattern ("Regular expression", EDAM:data_1352, condition)
+tf = false;
+if ~did2.convert.rigsAreStated()
+    return;
+end
+for k = 1:numel(docs)
+    if strcmp(classNameOf(docs{k}), 'assertion')
+        txt = '';
+        try
+            txt = jsonencode(docs{k});
+        catch
+        end
+        if contains(txt, 'EMPTY:0000548') && contains(txt, 'EDAM:data_1352')
+            tf = true;
+            return;
+        end
+    end
+end
 end
 
 function tf = rigsStated(~, ~, ~)

@@ -346,6 +346,12 @@ catch rtErr
     fprintf('relation term census skipped: %s\n', rtErr.message);
 end
 
+% THE RIG FILE PATTERN CHECK ([one defined file pattern syntax], [epochs are
+% equal stems], Jess Haley, 2026-12-11), as runCorpusDiscovery runs it:
+% computed here so it reaches the report, asserted at the end. PRED's two
+% rhd_series navigators record no ingested epoch, so they read NOT MEASURED.
+result.rig_file_patterns = did2.unittest.helpers.rigFilePatternCheck('PRED', bodies);
+
 % WRITE THE CENSUS REPORT, before the assertions so a red gate still reports.
 %
 % PRED is a HARD gate (zero quarantine), not a discovery run, so it does not
@@ -682,6 +688,12 @@ else
     orphanDiag = '';
 end
 verifyEqual(testCase, ri.orphan_count, 0, orphanDiag);
+% ...AND THE TRANSLATED RIG FILE PATTERNS SELECT V1'S FILES AND EPOCHS
+rfp = result.rig_file_patterns;
+verifyEqual(testCase, rfp.failed, 0, sprintf(['PRED: %d rig navigator(s) whose translated ' ...
+    'file patterns do not select v1''s files and epochs (%d different, %d not translated, ' ...
+    'check failed to run: "%s") of %d navigator(s), %d ingested epoch(s)'], rfp.failed, ...
+    rfp.different, rfp.not_translated, rfp.audit_failed, rfp.navigators, rfp.ingested_epochs));
 end
 
 % --- helpers ---

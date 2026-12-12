@@ -907,6 +907,15 @@ catch rtErr
     fprintf('relation term census skipped: %s\n', rtErr.message);
 end
 
+% THE RIG FILE PATTERN CHECK (did-schema did_v2_go_forward_class_audit.md,
+% Jess Haley, 2026-12-11 [one defined file pattern syntax]: "a corpus run
+% fails if a translated pattern selects a different file set than v1 did";
+% [epochs are equal stems]: it "must show each translated rig selects v1's
+% files and v1's epochs"). Computed here so it reaches the report; ASSERTED
+% below, after writeCorpusReport (did2.unittest.helpers.rigFilePatternCheck
+% never throws: a check that cannot run counts as failed).
+result.rig_file_patterns = did2.unittest.helpers.rigFilePatternCheck(corpusName, bodies);
+
 % WALKED SESSIONS, the acceptance census of [session index walks relations]
 % (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): every
 % entity the session index places by walking relations ([relations place by
@@ -1097,6 +1106,14 @@ if ~isempty(refRep)
             corpusName, refRep.orphan_count, refRep.edges_examined, breakdown));
     end
 end
+
+rfp = result.rig_file_patterns;
+verifyEqual(testCase, rfp.failed, 0, sprintf(['%s: %d rig navigator(s) whose translated ' ...
+    'file patterns do not select v1''s files and epochs (%d different, %d not translated, ' ...
+    'check failed to run: "%s") of %d navigator(s), %d ingested epoch(s) ' ...
+    '([one defined file pattern syntax], [epochs are equal stems])'], corpusName, ...
+    rfp.failed, rfp.different, rfp.not_translated, rfp.audit_failed, rfp.navigators, ...
+    rfp.ingested_epochs));
 
 fprintf('\n=== Corpus %s discovery summary (target %s) ===\n', ...
     corpusName, options.TargetVersion);

@@ -52,6 +52,14 @@ MISSING_REPORTS = "<no *-summary.json found>"
 # do, epochs were minted and then lost, and that is worth a red job.
 EPOCH_POPULATIONS_DISAGREE = "<epoch document populations disagree>"
 
+# The rig file pattern check (did-schema did_v2_go_forward_class_audit.md, Jess
+# Haley, 2026-12-11 [one defined file pattern syntax]: "a corpus run fails if a
+# translated pattern selects a different file set than v1 did"; [epochs are
+# equal stems]: the check covers v1's epochs too). The corpus drivers assert it;
+# the digest renders it and fails on the same condition, so a report read on
+# its own says the same thing the test said.
+RIG_FILE_PATTERNS_DIFFER = "<translated rig file patterns do not select v1's files and epochs>"
+
 # --- THE BATCH POST-PASS CENSUS, ARMED (2026-08-11) -----------------------
 #
 # Four sentinels rather than one, because the four conditions have four
@@ -2673,6 +2681,90 @@ def render_relation_endpoints(r, out):
         p("      %6s  no row: %s %s \"%s\""
           % (row.get("count", "?"), row.get("class", "?"),
              row.get("relation_node", "?"), row.get("relation_name", "?")))
+
+
+def rig_file_patterns(r):
+    """(block, why): the report's `rig_file_patterns` block, or (None, why it
+    cannot be read). Absent is NOT MEASURED, never a pass."""
+    b = r.get("rig_file_patterns")
+    if b is None:
+        return None, "this report carries no rig_file_patterns block"
+    if not isinstance(b, dict):
+        return None, "the rig_file_patterns block is malformed (%s)" % type(b).__name__
+    return b, None
+
+
+def rig_file_patterns_failed(b):
+    """True when the block records a navigator whose translated patterns do
+    not select v1's files and epochs, or a check that did not run."""
+    if b.get("audit_failed"):
+        return True
+    failed = _int_or_none(b.get("failed"))
+    return failed is None or failed > 0
+
+
+def render_rig_file_patterns(r, out):
+    """The rig file pattern check, per corpus: denominators first (navigators,
+    ingested epochs), then each navigator that is not equal."""
+    p = out.append if isinstance(out, list) else out
+    b, why = rig_file_patterns(r)
+    if b is None:
+        p("    rig file pattern check: NOT MEASURED -- %s" % why)
+        return
+    p("    rig file pattern check ([one defined file pattern syntax], [epochs are "
+      "equal stems]): %s navigator(s), %s ingested epoch(s): %s equal, %s DIFFERENT, "
+      "%s NOT TRANSLATED, %s not measured; epochs %s equal, %s v1-only, %s v2-only"
+      % (b.get("navigators", "?"), b.get("ingested_epochs", "?"), b.get("equal", "?"),
+         b.get("different", "?"), b.get("not_translated", "?"), b.get("not_measured", "?"),
+         b.get("epochs_equal", "?"), b.get("epochs_v1_only", "?"),
+         b.get("epochs_v2_only", "?")))
+    if b.get("audit_failed"):
+        p("      *** THE CHECK FAILED TO RUN: %s" % b.get("audit_failed"))
+    if b.get("navigators") == 0:
+        p("      (no navigator: the check is vacuous, not clean)")
+    rows = b.get("rows") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    for row in rows:
+        if not isinstance(row, dict) or row.get("status") == "equal":
+            continue
+        p("      %-14s %s %s (%s): v1 epochs %s, v2 epochs %s, equal %s, v1-only %s, "
+          "v2-only %s %s" % (row.get("status"), row.get("rig"), row.get("navigator_id"),
+                             row.get("navigator_class"), row.get("ingested_epochs"),
+                             row.get("v2_epochs"), row.get("equal_epochs"),
+                             row.get("v1_only"), row.get("v2_only"), row.get("reason") or ""))
+    if rig_file_patterns_failed(b):
+        p("      *** FAILED: a translated pattern selects a different file or epoch set")
+
+
+def rollup_rig_file_patterns(reports, out):
+    """Cross-corpus sums, the corpora with no block named; returns findings
+    (the corpora whose check failed)."""
+    p = out.append
+    found, absent, failing = [], [], []
+    for i, r in enumerate(reports):
+        name = str(r.get("corpus") or "report #%d" % (i + 1))
+        b, _why = rig_file_patterns(r)
+        if b is None:
+            absent.append(name)
+            continue
+        found.append(b)
+        if rig_file_patterns_failed(b):
+            failing.append(name)
+    keys = ("navigators", "ingested_epochs", "equal", "different", "not_translated",
+            "not_measured", "epochs_equal", "epochs_v1_only", "epochs_v2_only")
+    tot = dict((k, sum(_int_or_none(b.get(k)) or 0 for b in found)) for k in keys)
+    p("")
+    p("  RIG FILE PATTERN CHECK, CROSS-CORPUS (%d corpus report(s))" % len(reports))
+    p("      DENOMINATOR: %d report(s) carry the block, %d do not%s"
+      % (len(found), len(absent), (" (NOT MEASURED: %s)" % ", ".join(absent)) if absent else ""))
+    p("      %(navigators)d navigator(s), %(ingested_epochs)d ingested epoch(s): "
+      "%(equal)d equal, %(different)d DIFFERENT, %(not_translated)d NOT TRANSLATED, "
+      "%(not_measured)d not measured; epochs %(epochs_equal)d equal, "
+      "%(epochs_v1_only)d v1-only, %(epochs_v2_only)d v2-only" % tot)
+    if failing:
+        p("      *** FAILED in: %s" % ", ".join(failing))
+    return failing
 
 
 def render_relation_terms(r, out):
@@ -6431,6 +6523,7 @@ def render_report(r, out):
     render_dose_ingredients(r, out)
     render_relation_endpoints(r, out)
     render_relation_terms(r, out)
+    render_rig_file_patterns(r, out)
     render_dimension_terms(r, out)
     render_unnamed_rigs(r, out)
     render_stimulus_control_edges(r, out)
@@ -7227,6 +7320,14 @@ def digest(reports_dirs):
         out.append("  *** CROSS-CORPUS ROLLUP FAILED -- per-corpus output above stands:")
         out.append(traceback.format_exc())
         failed.append("<rollup>")
+    try:
+        if rollup_rig_file_patterns(parsed, out):
+            failed.append(RIG_FILE_PATTERNS_DIFFER)
+    except Exception:
+        out.append("")
+        out.append("  *** RIG FILE PATTERN ROLLUP FAILED:")
+        out.append(traceback.format_exc())
+        failed.append("<rig file pattern rollup>")
 
     out.append("")
     out.append("=" * 72)

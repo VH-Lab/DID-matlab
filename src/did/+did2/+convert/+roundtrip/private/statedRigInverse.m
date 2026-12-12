@@ -20,8 +20,9 @@ function [v1, spec] = statedRigInverse(className, bodies, ctx)
 %   v1 class name, and a v1 file pattern in v1's own spelling, are not stored
 %   and are left empty, so the comparison lists them. The class names are an
 %   accepted loss under T22 (did2.convert.roundtrip.wholeBatch, 'class name
-%   not stored (T22)'); whether the pattern spellings are is a question for
-%   the team (Proposed, not decided).
+%   not stored (T22)'), and so are the pattern spellings ('v1 file pattern
+%   spelling': [one defined file pattern syntax], [epochs are equal stems],
+%   whose corpus check proves the translated patterns' file and epoch sets).
 %   The daqsystem's edges are read from its device's format assertions in
 %   CTX: its reader's is the first in a recorded-data format, its navigator's
 %   the one in a probe list or stimulus trigger times format, its metadata
