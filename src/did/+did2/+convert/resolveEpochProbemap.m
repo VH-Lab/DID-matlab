@@ -1208,15 +1208,14 @@ for k = 1:n
                 report.rows_unwirable = report.rows_unwirable + 1;
                 rowsWithoutHome = rowsWithoutHome + 1;
                 if isempty(instrumentId) && ~isempty(probeLocalId) ...
-                        && isKey(malformedProbeByKey, probeKey) ...
-                        && strcmp(malformedProbeByKey(probeKey).subject, char(subjectId))
+                        && isKey(malformedProbeByKey, probeKey)
                     % no probe entity because its v1 element was carried as
-                    % malformed (carry-170), and the row itself names the
-                    % element's own subject, so the file is kept only because
-                    % of the element: [an epoch file kept for a malformed
-                    % element is malformed]. A row naming another subject is
-                    % itself the fault and keeps carry-190 (the line covers
-                    % the files "kept only because their element is carried")
+                    % malformed (carry-170), so the file is kept because of
+                    % the element: [an epoch file kept for a malformed element
+                    % is malformed]. This holds whatever subject the row
+                    % names: a row naming another animal is unwirable for the
+                    % same reason (Jess Haley, 2026-12-12, answering the build
+                    % report: "All 25 cite carry-170 with the element id")
                     rowsMalformedDependency = rowsMalformedDependency + 1;
                     malformedElementIds{end+1} = malformedProbeByKey(probeKey).id; %#ok<AGROW>
                 end
@@ -5475,8 +5474,7 @@ end
 
 function m = malformedProbeIndex(result, bodies, classOf, docIds, sessionIds)
 %MALFORMEDPROBEINDEX (session, probe local identifier) -> struct (id: the v1
-%   element id; subject: its v1 `depends_on subject_id`, which the migrated
-%   subject entity keeps as its id), for
+%   element id), for
 %   every v1 element of the batch pass 1 carried whole as malformed under
 %   carry-170 (RESULT.elements_carried_malformed, recorded by
 %   migrators_j.element through did2.convert.probemapSubjects): the key a
@@ -5505,7 +5503,7 @@ for k = 1:numel(bodies)
     if isempty(lid); continue; end
     key = epochKey(char(sessionIds{k}), lid);
     if ~isKey(m, key)
-        m(key) = struct('id', char(docIds{k}), 'subject', char(depValueOf(b, 'subject_id')));
+        m(key) = struct('id', char(docIds{k}));
     end
 end
 end
