@@ -2674,6 +2674,50 @@ def render_relation_endpoints(r, out):
              row.get("relation_node", "?"), row.get("relation_name", "?")))
 
 
+def render_relation_terms(r, out):
+    """Relation terms outside the bound set (did-schema
+    did_v2_go_forward_class_audit.md [relation binding required], Jess Haley,
+    2026-12-11): every directed and undirected relation's `relation` term
+    against the set generated from that class's relation_bindings rows, as a
+    required binding would check it. REPORT-ONLY. Denominator first, then the
+    terms outside the set; an absent block is NOT MEASURED, never a zero."""
+    p = out.append if isinstance(out, list) else out
+    rt = r.get("relation_terms")
+    if not isinstance(rt, dict) or "audit_failed" in rt:
+        why = ("audit failed (%s)" % rt.get("audit_failed")) if isinstance(rt, dict) \
+            else "this report carries no relation_terms block"
+        p("    relation terms outside the bound set (REPORT-ONLY): NOT MEASURED -- %s" % why)
+        return
+    p("    relation terms outside the bound set (REPORT-ONLY): %s doc(s) inspected, "
+      "%s relation(s): %s conforming, %s OUTSIDE THE SET, %s MISSING, "
+      "%s value unreadable, %s not measured (sets: %s directed, %s undirected)"
+      % (rt.get("docs_inspected", "?"), rt.get("relations_inspected", "?"),
+         rt.get("relations_conforming", "?"), rt.get("relations_outside_set", "?"),
+         rt.get("relations_missing", "?"), rt.get("relations_value_unreadable", "?"),
+         rt.get("relations_not_measured", "?"), rt.get("set_size_directed", "?"),
+         rt.get("set_size_undirected", "?")))
+    if rt.get("registry_unavailable"):
+        p("      registry UNAVAILABLE: every relation count above is NOT MEASURED")
+    if rt.get("relations_inspected") == 0:
+        p("      (no relation inspected: the count is vacuous, not clean)")
+    rows = rt.get("outside_by_term") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    for row in rows:
+        ex = row.get("example_ids") or []
+        if isinstance(ex, str):
+            ex = [ex]
+        p("      %6s  outside: %s %s \"%s\"  e.g. %s"
+          % (row.get("count", "?"), row.get("class", "?"),
+             row.get("relation_node", "?"), row.get("relation_name", "?"),
+             ", ".join(ex)))
+    ex = rt.get("missing_example_ids") or []
+    if isinstance(ex, str):
+        ex = [ex]
+    if ex:
+        p("      missing, e.g. %s" % ", ".join(ex))
+
+
 def render_dimension_terms(r, out):
     """Pass 1's count of dimensions whose term has no node (Jess Haley,
     2026-10-22 [covariate details], answer "B" to 5.4): it is what moves
@@ -6338,6 +6382,7 @@ def render_report(r, out):
     render_entity_requires(r, out)
     render_dose_ingredients(r, out)
     render_relation_endpoints(r, out)
+    render_relation_terms(r, out)
     render_dimension_terms(r, out)
     render_unnamed_rigs(r, out)
     render_stimulus_control_edges(r, out)
