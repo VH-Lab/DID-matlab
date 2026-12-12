@@ -26,13 +26,13 @@ function bodies = jRigSuccessor(preBody, src, className)
 id = char(did2.document.idOf(preBody));
 sysId = did2.convert.rigFileKinds('systemOf', id);
 if isempty(sysId)
-    bodies = carry(src, className, ['no v1 daqsystem of the batch names it, so it has ' ...
+    bodies = carry(src, className, ['[carry-214] malformed: no v1 daqsystem of the batch names it, so it has ' ...
         'no rig device to state its file format about ([DAQ setup is statements about the rig])']);
     return;
 end
 P = did2.convert.rigPlan(sysId);
 if ~P.found || isempty(P.name)
-    bodies = carry(src, className, sprintf(['its rig %s is carried whole as v1 (no name, ' ...
+    bodies = carry(src, className, sprintf(['[carry-064] its rig %s is carried whole as v1 (no name, ' ...
         'or no navigator in the batch), so it is too'], sysId));
     return;
 end
@@ -48,7 +48,7 @@ if isempty(k)
     u = P.unplaced(strcmp({P.unplaced.id}, id));
     if ~isempty(u); why = u(1).why; end
     did2.convert.reportNote('rig_v1_id_not_placed', className, id, why);
-    bodies = carry(src, className, ['its id has no place among its rig''s file format ' ...
+    bodies = carry(src, className, ['[carry-214] malformed: its id has no place among its rig''s file format ' ...
         'assertions: ' why]);
     return;
 end
@@ -56,6 +56,7 @@ bodies = {jRigFormatAssertion(preBody, P.device_id, P.kinds(k), id)};
 end
 
 function bodies = carry(src, className, why)
+% carry-register: carry-064 carry-214 (its rig carried; no rig places its id)
 did2.convert.reportNote('carried_as_v1', className, jCarryId(src), why);
 bodies = {src};
 end

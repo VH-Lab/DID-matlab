@@ -89,4 +89,41 @@ catch
     end
 end
 tf = any(ismember({'time_reference', 'relation'}, chain));
+if tf && ~any(strcmp('time_reference', chain)) && statesAMethod(body)
+    % A relation whose method states how its two ends are related is the
+    % statement itself, not support for one: a migrated sync rule is exactly
+    % that, the relation between two rigs with the technique that aligns
+    % their clocks (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+    % 2026-12-10 [clock alignment setup is statements about the rigs];
+    % DID-matlab +migrators_j/syncrule.m). Proposed (not decided): which
+    % relations count as substantive; a relation with no method term stays
+    % scaffolding.
+    tf = false;
+end
+end
+
+
+function tf = statesAMethod(body)
+%STATESAMETHOD Does the relation's method name a term? Either layout: the
+%   flat top-level `method`, or the nested `relation` block's.
+tf = false;
+m = [];
+try
+    if isfield(body, 'method')
+        m = body.method;
+    elseif isfield(body, 'relation') && isstruct(body.relation) && isfield(body.relation, 'method')
+        m = body.relation.method;
+    end
+catch
+    return;
+end
+if ~isstruct(m) || isempty(m) || ~isfield(m, 'term')
+    return;
+end
+t = m(1).term;
+if isstruct(t) && isfield(t, 'node')
+    tf = ~isempty(t(1).node);
+elseif ischar(t) || isstring(t)
+    tf = strlength(string(t)) > 0;
+end
 end

@@ -147,6 +147,23 @@ end
 
 % ===================== fixtures (the corpora's rigs, B/Dab/Soph) ============
 
+function testNDIsExampleSessionPatternsHaveTheirFormats(testCase)
+% NDI's own Intan example session (no corpus holds it) names its files
+% `#.rhd` and `#.epochprobemap.ndi`: the Intan RHD format ([Intan RHD format
+% term]) and the NDI epoch probe map format ([PRED rigs settled] (1)).
+% Proposed (not decided): did2.convert.rigFileFormat says so.
+[t, found] = did2.convert.rigFileFormat('#.rhd', '');
+verifyTrue(testCase, found);
+verifyEqual(testCase, t.node, 'EMPTY:0000549');
+[t, found] = did2.convert.rigFileFormat('#.epochprobemap.ndi', '');
+verifyTrue(testCase, found);
+verifyEqual(testCase, t.node, 'EMPTY:0000552');
+[~, ok] = did2.convert.rigfiles.translate('#.rhd', 'ndi.file.navigator');
+verifyTrue(testCase, ok, 'the pattern has no rig file pattern');
+[~, found] = did2.convert.rigFileFormat('#.abc', '');
+verifyFalse(testCase, found, 'an unknown kind has no term');
+end
+
 function c = intanRig()
 c = {navigator('nav_intan', 'ndi.file.navigator.epochdir', ...
         '{ ''reference.txt'', ''.*\.rhd\>'', ''vhintan_channelgrouping.txt'', ''vhintan_intan2spike2time.txt'' }', ...
