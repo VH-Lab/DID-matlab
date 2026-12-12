@@ -162,7 +162,12 @@ verifyEqual(testCase, numel(out.migrated), 3, 'calculation, anchor, software');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
 verifyRoundTrip(testCase, r, 'converted response, session anchor', {});
-accounted = [r.matched, r.not_set];
+% [a response reaches its stimulator through its presentation]: with no
+% presentation in this batch, the v1 stimulator_id (depends_on(2)) is the
+% known finding verifyRoundTrip lists, on a schema with no calculation
+% instrument_id; everywhere else it must be matched
+accounted = [r.matched, r.not_set, ...
+    did2.unittest.helpers.stimulatorLostWithoutPresentation(r, 'el_stim_1')];
 for p = {'base.id', 'base.session_id', 'base.datestamp', 'document_class.class_name', ...
         'depends_on(1).value', 'depends_on(2).value', 'depends_on(4).value', ...
         'depends_on(5).value', 'stimulus_response_scalar.response_type', ...
