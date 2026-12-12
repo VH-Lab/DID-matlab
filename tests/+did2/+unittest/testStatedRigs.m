@@ -173,33 +173,39 @@ end
 
 % ===================== the round trip of a stated rig ======================
 
-function testARigsClassNamesAreAcceptedLossesAndItsPatternsAreListed(testCase)
+function testARigsClassNamesAndPatternSpellingsAreAcceptedLosses(testCase)
 % [tenets T21 and T22] (T22, "A document never stores a code class name") and
 % [DAQ setup is statements about the rig] ("stores no class name as data"):
 % the navigator's probe-map class and the metadata reader's class are not
-% stored, so the whole-batch round trip lists them as accepted losses. The
-% v1 file patterns in v1's own spelling are not covered by a decision line
-% that names them as a round-trip loss: they stay LOST, and the per-path
-% counter counts them (B: 39 navigators, 13 metadata readers).
+% stored. [one defined file pattern syntax] ("v2 stores a rig's file name
+% patterns in one defined syntax, not v1's MATLAB-dialect strings") and
+% [epochs are equal stems]: the v1 pattern spellings are not stored either,
+% their proof being the corpus file and epoch set check. The whole-batch
+% round trip lists all of them as accepted losses, and the per-path counter
+% counts none of them as lost.
 bodies = [intanRig(), visRig(), spike2Rig()];
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
 r = did2.convert.roundtrip.wholeBatch(bodies, runJ(bodies));
 acc = r.accepted_losses;
-for p = {'filenavigator.epochprobemap_class', 'daqmetadatareader.ndi_daqmetadatareader_class'}
-    hit = strcmp({acc.path}, p{1});
-    verifyTrue(testCase, any(hit), [p{1} ' is an accepted loss']);
-    verifyTrue(testCase, all(contains({acc(hit).decision}, '[tenets T21 and T22]')), p{1});
+checks = {'filenavigator.epochprobemap_class', '[tenets T21 and T22]', 3; ...
+    'daqmetadatareader.ndi_daqmetadatareader_class', '[tenets T21 and T22]', 1; ...
+    'filenavigator.fileparameters', '[one defined file pattern syntax]', 3; ...
+    'filenavigator.epochprobemap_fileparameters', '[epochs are equal stems]', 3; ...
+    'daqmetadatareader.tab_separated_file_parameter', '[one defined file pattern syntax]', 1};
+for c = 1:size(checks, 1)
+    hit = strcmp({acc.path}, checks{c, 1});
+    verifyEqual(testCase, nnz(hit), checks{c, 3}, [checks{c, 1} ' is an accepted loss for each source']);
+    verifyTrue(testCase, all(contains({acc(hit).decision}, checks{c, 2})), checks{c, 1});
 end
 rows = r.lost_by_class_path;
-assertNotEmpty(testCase, rows, 'the per-path counter counts every lost field');
-n = @(cls, path) sum([rows(strcmp({rows.class_name}, cls) & strcmp({rows.path}, path)).count]);
-verifyEqual(testCase, n('filenavigator', 'filenavigator.fileparameters'), 3, ...
-    'three navigators: their v1 pattern spelling is still lost');
-verifyEqual(testCase, n('daqmetadatareader', 'daqmetadatareader.tab_separated_file_parameter'), 1);
-verifyEqual(testCase, n('filenavigator', 'filenavigator.epochprobemap_class'), 0, ...
-    'an accepted loss is not counted as lost');
-verifyEqual(testCase, sum([rows.count]), sum(cellfun(@numel, {r.failures.lost})), ...
-    'the counter and the (uncapped here) failure sample agree');
+for c = 1:size(checks, 1)
+    verifyFalse(testCase, ~isempty(rows) && any(strcmp({rows.path}, checks{c, 1})), ...
+        [checks{c, 1} ': an accepted loss is not counted as lost']);
+end
+if ~isempty(rows)
+    verifyEqual(testCase, sum([rows.count]), sum(cellfun(@numel, {r.failures.lost})), ...
+        'the counter and the (uncapped here) failure sample agree');
+end
 end
 
 function testAClockMappingNamingAnotherPairsRuleIsAnAcceptedLoss(testCase)

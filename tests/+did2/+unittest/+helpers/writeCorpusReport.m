@@ -123,6 +123,11 @@ end
 if isfield(result, 'relation_endpoints')
     report.relation_endpoints = result.relation_endpoints;
 end
+% The rig file pattern check (did-schema [one defined file pattern syntax],
+% [epochs are equal stems]): a gate in the corpus drivers. Absent is not zero.
+if isfield(result, 'rig_file_patterns')
+    report.rig_file_patterns = result.rig_file_patterns;
+end
 % Relation terms outside the bound set (did-schema [relation binding
 % required], counts only). Absent is not zero.
 if isfield(result, 'relation_terms')
