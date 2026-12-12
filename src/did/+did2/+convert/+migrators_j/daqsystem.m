@@ -498,9 +498,9 @@ function bodies = statedRig(preBody, src, srcName)
 %   whole as v1: its file kinds cannot be stated.
 P = did2.convert.rigPlan(char(did2.document.idOf(preBody)));
 if ~P.found
-    % carry-register: carry-212
+    % carry-register: carry-213
     did2.convert.reportNote('carried_as_v1', 'daqsystem', jCarryId(src), ...
-        sprintf(['[carry-212] malformed: rig %s: its filenavigator is not in the batch, so its epoch file ' ...
+        sprintf(['[carry-213] malformed: rig %s: its filenavigator is not in the batch, so its epoch file ' ...
         'formats cannot be stated ([DAQ setup is statements about the rig])'], srcName));
     bodies = {src};
     return;
