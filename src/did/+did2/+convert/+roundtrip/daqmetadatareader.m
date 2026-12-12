@@ -1,4 +1,4 @@
-function [v1, spec] = daqmetadatareader(bodies)
+function [v1, spec] = daqmetadatareader(bodies, ctx)
 %DAQMETADATAREADER Rebuild a v1 `daqmetadatareader` from what the migration
 %   made of it.
 %
@@ -22,6 +22,7 @@ function [v1, spec] = daqmetadatareader(bodies)
 
 arguments
     bodies cell
+    ctx = []
 end
 
 CLASS = 'daqmetadatareader';
@@ -29,6 +30,13 @@ spec = emptySpec();
 v1 = struct();
 if isscalar(bodies) && strcmp(classNameOf(bodies{1}), CLASS)
     v1 = undoOutbound(bodies{1});
+    return;
+end
+% once rigs are stated (did2.convert.rigsAreStated) the daqmetadatareader became
+% the epoch file format assertion that keeps its id ([DAQ setup is statements about the rig], [rig v1 ids by own
+% file; syncgraph rebuilt], Jess Haley, 2026-12-10/11; private/statedRigInverse)
+if ~any(cellfun(@(b) strcmp(classNameOf(b), 'epoch_parameter_reader'), bodies)) && did2.convert.rigsAreStated()
+    [v1, spec] = statedRigInverse('daqmetadatareader', bodies, ctx);
     return;
 end
 [doc, ~, swName, spec] = daqParts(bodies, 'epoch_parameter_reader', spec);
