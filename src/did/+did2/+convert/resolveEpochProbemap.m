@@ -1208,11 +1208,17 @@ for k = 1:n
                 report.rows_unwirable = report.rows_unwirable + 1;
                 rowsWithoutHome = rowsWithoutHome + 1;
                 if isempty(instrumentId) && ~isempty(probeLocalId) ...
-                        && isKey(malformedProbeByKey, probeKey)
+                        && isKey(malformedProbeByKey, probeKey) ...
+                        && strcmp(malformedProbeByKey(probeKey).subject, char(subjectId))
                     % no probe entity because its v1 element was carried as
-                    % malformed (carry-170): [an epoch file kept for a malformed element is malformed]
+                    % malformed (carry-170), and the row itself names the
+                    % element's own subject, so the file is kept only because
+                    % of the element: [an epoch file kept for a malformed
+                    % element is malformed]. A row naming another subject is
+                    % itself the fault and keeps carry-190 (the line covers
+                    % the files "kept only because their element is carried")
                     rowsMalformedDependency = rowsMalformedDependency + 1;
-                    malformedElementIds{end+1} = malformedProbeByKey(probeKey); %#ok<AGROW>
+                    malformedElementIds{end+1} = malformedProbeByKey(probeKey).id; %#ok<AGROW>
                 end
             elseif ~isKey(deviceOfSystem, acqSystemId)
                 % the rig's configuration names no device: no parent to wire
@@ -5468,14 +5474,16 @@ tf = isstruct(v) && isfield(v, 'node') && strcmpi(char(v.node), 'GO:0001508');
 end
 
 function m = malformedProbeIndex(result, bodies, classOf, docIds, sessionIds)
-%MALFORMEDPROBEINDEX (session, probe local identifier) -> v1 element id, for
+%MALFORMEDPROBEINDEX (session, probe local identifier) -> struct (id: the v1
+%   element id; subject: its v1 `depends_on subject_id`, which the migrated
+%   subject entity keeps as its id), for
 %   every v1 element of the batch pass 1 carried whole as malformed under
 %   carry-170 (RESULT.elements_carried_malformed, recorded by
 %   migrators_j.element through did2.convert.probemapSubjects): the key a
 %   probe-map row names its probe by (probeLocalIdentifier, epochKey).
 %   Decided by Jess Haley, 2026-12-11 [an epoch file kept for a malformed
 %   element is malformed]. Empty when the result records none.
-m = containers.Map('KeyType', 'char', 'ValueType', 'char');
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
 if ~isfield(result, 'elements_carried_malformed') || isempty(result.elements_carried_malformed)
     return;
 end
@@ -5496,7 +5504,9 @@ for k = 1:numel(bodies)
     end
     if isempty(lid); continue; end
     key = epochKey(char(sessionIds{k}), lid);
-    if ~isKey(m, key); m(key) = char(docIds{k}); end
+    if ~isKey(m, key)
+        m(key) = struct('id', char(docIds{k}), 'subject', char(depValueOf(b, 'subject_id')));
+    end
 end
 end
 
