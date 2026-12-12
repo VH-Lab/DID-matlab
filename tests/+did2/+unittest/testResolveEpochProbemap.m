@@ -2647,9 +2647,9 @@ function testAnEpochFileKeptOnlyForAMalformedElementCitesCarry170(testCase)
 % that element's id and carry-170 (not carry-190 "needs mapping"). The Dab
 % shape: one probe whose rows name its own animal (L) in one epoch and
 % another (R) in a second, so pass 1 carries it (carry-170) and both rows are
-% unwirable. Epoch t0d1 names L, so its file is kept only because of the
-% element: carry-170. CONTROL: epoch t0d2's row names R itself (the file is
-% the faulty one, which the line does not cover), so it keeps carry-190.
+% unwirable. Both files cite carry-170 (Jess Haley, 2026-12-12: "All 25 cite
+% carry-170 with the element id", the 12 that name the other rat included).
+% CONTROL: testAnEpochFileOfAnElementCarriedForAnotherReasonCitesCarry190.
 subjA = subjectBody('spec_d1', 'sess_d', 'L');
 subjB = subjectBody('spec_d2', 'sess_d', 'R');
 el   = elementBody('el_d', 'sess_d', 'tet', '1', 'n-trode', 1, 'spec_d1');
@@ -2665,17 +2665,41 @@ verifyEqual(testCase, cellstr(p1.elements_carried_malformed), {'el_d'}, ...
     'pass 1 hands the carried element on');
 [out, rep] = decompose(batch);
 verifyEqual(testCase, rep.rename_skipped_rows_without_home, 2, 'premise: both files kept');
-d1 = carryNoteOf(out, 'ing_d1');
-verifyTrue(testCase, startsWith(d1, '[carry-170] malformed: kept whole by dependency: '), d1);
-verifyTrue(testCase, contains(d1, 'el_d'), d1);
-verifyTrue(testCase, contains(d1, '[an epoch file kept for a malformed element is malformed]'), d1);
-verifyFalse(testCase, contains(d1, 'carry-190'), d1);
-d2 = carryNoteOf(out, 'ing_d2');
-verifyTrue(testCase, startsWith(d2, '[carry-190] needs_mapping: '), ['CONTROL: ' d2]);
-verifyEqual(testCase, rep.epochfiles_kept_malformed_noted, 1);
-verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 1);
+for id = {'ing_d1', 'ing_d2'}
+    d = carryNoteOf(out, id{1});
+    verifyTrue(testCase, startsWith(d, '[carry-170] malformed: kept whole by dependency: '), ...
+        [id{1} ': ' d]);
+    verifyTrue(testCase, contains(d, 'el_d'), d);
+    verifyTrue(testCase, contains(d, '[an epoch file kept for a malformed element is malformed]'), d);
+    verifyFalse(testCase, contains(d, 'carry-190'), d);
+end
+verifyEqual(testCase, rep.epochfiles_kept_malformed_noted, 2);
+verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 0);
 verifyEqual(testCase, rep.epochfiles_kept_carry_noted + rep.epochfiles_kept_malformed_noted, ...
     rep.epochfiles_ingested_seen - rep.manifests_renamed, 'the counters partition');
+end
+
+function testAnEpochFileOfAnElementCarriedForAnotherReasonCitesCarry190(testCase)
+% CONTROL for [an epoch file kept for a malformed element is malformed]: an
+% element carried for a reason that is not malformed (an n-trode on a class
+% that is not ndi.probe.*, carry-063, needs_mapping: [element types have no
+% default]) leaves its row unwirable too, but the line covers only an element
+% carried as malformed, so the file keeps carry-190.
+subj = subjectBody('spec_e', 'sess_e', 'L');
+el   = elementBody('el_e', 'sess_e', 'tet', '1', 'n-trode', 1, 'spec_e');
+el.element.ndi_element_class = 'ndi.element.timeseries';
+daq  = daqsystemBody('acqsys_e', 'sess_e', 'intan1');
+ing  = ingestedWithDeviceRows('ing_e', 'sess_e', 't0e', { ...
+    {'tet', '1', 'n-trode', 'intan1:ai1-4', 'L'}});
+batch = {sessionBody('sd_e', 'sess_e', 'ref'), subj, el, daq, ing};
+p1 = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyTrue(testCase, startsWith(carryNoteOf(p1, 'el_e'), '[carry-063]'), 'premise: carry-063');
+verifyEmpty(testCase, p1.elements_carried_malformed, 'premise: not carried as malformed');
+[out, rep] = decompose(batch);
+verifyEqual(testCase, rep.rows_unwirable, 1, 'premise');
+d = carryNoteOf(out, 'ing_e');
+verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: '), d);
+verifyEqual(testCase, rep.epochfiles_kept_malformed_noted, 0);
 end
 
 function testAProbeWhoseRowNamesAnotherTypeIsCarriedWithNoStatement(testCase)
