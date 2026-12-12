@@ -24,6 +24,14 @@ function [term, found] = rigFileFormat(v1pattern, ndrReader)
 %                                               by NDR 'intan', the same Intan
 %                                               RHD format) and its
 %                                               <stem>_<date>_<time>._epochprobemap.txt
+%   Two rows are NDI's own example-session patterns, which no corpus holds
+%   (NDI-matlab's Intan example session and the tests built from it):
+%   `#.rhd`, the same Intan RHD files ([Intan RHD format term]: extension
+%   and exact synonym "rhd"), and `#.epochprobemap.ndi`, a file read by
+%   ndi.epoch.epochprobemap_daqsystem, as PRED's is ([PRED rigs settled]
+%   (1)). Proposed (not decided): these two rows; under [corpora first] a
+%   rig file kind outside the corpora would otherwise wait for its home.
+%
 %   The EMPTY nodes are those of empty-ontology PR #63 (branch
 %   claude/terms-1211); "NewStim stimulus record MAT layout" is EMPTY:0000585
 %   ([grating defined; stims.mat start; four parents] (2)).
@@ -51,6 +59,8 @@ T = {
     '#_\d{6}_\d{6}\.rhd\>',             'intan',     {'EMPTY:0000549', 'Intan RHD format'}
     '#_\d{6}_\d{6}\._epochprobemap\.txt\>', '',     {'EMPTY:0000552', 'NDI epoch probe map format'}
     '#\.mat\>',                        'dabrowska', {'EMPTY:0000556', 'Dabrowska lab MAT layout'}
+    '#.rhd',                           '',          {'EMPTY:0000549', 'Intan RHD format'}           % Proposed (not decided)
+    '#.epochprobemap.ndi',             '',          {'EMPTY:0000552', 'NDI epoch probe map format'} % Proposed (not decided)
     };
 term = [];
 found = false;

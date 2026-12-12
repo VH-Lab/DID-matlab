@@ -71,6 +71,29 @@ verifyFalse(testCase, did2.validate.isFragment({ ...
     scaffold('session_relative_reference', 'time_reference')}));
 end
 
+function testARelationThatStatesAMethodIsNotAFragment(testCase)
+% A migrated sync rule is one relation between two rigs whose method is the
+% technique that aligns their clocks (did-schema did_v2_go_forward_class_audit.md,
+% Jess Haley, 2026-12-10 [clock alignment setup is statements about the rigs]):
+% the relation is the statement. Both layouts: the flat top-level `method`
+% and the nested `relation` block's. A relation with no method term is still
+% scaffolding (testRelationOnlyOutputIsAFragment).
+term = struct('node', 'EMPTY:0000558', 'name', 'synchronization file technique');
+flat = scaffold('directed_relation', 'relation');
+flat.method = struct('term', term, 'parameters', []);
+verifyFalse(testCase, did2.validate.isFragment({flat}), 'flat layout');
+nested = scaffold('directed_relation', 'relation');
+nested.relation = struct('method', struct('term', term, 'parameters', []));
+verifyFalse(testCase, did2.validate.isFragment({nested}), 'nested layout');
+blank = scaffold('directed_relation', 'relation');
+blank.method = struct('term', struct('node', '', 'name', ''), 'parameters', []);
+verifyTrue(testCase, did2.validate.isFragment({blank}), 'a blank method term');
+anchor = scaffold('session_relative_reference', 'time_reference');
+anchor.method = struct('term', term, 'parameters', []);
+verifyTrue(testCase, did2.validate.isFragment({anchor}), ...
+    'a time reference stays scaffolding whatever it carries');
+end
+
 function testPassthroughIsNotAFragment(testCase)
 % A guarded passthrough emits the source document, which is substantive. It is
 % already counted by unconverted_by_class; double-counting it here would make
