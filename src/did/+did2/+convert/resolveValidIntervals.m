@@ -502,6 +502,9 @@ arguments
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
     options.Decompose (1,1) logical = false
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % Ids this pass mints are derived from their source document's id and role,
 % counted in one context for the run (did2.convert.mintId; practice (b) of
 % [migration reliability practices], Jess Haley, 2026-10-26).
@@ -593,7 +596,7 @@ for k = 1:n
         b = docs{k}.toStruct();
         bodies{k} = b;
         classes{k} = classNameOf(b);
-        sessionIds{k} = did2.schema.cache.sessionIdOf(b);
+        sessionIds{k} = did2.convert.sessionOf(b);
         docIds{k} = baseField(b, 'id');
     catch
         report.documents_unreadable = report.documents_unreadable + 1;
@@ -611,16 +614,16 @@ epochIdByKey = containers.Map('KeyType', 'char', 'ValueType', 'char');
 epochCountByKey = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:n
     % did-schema #88: an epoch is an `entity` whose type is `epoch`.
-    ent = did2.document.blockOf(bodies{k}, 'entity');   % either layout
-    isEpochEntity = strcmp(classes{k}, 'entity') && ~isempty(ent) ...
-        && isfield(ent, 'type') && isstruct(ent.type) ...
-        && did2.build.isVocabulary(ent.type, 'entity_type', 'epoch');   % by node (L2)
+    et = did2.document.entityTypeOf(bodies{k});   % either layout, `entity_type` or `type`
+    isEpochEntity = strcmp(classes{k}, 'entity') && isstruct(et) ...
+        && did2.build.isVocabulary(et, 'entity_type', 'epoch');   % by node (L2)
     if ~strcmp(classes{k}, 'epoch') && ~isEpochEntity; continue; end
     report.epoch_documents_seen = report.epoch_documents_seen + 1;
     lid = '';
     if isfield(bodies{k}, 'epoch') && isstruct(bodies{k}.epoch)
         lid = charField(bodies{k}.epoch, {'local_identifier'});
     elseif isEpochEntity
+        ent = did2.document.blockOf(bodies{k}, 'entity');   % either layout
         lid = charField(ent, {'local_identifier'});
     end
     if isempty(lid) || isempty(docIds{k}); continue; end
@@ -1167,7 +1170,7 @@ sessionId = ''; ds = did2.convert.migrationTime();
 % the source's session and creation time, nested or flat (a flat source has
 % top-level `id` and no `base` block; creationTime reads either)
 if isstruct(src) && ((isfield(src, 'base') && isstruct(src.base)) || isfield(src, 'id'))
-    sessionId = did2.schema.cache.sessionIdOf(src);
+    sessionId = did2.convert.sessionOf(src);
     ds0 = creationTime(src);
     if ~isempty(ds0)
         ds = ds0;

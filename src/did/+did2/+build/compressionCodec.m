@@ -160,6 +160,15 @@ for k = 1:numel(params)
     if strcmp(key, 'cname') && isfield(e, 'term') && isstruct(e.term)
         v = compressorSpelling(e.term, t, schemaCache);
     end
+    if strcmp(key, 'shuffle') && ischar(v)
+        % [shuffle setting written as text] (Decided by Jess Haley,
+        % 2026-12-11): the text back to numcodecs' integer; an integer
+        % written before is read as it is
+        row = find(strcmpi(t.shuffle(:, 1), strtrim(v)), 1);
+        if ~isempty(row)
+            v = t.shuffle{row, 2};
+        end
+    end
     s.(key) = v;
 end
 end

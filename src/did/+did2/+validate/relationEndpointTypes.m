@@ -275,10 +275,10 @@ isEnt = any(strcmp(chainOf(ep), 'entity'));
 tnode = '';
 tname = '';
 if ~isEnt; return; end
-e = did2.document.blockOf(ep, 'entity');
-if isstruct(e) && isfield(e, 'type') && isstruct(e.type) && isscalar(e.type)
-    tnode = lower(textOf(e.type, 'node'));
-    tname = textOf(e.type, 'name');
+t = did2.document.entityTypeOf(ep);   % either layout, `entity_type` or `type`
+if isstruct(t) && isscalar(t)
+    tnode = lower(textOf(t, 'node'));
+    tname = textOf(t, 'name');
 end
 end
 

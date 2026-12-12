@@ -186,11 +186,11 @@ end
 
 function tf = isGroupEntity(b)
 tf = false;
-e = blockView(b, 'entity');   % either layout
-if ~isstruct(e) || ~isfield(e, 'type') || isempty(did2.document.idOf(b))
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+if isempty(t) || isempty(did2.document.idOf(b))
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('entity_type', e.type), 'group');
+tf = strcmp(did2.build.vocabularyHandle('entity_type', t), 'group');
 end
 
 function tf = isMethodDoc(b)
@@ -209,11 +209,11 @@ end
 
 function tf = isSoftwareEntity(b)
 tf = false;
-e = blockView(b, 'entity');   % either layout
-if ~isstruct(e) || ~isfield(e, 'type') || isempty(did2.document.idOf(b))
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+if isempty(t) || isempty(did2.document.idOf(b))
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('entity_type', e.type), 'software');
+tf = strcmp(did2.build.vocabularyHandle('entity_type', t), 'software');
 end
 
 function tf = isMemberOf(b)

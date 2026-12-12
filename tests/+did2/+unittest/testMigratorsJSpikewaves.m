@@ -341,6 +341,9 @@ out = did2.convert.v1_to_v2({stamp(v1)}, 'Validate', false, 'TargetVersion', 'di
 end
 
 function e = epochEntity(f)
+% built as a migration builds it (did2.convert.sessionLedger 'pass'): where
+% membership is stated its session is noted, so epochMint finds it
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 epochType = did2.convert.registeredTerm( ...
     did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
 e = did2.build.document('entity', ...

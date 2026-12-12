@@ -1,0 +1,400 @@
+function tests = testStatedRigs
+%TESTSTATEDRIGS A v1 rig and its sync rules, on a schema that retires the configuration classes.
+%
+%   did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10/11:
+%   [DAQ setup is statements about the rig], [clock alignment setup is
+%   statements about the rigs], [rig v1 ids go to their assertions], [rig v1
+%   ids by own file; syncgraph rebuilt], [rig clock alignment shape], [clock
+%   alignment terms], [every device pair aligned], [clock alignment edge
+%   names], [a coefficient entry names its power], [field meanings batch 2]
+%   (3), [PRED rigs settled] (1).
+%
+%   These tests read the schema in use (did2.convert.rigsAreStated): they run
+%   where it retires `acquisition_configuration` (did-schema's flat-switch
+%   branch, which the quick migrator tests and the builder tests load) and
+%   are filtered, never passed, where it keeps it (did-schema main); there the
+%   configuration shape is tested (did2.unittest.helpers.useConfigurationSchema).
+tests = functiontests(localfunctions);
+end
+
+function setupOnce(testCase)
+testCase.assumeTrue(did2.convert.rigsAreStated(), ...
+    'the loaded schema keeps the configuration classes (did-schema main)');
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+end
+
+% ===================== the rig =============================================
+
+function testTheRigBecomesItsDeviceKeepingTheDaqsystemId(testCase)
+out = runJ(intanRig());
+verifyEqual(testCase, countClass(out, 'acquisition_configuration'), 0);
+verifyEqual(testCase, countClass(out, 'acquisition_reader'), 0);
+verifyEqual(testCase, countClass(out, 'epoch_file_pattern'), 0);
+dev = byId(out, 'sys_intan');
+assertNotEmpty(testCase, dev, 'the daqsystem''s id is the device''s');
+verifyTrue(testCase, did2.build.isVocabulary(did2.document.entityTypeOf(dev.toStruct()), 'entity_type', 'device'));
+verifyEqual(testCase, char(blockField(dev, 'entity', 'name')), 'vhintan');
+% no software entity names a class (T22)
+for k = 1:numel(out.migrated)
+    verifyFalse(testCase, contains(jsonencode(out.migrated{k}.toStruct()), 'ndi.daq.system.mfdaq'));
+end
+end
+
+function testTheV1SystemClassIsHeldForTheMigrationAndNeverWritten(testCase)
+% a sync mapping endpoint's v1 objectclass is checked against its rig's v1
+% daqsystem class (did2.convert.epochMint syncEndpointReference); a stated
+% rig keeps no software entity, so the migration holds that class on its
+% rig plan (statedRigRows system_class) and writes it nowhere ([tenets T21
+% and T22]: a document never stores a code class name). Without it every B
+% mapping was withheld ("objectclass is not the system's class") and carried
+% with a syncgraph_id naming the syncgraph that is not kept (DID-matlab corpus
+% run 48918330221: 2,484 orphans).
+out = runJ(intanRig());
+rows = did2.convert.statedRigRows(out, {});
+assertTrue(testCase, isfield(rows, 'system_class'));
+r = rows(strcmp({rows.device_id}, 'sys_intan'));
+assertNumElements(testCase, r, 1);
+verifyEqual(testCase, r.system_class, 'ndi.daq.system.mfdaq');
+for k = 1:numel(out.migrated)
+    verifyFalse(testCase, contains(jsonencode(out.migrated{k}.toStruct()), 'ndi.daq.system.mfdaq'), ...
+        'the v1 class is held, never written');
+end
+end
+
+function testEachV1IdGoesToItsFormatAssertion(testCase)
+out = runJ(intanRig());
+nav = byId(out, 'nav_intan');
+rdr = byId(out, 'rdr_intan');
+assertNotEmpty(testCase, nav, 'the navigator''s id is kept');
+assertNotEmpty(testCase, rdr, 'the reader''s id is kept');
+verifyTrue(testCase, startsWith(did2.unittest.helpers.classKey(nav), 'assertion'), ...
+    'an assertion (its class key names its value kind, e.g. assertion+term)');
+verifyEqual(testCase, depVal(nav, 'entity_id'), 'sys_intan');
+verifyTrue(testCase, contains(jsonencode(nav.toStruct()), 'VH-Lab channel grouping format'), ...
+    'the navigator''s id is its probe-map file''s format assertion');
+verifyTrue(testCase, contains(jsonencode(rdr.toStruct()), 'Intan RHD format'), ...
+    'the reader''s id is the recorded-data format assertion');
+% the other kinds take new ids, about the same device
+n = 0;
+for k = 1:numel(out.migrated)
+    b = out.migrated{k};
+    if startsWith(did2.unittest.helpers.classKey(b), 'assertion') && strcmp(depVal(b, 'entity_id'), 'sys_intan')
+        n = n + 1;
+    end
+end
+verifyEqual(testCase, n, 4, 'one assertion per kind of epoch file');
+end
+
+function testAMetadataReaderIdGoesToTheFileItReads(testCase)
+out = runJ(visRig());
+verifyTrue(testCase, contains(jsonencode(byId(out, 'md_vis').toStruct()), 'NewStim stimulus record MAT layout'));
+verifyTrue(testCase, contains(jsonencode(byId(out, 'rdr_vis').toStruct()), 'sonpy'), ...
+    'the reader''s id is the Spike2 file''s');
+verifyTrue(testCase, contains(jsonencode(byId(out, 'nav_vis').toStruct()), 'VH-Lab stimulus trigger times format'), ...
+    'the navigator''s probe map file is stimtimes.txt');
+end
+
+% ===================== the sync rules ======================================
+
+function testFilefindBecomesOneDeviceRelation(testCase)
+out = runJ([intanRig(), visRig(), {filefindRule()}]);
+rel = byId(out, 'rule_filefind');
+assertNotEmpty(testCase, rel, 'the rule''s id is its relation''s');
+verifyEqual(testCase, did2.unittest.helpers.classKey(rel), 'directed_relation');
+verifyEqual(testCase, depVal(rel, 'child_id'), 'sys_intan');
+verifyEqual(testCase, depVal(rel, 'parent_id'), 'sys_vis');
+txt = jsonencode(rel.toStruct());
+verifyTrue(testCase, contains(txt, 'EMPTY:0000440'));
+verifyTrue(testCase, contains(txt, 'EMPTY:0000558'));
+verifyTrue(testCase, contains(txt, 'EMPTY:0000431'));
+verifyFalse(testCase, contains(txt, 'vhintan_intan2spike2time'), 'the file name is not stored');
+verifyEqual(testCase, countClass(out, 'clock_alignment_configuration'), 0);
+end
+
+function testFilematchRelatesEveryPairOfDevices(testCase)
+out = runJ([intanRig(), visRig(), spike2Rig(), {filematchRule()}]);
+rels = {};
+for k = 1:numel(out.migrated)
+    b = out.migrated{k};
+    if strcmp(did2.unittest.helpers.classKey(b), 'directed_relation') ...
+            && contains(jsonencode(b.toStruct()), 'EMPTY:0000557')
+        rels{end+1} = b; %#ok<AGROW>
+    end
+end
+verifyNumElements(testCase, rels, 3, 'three devices, three pairs');
+first = byId(out, 'rule_filematch');
+assertNotEmpty(testCase, first, 'the rule''s id goes to its first pair');
+% the child is the device whose name sorts first: vhintan < vhspike2 < vhvis_spike2
+verifyEqual(testCase, depVal(first, 'child_id'), 'sys_intan');
+verifyEqual(testCase, depVal(first, 'parent_id'), 'sys_spike2');
+end
+
+function testTheSyncgraphIsLeftForTheClockPass(testCase)
+g = struct('document_class', struct('class_name', 'syncgraph'), ...
+    'depends_on', struct('name', 'syncrule_id_1', 'value', 'rule_filematch'), ...
+    'base', struct('id', 'graph_1', 'session_id', 'sess_1', 'name', '', ...
+        'datestamp', '2024-06-01T12:00:00.000Z'), ...
+    'syncgraph', struct('ndi_syncgraph_class', 'ndi.time.syncgraph'));
+out = runJ({g});
+verifyEqual(testCase, countClass(out, 'clock_alignment_policy'), 0);
+verifyEqual(testCase, countClass(out, 'syncgraph'), 1, 'passed through, for the clock pass');
+r = did2.convert.resolveClockAlignment(out, 'Validate', false);
+verifyEqual(testCase, countClass(r, 'syncgraph'), 0, 'the clock pass lists it as not migrated');
+verifyTrue(testCase, any(strcmp({r.not_migrated.id}, 'graph_1')));
+end
+
+function testAClockMappingNamesItsDeviceRelationAndPowers(testCase)
+out = runJ([intanRig(), visRig(), spike2Rig(), {filematchRule(), mapping()}]);
+ca = byId(out, 'map_1');
+assertNotEmpty(testCase, ca);
+verifyEqual(testCase, did2.unittest.helpers.classKey(ca), 'clock_alignment');
+% the pair vhspike2 / vhvis_spike2: not the rule's first pair, so a derived id
+rel = byId(out, depVal(ca, 'device_alignment_id'));
+assertNotEmpty(testCase, rel, 'device_alignment_id names a relation of the batch');
+verifyEqual(testCase, depVal(rel, 'child_id'), 'sys_spike2');
+verifyEqual(testCase, depVal(rel, 'parent_id'), 'sys_vis');
+verifyEmpty(testCase, depVal(ca, 'clock_alignment_configuration_id'));
+verifyEmpty(testCase, depVal(ca, 'clock_alignment_policy_id'));
+c = did2.unittest.helpers.valueCell(ca).coefficients;
+verifyNumElements(testCase, c, 2);
+p = arrayfun(@(e) double(e.power), c);
+v = arrayfun(@(e) double(e.numeric), c);
+verifyEqual(testCase, v(p == 1), 1, 'slope');
+verifyEqual(testCase, v(p == 0), 0, 'intercept');
+% [clock shift is in om:second-Time] (did_v2_go_forward_class_audit.md): the intercept
+% is in om:second-Time; the slope has no unit
+icpt = c(p == 0);
+verifyEqual(testCase, char(icpt.unit.node), 'om:second-Time', 'the intercept''s unit');
+txt = jsonencode(ca.toStruct());
+verifyTrue(testCase, contains(txt, 'STATO:0000656') && contains(txt, 'STATO:0000657'));
+verifyFalse(testCase, contains(txt, '"cost"'), '[field meanings batch 2] (3): no cost');
+end
+
+% ===================== the round trip of a stated rig ======================
+
+function testARigsClassNamesAndPatternSpellingsAreAcceptedLosses(testCase)
+% [tenets T21 and T22] (T22, "A document never stores a code class name") and
+% [DAQ setup is statements about the rig] ("stores no class name as data"):
+% the navigator's probe-map class and the metadata reader's class are not
+% stored. [one defined file pattern syntax] ("v2 stores a rig's file name
+% patterns in one defined syntax, not v1's MATLAB-dialect strings") and
+% [epochs are equal stems]: the v1 pattern spellings are not stored either,
+% their proof being the corpus file and epoch set check. The whole-batch
+% round trip lists all of them as accepted losses, and the per-path counter
+% counts none of them as lost.
+bodies = [intanRig(), visRig(), spike2Rig()];
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+r = did2.convert.roundtrip.wholeBatch(bodies, runJ(bodies));
+acc = r.accepted_losses;
+checks = {'filenavigator.epochprobemap_class', '[tenets T21 and T22]', 3; ...
+    'daqmetadatareader.ndi_daqmetadatareader_class', '[tenets T21 and T22]', 1; ...
+    'filenavigator.fileparameters', '[one defined file pattern syntax]', 3; ...
+    'filenavigator.epochprobemap_fileparameters', '[epochs are equal stems]', 3; ...
+    'daqmetadatareader.tab_separated_file_parameter', '[one defined file pattern syntax]', 1};
+for c = 1:size(checks, 1)
+    hit = strcmp({acc.path}, checks{c, 1});
+    verifyEqual(testCase, nnz(hit), checks{c, 3}, [checks{c, 1} ' is an accepted loss for each source']);
+    verifyTrue(testCase, all(contains({acc(hit).decision}, checks{c, 2})), checks{c, 1});
+end
+rows = r.lost_by_class_path;
+for c = 1:size(checks, 1)
+    verifyFalse(testCase, ~isempty(rows) && any(strcmp({rows.path}, checks{c, 1})), ...
+        [checks{c, 1} ': an accepted loss is not counted as lost']);
+end
+if ~isempty(rows)
+    verifyEqual(testCase, sum([rows.count]), sum(cellfun(@numel, {r.failures.lost})), ...
+        'the counter and the (uncapped here) failure sample agree');
+end
+end
+
+function testAClockMappingNamingAnotherPairsRuleIsAnAcceptedLoss(testCase)
+% [a clock mapping points at its own device pair] (Jess Haley, 2026-12-12): B's
+% mappings name the filefind rule (vhintan, vhvis_spike2) while relating
+% vhspike2 and vhvis_spike2; the alignment names its own pair's relation, so
+% the rebuilt syncrule_id is that relation's id, an accepted loss.
+m = mapping();
+m.depends_on(2).value = 'rule_filefind';
+bodies = [intanRig(), visRig(), spike2Rig(), {filefindRule(), filematchRule(), m}];
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+r = did2.convert.roundtrip.wholeBatch(bodies, runJ(bodies));
+acc = r.accepted_losses;
+hit = strcmp({acc.source_id}, 'map_1') & strcmp({acc.path}, 'depends_on(2).value');
+verifyEqual(testCase, nnz(hit), 1, 'the rebuilt rule id is accepted once');
+verifyTrue(testCase, all(contains({acc(hit).decision}, '[a clock mapping points at its own device pair]')));
+% a rule the batch does not hold cannot be shown to relate another pair: lost
+m.depends_on(2).value = 'rule_not_in_batch';
+bodies{end} = jsondecode(jsonencode(m));
+out = runJ(bodies);
+assertEqual(testCase, did2.unittest.helpers.classKey(byId(out, 'map_1')), 'clock_alignment', ...
+    'premise: the mapping still folds into its pair''s clock alignment');
+r = did2.convert.roundtrip.wholeBatch(bodies, out);
+acc = r.accepted_losses;
+verifyFalse(testCase, any(strcmp({acc.source_id}, 'map_1') & strcmp({acc.path}, 'depends_on(2).value')), ...
+    'not accepted when the v1 rule''s relation is not in the batch');
+rows = r.lost_by_class_path;
+verifyTrue(testCase, any(strcmp({rows.class_name}, 'syncrule_mapping') ...
+    & strcmp({rows.path}, 'depends_on(2).value')), 'it is counted as lost');
+end
+
+% ===================== fixtures (the corpora's rigs, B/Dab/Soph) ============
+
+function testNDIsExampleSessionPatternsHaveTheirFormats(testCase)
+% NDI's own Intan example session (no corpus holds it) names its files
+% `#.rhd` and `#.epochprobemap.ndi`: the Intan RHD format ([Intan RHD format
+% term]) and the NDI epoch probe map format ([PRED rigs settled] (1)).
+% Proposed (not decided): did2.convert.rigFileFormat says so.
+[t, found] = did2.convert.rigFileFormat('#.rhd', '');
+verifyTrue(testCase, found);
+verifyEqual(testCase, t.node, 'EMPTY:0000549');
+[t, found] = did2.convert.rigFileFormat('#.epochprobemap.ndi', '');
+verifyTrue(testCase, found);
+verifyEqual(testCase, t.node, 'EMPTY:0000552');
+[~, ok] = did2.convert.rigfiles.translate('#.rhd', 'ndi.file.navigator');
+verifyTrue(testCase, ok, 'the pattern has no rig file pattern');
+[~, found] = did2.convert.rigFileFormat('#.abc', '');
+verifyFalse(testCase, found, 'an unknown kind has no term');
+end
+
+function c = intanRig()
+c = {navigator('nav_intan', 'ndi.file.navigator.epochdir', ...
+        '{ ''reference.txt'', ''.*\.rhd\>'', ''vhintan_channelgrouping.txt'', ''vhintan_intan2spike2time.txt'' }', ...
+        '{ ''vhintan_channelgrouping.txt'' }'), ...
+    reader('rdr_intan', 'ndi.daq.reader.mfdaq.intan'), ...
+    daqsystem('sys_intan', 'vhintan', 'nav_intan', 'rdr_intan', {})};
+end
+
+function c = visRig()
+md = struct('document_class', struct('class_name', 'daqmetadatareader'), ...
+    'base', base('md_vis'), ...
+    'daqmetadatareader', struct('ndi_daqmetadatareader_class', 'ndi.daq.metadatareader.NewStimStims', ...
+        'tab_separated_file_parameter', 'stims.mat'));
+c = {navigator('nav_vis', 'ndi.file.navigator.epochdir', ...
+        '{ ''reference.txt'', ''stimtimes.txt'', ''verticalblanking.txt'', ''stims.mat'', ''spike2data.smr'' }', ...
+        '{ ''stimtimes.txt'' }'), ...
+    reader('rdr_vis', 'ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2'), md, ...
+    daqsystem('sys_vis', 'vhvis_spike2', 'nav_vis', 'rdr_vis', {'md_vis'})};
+end
+
+function c = spike2Rig()
+c = {navigator('nav_spike2', 'ndi.file.navigator.epochdir', ...
+        '{ ''reference.txt'', ''.*\.smr\>'', ''vhspike2_channelgrouping.txt'' }', ...
+        '{ ''vhspike2_channelgrouping.txt'' }'), ...
+    reader('rdr_spike2', 'ndi.daq.reader.mfdaq.cedspike2'), ...
+    daqsystem('sys_spike2', 'vhspike2', 'nav_spike2', 'rdr_spike2', {})};
+end
+
+function b = base(id)
+b = struct('id', id, 'session_id', 'sess_1', 'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
+end
+
+function v1 = navigator(id, cls, patterns, probemap)
+v1 = struct('document_class', struct('class_name', 'filenavigator'), 'base', base(id), ...
+    'filenavigator', struct('ndi_filenavigator_class', cls, 'fileparameters', patterns, ...
+        'epochprobemap_class', 'ndi.setup.epoch.epochprobemap_daqsystem_vhlab', ...
+        'epochprobemap_fileparameters', probemap));
+end
+
+function v1 = reader(id, cls)
+v1 = struct('document_class', struct('class_name', 'daqreader'), 'base', base(id), ...
+    'daqreader', struct('ndi_daqreader_class', cls));
+end
+
+function v1 = daqsystem(id, name, navId, readerId, mdIds)
+names = {'filenavigator_id', 'daqreader_id', 'daqmetadatareader_id'};
+values = {navId, readerId, ''};
+for k = 1:numel(mdIds)
+    names{end+1} = sprintf('daqmetadatareader_id_%d', k); %#ok<AGROW>
+    values{end+1} = mdIds{k}; %#ok<AGROW>
+end
+b = base(id);
+b.name = name;
+v1 = struct('document_class', struct('class_name', 'daqsystem'), ...
+    'depends_on', struct('name', names, 'value', values), 'base', b, ...
+    'daqsystem', struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq'));
+end
+
+function v1 = filefindRule()
+v1 = rule('rule_filefind', 'ndi.time.syncrule.filefind', struct('number_fullpath_matches', 1, ...
+    'syncfilename', 'vhintan_intan2spike2time.txt', 'daqsystem1', 'vhintan', ...
+    'daqsystem2', 'vhvis_spike2'));
+end
+
+function v1 = filematchRule()
+v1 = rule('rule_filematch', 'ndi.time.syncrule.filematch', struct('number_fullpath_matches', 2));
+end
+
+function v1 = rule(id, cls, params)
+v1 = struct('document_class', struct('class_name', 'syncrule'), ...
+    'depends_on', struct('name', {}, 'value', {}), 'base', base(id), ...
+    'syncrule', struct('ndi_syncrule_class', cls, 'parameters', params));
+end
+
+function v1 = mapping()
+% as the corpora's: an identity mapping between the two Spike2 rigs (B, Dab);
+% the epoch and time edges are what epochMint stamps before it folds one
+names = {'syncgraph_id', 'syncrule_id', 'epoch_id_1', 'epoch_id_2', ...
+    'time_reference_id_1', 'time_reference_id_2'};
+values = {'graph_1', 'rule_filematch', 'epochdoc_a', 'epochdoc_b', 'tref_a', 'tref_b'};
+node = @(name) struct('epoch_id', 't00001', 'epoch_session_id', 'sess_1', ...
+    'epochprobemap', '', 'epoch_clock', 'dev_local_time', 't0_t1', [0 100], ...
+    'objectname', name, 'objectclass', 'ndi.daq.system.mfdaq');
+v1 = struct('document_class', struct('class_name', 'syncrule_mapping'), ...
+    'depends_on', struct('name', names, 'value', values), 'base', base('map_1'), ...
+    'syncrule_mapping', struct('cost', 1, 'mapping', [1 0], ...
+        'epochnode_a', node('vhspike2'), 'epochnode_b', node('vhvis_spike2')));
+end
+
+% ===================== helpers =============================================
+
+function out = runJ(v1)
+if ~iscell(v1); v1 = {v1}; end
+out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+end
+
+function d = byId(out, id)
+d = [];
+for k = 1:numel(out.migrated)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), char(id))
+        d = out.migrated{k};
+        return;
+    end
+end
+end
+
+function n = countClass(out, className)
+n = 0;
+for k = 1:numel(out.migrated)
+    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), className)
+        n = n + 1;
+    end
+end
+end
+
+function v = blockField(doc, block, name)
+v = '';
+b = did2.document.blockOf(doc.toStruct(), block);
+if isstruct(b) && isfield(b, name)
+    v = b.(name);
+end
+end
+
+function v = depVal(doc, name)
+v = '';
+s = doc.toStruct();
+if ~isfield(s, 'depends_on') || isempty(s.depends_on)
+    return;
+end
+deps = s.depends_on;
+if iscell(deps); deps = [deps{:}]; end
+for k = 1:numel(deps)
+    if isfield(deps(k), 'name') && strcmp(char(deps(k).name), name)
+        for f = {'value', 'document_id', 'id'}
+            if isfield(deps(k), f{1}) && ~isempty(deps(k).(f{1}))
+                v = char(deps(k).(f{1}));
+                return;
+            end
+        end
+    end
+end
+end

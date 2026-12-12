@@ -48,9 +48,15 @@ function t = compressionTable()
 %   later rows are names read only: 'shuffle' and 'block size', the names
 %   this table wrote before the labels were approved. A key not in the table
 %   is written with the key itself as the variable's name (a label), so
-%   nothing is lost. The shuffle filter's setting (none, byte or bit; 0, 1, 2
-%   in numcodecs) is written as the source gives it, not as a term
-%   ([compression term definitions approved]: "plain text for the setting").
+%   nothing is lost.
+%   T.shuffle rows {text, numcodecs integer}: [shuffle setting written as
+%   text] (Decided by Jess Haley, 2026-12-11, did-schema
+%   did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#535),
+%   following [compression term definitions approved] ("plain text for the
+%   setting"): the shuffle filter's setting is written as the text "none",
+%   "byte", "bit" or "auto" (numcodecs 0, 1, 2, -1), and the reader maps it
+%   back to the library's integer. A setting written before as the integer
+%   is read as it is.
 
 t.codecs = { ...
     'gzip',       'gzip',  ''; ...
@@ -67,4 +73,11 @@ t.settings = { ...
     'blocksize', 'compression block size'; ...
     'shuffle',   'shuffle'; ...
     'blocksize', 'block size'};
+% [shuffle setting written as text]: numcodecs.Blosc's NOSHUFFLE, SHUFFLE,
+% BITSHUFFLE, AUTOSHUFFLE
+t.shuffle = { ...
+    'none',  0; ...
+    'byte',  1; ...
+    'bit',   2; ...
+    'auto', -1};
 end

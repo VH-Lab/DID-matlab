@@ -128,6 +128,13 @@ for k = 1:numel(bodies)
         used(k) = true;   % a software version (jSoftware), from an `app` block
     end
 end
+swIds = edgeIds(calc, 'software_id');
+if isscalar(swIds)
+    % [software components are named as their repo calls them] (Jess Haley,
+    % 2026-12-11): a component's program, its version and the "part of"
+    % relation are the same `app` block's
+    [~, ~, ~, used] = softwareProgram(bodies, used, swIds{1}, '');
+end
 if isempty(referent) && ~isempty(anchorIds)
     % the anchor is not among this source's documents: the whole batch's
     a = ctxDoc(ctx, anchorIds{1});
@@ -221,7 +228,27 @@ inputNames = did2.convert.inputEdgeNames(inputs, ...
 inputOf = @(nm) firstId(inputs(strcmp(inputNames, nm)));
 names = {'element_id', 'stimulator_id', 'stimulus_control_id', ...
     'stimulus_presentation_id', 'stimulus_response_scalar_parameters_id'};
-values = {firstId(edgeIds(calc, 'entity_id')), firstId(edgeIds(calc, 'instrument_id')), ...
+% [a response reaches its stimulator through its presentation] (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): "the response
+% calculation writes no `instrument_id`; the v1 rebuild takes `stimulator_id`
+% from the `instrument_id` of its input presentation". A response that still
+% names its instrument (one migrated before the edge left `calculation`) is
+% read as it is.
+stimulator = firstId(edgeIds(calc, 'instrument_id'));
+if isempty(stimulator) && ~isempty(inputOf('stimulus_presentation_id'))
+    pres = docIn(bodies, ctx, inputOf('stimulus_presentation_id'));
+    if ~isempty(pres)
+        stimulator = firstId(edgeIds(pres, 'instrument_id'));
+        if isempty(stimulator)
+            % a presentation still in its v1 shape (pass 1 hands it on; the
+            % NDI second pass decomposes it) names its stimulator by
+            % `stimulus_element_id`, which the decision found equal to the
+            % response's v1 stimulator_id in every corpus response
+            stimulator = firstId(edgeIds(pres, 'stimulus_element_id'));
+        end
+    end
+end
+values = {firstId(edgeIds(calc, 'entity_id')), stimulator, ...
     inputOf('stimulus_control_id'), inputOf('stimulus_presentation_id'), ...
     firstId(edgeIds(calc, 'method_id'))};
 known = {'stimulus_presentation_id', 'stimulus_control_id'};
@@ -338,7 +365,7 @@ function v1 = passedThrough(body)
 %PASSEDTHROUGH A passed-through v1 document as v1 stated it: v1_to_v2 moved
 %   base.session_id onto a `session_id` edge on the way out; read it back.
 v1 = body;
-sid = char(did2.schema.cache.sessionIdOf(body));
+sid = char(did2.convert.sessionOf(body));
 if isfield(v1, 'depends_on') && isstruct(v1.depends_on) && ~isempty(v1.depends_on)
     keep = true(1, numel(v1.depends_on));
     for k = 1:numel(v1.depends_on)

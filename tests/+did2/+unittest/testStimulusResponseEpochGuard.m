@@ -311,7 +311,15 @@ function testBranchOneStillRehomesAllFiveV1Edges(testCase)
 out  = runJ(withEpochEdge(responseFixture('t00003'), 'epochdoc_aa11'));
 b    = findHarmonicCalc(testCase, out).toStruct();
 verifyEqual(testCase, depValue(b, 'entity_id'),            'elem_9c027e');
-verifyEqual(testCase, depValue(b, 'instrument_id'),        'stim_5daa03');
+% the stimulator: the response's own instrument_id where the schema declares
+% one on a calculation; else none, the presentation keeps it ([a response
+% reaches its stimulator through its presentation], [no rig edges on
+% calculations], Jess Haley, 2026-12-11)
+if did2.convert.declaresEdge('calculation', 'instrument_id')
+    verifyEqual(testCase, depValue(b, 'instrument_id'), 'stim_5daa03');
+else
+    verifyEmpty(testCase, depValue(b, 'instrument_id'));
+end
 % the presentation only: [control as covariate] (Jess Haley, 2026-10-22)
 verifyEqual(testCase, inputSet(b), {'pres_b671ff'});
 verifyEqual(testCase, depValue(b, 'method_id'), 'param_77c19b');

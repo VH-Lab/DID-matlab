@@ -82,15 +82,17 @@ function bodies = pyraview(preBody)
 %   QUANTITY from raw voltage, so the filter is part of what the stored numbers
 %   mean (V_eta_frequency_filter_model_plan.md, signed 2026-07-30).
 %
-%   So the fold now also emits ONE `method` document for the filter and points
-%   every level body at it via `sampled_body.method_id` (declared optional
-%   there, must_refer_to_document_class method; it was `filter_id` to a
-%   `frequency_filter` until Jess Haley 2026-10-22 [filters are methods]). A
-%   loaded schema whose sampled_body still declares filter_id is an error,
-%   did2:convert:schemaTooOld. The filter rides on the BODIES rather than the
-%   observation because that is where the schema puts the edge, and because it
-%   describes the samples. When the block is an all-pass, `jFrequencyFilter`
-%   returns nothing and no `method_id` is written.
+%   So the fold now also emits ONE `method` document for the filter, named by
+%   the OBSERVATION's `method_id`. Decided by Jess Haley, 2026-12-01 [filter is
+%   on the statement, not the body] (did-schema did_v2_go_forward_class_audit.md,
+%   did-schema #414): `sampled_body.method_id` is removed; a frequency filter is
+%   on the owning statement's `method_id`; a body only stores one value's
+%   bytes. (Before it, the filter rode on every level body's
+%   `sampled_body.method_id`, [filters are methods], Jess Haley 2026-10-22; it
+%   was `filter_id` to a `frequency_filter` before that.) A loaded schema whose
+%   sampled_body still declares filter_id is an error,
+%   did2:convert:schemaTooOld. When the block is an all-pass,
+%   `jFrequencyFilter` returns nothing and no `method_id` is written.
 %   A block it cannot place whole (a vocabulary v1 has never used, a
 %   fractional order, a `label` that differs from the `type`) carries the
 %   document whole as v1 ([small unread settings] (2), Jess Haley,
@@ -274,8 +276,9 @@ if ~isfinite(epochDur)
         strjoin(fieldnamesOf(getBlock(preBody, 'epochclocktimes')), ', '));
 end
 
-% the filter: a `method` document named by each body's method_id (Jess Haley
-% 2026-10-22 [filters are methods]); a schema still declaring filter_id is
+% the filter: a `method` document named by the observation's method_id
+% ([filter is on the statement, not the body], Jess Haley, 2026-12-01; on each
+% body's method_id before it); a schema still declaring filter_id is
 % did2:convert:schemaTooOld, raised by jFrequencyFilter
 filterRate = [];   % the stated native rate, for an all-pass's sampleFrequency
 if nativeRt > 0; filterRate = nativeRt; end
@@ -334,7 +337,8 @@ end
 obs = jStatement(preBody, 'observation', subjectId, ...
     did2.convert.registeredTerm('AFO:AFR_0001916', 'voltage'), [], ...
     'DataBody', true, 'DatumType', datumType, 'SourceDatumType', sourceDatumType, ...
-    'TimeReferenceIds', {did2.document.idOf(anchor)}, 'Id', obsId, 'ValueKind', 'voltage', obsNotes{:});
+    'TimeReferenceIds', {did2.document.idOf(anchor)}, 'Id', obsId, 'ValueKind', 'voltage', ...
+    obsNotes{:}, filterOpt{:});
 
 fileList = {};
 if isfield(preBody, 'files') && isstruct(preBody.files) ...
@@ -400,7 +404,9 @@ for k = 1:numel(fileList)
     % datum_order_multidimensional: empty with one)
     orderOpt = {};
     if numel(dims) > 1; orderOpt = {'DatumOrder', 'C'}; end
-    o = jOpts(preBody, filterOpt{:}, orderOpt{:});
+    % no method_id on a body: the filter is the observation's ([filter is on
+    % the statement, not the body])
+    o = jOpts(preBody, orderOpt{:});
     b = did2.build.sampledBody(obsId, dims, 'Covariates', covs, o{:});
     b.files = struct('file_list', {fileList(k)});
     % THE LEVEL KEEPS ITS FILE INFO (Decided by Jess Haley, 2026-10-27

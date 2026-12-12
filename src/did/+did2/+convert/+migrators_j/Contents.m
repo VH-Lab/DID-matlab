@@ -310,8 +310,11 @@
 %                          reading]); the dataset map names the quantity kind.
 %     pyraview           - (extended) the inherited `filter` superclass block now
 %                          splits off ONE `method` document
-%                          (private/jFrequencyFilter), referenced by every level
-%                          body's optional `sampled_body.method_id`. It used to be
+%                          (private/jFrequencyFilter), named by the
+%                          observation's `method_id` ([filter is on the
+%                          statement, not the body], Jess Haley, 2026-12-01;
+%                          by every level body's `sampled_body.method_id`
+%                          before it). It used to be
 %                          discarded outright. It was a `frequency_filter` named by
 %                          `filter_id` (TEAM-SIGN-OFF [frequency_filter], jess
 %                          2026-07-30) until Jess Haley 2026-10-22 [filters are
@@ -674,18 +677,11 @@
 %         resolveDatasetEntities when a linked member session is not in the batch).
 %         The assembly/reconstruction fields are dropped as NDI-internal handles.
 %     demo_ndi
-%         Brainstorm-J migrator: did_v1 `demoNDI` -> the V_eta `demo` class, 1 -> 1
-%         with base.id PRESERVED, `value` carried and `is_mock` FALSE. Part of the 3
-%         -> 1 demo collapse signed by the team on 2026-08-06 (recorded then in
-%         did-schema `tools/build_v_eta.py`, deleted 2026-10-21; the class is now
-%         `schemas/V_eta/stable/demo.json`); the fold itself is in private/jDemoFold.
+%         Brainstorm-J migrator: did_v1 `demoNDI` stays v1, reported by id as deferred
+%         (carry-210).
 %     demo_ndi_mock
-%         Brainstorm-J migrator: did_v1 `demoNDIMock` -> the V_eta `demo` class, 1 ->
-%         1 with base.id PRESERVED, the INHERITED `demoNDI.value` carried and
-%         `is_mock` TRUE. The other half of the 3 -> 1 demo collapse signed by the
-%         team on 2026-08-06 (recorded then in did-schema `tools/build_v_eta.py`,
-%         deleted 2026-10-21; the class is now `schemas/V_eta/stable/demo.json`); the
-%         fold itself is in private/jDemoFold.
+%         Brainstorm-J migrator: did_v1 `demoNDIMock` stays v1, reported by id as
+%         deferred (carry-211).
 %     distance_metadata
 %         Brainstorm-J migrator: carry a v1 distance_metadata whole as v1. 1 -> 1.
 %     electrode_offset_voltage
@@ -761,7 +757,10 @@
 %         Brainstorm-J migrator: did_v1 image_stack -> a body-backed `observation`
 %         with value kind `intensity` (a mask, a label map, or a raster whose label
 %         says it is derived is carried as v1) + a sampled_body (+ the shared session
-%         anchor).
+%         anchor). The image's v1 `ontologyLabel` is its variable, and a mask it
+%         labels migrates as a `logical` calculation; a closest identifier map it
+%         labels stays carried ([an image's label is its variable], [labelled masks
+%         migrate; maps wait for the dataset map]; see THE IMAGE'S LABEL below).
 %     jrclust_clusters
 %         Brainstorm-J migrator: did_v1 jrclust_clusters -> a body-backed
 %         `calculation` with value kind `label` (the per-spike cluster assignments) +

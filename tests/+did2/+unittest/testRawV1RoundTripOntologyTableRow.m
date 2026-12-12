@@ -43,6 +43,25 @@ verifyTrue(testCase, r.carried);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'ontologyTableRow', {});
 end
 
+function testTheRunReportsTheRowAsNeedingADatasetMap(testCase)
+% Decided by Jess Haley, 2026-12-11 [table rows need a dataset map] and
+% [corpora first] (did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% the generic stage reports every ontologyTableRow by id as needing a dataset
+% map, with a denominator. The run's migration report lists it under
+% `not_migrated` (why 'needs a dataset map'), and its counts say of how many
+% documents.
+rows = {writerRow('otr_1'), writerRow('otr_2')};
+out = runRaw(rows);
+rep = did2.convert.migrationReport('collect', out.migrated);
+verifyEqual(testCase, rep.counts.documents, 2, 'the denominator');
+verifyEqual(testCase, rep.counts.not_migrated, 2);
+verifyEqual(testCase, sort({rep.not_migrated.document_id}), sort({rows{1}.base.id, rows{2}.base.id}));
+verifyEqual(testCase, unique({rep.not_migrated.why}), {'needs a dataset map'});
+verifyEqual(testCase, unique({rep.not_migrated.class}), {'ontology_table_row'});
+verifyTrue(testCase, all(contains({rep.not_migrated.reason}, '[table rows need a dataset map]')));
+verifyEqual(testCase, rep.counts.not_migrated_by_why, struct('why', 'needs a dataset map', 'count', 2));
+end
+
 function testAnyRowIsCarried(testCase)
 % a subject edge or a field outside the template changes nothing: every row
 % is carried with the same note

@@ -194,7 +194,7 @@ if isempty(refs)
     why = 'no time_reference_id';
     return;
 end
-sid = did2.schema.cache.sessionIdOf(b);
+sid = did2.convert.sessionOf(b);
 whys = {};
 for k = 1:numel(refs)
     t = ctxDoc(ctx, refs{k});
@@ -212,7 +212,7 @@ for k = 1:numel(refs)
         if isempty(e)
             whys{end+1} = 'relative to a document not in the batch'; %#ok<AGROW>
         elseif isEntityOfType(e, 'epoch')
-            if strcmp(did2.schema.cache.sessionIdOf(e), sid)
+            if strcmp(did2.convert.sessionOf(e), sid)
                 on = true;
                 why = '';
                 return;
@@ -220,7 +220,7 @@ for k = 1:numel(refs)
             whys{end+1} = 'relative to an epoch of another session'; %#ok<AGROW>
         elseif strcmp(classNameOf(e), 'entity')
             try
-                h = char(did2.build.vocabularyHandle('entity_type', getIn(did2.document.blockOf(e, 'entity'), 'type')));
+                h = char(did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(e)));   % `entity_type` or `type`
             catch
                 h = '?';
             end

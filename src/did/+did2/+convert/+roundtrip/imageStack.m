@@ -81,7 +81,10 @@ end
 used = false(1, numel(bodies));
 obs = [];
 for k = 1:numel(bodies)
-    if strcmp(classNameOf(bodies{k}), 'observation')
+    % an observation, or the `logical` calculation a labelled mask migrates to
+    % ([labelled masks migrate; maps wait for the dataset map], Jess Haley,
+    % 2026-12-12); its variable comes from the label, not from the imageStack
+    if any(strcmp(classNameOf(bodies{k}), {'observation', 'calculation'}))
         obs = bodies{k};
         used(k) = true;
         break;
@@ -144,9 +147,11 @@ if isempty(fnode)
     stack.formatOntology = fname;
 end
 v1.imageStack = stack;
-spec.same(end+1) = struct('path', 'imageStack.formatOntology', 'fn', @sameCurie, ...
+spec.same(end+1) = struct('path', 'imageStack.formatOntology', 'fn', @sameFormat, ...
     'why', ['a CURIE''s prefix case is notation ([spelling is notation], Jess ' ...
-    'Haley, 2026-10-26); did2.build.formatTerm writes the registered spelling']);
+    'Haley, 2026-10-26); did2.build.formatTerm writes the registered spelling; ' ...
+    'an NCIT format is written as its EDAM term ([image formats are the EDAM ' ...
+    'rows; Dab MAT layout], Jess Haley, 2026-12-11: did2.convert.imageFormatTerm)']);
 
 % ---- imageStack_parameters
 p = struct();
@@ -245,7 +250,7 @@ function v1 = passedThrough(body)
 %PASSEDTHROUGH A passed-through v1 document as v1 stated it (v1_to_v2's
 %   outbound renames undone: the session edge, creation_timestamp).
 v1 = body;
-sid = char(did2.schema.cache.sessionIdOf(body));
+sid = char(did2.convert.sessionOf(body));
 if isfield(v1, 'depends_on') && isstruct(v1.depends_on) && ~isempty(v1.depends_on)
     keep = true(1, numel(v1.depends_on));
     for k = 1:numel(v1.depends_on)
@@ -405,6 +410,12 @@ end
 conds = asCell(conds);
 for k = 1:numel(conds)
     [node, name] = termParts(getIn(conds{k}, 'variable'));
+    if sameCurie(node, 'NCIT:C25341')
+        % a mask's Location condition: from its v1 ontologyLabel ([labelled
+        % masks migrate; maps wait for the dataset map]), not a field of the
+        % imageStack
+        continue;
+    end
     if sameCurie(node, 'AFO:AFR_0001158') && isempty(ts)
         ts = str2double(sourceText(conds{k}));
         if ~isfinite(ts)
@@ -482,4 +493,16 @@ id = '';
 if ~isempty(ids)
     id = ids{1};
 end
+end
+
+function tf = sameFormat(a, b)
+%SAMEFORMAT The v1 format A and the rebuilt B name one format: the same CURIE,
+%   or an NCIT format and the EDAM term written for it
+%   (did2.convert.imageFormatTerm).
+tf = sameCurie(a, b);
+if tf || ~(ischar(a) || isstring(a)) || ~(ischar(b) || isstring(b))
+    return;
+end
+[t, mapped] = did2.convert.imageFormatTerm(char(a));
+tf = mapped && sameCurie(char(t.node), char(b));
 end

@@ -390,11 +390,52 @@ classdef document < handle
             flat = isfield(doc, 'id') && isfield(doc, 'document_class') ...
                 && ~isfield(doc, 'base');
             if flat
-                if any(strcmp(block, did2.document.chainNames(doc)))
+                % the root class's block is the top level of every flat
+                % document, under the root's name before the switch
+                % (`base`) or after it (`document`; did-schema [flat
+                % document layout is the target], Jess Haley, 2026-11-30:
+                % "the root class is `document`"), whichever the chain
+                % names
+                if any(strcmp(block, did2.document.chainNames(doc))) ...
+                        || any(strcmp(block, {'base', 'document'}))
                     b = doc;
                 end
             elseif isfield(doc, block) && isstruct(doc.(block)) && isscalar(doc.(block))
                 b = doc.(block);
+            end
+        end
+
+        function t = entityTypeOf(doc)
+            % entityTypeOf - an entity document's type term, in either
+            %   layout and under either name.
+            %
+            %   T = did2.document.entityTypeOf(DOC) is the entity's type
+            %   (an ontology term struct, {node, name}) of DOC: the
+            %   top-level `entity_type` of a FLAT document (did-schema
+            %   [timestamps, entity_type and text_kind], Jess Haley,
+            %   2026-12-01: entity.type -> entity_type, "NDI and DID code
+            %   first"), else its top-level `type` (a flat document written
+            %   before the rename), else `entity.type` of a NESTED document
+            %   (every v2 document while did-schema is nested). [] when DOC
+            %   is not an entity (its class chain holds no `entity`) or
+            %   carries no type. DOC is a did2.document or a document
+            %   struct.
+            %
+            %   WHY BY THE DOCUMENT'S SHAPE: as idOf. Which name is read is
+            %   the one the document carries, so one reader serves a
+            %   database written before and after the rename.
+            if isa(doc, 'did2.document')
+                doc = doc.documentProperties;
+            end
+            t = [];
+            e = did2.document.blockOf(doc, 'entity');
+            if ~isstruct(e) || ~isscalar(e)
+                return;
+            end
+            if isfield(e, 'entity_type')
+                t = e.entity_type;
+            elseif isfield(e, 'type')
+                t = e.type;
             end
         end
 

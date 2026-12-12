@@ -75,7 +75,9 @@ if isfield(blockStruct, 'notes') && ~isempty(blockStruct.notes)
     ent.notes = char(blockStruct.notes);
 end
 if ~isempty(curies)
-    ent.global_identifier = curies;
+    % [field renames for consistency] (did-schema #414): `global_identifiers`
+    % on a flat schema that declares it (did2.schema.renamedField)
+    ent.(did2.schema.renamedField('entity', 'global_identifier')) = curies;
 end
 docs = {jEntityDoc(preBody, type, ent, docId)};
 

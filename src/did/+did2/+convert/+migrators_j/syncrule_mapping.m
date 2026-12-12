@@ -10,7 +10,17 @@ function bodies = syncrule_mapping(preBody)
 %      required `epochid` (5,316 docs, 100% empty) REMOVED; `degree` kept and
 %      CHECKED."
 %
-%   TWO BRANCHES, and TODAY EVERY REAL DOCUMENT TAKES THE SECOND:
+%   CURRENT STATE (2026-12-11): pass 1 carries every mapping (carry-036), and
+%   did2.convert.epochMint, which now mints the epochs, re-runs this migrator
+%   with the endpoint edges stamped and FOLDS it. In DID-matlab "Test code"
+%   run 48534501830 (2026-12-10), Dab and B each report 2484 syncrule_mapping
+%   seen, 2484 FOLDED to clock_alignment, 0 WITHHELD. The sections below on
+%   "the gate, and why it is closed" and on the passthrough are the history
+%   from before the epoch pass existed. The branch that holds today is the
+%   READS RAW v1 section further down: carried in pass 1, folded by epochMint.
+%
+%   TWO BRANCHES (as first written, before the epoch pass; the second was
+%   then taken by every real document):
 %
 %     1 -> 3   clock_alignment + two `relative_reference` endpoints, when both
 %              epochnodes can be anchored to an `epoch` DOCUMENT.

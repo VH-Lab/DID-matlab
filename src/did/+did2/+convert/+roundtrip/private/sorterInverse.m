@@ -38,10 +38,10 @@ else
         spec.unplaced{end+1} = 'the opaque_body is not owned by the calculation';
     end
     db = did2.document.blockOf(ob, 'data_body');   % the block that declares filename / content_hash
-    if ~isfield(db, 'content_hash') && ~isfield(db, 'filename')
+    if ~isfield(db, 'content_hash') && ~isfield(db, 'filename') && ~isfield(db, 'file_name')
         db = did2.document.blockOf(ob, 'opaque_body');
     end
-    blk.(dirField) = fieldText(db, 'filename');
+    blk.(dirField) = fieldText(db, did2.schema.renamedFieldOf(db, 'filename'));   % file_name on a flat schema
     blk.curated_output_MD5_checksum = fieldText(db, 'content_hash');
     alg = fieldText(db, 'hash_algorithm');
     if ~isempty(blk.curated_output_MD5_checksum) && ~strcmp(alg, 'MD5')

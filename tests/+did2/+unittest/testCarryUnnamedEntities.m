@@ -1,0 +1,255 @@
+function tests = testCarryUnnamedEntities
+%TESTCARRYUNNAMEDENTITIES did2.convert.carryUnnamedEntities: an entity no
+%   interaction in its session names is carried whole as v1, with the
+%   assertions about it (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-12-01 [an entity no interaction names is
+%   carried for mapping]); it runs on the whole set after NDI's second pass.
+%
+%   The batch is hand-built: v2 documents with the class chains and edges the
+%   pass reads, pass 1's source_outputs naming the v1 input each came from,
+%   and the v1 inputs. Sessions come from a SessionOf handle, as NDI's session
+%   index (or did2.convert.sessionOf on a stated schema) gives them.
+%
+%   UNVERIFIED: written without MATLAB (none in the authoring environment).
+%
+%   Run with:  results = runtests('did2.unittest.testCarryUnnamedEntities');
+
+tests = functiontests(localfunctions);
+end
+
+function setupOnce(testCase)
+did2.unittest.helpers.installSchemaPath(testCase, 'skipping unnamed-entity carry tests');
+end
+
+function teardownOnce(testCase)
+did2.unittest.helpers.restoreSchemaPath(testCase);
+end
+
+function testTheUnnamedEntityAndItsAssertionAreCarriedAsV1(testCase)
+[result, v1, sessionOf] = fixture();
+[out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+verifyEqual(testCase, rep.documents_seen, numel(result.migrated));
+verifyEqual(testCase, rep.entities_seen, 5, 'the session entity is not counted');
+verifyEqual(testCase, rep.entities_carried, 1);
+verifyEqual(testCase, rep.carried_entity_ids, {'ent_1'});
+verifyEqual(testCase, rep.assertions_carried, 1);
+verifyEqual(testCase, rep.v1_sources_carried, 1);
+verifyEqual(testCase, rep.v2_documents_removed, 2);
+ids = idsOf(out);
+verifyFalse(testCase, any(strcmp(ids, 'asrt_1')), 'the assertion about it left the v2 set');
+carried = out.migrated{strcmp(ids, 'v1_subj_1')};
+verifyEqual(testCase, carried.toStruct().document_class.schema_version, 'did_v1');
+verifyFalse(testCase, any(strcmp(ids, 'ent_1')), 'the v2 entity left the set');
+end
+
+function testANamedEntityStays(testCase)
+[result, v1, sessionOf] = fixture();
+out = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+ids = idsOf(out);
+verifyTrue(testCase, all(ismember({'ent_2', 'obs_2', 'sess_A'}, ids)));
+end
+
+function testRefusedRatherThanLeavingAnEdgeOnV1(testCase)
+% ent_3 is pointed at by a relation; ent_5 is named only by an interaction of
+% ANOTHER session, which still points at it; ent_4 has no v1 source
+[result, v1, sessionOf] = fixture();
+[out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+verifyEqual(testCase, rep.entities_unnamed, 4);
+verifyEqual(testCase, rep.refused_pointed_at, 2);
+verifyEqual(testCase, rep.refused_no_v1_source, 1);
+verifyEqual(testCase, rep.refused_source_shared, 0);
+verifyTrue(testCase, all(ismember({'ent_3', 'ent_4', 'ent_5'}, idsOf(out))));
+end
+
+function testASharedSourceIsRefused(testCase)
+% the v1 source of ent_1 also became a document that stays v2
+[result, v1, sessionOf] = fixture();
+result.source_outputs(1).output_ids{end+1} = 'obs_2';
+[~, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+verifyEqual(testCase, rep.entities_carried, 0);
+verifyEqual(testCase, rep.refused_source_shared, 1);
+end
+
+function testAnEmptyBatchReportsItsDenominator(testCase)
+[out, rep] = did2.convert.carryUnnamedEntities(struct('migrated', {{}}), {});
+verifyTrue(testCase, rep.ran);
+verifyEqual(testCase, rep.documents_seen, 0);
+verifyEmpty(testCase, out.migrated);
+end
+
+function testFlatDocumentsWithSessionsFromTheLedger(testCase)
+% The same batch in the FLAT shape the switch writes (did-schema #414, [flat
+% document layout is the target]: top-level `id`, `document_creation_timestamp`
+% and `entity_type`, no `base` block) with NO session_id stored ([session
+% membership is stated, not stored]): each document's session comes from
+% did2.convert.sessionLedger, through the default SessionOf
+% (did2.convert.sessionOf), as it does in a migration on a stated schema.
+% The answer is the nested batch's, document for document.
+did2.convert.sessionLedger('clear');
+testCase.addTeardown(@() did2.convert.sessionLedger('clear'));
+[result, v1, ~, sessions] = fixture(true);
+for k = keys(sessions)
+    did2.convert.sessionLedger('record', k{1}, sessions(k{1}));
+end
+for k = 1:numel(result.migrated)   % the shape is really flat, with no session
+    b = result.migrated{k}.toStruct();
+    assertFalse(testCase, isfield(b, 'base'), 'a flat fixture document has no base block');
+    assertTrue(testCase, isfield(b, 'id'));
+    assertEmpty(testCase, did2.schema.cache.sessionIdOf(b), ...
+        'a flat fixture document stores no session');
+end
+[out, rep] = did2.convert.carryUnnamedEntities(result, v1);
+verifyEqual(testCase, rep.documents_seen, numel(result.migrated));
+verifyEqual(testCase, rep.entities_seen, 5, 'the session entity is not counted');
+verifyEqual(testCase, rep.entities_unnamed, 4);
+verifyEqual(testCase, rep.entities_carried, 1);
+verifyEqual(testCase, rep.carried_entity_ids, {'ent_1'});
+verifyEqual(testCase, rep.assertions_carried, 1);
+verifyEqual(testCase, rep.refused_pointed_at, 2);
+verifyEqual(testCase, rep.refused_no_v1_source, 1);
+ids = idsOf(out);
+verifyFalse(testCase, any(ismember({'ent_1', 'asrt_1'}, ids)));
+verifyTrue(testCase, all(ismember({'ent_2', 'obs_2', 'sess_A', 'ent_3', 'ent_4', 'ent_5'}, ids)));
+carried = out.migrated{strcmp(ids, 'v1_subj_1')};
+verifyEqual(testCase, carried.toStruct().document_class.schema_version, 'did_v1');
+end
+
+function testASubjectOrRigThatStatesItsSessionIsNotCarried(testCase)
+% [every subject states its session] (which replaces [an entity no
+% interaction names is carried for mapping] for subjects) and [every rig
+% states its session] (Jess Haley, 2026-12-11): an organism or a rig's device
+% that is the child of a "participates in" (RO:0000056) relation has a
+% stated session and is not carried, though no interaction names it; the
+% rest of the batch is decided as before. Both layouts.
+for flat = [false, true]
+    [result, v1, sessionOf, sessions] = fixture(flat);
+    result.migrated = [result.migrated, { ...
+        doc('ent_6', {'entity'}, {}, 'organism', flat), ...
+        participation('pin_6', 'ent_6', 'sess_A', flat), ...
+        doc('dev_7', {'entity'}, {}, 'device', flat), ...
+        participation('pin_7', 'dev_7', 'sess_A', flat)}];
+    result.source_outputs = [result.source_outputs, ...
+        row(9, 'v1_subj_6', {'ent_6', 'pin_6'}), row(10, 'v1_daq_7', {'dev_7', 'pin_7'})];
+    v1 = [v1, {v1doc('v1_subj_6'), v1doc('v1_daq_7')}];
+    for k = {'ent_6', 'pin_6', 'dev_7', 'pin_7'}
+        sessions(k{1}) = 'sess_A';
+    end
+    sessionOf = @(d) lookup(sessions, did2.document.idOf(d));
+    [out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+    verifyEqual(testCase, rep.documents_seen, numel(result.migrated), 'the denominator');
+    verifyEqual(testCase, rep.entities_seen, 7);
+    verifyEqual(testCase, rep.entities_stated, 2, 'ent_6 and dev_7 state their session');
+    verifyEqual(testCase, rep.entities_unnamed, 4, 'as without them');
+    verifyEqual(testCase, rep.carried_entity_ids, {'ent_1'});
+    ids = idsOf(out);
+    verifyTrue(testCase, all(ismember({'ent_6', 'pin_6', 'dev_7', 'pin_7'}, ids)));
+end
+end
+
+% ===================== the fixture =============================================
+
+function [result, v1, sessionOf, sessions] = fixture(flat)
+% FLAT true builds the v2 documents in the flat shape (see doc)
+if nargin < 1
+    flat = false;
+end
+ent = {'entity'};
+obs = {'observation', 'interaction', 'statement'};
+asr = {'assertion', 'statement'};
+rel = {'directed_relation'};
+docs = { ...
+    doc('sess_A', ent, {}, 'session', flat), ...
+    doc('ent_1', ent, {}, 'organism', flat), ...
+    doc('asrt_1', asr, {'entity_id', 'ent_1'}, '', flat), ...
+    doc('ent_2', ent, {}, 'organism', flat), ...
+    doc('obs_2', obs, {'entity_id', 'ent_2'}, '', flat), ...
+    doc('ent_3', ent, {}, 'organism', flat), ...
+    doc('rel_3', rel, {'child_id', 'ent_3', 'parent_id', 'sess_A'}, '', flat), ...
+    doc('ent_4', ent, {}, 'organism', flat), ...
+    doc('ent_5', ent, {}, 'organism', flat), ...
+    doc('obs_5', obs, {'entity_id', 'ent_5'}, '', flat)};
+result = struct('migrated', {docs});
+result.source_outputs = [ ...
+    row(1, 'v1_subj_1', {'ent_1', 'asrt_1'}), ...
+    row(2, 'v1_subj_2', {'ent_2'}), ...
+    row(3, 'v1_probe_2', {'obs_2'}), ...
+    row(4, 'v1_subj_3', {'ent_3'}), ...
+    row(5, 'v1_rel_3', {'rel_3'}), ...
+    row(6, 'v1_subj_5', {'ent_5'}), ...
+    row(7, 'v1_obs_5', {'obs_5'}), ...
+    row(8, 'v1_sess', {'sess_A'})];
+v1 = arrayfun(@(r) v1doc(r.id), result.source_outputs, 'UniformOutput', false);
+sessions = containers.Map( ...
+    {'sess_A', 'ent_1', 'ent_2', 'obs_2', 'ent_3', 'ent_4', 'ent_5', 'obs_5'}, ...
+    {'sess_A', 'sess_A', 'sess_A', 'sess_A', 'sess_A', 'sess_A', 'sess_A', 'sess_B'});
+sessionOf = @(d) lookup(sessions, did2.document.idOf(d));
+end
+
+function d = doc(id, chain, edgePairs, typeName, flat)
+% FLAT: the switch's shape (did-schema #414): top-level id and
+% document_creation_timestamp, the entity's type as top-level entity_type, no
+% base or entity block, no session stored. Otherwise the nested shape.
+if nargin < 5
+    flat = false;
+end
+b = struct();
+supers = struct('class_name', chain(2:end), 'class_version', '1.0.0');
+b.document_class = struct('class_name', chain{1}, 'class_version', '1.0.0', ...
+    'superclasses', supers, 'schema_version', did2.schema.v2Stamp());
+deps = struct('name', {}, 'document_id', {});
+for k = 1:2:numel(edgePairs)
+    deps(end+1) = struct('name', edgePairs{k}, 'document_id', edgePairs{k+1}); %#ok<AGROW>
+end
+b.depends_on = deps;
+if flat
+    b.id = id;
+    b.document_creation_timestamp = '2024-06-01T12:00:00.000Z';
+    if ~isempty(typeName)
+        b.entity_type = struct('name', typeName);
+        b.local_identifier = id;
+    end
+else
+    b.base = struct('id', id, 'creation_timestamp', '2024-06-01T12:00:00.000Z');
+    if ~isempty(typeName)
+        b.entity = struct('type', struct('name', typeName), 'local_identifier', id);
+    end
+end
+d = did2.document(b);
+end
+
+function d = participation(id, childId, sessionId, flat)
+% a "participates in" (RO:0000056) directed_relation from CHILDID to the
+% session SESSIONID, in either layout
+d = doc(id, {'directed_relation', 'relation'}, {'child_id', childId, 'parent_id', sessionId}, '', flat);
+b = d.toStruct();
+t = struct('node', 'RO:0000056', 'name', 'participates in');
+if flat
+    b.relation = t;
+else
+    b.directed_relation = struct('relation', t);
+end
+d = did2.document(b);
+end
+
+function r = row(k, id, outs)
+r = struct('input_index', k, 'id', id, 'class_name', 'subject', 'done', true, ...
+    'carried', false, 'output_ids', {outs});
+end
+
+function b = v1doc(id)
+b = struct();
+b.document_class = struct('class_name', 'subject', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+b.base = struct('id', id, 'session_id', 'sess_A', 'name', '', ...
+    'datestamp', '2024-06-01T12:00:00.000Z');
+b.subject = struct('local_identifier', id, 'description', '');
+end
+
+function v = lookup(m, k)
+v = '';
+if isKey(m, k); v = m(k); end
+end
+
+function ids = idsOf(result)
+ids = cellfun(@(d) char(did2.document.idOf(d)), result.migrated, 'UniformOutput', false);
+end

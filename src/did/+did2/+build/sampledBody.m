@@ -44,10 +44,11 @@ function doc = sampledBody(ownerId, varargin)
 %                     did2.build.compression(codec, 'Settings', s) and pass it
 %     'Fields'        any other declared field, as a struct
 %   Options (edges):
-%     'MethodId'      the `method` document of the filter these samples
-%                     passed through (Jess Haley 2026-10-22 [filters are
-%                     methods]: a body's `filter_id` became `method_id`, and
-%                     the 'FilterId' option is removed with it)
+%     (no 'MethodId': Decided by Jess Haley, 2026-12-01 [filter is on the
+%                     statement, not the body]: `sampled_body.method_id` is
+%                     removed and a frequency filter is the owning
+%                     statement's `method_id`, did2.build.statement
+%                     'MethodId'; a body only stores one value's bytes.)
 %     'KeyIds'        cellstr: value documents a covariate takes its positions
 %                     from (a covariate's `document` indexes them)
 %     'Edges'         any other declared edge
@@ -95,7 +96,6 @@ arguments
     options.HashAlgorithm = ''
     options.Notes = ''
     options.Fields (1,1) struct = struct()
-    options.MethodId = ''
     options.KeyIds = {}
     options.Edges = struct()
     options.Chunks (1,1) double {mustBeInteger, mustBePositive} = 1
@@ -121,9 +121,6 @@ fields = struct('dimensions', {dimensions}, 'covariates', {options.Covariates}, 
     'hash_algorithm', options.HashAlgorithm, 'notes', options.Notes);
 fields = bodyFields(fields);
 edges = struct('owner_id', {ownerIds(ownerId)}, 'key_id', {options.KeyIds});
-% the filter edge only when given, so a body with no filter builds on a schema
-% that does not declare it
-if ~isAbsent(options.MethodId); edges.method_id = options.MethodId; end
 options.Files = bodyFiles(options.Files, options.Chunks);
 doc = forward('sampled_body', fields, edges, options);
 end

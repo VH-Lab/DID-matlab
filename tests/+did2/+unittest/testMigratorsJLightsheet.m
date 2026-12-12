@@ -106,9 +106,9 @@ end
 
 function testThePyramidMigratorMakesNoStoreBodyAndCarriesTheJoin(testCase)
 % Lightsheet point 3 (Jess, 2026-10-14): the migrator makes NO store body. It
-% carries the v1 `source_file_id` edge, the full-resolution keys and (after the
-% label in `notes`) the NGFF multiscales name on the observation, TRANSIENTLY,
-% for foldGenericFiles.
+% carries the v1 `source_file_id` edge and the full-resolution keys on the
+% observation, TRANSIENTLY, and the NGFF multiscales name in the run's
+% migration report ([notes are not storage]), for foldGenericFiles.
 assumeCompositionSchema(testCase);
 v1 = pyramidV1();
 out = runJ(v1);
@@ -158,11 +158,11 @@ verifyEqual(testCase, b.data_body.format.node, 'EMPTY:0000259');
 verifyEqual(testCase, b.data_body.format.name, 'OME-Zarr');
 verifyEqual(testCase, rep.stores_folded_ome_zarr, 1);
 verifyEqual(testCase, rep.stores_folded_tiff_folder, 0);
-verifyEqual(testCase, b.data_body.filename, 'brain7.ome.zarr');
+verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'filename')), 'brain7.ome.zarr');
 verifyFalse(testCase, isfield(b.data_body, 'size_bytes') && ~isequal(b.data_body.size_bytes, 0), ...
     'file_size 0 means unrecorded: no size_bytes');
-verifyEqual(testCase, b.data_body.file_created, '2024-01-02T03:04:05.000');
-verifyEqual(testCase, b.data_body.file_modified, '2024-01-03T03:04:05.000');
+verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'file_created')), '2024-01-02T03:04:05.000');
+verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'file_modified')), '2024-01-03T03:04:05.000');
 verifyFalse(testCase, isfield(b.data_body, 'content_hash') && ~isempty(b.data_body.content_hash), ...
     'the .zattrs MD5 is not a payload hash (L3(e) / L4)');
 verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), '0123456789abcdef0123456789abcdef'));
@@ -292,16 +292,28 @@ for c = 1:numel(cases)
 end
 end
 
-function testWithoutThePassTheNotesAreTheLabelThenTheSeparatedName(testCase)
-% A bare v1_to_v2 call: the notes hold the label, then the separator, then the
-% NGFF multiscales name the pass would move. This pins the separator literal
-% the migrator, foldGenericFiles and NDI's ndi.vintage.lightsheetPyramid share.
+function testWithoutThePassTheNotesAreTheLabelAndTheNameIsACarriedField(testCase)
+% A bare v1_to_v2 call. [notes are not storage] (Decided by Jess Haley,
+% 2026-12-11: "no code writes data into `statement.notes` or parses it
+% back"): the notes are the label alone, and the NGFF multiscales name the
+% pass would move is a carried field of the observation in the run's
+% migration report (carry-208). Until then it rode in the notes after a
+% separator.
 assumeCompositionSchema(testCase);
 out = runJ(pyramidV1());
 obs = pickById(out, 'pyr_ls_1');
-verifyEqual(testCase, blockField(obs, 'notes'), ...
-    sprintf('brain 7 cleared\n-- store body: NGFF multiscales name "mean"'));
-verifyFalse(testCase, contains(jsonencode(obs), 'multiscales type'), 'this fixture states no pyramid_type');
+verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared');
+verifyFalse(testCase, contains(jsonencode(obs), 'NGFF'), 'no NGFF text on the observation');
+f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
+assertNotEmpty(testCase, f, 'the name is carried in the report');
+hit = find(strcmp({f.field}, 'pyramid_name'), 1);
+assertNotEmpty(testCase, hit);
+verifyEqual(testCase, f(hit).value, 'mean');
+verifyEqual(testCase, f(hit).carry, 'carry-208');
+verifyFalse(testCase, any(strcmp({f.field}, 'pyramid_type')), 'this fixture states no pyramid_type');
+r = did2.convert.migrationReport('collect', out.migrated);
+verifyTrue(testCase, any(strcmp({r.carried_fields.field}, 'pyramid_name')), ...
+    'the report lists it while no pass has placed it');
 end
 
 function testAPyramidWithNoSourceKeepsJustItsLabel(testCase)
@@ -1290,15 +1302,18 @@ end
 
 function testAPyramidsTypeIsKeptAsTextInTheDescription(testCase)
 % [pyramid type kept as text] (Jess Haley, 2026-10-25, "4d"; replaces the
-% 2026-10-15 drop): the writer's NGFF multiscales type rides the notes tail
-% beside the name and the pass moves both into the store body's notes,
-% verbatim. INVERTS testAPyramidStatingItsTypeIsCarriedWholeAsV1.
+% 2026-10-15 drop): the writer's NGFF multiscales type is carried beside the
+% name (carried fields in the migration report since [notes are not storage],
+% 2026-12-11; the notes tail before) and the pass moves both into the store
+% body's notes, verbatim. INVERTS testAPyramidStatingItsTypeIsCarriedWholeAsV1.
 assumeCompositionSchema(testCase);
 out = runJ(writerPyramidV1());
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 obs = pickById(out, 'pyr_ls_1');
-verifyEqual(testCase, blockField(obs, 'notes'), sprintf(['brain 7 cleared\n-- store body: ' ...
-    'NGFF multiscales name "mean"; NGFF multiscales type "mean"']));
+verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared');
+f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
+verifyEqual(testCase, sort({f.field}), {'pyramid_name', 'pyramid_type'}, ...
+    'name and type are carried fields until the pass places them ([notes are not storage])');
 % the store body is built from the fileReference record, so the batch needs it
 assumeClass(testCase, 'file_reference');
 [out, ~] = runWithPass({writerPyramidV1(), fileReferenceV1('fref_store_1')});
@@ -1307,6 +1322,8 @@ bodies = pickByClass(out, 'opaque_body');
 assertEqual(testCase, numel(bodies), 1, reasonsOf(out));
 verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(bodies{1}.data_body), ...
     'NGFF multiscales name "mean"; NGFF multiscales type "mean"'), did2.unittest.helpers.notesOf(bodies{1}.data_body));
+verifyEmpty(testCase, did2.convert.migrationReport('carriedFields', 'pyr_ls_1'), ...
+    'placed in the store body: no longer carried');
 end
 
 function testANoSourcePyramidGetsAFileLessStoreBody(testCase)

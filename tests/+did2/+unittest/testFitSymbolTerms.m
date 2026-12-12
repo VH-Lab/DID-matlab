@@ -373,9 +373,14 @@ end
 function tf = declaresFitRule(schemaPath)
 % true when the schema set at SCHEMAPATH declares fit_symbols_named on
 % tuning_curve, as did-schema does once #474's schema half lands
-d = dir(fullfile(schemaPath, '**', 'tuning_curve.json'));
-tf = numel(d) == 1 && contains(fileread(fullfile(d(1).folder, d(1).name)), ...
-    '"fit_symbols_named"');
+% (or, [one real class per calculator], Jess Haley, 2026-12-11, on the contrast
+% calculator class whose block `curve` builds its fit in)
+tf = false;
+for f = {'tuning_curve.json', 'contrast_tuning_calculation.json'}
+    d = dir(fullfile(schemaPath, '**', f{1}));
+    tf = tf || (numel(d) == 1 && contains(fileread(fullfile(d(1).folder, d(1).name)), ...
+        '"fit_symbols_named"'));
+end
 end
 
 % ===================== helpers ============================================
@@ -409,10 +414,17 @@ end
 
 function requireSymbolField(testCase)
 tf = true;
-for cls = {'tuning_curve', 'contrast_sensitivity'}
-    for list = {'coefficients', 'constraints', 'independent_variables', 'dependent_variable'}
-        tf = tf && did2.unittest.helpers.schemaDeclares(cls{1}, {'value', 'model_fit', list{1}, 'symbol'});
+% [one real class per calculator] (Jess Haley, 2026-12-11): a named tuning
+% calculator's fits are its own block once the schema declares it
+[odBlock, odInBlock] = did2.unittest.helpers.resultBlockName('orientation_direction_tuning_calculation');
+for list = {'coefficients', 'constraints', 'independent_variables', 'dependent_variable'}
+    if odInBlock
+        tf = tf && did2.unittest.helpers.schemaDeclares('orientation_direction_tuning_calculation', ...
+            {odBlock, 'model_fit', list{1}, 'symbol'});
+    else
+        tf = tf && did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'model_fit', list{1}, 'symbol'});
     end
+    tf = tf && did2.unittest.helpers.schemaDeclares('contrast_sensitivity', {'value', 'model_fit', list{1}, 'symbol'});
 end
 if ~tf
     assumeFail(testCase, ['the loaded schema does not declare `symbol` on the fit lists ' ...
@@ -423,8 +435,7 @@ end
 function names = writerClasses()
 names = {'oridirtuning_calc', 'contrastsensitivity_calc', 'spatial_frequency_tuning_calc', ...
     'temporal_frequency_tuning_calc', 'speedtuning_calc'};
-if did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-        {'value', 'model_fit', 'metrics', 'relative_max_gain'})
+if did2.unittest.helpers.fitDeclares({'metrics', 'relative_max_gain'})
     names{end+1} = 'contrasttuning_calc';   % carried (carry-056) until then
 end
 end
@@ -546,16 +557,32 @@ coef = struct('variable', {did2.build.term('EMPTY:0000469', 'response scale'), .
 if isempty(firstSymbol)
     coef(1).symbol = '';
 end
+% [one real class per calculator] (Decided by Jess Haley, 2026-12-11): once
+% the schema declares a calculator's own block, the fits are there (the
+% contrast calculator's); before, in tuning_curve.value
+cls = 'tuning_curve_calculation';
+target = 'tuning_curve_calculation.tuning_curve.value.model_fit';
+fields = struct();
+[blk, inBlock] = did2.unittest.helpers.resultBlockName('contrast_tuning_calculation');
+if inBlock
+    cls = 'contrast_tuning_calculation';
+    target = [cls '.' blk '.model_fit'];
+end
 f = did2.build.fitEntry(did2.build.term('EMPTY:0000416', 'Naka-Rushton function'), ...
     'Coefficients', coef, ...
     'Fields', struct('equation', 'R(c) = Rm c / (c + c50)'), ...
-    'Target', 'tuning_curve_calculation.tuning_curve.value.model_fit', 'SchemaCache', c);
-v = struct('mean', [1 2 3 4], 'model_fit', f);
-doc = did2.build.statement('tuning_curve_calculation', did.ido.unique_id(), 'response', v, ...
+    'Target', target, 'SchemaCache', c);
+v = struct('mean', [1 2 3 4]);
+if inBlock
+    fields.(blk) = struct('model_fit', f);
+else
+    v.model_fit = f;
+end
+doc = did2.build.statement(cls, did.ido.unique_id(), 'response', v, ...
     'Dimensions', did2.build.dimension('contrast', 4), ...
     'Covariates', did2.build.covariate('contrast', 0, 'Value', [0.1 0.2 0.4 0.8]), ...
     'TimeReferenceIds', {did.ido.unique_id()}, 'SessionId', did.ido.unique_id(), ...
-    'SchemaCache', c, 'Validate', false);
+    'Fields', fields, 'SchemaCache', c, 'Validate', false);
 verifyNotEmpty(testCase, doc);
 end
 

@@ -16,7 +16,11 @@ function tests = testRawV1RoundTripDemo
 %   writer makes one alone) and binaryseries_parameters (no writer) as their
 %   templates state them. No corpus of the four zips holds any of them.
 %
-%   The demo documents fold to one `demo` each and lose nothing;
+%   The demo documents are carried whole as v1 and lose nothing (INVERTED
+%   2026-12-12: Decided by Jess Haley, 2026-12-11 [demo class retires; v1 demo
+%   deferred], did-schema did_v2_go_forward_class_audit.md: no v2 home under
+%   [corpora first], reported by id as deferred, carry-210 / carry-211; they
+%   folded to one `demo` each before);
 %   binaryseries_parameters is carried whole as v1, needs_mapping (Decided by
 %   Jess Haley, 2026-10-29 [binaryseries parameters carried]; until then it was
 %   kept with its template's empty-text placeholders for integer fields
@@ -34,7 +38,9 @@ verifyEqual(testCase, did2.convert.rawV1Classes('demoNDIMock'), 'demo_ndi_mock')
 end
 
 function testFixturesRoundTrip(testCase)
-% the demo documents convert (binaryseries_parameters is carried: the test below)
+% the demo documents are carried as deferred ([demo class retires; v1 demo
+% deferred]; INVERTED: they converted before), and round trip with nothing
+% lost (binaryseries_parameters is carried: the test below)
 f = fixtures();
 n = 0;
 for k = 1:size(f, 1)
@@ -46,29 +52,28 @@ for k = 1:size(f, 1)
     out = runRaw(v1);
     verifyEmpty(testCase, out.quarantine, label);
     r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyFalse(testCase, r.carried, label);
+    verifyTrue(testCase, r.carried, label);
     did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {});
 end
 verifyEqual(testCase, n, 2, 'DENOMINATOR: the two demo fixtures');
 end
 
-function testANamedDemoKeepsItsNameAndRoundTrips(testCase)
-% [demo keeps its name] (Jess Haley, 2026-11-19, did-schema
-% did_v2_go_forward_class_audit.md): a non-empty v1 base.name is written to
-% demo.name (not base.name), the v1 name check counts it kept, and the round
-% trip rebuilds base.name from it
-for v1 = {demo(), demoMock()}
-    d = v1{1};
+function testANamedDemoIsCarriedWithItsName(testCase)
+% INVERTED 2026-12-12 from testANamedDemoKeepsItsNameAndRoundTrips ([demo keeps
+% its name], 2026-11-19: base.name went to demo.name). [demo class retires; v1
+% demo deferred] (Jess Haley, 2026-12-11): the document is carried whole, so
+% base.name stays where v1 wrote it, and the round trip loses nothing
+rows = {'carry-210', 'carry-211'};
+fx = {demo(), demoMock()};
+for k = 1:2
+    d = fx{k};
     d.base.name = 'demo run 3';
-    out = runRaw(d);
+    [carried, notes, out] = did2.unittest.helpers.carryNote({d});
     verifyEmpty(testCase, out.quarantine, d.document_class.class_name);
-    s = out.migrated{1}.toStruct();
-    verifyEqual(testCase, did2.document.blockOf(s, 'demo').name, 'demo run 3');   % either layout
-    % only a nested document has a `base` block; a flat one's `name` is the demo's
-    verifyFalse(testCase, isfield(s, 'base') && isfield(s.base, 'name'));
-    verifyEqual(testCase, out.summary.v1_name.with_v1_name, 1);
-    verifyEqual(testCase, out.summary.v1_name.not_kept, 0);
+    verifyTrue(testCase, carried, [d.document_class.class_name ': not carried']);
+    verifyTrue(testCase, contains(notes, ['[' rows{k} '] awaiting_home: ']), notes);
     r = did2.convert.roundtrip.check(d, out.migrated);
+    verifyTrue(testCase, r.carried);
     did2.unittest.helpers.verifyRoundTrip(testCase, r, [d.document_class.class_name ' named'], {});
 end
 end

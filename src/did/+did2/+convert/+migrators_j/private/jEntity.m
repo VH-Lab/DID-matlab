@@ -31,7 +31,9 @@ if isfield(fields, 'global_identifier') && ~isempty(fields.global_identifier)
     end
     g = g(~cellfun(@isempty, g));
     if ~isempty(g)
-        ent.global_identifier = g;
+        % [field renames for consistency] (did-schema #414): `global_identifiers`
+        % on a flat schema that declares it (did2.schema.renamedField)
+        ent.(did2.schema.renamedField('entity', 'global_identifier')) = g;
     end
 end
 opts = jOpts(preBody, varargin{:});

@@ -373,9 +373,9 @@ end
 
 function k = entityKind(b)
 k = '';
-e = did2.document.blockOf(b, 'entity');   % either layout
-if isstruct(e) && isscalar(e) && isfield(e, 'type')
-    k = char(did2.build.vocabularyHandle('entity_type', e.type));
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+if ~isempty(t)
+    k = char(did2.build.vocabularyHandle('entity_type', t));
 end
 end
 

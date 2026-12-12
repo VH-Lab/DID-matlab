@@ -15,6 +15,12 @@ arguments
     value
 end
 if ~isfield(s, 'base') && isfield(s, 'id')
+    if strcmp(block, 'entity') && strcmp(field, 'type') && isfield(s, 'entity_type')
+        % the entity's type under the name the document carries
+        % (`entity_type` on the switch schema, [timestamps, entity_type and
+        % text_kind], Jess Haley, 2026-12-01; did2.document.entityTypeOf)
+        field = 'entity_type';
+    end
     s.(field) = value;
 else
     s.(block).(field) = value;

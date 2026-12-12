@@ -18,6 +18,15 @@ function tests = testClockAlignmentFold
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% the configuration shape: on a schema that keeps the configuration classes
+% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
+% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
+% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
+% tests the stated shape)
+did2.unittest.helpers.useConfigurationSchema(testCase);
+end
+
 % ===================== the fold ============================================
 
 function testSyncgraphFoldsToPolicyWhenTheSessionResolves(testCase)
@@ -38,7 +47,7 @@ verifyEqual(testCase, rep.policies_folded, 0);
 verifyEqual(testCase, rep.refused_total, 0);
 policy = firstOf(out, 'clock_alignment_policy');
 verifyEqual(testCase, policy.get('base.id'), 'graph_1');
-verifyEqual(testCase, depValue(policy, 'session_id'), ...
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depValue(policy, 'session_id')), ...
     did2.unittest.helpers.sessionDocumentId('sessdoc_A', 'sess_A'));
 verifyEqual(testCase, depValue(policy, 'clock_alignment_configuration_id'), 'rule_1');
 end
@@ -70,7 +79,7 @@ rep = out.clock_alignment_fold;
 verifyEqual(testCase, rep.syncgraphs_seen, 0);
 verifyEqual(testCase, rep.refused_no_session_document, 0);
 policy = firstOf(out, 'clock_alignment_policy');
-verifyEqual(testCase, depValue(policy, 'session_id'), 'sess_MISSING');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depValue(policy, 'session_id')), 'sess_MISSING');
 end
 
 

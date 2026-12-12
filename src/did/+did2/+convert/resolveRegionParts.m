@@ -124,6 +124,9 @@ arguments
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 
 % The T19 TermRegistry check is left as the caller set it (armed by default),
 % so a term this pass builds that the registry does not hold is an error,
@@ -336,11 +339,10 @@ end
 
 function tf = isTissue(s)
 tf = false;
-e = did2.document.blockOf(s, 'entity');   % either layout
-if isempty(e) || ~isfield(e, 'type')
+t = did2.document.entityTypeOf(s);   % either layout, `entity_type` or `type`
+if isempty(t)
     return;
 end
-t = e.type;
 if isstruct(t)
     nm = ''; nd = '';
     if isfield(t, 'name'); nm = char(t.name); end

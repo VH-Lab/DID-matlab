@@ -196,7 +196,8 @@ for k = ctxReferrers(ctx, base.id)
     end
 end
 if isscalar(owned)
-    name = fieldText(did2.document.blockOf(owned{1}, 'data_body'), 'filename');
+    db = did2.document.blockOf(owned{1}, 'data_body');
+    name = fieldText(db, did2.schema.renamedFieldOf(db, 'filename'));   % file_name on a flat schema
     if isempty(name)
         spec.unplaced{end+1} = 'the data body states no file name';
     else

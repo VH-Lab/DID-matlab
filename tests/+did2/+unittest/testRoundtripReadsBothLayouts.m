@@ -44,9 +44,22 @@ end
 
 function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 roundtrip read-both tests');
+% the configuration shape: this file's v1 rigs are fixtures whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 nested = did2.schema.cache.shared();
+% the fixtures' migrations and both round trips are one run for the session
+% ledger (did2.convert.sessionLedger 'pass'): where membership is stated a
+% document's session is the one its migration noted, and a later fixture's
+% v1_to_v2 call must not forget it before the flat round trip reads it
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 fx = fixtures();
 n = size(fx, 1);
 C = struct();
@@ -220,7 +233,10 @@ for k = 1:numel(C.label)
     for j = 1:numel(C.docs{k})
         n = C.docs{k}{j};
         f = C.flatDocs{k}{j};
-        sid = did2.schema.cache.sessionIdOf(n);
+        % the session the source belongs to: stored (field or edge), or,
+        % where membership is stated, the one its migration noted
+        % (did2.convert.sessionOf, which freshBase reads too)
+        sid = did2.convert.sessionOf(n);
         if isempty(sid) || did2.schema.isV1Stamp(n, 'Explicit', true); continue; end
         label = sprintf('%s, document %d', C.label{k}, j);
         bn = did2.convert.entities.freshBase(n, '');

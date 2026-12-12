@@ -2551,6 +2551,37 @@ class TestEpochPopulations(DigestCase):
         self.assertIn("<epoch document populations disagree>", failed)
         self.assertIn("7 (epoch_association", text)
 
+    def test_an_equal_size_pass_one_batch_the_mint_read_stays_pre_mint(self):
+        # THE PRED SHAPE of DID corpus run 48944702521: pass 1 read 20, the
+        # mint read the same 20 and appended an epoch (+ its session link),
+        # the stated-rig clock fold released two documents, final 20. Equal
+        # sizes by coincidence; the block still predates the mint, so its 0
+        # is not a post-mint figure and is not a disagreement.
+        self._corpus("A", migrated_count=1000,
+                     ea={"docs_inspected": 1000, "epoch_documents": 0},
+                     epoch_mint={"documents_inspected": 1000},
+                     valid_interval_decompose={"documents_inspected": 1002})
+        text, failed = self.run_digest()
+        self.assertEqual(failed, [])
+        block = self._block(text)
+        self.assertIn("-> AGREE (3 figure(s), all 100).", block)
+        self.assertIn("MEASURED PRE-MINT", block)
+        self.assertIn("SAME SIZE as the migrated output", block)
+        self.assertIn("the batch did2.convert.epochMint read BEFORE appending",
+                      text)
+        self.assertNotIn("POPULATION: the FINAL migrated batch", text)
+
+    def test_an_equal_size_batch_the_mint_did_not_read_is_still_final(self):
+        # The self-adjusting case is kept: the mint read a DIFFERENT batch, so
+        # a pass-1 population equal to migrated_count is the final batch and
+        # a wrong figure there is still caught.
+        self._corpus("A", migrated_count=1000,
+                     ea={"docs_inspected": 1000, "epoch_documents": 0},
+                     epoch_mint={"documents_inspected": 900},
+                     valid_interval_decompose={"documents_inspected": 1000})
+        text, failed = self.run_digest()
+        self.assertIn("<epoch document populations disagree>", failed)
+
     def test_reach_an_epoch_is_announced_as_real_when_measured_late(self):
         self._corpus("A", migrated_count=1000,
                      ea={"docs_inspected": 1000, "epoch_documents": 100,
@@ -5053,6 +5084,46 @@ class TestCarryRegisterRows(unittest.TestCase):
             "register_rows": [], "register_row_counts": []}}, out)
         self.assertTrue(any("do not add up" in x for x in out))
 
+    def test_the_population_is_pass_1(self):
+        out = []
+        census_digest.render_carry_register_rows({"carried_as_v1": {
+            "notes": 0, "notes_citing_a_row": 0, "notes_citing_no_row": 0,
+            "register_rows": [], "register_row_counts": []}}, out)
+        self.assertIn("in pass 1", out[0])
+
+    def test_a_batch_folded_row_reports_folded_apart_from_carried(self):
+        # did2.convert.epochMint re-runs syncrule_mapping and folds it; the
+        # pass-1 carry (carry-036) is not what the shipped batch holds
+        out = []
+        census_digest.render_carry_register_rows({
+            "carried_as_v1": {
+                "notes": 2484, "notes_citing_a_row": 2484,
+                "notes_citing_no_row": 0, "register_rows": ["carry-036"],
+                "register_row_counts": 2484},
+            "epoch_mint": {"syncrule_seen": 2484,
+                           "syncrule_folds_emitted": 2484,
+                           "syncrule_folds_withheld": 0}}, out)
+        self.assertIn("carry-036", out[1])
+        self.assertTrue(out[1].rstrip().endswith("2484"))
+        self.assertIn("2484 syncrule_mapping carried in pass 1", out[2])
+        self.assertIn("2484 FOLDED, 0 WITHHELD", out[2])
+        self.assertIn("still carried in the shipped batch: 0", out[2])
+
+    def test_a_batch_folded_row_without_the_pass_is_not_measured(self):
+        out = []
+        census_digest.render_carry_register_rows({"carried_as_v1": {
+            "notes": 5, "notes_citing_a_row": 5, "notes_citing_no_row": 0,
+            "register_rows": ["carry-036"], "register_row_counts": [5]}}, out)
+        self.assertIn("NOT MEASURED", out[2])
+        self.assertFalse(any("shipped batch" in x for x in out))
+
+    def test_other_rows_are_not_split(self):
+        out = []
+        census_digest.render_carry_register_rows({"carried_as_v1": {
+            "notes": 4, "notes_citing_a_row": 4, "notes_citing_no_row": 0,
+            "register_rows": ["carry-033"], "register_row_counts": 4}}, out)
+        self.assertEqual(len(out), 2)
+
 
 class TestDoFilterContradictions(unittest.TestCase):
     """[a filter step's presence is the do_filter record] (Jess Haley,
@@ -5420,3 +5491,77 @@ def test_relation_endpoints_absent_is_not_measured_and_present_prints_denominato
         "without_row_terms": []}}, out)
     assert out[0].index("12 doc(s) inspected") < out[0].index("2 VIOLATING")
     assert "schema:isPartOf" in out[1] and "recording epoch -> Session" in out[1]
+
+
+def test_relation_terms_absent_is_not_measured_and_present_prints_denominator():
+    out = []
+    census_digest.render_relation_terms({}, out)
+    assert "NOT MEASURED" in out[0]
+    out = []
+    census_digest.render_relation_terms({"relation_terms": {"audit_failed": "boom"}}, out)
+    assert "NOT MEASURED" in out[0] and "boom" in out[0]
+    out = []
+    census_digest.render_relation_terms({"relation_terms": {
+        "docs_inspected": 12, "relations_inspected": 4, "relations_conforming": 1,
+        "relations_outside_set": 2, "relations_missing": 1,
+        "relations_value_unreadable": 0, "relations_not_measured": 0,
+        "set_size_directed": 31, "set_size_undirected": 4,
+        "outside_by_term": [{"class": "directed_relation", "relation_node": "EMPTY:0000001",
+                             "relation_name": "made up", "count": 2,
+                             "example_ids": ["r1", "r2"]}],
+        "missing_example_ids": "r3", "registry_unavailable": False}}, out)
+    assert out[0].index("12 doc(s) inspected") < out[0].index("2 OUTSIDE THE SET")
+    assert "1 MISSING" in out[0]
+    assert "EMPTY:0000001" in out[1] and "r1, r2" in out[1]
+    assert out[2].strip() == "missing, e.g. r3"
+    out = []
+    census_digest.render_relation_terms({"relation_terms": {
+        "docs_inspected": 3, "relations_inspected": 0}}, out)
+    assert "vacuous" in out[1]
+
+
+class TestRigFilePatterns(DigestCase):
+    """[one defined file pattern syntax], [epochs are equal stems] (Jess Haley,
+    2026-12-11): a translated pattern selecting another file or epoch set than
+    v1 fails the corpus; the digest fails on the same condition. Absent is
+    NOT MEASURED, never a pass and never a failure."""
+
+    def _block(self, **over):
+        b = {"documents_read": 100, "navigators": 3, "ingested_epochs": 240,
+             "equal": 2, "different": 0, "not_measured": 1, "not_translated": 0,
+             "epochs_equal": 240, "epochs_v1_only": 0, "epochs_v2_only": 0,
+             "failed": 0, "audit_failed": "",
+             "rows": [{"navigator_id": "n3", "rig": "vhintan", "navigator_class": "epochdir",
+                       "status": "not measured", "ingested_epochs": 0, "v2_epochs": 0,
+                       "equal_epochs": 0, "v1_only": 0, "v2_only": 0,
+                       "reason": "no ingested epoch"}]}
+        b.update(over)
+        return b
+
+    def test_equal_sets_pass_with_their_denominators(self):
+        self.write("A", {"corpus": "A", "rig_file_patterns": self._block()})
+        text, failed = self.run_digest()
+        self.assertNotIn(census_digest.RIG_FILE_PATTERNS_DIFFER, failed)
+        self.assertIn("3 navigator(s), 240 ingested epoch(s): 2 equal, 0 DIFFERENT", text)
+        self.assertIn("not measured   vhintan n3", text)
+
+    def test_a_different_set_fails_the_digest(self):
+        self.write("A", {"corpus": "A", "rig_file_patterns": self._block(
+            different=1, failed=1, epochs_v1_only=4)})
+        text, failed = self.run_digest()
+        self.assertIn(census_digest.RIG_FILE_PATTERNS_DIFFER, failed)
+        self.assertIn("FAILED in: A", text)
+
+    def test_a_check_that_did_not_run_fails(self):
+        self.write("A", {"corpus": "A", "rig_file_patterns": self._block(
+            audit_failed="boom", failed=1)})
+        text, failed = self.run_digest()
+        self.assertIn(census_digest.RIG_FILE_PATTERNS_DIFFER, failed)
+        self.assertIn("THE CHECK FAILED TO RUN: boom", text)
+
+    def test_an_absent_block_is_not_measured_and_named(self):
+        self.write("A", {"corpus": "A"})
+        text, failed = self.run_digest()
+        self.assertNotIn(census_digest.RIG_FILE_PATTERNS_DIFFER, failed)
+        self.assertIn("rig file pattern check: NOT MEASURED", text)
+        self.assertIn("(NOT MEASURED: A)", text)

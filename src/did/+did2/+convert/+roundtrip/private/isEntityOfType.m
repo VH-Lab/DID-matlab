@@ -5,9 +5,9 @@ tf = false;
 if ~strcmp(classNameOf(body), 'entity')
     return;
 end
-e = did2.document.blockOf(body, 'entity');   % either layout (did-schema #414)
-if isempty(e) || ~isfield(e, 'type')
+t = did2.document.entityTypeOf(body);   % either layout, `entity_type` or `type` (did-schema #414)
+if isempty(t)
     return;
 end
-tf = strcmp(did2.build.vocabularyHandle('entity_type', e.type), handle);
+tf = strcmp(did2.build.vocabularyHandle('entity_type', t), handle);
 end

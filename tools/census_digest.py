@@ -52,6 +52,14 @@ MISSING_REPORTS = "<no *-summary.json found>"
 # do, epochs were minted and then lost, and that is worth a red job.
 EPOCH_POPULATIONS_DISAGREE = "<epoch document populations disagree>"
 
+# The rig file pattern check (did-schema did_v2_go_forward_class_audit.md, Jess
+# Haley, 2026-12-11 [one defined file pattern syntax]: "a corpus run fails if a
+# translated pattern selects a different file set than v1 did"; [epochs are
+# equal stems]: the check covers v1's epochs too). The corpus drivers assert it;
+# the digest renders it and fails on the same condition, so a report read on
+# its own says the same thing the test said.
+RIG_FILE_PATTERNS_DIFFER = "<translated rig file patterns do not select v1's files and epochs>"
+
 # --- THE BATCH POST-PASS CENSUS, ARMED (2026-08-11) -----------------------
 #
 # Four sentinels rather than one, because the four conditions have four
@@ -330,6 +338,11 @@ POST_PASSES = [
         ("pairs_minus_strings", "epochs the string key would have FUSED"),
         ("epochs_found_existing", "epochs already present"),
         ("epochs_minted", "epochs minted"),
+        # [session membership is stated, not stored]: a minted epoch's
+        # `included_in` link to its session (epochSessionLink), counted where
+        # membership is stated; LOST is an epoch that is in no session.
+        ("epoch_session_links_emitted", "  epoch session links emitted"),
+        ("epoch_session_links_lost", "  epoch session links LOST"),
         # [one bath shape]: resolveBathAnchors, epochAnchorFold's DID twin
         ("bath_anchors_handed_over", "bath anchors handed over  <- denominator"),
         ("bath_anchors_on_epoch_time", "  re-pointed at the epoch's time on its clock"),
@@ -676,10 +689,13 @@ POST_PASSES = [
         # so a document with ANY row that did not decompose keeps its tombstone.
         ("rename_skipped_rows_without_home", "  rename SKIPPED: a probemap row has no home (tombstone kept)"),
         ("rename_skipped_non_path_entry", "  not renamed: a file entry that is not a path ([manifest file list is file_paths]; carry-190)"),
+        ("rename_skipped_no_rig_device", "  not renamed: no converted rig names its navigator, so no device to name ([clock alignment edge names] (2))"),
         ("manifest_entries_epochid", "file-list entries: the leading epochid:// entry"),
         ("manifest_entries_path", "file-list entries: paths"),
         ("manifest_entries_not_a_path", "file-list entries: NOT A PATH (refused, never dropped)"),
         ("epochfiles_kept_carry_noted", "  kept whole with a carried_as_v1 note citing carry-190 ([kept epoch-file documents cite carry rows])"),
+        # [an epoch file kept for a malformed element is malformed] (Jess Haley, 2026-12-11)
+        ("epochfiles_kept_malformed_noted", "  kept whole only for an element carried as malformed: note citing carry-170 and the element (malformed by dependency)"),
         # [probe wiring is a relation] (Jess Haley 2026-11-01): one `connected to`
         # directed_relation per (probe, rig, epoch, channels); replaces #73 item
         # 56's shared acquisition_channels document.
@@ -979,6 +995,26 @@ POST_PASSES = [
     # datasets that are not in this gate. The corpora are a SAMPLE. A non-zero
     # `generic_files_seen` is the first line that carries information; the
     # refusal breakdown under it then says why anything did not fold.
+    # Jess Haley 2026-12-11 [an image's label is its variable] and 2026-12-12
+    # [labelled masks migrate; maps wait for the dataset map]: an image's v1
+    # ontologyLabel is consumed where its image migrated with the label as its
+    # variable; a map's label, and the label of a carried image, are kept.
+    # READ `image_labels_seen` FIRST: a corpus with no image labels reads all
+    # zero below it, which says nothing about the pass.
+    ("image_label_consumption", "did2.convert.consumeImageLabels", [
+        ("documents_inspected", "documents inspected"),
+        ("documents_unreadable", "UNREADABLE"),
+        ("labels_seen", "ontologyLabel documents"),
+        ("not_an_image_label", "  not an image label (not touched)"),
+        ("image_labels_seen", "  image labels"),
+        ("consumed", "CONSUMED: the image took the label as its variable"),
+        ("kept_map", "  KEPT: a closest identifier map's label (waits for the dataset map)"),
+        ("kept_target_carried", "  KEPT: its image is carried as v1"),
+        ("kept_target_absent", "  KEPT: its image is not in the batch"),
+        ("kept_variable_differs", "  KEPT: its image's variable is not the label's"),
+        ("migrated_before", "batch before"),
+        ("migrated_after", "batch after"),
+    ]),
     ("generic_file_fold", "did2.convert.foldGenericFiles", [
         ("documents_inspected", "documents inspected"),
         ("documents_unreadable", "UNREADABLE"),
@@ -1175,6 +1211,9 @@ POST_PASSES = [
         # system, [unnamed rig is malformed], Jess Haley 2026-11-26)
         ("syncrule_ends_named_device", "  resolved ends naming the rig's DEVICE entity"),
         ("syncrule_software_emitted", "  software entities appended"),
+        # a filefind rule's rigs' directed_relation ([rig clock alignment
+        # shape] (2), Jess Haley 2026-12-11), counted apart from the software
+        ("syncrule_rig_relations_emitted", "  rig clock alignment relations appended"),
         ("syncrule_fold_quarantined", "QUARANTINED device-pair folds (rule kept)"),
     ]),
 ]
@@ -2644,6 +2683,134 @@ def render_relation_endpoints(r, out):
              row.get("relation_node", "?"), row.get("relation_name", "?")))
 
 
+def rig_file_patterns(r):
+    """(block, why): the report's `rig_file_patterns` block, or (None, why it
+    cannot be read). Absent is NOT MEASURED, never a pass."""
+    b = r.get("rig_file_patterns")
+    if b is None:
+        return None, "this report carries no rig_file_patterns block"
+    if not isinstance(b, dict):
+        return None, "the rig_file_patterns block is malformed (%s)" % type(b).__name__
+    return b, None
+
+
+def rig_file_patterns_failed(b):
+    """True when the block records a navigator whose translated patterns do
+    not select v1's files and epochs, or a check that did not run."""
+    if b.get("audit_failed"):
+        return True
+    failed = _int_or_none(b.get("failed"))
+    return failed is None or failed > 0
+
+
+def render_rig_file_patterns(r, out):
+    """The rig file pattern check, per corpus: denominators first (navigators,
+    ingested epochs), then each navigator that is not equal."""
+    p = out.append if isinstance(out, list) else out
+    b, why = rig_file_patterns(r)
+    if b is None:
+        p("    rig file pattern check: NOT MEASURED -- %s" % why)
+        return
+    p("    rig file pattern check ([one defined file pattern syntax], [epochs are "
+      "equal stems]): %s navigator(s), %s ingested epoch(s): %s equal, %s DIFFERENT, "
+      "%s NOT TRANSLATED, %s not measured; epochs %s equal, %s v1-only, %s v2-only"
+      % (b.get("navigators", "?"), b.get("ingested_epochs", "?"), b.get("equal", "?"),
+         b.get("different", "?"), b.get("not_translated", "?"), b.get("not_measured", "?"),
+         b.get("epochs_equal", "?"), b.get("epochs_v1_only", "?"),
+         b.get("epochs_v2_only", "?")))
+    if b.get("audit_failed"):
+        p("      *** THE CHECK FAILED TO RUN: %s" % b.get("audit_failed"))
+    if b.get("navigators") == 0:
+        p("      (no navigator: the check is vacuous, not clean)")
+    rows = b.get("rows") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    for row in rows:
+        if not isinstance(row, dict) or row.get("status") == "equal":
+            continue
+        p("      %-14s %s %s (%s): v1 epochs %s, v2 epochs %s, equal %s, v1-only %s, "
+          "v2-only %s %s" % (row.get("status"), row.get("rig"), row.get("navigator_id"),
+                             row.get("navigator_class"), row.get("ingested_epochs"),
+                             row.get("v2_epochs"), row.get("equal_epochs"),
+                             row.get("v1_only"), row.get("v2_only"), row.get("reason") or ""))
+    if rig_file_patterns_failed(b):
+        p("      *** FAILED: a translated pattern selects a different file or epoch set")
+
+
+def rollup_rig_file_patterns(reports, out):
+    """Cross-corpus sums, the corpora with no block named; returns findings
+    (the corpora whose check failed)."""
+    p = out.append
+    found, absent, failing = [], [], []
+    for i, r in enumerate(reports):
+        name = str(r.get("corpus") or "report #%d" % (i + 1))
+        b, _why = rig_file_patterns(r)
+        if b is None:
+            absent.append(name)
+            continue
+        found.append(b)
+        if rig_file_patterns_failed(b):
+            failing.append(name)
+    keys = ("navigators", "ingested_epochs", "equal", "different", "not_translated",
+            "not_measured", "epochs_equal", "epochs_v1_only", "epochs_v2_only")
+    tot = dict((k, sum(_int_or_none(b.get(k)) or 0 for b in found)) for k in keys)
+    p("")
+    p("  RIG FILE PATTERN CHECK, CROSS-CORPUS (%d corpus report(s))" % len(reports))
+    p("      DENOMINATOR: %d report(s) carry the block, %d do not%s"
+      % (len(found), len(absent), (" (NOT MEASURED: %s)" % ", ".join(absent)) if absent else ""))
+    p("      %(navigators)d navigator(s), %(ingested_epochs)d ingested epoch(s): "
+      "%(equal)d equal, %(different)d DIFFERENT, %(not_translated)d NOT TRANSLATED, "
+      "%(not_measured)d not measured; epochs %(epochs_equal)d equal, "
+      "%(epochs_v1_only)d v1-only, %(epochs_v2_only)d v2-only" % tot)
+    if failing:
+        p("      *** FAILED in: %s" % ", ".join(failing))
+    return failing
+
+
+def render_relation_terms(r, out):
+    """Relation terms outside the bound set (did-schema
+    did_v2_go_forward_class_audit.md [relation binding required], Jess Haley,
+    2026-12-11): every directed and undirected relation's `relation` term
+    against the set generated from that class's relation_bindings rows, as a
+    required binding would check it. REPORT-ONLY. Denominator first, then the
+    terms outside the set; an absent block is NOT MEASURED, never a zero."""
+    p = out.append if isinstance(out, list) else out
+    rt = r.get("relation_terms")
+    if not isinstance(rt, dict) or "audit_failed" in rt:
+        why = ("audit failed (%s)" % rt.get("audit_failed")) if isinstance(rt, dict) \
+            else "this report carries no relation_terms block"
+        p("    relation terms outside the bound set (REPORT-ONLY): NOT MEASURED -- %s" % why)
+        return
+    p("    relation terms outside the bound set (REPORT-ONLY): %s doc(s) inspected, "
+      "%s relation(s): %s conforming, %s OUTSIDE THE SET, %s MISSING, "
+      "%s value unreadable, %s not measured (sets: %s directed, %s undirected)"
+      % (rt.get("docs_inspected", "?"), rt.get("relations_inspected", "?"),
+         rt.get("relations_conforming", "?"), rt.get("relations_outside_set", "?"),
+         rt.get("relations_missing", "?"), rt.get("relations_value_unreadable", "?"),
+         rt.get("relations_not_measured", "?"), rt.get("set_size_directed", "?"),
+         rt.get("set_size_undirected", "?")))
+    if rt.get("registry_unavailable"):
+        p("      registry UNAVAILABLE: every relation count above is NOT MEASURED")
+    if rt.get("relations_inspected") == 0:
+        p("      (no relation inspected: the count is vacuous, not clean)")
+    rows = rt.get("outside_by_term") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    for row in rows:
+        ex = row.get("example_ids") or []
+        if isinstance(ex, str):
+            ex = [ex]
+        p("      %6s  outside: %s %s \"%s\"  e.g. %s"
+          % (row.get("count", "?"), row.get("class", "?"),
+             row.get("relation_node", "?"), row.get("relation_name", "?"),
+             ", ".join(ex)))
+    ex = rt.get("missing_example_ids") or []
+    if isinstance(ex, str):
+        ex = [ex]
+    if ex:
+        p("      missing, e.g. %s" % ", ".join(ex))
+
+
 def render_dimension_terms(r, out):
     """Pass 1's count of dimensions whose term has no node (Jess Haley,
     2026-10-22 [covariate details], answer "B" to 5.4): it is what moves
@@ -2714,14 +2881,34 @@ def render_stimulus_control_edges(r, out):
         p("      %-40s %6s converted" % (cls, rows[cls]))
 
 
+# Carry register rows whose pass-1 carries a later batch pass re-runs and
+# folds: row -> (report field, the pass, seen, folded, withheld counters, the
+# v1 class). The carried_as_v1 block counts PASS-1 migration notes, so a row
+# here would otherwise read as carried in the shipped batch when the batch
+# pass converted it (did2.convert.epochMint re-runs syncrule_mapping with the
+# endpoint edges stamped: DID-matlab "Test code" run 48534501830, Dab and B,
+# 2484 notes on carry-036 and 2484 FOLDED to clock_alignment, 0 WITHHELD).
+BATCH_FOLDED_ROWS = {
+    "carry-036": ("epoch_mint", "did2.convert.epochMint", "syncrule_seen",
+                  "syncrule_folds_emitted", "syncrule_folds_withheld",
+                  "syncrule_mapping"),
+}
+
+
 def render_carry_register_rows(r, out):
     """Carries by carry register row (practice (d) of [migration reliability
     practices], Jess Haley, 2026-10-26; [carry register]): the v1 documents
-    the generic stage carried whole as v1 (the denominator, first), how many
-    of their notes cite a did-schema carry register row and how many cite
-    none, then the count per row id (a note citing two rows counts under
+    the generic stage carried whole as v1 in PASS 1 (the denominator, first),
+    how many of their notes cite a did-schema carry register row and how many
+    cite none, then the count per row id (a note citing two rows counts under
     each). Absent is NOT MEASURED (the report predates the block, or no
-    migration notes were collected), never 0."""
+    migration notes were collected), never 0.
+
+    A row a batch pass re-runs and folds (BATCH_FOLDED_ROWS) is also split:
+    how many the pass FOLDED and WITHHELD, and so how many are still carried
+    in the shipped batch. Pass-1 carried and batch folded are reported
+    separately, never summed. With no readable counters for that pass the
+    split is NOT MEASURED."""
     p = out.append if isinstance(out, list) else out
     e = r.get("carried_as_v1")
     if not isinstance(e, dict):
@@ -2737,7 +2924,8 @@ def render_carry_register_rows(r, out):
         return "?" if v is None else str(v)
 
     total, cited, uncited = n("notes"), n("notes_citing_a_row"), n("notes_citing_no_row")
-    p("    carried as v1 by carry register row: %s carried document(s); "
+    p("    carried as v1 by carry register row: %s carried document(s) in pass 1 "
+      "(migration notes; a batch pass may fold some, split below); "
       "citing a row %s; citing no row %s" % (s(total), s(cited), s(uncited)))
     if None not in (total, cited, uncited) and cited + uncited != total:
         p("      *** the parts (%d) do not add up to the denominator (%d)"
@@ -2750,6 +2938,31 @@ def render_carry_register_rows(r, out):
         return
     for row, c in zip(rows, counts):
         p("      %-40s %6s" % (row, c))
+        if row in BATCH_FOLDED_ROWS:
+            p(_batch_fold_split(r, row, c))
+
+
+def _batch_fold_split(r, row, carried):
+    """One line under a BATCH_FOLDED_ROWS row: the pass-1 count, then what
+    the batch pass folded and withheld, kept apart."""
+    field, fn, seen_k, folded_k, withheld_k, cls = BATCH_FOLDED_ROWS[row]
+    rep = r.get(field)
+
+    def num(k):
+        v = rep.get(k) if isinstance(rep, dict) else None
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    seen, folded, withheld = num(seen_k), num(folded_k), num(withheld_k)
+    head = "        %s: %s %s carried in pass 1; " % (row, carried, cls)
+    if None in (seen, folded, withheld):
+        return head + ("batch fold by %s NOT MEASURED -- no readable %s "
+                       "counters in this report" % (fn, field))
+    line = head + ("%s: %d seen, %d FOLDED, %d WITHHELD"
+                   % (fn, seen, folded, withheld))
+    if isinstance(carried, int) and not isinstance(carried, bool):
+        line += ("; still carried in the shipped batch: %d"
+                 % max(carried - folded, 0))
+    return line
 
 
 def render_do_filter_contradictions(r, out):
@@ -3969,6 +4182,42 @@ def _ea_rows(ea, rows, out, indent="          "):
             out.append("%s%10s  %s" % (indent, "(absent)", label))
 
 
+def pass1_stage(r):
+    """("final" | "pre_mint" | None, why): which batch the PASS-1
+    `silent_loss.epoch_association` block counted.
+
+    Derived from the report. Equal populations are NOT enough on their own:
+    PRED in DID corpus run 48944702521 read 20 documents at pass 1, the mint
+    read the same 20 and appended an epoch and its session link (22), and the
+    stated-rig clock fold released a syncgraph and a metadata reader (20 again),
+    so `docs_inspected == migrated_count` while the block plainly predates the
+    mint. The mint's own population settles it: when the mint ran, appended at
+    least one epoch, and read a batch of exactly the pass-1 size, the pass-1
+    block counted the batch BEFORE the mint appended, whatever the final size.
+    Otherwise a block whose population equals `migrated_count` is the final
+    batch (the self-adjusting case: silent_loss recomputed after the passes).
+    """
+    ea = epoch_association(r)
+    if not ea["measured"]:
+        return None, "the block could not be read"
+    pop = _int_or_none(ea["block"].get("docs_inspected"))
+    final = _int_or_none(r.get("migrated_count"))
+    if pop is None or final is None:
+        return None, "the report does not carry both a block population " \
+                     "and a migrated_count"
+    mint, _why = _pass_report(r, "epoch_mint")
+    if mint is not None:
+        mint_pop = _int_or_none(mint.get("documents_inspected"))
+        minted = _int_or_none(mint.get("epochs_minted"))
+        if mint_pop == pop and minted is not None and minted > 0:
+            return "pre_mint", ("epoch_mint read %d document(s), the pass-1 "
+                                "population, and appended %d epoch(s) to it"
+                                % (mint_pop, minted))
+    if pop == final:
+        return "final", "the population equals migrated_count"
+    return "pre_mint", "the population differs from migrated_count"
+
+
 def _epoch_association_population(r):
     """Which batch the epoch-association figures describe, in one line.
 
@@ -3984,9 +4233,17 @@ def _epoch_association_population(r):
     if pop is None or final is None:
         return ("cannot be determined -- the report does not carry both a "
                 "block population and a migrated_count")
-    if pop == final:
+    stage, why = pass1_stage(r)
+    if stage == "final":
         return ("the FINAL migrated batch (%d document(s), equal to "
                 "migrated_count)" % pop)
+    if pop == final:
+        return ("the PASS-1 batch (%d document(s)), the batch did2.convert."
+                "epochMint read BEFORE appending: %s. Its size equals the "
+                "migrated output only because later passes removed as many "
+                "documents as the mint and its followers appended. NOT "
+                "comparable with the post-pass epoch figures. See EPOCH "
+                "DOCUMENT POPULATIONS below." % (pop, why))
     return ("the PASS-1 batch (%d document(s)), which is %d SMALLER than the "
             "migrated output (%d). Batch post-passes -- did2.convert.epochMint "
             "among them -- run after silent_loss is computed, so these counts "
@@ -4441,8 +4698,7 @@ def epoch_populations(r):
         ea_reach = _int_or_none(block.get("chain_docs_reaching_epoch"))
         # THE DERIVED SPLIT. Same population as the final batch => the block was
         # measured on the migrated output and its figures are comparable.
-        reading["ea_is_final_stage"] = (
-            ea_pop is not None and final is not None and ea_pop == final)
+        reading["ea_is_final_stage"] = (pass1_stage(r)[0] == "final")
         bucket = ("commensurable" if reading["ea_is_final_stage"]
                   else "pre_mint")
         if ea_epochs is not None:
@@ -4628,8 +4884,12 @@ def _render_epoch_populations(reading, p, scope):
         p("      *** epochMint included, runs AFTER it and nothing recomputes")
         p("      *** it. So no minted `epoch` document can be in the batch it")
         p("      *** read%s."
-          % ("" if gap is None else ", which is %d document(s) smaller than "
-             "the migrated output" % gap))
+          % ("" if gap is None
+             else ", which is the SAME SIZE as the migrated output only "
+                  "because later passes removed as many documents as the "
+                  "mint appended (the mint read this very batch)" if gap == 0
+             else ", which is %d document(s) smaller than "
+                  "the migrated output" % gap))
         p("      *** A 0 here is a property of WHEN the counter ran.")
         if reading.get("reach_epoch") == 0:
             p("      *** `REACH AN EPOCH` is labelled 'the number the decision")
@@ -6262,6 +6522,8 @@ def render_report(r, out):
     render_entity_requires(r, out)
     render_dose_ingredients(r, out)
     render_relation_endpoints(r, out)
+    render_relation_terms(r, out)
+    render_rig_file_patterns(r, out)
     render_dimension_terms(r, out)
     render_unnamed_rigs(r, out)
     render_stimulus_control_edges(r, out)
@@ -7058,6 +7320,14 @@ def digest(reports_dirs):
         out.append("  *** CROSS-CORPUS ROLLUP FAILED -- per-corpus output above stands:")
         out.append(traceback.format_exc())
         failed.append("<rollup>")
+    try:
+        if rollup_rig_file_patterns(parsed, out):
+            failed.append(RIG_FILE_PATTERNS_DIFFER)
+    except Exception:
+        out.append("")
+        out.append("  *** RIG FILE PATTERN ROLLUP FAILED:")
+        out.append(traceback.format_exc())
+        failed.append("<rig file pattern rollup>")
 
     out.append("")
     out.append("=" * 72)

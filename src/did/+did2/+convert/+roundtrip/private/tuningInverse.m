@@ -323,9 +323,10 @@ function [own, bad] = curveOwnBlock(leaf, ownV1)
 %   scalar). OWNV1 is the calculator block calcParts rebuilt (its
 %   input_parameters).
 %   The conditions of a `best` selection ([tuning best value is a condition],
-%   Jess Haley, 2026-10-28) are not in stim_property_list: each must be the
-%   value the log states for that selection (did2.convert.tuningBestValues),
-%   and is otherwise listed in BAD. Which variables are best-selected is read
+%   Jess Haley, 2026-10-28) are not in stim_property_list: one per selection,
+%   else listed in BAD. Since [calculator gaps closed] (2) (Jess Haley,
+%   2026-12-11) the value is not compared with the log in the notes: no code
+%   extracts a value from `notes`. Which variables are best-selected is read
 %   from the v1 `selection` setting ([tuning selection rule stated once],
 %   Jess Haley, 2026-11-09: the rule is stated once, there); a '<V2 name>
 %   selection' = 'best' method parameter (written before that decision) must
@@ -344,9 +345,13 @@ end
 if (ischar(notes) || isstring(notes)) && ~isempty(char(notes))
     own.log = char(notes);
 end
-logText = '';
-if isfield(own, 'log'); logText = own.log; end
-[props, stated, whyBest] = did2.convert.tuningBestValues(getIn(ownV1, 'input_parameters'), logText);
+% [calculator gaps closed] (2) (Decided by Jess Haley, 2026-12-11, did-schema
+% did_v2_go_forward_class_audit.md): the log stays verbatim in `notes` and is
+% copied back word for word, but no code extracts a value from `notes`: the
+% best selections are read from the v1 `selection` setting only (the log is
+% not handed over), and the value each chose is its condition, read at
+% migration from the v1 log (jCalculation), not compared with the notes here
+props = did2.convert.tuningBestValues(getIn(ownV1, 'input_parameters'), '');
 best = cell(1, numel(props));
 for k = 1:numel(props)
     [best{k}, found] = did2.convert.tuningNames('v2', props{k});
@@ -421,19 +426,9 @@ if isempty(whyStated)
         end
     end
 end
-if isempty(best)
-    return;
-end
-if ~isempty(whyBest)
-    bad{end+1} = sprintf('best selection: %s', whyBest);
-    return;
-end
 for k = 1:numel(best)
     if isnan(bestSeen(k))
         bad{end+1} = sprintf('the best selection of "%s" has no condition', best{k}); %#ok<AGROW>
-    elseif stated(k) ~= bestSeen(k)
-        bad{end+1} = sprintf('condition %s = %.17g is not the %.17g the log states', ...
-            best{k}, bestSeen(k), stated(k)); %#ok<AGROW>
     end
 end
 end

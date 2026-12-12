@@ -601,7 +601,10 @@ function testElementDirectDeviceObservesSpecimen(testCase)
 % is loss, not retirement). did2.convert.resolveEpochProbemap retires it when it
 % emits the per-epoch observation (testMigratorsJRecordingObservation's
 % testObservesRelationIsGoneForAMappedRecordingElement pins that half).
-out = runJ(elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', ''));
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+out = runJ(elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', ''));
 
 verifyEmpty(testCase, firstOfClassJ(out.migrated, 'directed_relation'), ...
     'pass 1 wrote a lineage relation for a direct device ([no observes relation in v2])');
@@ -637,7 +640,10 @@ function batch = nTrodeBatch(deviceString, geometrySites, mapSites)
 % epochfiles_ingested whose epochprobemap names it with DEVICESTRING ('' for
 % none), and a probe_geometry / site2channelmap of el_1 with that many sites
 % ([] for none)
-batch = {elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', '')};
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+batch = {elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', '')};
 if ~isempty(deviceString)
     efi = struct();
     efi.document_class = struct('class_name', 'epochfiles_ingested', 'class_version', '1.0.0', ...
@@ -2200,15 +2206,27 @@ end
 
 function testImageStackFormatOntologyIsTheBodysFormat(testCase)
 % [image file details placed]: an imageStack's `formatOntology` is the body's
-% `format` (it was dropped as derivable)
-v1 = foldableBehaviourImageStack();
-v1.imageStack.formatOntology = 'NCIT:C85437';
-out = runJ(v1);
-body = firstOfClassJ(out.migrated, 'sampled_body');
-assertNotEmpty(testCase, body);
-fmt = body.get('data_body.format');
-if isstruct(fmt); fmt = fmt.node; end
-verifyEqual(testCase, char(fmt), 'NCIT:C85437');
+% `format` (it was dropped as derivable). CHANGED 2026-12-11 ([image formats
+% are the EDAM rows; Dab MAT layout] (1), Decided by Jess Haley, did-schema
+% did_v2_go_forward_class_audit.md): an NCIT format is written as its EDAM term
+% (NCIT:C85437 Portable Network Graphics -> EDAM:format_3603 PNG); a format
+% with no pair is written as it is
+pairs = {'NCIT:C85437', 'EDAM:format_3603'; 'NCIT:C70631', 'EDAM:format_3591'; ...
+    'NCIT:C190180', 'EDAM:format_3997'; 'EDAM:format_3591', 'EDAM:format_3591'};
+for k = 1:size(pairs, 1)
+    v1 = foldableBehaviourImageStack();
+    v1.imageStack.formatOntology = pairs{k, 1};
+    out = runJ(v1);
+    body = firstOfClassJ(out.migrated, 'sampled_body');
+    assertNotEmpty(testCase, body);
+    fmt = body.get('data_body.format');
+    if isstruct(fmt); fmt = fmt.node; end
+    verifyEqual(testCase, char(fmt), pairs{k, 2}, pairs{k, 1});
+    % and the round trip reads the EDAM term back as v1's NCIT spelling
+    r = did2.convert.roundtrip.check(v1, out.migrated);
+    verifyTrue(testCase, any(strcmp('imageStack.formatOntology', [r.matched, r.equivalent])), ...
+        pairs{k, 1});
+end
 end
 
 % ---- the subject-less did_v1 `image`: refused, because it cannot pass through --
@@ -2480,7 +2498,7 @@ end
 function testSourceDatestampIsKept(testCase)
 % A v1 document that states its creation time keeps it.
 out = runJ(imageStackNoInventionDoc());
-verifyEqual(testCase, out.migrated{1}.get('base.creation_timestamp'), ...
+verifyEqual(testCase, did2.unittest.helpers.creationTimestampOf(out.migrated{1}), ...
     '2024-06-01T12:00:00.000Z');
 end
 
@@ -2495,7 +2513,7 @@ unpin = onCleanup(@() did2.convert.migrationTime('unpin')); %#ok<NASGU>
 out = runJ(v1);
 verifyGreaterThan(testCase, numel(out.migrated), 1);
 for k = 1:numel(out.migrated)
-    ts = out.migrated{k}.get('base.creation_timestamp');
+    ts = did2.unittest.helpers.creationTimestampOf(out.migrated{k});
     verifyEqual(testCase, ts, pinned, sprintf('document %d', k));
     verifyNotEqual(testCase, ts, '2024-01-01T00:00:00.000Z');
 end
@@ -2509,7 +2527,7 @@ v1 = imageStackNoInventionDoc();
 v1.base = rmfield(v1.base, 'datestamp');
 out = runJ(v1);
 verifyEmpty(testCase, did2.convert.migrationTime('get'));   % released
-ts = cellfun(@(d) d.get('base.creation_timestamp'), out.migrated, ...
+ts = cellfun(@(d) did2.unittest.helpers.creationTimestampOf(d), out.migrated, ...
     'UniformOutput', false);
 verifyEqual(testCase, numel(unique(ts)), 1);                % one time per call
 verifyMatches(testCase, ts{1}, '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$');
@@ -3057,7 +3075,7 @@ for k = 1:numel(migrated)
     end
 end
 assertNotEmpty(testCase, part, 'the manipulation is not about a region part in the batch');
-verifyEqual(testCase, part.get('entity.type').name, 'tissue');
+verifyEqual(testCase, did2.document.entityTypeOf(part).name, 'tissue');
 assertNotEmpty(testCase, kind, 'the region part has no anatomical-structure assertion');
 assertNotEmpty(testCase, rel, 'the region part has no part_of relation');
 verifyEqual(testCase, depVal(rel, 'parent_id'), subjectId);
@@ -3944,7 +3962,7 @@ verifyEqual(testCase, numel(persons), 2);
 ada = personByFamily(persons, 'Lovelace');
 verifyEqual(testCase, textAboutJ(out.migrated, ada.get('base.id'), 'given name'), {'Ada'});
 verifyEqual(testCase, textAboutJ(out.migrated, ada.get('base.id'), 'E-mail Address'), {'ada@example.org'});
-gid = cellstr(ada.get('entity.global_identifier'));
+gid = cellstr(ada.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier')));
 verifyEqual(testCase, gid, {'ORCID:0000-0001-2345-6789'});
 alan = personByFamily(persons, 'Turing');
 verifyEmpty(testCase, globalIdsJ(alan));
@@ -4635,7 +4653,7 @@ dup = u(accumarray(j(:), 1) > 1);
 verifyEmpty(testCase, dup, sprintf('duplicate ids: %s', strjoin(dup, ', ')));
 hits = out.migrated(strcmp(ids, 'dsid_1'));
 assertEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(hits{1}, 'entity').type), 'dataset');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(hits{1})), 'dataset');
 verifyEqual(testCase, rep.session_entities_dropped_dataset_id, 1);
 % Decided by Jess Haley, 2026-10-22 [dataset session reference]: the dropped
 % session's reference becomes the dataset entity's local_identifier
@@ -4760,6 +4778,14 @@ verifyTrue(testCase, isfield(notes, 'carried_as_v1') && ...
 end
 
 function testDaqreaderNdrWithNoReaderIsCarriedAsItsV1Source(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % [retired classes leave V2] (1) (Jess Haley, 2026-10-25): a daqreader_ndr with
 % no reader class and no reader string is carried by daqreader.m (carry-130).
 % The carry must be the UNTOUCHED v1 source, never the migrator's reading copy
@@ -4784,6 +4810,14 @@ verifyTrue(testCase, isfield(notes, 'carried_as_v1') && ...
 end
 
 function testDaqreaderNdrDeEncodesToDaqreader(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % Chunk c: daqreader_ndr de-encodes onto daqreader -- the ndr subtype fields move
 % (ndr_reader_string -> reader_string, ndi_daqreader_ndr_class dropped) and the
 % daqreader_ndr block is removed. Tested on the migrator FUNCTION
@@ -5246,10 +5280,10 @@ body.contrast_tuning = struct( ...
     'tuning_curve', struct('contrast', [0 0.25 0.5 1], 'mean', [2 5 9 12]));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.contrast_tuning, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'contrast_tuning_calculation', 'ct_1', 'sub_8');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('contrast', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [2 5 9 12]);
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 0.25 0.5 1]);
 verifyEqual(testCase, lower(did2.document.blockOf(leaf, 'data').dimensions(1).term.name), 'contrast');
@@ -5284,20 +5318,20 @@ body.orientation_direction_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.orientation_direction_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));   % not decomposed
 verifyFalse(testCase, any(strcmp(names, 'observation+angle')));
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'odt_1', 'neuron_1');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_1');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('oridir', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0 90 180 270]);
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [10 2 9 3]);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').visual_response_anova_p, ...
     0.002, 'AbsTol', 1e-9);
 cs = did2.unittest.helpers.tuningSummary(leaf, 'circular_statistics');   % [tuning summaries in the value]
 verifyEqual(testCase, cs.orientation_preference, 47.5, 'AbsTol', 1e-9);
 verifyEqual(testCase, cs.circular_variance, 0.3, 'AbsTol', 1e-9);
-mf = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
+mf = did2.unittest.helpers.tuningSummary(leaf, 'model_fit');   % [one fit entry], Jess Haley 2026-10-22
 verifyEqual(testCase, numel(mf), 1);
 verifyEqual(testCase, mf(1).metrics.half_width_at_half_maximum, 22.0, 'AbsTol', 1e-9);
 end
@@ -5336,7 +5370,7 @@ body.orientation_direction_tuning = struct( ...
     'vector', struct('orientation_preference', 47.5));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.oridirtuning_calc, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'orientation_direction_tuning_calculation', 'oc_1', 'neuron_9');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_9');
 verifyEqual(testCase, paramTextJ(leaf, 'independent label'), 'direction');
@@ -5438,14 +5472,14 @@ body.contrast_sensitivity_calc = struct('spatial_frequencies', [0.5 1 2 4], ...
     'input_parameters', struct('threshold', 1));
 
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_1', 'neuron_cs');
 verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 % INVERTED 2026-10-29 from "the method term is the calculator class
 % 'ndi.calc.vis.contrast_sensitivity'": [method terms are general] (Jess Haley,
 % 2026-10-26, did-schema V_eta_go_forward_class_audit.md) -- the term names the
 % general procedure, a fit (OBI:0200072); the calculator is the software entity.
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('csf', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11
 verifyNotEqual(testCase, lower(char(did2.document.blockOf(leaf, 'interaction').method.term.name)), 'ndi.calc.vis.contrast_sensitivity');
 verifyEqual(testCase, paramValueJ(leaf, 'threshold'), 1);
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [0.5 1 2 4]);
@@ -5533,14 +5567,14 @@ did2.convert.reportNote('reset');
 cleanup = onCleanup(@() did2.convert.reportNote('reset'));
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_2', 'neuron_cs');
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.modulated_response, false);
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').modulated_response, false);
 verifyEqual(testCase, depValuesJ(leaf, 'input_id'), {'resp_cs', 'pres_cs'});
 
 body.contrast_sensitivity_calc = rmfield(body.contrast_sensitivity_calc, 'is_modulated_response');
 body.base.id = 'cs_3';
 out = did2.convert.migrators_j.contrast_sensitivity_calc(body);
 leaf = calcLeafJ(testCase, out, 'contrast_sensitivity_calculation', 'cs_3', 'neuron_cs');
-sig = did2.unittest.helpers.valueCell(leaf).significance;
+sig = did2.unittest.helpers.tuningSummary(leaf, 'significance');
 verifyTrue(testCase, ~isfield(sig, 'modulated_response') || isempty(sig.modulated_response), ...
     'an absent is_modulated_response must not be written (never false)');
 notes = did2.convert.reportNote('collect');
@@ -5596,7 +5630,7 @@ body.tuningcurve_calc = struct('log', 'ok', ...
     'input_parameters', struct('best_algorithm', 'empirical_maximum'));
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.tuningcurve_calc, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'tuning_curve_calculation', 'tcc_1', 'neuron_tc');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_tc');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
@@ -5639,7 +5673,7 @@ body.stimulus_tuningcurve = struct( ...
     'response_mean', [10 2 9 3], 'response_units', 'Spikes/s');
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.stimulus_tuningcurve, body);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 leaf = calcLeafJ(testCase, out, 'tuning_curve_calculation', 'stc_1', 'neuron_rt');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'resp_rt');
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
@@ -5686,10 +5720,10 @@ body.speed_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.speed_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'speed_tuning_calculation', 'sp_1', 'sub_s');
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), did2.unittest.helpers.techniqueNode('speed', 'OBI:0200072'));   % [calculator provenance is software and technique], 2026-12-11   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).mean, [5 8 6]);
 % AMENDMENT 6, [tuning grid] (Jess Haley 2026-10-22): the 3 sampled points
 % are not a full grid of the 2 x 2 frequencies, so ONE dimension of 3, its term
@@ -6124,7 +6158,7 @@ verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'value'), 'data_type') 
 
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
 verifyEqual(testCase, depValue(ob, 'owner_id'), 'ks_1');              % body -> the obs
-verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').filename, 'ks_out/session1');    % directory preserved
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').(did2.schema.renamedField('data_body', 'filename')), 'ks_out/session1');    % directory preserved
 % Jess Haley, 2026-10-21 ("a"): the directory BY LOCATION (body_data_0, not
 % ingested) and the curated MD5 as the body's checksum, not in the description
 verifyEqual(testCase, ob.files.file_info(1).name, 'body_data_0');
@@ -6170,7 +6204,7 @@ verifyEqual(testCase, did2.document.idOf(obs), 'ka_1');
 % Haley, 2026-10-26) -- wikidata:Q2003571 "Spike sorting"; Kiasort is software.
 verifyEqual(testCase, char(did2.document.blockOf(obs, 'interaction').method.term.node), 'wikidata:Q2003571');
 ob = out{find(strcmp(names, 'opaque_body'), 1)};
-verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').filename, 'ka_out/session1');
+verifyEqual(testCase, did2.document.blockOf(ob, 'data_body').(did2.schema.renamedField('data_body', 'filename')), 'ka_out/session1');
 % [sorter keys] (Jess Haley, 2026-10-21): no keys on kiasort either
 verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'statement'), 'keys') ...
     && ~isempty(did2.document.blockOf(obs, 'statement').keys));
@@ -6605,18 +6639,18 @@ body.spatial_frequency_tuning = struct( ...
 
 out = foldPlaceable(testCase, @did2.convert.migrators_j.spatial_frequency_tuning, body);
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8);
+verifyEqual(testCase, numel(out), 10);   % + the program entity and the calculator's "part of" it ([software components are named as their repo calls them], 2026-12-11)
 verifyFalse(testCase, any(strcmp(names, 'observation+score')));
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'spatial_frequency_tuning_calculation', 'sf_1', 'neuron_2');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_2');
 verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
-mf = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
+mf = did2.unittest.helpers.tuningSummary(leaf, 'model_fit');   % [one fit entry], Jess Haley 2026-10-22
 verifyEqual(testCase, numel(mf), 1);
 verifyEqual(testCase, char(mf(1).model.node), 'EMPTY:0000442');   % [tuning fit coefficients named by symbol]
 verifyEqual(testCase, mf(1).goodness.r2, 0.95, 'AbsTol', 1e-9);
 verifyEqual(testCase, mf(1).metrics.preferred_value, 0.13, 'AbsTol', 1e-9);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').visual_response_anova_p, ...
     0.01, 'AbsTol', 1e-9);
 % [interpolated values are a list] (Decided by Jess Haley, 2026-10-30): one
 % structure, or a list once the loaded schema declares it; this fixture has no
@@ -6794,9 +6828,17 @@ function testTemporalFrequencyTuningFoldsToCalculationLeaf(testCase)
 % abridged `abs` holds fit_dog) is a sixth model_fit entry of the ONE
 % calculation, response_transform 'absolute value'. Without the list declared
 % `abs.fitless` has no home, so the document carries (carry-056).
-assertTrue(testCase, did2.unittest.helpers.schemaDeclares('tuning_curve', ...
-    {'value', 'model_fit', 'response_transform'}), ...
-    'the schema in use declares no model_fit response_transform (did-schema f02a251)');
+% [one real class per calculator] (Jess Haley, 2026-12-11): in the temporal
+% frequency calculator's own block once the schema declares it
+[tfBlock, tfInBlock] = did2.unittest.helpers.resultBlockName('temporal_frequency_tuning_calculation');
+if tfInBlock
+    assertTrue(testCase, did2.unittest.helpers.schemaDeclares('temporal_frequency_tuning_calculation', ...
+        {tfBlock, 'model_fit', 'response_transform'}), ...
+        'the schema in use declares no model_fit response_transform on the calculator');
+else
+    assertTrue(testCase, did2.unittest.helpers.fitDeclares({'response_transform'}), ...
+        'the schema in use declares no model_fit response_transform (did-schema f02a251)');
+end
 for listDeclared = [false true]
     did2.unittest.helpers.interpolatedListSchema(testCase, listDeclared);
     checkTemporalFrequencyFold(testCase, listDeclared);
@@ -6815,7 +6857,8 @@ if ~listDeclared
     return;
 end
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
-verifyEqual(testCase, numel(out), 8, 'no second (absolute-value) calculation');
+verifyEqual(testCase, numel(out), 10, ['no second (absolute-value) calculation; + the program entity ' ...
+    'and the calculator''s "part of" it ([software components are named as their repo calls them], 2026-12-11)']);
 nCalcs = 0;
 for k = 1:numel(out)
     if ~isempty(did2.document.blockOf(out{k}, 'temporal_frequency_tuning_calculation'))
@@ -6826,7 +6869,13 @@ verifyEqual(testCase, nCalcs, 1, 'one calculation per calculator output (T10)');
 verifyFalse(testCase, any(strcmp(names, 'observation+frequency')));
 leaf = calcLeafJ(testCase, out, 'temporal_frequency_tuning_calculation', 'tft_1', 'tf_elem_3');
 verifyEqual(testCase, depValue(leaf, 'input_id'), 'tc_tf_9');
-verifyEqual(testCase, depValue(leaf, 'session_id'), 'sess_09');
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored]: no session_id edge is kept
+    verifyEmpty(testCase, depValue(leaf, 'session_id'), ...
+        'a schema that states membership stores no session_id edge');
+else
+    verifyEqual(testCase, depValue(leaf, 'session_id'), 'sess_09');
+end
 superNames = {leaf.document_class.superclasses.class_name};
 verifyTrue(testCase, any(strcmp(superNames, 'tuning_curve_calculation')));
 verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'OBI:0200072');   % [tuning fits use curve fitting now], Jess Haley 2026-10-27
@@ -6844,9 +6893,9 @@ verifyEqual(testCase, v.stddev, [0.1; 0.2; 0.3; 0.4]);
 verifyEqual(testCase, v.stderr, [0.05; 0.1; 0.15; 0.2]);
 verifyEqual(testCase, size(v.individual), [4 2]);   % #88 D3: stimuli x trials
 verifyEqual(testCase, v.control.mean, [0.5; 0.5; 0.5; 0.5]);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.visual_response_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').visual_response_anova_p, ...
     0.002, 'AbsTol', 1e-12);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).significance.across_stimuli_anova_p, ...
+verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').across_stimuli_anova_p, ...
     0.031, 'AbsTol', 1e-12);
 [iv, ivAbs, nIv] = did2.unittest.helpers.interpolatedEntries( ...
     did2.unittest.helpers.tuningSummary(leaf, 'interpolated_values'));   % [tuning summaries in the value]
@@ -6861,7 +6910,7 @@ verifyTrue(testCase, ~isfield(ivList, 'response_transform') ...
 verifyEqual(testCase, char(ivList(2).response_transform), 'absolute value');
 verifyEqual(testCase, ivAbs.preferred_value, 4.2, 'AbsTol', 1e-12);
 
-mfAll = did2.unittest.helpers.valueCell(leaf).model_fit;   % [one fit entry], Jess Haley 2026-10-22
+mfAll = did2.unittest.helpers.tuningSummary(leaf, 'model_fit');   % [one fit entry], Jess Haley 2026-10-22
 if iscell(mfAll); mfAll = [mfAll{:}]; end
 transforms = arrayfun(@(e) fitTransformJ(e), mfAll, 'UniformOutput', false);
 % [absolute-value fits are fit entries]: the abridged abs block's fit_dog,
@@ -7433,7 +7482,10 @@ function testOneEpochOfAConvertedElementSaysSo(testCase)
 % oneepoch, and its note says the element is not carried and cites no row
 % (no row is invented; the finding is the team's).
 v1 = oneEpochOnAGlobalClock('oe_6');
-el = elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries', 1, 'subj_007', '');
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+el = elementDoc('probeA', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'subj_007', '');
 el.base.id = 'elem_1';
 out = runJ({v1, el});
 n = out.summary.migration_notes.carried_as_v1;
@@ -7772,8 +7824,9 @@ function g = globalIdsJ(e)
 % #88: an entity's global identifiers as a cell row ({} when none).
 g = {};
 s = did2.document.blockOf(e, 'entity');
-if isfield(s, 'global_identifier') && ~isempty(s.global_identifier)
-    g = reshape(cellstr(s.global_identifier), 1, []);
+f = did2.schema.renamedField('entity', 'global_identifier');
+if isfield(s, f) && ~isempty(s.(f))
+    g = reshape(cellstr(s.(f)), 1, []);
 end
 end
 

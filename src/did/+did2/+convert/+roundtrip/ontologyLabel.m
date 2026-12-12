@@ -29,7 +29,7 @@ if ~isscalar(bodies) || ~strcmp(classNameOf(bodies{1}), 'ontologyLabel')
     return;
 end
 v1 = bodies{1};
-sid = char(did2.schema.cache.sessionIdOf(v1));
+sid = char(did2.convert.sessionOf(v1));
 if isfield(v1, 'depends_on') && isstruct(v1.depends_on) && ~isempty(v1.depends_on)
     keep = true(1, numel(v1.depends_on));
     for k = 1:numel(v1.depends_on)

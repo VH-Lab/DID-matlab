@@ -86,9 +86,9 @@ parent = firstId(rel, 'parent_id');
 if ~strcmp(parent, dsBase.id)
     spec.unplaced{end+1} = 'the relation''s parent is not the dataset entity';
 end
-dsOwn = {'type'};
+dsOwn = {'type', 'entity_type'};   % the type: `entity_type` after did-schema renames it
 if ~isempty(ctx)
-    dsOwn = [dsOwn, {'global_identifier', 'local_identifier', 'name'}];   % shared (above)
+    dsOwn = [dsOwn, {'global_identifier', 'global_identifiers', 'local_identifier', 'name'}];   % shared (above)
 end
 spec.unplaced = [spec.unplaced, others(dsEntity, dsOwn, 'dataset entity')];
 handle = did2.build.vocabularyHandle('relation', getIn(did2.document.blockOf(rel, 'directed_relation'), 'relation'));

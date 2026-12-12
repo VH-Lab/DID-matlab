@@ -97,6 +97,47 @@ verifyFalse(testCase, r.carried);
 did2.unittest.helpers.verifyRoundTrip(testCase, r, 'vmspikefilteringparameters (median filter)', {});
 end
 
+function testTheWritersOwnSpellingsAreRead(testCase)
+% Decided by Jess Haley, 2026-12-11 [writer spellings are read] (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md): the one writer,
+% VH-Lab/vhlab-v2fr-matlab Intracell/intracell_strf_binnedspikeratevm.m,
+% writes `filter_algoritm` and `rm60hz` and no `sampling_rate`:
+%   struct('new_sampling_rate',..,'threshold',..,'filter_algoritm','medfilt1',
+%          'filter_algorithm_parameters',..,'refract',..,'rm60hz',..)
+% Such a document is no longer malformed: it converts as the template
+% spellings would, and the round trip writes back the spelling v1 used.
+v1 = namedFilter('vfp_w', '');
+blk = v1.vmspikefilteringparameters;
+blk = rmfield(blk, intersect(fieldnames(blk), {'sampling_rate', 'filter_algorithm', 'rm60Hz'}));
+blk.filter_algoritm = 'medfilt1';
+blk.filter_algorithm_parameters = struct('filter_algorithm_parameter_name', 'MedFilterWidth', ...
+    'filter_algorithm_parameter_value', 80);
+blk.rm60hz = 1;
+v1.vmspikefilteringparameters = blk;
+v1 = jsondecode(jsonencode(v1));
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine);
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyFalse(testCase, r.carried, 'the writer''s spellings no longer carry the document');
+did2.unittest.helpers.verifyRoundTrip(testCase, r, 'vmspikefilteringparameters (writer spellings)', {});
+% the same settings under the template's spellings convert to the same steps
+t = namedFilter('vfp_t', '');
+t.vmspikefilteringparameters = rmfield(t.vmspikefilteringparameters, ...
+    intersect(fieldnames(t.vmspikefilteringparameters), {'sampling_rate'}));
+t.vmspikefilteringparameters.filter_algorithm = 'medfilt1';
+t.vmspikefilteringparameters.filter_algorithm_parameters = blk.filter_algorithm_parameters;
+t.vmspikefilteringparameters.rm60Hz = 1;
+t = jsondecode(jsonencode(t));
+outT = runRaw(t);
+verifyEqual(testCase, numel(out.migrated), numel(outT.migrated), ...
+    'the writer''s spellings and the template''s emit the same documents');
+% a writer spelling that disagrees with its template twin is malformed
+v1 = writerFilter('vfp_c', '');
+v1.vmspikefilteringparameters.rm60hz = 0;
+v1.vmspikefilteringparameters.rm60Hz = 1;
+verifyCarried(testCase, v1, 'vmspikefilteringparameters.rm60hz');
+end
+
 function testSpiketimesStillCarry(testCase)
 v1 = writerFilter('vfp_s', [0.11 0.22 0.35]);
 [carried, notes, out] = did2.unittest.helpers.carryNote({v1});

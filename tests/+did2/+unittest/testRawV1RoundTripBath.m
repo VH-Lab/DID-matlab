@@ -611,6 +611,10 @@ testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 end
 
 function testTheEpochAnchoredBathRoundTrips(testCase)
+% the epoch and its time below stand for ones epochMint holds, so they are
+% built as a migration builds them (did2.convert.sessionLedger 'pass'): where
+% membership is stated their sessions are noted
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % [one bath shape] (Jess Haley, 2026-10-27): once did2.convert.epochMint holds
 % the bath's epoch, the anchor names it and the bath round trips with its
 % stimulator AND its epoch
@@ -996,6 +1000,10 @@ end
 % ===================== the time model: R4 ================================
 
 function testOnTheTimeModelABathNamesItsEpochsTimeOnItsClock(testCase)
+% the epoch and its time below stand for ones epochMint holds, so they are
+% built as a migration builds them (did2.convert.sessionLedger 'pass'): where
+% membership is stated their sessions are noted
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % Decided by Jess Haley, 2026-12-02, R4 [a bath on an epoch names the epoch's
 % time on its clock] (did-schema #306; built in VH-Lab/DID-matlab#580): on the
 % time model's schema did2.convert.epochMint re-points the bath, by
@@ -1050,6 +1058,10 @@ verifyEmpty(testCase, r.unplaced, sprintf('unplaced: %s', strjoin(r.unplaced, ';
 end
 
 function testOnTheTimeModelABathWithNoOneEpochTimeIsCarried(testCase)
+% the epoch and its time below stand for ones epochMint holds, so they are
+% built as a migration builds them (did2.convert.sessionLedger 'pass'): where
+% membership is stated their sessions are noted
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % Decided by Jess Haley, 2026-12-02, R4 [a bath on an epoch names the epoch's
 % time on its clock]: when the bath's epoch holds no one time on v1's
 % epoch_clock, the bath is carried whole as v1 under carry-157, as a bath

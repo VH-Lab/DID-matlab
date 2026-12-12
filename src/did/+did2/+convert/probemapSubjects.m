@@ -52,6 +52,17 @@ function subjects = probemapSubjects(action, arg)
 %       VH-Lab/DID-matlab#486): such a row is malformed, as a row naming
 %       another subject is under carry-170, and the element is carried whole
 %       as v1 citing carry-170 (migrators_j.element).
+%   did2.convert.probemapSubjects('markCarried', ELEMENTID): record that
+%       migrators_j.element carried the v1 element ELEMENTID whole as
+%       malformed under carry-170 (one of the three rules above).
+%   IDS = did2.convert.probemapSubjects('carried'): the ids so recorded, in
+%       the order recorded ({} when none). did2.convert.v1_to_v2 keeps them
+%       as RESULT.elements_carried_malformed, for
+%       did2.convert.resolveEpochProbemap: Decided by Jess Haley, 2026-12-11
+%       [an epoch file kept for a malformed element is malformed] (did-schema
+%       did_v2_go_forward_class_audit.md), an epochfiles_ingested kept only
+%       because the element its rows name was carried so is noted malformed
+%       by dependency, citing that element and carry-170.
 %   C = did2.convert.probemapSubjects('census'): what the index holds, for a
 %       corpus run to print, denominator first: C.elements (v1 elements
 %       indexed), C.elements_named (of those, named by at least one probe-map
@@ -63,11 +74,14 @@ function subjects = probemapSubjects(action, arg)
 
 arguments
     action (1,:) char {mustBeMember(action, {'reset', 'load', 'get', 'others', ...
-        'othertypes', 'census'})}
+        'othertypes', 'census', 'markCarried', 'carried'})}
     arg = []
 end
 
-persistent elements rowSubjects elementSubject subjectNames rowTypes elementType
+persistent elements rowSubjects elementSubject subjectNames rowTypes elementType carriedMalformed
+if isempty(carriedMalformed) || ~iscell(carriedMalformed)
+    carriedMalformed = {};
+end
 if isempty(rowTypes) || ~isa(rowTypes, 'containers.Map')
     rowTypes = containers.Map('KeyType', 'char', 'ValueType', 'any');
 end
@@ -95,6 +109,14 @@ switch action
         subjectNames = containers.Map('KeyType', 'char', 'ValueType', 'char');
         rowTypes = containers.Map('KeyType', 'char', 'ValueType', 'any');
         elementType = containers.Map('KeyType', 'char', 'ValueType', 'char');
+        carriedMalformed = {};
+    case 'markCarried'
+        id = char(arg);
+        if ~isempty(id) && ~any(strcmp(carriedMalformed, id))
+            carriedMalformed{end+1} = id;
+        end
+    case 'carried'
+        subjects = carriedMalformed;
     case 'load'
         bodies = arg;
         if isstruct(bodies); bodies = num2cell(bodies); end

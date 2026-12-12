@@ -145,7 +145,15 @@ out = did2.convert.migrators_j.hartley_calc(hartleyCalcV1());
 leaf = staLeaf(out);
 supers = {leaf.document_class.superclasses.class_name};
 verifyTrue(testCase, ismember('calculation', supers));
-verifyTrue(testCase, ismember('receptive_field', supers));
+if did2.schema.cache.shared().hasClass('receptive_field')
+    verifyTrue(testCase, ismember('receptive_field', supers));
+else
+    % [receptive field value retires] (Decided by Jess Haley, 2026-12-11,
+    % did-schema did_v2_go_forward_class_audit.md): the empty value kind is
+    % retired into receptive_field_calculation, which takes `value` directly
+    verifyFalse(testCase, ismember('receptive_field', supers));
+    verifyTrue(testCase, ismember('value', supers));
+end
 names = cellfun(@(b) did2.unittest.helpers.classKey(b), out, 'UniformOutput', false);
 verifyFalse(testCase, any(contains(names, 'hartley')), ...
     'the method must not appear in any emitted class name (T11)');
@@ -235,7 +243,10 @@ leaf = staLeaf(out);
 % INVERTED 2026-10-30: [data analysis is the general method] (Jess Haley, did-schema
 % V_eta_go_forward_class_audit.md, G29): the method term of a calculation that
 % is not a fit is EDAM:operation_2945 "Data analysis"; the calculator is the software.
-verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.term.node), 'EDAM:operation_2945');
+% [calculator provenance is software and technique] (Jess Haley, 2026-12-11):
+% the technique, once the term registry holds it
+verifyEqual(testCase, did2.unittest.helpers.termNode(did2.document.blockOf(leaf, 'interaction').method.term), ...
+    did2.unittest.helpers.techniqueNode('rf', 'EDAM:operation_2945'));
 leaves = allOf(out, 'receptive_field_calculation');
 verifyEqual(testCase, numel(leaves), 2, 'one statement per plane');
 verifyEqual(testCase, cellfun(@(b) char(did2.document.blockOf(b, 'statement').variable.name), leaves, ...
@@ -368,7 +379,7 @@ function testBothPlanesNameTheSourceFileAndSayWhichPlaneTheyAre(testCase)
 out = did2.convert.migrators_j.hartley_calc(hartleyCalcV1());
 planes = planeBodies(out);
 for k = 1:numel(planes)
-    verifyEqual(testCase, did2.document.blockOf(planes{k}, 'data_body').filename, 'hartley_results.ngrid');
+    verifyEqual(testCase, did2.document.blockOf(planes{k}, 'data_body').(did2.schema.renamedField('data_body', 'filename')), 'hartley_results.ngrid');
     verifyEqual(testCase, cellstr(planes{k}.files.file_list), {'hartley_results.ngrid'});
     verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(planes{k}, 'data_body')), ...
         sprintf('plane %d of 2', k)));

@@ -161,6 +161,16 @@ v1 = oridirHalfHeight();
 out = runRaw(v1);
 [~, leaf] = halfHeightOf(out, v1.base.id);
 assertNotEmpty(testCase, fieldnames(leaf));
+[blockName, inBlock] = did2.unittest.helpers.resultBlockName('orientation_direction_tuning_calculation');
+if inBlock
+    % [one real class per calculator] (Decided by Jess Haley, 2026-12-11):
+    % the calculator's own block holds them, the value does not
+    verifyNotEmpty(testCase, did2.unittest.helpers.tuningSummary(leaf, 'interpolated_values'), ...
+        ['the half-height values are in the ' blockName ' block']);
+    verifyFalse(testCase, isfield(did2.unittest.helpers.valueCell(leaf), 'interpolated_values'), ...
+        'and not in tuning_curve.value');
+    return;
+end
 verifyTrue(testCase, isfield(did2.unittest.helpers.valueCell(leaf), 'interpolated_values'), ...
     'the half-height values are in tuning_curve.value');
 verifyFalse(testCase, isfield(leaf, 'orientation_direction_tuning_calculation') ...
@@ -422,7 +432,11 @@ function tf = schemaDeclaresHalfHeight()
 % flat schema)
 cls = 'orientation_direction_tuning_calculation';
 path = {'interpolated_values', 'full_width_half_height'};
-if did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'interpolated_values'})
+[blockName, inBlock] = did2.unittest.helpers.resultBlockName(cls);
+if inBlock
+    % [one real class per calculator] (Jess Haley, 2026-12-11)
+    path = [{blockName}, path];
+elseif did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'interpolated_values'})
     cls = 'tuning_curve';
     path = [{'value'}, path];
 end

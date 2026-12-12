@@ -21,6 +21,10 @@ function f = fitEntry(model, options)
 %     'Fields'         any other field the target declares (a struct)
 %     'Target'         'class.field' of the fit list; default
 %                      'tuning_curve_calculation.tuning_curve.value.model_fit'
+%                      while tuning_curve declares it, else 'model_fit.value'
+%                      ([one real class per calculator], 2026-12-11: a named
+%                      calculator's fits are its own block, e.g.
+%                      'orientation_direction_tuning_calculation.orientation_direction_tuning.model_fit')
 %                      (class, then the declaring class, then the path). Use
 %                      'model_fit.value' for a standalone model_fit document,
 %                      'contrast_sensitivity.<field>' etc. as declared.
@@ -45,7 +49,7 @@ arguments
     options.Metrics = []
     options.SampledFit = []
     options.Fields (1,1) struct = struct()
-    options.Target (1,:) char = 'tuning_curve_calculation.tuning_curve.value.model_fit'
+    options.Target (1,:) char = ''
     options.Shape (1,:) char = ''
     options.SchemaCache = []
 end
@@ -57,6 +61,9 @@ if ~any(strcmp(shape, {'old', 'new'}))
     error('did2:build:badOption', '''Shape'' is ''old'' or ''new''; got ''%s''.', shape);
 end
 
+if isempty(options.Target)
+    options.Target = defaultTarget(options.SchemaCache);
+end
 dot = find(options.Target == '.', 1);
 if isempty(dot)
     error('did2:build:badTarget', '''Target'' is ''class.field'', got "%s".', options.Target);
@@ -85,4 +92,31 @@ if ~isempty(options.Goodness);   s.goodness = options.Goodness;       end
 if ~isempty(options.Metrics);    s.metrics = options.Metrics;         end
 if ~isempty(options.SampledFit); s.sampled_fit = options.SampledFit;  end
 f = did2.build.composite(className, fieldPath, s, 'SchemaCache', options.SchemaCache);
+end
+
+function t = defaultTarget(c)
+% The fit list a fit entry is built against when 'Target' is not given:
+% tuning_curve_calculation.tuning_curve.value.model_fit while tuning_curve
+% declares one, else model_fit.value, THE fit entry itself ([one real class
+% per calculator], Decided by Jess Haley, 2026-12-11, did-schema
+% did_v2_go_forward_class_audit.md: a tuning curve keeps only the curve; each
+% named calculator declares its own fits, built with an explicit Target such
+% as 'orientation_direction_tuning_calculation.orientation_direction_tuning.model_fit').
+t = 'model_fit.value';
+try
+    if isempty(c)
+        c = did2.schema.cache.shared();
+    end
+    [~, def] = c.valueCellField('tuning_curve');
+catch
+    return;
+end
+if isstruct(def) && isfield(def, 'fields') && ~isempty(def.fields)
+    fs = def.fields;
+    if isstruct(fs); fs = num2cell(reshape(fs, 1, [])); end
+    names = cellfun(@(x) char(x.name), fs, 'UniformOutput', false);
+    if any(strcmp(names, 'model_fit'))
+        t = 'tuning_curve_calculation.tuning_curve.value.model_fit';
+    end
+end
 end

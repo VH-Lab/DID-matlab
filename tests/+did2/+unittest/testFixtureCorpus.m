@@ -408,7 +408,10 @@ elem.document_class = struct('class_name', 'element', 'class_version', '1.0.0', 
 elem.depends_on = struct('name', {'subject_id'}, 'value', {'animal_1'});
 elem.base = struct('id', 'elem_01', 'session_id', 'sess_09', ...
     'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
-elem.element = struct('ndi_element_class', 'ndi.probe.timeseries', 'name', 'probeA', ...
+% [element class not rebuilt is carried] (Jess Haley, 2026-12-11): class
+% ndi.probe.timeseries does not rebuild for an n-trode and would now be
+% carried; the fixture takes the class NDI writes for it (probetype2object.json)
+elem.element = struct('ndi_element_class', 'ndi.probe.timeseries.mfdaq', 'name', 'probeA', ...
     'reference', '1', 'type', 'n-trode', 'direct', 1);
 
 batch = { animal, probe, trt, drug, ploc, elem };
@@ -535,7 +538,7 @@ if isscalar(bodyIdx)
     fmt = ob.get('data_body.format');
     if isstruct(fmt); fmt = fmt.node; end
     verifyEqual(testCase, char(fmt), 'EMPTY:0000253');
-    verifyEqual(testCase, char(ob.get('data_body.filename')), ...
+    verifyEqual(testCase, char(ob.get(did2.unittest.helpers.renamedPath('data_body', 'filename'))), ...
         'plasmids/pXY-12.gb');
 end
 
@@ -1758,6 +1761,12 @@ result = did2.convert.resolveResponseParameters(result, ...
 % there is nothing for the guard to protect and a raw stack trace is strictly
 % more informative than a captured message.
 result = did2.convert.foldGenericFiles(result, ...
+    'Validate', validate, 'TargetVersion', 'did_v2');
+% [an image's label is its variable]; [labelled masks migrate; maps wait for
+% the dataset map]: an image's v1 ontologyLabel consumed where its image took
+% it as its variable. After foldGenericFiles, as in runCorpusDiscovery and
+% testCorpusPRED. CALLED BARE, like the passes above.
+result = did2.convert.consumeImageLabels(result, ...
     'Validate', validate, 'TargetVersion', 'did_v2');
 % DORMANT BY TEAM DECISION 2026-08-12: the target is ONE statement holding an
 % ARRAY of booleans on a TIME AXIS, and we wait for `axes[]` rather than ship

@@ -76,7 +76,7 @@ end
 function kind = firstNonSpine(names)
 % Without a schema cache: the first superclass that is not on a statement's
 % own spine.
-spine = {'base', 'statement', 'interaction', 'observation', 'assertion', ...
+spine = {'base', 'document', 'statement', 'interaction', 'observation', 'assertion', ...   % the root: `base`, `document` after the switch
     'manipulation', 'calculation', 'value'};
 kind = '';
 for k = 1:numel(names)

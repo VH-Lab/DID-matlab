@@ -97,11 +97,11 @@ used(ds) = true;
 [base, dsEntity] = rebuildBase(bodies{ds});
 dsId = base.id;
 ms = struct();
-dsOwn = {'type', 'name', 'notes'};
+dsOwn = {'type', 'entity_type', 'name', 'notes'};   % the type: `entity_type` after did-schema renames it
 if ~isempty(ctx)
     % shared: the rest of the batch's ([metadata editor id and datestamp not
     % kept], Jess Haley, 2026-11-19; as did2.convert.roundtrip.dataset_remote)
-    dsOwn = [dsOwn, {'global_identifier', 'local_identifier'}];
+    dsOwn = [dsOwn, {'global_identifier', 'global_identifiers', 'local_identifier'}];
 end
 spec.unplaced = [spec.unplaced, others(dsEntity, dsOwn, 'dataset entity')];
 if ~isempty(fieldText(dsEntity, 'name'))
@@ -225,9 +225,9 @@ for k = 1:n
             pubs{end+1} = p; %#ok<AGROW>
         case 'documented_by'
             [~, e] = rebuildBase(bodies{p});
-            g = asCell(getIn(did2.document.blockOf(bodies{p}, 'entity'), 'global_identifier'));
+            g = asCell(getRenamed(did2.document.blockOf(bodies{p}, 'entity'), 'global_identifier'));
             if ~isempty(g); ms.FullDocumentation = char(g{1}); end
-            spec.unplaced = [spec.unplaced, others(e, {'type', 'name', 'global_identifier'}, ...
+            spec.unplaced = [spec.unplaced, others(e, {'type', 'entity_type', 'name', 'global_identifier', 'global_identifiers'}, ...
                 'documentation entity')];
         otherwise
             spec.unplaced{end+1} = sprintf('a %s relation from the dataset', rname);
@@ -277,7 +277,7 @@ pid = ids{p};
 a = struct('givenName', '', 'familyName', '', ...
     'contactInformation', struct('email', ''), ...
     'digitalIdentifier', struct('identifier', ''));
-g = asCell(getIn(did2.document.blockOf(person, 'entity'), 'global_identifier'));
+g = asCell(getRenamed(did2.document.blockOf(person, 'entity'), 'global_identifier'));
 for j = 1:numel(g)
     s = char(g{j});
     if startsWith(lower(s), 'orcid:')
@@ -344,7 +344,7 @@ end
 function p = publicationOf(body)
 [~, e] = rebuildBase(body);
 p = struct('Publication', fieldText(e, 'name'), 'DOI', '', 'PMID', '', 'PMCID', '');
-g = asCell(getIn(did2.document.blockOf(body, 'entity'), 'global_identifier'));
+g = asCell(getRenamed(did2.document.blockOf(body, 'entity'), 'global_identifier'));
 for j = 1:numel(g)
     s = char(g{j});
     if startsWith(lower(s), 'doi:')

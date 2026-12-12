@@ -60,11 +60,15 @@ function doc = document(className, fields, options)
 %   'SessionId' writes whichever the loaded `base` declares
 %   (did2.schema.cache/sessionIdIsEdge), so a caller is unchanged on either
 %   schema. On the edge shape it is the only way to give that edge: naming
-%   `session_id` in 'Edges' as well is a repeated edge.
+%   `session_id` in 'Edges' as well is a repeated edge. On a flat schema
+%   whose root declares no `session_id` (did2.schema.cache/sessionIsStated;
+%   [session membership is stated, not stored]) 'SessionId' is optional and
+%   writes nothing: the document's sessions come from its stated links.
 %
 %   Options:
-%     'SessionId'          (required) the session id: base.session_id, or
-%                          the `session_id` edge on a schema that declares one
+%     'SessionId'          (required unless the session is stated) the
+%                          session id: base.session_id, or the `session_id`
+%                          edge on a schema that declares one
 %     'Edges'              the depends_on edges, as either
 %                            - a struct: field name = edge name, value = the
 %                              document id (char), or a cellstr of ids for an
@@ -170,12 +174,18 @@ if isfield(dc, 'abstract') && isequal(dc.abstract, true)
     error('did2:build:abstractClass', ...
         'Class "%s" is abstract; build one of its concrete subclasses.', className);
 end
-if isempty(options.SessionId)
+% [session membership is stated, not stored] (Decided by Jess Haley,
+% 2026-11-30): on a flat schema whose root declares no `session_id`
+% (did2.schema.cache/sessionIsStated) a document's sessions are stated by its
+% links, so 'SessionId' is accepted and nothing is written for it; on every
+% other schema it is required and written as the root declares it.
+stated = cache.sessionIsStated();
+if isempty(options.SessionId) && ~stated
     error('did2:build:missingField', ...
         ['''SessionId'' is required: every document belongs to a session ' ...
          '(base.session_id, or the session_id edge).']);
 end
-sessionEdge = cache.sessionIdIsEdge();
+sessionEdge = cache.sessionIdIsEdge() && ~stated;
 
 rule = cache.valueKindRule(className);
 if isempty(kind) && ~isempty(rule) && ~any(strcmp(cache.superclasses(className), char(rule.root)))
@@ -193,6 +203,9 @@ flat = cache.isFlat();    % "layout": "flat" in did_schema_meta.json
 % the value cell under the name the schema gives it: `value` today, the
 % kind's name once did-schema names the cell for its kind
 [fields, cellName, cellOwner] = kindCell(cache, className, kind, chain, fields);
+% an entity's type under the name the schema gives it: `type` today,
+% `entity_type` once did-schema renames it
+fields = entityTypeField(cache, className, chain, fields);
 
 % ---- document_class --------------------------------------------------------
 sc = did2.build.superclasses(className, 'ValueKind', kind, 'SchemaCache', cache);
@@ -222,7 +235,7 @@ clearScope = onCleanup(@() gapScope('-clear'));
 for k = 1:numel(info.blocksContributed)
     blockName = info.blocksContributed{k};
     if strcmp(blockName, root)
-        doc.(root) = rootBlock(info, root, options, sessionEdge, className);
+        doc.(root) = rootBlock(info, root, options, sessionEdge, className, stated);
         continue;
     end
     doc.(blockName) = fillBlock(info, blockName, givenByBlock, flat);
@@ -252,9 +265,18 @@ if ~isempty(problems)
     error('did2:build:badGap', '%s.', strjoin(problems, '; '));
 end
 
-checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain, blocks);
+checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain, blocks, doc);
 if options.Validate
     cache.validateDocument(doc);
+end
+if stated && ~isempty(options.SessionId) && (did2.convert.migrationReport('inProgress') ...
+        || did2.convert.sessionLedger('inPass'))
+    % [session membership is stated, not stored]: the session given is not
+    % written; while a migration is in progress, or a batch pass runs
+    % (sessionLedger 'pass'), it is noted outside the
+    % document for the migration's batch passes (did2.convert.sessionLedger,
+    % read by did2.convert.sessionOf); outside one nothing is noted
+    did2.convert.sessionLedger('record', did2.document.idOf(doc), char(options.SessionId));
 end
 end
 
@@ -293,6 +315,39 @@ if isfield(fields, 'data_body') && chainDeclares(cache, chain, 'external') ...
     end
     fields.external = fields.data_body;
     fields = rmfield(fields, 'data_body');
+end
+end
+
+function fields = entityTypeField(cache, className, chain, fields)
+% FIELDS with an entity's type under the name the schema gives it. did-schema
+% docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+% 2026-12-01 [timestamps, entity_type and text_kind]: entity.type ->
+% entity_type ("NDI and DID code first"), so that in a flat document the
+% field names what it is. A caller may name either way: FIELDS.type is
+% written as `entity_type` when the chain declares `entity_type` and not
+% `type` (as kindCell does for `data_body` and `external`). On a schema that
+% declares `type` nothing moves.
+if isfield(fields, 'type') && chainDeclares(cache, chain, 'entity_type') ...
+        && ~chainDeclares(cache, chain, 'type')
+    if isfield(fields, 'entity_type') && ~isAbsent(fields.entity_type)
+        error('did2:build:ambiguousField', ...
+            ['The type of "%s" was given both as `type` and as ' ...
+             '`entity_type`, the name the schema gives it; give one.'], className);
+    end
+    fields.entity_type = fields.type;
+    fields = rmfield(fields, 'type');
+end
+if isfield(fields, 'entity') && isstruct(fields.entity) && isscalar(fields.entity) ...
+        && isfield(fields.entity, 'type') && chainDeclares(cache, chain, 'entity_type') ...
+        && ~chainDeclares(cache, chain, 'type')
+    % the block form, FIELDS.entity.type
+    if isfield(fields.entity, 'entity_type') && ~isAbsent(fields.entity.entity_type)
+        error('did2:build:ambiguousField', ...
+            ['The type of "%s" was given both as `type` and as ' ...
+             '`entity_type`, the name the schema gives it; give one.'], className);
+    end
+    fields.entity.entity_type = fields.entity.type;
+    fields.entity = rmfield(fields.entity, 'type');
 end
 end
 
@@ -451,7 +506,7 @@ error('did2:build:badSchema', ...
     strjoin(chain, ', '));
 end
 
-function blk = rootBlock(info, root, options, sessionEdge, className)
+function blk = rootBlock(info, root, options, sessionEdge, className, stated)
 % The root class's block: the id, the creation timestamp under the name the
 % root declares (creation_timestamp, or document_creation_timestamp), and
 % the session id when the root declares it as a field.
@@ -472,8 +527,9 @@ stamps = {'creation_timestamp', 'document_creation_timestamp'};
 supplied = struct('id', id, 'session_id', options.SessionId, ...
     stamps{1}, ts, stamps{2}, ts);
 need = {'id', 'session_id'};
-if sessionEdge
-    supplied = rmfield(supplied, 'session_id');   % written as the root's edge instead
+if sessionEdge || stated
+    % written as the root's edge instead, or (stated) not written at all
+    supplied = rmfield(supplied, 'session_id');
     need = {'id'};
 end
 blk = struct();

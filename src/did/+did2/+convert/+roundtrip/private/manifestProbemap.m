@@ -104,9 +104,10 @@ if isempty(ctx)
     return;
 end
 nav = firstEdge(manifest, 'epoch_file_pattern_id');
+rigDevice = firstEdge(manifest, 'acquisition_system_id');
 epochId = firstEdge(manifest, 'epoch_id');
-if isempty(nav) || isempty(epochId)
-    why{end+1} = 'the manifest names no epoch_file_pattern_id or no epoch_id';
+if (isempty(nav) && isempty(rigDevice)) || isempty(epochId)
+    why{end+1} = 'the manifest names no epoch_file_pattern_id (or acquisition_system_id) or no epoch_id';
     return;
 end
 epoch = ctxDoc(ctx, epochId);
@@ -122,6 +123,13 @@ end
 % docs/plans/did_v2_standing_wiring_plan.md). Both shapes are read.
 systems = {};
 wiredTo = {};
+if ~isempty(rigDevice)
+    % once rigs are stated the manifest names its rig's device
+    % (`acquisition_system_id`; [clock alignment edge names] (2), Jess Haley,
+    % 2026-12-11), which is the system and the wiring's parent at once
+    systems{end+1} = rigDevice;
+    wiredTo{end+1} = rigDevice;
+end
 for k = ctxReferrers(ctx, nav)
     b = ctx.docs{k};
     if did2.convert.isAcquisitionConfiguration(classNameOf(b)) ...
@@ -350,6 +358,12 @@ else
     % configuration renamed]); its block is named after its class
     if did2.convert.isAcquisitionConfiguration(classNameOf(sys))
         dev = fieldText(did2.document.blockOf(sys, classNameOf(sys)), 'name');
+    end
+    if isempty(dev) && strcmp(classNameOf(sys), 'entity')
+        % once rigs are stated the system is the rig's device entity
+        % ([DAQ setup is statements about the rig], Jess Haley, 2026-12-10):
+        % its name is the entity's, which is v1's daqsystem name
+        dev = fieldText(did2.document.blockOf(sys, 'entity'), 'name');
     end
     if isempty(dev)
         dev = fieldText(baseBlockOf(sys), 'name');
@@ -607,7 +621,6 @@ function tf = isDeviceEntity(b)
 % an `entity` of type device (by node, [vocabulary nodes] L2)
 tf = false;
 if isempty(b) || ~strcmp(classNameOf(b), 'entity'); return; end
-e = did2.document.blockOf(b, 'entity');   % either layout (did-schema #414)
-tf = ~isempty(e) && isfield(e, 'type') ...
-    && did2.build.isVocabulary(e.type, 'entity_type', 'device');
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type` (did-schema #414)
+tf = ~isempty(t) && did2.build.isVocabulary(t, 'entity_type', 'device');
 end

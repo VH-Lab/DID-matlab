@@ -246,7 +246,8 @@ function out = identifiersOf(bodies, k)
 % the entity's global identifiers, spelled one way (SPELLING IS NOTATION)
 out = {};
 if isempty(k); return; end
-g = getIn(did2.document.blockOf(bodies{k}, 'entity'), 'global_identifier');
+e = did2.document.blockOf(bodies{k}, 'entity');
+g = getIn(e, did2.schema.renamedFieldOf(e, 'global_identifier'));   % either name ([field renames for consistency])
 if ischar(g) || (isstring(g) && isscalar(g)); g = {char(g)}; end
 if ~iscell(g); return; end
 for j = 1:numel(g)
@@ -299,9 +300,9 @@ end
 function tf = isEntityOfType(b, handle)
 tf = false;
 if ~strcmp(classNameOf(b), 'entity'); return; end
-e = did2.document.blockOf(b, 'entity');   % either layout
-tf = ~isempty(e) && isfield(e, 'type') ...
-    && strcmp(did2.build.vocabularyHandle('entity_type', e.type), handle);
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+tf = ~isempty(t) ...
+    && strcmp(did2.build.vocabularyHandle('entity_type', t), handle);
 end
 
 function s = entityText(b, name)

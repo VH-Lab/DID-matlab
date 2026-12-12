@@ -299,7 +299,7 @@ classdef epochIndex < handle
                 end
             end
             [epochDocumentId, why] = obj.resolve( ...
-                did2.schema.cache.sessionIdOf(b), epochString);
+                did2.convert.sessionOf(b), epochString);
         end
 
         function tf = classDeclaresEpochEdge(obj, className)
@@ -468,7 +468,7 @@ classdef epochIndex < handle
                         obj.report.carriers_edge_already_populated + 1;
                     continue;
                 end
-                sid = did2.schema.cache.sessionIdOf(b);
+                sid = did2.convert.sessionOf(b);
                 resolved = false;
                 for j = 1:numel(hits)
                     if ~isempty(obj.resolve(sid, hits(j).value))
@@ -515,18 +515,17 @@ classdef epochIndex < handle
                 % local_identifier on the entity block); before #88 it was its
                 % own class `epoch`. Both are read.
                 cn = did2.convert.epochIndex.classNameOf(b);
-                ent = did2.document.blockOf(b, 'entity');   % either layout
-                isEntityEpoch = strcmp(cn, 'entity') && ~isempty(ent) ...
-                    && isfield(ent, 'type') && isstruct(ent.type) ...
-                    && did2.build.isVocabulary(ent.type, 'entity_type', 'epoch');   % by node (L2)
+                entType = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+                isEntityEpoch = strcmp(cn, 'entity') && isstruct(entType) ...
+                    && did2.build.isVocabulary(entType, 'entity_type', 'epoch');   % by node (L2)
                 if ~strcmp(cn, 'epoch') && ~isEntityEpoch; continue; end
                 obj.report.epoch_documents_seen = obj.report.epoch_documents_seen + 1;
                 docId = did2.convert.epochIndex.baseField(b, 'id');
-                sid   = did2.schema.cache.sessionIdOf(b);
+                sid   = did2.convert.sessionOf(b);
                 lid   = '';
                 if isEntityEpoch
-                    lid = did2.convert.epochIndex.charField(ent, ...
-                        {'local_identifier'});
+                    lid = did2.convert.epochIndex.charField( ...
+                        did2.document.blockOf(b, 'entity'), {'local_identifier'});   % either layout
                 elseif isfield(b, 'epoch') && isstruct(b.epoch) && isscalar(b.epoch)
                     lid = did2.convert.epochIndex.charField(b.epoch, ...
                         {'local_identifier'});

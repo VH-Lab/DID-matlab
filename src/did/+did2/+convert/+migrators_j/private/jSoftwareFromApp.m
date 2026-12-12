@@ -12,6 +12,14 @@ function [software, swId, execEnv, appLeftover] = jSoftwareFromApp(preBody, opts
 %   nameless app block (the os/interpreter of the run is a fact about the run,
 %   not about the software's identity).
 %
+%   'Components', true ([software components are named as their repo calls
+%   them], Decided by Jess Haley, 2026-12-11): SOFTWARE is the component
+%   that ran, named as its repository names it (did2.convert.
+%   softwareComponent), "part of" its program's entity, which carries the
+%   version (jSoftwareComponent); SWID is the component's id. A component
+%   that is itself the program (JRCLUST), or a block with no url, is one
+%   entity with its version, as before.
+%
 %   [SOFTWARE, SWID, EXECENV, APPLEFTOVER] = jSoftwareFromApp(..., ...
 %       'RequireSession', TF) are the two ADDITIVE extensions that let
 %   private/jMethodParameters.m stop carrying its own copy of this fold:
@@ -108,6 +116,7 @@ function [software, swId, execEnv, appLeftover] = jSoftwareFromApp(preBody, opts
 arguments
     preBody (1,1) struct
     opts.RequireSession (1,1) logical = false
+    opts.Components (1,1) logical = false
 end
 
 % `software` and `swId` are NOT pre-initialised: there is no early return in this
@@ -147,8 +156,34 @@ if isfield(preBody, 'base') && isstruct(preBody.base) && isscalar(preBody.base)
     datestamp = jGetChar(preBody.base, 'datestamp');
 end
 
-[software, swId] = jSoftware(name, version, url, sessionId, datestamp, ...
-    'RequireSession', opts.RequireSession);
+% [software components are named as their repo calls them] (Decided by Jess
+% Haley, 2026-12-11, did-schema docs/plans/did_v2_go_forward_class_audit.md),
+% amending [software is the program at its version]: the component that ran,
+% named as its repository names it, "part of" its program at its version
+% (did2.convert.softwareComponent); a component that is itself the program
+% (JRCLUST), or an app block with no url, is one entity with its version.
+% 'Components', true turns it on: jCalculation, for the calculator classes
+% the line settles ("This settles #534 item 3 for the corpora's classes");
+% the other callers write one entity named by v1's app.name, as before.
+comp = did2.convert.softwareComponent(name, version, url);
+if isempty(name) || comp.isProgram || ~opts.Components
+    [software, swId] = jSoftware(name, version, url, sessionId, datestamp, ...
+        'RequireSession', opts.RequireSession);
+else
+    [software, swId] = jSoftwareComponent(comp, version, url, sessionId, datestamp, ...
+        'RequireSession', opts.RequireSession);
+    if ~isempty(software) && ~comp.verified
+        cls = '';
+        if isfield(preBody, 'document_class') && isstruct(preBody.document_class)
+            cls = jGetChar(preBody.document_class, 'class_name');
+        end
+        id = '';
+        if isfield(preBody, 'base') && isstruct(preBody.base) && isscalar(preBody.base)
+            id = jGetChar(preBody.base, 'id');
+        end
+        did2.convert.reportNote('software_component_unverified', cls, id, comp.why);
+    end
+end
 
 % Nothing could be made of the block -> hand it back WHOLE so a caller with a
 % parking slot keeps it. `isempty(software)` is the single test: it is true for

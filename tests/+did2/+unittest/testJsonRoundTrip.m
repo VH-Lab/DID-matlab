@@ -289,7 +289,7 @@ fprintf('DENOMINATOR: 1 document written and read back, class "%s"\n', ...
 % #88: `entity.global_identifier` is a list of strings (pre-#88 it was a
 % {scheme, value} structure array, which is what the 2026-08-14 defect broke).
 % The value written must be the value read back, in a shape `cellstr` accepts.
-gids = readBack.get('entity.global_identifier');
+gids = readBack.get(['entity.' did2.schema.renamedField('entity', 'global_identifier', cache)]);
 readOk = (iscell(gids) || ischar(gids) || isstring(gids));
 verifyTrue(testCase, readOk, sprintf( ...
     'entity.global_identifier came back as a %s, not a list of strings.', ...
@@ -298,7 +298,7 @@ if readOk
     verifyEqual(testCase, cellstr(gids(:)'), {'https://example.org/tool'}, ...
         'entity.global_identifier did not survive the database round trip.');
 end
-typ = readBack.get('entity.type');
+typ = did2.document.entityTypeOf(readBack);   % either layout and name (entity_type on the switch schema)
 verifyEqual(testCase, char(typ.name), 'software', ...
     'entity.type did not survive the database round trip.');
 
@@ -329,7 +329,7 @@ function s = localSoftwareBody(testCase, cache, url)
 fields = struct('type', did2.build.term('', 'software'), ...
     'name', 'round-trip-fixture', 'local_identifier', 'round-trip-fixture');
 if ~isempty(url)
-    fields.global_identifier = {url};
+    fields.(did2.schema.renamedField('entity', 'global_identifier', cache)) = {url};
 end
 try
     s = did2.build.document('entity', fields, ...

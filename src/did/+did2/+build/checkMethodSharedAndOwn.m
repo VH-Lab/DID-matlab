@@ -131,9 +131,9 @@ end
 end
 
 function tf = isGroupEntity(b)
-e = blockView(b, 'entity');   % either layout
-tf = isstruct(e) && isfield(e, 'type') ...
-    && strcmp(did2.build.vocabularyHandle('entity_type', e.type), 'group');
+t = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
+tf = ~isempty(t) ...
+    && strcmp(did2.build.vocabularyHandle('entity_type', t), 'group');
 end
 
 function keys = variableKeys(block)

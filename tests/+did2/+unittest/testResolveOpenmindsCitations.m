@@ -207,7 +207,7 @@ function testThePublicationCarriesADoiAndNoTitle(testCase)
 b = bodyOfClass(out, 'publication');
 verifyFalse(testCase, isfield(did2.document.blockOf(b, 'entity'), 'name') && ~isempty(did2.document.blockOf(b, 'entity').name), ...
     'a title was invented for a graph that does not carry one');
-verifyEqual(testCase, cellstr(did2.document.blockOf(b, 'entity').global_identifier), {'doi:10.1234/example.2024'}, ...
+verifyEqual(testCase, cellstr(did2.document.blockOf(b, 'entity').(did2.schema.renamedField('entity', 'global_identifier'))), {'doi:10.1234/example.2024'}, ...
     'only the DOI is knowable here -- no PMID, no PMCID');
 end
 
@@ -218,7 +218,7 @@ function testTheOrcidPrefixIsStrippedTheWayTheReaderStripsIt(testCase)
 % person.
 [out, ~] = runPass(testCase, citationGraph());
 b = bodyOfClass(out, 'person');
-verifyEqual(testCase, cellstr(did2.document.blockOf(b, 'entity').global_identifier), {'ORCID:0000-0002-1825-0097'});
+verifyEqual(testCase, cellstr(did2.document.blockOf(b, 'entity').(did2.schema.renamedField('entity', 'global_identifier'))), {'ORCID:0000-0002-1825-0097'});
 verifyEqual(testCase, textAbout(out, 'om_person', 'given name'), 'Ada');
 verifyEqual(testCase, textAbout(out, 'om_person', 'family name'), 'Lovelace');
 verifyEqual(testCase, textAbout(out, 'om_person', 'E-mail Address'), 'ada@example.org', ...
@@ -232,12 +232,12 @@ function testFullDocumentationIsReadInBothOfItsTwoShapes(testCase)
 [outA, repA] = runPass(testCase, citationGraph());          % WebResource / IRI
 verifyEqual(testCase, repA.web_resources_from_iri, 1);
 verifyEqual(testCase, repA.web_resources_from_doi, 0);
-gA = cellstr(did2.document.blockOf(bodyOfClass(outA, 'protocol'), 'entity').global_identifier);
+gA = cellstr(did2.document.blockOf(bodyOfClass(outA, 'protocol'), 'entity').(did2.schema.renamedField('entity', 'global_identifier')));
 verifyEqual(testCase, gA, {'https://example.org/docs'});
 [outB, repB] = runPass(testCase, citationGraphDocumentedByDoi());
 verifyEqual(testCase, repB.web_resources_from_iri, 0);
 verifyEqual(testCase, repB.web_resources_from_doi, 1);
-gB = cellstr(did2.document.blockOf(bodyOfClass(outB, 'protocol'), 'entity').global_identifier);
+gB = cellstr(did2.document.blockOf(bodyOfClass(outB, 'protocol'), 'entity').(did2.schema.renamedField('entity', 'global_identifier')));
 verifyEqual(testCase, numel(gB), 1);
 verifyTrue(testCase, strcmpi(gB{1}, 'doi:10.5555/docs'));
 end

@@ -20,7 +20,10 @@ function v2Body = subject(preBody)
 %   the output and testRawV1RoundTrip compares the two:
 %
 %     base.id                  -> base.id (preserved)
-%     base.session_id          -> the session_id edge (v1_to_v2, on the way out)
+%     base.session_id          -> the session_id edge (v1_to_v2, on the way out);
+%                                 where membership is stated, the subject's
+%                                 "participates in" relation to that session
+%                                 ([every subject states its session])
 %     base.datestamp           -> base.creation_timestamp (v1_to_v2, on the way out)
 %     base.name                -> entity.name when not empty, whether or not
 %                                 it equals local_identifier; '' writes
@@ -68,4 +71,13 @@ if isfield(blk, 'description') && ~isempty(blk.description)
     f.notes = char(blk.description);
 end
 v2Body = jEntity(preBody, 'organism', f, 'Id', base.id);
+% [every subject states its session] (Decided by Jess Haley, 2026-12-11,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md): where membership
+% is stated, the subject's "participates in" (RO:0000056) relation to the
+% session its v1 base.session_id names (private/jParticipatesIn); nothing on
+% a schema that stores the session.
+rels = jParticipatesIn(preBody, base.id, 'subject');
+if ~isempty(rels)
+    v2Body = [{v2Body}, rels];
+end
 end

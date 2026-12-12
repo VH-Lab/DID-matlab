@@ -146,16 +146,169 @@ end
 % did-schema #88: `clock_alignment` < relation, polynomial, built through
 % did2.build: its two endpoints are `input_id` / `output_id`
 % (`from_reference` / `to_reference` before), each a relative_time_reference.
-edges = struct('input_id', refA, 'output_id', refB, ...
-    'clock_alignment_configuration_id', configId, ...
-    'clock_alignment_policy_id', policyId);
+if did2.convert.rigsAreStated()
+    % [clock alignment edge names] (1), [clock alignment terms] (3) (did-schema
+    % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): the alignment
+    % points at the "temporally aligned with" relation between its two devices
+    % by `device_alignment_id`, which replaces the configuration and policy
+    % edges; the policy (the v1 syncgraph) keeps no id ([rig v1 ids by own
+    % file; syncgraph rebuilt] (2)).
+    relId = deviceAlignmentOf(preBody, block, configId);
+    if isempty(relId)
+        did2.convert.reportNote('clock_alignment_no_device_relation', 'syncrule_mapping', ...
+            baseField(preBody, 'id', ''), ['no "temporally aligned with" relation joins ' ...
+            'the devices of its two epochs ([clock alignment edge names] (1))']);
+        return;
+    end
+    edges = struct('input_id', refA, 'output_id', refB, 'device_alignment_id', relId);
+else
+    edges = struct('input_id', refA, 'output_id', refB, ...
+        'clock_alignment_configuration_id', configId, ...
+        'clock_alignment_policy_id', policyId);
+end
+value = polynomialValue(coeffs);
+if isempty(value)
+    return;   % a polynomial of higher degree waits for a corpus with one
+end
+f = struct('value', value, 'relation', jLabel('temporally aligned with'));
+if declaresOwnField('clock_alignment', 'cost')
+    % [field meanings batch 2] (3) (Jess Haley, 2026-12-11): `cost` leaves
+    % `clock_alignment` (every corpus v1 cost is 1; the v1 rebuild writes 1).
+    % Written only while the schema still declares it.
+    f.cost = readCost(block);
+end
 o = {'SessionId', char(sessionId), 'CreationTimestamp', datestamp, ...
     'Validate', false, 'Edges', edges, 'Id', baseField(preBody, 'id', '')};
-align = did2.build.document('clock_alignment', struct( ...
-    'value', struct('coefficients', coeffs, 'degree', numel(coeffs) - 1), ...
-    'relation', jLabel('temporally aligned with'), ...
-    'cost', readCost(block)), o{:});
+align = did2.build.document('clock_alignment', f, o{:});
 bodies = {align};
+end
+
+function v = polynomialValue(coeffs)
+%POLYNOMIALVALUE The clock alignment's polynomial cell, in the shape the schema declares.
+%   [a coefficient entry names its power] (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): "a clock
+%   alignment writes two entries, variable slope (STATO:0000656) with power 1
+%   and no unit, and variable intercept (STATO:0000657) with power 0 in second
+%   (UO:0000010); `degree` stays". The intercept's unit is om:second-Time
+%   ([clock shift is in om:second-Time], did_v2_go_forward_class_audit.md), the term
+%   registry's second, not UO:0000010. v1 stored the mapping highest power first
+%   (NDI ndi.time.timemapping), so COEFFS(1) is the slope and COEFFS(2) the
+%   intercept. "A polynomial of higher degree waits for a corpus that has one":
+%   a mapping of any other length gives [] once the entries are declared. On a
+%   schema whose `polynomial.coefficients` is still a matrix the coefficients
+%   are written as that matrix, as before.
+v = [];
+if ~coefficientsAreEntries()
+    v = struct('coefficients', coeffs, 'degree', numel(coeffs) - 1);
+    return;
+end
+if numel(coeffs) ~= 2
+    return;
+end
+noUnit = [];   % no unit: the field is not given (did2.build refuses a blank term)
+entries = struct( ...
+    'variable', {struct('node', 'STATO:0000656', 'name', 'slope'), ...
+                 struct('node', 'STATO:0000657', 'name', 'intercept')}, ...
+    'symbol', {'', ''}, ...
+    'numeric', {coeffs(1), coeffs(2)}, ...
+    'unit', {noUnit, struct('node', 'om:second-Time', 'name', 'second')}, ...
+    'power', {1, 0});
+v = struct('coefficients', entries, 'degree', 1);
+end
+
+function tf = coefficientsAreEntries()
+% does the loaded schema declare `polynomial.coefficients` as named entries
+% (a structure with `power`), rather than a matrix?
+tf = false;
+try
+    s = did2.schema.cache.shared().getClass('polynomial');
+catch
+    return;
+end
+if ~isfield(s, 'fields'); return; end
+cell1 = fieldDef(s.fields, 'polynomial');
+if isempty(cell1) || ~isfield(cell1, 'fields'); return; end
+c = fieldDef(cell1.fields, 'coefficients');
+tf = ~isempty(c) && strcmp(char(c.type), 'structure') && isfield(c, 'fields') ...
+    && ~isempty(fieldDef(c.fields, 'power'));
+end
+
+function tf = declaresOwnField(className, name)
+tf = false;
+try
+    s = did2.schema.cache.shared().getClass(className);
+catch
+    return;
+end
+if isfield(s, 'fields')
+    tf = ~isempty(fieldDef(s.fields, name));
+end
+end
+
+function d = fieldDef(defs, name)
+d = [];
+if isstruct(defs); defs = num2cell(reshape(defs, 1, [])); end
+if ~iscell(defs); return; end
+for k = 1:numel(defs)
+    if isstruct(defs{k}) && isfield(defs{k}, 'name') && strcmp(char(defs{k}.name), name)
+        d = defs{k};
+        return;
+    end
+end
+end
+
+function id = deviceAlignmentOf(preBody, block, ruleId)
+%DEVICEALIGNMENTOF The id of the device relation a v1 clock mapping was computed under.
+%   The mapping's two epochs are each a rig's: epochnode_a/b.objectname is the
+%   v1 daqsystem's name (NDI ndi.time.syncgraph), and the rig's device is that
+%   daqsystem's. Of the session's device relations (did2.convert.
+%   rigAlignments) the one between those two devices, either way round, is
+%   taken; when several are, the one the mapping's v1 syncrule_id became.
+%   [a clock mapping points at its own device pair] (did-schema
+%   did_v2_go_forward_class_audit.md): `device_alignment_id` names the
+%   relation of the two devices the mapping relates, and the v1 syncrule_id
+%   only breaks a tie (the corpora's v1 mappings name the filefind rule while
+%   relating the two Spike2 rigs: B and Dab, 2,484 of 2,484, identity
+%   mappings). '' when no relation joins the two devices (the mapping is then
+%   carried whole as v1).
+id = '';
+sid = '';
+if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'session_id')
+    sid = char(preBody.base.session_id);
+end
+names = {nodeName(block, 'epochnode_a'), nodeName(block, 'epochnode_b')};
+if isempty(sid) || any(cellfun(@isempty, names))
+    return;
+end
+S = did2.convert.rigFileKinds('systems');
+devs = cell(1, 2);
+for j = 1:2
+    hit = strcmp({S.session_id}, sid) & strcmp({S.name}, names{j});
+    if nnz(hit) ~= 1
+        return;
+    end
+    devs{j} = S(hit).id;
+end
+A = did2.convert.rigAlignments(sid);
+joins = arrayfun(@(a) (strcmp(a.child_id, devs{1}) && strcmp(a.parent_id, devs{2})) ...
+    || (strcmp(a.child_id, devs{2}) && strcmp(a.parent_id, devs{1})), A);
+A = A(joins);
+if isempty(A)
+    return;
+end
+own = strcmp({A.rule_id}, char(ruleId));
+if any(own)
+    A = A(own);
+end
+id = A(1).id;
+end
+
+function n = nodeName(block, node)
+n = '';
+if isstruct(block) && isfield(block, node) && isstruct(block.(node)) ...
+        && isfield(block.(node), 'objectname')
+    n = strtrim(char(block.(node).objectname));
+end
 end
 
 

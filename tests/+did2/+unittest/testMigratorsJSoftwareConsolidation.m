@@ -43,6 +43,14 @@ end
 % ============ family 1: the sync cluster (was jSyncSoftware's own build) ====
 
 function testSyncruleSoftwareCarriesTheDedupHandle(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 out = runJ(syncruleBody('ndi.time.syncrule.commonTriggersOverlappingEpochs'));
 verifyEmpty(testCase, out.quarantine);
 sw = firstOfClass(testCase, out, 'software');
@@ -56,6 +64,14 @@ end
 
 
 function testSyncSoftwareVersionStaysEmptyAndTheHandleHasNoAtSign(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % UPDATED for #88: a version is a text_assertion about the software, so "no
 % version" is "no version assertion".
 out = runJ(syncruleBody('ndi.time.syncrule.commonTriggersOverlappingEpochs'));
@@ -66,14 +82,31 @@ end
 
 
 function testSyncSoftwareGlobalIdentifierStaysEmpty(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 out = runJ(syncruleBody('ndi.time.syncrule.randomPulses'));
 sw = firstOfClass(testCase, out, 'software');
 e = did2.document.blockOf(sw, 'entity');
-verifyTrue(testCase, ~isfield(e, 'global_identifier') || isempty(e.global_identifier));
+f = did2.schema.renamedField('entity', 'global_identifier');
+verifyTrue(testCase, ~isfield(e, f) || isempty(e.(f)));
 end
 
 
 function testSyncruleWithNoImplementationClassMintsNoSoftware(testCase)
+% the configuration shape: this test's v1 rig is a fixture whose file kinds
+% have no decided format term, so on a schema that retires the
+% configuration classes ([DAQ setup is statements about the rig], [clock
+% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
+% they are not stated; it is tested on a schema that keeps them
+% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
+% the stated shape
+did2.unittest.helpers.useConfigurationSchema(testCase);
 % No identity -> no entity AND no edge, rather than a `software` named '' with
 % an edge pointing at it. An empty edge is INVISIBLE, not absent
 % (+did2/+validate/references.m:90 skips empty edges), which is the mechanism
@@ -158,6 +191,17 @@ v1.base.session_id = '';
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 restore = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));  %#ok<NASGU>
 out = runJ(v1);
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored] (Jess Haley, 2026-11-30):
+    % no document stores a session, so the builder does not require one, and
+    % a method and a software entity are kinds with no session membership
+    % ([dataset-level documents have no session membership], Jess Haley,
+    % 2026-12-10). The premise above (a required session_id edge) does not
+    % hold: the document is not quarantined for a missing session.
+    verifyEmpty(testCase, out.quarantine, 'no session is required where membership is stated');
+    verifyNotEmpty(testCase, out.migrated);
+    return;
+end
 verifyEmpty(testCase, out.migrated);
 verifyEqual(testCase, numel(out.quarantine), 1);
 verifyNotEmpty(testCase, regexp(out.quarantine(1).reason, 'SessionId', 'once'));

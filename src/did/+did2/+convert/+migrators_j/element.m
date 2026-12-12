@@ -17,11 +17,12 @@ function v2Body = element(preBody)
 %     - `assertion`(s), value kind `term`: its kind, nothing dropped: `type` -> variable
 %                         "element type", unless the device kind alone
 %                         rebuilds it (THE DEVICE KIND, below);
-%                         `ndi_element_class` -> NOTHING where it is rebuilt
+%                         `ndi_element_class` -> NOTHING: it is rebuilt
 %                         from what the element is (THE NDI ELEMENT CLASS,
-%                         below); else variable EMPTY:0000401 "software
-%                         class", looked up by node ([variable terms batch
-%                         1]; "ndi element class", no node, before).
+%                         below); an element whose class does not rebuild
+%                         is carried whole as v1 ([element class not
+%                         rebuilt is carried], carry-063). No "software
+%                         class" (EMPTY:0000401) assertion is written.
 %     - `assertion`+`term` a device's kind, variable NCIT:C178920 "Equipment
 %                         Type" (the binding registry's subject-defining
 %                         variable for a device's finer kind): every device
@@ -124,7 +125,8 @@ function v2Body = element(preBody)
 %                                 for a sorted unit)
 %     element.ndi_element_class -> the entity type (elementEntityType) and
 %                                 the type: rebuilt (THE NDI ELEMENT CLASS);
-%                                 one term assertion only where it is not
+%                                 where it is not, the element is carried
+%                                 whole as v1 (carry-063)
 %     element.direct           -> which lineage relation is written; for a
 %                                 sorted unit on its probe, not written:
 %                                 rebuilt as 0 (unitFollowsItsProbe)
@@ -231,10 +233,15 @@ function v2Body = element(preBody)
 %   probetype2object.json names for its type; a sorted unit (cell, or a
 %   Group of type spikes) 'ndi.neuron'; an ensemble (a Group of type
 %   ensemble) 'ndi.element.ensemble'. Where that is the v1 class, no
-%   assertion is written. Where it is not (or is ''), the assertion is
-%   written as before -- it wins while written ([assertion wins while
-%   written] (1)) -- and the element is noted `element_class_not_rebuilt`,
-%   for the team. AN ENSEMBLE: NDI-matlab rebuilds its class from the
+%   assertion is written. Where it is not (or is ''): Decided by Jess
+%   Haley, 2026-12-11 [element class not rebuilt is carried] (amending [ndi
+%   element class not kept]): "an element whose class does not rebuild is
+%   carried whole as v1 and reported by id as needing a mapping; the
+%   migrator never writes the 'software class' (EMPTY:0000401) assertion on
+%   an element (T22)". It is carried under carry-063 (needs_mapping: what
+%   the element is, which its type and class alone do not say); until then
+%   the assertion was written and the element noted
+%   `element_class_not_rebuilt`. AN ENSEMBLE: NDI-matlab rebuilds its class from the
 %   `member_of` relations its second pass writes, so until that pass has run
 %   it reads as one multi-unit; its class and type are checked after that
 %   pass ([assertion wins while written] (1)), not by did2.convert.
@@ -407,6 +414,9 @@ if ~strcmp(strtrim(type), 'stimulator')
             sprintf(['[carry-170] malformed: its epochprobemap rows name %d subjects (%s); ' ...
             'a v1 element names one ([dataset-specific logic leaves the generic ' ...
             'migration])'], numel(rowSubjects), strjoin(rowSubjects, ', ')));
+        % [an epoch file kept for a malformed element is malformed] (Jess
+        % Haley, 2026-12-11): recorded, so resolveEpochProbemap can cite it
+        did2.convert.probemapSubjects('markCarried', elementId);
         v2Body = {preBody};
         return;
     end
@@ -425,6 +435,9 @@ if ~isempty(otherSubjects)
     did2.convert.reportNote('carried_as_v1', 'element', elementId, ...
         sprintf(['[carry-170] malformed: its epochprobemap rows name a subject ' ...
         'other than its own (%s)'], strjoin(otherSubjects, ', ')));
+    % [an epoch file kept for a malformed element is malformed] (Jess Haley,
+    % 2026-12-11): recorded, so resolveEpochProbemap can cite this carry
+    did2.convert.probemapSubjects('markCarried', elementId);
     v2Body = {preBody};
     return;
 end
@@ -443,6 +456,27 @@ if ~isempty(otherTypes)
         sprintf(['[carry-170] malformed: its epochprobemap rows name a type ' ...
         'other than its own "%s" (%s) ([probe map type mismatch is malformed])'], ...
         strtrim(type), strjoin(strcat('"', otherTypes, '"'), ', ')));
+    % [an epoch file kept for a malformed element is malformed] (Jess Haley,
+    % 2026-12-11): recorded, so resolveEpochProbemap can cite this carry
+    did2.convert.probemapSubjects('markCarried', elementId);
+    v2Body = {preBody};
+    return;
+end
+
+% --- a class that does not rebuild ------------------------------------------
+% [element class not rebuilt is carried] (Decided by Jess Haley, 2026-12-11,
+% did-schema did_v2_go_forward_class_audit.md; THE NDI ELEMENT CLASS, header):
+% the element is carried whole as v1, needs_mapping, and no "software class"
+% assertion is written. Checked before anything is built or reserved, as the
+% carries above are.
+rebuiltClass = did2.convert.elementClassOfKind(elementClassKind(entityType, type), type);
+if ~isempty(ndiClass) && ~strcmp(rebuiltClass, strtrim(ndiClass))
+    % carry-register: carry-063 (what the element is: its v1 class does not
+    % rebuild from its entity type and device kind)
+    did2.convert.reportNote('carried_as_v1', 'element', elementId, ...
+        sprintf(['[carry-063] needs_mapping: ndi_element_class "%s" (type "%s", ' ...
+        'entity type %s) rebuilds as "%s" ([element class not rebuilt is carried])'], ...
+        strtrim(char(ndiClass)), type, entityType, rebuiltClass));
     v2Body = {preBody};
     return;
 end
@@ -522,28 +556,9 @@ if ~isempty(type) && ~isUnit && ~isEnsemble ...
 end
 % [ndi element class not kept] (Decided by Jess Haley, 2026-10-27): the
 % "ndi element class" assertion is not written; the class is rebuilt from
-% what the element is (elementClassKind, did2.convert.elementClassOfKind).
-% An element whose v1 class does not rebuild keeps the assertion and is noted
-% `element_class_not_rebuilt`, to be brought to the team (THE NDI ELEMENT
-% CLASS, header).
-% Its variable is EMPTY:0000401 "software class", looked up by node:
-% [variable terms batch 1] (Decided by Jess Haley, 2026-11-19, did-schema
-% did_v2_go_forward_class_audit.md). Written "ndi element class", no node,
-% before that decision; NDI-matlab's readers and the round trip read both.
-rebuiltClass = did2.convert.elementClassOfKind(elementClassKind(entityType, type), type);
-if ~isempty(ndiClass) && ~strcmp(rebuiltClass, strtrim(ndiClass))
-    % [fixture terms F17-F20] (Decided by Jess Haley, 2026-12-01, did-schema
-    % did_v2_go_forward_class_audit.md), F19: the class name is written as
-    % TEXT, not a term, as `session_creator` is under [census terms]
-    bodies{end+1} = jStatement(preBody, 'assertion', elementId, ...
-        did2.convert.registeredTerm('EMPTY:0000401', 'software class'), ...
-        did2.build.valueCell('text', {strtrim(char(ndiClass))}, 'Canonical', 'text'), ...
-        'ValueKind', 'text');
-    did2.convert.reportNote('element_class_not_rebuilt', 'element', elementId, ...
-        sprintf(['ndi_element_class "%s" (type "%s", entity type %s) rebuilds as "%s": ' ...
-        'the "ndi element class" assertion is kept ([ndi element class not kept]: ' ...
-        'brought to the team)'], ndiClass, type, entityType, rebuiltClass));
-end
+% what the element is. An element whose class does not rebuild was carried
+% above ([element class not rebuilt is carried], 2026-12-11), so no
+% "software class" (EMPTY:0000401) assertion is written on an element (T22).
 if isDevice
     bodies{end+1} = jStatement(preBody, 'assertion', elementId, ...
         kindVariable, kindTerm, 'ValueKind', 'term');

@@ -51,7 +51,10 @@ function [result, report] = foldGenericFiles(result, options)
 %   WHAT IT READS AND WRITES (tools/batch_pass_order.py derives and checks the
 %   pass order from these; [migration reliability practices] (c), Jess Haley,
 %   2026-10-26). Read from this file's code, class by class.
-%   BATCH-PASS-READS: generic_file, ontologyLabel, ontology_label,
+%   (It selects only the labels whose document_id names a generic_file; an
+%   image's label is consumeImageLabels', [an image's label is its variable].)
+%   BATCH-PASS-READS: generic_file, ontologyLabel(of a generic file),
+%       ontology_label(of a generic file),
 %       fileReference, file_reference, observation(file carrier),
 %       sampled_body(lightsheet pyramid level), result.source_outputs
 %   BATCH-PASS-ADDS: observation(generic file),
@@ -298,12 +301,16 @@ function [result, report] = foldGenericFiles(result, options)
 %   on its observation and CARRIES three things there, all TRANSIENT: the v1
 %   `source_file_id` edge verbatim, the full-resolution array's axes in
 %   `data.dimensions` + `data.covariates` (OME-Zarr only; `keys` until
-%   data_body AMENDMENT 6), and the pyramid's NGFF multiscales name as
-%   the TAIL of `statement.notes`: notes is the pyramid's label (which STAYS
-%   on the observation, Jess 2026-10-15), then NOTES_SEPARATOR, then
-%   'NGFF multiscales name "..."', then '; NGFF multiscales type "..."' when
-%   the pyramid states one ([pyramid type kept as text], Jess Haley,
-%   2026-10-25; it was dropped before, Jess 2026-10-15). WHICH SOURCE it is (OME-Zarr store or SmartSPIM
+%   data_body AMENDMENT 6), and the pyramid's NGFF multiscales name and type
+%   as CARRIED FIELDS of the observation in the run's migration report
+%   (`pyramid_name`, `pyramid_type`; [pyramid type kept as text], Jess Haley,
+%   2026-10-25), which this pass writes into the store body's description
+%   as 'NGFF multiscales name "..."; NGFF multiscales type "..."' and then
+%   removes from the report (migrationReport 'placedField'). Until [notes are
+%   not storage] (Jess Haley, 2026-12-11) they rode as the TAIL of
+%   `statement.notes`, after the label and NOTES_SEPARATOR; an observation
+%   migrated then is still split at the separator. The label STAYS on the
+%   observation (Jess 2026-10-15). WHICH SOURCE it is (OME-Zarr store or SmartSPIM
 %   TIFF folder) is read here exactly as the migrator reads it, off the
 %   pyramid's dtype: the observation's `value.source_data_type` is an NGFF
 %   typestring ('<u2') for an OME-Zarr pyramid and absent for a SmartSPIM one
@@ -435,12 +442,21 @@ arguments
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+% the NGFF text each pyramid observation carries in the run's migration report
+% ([notes are not storage]), read before this pass revalidates anything: a
+% v1_to_v2 call with no run writer begins a run of its own
+storeTexts = reportedStoreTexts(result);
 % Ids this pass mints are derived from their source document's id and role,
 % counted in one context for the run (did2.convert.mintId; practice (b) of
 % [migration reliability practices], Jess Haley, 2026-10-26).
 mintDepth = did2.convert.mintId('-depth');
 did2.convert.mintId('-push', '');
 restoreMint = onCleanup(@() did2.convert.mintId('-popto', mintDepth));
+% field names follow options.SchemaCache (did2.schema.migrationCache)
+restoreMigrationCache = did2.schema.migrationCache('use', options.SchemaCache); %#ok<NASGU>
 
 % The T19 TermRegistry check is left as the caller set it (armed by default),
 % so a term this pass builds that the registry does not hold is an error,
@@ -717,7 +733,7 @@ report.refused_total = report.refused_no_label ...
 
 if isempty(changedIdx)
     result = noteNoFormatCarries(result, noFormatIds);
-    [result, report] = foldStoreRecords(result, report, options);
+    [result, report] = foldStoreRecords(result, report, options, storeTexts);
     result.generic_file_fold = report;
     return;
 end
@@ -770,7 +786,7 @@ result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time mode
 result.summary = recountSummary(result);
 % recorded after this pass's v1_to_v2 call, which resets the note buffer
 result = noteNoFormatCarries(result, noFormatIds);
-[result, report] = foldStoreRecords(result, report, options);
+[result, report] = foldStoreRecords(result, report, options, storeTexts);
 result.generic_file_fold = report;
 end
 
@@ -802,7 +818,7 @@ end
 
 % ===================== the store records =================================
 
-function [result, report] = foldStoreRecords(result, report, options)
+function [result, report] = foldStoreRecords(result, report, options, storeTexts)
 %FOLDSTORERECORDS fileReference -> an UNHELD opaque_body of the observation
 %   whose transient `source_file_id` edge names it, and (point 8) the pyramid's
 %   per-axis units and channel names onto the keys of each of its levels'
@@ -812,6 +828,7 @@ arguments
     result (1,1) struct
     report (1,1) struct
     options (1,1) struct
+    storeTexts = containers.Map('KeyType', 'char', 'ValueType', 'any')
 end
 
 docs = result.migrated;
@@ -937,6 +954,15 @@ for c = 1:numel(strip)
         && isCarriedRecord(idIdx(target));
     % a carrier naming a carried record keeps its edge and its notes
     [obsStripped, keys, notes] = stripCarrier(obs, carriedTarget);
+    if isempty(notes)
+        % [notes are not storage] (Jess Haley, 2026-12-11): the pyramid
+        % migrator carries the NGFF name and type as carried fields in the
+        % run's migration report, no longer in the notes tail (which is still
+        % split above, for a pyramid migrated before)
+        if isKey(storeTexts, docIds{k})
+            notes = storeTexts(docIds{k});
+        end
+    end
     recIdx = 0;
     if isempty(target)
         % a key carrier only: nothing to fold, its transient axes go
@@ -963,6 +989,9 @@ for c = 1:numel(strip)
             isOmeZarr = isNgffSource(obs);
             [body, hadChecksum, sizeKnown] = makeStoreBody(rec, blk, location, ...
                 docIds{k}, keys, notes, isOmeZarr);
+            % the store body's description now holds them: placed
+            did2.convert.migrationReport('placedField', docIds{k}, 'pyramid_name');
+            did2.convert.migrationReport('placedField', docIds{k}, 'pyramid_type');
             report.store_checksums_to_description = ...
                 report.store_checksums_to_description + double(hadChecksum);
             report.store_sizes_unrecorded = ...
@@ -1567,12 +1596,46 @@ function tf = isFlatBody(b)
 tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
+function m = reportedStoreTexts(result)
+%REPORTEDSTORETEXTS obsId -> the store body's NGFF text the pyramid migrator
+%   carried for that observation in the run's migration report (fields
+%   `pyramid_name`, `pyramid_type`, carry-208 / carry-209):
+%   'NGFF multiscales name "..."; NGFF multiscales type "..."', as the notes
+%   tail spelled them. Only documents of RESULT.migrated with a carried one.
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+if ~isfield(result, 'migrated')
+    return;
+end
+for k = 1:numel(result.migrated)
+    id = char(did2.document.idOf(result.migrated{k}));
+    if isempty(id)
+        continue;
+    end
+    f = did2.convert.migrationReport('carriedFields', id);
+    if isempty(f)
+        continue;
+    end
+    parts = {};
+    for nm = {'pyramid_name', 'name'; 'pyramid_type', 'type'}'
+        hit = find(strcmp({f.field}, nm{1}), 1);
+        if ~isempty(hit) && ~isempty(f(hit).value)
+            parts{end+1} = sprintf('NGFF multiscales %s "%s"', nm{2}, ...
+                char(string(f(hit).value))); %#ok<AGROW>
+        end
+    end
+    if ~isempty(parts)
+        m(id) = strjoin(parts, '; ');
+    end
+end
+end
+
 function s = NOTES_SEPARATOR()
 % Between a lightsheet pyramid's label (kept on its observation) and the text
-% this pass moves into the store body's notes. The SAME literal is in
-% +migrators_j/lightsheet_zarr_pyramid.m (its own NOTES_SEPARATOR), which
-% writes it, and in NDI-matlab ndi.vintage.lightsheetPyramid;
-% testMigratorsJLightsheet pins the round trip.
+% this pass moves into the store body's notes, in an observation migrated
+% before [notes are not storage] (Jess Haley, 2026-12-11). Nothing writes it
+% any more (+migrators_j/lightsheet_zarr_pyramid.m carries the text in the
+% migration report); it is still split here and in NDI-matlab
+% ndi.vintage.lightsheetPyramid so such an observation reads the same.
 s = sprintf('\n-- store body: ');
 end
 
@@ -1603,20 +1666,20 @@ arguments
 end
 
 recId = baseField(rec, 'id');
-sessionId = did2.schema.cache.sessionIdOf(rec);
+sessionId = did2.convert.sessionOf(rec);
 created = creationTime(rec);
 if ~ischar(created); created = ''; end
 
 fields = struct();
 fn = charField(blk, {'filename'});
-if ~isempty(fn); fields.filename = fn; end
+if ~isempty(fn); fields.(did2.schema.renamedField('data_body', 'filename')) = fn; end   % file_name on a flat schema ([field renames for consistency])
 sizeBytes = numField(blk, {'file_size', 'fileSize'});
 sizeKnown = ~isempty(sizeBytes) && isfinite(sizeBytes) && sizeBytes > 0;
 if sizeKnown; fields.size_bytes = sizeBytes; end
 c = datenumText(numField(blk, {'date_created', 'dateCreated'}));
-if ~isempty(c); fields.file_created = c; end
+if ~isempty(c); fields.(did2.schema.renamedField('data_body', 'file_created')) = c; end   % file_creation_timestamp on a flat schema
 m = datenumText(numField(blk, {'date_updated', 'dateUpdated'}));
-if ~isempty(m); fields.file_modified = m; end
+if ~isempty(m); fields.(did2.schema.renamedField('data_body', 'file_modified')) = m; end   % file_modification_timestamp on a flat schema ([timestamps, entity_type and text_kind])
 
 if isOmeZarr
     parts = {'OME-Zarr store, not held in the database'};
@@ -1794,13 +1857,13 @@ fmt = formatOf(charField(blk, {'format_ontology', 'formatOntology'}));
 [sid, ds] = sessionAndTime(src);
 f = struct();
 fn = charField(blk, {'filename'});
-if ~isempty(fn); f.filename = fn; end
+if ~isempty(fn); f.(did2.schema.renamedField('data_body', 'filename')) = fn; end   % file_name on a flat schema ([field renames for consistency])
 % The datenums are the FILE's times, which #88 data_body now has fields for
 % (file_created / file_modified), so they land there instead of nowhere.
 c = datenumText(numField(blk, {'date_created', 'dateCreated'}));
-if ~isempty(c); f.file_created = c; end
+if ~isempty(c); f.(did2.schema.renamedField('data_body', 'file_created')) = c; end   % file_creation_timestamp on a flat schema
 m = datenumText(numField(blk, {'date_updated', 'dateUpdated'}));
-if ~isempty(m); f.file_modified = m; end
+if ~isempty(m); f.(did2.schema.renamedField('data_body', 'file_modified')) = m; end   % file_modification_timestamp on a flat schema ([timestamps, entity_type and text_kind])
 body = did2.build.opaqueBody(char(statementId), fmt, ...
     'ContentHash', charField(blk, {'checksum'}), 'Fields', f, ...
     'Id', char(bodyId), 'SessionId', sid, 'CreationTimestamp', ds, ...
@@ -1812,7 +1875,7 @@ end
 function [sid, ds] = sessionAndTime(src)
 sid = ''; ds = did2.convert.migrationTime();
 if isstruct(src)
-    sid = char(did2.schema.cache.sessionIdOf(src));
+    sid = char(did2.convert.sessionOf(src));
     ds0 = creationTime(src);
     if ~isempty(ds0); ds = ds0; end
 end
@@ -1833,7 +1896,7 @@ sessionId = ''; ds = did2.convert.migrationTime();
 % the source's session and creation time, nested or flat (a flat source has
 % top-level `id` and no `base` block; creationTime reads either)
 if isstruct(src) && ((isfield(src, 'base') && isstruct(src.base)) || isfield(src, 'id'))
-    sessionId = did2.schema.cache.sessionIdOf(src);
+    sessionId = did2.convert.sessionOf(src);
     ds0 = creationTime(src);
     if ~isempty(ds0)
         ds = ds0;

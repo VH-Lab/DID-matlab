@@ -186,7 +186,10 @@ try
             spec = {'relative_time_reference', 'value.clock'; ...
                 'clock_alignment_configuration', 'clock'};
         otherwise
-            spec = {'entity', 'type'};
+            % `entity_type` once did-schema renames the entity's `type`
+            % ([timestamps, entity_type and text_kind], Jess Haley,
+            % 2026-12-01); the schema declares one of the two
+            spec = {'entity', 'entity_type'; 'entity', 'type'};
     end
     for s = 1:size(spec, 1)
         if ~c.hasClass(spec{s, 1}); continue; end

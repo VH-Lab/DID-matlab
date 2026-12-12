@@ -318,18 +318,23 @@ function testItSeesAPluralFamilyTheGatedCounterCannotSee(testCase)
 % these documents; `skipped_docs` 0 below says it did. The ungated census never
 % reads a schema (testAClassNoSchemaDeclaresIsStillCounted), so its half is
 % unchanged.
+% THE CLASS IS `entity`, NOT `demo` (2026-12-12): [demo class retires; v1
+% demo deferred] (Jess Haley, 2026-12-11, did-schema
+% did_v2_go_forward_class_audit.md) retires `demo`. `entity` is a `persist`
+% class too, superclass `document`, no edges declared (T21: no stored
+% session edge), so the same reasoning holds.
 docs = {rowBody('r1', {'document_id_1', 'document_id_2'}, {'a', 'b'}), ...
         rowBody('r2', {'document_id_1', 'document_id_2'}, {'c', 'd'})};
 for k = 1:numel(docs)
-    docs{k}.document_class.class_name = 'demo';
+    docs{k}.document_class.class_name = 'entity';
 end
-haveDemo = false;
+haveClass = false;
 try
-    haveDemo = did2.schema.cache.shared().hasClass('demo');
+    haveClass = did2.schema.cache.shared().hasClass('entity');
 catch
 end
-assumeTrue(testCase, haveDemo, ...
-    'the loaded schema set has no `demo` class; the gated counter cannot be exercised');
+assumeTrue(testCase, haveClass, ...
+    'the loaded schema set has no `entity` class; the gated counter cannot be exercised');
 rep = did2.validate.silentLoss(docs);
 verifyEqual(testCase, rep.skipped_docs, 0, ...
     'the gated blocks must have READ both documents, or their 0 below is vacuous');

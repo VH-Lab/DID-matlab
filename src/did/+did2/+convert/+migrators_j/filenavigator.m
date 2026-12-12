@@ -150,6 +150,15 @@ if jRawCarry('filenavigator', src, collision, unplaced, 'carry-100')
     return;
 end
 
+% [rig v1 ids by own file; syncgraph rebuilt] (1) (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
+% retires `epoch_file_pattern` the navigator's id goes to the format assertion
+% of its probe-map file, about its rig's device (jRigSuccessor).
+if did2.convert.rigsAreStated()
+    bodies = jRigSuccessor(preBody, src, 'filenavigator');
+    return;
+end
+
 blk = struct();
 if isfield(preBody, 'filenavigator') && isstruct(preBody.filenavigator) ...
         && isscalar(preBody.filenavigator)
@@ -181,10 +190,19 @@ datestamp = jStamp(preBody);
 % epoch_map_format}; the data-file pattern list is `file_pattern`.
 edges = struct();
 if ~isempty(swId); edges.software_id = swId; end
+% [field renames for consistency] (Jess Haley, 2026-12-01, did-schema #414):
+% on a flat schema that declares them, file_patterns, probe_map_patterns and
+% probe_map_class (did2.schema.renamedField); the old names otherwise.
 efp = struct();
-if ~isempty(dataList); efp.file_pattern = dataList; end
-if ~isempty(mapList);  efp.epoch_map_pattern = mapList;  end
-if ~isempty(mapFormat); efp.epoch_map_format = mapFormat; end
+if ~isempty(dataList)
+    efp.(did2.schema.renamedField('epoch_file_pattern', 'file_pattern')) = dataList;
+end
+if ~isempty(mapList)
+    efp.(did2.schema.renamedField('epoch_file_pattern', 'epoch_map_pattern')) = mapList;
+end
+if ~isempty(mapFormat)
+    efp.(did2.schema.renamedField('epoch_file_pattern', 'epoch_map_format')) = mapFormat;
+end
 o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
 pattern = did2.build.document('epoch_file_pattern', efp, o{:});
 bodies = [{pattern}, software];

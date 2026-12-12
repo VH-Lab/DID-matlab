@@ -22,11 +22,10 @@ if ~isstruct(body) || ~isscalar(body) || ~isfield(body, 'document_class') ...
         || ~strcmp(char(body.document_class.class_name), 'entity')
     return;
 end
-e = did2.document.blockOf(body, 'entity');   % either layout
-if isempty(e) || ~isfield(e, 'type')
+t = did2.document.entityTypeOf(body);   % either layout, `entity_type` or `type`
+if isempty(t)
     return;
 end
-t = e.type;
 node = '';
 name = '';
 if isstruct(t) && isscalar(t)

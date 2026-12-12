@@ -24,8 +24,10 @@ did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2.build gap tests
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 cache = did2.schema.cache.shared();
-if ~cache.hasClass('coordinate_system') || ~cache.hasClass('base')
-    assumeFail(testCase, sprintf('the loaded schema (%s) has no coordinate_system class', ...
+% the root class is `base`, or `document` after the flat switch (did-schema
+% #414); did2.schema.cache/rootClassName reads either
+if ~cache.hasClass('coordinate_system') || isempty(cache.rootClassName())
+    assumeFail(testCase, sprintf('the loaded schema (%s) has no coordinate_system or root class', ...
         char(cache.schemaPath)));
 end
 testCase.TestData.sid = did.ido.unique_id();

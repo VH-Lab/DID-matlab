@@ -417,6 +417,9 @@ arguments
     options.ArmingMigrators = []
     options.V1FileReader = []
 end
+% a batch pass of the migration whose output it is given: the sessions of
+% the documents it builds are noted (did2.convert.sessionLedger 'pass')
+closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % The reader of v1 attached files the deferred spikewaves re-run needs
 % (did2.convert.v1Files; [spike waveforms built now], D4): the one given, else
 % the one the last did2.convert.v1_to_v2 set, read BEFORE this pass's own
@@ -476,6 +479,8 @@ report = struct( ...
     'pairs_minus_strings',            0, ...
     'epochs_found_existing',          0, ...
     'epochs_minted',                  0, ...
+    'epoch_session_links_emitted',    0, ...
+    'epoch_session_links_lost',       0, ...
     'skipped_synthetic',              0, ...
     'skipped_no_session_id',          0, ...
     'skipped_no_session_document',    0, ...
@@ -768,7 +773,7 @@ for k = 1:n
             'class_name',   classNameOf(b), ...
             'value_kind',   valueKind, ...
             'epoch_string', first, ...
-            'session_id',   did2.schema.cache.sessionIdOf(b), ...
+            'session_id',   did2.convert.sessionOf(b), ...
             'doc_id',       baseField(b, 'id'), ...
             'datestamp',    creationTime(b));
     catch
@@ -869,6 +874,7 @@ end
 % first place. So the loop is over every hit, not over `rows(k).epoch_string`.
 refusedKeys = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 minted = {};
+epochLinks = {};   % epochSessionLink: each minted epoch's included_in, where membership is stated
 for k = 1:n
     sid = rows(k).session_id;
     for j = 1:numel(epochValues{k})
@@ -903,6 +909,9 @@ for k = 1:n
         body = mintEpoch(es, sid, sessionDocId(sid), rows(k).datestamp);
         epochIdByKey(key) = did2.document.idOf(body);
         minted{end+1} = body; %#ok<AGROW>
+        % the epoch's session link, where membership is stated: validated and
+        % emitted beside the mints, never in `minted` (every entry there is an epoch)
+        epochLinks = [epochLinks, epochSessionLink(body, sessionDocId(sid), sid, rows(k).datestamp)]; %#ok<AGROW>
         indexRows(end+1) = struct('session_id', sid, 'local_identifier', es, ...
             'epoch_document_id', did2.document.idOf(body)); %#ok<AGROW>
     end
@@ -973,7 +982,7 @@ end
 % SEVERAL untied sources of one epoch keep the session anchor too when they
 % all state the same clock list in the same order with identical t0/t1
 % (exact, isequaln); any difference still carries all of them.
-sysIdx = deviceClockIndex(bodies, rows, n);
+sysIdx = deviceClockIndex(bodies, rows, n, result);
 % THE SOURCES READ. An element's slice of an epoch is a v1 `element_epoch`
 % handed on by pass 1 ([retired classes leave V2], Decided by Jess Haley,
 % 2026-10-25, step (1): v1_to_v2 HAND_ON_CLASSES), or, in a batch written
@@ -1140,10 +1149,16 @@ for m = 1:numel(minted)
 end
 for m = 1:numel(minted)
     epochBody = minted{m};
-    key = pairKey(did2.schema.cache.sessionIdOf(epochBody), ...
+    key = pairKey(did2.convert.sessionOf(epochBody), ...
         did2.document.blockOf(epochBody, 'entity').local_identifier);   % either layout
     if ~isKey(clocksByKey, key); continue; end
     sessionDocumentId = depValueOf(epochBody, 'session_id');
+    if isempty(sessionDocumentId)
+        % a stated session ([session membership is stated, not stored]):
+        % mintEpoch wrote no edge, and the session it was given -- what the
+        % edge would name -- is noted outside the body
+        sessionDocumentId = did2.convert.sessionLedger('lookup', epochBody);
+    end
     if isempty(sessionDocumentId)
         % Cannot happen through mintEpoch, which sets it unconditionally --
         % asserted rather than assumed, because a silently unanchored
@@ -1159,7 +1174,7 @@ for m = 1:numel(minted)
         end
     end
     [refs, stats] = epochExtentReferences(entriesHere, ...
-        sessionDocumentId, did2.schema.cache.sessionIdOf(epochBody), creationTime(epochBody), ...
+        sessionDocumentId, did2.convert.sessionOf(epochBody), creationTime(epochBody), ...
         did2.document.idOf(epochBody));
     report.epoch_extent_dev_global_time_carried = ...
         report.epoch_extent_dev_global_time_carried + stats.dev_global_time;
@@ -2003,7 +2018,7 @@ end
 % They are new documents, so they are appended rather than replacing anything,
 % but they must be validated exactly like a mint: an unvalidated extra is a
 % document nobody checked, referenced by a document that did validate.
-rebuildIn = [bodies(changedIdx), extraBodies, minted];
+rebuildIn = [bodies(changedIdx), extraBodies, minted, epochLinks];
 out = did2.convert.v1_to_v2(rebuildIn, ...
     'Validate',      options.Validate, ...
     'SchemaCache',   options.SchemaCache, ...
@@ -2193,6 +2208,18 @@ for j = 1:numel(extentRefIds)
             report.epoch_extent_references_lost + 1;
     end
 end
+% --- append each minted epoch's session link (epochSessionLink) ----------
+% Emitted as the mints are; one that did not survive is counted, since an
+% epoch without it is a member of no session where membership is stated.
+for j = 1:numel(epochLinks)
+    lid = did2.document.idOf(epochLinks{j});
+    if isKey(producedById, lid)
+        docs{end+1} = out.migrated{producedById(lid)}; %#ok<AGROW>
+        report.epoch_session_links_emitted = report.epoch_session_links_emitted + 1;
+    else
+        report.epoch_session_links_lost = report.epoch_session_links_lost + 1;
+    end
+end
 % Keep the index honest: an epoch that did not survive validation is not an
 % epoch anything may point at. Entries that were FOUND (already in the batch)
 % were never rebuilt, so they are kept unconditionally; only the minted ones are
@@ -2297,6 +2324,7 @@ for k = 1:numel(q)
         e = mintEpoch(es, sid, sid, ds);
         epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
+        stamped = [stamped, epochSessionLink(e, sid, sid, ds)]; %#ok<AGROW>
         report.pyraview_deferred_epochs_minted = ...
             report.pyraview_deferred_epochs_minted + 1;
     end
@@ -2473,6 +2501,7 @@ for k = 1:numel(q)
         e = mintEpoch(es, sid, sid, ds);
         epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
+        stamped = [stamped, epochSessionLink(e, sid, sid, ds)]; %#ok<AGROW>
         report.spikewaves_deferred_epochs_minted = ...
             report.spikewaves_deferred_epochs_minted + 1;
     end
@@ -2583,6 +2612,7 @@ for k = 1:numel(q)
         e = mintEpoch(es, sid, sid, ds);
         epochIdByKey(key) = did2.document.idOf(e);
         stamped{end+1} = e; %#ok<AGROW>
+        stamped = [stamped, epochSessionLink(e, sid, sid, ds)]; %#ok<AGROW>
         report.methods_deferred_epochs_minted = report.methods_deferred_epochs_minted + 1;
     end
     if isempty(es) || ~isKey(epochIdByKey, key)
@@ -2753,6 +2783,8 @@ for k = 1:numel(result.migrated)
         end
         sid = baseField(b, 'session_id');
         if isempty(sid); sid = depValueOf(b, 'session_id'); end
+        % a stated session: noted outside the body (did2.convert.sessionLedger)
+        if isempty(sid); sid = did2.convert.sessionLedger('lookup', b); end
         key = pairKey(char(sid), lid);
         if ~isempty(lid) && ~isKey(epochByPair, key)
             epochByPair(key) = char(did2.document.idOf(b));
@@ -2978,6 +3010,34 @@ body = did2.build.document('entity', ...
 if ~strcmp(sessionDocumentId, sessionId) && ~did2.schema.cache.shared().sessionIdIsEdge()
     body = setDep(body, 'session_id', sessionDocumentId);
 end
+end
+
+function rels = epochSessionLink(epochBody, sessionDocumentId, sessionId, datestamp)
+%EPOCHSESSIONLINK The epoch's `included_in` relation to its session, where membership is stated.
+%   {} on a schema that stores the session (did-schema `main`: the epoch's
+%   `session_id` edge says it). Where membership is stated
+%   (did2.schema.cache/sessionIsStated: the flat root declares no
+%   `session_id`), an epoch belongs to the session it is `included_in`
+%   (did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
+%   Haley, 2026-11-30 [session membership is stated, not stored]: "other
+%   documents follow their links (a data body its owner, an epoch
+%   `included_in`, an entity its relations)"; the session index reads it,
+%   did2.database.deriveSessionMembership rule 2). Without it a minted epoch
+%   is a member of no session, and every session-scoped read of it
+%   (member_of_session) finds nothing. `included_in` is schema:isPartOf, as
+%   for a session in a dataset ([membership is included_in on every
+%   schema], 2026-12-10). Its id is derived from the epoch's, so two runs
+%   mint the same relation.
+rels = {};
+if ~did2.schema.cache.shared().sessionIsStated()
+    return;
+end
+epochId = char(did2.document.idOf(epochBody));
+if isempty(datestamp); datestamp = did2.convert.migrationTime(); end
+rels = {did2.build.directedRelation(epochId, char(sessionDocumentId), ...
+    did2.build.term('schema:isPartOf', 'included_in'), ...
+    'Id', did2.convert.mintId('epoch included_in', epochId), ...
+    'SessionId', char(sessionId), 'CreationTimestamp', datestamp, 'Validate', false)};
 end
 
 % ===================== the arming path =================================
@@ -3342,6 +3402,18 @@ for k = 1:numel(bodies)
         deviceOfReader(r) = d;
     end
 end
+% once rigs are stated (did2.convert.statedRigRows; did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
+% statements about the rig]) no configuration names a reader's device: the
+% rig plans do, and the device is the v1 daqsystem's id
+for r = reshape(did2.convert.statedRigRows([], {}), 1, [])
+    if isempty(r.reader_id); continue; end
+    if isKey(deviceOfReader, r.reader_id) && ~strcmp(deviceOfReader(r.reader_id), r.device_id)
+        deviceOfReader(r.reader_id) = '';
+    else
+        deviceOfReader(r.reader_id) = r.device_id;
+    end
+end
 ownerOfEpoch = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:numel(bodies)
     b = bodies{k};
@@ -3420,14 +3492,14 @@ if isfield(b, 'document_class') && isstruct(b.document_class) ...
         && isfield(b.document_class, 'class_name')
     cn = char(b.document_class.class_name);
 end
-e = [];
+et = [];
 if strcmp(cn, 'entity')
-    e = did2.document.blockOf(b, 'entity');   % either layout
+    et = did2.document.entityTypeOf(b);   % either layout, `entity_type` or `type`
 end
-if strcmp(cn, 'entity') && ~isempty(e) && isfield(e, 'type')
+if strcmp(cn, 'entity') && ~isempty(et)
     % by node: the stored name is the ontology label ("recording epoch",
     % "Session"; [vocabulary nodes] L1, L2), the handle is 'epoch', 'session'
-    t = did2.build.vocabularyHandle('entity_type', e.type);
+    t = did2.build.vocabularyHandle('entity_type', et);
     if ~isempty(t); cn = t; end
 elseif strcmp(cn, 'method')
     % its own name (did-schema #88); no alias to the pre-#88 class
@@ -3574,6 +3646,10 @@ if ~isempty(objClass)
     cls = '';
     if isKey(sysIdx.softwareOf, sysId) && isKey(sysIdx.lidOf, sysIdx.softwareOf(sysId))
         cls = regexprep(sysIdx.lidOf(sysIdx.softwareOf(sysId)), '@.*$', '');
+    elseif isfield(sysIdx, 'classOf') && isKey(sysIdx.classOf, sysId)
+        % a stated rig keeps no software entity (T22): its v1 daqsystem's
+        % class, held by the migration and never written
+        cls = sysIdx.classOf(sysId);
     end
     if ~strcmp(cls, objClass); why = 'objectclass is not the system''s class'; return; end
 end
@@ -4386,7 +4462,7 @@ for k = 1:numel(entries)
 end
 end
 
-function idx = deviceClockIndex(bodies, rows, n)
+function idx = deviceClockIndex(bodies, rows, n, result)
 %DEVICECLOCKINDEX What ties an acquisition_epoch to its acquisition system
 %   ([device clocks on one epoch]): acquisition systems by (session, name);
 %   entity local_identifiers by id; `derived_from` parents by child; and the
@@ -4401,6 +4477,9 @@ idx.softwareOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.navOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.manifests = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.deviceOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
+% a stated rig's v1 daqsystem class (did2.convert.statedRigRows system_class):
+% read for the endpoint check only, never written ([tenets T21 and T22])
+idx.classOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:n
     b = bodies{k};
     if ~isstruct(b); continue; end
@@ -4468,6 +4547,23 @@ for k = 1:n
             else
                 idx.probemap(key) = got;
             end
+    end
+end
+% once rigs are stated, each converted rig stands in for its configuration:
+% its device is the system (its id is the v1 daqsystem's), named by the rig
+% name, reading its v1 navigator (did2.convert.statedRigRows; [DAQ setup is
+% statements about the rig], [rig v1 ids go to their assertions], Jess Haley,
+% 2026-12-10/11)
+for r = reshape(did2.convert.statedRigRows(result, {}), 1, [])
+    id = r.device_id;
+    if ~isempty(r.navigator_id); idx.navOf(id) = r.navigator_id; end
+    if isfield(r, 'system_class') && ~isempty(r.system_class); idx.classOf(id) = r.system_class; end
+    idx.deviceOf(id) = id;
+    key = pairKey(r.session_id, r.name);
+    if isKey(idx.systems, key)
+        idx.systems(key) = unique([idx.systems(key), {id}]);
+    else
+        idx.systems(key) = {id};
     end
 end
 end
@@ -4618,7 +4714,7 @@ if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
         || isfield(b.base, 'session_id')
     return;
 end
-sid = did2.schema.cache.sessionIdOf(b);
+sid = did2.convert.sessionOf(b);
 if ~isempty(sid)
     b.base.session_id = sid;
 end

@@ -671,7 +671,7 @@ for k = 1:nPlanes
     bodyOpts = {'DatumOrder', 'F', 'Notes', desc};
     fname = sourceFileName(preBody);
     if ~isempty(fname)
-        bodyOpts = [bodyOpts, {'Fields', struct('filename', fname)}]; %#ok<AGROW>
+        bodyOpts = [bodyOpts, {'Fields', struct(did2.schema.renamedField('data_body', 'filename'), fname)}]; %#ok<AGROW>
     end
     [b, dt, sdt] = jNgridBody(preBody, statementIds{k}, ...
         sprintf('migrated_receptive_field_plane_%d', k), axisLabels, ...
@@ -821,6 +821,19 @@ function sequence = stimulusSequence(hrc)
 %   `frameTimes` is a BLOCK-LEVEL field, so universalRenames snake_cases it to
 %   `frame_times`. Both spellings are read, per the standing rule -- the cost
 %   is one line and the failure it prevents is a silent drop of 3,360 values.
+%
+%   THE COPY IS KEPT HERE, ALWAYS. Decided by Jess Haley, 2026-12-12 [hartley
+%   frame times rebuilt once the file is readable] (did-schema
+%   did_v2_go_forward_class_audit.md): "[calculator gaps closed] (3) applies
+%   only when the presentation's presentation_time.bin can be read. While it
+%   cannot, the frame-time copy is kept, as [hartley copies kept while files
+%   absent] decided. The rebuild from the stimulator's frame-event
+%   observations, and the carry of any calculation whose rebuild does not
+%   match, run in NDI-matlab's second pass." This pass reads no
+%   presentation_time.bin (a per-document migrator sees no file), so the
+%   condition never holds here and the copy is written; NDI-matlab's second
+%   pass (ndi.migrate.internal.hartleyFrameTimes) drops it once the file was
+%   read and its frame events rebuild it.
 sequence = struct();
 frameTimes = fieldOr(hrc, 'frame_times', fieldOr(hrc, 'frameTimes', []));
 if ~isempty(frameTimes)

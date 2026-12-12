@@ -85,6 +85,8 @@ function testTheCopyHasNoSessionId(testCase)
 c = did2.schema.cache.shared();
 verifyTrue(testCase, c.isFlat());
 verifyFalse(testCase, c.sessionIdIsEdge());
+verifyTrue(testCase, c.sessionIsStated(), ...
+    'flat with no session_id: the builder and the migration write none');
 verifyEqual(testCase, testCase.TestData.db.sessionMembershipMode(), 'stated');
 end
 
@@ -262,8 +264,54 @@ db.remove({'O3', 'R_part', 'not_stored'});
 verifyFalse(testCase, db.has('O3'));
 verifyFalse(testCase, db.has('R_part'));
 verifyEqual(testCase, db.count(), 23);
-verifyEqual(testCase, db.sessionsOf('C'), {});
+% with no interaction naming it, C is walked ([session index walks
+% relations], [relations place by link and by containment], Jess Haley,
+% 2026-12-11): M is located_in C, so C, its parent, is in M's sessions, and C
+% is part_of M, a containment row, so C is in M's sessions (before the
+% decision: none)
+verifyEqual(testCase, db.sessionsOf('C'), db.sessionsOf('M'));
+verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'});
 verifyTrue(testCase, db.verifySessionMembership().same);
+end
+
+function testAMembershipChangeDropsTheDerivedRowsThatReadIt(testCase)
+% A derived row records the documents its answer was read from, read through
+% a session's search (member_of_session). Adding O5, an interaction naming C
+% in S1, writes no C, but changes C's sessions ({S2} -> {S1, S2}): the rows
+% recording C are dropped, as a write of C would drop them; a row recording
+% only M, whose sessions do not change, is kept. Both upkeeps: incremental
+% (threshold lifted) and the full rebuild one add of 1 in 25 documents makes
+% ([the session index rebuilds past 1% of an add]). NDI-matlab Dab run
+% 48964267403 (epochIndexEquivalence): a reader row read while a stated
+% rig's device was removed outlived the device's re-adding.
+for how = {'incremental', 'rebuild'}
+    f = [tempname() '.sqlite'];   % a database of its own for each upkeep
+    db = did2.database.sqlitedb(f);
+    testCase.addTeardown(@() closeAndDelete(db, f));
+    if strcmp(how{1}, 'incremental')
+        db.testHookSetRebuildThreshold(Inf, Inf);
+    else
+        db.testHookSetRebuildThreshold(0.01, 200);
+    end
+    db.add(graph(), 'Validate', false);
+    verifyEqual(testCase, db.sessionsOf('C'), {'S2'});
+    db.derivedPut('ns', 'scope', 'readsC', '{"x":1}', 'v1', {'C'});
+    db.derivedPut('ns', 'scope', 'readsM', '{"x":2}', 'v1', {'M'});
+    before = db.testHookMembershipUpkeep();
+    db.add(flat('O5', 'observation', {'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'C', 'frame_id', 'S1'}), 'Validate', false);
+    after = db.testHookMembershipUpkeep();
+    if strcmp(how{1}, 'incremental')
+        verifyEqual(testCase, after.incremental, before.incremental + 1, how{1});
+    else
+        verifyEqual(testCase, after.full, before.full + 1, how{1});
+    end
+    verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'}, how{1});
+    verifyEmpty(testCase, db.derivedGet('ns', 'scope', 'readsC', 'v1'), ...
+        [how{1} ': the row that read C, whose sessions changed, is dropped']);
+    verifyEqual(testCase, db.derivedGet('ns', 'scope', 'readsM', 'v1'), '{"x":2}', ...
+        [how{1} ': the row that read only M, whose sessions did not change, is kept']);
+end
 end
 
 function testAnAddReachesOtherDocuments(testCase)
@@ -284,7 +332,11 @@ db = testCase.TestData.db;
 db.add(graph(), 'Validate', false);
 db.remove('O3');   % the only interaction naming C
 verifyEqual(testCase, db.sessionsOf('O3'), {});
-verifyEqual(testCase, db.sessionsOf('C'), {});
+% C is then walked to M's sessions: the parent of located_in from M, and the
+% child of part_of to M ([session index walks relations], [relations place by
+% link and by containment], Jess Haley, 2026-12-11; before them, none)
+verifyEqual(testCase, db.sessionsOf('C'), db.sessionsOf('M'));
+verifyEqual(testCase, db.sessionsOf('C'), {'S1', 'S2'});
 verifyFalse(testCase, any(strcmp(db.sessionMembers('S2'), 'O3')));
 end
 
@@ -515,6 +567,29 @@ verifyEqual(testCase, db.searchIds(did2.query('base.session_id', 'exact_string',
     {'aaaa1111bbbb2222_sessionstated_v1'});
 end
 
+% ---- an inline time's frame ----
+
+function testAnInlineFramedInteractionIsFoundByItsFrame(testCase)
+% [an interaction's time is shared or inline, and names its frame] (Jess
+% Haley, 2026-12-10): an interaction with an inline time names its frame by
+% its own `frame_id`; it belongs to the frame's session (O2, O3 in S2; O5
+% on the epoch EP1, so in EP1's session S1) and a frame query finds it
+% beside the shared times framed there
+db = testCase.TestData.db;
+db.add([graph(), {flat('O5', 'observation', {'interaction', 'statement', 'base'}, ...
+    {'entity_id', 'M', 'frame_id', 'EP1'}, 'time_reference', ...
+    struct('value', reading(1, 2)))}], 'Validate', false);
+verifyEqual(testCase, db.sessionsOf('O5'), {'S1'}, 'an epoch frame: the epoch''s session');
+verifyEqual(testCase, db.sessionsOf('O2'), {'S2'}, 'a session frame: that session');
+onS2 = sort(db.searchIds(did2.query('', 'depends_on', 'frame_id', 'S2')));
+verifyEqual(testCase, rowSorted(onS2), {'O2', 'O3', 'T_S2'}, ...
+    'the inline-framed interactions and the shared time framed by S2');
+onEp = sort(db.searchIds(did2.query('', 'depends_on', 'frame_id', 'EP1')));
+verifyEqual(testCase, rowSorted(onEp), {'O5', 'T_e'});
+inS1 = db.searchIds(did2.query('', 'member_of_session', 'S1'));
+verifyTrue(testCase, any(strcmp(inS1, 'O5')), 'the session query finds it too');
+end
+
 % ---- report only ----
 
 function testTheCheckComparesWithSessionId(testCase)
@@ -528,6 +603,36 @@ verifyEqual(testCase, report.agree, 1);
 verifyEqual(testCase, report.derived_only, numel(unique(rowKeysDocs(expectedRows()))) - 1);
 verifyEqual(testCase, report.agree + report.agree_and_more + report.differ + ...
     report.derived_none + report.derived_only + report.neither, report.documents);
+% [dataset-level documents have no session membership] (Jess Haley,
+% 2026-12-10): a v2 document with no session is an orphan unless its kind
+% is on the registry's closed list. Of the graph's documents with none, DS
+% (the dataset) is listed; P (a device no interaction names), O4 (an
+% interaction framed on the dataset) and the times on the dataset or on no
+% frame (T_d, T_r, T_x) are not
+o = report.orphans;
+verifyTrue(testCase, o.measured, 'the fixture registry lists the kinds');
+verifyEqual(testCase, o.documents, numel(g), 'the denominator');
+verifyEqual(testCase, o.v1_not_checked, 1);
+verifyEqual(testCase, o.session_less, 1);
+verifyEqual(testCase, rowSorted(o.orphan_ids), {'O4', 'P', 'T_d', 'T_r', 'T_x'});
+verifyEqual(testCase, o.orphans, 5);
+verifyEqual(testCase, o.with_membership + o.session_less + o.orphans, o.checked);
+end
+
+function testDatasetLevelKindsAreNotOrphans(testCase)
+% a person, software and a method no session uses are dataset-level, not
+% orphans; an organism no interaction names is an orphan
+db = testCase.TestData.db;
+ent = {'base'};
+docs = [graph(), {flat('PER', 'entity', ent, {}, 'type', term('NCIT:C25190', 'Person')), ...
+    flat('SWX', 'entity', ent, {}, 'type', term('IAO:0000010', 'software')), ...
+    flat('MTX', 'method', ent, {}), ...
+    flat('ORG', 'entity', ent, {}, 'type', term('COB:0000022', 'organism'))}];
+db.add(docs, 'Validate', false);
+o = db.checkSessionMembership('Quiet', true).orphans;
+verifyEqual(testCase, o.session_less, 4, 'DS, PER, SWX, MTX');
+verifyTrue(testCase, any(strcmp(o.orphan_ids, 'ORG')));
+verifyFalse(testCase, any(ismember({'DS', 'PER', 'SWX', 'MTX'}, o.orphan_ids)));
 end
 
 % ---- the random sequence ----
@@ -810,15 +915,27 @@ v = struct('start', struct('seconds', s), 'end', struct('seconds', e));
 end
 
 function txt = bindingRegistry()
+% each row's `passes` and its `places_child_in_parent_sessions` ([session
+% placement is its own column], [relations place by link and by
+% containment], Jess Haley, 2026-12-11)
 rows = {
-    'BFO:0000050', 'part of', 'assertions'
-    'RO:0001025', 'located in', 'context'
-    'RO:0002350', 'member of', 'distributive'
-    'schema:isPartOf', 'isPartOf', 'nothing'
+    'BFO:0000050', 'part of', 'assertions', true
+    'RO:0001025', 'located in', 'context', true
+    'RO:0002350', 'member of', 'distributive', false
+    'schema:isPartOf', 'isPartOf', 'nothing', false
     };
 rb = struct('relation', cellfun(@(n, m) struct('node', n, 'name', m), rows(:, 1), rows(:, 2), ...
-    'UniformOutput', false), 'class', 'directed_relation', 'passes', rows(:, 3));
-txt = jsonencode(struct('relation_bindings', {reshape(rb, 1, [])}), 'PrettyPrint', true);
+    'UniformOutput', false), 'class', 'directed_relation', 'passes', rows(:, 3), ...
+    'places_child_in_parent_sessions', rows(:, 4));
+% did-schema's closed list of session-less kinds ([dataset-level documents
+% have no session membership], Jess Haley, 2026-12-10)
+t = @(node, name) struct('entity_type', struct('node', node, 'name', name));
+sl = {t('NCIT:C47824', 'Data Set'), t('NCIT:C25190', 'Person'), ...
+    t('OBI:0000245', 'organization'), t('NCIT:C16644', 'Grant'), ...
+    t('IAO:0000311', 'publication'), t('IAO:0000010', 'software'), ...
+    struct('class_name', 'method')};
+txt = jsonencode(struct('relation_bindings', {reshape(rb, 1, [])}, ...
+    'session_less_kinds', {sl}), 'PrettyPrint', true);
 end
 
 function b = makeV1Body(id, sid)

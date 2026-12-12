@@ -94,7 +94,7 @@ hit = strcmp(ids, v1Id);
 assertEqual(testCase, nnz(hit), 1, sprintf('one document has the v1 id %s', v1Id));
 g = docs{hit};
 assertTrue(testCase, ~isempty(did2.document.blockOf(g, 'entity')), sprintf('%s is not the pipeline entity', v1Id));
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.blockOf(g, 'entity').type), 'group');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(g)), 'group');
 orders = [];
 steps = {};
 for k = 1:numel(docs)
@@ -674,9 +674,9 @@ mp = settingsMethod(testCase, out);
 sw = onlyClass(testCase, out, 'software');
 verifyEqual(testCase, sw.get('entity.name'), 'ndi_app_spikeextractor');
 verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi_app_spikeextractor@1.2.3');
-verifyEqual(testCase, depValue(sw, 'session_id'), 'sess_A');
+verifyEqual(testCase, did2.unittest.helpers.sessionRead(sw, depValue(sw, 'session_id')), 'sess_A');
 verifyEqual(testCase, depValue(mp, 'software_id'), sw.get('base.id'));
-verifyEqual(testCase, cellstr(sw.get('entity.global_identifier')), ...
+verifyEqual(testCase, cellstr(sw.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier'))), ...
     {'https://github.com/VH-Lab/NDI-matlab'});
 end
 
@@ -725,6 +725,17 @@ function testNoSoftwareIsMintedWithoutASessionToHangItOn(testCase)
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 restore = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));  %#ok<NASGU>
 out = runJ(extractionBody('sep_14', 'default', ''));
+if did2.schema.cache.shared().sessionIsStated()
+    % [session membership is stated, not stored] (Jess Haley, 2026-11-30):
+    % no document stores a session, so the builder does not require one, and
+    % a method and a software entity are kinds with no session membership
+    % ([dataset-level documents have no session membership], Jess Haley,
+    % 2026-12-10). The premise above (a required session_id edge) does not
+    % hold: the document is not quarantined for a missing session.
+    verifyEmpty(testCase, out.quarantine, 'no session is required where membership is stated');
+    verifyNotEmpty(testCase, out.migrated);
+    return;
+end
 verifyEmpty(testCase, out.migrated);
 verifyEqual(testCase, numel(out.quarantine), 1);
 verifyNotEmpty(testCase, regexp(out.quarantine(1).reason, 'SessionId', 'once'));

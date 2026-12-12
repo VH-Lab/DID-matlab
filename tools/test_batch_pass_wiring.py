@@ -165,6 +165,16 @@ NO_REPORT_YET = {}
 # Seven real counters that reached the artifact and stopped there. The debt
 # list shrank; it did not get a longer set of excuses.
 NOT_RENDERED_YET = {
+    "image_label_consumption": {
+        # map_label_ids, consumed_ids ([an image's label is its variable],
+        #     [labelled masks migrate; maps wait for the dataset map], Jess
+        #     Haley, 2026-12-11/12) -- NOT COUNTERS: the ids (at most 50) of
+        #     the map labels kept and the labels consumed. Their counts are
+        #     rendered as `kept_map` and `consumed`; a rollup cannot sum ids,
+        #     which are read from the artifact.
+        "map_label_ids",
+        "consumed_ids",
+    },
     "region_part_resolution": {
         # duplicate_ids_differing (VH-Lab/DID-matlab #488) -- NOT A COUNTER:
         #     the ids (at most 50) whose copies still differ. Its count is

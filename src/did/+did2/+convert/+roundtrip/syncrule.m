@@ -81,6 +81,11 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), CLASS)
 end
 % the systems the from / to edges name are claimed first; daqParts places
 % the configuration and its software, and finds no role for anything else
+if ~any(cellfun(@(b) strcmp(classNameOf(b), 'clock_alignment_configuration'), bodies)) ...
+        && did2.convert.rigsAreStated()
+    [v1, spec] = statedRule(bodies, ctx);
+    return;
+end
 cfg = [];
 for k = 1:numel(bodies)
     if strcmp(classNameOf(bodies{k}), 'clock_alignment_configuration')
@@ -127,6 +132,15 @@ if ~isempty(cfg)
             continue;
         end
         spec.unplaced{end+1} = sprintf('%s names no acquisition_system among the documents', role{1}{1}); %#ok<AGROW>
+    end
+end
+% the rig relation a filefind rule states ([rig clock alignment shape],
+% [clock alignment terms], Jess Haley, 2026-12-11) restates the rule's rigs
+% and setting while the configuration is still written beside it
+for k = 1:numel(bodies)
+    if strcmp(classNameOf(bodies{k}), 'directed_relation') ...
+            && contains(jsonencode(bodies{k}), '"temporally aligned with"')
+        claimed(k) = true;
     end
 end
 [doc, ~, swName, spec] = daqParts(bodies(~claimed), 'clock_alignment_configuration', spec, ctx);
@@ -269,4 +283,120 @@ if isfield(s, steps{1}) && isstruct(s.(steps{1})) && isscalar(s.(steps{1}))
     inner = s.(steps{1});
 end
 s.(steps{1}) = setPath(inner, steps(2:end), v);
+end
+
+function [v1, spec] = statedRule(bodies, ctx)
+%STATEDRULE Rebuild a v1 sync rule from the device relations it became.
+%
+%   Once rigs are stated (did2.convert.rigsAreStated) a v1 rule is one
+%   "temporally aligned with" relation (filefind) or one per pair of the
+%   session's devices (filematch), the first keeping the rule's id
+%   (migrators_j.syncrule; [rig clock alignment shape], [every device pair
+%   aligned], [rig v1 ids by own file; syncgraph rebuilt], Jess Haley,
+%   2026-12-11). The rule's class is the technique's rule (EMPTY:0000558
+%   synchronization file -> ndi.time.syncrule.filefind, EMPTY:0000557 shared
+%   recording file -> ndi.time.syncrule.filematch), chosen in code as NDI
+%   does (T22); number_fullpath_matches is the method's EMPTY:0000431
+%   parameter; a filefind rule's daqsystem1 and daqsystem2 are its child's and
+%   parent's device names. Its syncfilename is not stored ([rig clock
+%   alignment shape] (2): "NDI finds the file among the child rig's epoch
+%   files by its format term"), so it is rebuilt the same way: the file name
+%   of the child device's "linear clock mapping text format" (EMPTY:0000555)
+%   file pattern (clockFileName).
+spec = emptySpec();
+v1 = struct();
+rels = bodies(cellfun(@(b) strcmp(classNameOf(b), 'directed_relation'), bodies));
+for k = find(~cellfun(@(b) strcmp(classNameOf(b), 'directed_relation'), bodies))
+    spec.unplaced{end+1} = sprintf('emitted document %d (%s) has no role in a v1 syncrule', ...
+        k, classNameOf(bodies{k})); %#ok<AGROW>
+end
+if isempty(rels)
+    spec.unplaced{end+1} = 'no device relation was emitted';
+    return;
+end
+r = rels{1};
+base = rebuildBase(r);
+txt = jsonencode(r);
+params = struct();
+n = methodCount(r);
+if ~isempty(n)
+    params.number_fullpath_matches = n;
+end
+if contains(txt, 'EMPTY:0000558')
+    cls = 'ndi.time.syncrule.filefind';
+    params.syncfilename = clockFileName(edgeIds(r, 'child_id'), ctx);
+    params.daqsystem1 = deviceName(edgeIds(r, 'child_id'), bodies, ctx);
+    params.daqsystem2 = deviceName(edgeIds(r, 'parent_id'), bodies, ctx);
+elseif contains(txt, 'EMPTY:0000557')
+    cls = 'ndi.time.syncrule.filematch';
+else
+    cls = '';
+    spec.unplaced{end+1} = 'the device relation names no known clock alignment technique';
+end
+v1.document_class = struct('class_name', 'syncrule');
+v1.base = struct('id', base.id, 'session_id', base.session_id, 'name', '', ...
+    'datestamp', base.datestamp);
+v1.syncrule = struct('ndi_syncrule_class', cls, 'parameters', params);
+end
+
+function n = methodCount(r)
+% the EMPTY:0000431 "minimum matching file paths" count of the relation's method
+n = [];
+m = getIn(r, 'method');
+if isempty(m)
+    m = getIn(did2.document.blockOf(r, 'relation'), 'method');
+end
+p = getIn(m, 'parameters');
+if iscell(p); p = [p{:}]; end
+if ~isstruct(p)
+    return;
+end
+for k = 1:numel(p)
+    if contains(jsonencode(p(k)), 'EMPTY:0000431')
+        for f = {'count', 'numeric', 'value'}
+            if isfield(p(k), f{1}) && isnumeric(p(k).(f{1})) && ~isempty(p(k).(f{1}))
+                n = double(p(k).(f{1}));
+                return;
+            end
+        end
+    end
+end
+end
+
+function name = deviceName(ids, bodies, ctx)
+name = '';
+if isempty(ids); return; end
+d = [];
+for k = 1:numel(bodies)
+    if strcmp(char(did2.document.idOf(bodies{k})), ids{1}); d = bodies{k}; break; end
+end
+if isempty(d); d = ctxDoc(ctx, ids{1}); end
+if ~isempty(d)
+    name = fieldText(did2.document.blockOf(d, 'entity'), 'name');
+end
+end
+
+function f = clockFileName(childIds, ctx)
+% the file name in the child device's EMPTY:0000555 epoch file pattern: its
+% last path segment with the I-Regexp escapes removed ('' when none is single)
+f = '';
+if isempty(childIds) || isempty(ctx); return; end
+hits = {};
+for k = ctxReferrers(ctx, childIds{1})
+    b = ctx.docs{k};
+    if ~strcmp(classNameOf(b), 'assertion'); continue; end
+    txt = jsonencode(b);
+    if ~contains(txt, 'EMPTY:0000548') || ~contains(txt, 'EMPTY:0000555'); continue; end
+    c = getIn(b, 'conditions');
+    if isempty(c); c = getIn(did2.document.blockOf(b, 'statement'), 'conditions'); end
+    if iscell(c); c = [c{:}]; end
+    if isstruct(c) && isscalar(c) && isfield(c, 'text')
+        hits{end+1} = char(c.text); %#ok<AGROW>
+    end
+end
+if ~isscalar(hits); return; end
+p = hits{1};
+slash = find(p == '/', 1, 'last');
+if ~isempty(slash); p = p(slash+1:end); end
+f = regexprep(p, '\\(.)', '$1');
 end

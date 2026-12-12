@@ -181,6 +181,11 @@ if isempty(ent)
     return;
 end
 [base, entity] = rebuildBase(ent);
+if isstruct(entity) && isfield(entity, 'entity_type') && ~isfield(entity, 'type')
+    % the entity's type, read below as `type`: `entity_type` once did-schema
+    % renames it ([timestamps, entity_type and text_kind], Jess Haley, 2026-12-01)
+    entity.type = entity.entity_type;
+end
 [name, reference, apart] = did2.convert.elementNameReferenceApart( ...
     fieldText(entity, 'name'), fieldText(entity, 'local_identifier'));
 baseName = '';

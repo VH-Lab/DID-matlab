@@ -1,4 +1,4 @@
-function checkRules(cache, className, doc, chain, raw)
+function checkRules(cache, className, doc, chain, raw, written)
 %CHECKRULES The cross-field checks a per-field check cannot make.
 %
 %   checkRules(CACHE, CLASSNAME, DOC, CHAIN) raises did2:build:ruleViolated when DOC
@@ -10,6 +10,14 @@ function checkRules(cache, className, doc, chain, raw)
 %   `value` (and `external` to `data_body`) for the rules below; RAW is DOC
 %   when not given. Only one_kind_cell reads it: it is about the cell's own
 %   name.
+%
+%   checkRules(CACHE, CLASSNAME, DOC, CHAIN, RAW, WRITTEN) also gives the
+%   document as it is written (flattened on a flat schema), WRITTEN being DOC
+%   when not given. The migration report's gaps are read from it: they are
+%   filed under the written document's id and in its field paths
+%   (did2.build.gapPath), and on a flat schema DOC is a view of blocks whose
+%   root block is `document`, not `base`, so did2.document.idOf finds no id
+%   in it and every reported gap would read as absent.
 %
 %   1. THE SCHEMA'S OWN `rules`, read from every class in the chain. Each rule
 %      the builder can check is implemented below BY NAME. A rule name the
@@ -209,6 +217,35 @@ function checkRules(cache, className, doc, chain, raw)
 %        require_inherited        a class's `require_inherited` list: an
 %                                 inherited optional field or edge the class
 %                                 makes required
+%   The one-canonical-slot rules (Decided by Jess Haley, 2026-11-17 [one
+%   shape for measured numbers], did-schema did_v2_numeric_shape_plan.md:
+%   "Kept: concentration: exactly one canonical field filled"; the rule NAMES
+%   are Proposed (not decided)). They land here before did-schema declares
+%   them on concentration, dose and formulation (siblings first):
+%        one_canonical_slot       no cell in the document's value fills more
+%                                 than one canonical slot of a several-slot
+%                                 cell: a concentration's (the `canonical`
+%                                 list of did-schema concentration.json) or
+%                                 an amount per body mass (grams_per_gram,
+%                                 liters_per_gram, moles_per_gram). A cell
+%                                 that fills none is the canonical check's
+%                                 (did2.schema.cache: absent only when the
+%                                 migration report lists the gap), so the
+%                                 two together make "exactly one"
+%        osmolarity_osmolar_slot  a formulation's `osmolarity` fills only
+%                                 the `osmolar` slot of its concentration
+%                                 cell (did-schema formulation.json: "the
+%                                 finished mixture's osmolarity (the
+%                                 `osmolar` slot)")
+%
+%   clock_owner_with_inline_time (the rule NAME is Proposed (not decided)):
+%   an interaction's `clock_owner_id` is "for an inline `time_reference`
+%   only" (did-schema interaction.json, [frame lives on the time]: an inline
+%   time carries its own edges; a shared time's owner is on the shared
+%   `time_reference` document). An interaction naming a `clock_owner_id`
+%   with no inline time is refused. It lands here before did-schema declares
+%   it on `interaction` (siblings first).
+%
 %   (Schema rules ingredients_match_edges and ingredient_in_formulation, did-schema
 %   dose.json 2026-10-21: the first is checked; the second needs the formulation
 %   document and is left to a batch check, by name.)
@@ -224,6 +261,7 @@ arguments
     doc (1,1) struct
     chain = {}
     raw = []
+    written = []
 end
 
 if isempty(chain)
@@ -231,6 +269,9 @@ if isempty(chain)
 end
 if isempty(raw)
     raw = doc;
+end
+if isempty(written)
+    written = doc;
 end
 blocks = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
 edgeNames = {};
@@ -309,7 +350,7 @@ for c = 1:numel(chain)
                 if ~isTrue(findField(doc, blocks, 'data_body')) ...
                         && isBlankValue(findField(doc, blocks, 'value')) ...
                         && ~hasEdge(doc, 'value_id') ...
-                        && ~did2.schema.reportedGapNamesValue(doc)
+                        && ~did2.schema.reportedGapNamesValue(written)
                     violated(ruleName, className, ...
                         ['`value` is empty, `data_body` is not true and ' ...
                          'the migration report lists no gap for it: the value is neither ' ...
@@ -425,6 +466,12 @@ for c = 1:numel(chain)
                 continue;
             case 'fit_metric_unit'
                 fitMetricUnit(doc, blocks, ruleName, className);
+            case 'one_canonical_slot'
+                % [one shape for measured numbers]: see the header
+                oneCanonicalSlot(cache, findField(doc, blocks, 'value'), ruleName, className);
+            case 'osmolarity_osmolar_slot'
+                % did-schema formulation.json `osmolarity`: see the header
+                osmolaritySlot(cache, findField(doc, blocks, 'value'), ruleName, className);
             case 'fit_symbols_named'
                 % [a fit with an equation names every symbol] (Decided by
                 % Jess Haley, 2026-12-03; the rule name is Proposed (not
@@ -433,10 +480,11 @@ for c = 1:numel(chain)
             case {'absolute_reading_no_origin', 'reading_one_epoch_frame', ...
                     'reading_end_not_before_start', 'origin_acyclic', ...
                     'time_shared_or_inline', 'assertion_no_time', ...
-                    'interaction_has_time', 'origin_relation_with_frame_or_origin'}
+                    'interaction_has_time', 'origin_relation_with_frame_or_origin', ...
+                    'clock_owner_with_inline_time'}
                 % Jess Haley 2026-11-30 [time combinations refused by rule]:
                 % the per-document halves (see the header and timeRule)
-                timeRule(doc, ruleName, className);
+                timeRule(doc, ruleName, className, written);
             case 'one_kind_cell'
                 % [a quantity cell is named for its kind] (Jess Haley,
                 % 2026-12-02): see the header
@@ -498,7 +546,7 @@ if isstruct(conditions)
             sprintf('%s condition %d', className, k));
         n = valueCount(conditions(k), given{1});
         if n == 0 && strcmp(given{1}, 'quantity') ...
-                && canonicalListedAsGap(doc, conditions(k).quantity, k)
+                && canonicalListedAsGap(written, conditions(k).quantity, k)
             % [missing facts are needs info] (Jess Haley, 2026-10-29),
             % [canonical absent only as needs info] (2026-10-30) and [gap
             % accepted when the report lists it] (2026-11-01), did-schema
@@ -510,7 +558,7 @@ if isstruct(conditions)
             n = 1;
         end
         if n == 0 && strcmp(given{1}, 'numeric') ...
-                && numericListedAsGap(doc, conditions(k), k)
+                && numericListedAsGap(written, conditions(k), k)
             % the same in the new numeric shape: `numeric` absent, the
             % source_numeric kept, the gap <block>.conditions(K).numeric
             n = 1;
@@ -1190,13 +1238,25 @@ covs = findField(doc, a6, 'covariates');
 if ~isstruct(covs) || ~isfield(covs, 'variable')
     return;
 end
+% the fit lists: a tuning value's (`value.model_fit`), or, [one real class per
+% calculator] (Decided by Jess Haley, 2026-12-11), a named calculator's own
+% result field holding `model_fit` in its class block
+lists = {};
 for b = 1:numel(blocks)
     block = doc.(blocks{b});
-    if ~isstruct(block) || ~isscalar(block) || ~isfield(block, 'value') ...
-            || ~isstruct(block.value) || ~isscalar(block.value) || ~isfield(block.value, 'model_fit')
+    if ~isstruct(block) || ~isscalar(block)
         continue;
     end
-    fits = block.value.model_fit;
+    fns = fieldnames(block);
+    for j = 1:numel(fns)
+        r = block.(fns{j});
+        if isstruct(r) && isscalar(r) && isfield(r, 'model_fit')
+            lists{end+1} = r.model_fit; %#ok<AGROW>
+        end
+    end
+end
+for b = 1:numel(lists)
+    fits = lists{b};
     if iscell(fits); fits = [fits{:}]; end
     if ~isstruct(fits)
         continue;
@@ -1256,6 +1316,28 @@ for b = 1:numel(blocks)
         values{end+1} = block.value; %#ok<AGROW>
     end
 end
+% [one real class per calculator] (Decided by Jess Haley, 2026-12-11,
+% did-schema did_v2_go_forward_class_audit.md): a named tuning calculator's
+% fits are in its own result field (orientation_direction_tuning, ...), a
+% struct holding `model_fit` in the class's block (flat: at the top level)
+holders = {doc};
+for b = 1:numel(blocks)
+    holders{end+1} = doc.(blocks{b}); %#ok<AGROW>
+end
+for h = 1:numel(holders)
+    hb = holders{h};
+    if ~isstruct(hb) || ~isscalar(hb)
+        continue;
+    end
+    fns = fieldnames(hb);
+    for j = 1:numel(fns)
+        r = hb.(fns{j});
+        if ~strcmp(fns{j}, 'value') && isstruct(r) && isscalar(r) && isfield(r, 'model_fit') ...
+                && ~isfield(r, 'mean')
+            did2.build.checkFitSymbolsNamed(r.model_fit, [className ' ' fns{j} '.model_fit']);
+        end
+    end
+end
 for k = 1:numel(values)
     v = values{k};
     if ~isstruct(v) || ~isscalar(v)
@@ -1269,12 +1351,15 @@ for k = 1:numel(values)
 end
 end
 
-function timeRule(doc, ruleName, className)
+function timeRule(doc, ruleName, className, written)
 %TIMERULE The per-document halves of the time-model rules (Decided by Jess
 %   Haley, 2026-11-30 [time combinations refused by rule], did-schema
 %   did_v2_go_forward_class_audit.md; #306). The time and its reading are
 %   read by private/timeReading; the edges are DOC's own. The halves that need
-%   another document are did2.build.checkTimeOrigins.
+%   another document are did2.build.checkTimeOrigins. The document's own id
+%   is read from WRITTEN (the document as written): on a flat schema DOC is a
+%   view of blocks whose root block is `document`, where
+%   did2.document.idOf finds no id.
 t = timeReading(doc);
 switch ruleName
     case 'absolute_reading_no_origin'
@@ -1301,7 +1386,7 @@ switch ruleName
         readingEndNotBeforeStart(t, ruleName, className);
     case 'origin_acyclic'
         % the one loop one document shows: an origin that is itself
-        me = did2.document.idOf(doc);
+        me = did2.document.idOf(written);
         if ~isempty(me) && any(strcmp(edgeIdsOf(doc, 'origin_id'), me))
             violated(ruleName, className, sprintf( ...
                 'the time''s `origin_id` names the document itself (%s); a time does not count from itself.', me));
@@ -1338,6 +1423,17 @@ switch ruleName
             violated(ruleName, className, ...
                 ['the interaction has no time: give a shared time (`time_reference_id`) ' ...
                  'or an inline `time_reference`.']);
+        end
+    case 'clock_owner_with_inline_time'
+        % did-schema interaction.json `clock_owner_id`: "For an inline
+        % `time_reference` only" ([frame lives on the time]); a shared time
+        % names its owner on its own document. The rule name is Proposed (not
+        % decided).
+        if ~t.inline && hasEdge(doc, 'clock_owner_id')
+            violated(ruleName, className, ...
+                ['the interaction names a `clock_owner_id` but has no inline ' ...
+                 '`time_reference`: the owner of a shared time is an edge of the ' ...
+                 'shared `time_reference` document.']);
         end
     case 'origin_relation_with_frame_or_origin'
         % Decided by Jess Haley, 2026-12-02 [a bare date-time has no frame and
@@ -1519,6 +1615,76 @@ function tf = isValueKindName(cache, name)
 % is NAME the name of a value kind (a class descending from `value`)
 tf = ~strcmp(name, 'value') && cache.hasClass(name) ...
     && any(strcmp(cache.superclasses(name), 'value'));
+end
+
+function groups = canonicalSlotGroups(cache)
+% the slot names of each several-slot cell: a concentration's canonical list
+% (read from the schema, so a renamed slot follows it) and an amount per
+% body mass's three slots (did-schema dose.json)
+groups = {{'grams_per_gram', 'liters_per_gram', 'moles_per_gram'}};
+if cache.hasClass('concentration')
+    c = cache.getClass('concentration');
+    if isfield(c, 'canonical') && ~isempty(c.canonical)
+        defs = c.canonical;
+        if isstruct(defs); defs = num2cell(defs); end
+        names = {};
+        for k = 1:numel(defs)
+            if isstruct(defs{k}) && isfield(defs{k}, 'field')
+                names{end+1} = char(defs{k}.field); %#ok<AGROW>
+            end
+        end
+        if numel(names) > 1
+            groups{end+1} = names;
+        end
+    end
+end
+end
+
+function oneCanonicalSlot(cache, v, ruleName, className)
+% every struct in V (walked through struct arrays and sub-structs) fills at
+% most one slot of each several-slot group
+slotWalk(v, 'value', canonicalSlotGroups(cache), ruleName, className);
+end
+
+function slotWalk(x, where, groups, ruleName, className)
+if ~isstruct(x) || isempty(x)
+    return;
+end
+names = fieldnames(x);
+for e = 1:numel(x)
+    w = where;
+    if numel(x) > 1; w = sprintf('%s(%d)', where, e); end
+    for g = 1:numel(groups)
+        filled = groups{g}(cellfun(@(f) isfield(x(e), f) && ~isAbsent(x(e).(f)), groups{g}));
+        if numel(filled) > 1
+            violated(ruleName, className, sprintf( ...
+                ['`%s` fills %d canonical slots (%s): a value is stated in exactly ' ...
+                 'one canonical slot, the one its source unit converts to.'], ...
+                w, numel(filled), strjoin(filled, ', ')));
+        end
+    end
+    for n = 1:numel(names)
+        slotWalk(x(e).(names{n}), [w '.' names{n}], groups, ruleName, className);
+    end
+end
+end
+
+function osmolaritySlot(cache, v, ruleName, className)
+% a formulation's osmolarity fills no concentration slot but `osmolar`
+if ~isstruct(v) || ~isfield(v, 'osmolarity') || isAbsent(v.osmolarity) || ~isstruct(v.osmolarity)
+    return;
+end
+groups = canonicalSlotGroups(cache);
+o = v.osmolarity;
+for g = 2:numel(groups)
+    other = setdiff(groups{g}, {'osmolar'}, 'stable');
+    filled = other(cellfun(@(f) isfield(o, f) && ~isAbsent(o.(f)), other));
+    if ~isempty(filled)
+        violated(ruleName, className, sprintf( ...
+            ['`value.osmolarity` fills %s: an osmolarity is stated in the `osmolar` ' ...
+             'slot only.'], strjoin(filled, ', ')));
+    end
+end
 end
 
 function violated(ruleName, where, message)

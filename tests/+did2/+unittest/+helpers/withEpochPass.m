@@ -21,6 +21,11 @@ q = out.quarantine;
 if isempty(q); return; end
 q = q(strcmp({q.identifier}, 'did2:convert:needsEpochContext'));
 if isempty(q); return; end
+% the epochs below stand for ones the migration already holds, so they are
+% built as a migration builds them (did2.convert.sessionLedger 'pass'):
+% where membership is stated their sessions are noted, and epochMint finds
+% each by its (session, epoch) pair
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 seen = {};
 for k = 1:numel(q)
     v1 = jsondecode(q(k).original_body);
