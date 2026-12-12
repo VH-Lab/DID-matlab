@@ -264,11 +264,13 @@ function id = deviceAlignmentOf(preBody, block, ruleId)
 %   daqsystem's. Of the session's device relations (did2.convert.
 %   rigAlignments) the one between those two devices, either way round, is
 %   taken; when several are, the one the mapping's v1 syncrule_id became.
-%   Proposed (not decided): the corpora's v1 mappings name the filefind rule
-%   while relating the two Spike2 rigs (B and Dab: 2,484 of 2,484, identity
-%   mappings), which that rule does not relate, so the pair decides and the
-%   rule only breaks a tie. '' when no relation joins the two devices (the
-%   mapping is then carried whole as v1).
+%   [a clock mapping points at its own device pair] (did-schema
+%   did_v2_go_forward_class_audit.md): `device_alignment_id` names the
+%   relation of the two devices the mapping relates, and the v1 syncrule_id
+%   only breaks a tie (the corpora's v1 mappings name the filefind rule while
+%   relating the two Spike2 rigs: B and Dab, 2,484 of 2,484, identity
+%   mappings). '' when no relation joins the two devices (the mapping is then
+%   carried whole as v1).
 id = '';
 sid = '';
 if isfield(preBody, 'base') && isstruct(preBody.base) && isfield(preBody.base, 'session_id')
