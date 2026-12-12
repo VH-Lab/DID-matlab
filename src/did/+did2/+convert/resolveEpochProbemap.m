@@ -409,6 +409,7 @@ report = struct( ...
     'rename_quarantined',             0, ...
     'rename_skipped_rows_without_home',0, ...
     'rename_skipped_non_path_entry', 0, ...
+    'rename_skipped_no_rig_device',   0, ...
     'epochfiles_kept_carry_noted',    0, ...
     'epochfiles_kept_malformed_noted',0, ...
     'archives_kept_carry_noted',      0, ...
@@ -638,6 +639,19 @@ for k = 1:n
         end
     end
 end
+% Once rigs are stated (did2.convert.rigsAreStated; did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
+% statements about the rig]) no configuration is written: a rig is its device
+% entity, whose id is the v1 daqsystem's ([rig v1 ids go to their
+% assertions]), so the "system" and its device are one document. Each v1 rig
+% the batch converted (did2.convert.rigPlans) stands in for its configuration
+% here and in the name, reader and navigator indexes below
+% (did2.convert.statedRigRows).
+statedRigs = did2.convert.statedRigRows(result, docIds);
+for r = 1:numel(statedRigs)
+    deviceOfSystem(statedRigs(r).device_id) = statedRigs(r).device_id;
+    rigDeviceIds(statedRigs(r).device_id) = true;
+end
 report.rig_devices_indexed = double(rigDeviceIds.Count);
 % (d) #30 observations keyed by the (subject_id, instrument_id, class_name)
 %     TRIPLE -- NOT instrument_id alone. jRecordingObservation stamps
@@ -832,6 +846,25 @@ for k = 1:n
                 obs30ByTriple(tk) = {k};
             end
         end
+    end
+end
+
+% the stated rigs, as the configurations above would have been indexed
+for r = 1:numel(statedRigs)
+    sr = statedRigs(r);
+    key = epochKey(sr.session_id, sr.name);
+    if ~isKey(acqSystemIdByName, key)
+        acqSystemIdByName(key) = sr.device_id;
+    end
+    if ~isempty(sr.navigator_id) && ~isempty(sr.reader_id) && ~isKey(readerIdByNavId, sr.navigator_id)
+        readerIdByNavId(sr.navigator_id) = sr.reader_id;
+    end
+    if ~isempty(sr.navigator_id) && ~isKey(systemIdByNavId, sr.navigator_id)
+        systemIdByNavId(sr.navigator_id) = sr.device_id;
+    end
+    if ~isempty(sr.navigator_id) && ~isempty(sr.metadata_reader_ids) ...
+            && ~isKey(paramReadersByNavId, sr.navigator_id)
+        paramReadersByNavId(sr.navigator_id) = sr.metadata_reader_ids;
     end
 end
 
@@ -1208,15 +1241,14 @@ for k = 1:n
                 report.rows_unwirable = report.rows_unwirable + 1;
                 rowsWithoutHome = rowsWithoutHome + 1;
                 if isempty(instrumentId) && ~isempty(probeLocalId) ...
-                        && isKey(malformedProbeByKey, probeKey) ...
-                        && strcmp(malformedProbeByKey(probeKey).subject, char(subjectId))
+                        && isKey(malformedProbeByKey, probeKey)
                     % no probe entity because its v1 element was carried as
-                    % malformed (carry-170), and the row itself names the
-                    % element's own subject, so the file is kept only because
-                    % of the element: [an epoch file kept for a malformed
-                    % element is malformed]. A row naming another subject is
-                    % itself the fault and keeps carry-190 (the line covers
-                    % the files "kept only because their element is carried")
+                    % malformed (carry-170), so the file is kept because of
+                    % the element: [an epoch file kept for a malformed element
+                    % is malformed]. This holds whatever subject the row
+                    % names: a row naming another animal is unwirable for the
+                    % same reason (Jess Haley, 2026-12-12, answering the build
+                    % report: "All 25 cite carry-170 with the element id")
                     rowsMalformedDependency = rowsMalformedDependency + 1;
                     malformedElementIds{end+1} = malformedProbeByKey(probeKey).id; %#ok<AGROW>
                 end
@@ -1452,9 +1484,19 @@ for k = 1:n
             ['epoch "%s" lists a file entry that is not a path: %s ' ...
             '(rename_skipped_non_path_entry)'], es, ...
             strjoin(manifestNonPathEntries(b), ', ')));
+    elseif did2.convert.rigsAreStated() && ~isKey(systemIdByNavId, fnId)
+        % [clock alignment edge names] (2) (Jess Haley, 2026-12-11): the
+        % manifest points at its rig's device; a navigator no converted rig
+        % names leaves the epoch's files with no device to point at
+        report.rename_skipped_no_rig_device = report.rename_skipped_no_rig_device + 1;
+        epochFileKeptWhy = keepWhy(epochFileKeptWhy, docIds{k}, sprintf( ...
+            ['epoch "%s": no converted rig names its filenavigator %s, so no ' ...
+            'device is its acquisition system (rename_skipped_no_rig_device)'], es, fnId));
     else
+        rigId = '';
+        if isKey(systemIdByNavId, fnId); rigId = systemIdByNavId(fnId); end
         renameBodyBySrcId(docIds{k}) = ...
-            mkIngestionManifest(b, fnId, epochDocId, sid, datestamp);
+            mkIngestionManifest(b, fnId, epochDocId, sid, datestamp, rigId);
     end
 end
 did2.convert.mintId('-popto', mintDepth + 1);   % back to the run's context
@@ -3285,21 +3327,30 @@ end
 end
 
 function m = mkIngestionManifest(srcBody, filenavigatorId, epochDocId, ...
-        sessionId, datestamp)
+        sessionId, datestamp, rigDeviceId)
 % did-schema #88: ingestion_manifest {files} with the epoch_file_pattern_id
 % edge (v1 filenavigator_id, the epoch_file_pattern keeps its id) and the
 % epoch_id edge. No serialized epochprobemap (#73 review item 39): the caller
-% only renames when every row has decomposed.
+% only renames when every row has decomposed. Once rigs are stated
+% (did2.convert.rigsAreStated) the edge is `acquisition_system_id`, the rig's
+% device RIGDEVICEID (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+% 2026-12-11 [clock alignment edge names] (2), [rig v1 ids by own file;
+% syncgraph rebuilt] (1): "each migrated epoch file list
+% (`epochfiles_ingested`) points at the rig `device` entity, not at the
+% navigator's successor").
 srcId = baseField(srcBody, 'id');
 if isempty(srcId)
     % no id stated: derived from the document's content ([ids from content
     % when v1 states none], Jess Haley, 2026-11-12)
     srcId = did2.convert.contentId('ingestion_manifest', srcBody);
 end
+edges = struct('epoch_file_pattern_id', char(filenavigatorId), 'epoch_id', char(epochDocId));
+if did2.convert.rigsAreStated()
+    edges = struct('acquisition_system_id', char(rigDeviceId), 'epoch_id', char(epochDocId));
+end
 m = did2.build.document('ingestion_manifest', ...
     manifestFileFields(srcBody), ...
-    'Edges', struct('epoch_file_pattern_id', char(filenavigatorId), ...
-                    'epoch_id', char(epochDocId)), ...
+    'Edges', edges, ...
     'Id', srcId, 'SessionId', char(sessionId), ...
     'CreationTimestamp', char(datestamp), 'Validate', false);
 end
@@ -3907,6 +3958,17 @@ probesBy = containers.Map('KeyType', 'char', 'ValueType', 'any');  % sid|reader|
 stimsBy = containers.Map('KeyType', 'char', 'ValueType', 'any');    % sid|reader|epoch -> {stimulator ids}
 stimSubjBy = containers.Map('KeyType', 'char', 'ValueType', 'any'); % sid|reader|epoch|stimulator -> {subject strings of its rows}
 carryNotes = struct('class', {}, 'id', {}, 'detail', {});
+% once rigs are stated, each converted rig (its device keeps the v1
+% daqsystem's id) stands in for its configuration (did2.convert.statedRigRows)
+statedRigs = did2.convert.statedRigRows([], docIds);
+for r = 1:numel(statedRigs)
+    if isempty(statedRigs(r).reader_id); continue; end
+    key = [char(statedRigs(r).session_id) '|' statedRigs(r).reader_id];
+    held = {};
+    if isKey(sysBy, key); held = sysBy(key); end
+    held{end+1} = statedRigs(r).device_id; %#ok<AGROW>
+    sysBy(key) = unique(held);
+end
 % A v1 element still in the batch is one carried as v1: no entity minted,
 % so subjectIdByKey does not hold its probe. [element whose probe maps name
 % another subject is malformed] (Jess Haley, 2026-11-26) carries a
@@ -5475,8 +5537,7 @@ end
 
 function m = malformedProbeIndex(result, bodies, classOf, docIds, sessionIds)
 %MALFORMEDPROBEINDEX (session, probe local identifier) -> struct (id: the v1
-%   element id; subject: its v1 `depends_on subject_id`, which the migrated
-%   subject entity keeps as its id), for
+%   element id), for
 %   every v1 element of the batch pass 1 carried whole as malformed under
 %   carry-170 (RESULT.elements_carried_malformed, recorded by
 %   migrators_j.element through did2.convert.probemapSubjects): the key a
@@ -5505,7 +5566,7 @@ for k = 1:numel(bodies)
     if isempty(lid); continue; end
     key = epochKey(char(sessionIds{k}), lid);
     if ~isKey(m, key)
-        m(key) = struct('id', char(docIds{k}), 'subject', char(depValueOf(b, 'subject_id')));
+        m(key) = struct('id', char(docIds{k}));
     end
 end
 end

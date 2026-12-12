@@ -982,7 +982,7 @@ end
 % SEVERAL untied sources of one epoch keep the session anchor too when they
 % all state the same clock list in the same order with identical t0/t1
 % (exact, isequaln); any difference still carries all of them.
-sysIdx = deviceClockIndex(bodies, rows, n);
+sysIdx = deviceClockIndex(bodies, rows, n, result);
 % THE SOURCES READ. An element's slice of an epoch is a v1 `element_epoch`
 % handed on by pass 1 ([retired classes leave V2], Decided by Jess Haley,
 % 2026-10-25, step (1): v1_to_v2 HAND_ON_CLASSES), or, in a batch written
@@ -3402,6 +3402,18 @@ for k = 1:numel(bodies)
         deviceOfReader(r) = d;
     end
 end
+% once rigs are stated (did2.convert.statedRigRows; did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
+% statements about the rig]) no configuration names a reader's device: the
+% rig plans do, and the device is the v1 daqsystem's id
+for r = reshape(did2.convert.statedRigRows([], {}), 1, [])
+    if isempty(r.reader_id); continue; end
+    if isKey(deviceOfReader, r.reader_id) && ~strcmp(deviceOfReader(r.reader_id), r.device_id)
+        deviceOfReader(r.reader_id) = '';
+    else
+        deviceOfReader(r.reader_id) = r.device_id;
+    end
+end
 ownerOfEpoch = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:numel(bodies)
     b = bodies{k};
@@ -4446,7 +4458,7 @@ for k = 1:numel(entries)
 end
 end
 
-function idx = deviceClockIndex(bodies, rows, n)
+function idx = deviceClockIndex(bodies, rows, n, result)
 %DEVICECLOCKINDEX What ties an acquisition_epoch to its acquisition system
 %   ([device clocks on one epoch]): acquisition systems by (session, name);
 %   entity local_identifiers by id; `derived_from` parents by child; and the
@@ -4528,6 +4540,22 @@ for k = 1:n
             else
                 idx.probemap(key) = got;
             end
+    end
+end
+% once rigs are stated, each converted rig stands in for its configuration:
+% its device is the system (its id is the v1 daqsystem's), named by the rig
+% name, reading its v1 navigator (did2.convert.statedRigRows; [DAQ setup is
+% statements about the rig], [rig v1 ids go to their assertions], Jess Haley,
+% 2026-12-10/11)
+for r = reshape(did2.convert.statedRigRows(result, {}), 1, [])
+    id = r.device_id;
+    if ~isempty(r.navigator_id); idx.navOf(id) = r.navigator_id; end
+    idx.deviceOf(id) = id;
+    key = pairKey(r.session_id, r.name);
+    if isKey(idx.systems, key)
+        idx.systems(key) = unique([idx.systems(key), {id}]);
+    else
+        idx.systems(key) = {id};
     end
 end
 end

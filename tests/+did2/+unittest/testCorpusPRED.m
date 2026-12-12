@@ -313,6 +313,39 @@ catch reErr
     fprintf('relation endpoint census skipped: %s\n', reErr.message);
 end
 
+% RELATION TERMS OUTSIDE THE BOUND SET, a batch census (did-schema
+% did_v2_go_forward_class_audit.md [relation binding required], Jess Haley,
+% 2026-12-11: the `relation` binding "becomes required once a corpus count
+% shows nothing would be refused"): every directed and undirected relation in
+% the FINAL set, its `relation` term checked against the set did-schema
+% generates from that class's relation_bindings rows, as a required binding
+% would check it. REPORT ONLY. Denominator first; best-effort.
+try
+    result.relation_terms = did2.validate.relationTerms(result.migrated);
+    rt = result.relation_terms;
+    fprintf(['relation terms outside the bound set (REPORT-ONLY): %d doc(s) ' ...
+             'inspected, %d relation(s): %d conforming, %d OUTSIDE THE SET, ' ...
+             '%d MISSING, %d value unreadable, %d not measured (sets: %d ' ...
+             'directed, %d undirected)\n'], rt.docs_inspected, ...
+        rt.relations_inspected, rt.relations_conforming, rt.relations_outside_set, ...
+        rt.relations_missing, rt.relations_value_unreadable, ...
+        rt.relations_not_measured, rt.set_size_directed, rt.set_size_undirected);
+    if rt.registry_unavailable
+        fprintf('    registry UNAVAILABLE: every relation count is NOT MEASURED\n');
+    end
+    for i = 1:numel(rt.outside_by_term)
+        row = rt.outside_by_term(i);
+        fprintf('    %6d  outside: %s %s "%s"  e.g. %s\n', row.count, row.class, ...
+            row.relation_node, row.relation_name, strjoin(row.example_ids, ', '));
+    end
+    if ~isempty(rt.missing_example_ids)
+        fprintf('    missing, e.g. %s\n', strjoin(rt.missing_example_ids, ', '));
+    end
+catch rtErr
+    result.relation_terms = struct('audit_failed', rtErr.message);
+    fprintf('relation term census skipped: %s\n', rtErr.message);
+end
+
 % WRITE THE CENSUS REPORT, before the assertions so a red gate still reports.
 %
 % PRED is a HARD gate (zero quarantine), not a discovery run, so it does not

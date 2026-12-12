@@ -123,6 +123,11 @@ end
 if isfield(result, 'relation_endpoints')
     report.relation_endpoints = result.relation_endpoints;
 end
+% Relation terms outside the bound set (did-schema [relation binding
+% required], counts only). Absent is not zero.
+if isfield(result, 'relation_terms')
+    report.relation_terms = result.relation_terms;
+end
 % #52 EVIDENCE (report-only): the per-statement time-reference COUNT
 % DISTRIBUTION and, for the multi-reference ones, the SHAPES. Persisted for the
 % same reason as the censuses around it -- the team decision it feeds is about

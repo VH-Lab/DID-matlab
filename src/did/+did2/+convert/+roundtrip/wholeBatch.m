@@ -823,6 +823,102 @@ a(end+1) = struct('name', 'openMINDS graph derived from its form', ...
     'decision', '[metadata editor graph compared with its form] (Jess Haley, 2026-11-20)', ...
     'classes', {{'openminds'}}, 'paths', {{'base.id'}}, ...
     'id', true, 'when', [], 'listed', true, 'pathsOf', []);
+[a.ignoreReferrers] = deal({});
+% [rig v1 ids by own file; syncgraph rebuilt] (2) (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): "a v1
+% `syncgraph` keeps no id under [a rebuilt document may lose its id]: its rule
+% list is rebuilt as the session's rig relations, its class name is not stored
+% (T22), and the per-epoch `clock_alignment` documents point at their rig
+% relation ..., so nothing in v2 references it". LISTED: only a syncgraph
+% did2.convert.resolveClockAlignment recorded in RESULT.not_migrated (once
+% rigs are stated). The v1 syncrule_mappings that name it by syncgraph_id do
+% not count against it (IGNOREREFERRERS): their clock alignments point at
+% their device relation instead, and their rebuilt syncgraph_id is the
+% accepted loss below.
+a(end+1) = struct('name', 'sync graph rebuilt as device relations', ...
+    'decision', '[rig v1 ids by own file; syncgraph rebuilt] (Jess Haley, 2026-12-11)', ...
+    'classes', {{'syncgraph'}}, 'paths', {{'base.id'}}, ...
+    'id', true, 'when', [], 'listed', true, 'pathsOf', [], ...
+    'ignoreReferrers', {{'syncrule_mapping'}});
+a(end+1) = struct('name', 'clock mapping sync graph', ...
+    'decision', '[rig v1 ids by own file; syncgraph rebuilt] (Jess Haley, 2026-12-11)', ...
+    'classes', {{'syncrule_mapping'}}, 'paths', {{}}, ...
+    'id', false, 'when', @alignmentNamesDevices, 'listed', false, ...
+    'pathsOf', @syncgraphEdgePath, 'ignoreReferrers', {{}});
+% [PRED rigs settled] (1) (Jess Haley, 2026-12-11): the v1 `RayoLabStims`
+% metadata reader, "which reads nothing from disk and returns
+% `struct('stimid', 1)`, keeps no id under [a rebuilt document may lose its
+% id]". LISTED: only one did2.convert.resolveClockAlignment recorded in
+% RESULT.not_migrated; its v1 daqsystem's daqmetadatareader_id names it, and
+% the daqsystem became its device, which names none.
+a(end+1) = struct('name', 'Rayo lab stimulus metadata reader', ...
+    'decision', '[PRED rigs settled] (Jess Haley, 2026-12-11)', ...
+    'classes', {{'daqmetadatareader'}}, 'paths', {{'base.id'}}, ...
+    'id', true, 'when', [], 'listed', true, 'pathsOf', [], ...
+    'ignoreReferrers', {{'daqsystem'}});
+% [reader nickname spelling not kept] (Jess Haley, 2026-12-10): "which of a
+% reader's equivalent nicknames a v1 `daqreader_ndr.ndr_reader_string` used is
+% not kept: the migration states the reader by what the nickname means, and
+% the round trip restores a canonical nickname; the spelling is a recorded
+% accepted loss, not a failure". Accepted only when the v1 nickname and the
+% rebuilt one name the same NDR reader (sameNdrReader).
+a(end+1) = struct('name', 'reader nickname spelling', ...
+    'decision', '[reader nickname spelling not kept] (Jess Haley, 2026-12-10)', ...
+    'classes', {{'daqreader_ndr'}}, 'paths', {{'daqreader_ndr.ndr_reader_string'}}, ...
+    'id', false, 'when', @sameNdrReader, 'listed', false, 'pathsOf', [], ...
+    'ignoreReferrers', {{}});
+end
+
+function tf = alignmentNamesDevices(~, docs, ~)
+% the clock alignment points at a device relation (`device_alignment_id`),
+% not at a policy: once rigs are stated
+tf = false;
+for k = 1:numel(docs)
+    if strcmp(classNameOf(docs{k}), 'clock_alignment') ...
+            && ~isempty(edgeIds(docs{k}, 'device_alignment_id'))
+        tf = true;
+        return;
+    end
+end
+end
+
+function paths = syncgraphEdgePath(v1, ~, ~)
+% the leaf path of a v1 mapping's syncgraph_id
+paths = {};
+if ~isstruct(v1) || ~isfield(v1, 'depends_on') || ~isstruct(v1.depends_on)
+    return;
+end
+for k = 1:numel(v1.depends_on)
+    if isfield(v1.depends_on(k), 'name') && strcmp(char(v1.depends_on(k).name), 'syncgraph_id')
+        paths{end+1} = sprintf('depends_on(%d).value', k); %#ok<AGROW>
+    end
+end
+end
+
+function tf = sameNdrReader(v1, docs, ~)
+% V1's ndr_reader_string and the canonical nickname the round trip restores
+% (roundtrip.daqreader_ndr) name one NDR reader: NDR-matlab maps `intan`,
+% `RHD` and `intanRHD` to ndr.reader.intan_rhd, and `tif`, `tiff`,
+% `multipagetiff`, `tiffstack` to ndr.reader.tiffstack ([reader nickname
+% spelling not kept], Jess Haley, 2026-12-10)
+tf = false;
+if ~isstruct(v1) || ~isfield(v1, 'daqreader_ndr') || ~isfield(v1.daqreader_ndr, 'ndr_reader_string')
+    return;
+end
+groups = {{'intan', 'rhd', 'intanrhd'}, {'tif', 'tiff', 'multipagetiff', 'tiffstack'}};
+nick = lower(char(v1.daqreader_ndr.ndr_reader_string));
+for g = 1:numel(groups)
+    if any(strcmp(nick, groups{g}))
+        txt = '';
+        try
+            txt = jsonencode(docs);
+        catch
+        end
+        tf = ~isempty(txt) && ((g == 1 && contains(txt, 'EMPTY:0000549')) || ...
+            (g == 2 && contains(txt, 'EDAM:format_3591')));
+        return;
+    end
+end
 end
 
 function paths = removedFileLocations(v1, docs, ctx)
@@ -1071,6 +1167,7 @@ ids = {};
 classes = {};
 owners = [];
 losses = {};
+ignores = {};
 for r = 1:numel(rows)
     row = rows(r);
     if row.input_index < 1 || row.input_index > numel(bodies)
@@ -1088,6 +1185,7 @@ for r = 1:numel(rows)
     owners(end+1) = row.input_index; %#ok<AGROW>
     a = acceptedIdLoss(accepted, cls, isKey(notMigrated, id));
     if a.listed; losses{end+1} = a.name; else; losses{end+1} = ''; end %#ok<AGROW>
+    ignores{end+1} = a.ignoreReferrers; %#ok<AGROW>
 end
 check.ids_checked = numel(ids);
 if isempty(ids)
@@ -1105,6 +1203,7 @@ for k = 1:numel(bodies)
     % it names ([metadata editor graph compared with its form]: a dropped
     % graph's documents name each other), so it does not count against it
     kLoss = '';
+    kClass = v1ClassName(bodies{k});
     kId = v1Id(bodies{k});
     if ~isempty(kId) && isKey(notMigrated, kId)
         ka = acceptedIdLoss(accepted, v1ClassName(bodies{k}), true);
@@ -1116,6 +1215,9 @@ for k = 1:numel(bodies)
         end
         if ~isempty(kLoss) && strcmp(kLoss, losses{i})
             continue;
+        end
+        if any(strcmp(kClass, ignores{i}))
+            continue;   % a referrer whose reference a decision drops (ignoreReferrers)
         end
         referenced(ids{i}) = true;
         check.referenced(end+1) = struct('id', ids{i}, 'class_name', classes{i}, ...
