@@ -6,6 +6,12 @@ function tests = testMiscSingletons
 %   [notes on three classes]). The purpose tests below read the class name and
 %   the free-text field name from the LOADED schema (purposeShape), so they pass
 %   against did-schema before and after the rename.
+%   [purpose retires] (Jess Haley, 2026-12-11, did-schema
+%   did_v2_go_forward_class_audit.md; supersedes [purpose class]): the class
+%   retires, and did-schema deletes `retiring/purpose.json` once no sibling
+%   reads it ([retired classes leave V2]). Until then the shape tests run on
+%   the loaded class; once neither name is loaded (purposeIsRetired), they
+%   check that a `purpose` document is refused as an unknown class instead.
 %
 %   STATUS: NEVER EXECUTED. There is no MATLAB in the environment this file was
 %   written in, so every assertion below is UNVERIFIED. Read it as a
@@ -249,6 +255,28 @@ if any(strcmp(own, 'notes'))
 else
     noteField = 'comment';
 end
+end
+
+function tf = purposeIsRetired()
+%PURPOSEISRETIRED True once the loaded schema holds the purpose class under
+%   neither name: [purpose retires] (Jess Haley, 2026-12-11) is built in
+%   did-schema (the class file deleted, [retired classes leave V2]).
+cache = did2.schema.cache.shared();
+tf = ~cache.hasClass('purpose') && ~cache.hasClass('interaction_purpose');
+end
+
+function verifyRetiredPurposeIsRefused(testCase)
+% [purpose retires]: with the class file deleted, a document of class
+% `purpose` is not a V2 document; the validator refuses it as an unknown
+% class rather than accepting it unchecked
+cache = did2.schema.cache.shared();
+root = cache.rootClassName();
+body = struct('document_class', struct('class_name', 'purpose', ...
+    'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', {root}, 'class_version', {'1.0.0'}), ...
+    'schema_version', 'did_v2'), ...
+    'id', 'ip_retired');
+verifyError(testCase, @() cache.validateDocument(body), 'did2:schema:missingClass');
 end
 
 function body = interactionPurposeBody(id, sessionId, edgeNames)
@@ -879,6 +907,13 @@ function testInteractionPurposeTargetValidates(testCase)
 % fx_openminds_stimulus), so what is asserted here is the thing NOTHING covers:
 % that the target the second pass will write into actually accepts the document
 % it is going to be handed.
+%
+% [purpose retires] (Jess Haley, 2026-12-11) withdraws the target: once
+% did-schema has deleted the class, what is checked is that it is refused.
+if purposeIsRetired()
+    verifyRetiredPurposeIsRefused(testCase);
+    return;
+end
 cache = did2.schema.cache.shared();
 body = interactionPurposeBody('ip_1', 'sess_V', {'interaction_id_1'});
 cache.validateDocument(body);   % raises on any non-conformance
@@ -901,6 +936,14 @@ function testInteractionPurposeMissingEdgeFamilyIsReportOnly(testCase)
 % That is exactly the shape of the invented-empty-edge pattern one level up, and
 % it is why `interaction_id_#` is listed among the three numbered families
 % declared REQUIRED and verified by nothing.
+%
+% [purpose retires] (Jess Haley, 2026-12-11): once did-schema has deleted the
+% class there is no purpose document to audit; what is checked is that one is
+% refused.
+if purposeIsRetired()
+    verifyRetiredPurposeIsRefused(testCase);
+    return;
+end
 cache = did2.schema.cache.shared();
 body = interactionPurposeBody('ip_3', 'sess_V', {});
 cache.validateDocument(body);   % clean -- the gap
@@ -933,16 +976,20 @@ for k = 1:numel(out.migrated)
 end
 end
 
-function testPurposeClassIsLoadedUnderExactlyOneName(testCase)
+function testPurposeClassIsLoadedUnderAtMostOneName(testCase)
 % [purpose class] (Jess Haley, 2026-10-27): `interaction_purpose` is renamed
-% `purpose`. The rename is a move, not a copy, so the loaded schema holds the
-% class under ONE of the two names. Both would mean the old file was left
-% behind; neither would mean the class was dropped, which the decision says it
-% is not ("kept as a class").
+% `purpose`. The rename is a move, not a copy, so the loaded schema never
+% holds the class under both names (that would mean the old file was left
+% behind). [purpose retires] (Jess Haley, 2026-12-11) supersedes "kept as a
+% class": the class retires, so neither name loaded is the decided end state
+% ([retired classes leave V2]), and is checked to refuse a purpose document.
 cache = did2.schema.cache.shared();
 has = [cache.hasClass('interaction_purpose'), cache.hasClass('purpose')];
-verifyEqual(testCase, nnz(has), 1, sprintf( ...
+verifyLessThanOrEqual(testCase, nnz(has), 1, sprintf( ...
     'interaction_purpose loaded: %d; purpose loaded: %d', has(1), has(2)));
+if ~any(has)
+    verifyRetiredPurposeIsRefused(testCase);
+end
 end
 
 function testPurposeClassShapeFollowsTheDecision(testCase)
@@ -952,6 +999,12 @@ function testPurposeClassShapeFollowsTheDecision(testCase)
 %     built) or `notes` (after), never both;
 %   * its edge is to interactions only ("with its edge to interactions only"):
 %     `interaction_id`, referring to `interaction`.
+% [purpose retires] (Jess Haley, 2026-12-11): once the class is deleted there
+% is no shape to check; it is checked to be refused instead.
+if purposeIsRetired()
+    verifyRetiredPurposeIsRefused(testCase);
+    return;
+end
 [cls, noteField] = purposeShape();
 cache = did2.schema.cache.shared();
 own = cellfun(@(d) char(d.name), cache.ownFields(cls), 'UniformOutput', false);

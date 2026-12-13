@@ -216,29 +216,29 @@ runRandomSequence(testCase, [graph(), supportingDocs()], 9:10, 80, 'either');
 end
 
 function testTheDecidedThresholds(testCase)
-% the decided thresholds, on 164 documents (four copies of the graph and its
-% supporting documents, ids suffixed): 1% is 1.64 documents
+% the decided thresholds, on 160 documents (four copies of the graph and its
+% supporting documents, ids suffixed): 1% is 1.60 documents
 db = testCase.TestData.db;
 docs = blocks(4);
 ids = cellfun(@(d) did2.document.idOf(d), docs, 'UniformOutput', false);
 byId = @(names) docs(ismember(ids, names));
 db.add(docs, 'Validate', false);
-verifyEqual(testCase, db.count(), 164);
+verifyEqual(testCase, db.count(), 160);
 u0 = db.testHookMembershipUpkeep();
-db.remove('O3_b1');                          % 1 <= min(1.64, 200): incremental
+db.remove('O3_b1');                          % 1 <= min(1.60, 200): incremental
 u1 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u1.full, u1.incremental], [u0.full, u0.incremental + 1], 'remove of 1');
 verifyTrue(testCase, db.verifySessionMembership().same);
-db.remove({'O2_b2', 'O4_b2'});               % 2 > min(1.63, 200): one rebuild
+db.remove({'O2_b2', 'O4_b2'});               % 2 > min(1.59, 200): one rebuild
 u2 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u2.full, u2.incremental], [u1.full + 1, u1.incremental], 'batch remove of 2');
-verifyEqual(testCase, db.count(), 161);
+verifyEqual(testCase, db.count(), 157);
 verifyTrue(testCase, db.verifySessionMembership().same);
-db.add(byId({'O3_b1'}), 'Validate', false);  % 1 <= 1% of 162: incremental
+db.add(byId({'O3_b1'}), 'Validate', false);  % 1 <= 1% of 158: incremental
 u3 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u3.full, u3.incremental], [u2.full, u2.incremental + 1], 'add of 1');
 verifyTrue(testCase, db.verifySessionMembership().same);
-db.add(byId({'O2_b2', 'O4_b2'}), 'Validate', false);   % 2 > 1% of 164: rebuild
+db.add(byId({'O2_b2', 'O4_b2'}), 'Validate', false);   % 2 > 1% of 160: rebuild
 u4 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u4.full, u4.incremental], [u3.full + 1, u3.incremental], 'add of 2');
 verifyTrue(testCase, db.verifySessionMembership().same);
@@ -251,7 +251,7 @@ verifyEqual(testCase, [u5.full, u5.incremental], [u4.full, u4.incremental + 1], 
 db.remove({'O7_b3', 'O8_b3', 'A2_b3'});
 u6 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u6.full, u6.incremental], [u5.full + 1, u5.incremental], 'batch remove of 3, cap 2');
-verifyEqual(testCase, db.count(), 159);
+verifyEqual(testCase, db.count(), 155);
 verifyTrue(testCase, db.verifySessionMembership().same);
 end
 
@@ -391,8 +391,9 @@ function testASupportingDocumentBelongsToTheSessionsThatUseIt(testCase)
 % method_id; a coordinate_system (CS) those of the statements naming it by
 % coordinate_system_id; a standalone value document (VAL) those of the
 % statements and relations naming it by value_id (and its data body B2
-% follows it, [a body owned by a value follows the value]); a purpose (PU)
-% those of its interaction; a migration (MG) no session. [a body or value
+% follows it, [a body owned by a value follows the value]); a migration (MG)
+% no session. (No purpose: the class retired, [purpose retires], Jess Haley,
+% 2026-12-11.) [a body or value
 % passes its sessions to what it names]: a data body naming a method is a
 % user of it (MT2, named by B2, owned by VAL: S1; MT3, named by B3, owned by
 % O8: S2), and so is a position value naming a coordinate_system (CS2, named
@@ -400,10 +401,10 @@ function testASupportingDocumentBelongsToTheSessionsThatUseIt(testCase)
 db = testCase.TestData.db;
 db.add([graph(), supportingDocs()], 'Validate', false);
 rows = db.sessionMembership();
-got = rowKeys(rows(ismember({rows.document_id}, {'MT', 'PL', 'CS', 'VAL', 'B2', 'PU', 'MG', ...
+got = rowKeys(rows(ismember({rows.document_id}, {'MT', 'PL', 'CS', 'VAL', 'B2', 'MG', ...
     'MT2', 'POS', 'CS2', 'B3', 'MT3'})));
 expect = sort({'MT|S1|method', 'PL|S2|method', 'CS|S1|coordinate_system', ...
-    'CS|S2|coordinate_system', 'VAL|S1|value', 'B2|S1|owner', 'PU|S1|purpose', ...
+    'CS|S2|coordinate_system', 'VAL|S1|value', 'B2|S1|owner', ...
     'MT2|S1|method', 'POS|S2|value', 'CS2|S2|coordinate_system', 'B3|S2|owner', 'MT3|S2|method'});
 fprintf('testASupportingDocumentBelongsToTheSessionsThatUseIt: %s\n', strjoin(got, ', '));
 verifyEqual(testCase, got, expect);
@@ -812,7 +813,7 @@ function docs = supportingDocs()
 % O8: an interaction naming C in S2 and the position value POS by value_id;
 %   POS names the coordinate_system CS2; B3, a sampled_body owned by O8,
 %   names the method MT3
-% PU: a purpose of O1 (S1); MG: a migration
+% MG: a migration
 obs = {'interaction', 'statement', 'base'};
 docs = {
     flat('MT', 'method', {'base'}, {})
@@ -827,7 +828,6 @@ docs = {
     flat('R_v', 'directed_relation', {'relation', 'base'}, {'child_id', 'C', 'parent_id', 'M', ...
         'epoch_id', 'EP1', 'value_id', 'VAL'}, 'relation', term('RO:0001025', 'located in'))
     flat('B2', 'sampled_body', {'data_body', 'data', 'base'}, {'owner_id', 'VAL', 'method_id', 'MT2'})
-    flat('PU', 'purpose', {'base'}, {'interaction_id', 'O1'})
     flat('MG', 'migration', {'base'}, {})
     flat('MT2', 'method', {'base'}, {})
     flat('O8', 'observation', obs, {'entity_id', 'C', 'frame_id', 'S2', 'value_id', 'POS'})
