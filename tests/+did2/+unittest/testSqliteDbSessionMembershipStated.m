@@ -391,8 +391,9 @@ function testASupportingDocumentBelongsToTheSessionsThatUseIt(testCase)
 % method_id; a coordinate_system (CS) those of the statements naming it by
 % coordinate_system_id; a standalone value document (VAL) those of the
 % statements and relations naming it by value_id (and its data body B2
-% follows it, [a body owned by a value follows the value]); a purpose (PU)
-% those of its interaction; a migration (MG) no session. [a body or value
+% follows it, [a body owned by a value follows the value]); a migration (MG)
+% no session. (No purpose: the class retired, [purpose retires], Jess Haley,
+% 2026-12-11.) [a body or value
 % passes its sessions to what it names]: a data body naming a method is a
 % user of it (MT2, named by B2, owned by VAL: S1; MT3, named by B3, owned by
 % O8: S2), and so is a position value naming a coordinate_system (CS2, named
@@ -400,10 +401,10 @@ function testASupportingDocumentBelongsToTheSessionsThatUseIt(testCase)
 db = testCase.TestData.db;
 db.add([graph(), supportingDocs()], 'Validate', false);
 rows = db.sessionMembership();
-got = rowKeys(rows(ismember({rows.document_id}, {'MT', 'PL', 'CS', 'VAL', 'B2', 'PU', 'MG', ...
+got = rowKeys(rows(ismember({rows.document_id}, {'MT', 'PL', 'CS', 'VAL', 'B2', 'MG', ...
     'MT2', 'POS', 'CS2', 'B3', 'MT3'})));
 expect = sort({'MT|S1|method', 'PL|S2|method', 'CS|S1|coordinate_system', ...
-    'CS|S2|coordinate_system', 'VAL|S1|value', 'B2|S1|owner', 'PU|S1|purpose', ...
+    'CS|S2|coordinate_system', 'VAL|S1|value', 'B2|S1|owner', ...
     'MT2|S1|method', 'POS|S2|value', 'CS2|S2|coordinate_system', 'B3|S2|owner', 'MT3|S2|method'});
 fprintf('testASupportingDocumentBelongsToTheSessionsThatUseIt: %s\n', strjoin(got, ', '));
 verifyEqual(testCase, got, expect);
@@ -812,7 +813,7 @@ function docs = supportingDocs()
 % O8: an interaction naming C in S2 and the position value POS by value_id;
 %   POS names the coordinate_system CS2; B3, a sampled_body owned by O8,
 %   names the method MT3
-% PU: a purpose of O1 (S1); MG: a migration
+% MG: a migration
 obs = {'interaction', 'statement', 'base'};
 docs = {
     flat('MT', 'method', {'base'}, {})
@@ -827,7 +828,6 @@ docs = {
     flat('R_v', 'directed_relation', {'relation', 'base'}, {'child_id', 'C', 'parent_id', 'M', ...
         'epoch_id', 'EP1', 'value_id', 'VAL'}, 'relation', term('RO:0001025', 'located in'))
     flat('B2', 'sampled_body', {'data_body', 'data', 'base'}, {'owner_id', 'VAL', 'method_id', 'MT2'})
-    flat('PU', 'purpose', {'base'}, {'interaction_id', 'O1'})
     flat('MG', 'migration', {'base'}, {})
     flat('MT2', 'method', {'base'}, {})
     flat('O8', 'observation', obs, {'entity_id', 'C', 'frame_id', 'S2', 'value_id', 'POS'})
