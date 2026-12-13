@@ -415,7 +415,7 @@ function testAnApproxUtcTimestampKeepsItsFiveSeconds(testCase)
 % absolute], Jess Haley, 2026-10-31)
 [~, anchor] = builtStack(testCase, 739038.5, 'approx_utc');
 verifyEqual(testCase, anchor.get('document_class.class_name'), 'absolute_time_reference');
-verifyEqual(testCase, anchor.get('clock_tolerance.seconds'), 5);
+verifyEqual(testCase, anchor.get('time_reference.clock_tolerance.seconds'), 5);
 verifyEqual(testCase, char(anchor.get('absolute_time_reference.value.start').utc), ...
     '2023-06-01T12:00:00.000Z');
 end

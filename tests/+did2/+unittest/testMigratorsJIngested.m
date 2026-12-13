@@ -579,7 +579,7 @@ out = runJ(withEpochEdge(readerIngestedV1({'approx_utc'}, t0t1), 'epoch_doc_1'))
 refs = docsOfClass(out, 'relative_time_reference');
 verifyEqual(testCase, numel(refs), 1);
 did2.unittest.helpers.verifyClock(testCase, refs{1}.get('relative_time_reference.value.clock'), 'utc');   % by node [clock terms get nodes]
-verifyEqual(testCase, refs{1}.get('clock_tolerance.seconds'), 5);
+verifyEqual(testCase, refs{1}.get('time_reference.clock_tolerance.seconds'), 5);
 % and the magnitude did NOT collapse back into a flag on either value cell
 val = refs{1}.get('relative_time_reference.value');
 verifyFalse(testCase, isfield(val, 'approximate'));

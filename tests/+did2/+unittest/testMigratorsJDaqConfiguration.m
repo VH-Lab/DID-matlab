@@ -932,7 +932,7 @@ out = runJ(daqsystemV1('', {}));
 sys = out.migrated{1};
 verifyEqual(testCase, did2.document.idOf(sys), 'system_id_1');
 % #88: V_eta writes no base.name; the system's name is acquisition_system.name
-verifyEqual(testCase, sys.get([did2.convert.acquisitionConfigurationClass() '.name']), 'intan1');
+verifyEqual(testCase, sys.get('name'), 'intan1');
 end
 
 function testDaqsystemSkipsTheEmptyBareFamilyEntry(testCase)
