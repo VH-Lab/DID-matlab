@@ -66,9 +66,9 @@ function [blk, bad] = rawCurveBlock(leaf, own, responseId)
 %   2026-12-11): the axis is named from the v1 `independent_parameter`, and a
 %   label the axis terms do not restate is a carried field of the curve in
 %   the run's migration report (did2.convert.tuningLabelNote 'carried'). When
-%   the report holds it, it is the label, exactly as v1 wrote it; a curve
-%   migrated before 2026-12-11 holds it as the last line of its notes
-%   ('read'); otherwise the label is rebuilt as above.
+%   the report holds it, it is the label, exactly as v1 wrote it; otherwise
+%   the label is rebuilt as above. The notes are not read for it: no code
+%   parses data out of `notes`.
 
 if nargin < 2; own = struct(); end
 if nargin < 3; responseId = ''; end
@@ -113,10 +113,6 @@ end
 bad = [bad, others(value, {'mean', 'stddev', 'stderr', 'individual', 'control', ...
     'response_unit'}, 'tuning_curve.value')];
 [noted, hasLabel] = did2.convert.tuningLabelNote('carried', char(did2.document.idOf(leaf)));
-if ~hasLabel
-    % a curve migrated before [notes are not storage]
-    [~, noted, hasLabel] = did2.convert.tuningLabelNote('read', getIn(did2.document.blockOf(leaf, 'statement'), 'notes'));
-end
 if hasLabel
     blk.independent_variable_label = noted;
 end

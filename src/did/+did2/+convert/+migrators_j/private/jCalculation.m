@@ -187,8 +187,9 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %         a raw curve's axis is named from tuningcurve_calc's
 %         input_parameters.independent_parameter through the registered
 %         terms (jTuningCurve 'VariedParameters'); the v1 label text, when
-%         the axis terms do not restate it, is one last line of the notes,
-%         after the log (did2.convert.tuningLabelNote).
+%         the axis terms do not restate it, is a carried field of the
+%         curve in the migration report ([notes are not storage],
+%         did2.convert.tuningLabelNote).
 %     [tuning label choices confirmed] (Jess Haley, 2026-11-17)  a raw
 %         curve still named from its label (no independent_parameter, or
 %         one the name table does not hold) is counted: every folded raw

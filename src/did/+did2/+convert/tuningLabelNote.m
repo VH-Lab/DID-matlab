@@ -3,7 +3,6 @@ function varargout = tuningLabelNote(direction, varargin)
 %
 %   did2.convert.tuningLabelNote('carry', DOCID, LABEL)
 %   [LABEL, HAS] = did2.convert.tuningLabelNote('carried', DOCID)
-%   [LOG, LABEL, HAS] = did2.convert.tuningLabelNote('read', NOTES)
 %
 %   [tuning axes named from the varied property] (Decided by Jess Haley,
 %   2026-11-12, did-schema docs/plans/did_v2_go_forward_class_audit.md): a
@@ -28,17 +27,10 @@ function varargout = tuningLabelNote(direction, varargin)
 %   when the report lists none for DOCID); the round trip
 %   (+roundtrip/private/rawCurveBlock.m) reads it.
 %
-%   'read' reads a curve migrated BEFORE [notes are not storage], whose notes
-%   end with the line
-%
-%       v1 independent_variable_label: <the v1 value, JSON-encoded>
-%
-%   It returns NOTES without that line as LOG, the label and HAS true; NOTES
-%   unchanged, LABEL [] and HAS false when its last line is not such a line.
-%   Nothing writes that line any more ('write' is gone); it is read so a
-%   curve migrated before still round-trips.
+%   Nothing writes the label into a curve's notes ('write' is gone since
+%   DID-matlab 393425b5), and nothing reads it back from them ('read' is
+%   gone): no code parses data out of `notes` ([notes are not storage]).
 
-PREFIX = 'v1 independent_variable_label: ';
 switch direction
     case 'carry'
         docId = textOf(varargin{1});
@@ -67,33 +59,10 @@ switch direction
             end
         end
         varargout = {label, has};
-    case 'read'
-        notes = textOf(varargin{1});
-        logText = notes;
-        label = [];
-        has = false;
-        cut = find(notes == newline, 1, 'last');
-        if isempty(cut)
-            last = notes;
-            before = '';
-        else
-            last = notes(cut + 1:end);
-            before = notes(1:cut - 1);
-        end
-        if startsWith(last, PREFIX)
-            try
-                label = jsondecode(last(numel(PREFIX) + 1:end));
-                has = true;
-                logText = before;
-            catch
-                label = [];
-            end
-        end
-        varargout = {logText, label, has};
     otherwise
         error('did2:convert:tuningLabelNote:direction', ...
-            ['direction must be ''carry'', ''carried'' or ''read'', not ''%s'' ' ...
-            '(''write'' is gone: [notes are not storage]).'], char(direction));
+            ['direction must be ''carry'' or ''carried'', not ''%s'' ' ...
+            '(''write'' and ''read'' are gone: [notes are not storage]).'], char(direction));
 end
 end
 

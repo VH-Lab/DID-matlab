@@ -1057,9 +1057,8 @@ for k = 1:size(cases, 1)
         verifyEqual(testCase, upper(char(ax(1).cov.variable.node)), node, [what ': covariate']);
         notes = '';
         if isfield(did2.document.blockOf(leaf, 'statement'), 'notes'); notes = char(did2.document.blockOf(leaf, 'statement').notes); end
-        [~, ~, inNotes] = did2.convert.tuningLabelNote('read', notes);
-        verifyFalse(testCase, inNotes, [what ': the label is not written into the notes']);
-        verifyFalse(testCase, contains(notes, 'independent_variable_label'), what);
+        verifyFalse(testCase, contains(notes, 'independent_variable_label'), ...
+            [what ': the label is not written into the notes']);
         [labelBack, has] = did2.convert.tuningLabelNote('carried', char(did2.document.idOf(leaf)));
         verifyEqual(testCase, has, noted, [what ': the label is a carried field when not restated']);
         if noted
@@ -1095,8 +1094,8 @@ ax = did2.unittest.helpers.axesOf(leaf);
 verifyEqual(testCase, lower(char(ax(1).term.name)), 'contrast');
 notes = '';
 if isfield(did2.document.blockOf(leaf, 'statement'), 'notes'); notes = char(did2.document.blockOf(leaf, 'statement').notes); end
-[~, ~, has] = did2.convert.tuningLabelNote('read', notes);
-verifyFalse(testCase, has);
+verifyFalse(testCase, contains(notes, 'independent_variable_label'), ...
+    'the label is not written into the notes');
 [~, has] = did2.convert.tuningLabelNote('carried', char(did2.document.idOf(leaf)));
 verifyFalse(testCase, has, 'nothing is carried for a curve named from its label');
 end
@@ -1180,8 +1179,8 @@ end
 
 function testTuningLabelNoteFunction(testCase)
 % [notes are not storage] (Jess Haley, 2026-12-11): 'carry' lists the label
-% as a carried field (carry-207), 'carried' reads it back, and 'read' still
-% reads the notes line a curve migrated before holds; 'write' is gone.
+% as a carried field (carry-207) and 'carried' reads it back; 'write' and
+% 'read' are gone: no code writes the label into notes or parses it back.
 did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
 did2.convert.tuningLabelNote('carry', 'curve_1', {'Directio (4 Hz)'});
@@ -1196,16 +1195,9 @@ did2.convert.tuningLabelNote('carry', 'curve_2', []);
 verifyFalse(testCase, has, 'an empty label carries nothing');
 verifyError(testCase, @() did2.convert.tuningLabelNote('write', 'log', 'x'), ...
     'did2:convert:tuningLabelNote:direction');
-% a curve migrated before: its notes' last line
-n = sprintf('line 1\nv1 independent_variable_label: ["Directio (4 Hz)"]');
-[lg, lbl, has] = did2.convert.tuningLabelNote('read', n);
-verifyEqual(testCase, lg, 'line 1');
-verifyEqual(testCase, lbl, {'Directio (4 Hz)'});
-verifyTrue(testCase, has);
-[lg, lbl, has] = did2.convert.tuningLabelNote('read', sprintf('a log\nof two lines'));
-verifyEqual(testCase, lg, sprintf('a log\nof two lines'));
-verifyEmpty(testCase, lbl);
-verifyFalse(testCase, has);
+verifyError(testCase, @() did2.convert.tuningLabelNote('read', ...
+    sprintf('line 1\nv1 independent_variable_label: ["Directio (4 Hz)"]')), ...
+    'did2:convert:tuningLabelNote:direction');
 end
 
 % ===================== [depends on name not written when it equals the edge]
