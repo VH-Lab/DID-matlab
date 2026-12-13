@@ -190,10 +190,11 @@ function [value, valueAxes, leafFields, dropped, response, extra] = jTuningCurve
 %   Spatial Frequency NCIT:C75389, tFrequency -> Temporal Frequency
 %   NCIT:C25515, ...), not from `independent_variable_label`; an `angle` axis
 %   whose values span less than 180 degrees is an orientation, Orientation
-%   NCIT:C165680. The label text is kept in notes: EXTRA.labelNote is the v1
+%   NCIT:C165680. The label text is carried in the migration report
+%   ([notes are not storage]), not in notes: EXTRA.labelNote is the v1
 %   label when the axis terms do not already restate it (letter case and '_'
 %   versus space aside, [display label compared loosely]), else [];
-%   jCalculation writes it with did2.convert.tuningLabelNote. With no varied
+%   jCalculation carries it with did2.convert.tuningLabelNote('carry', ...). With no varied
 %   parameters (the tuning_response app's bare curve has no settings), one
 %   per column that the name table does not hold, or a count that is not the
 %   number of columns, the axis is named from the label, as before.

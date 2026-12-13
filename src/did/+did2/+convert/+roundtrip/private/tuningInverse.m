@@ -337,11 +337,6 @@ function [own, bad] = curveOwnBlock(leaf, ownV1)
 own = struct();
 bad = {};
 notes = getIn(did2.document.blockOf(leaf, 'statement'), 'notes');
-if ischar(notes) || isstring(notes)
-    % the v1 label's line, when the notes end with one, is not the log
-    % ([tuning axes named from the varied property], did2.convert.tuningLabelNote)
-    notes = did2.convert.tuningLabelNote('read', notes);
-end
 if (ischar(notes) || isstring(notes)) && ~isempty(char(notes))
     own.log = char(notes);
 end
