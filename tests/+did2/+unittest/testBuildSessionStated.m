@@ -5,16 +5,16 @@ function tests = testBuildSessionStated
 %   stored]: "the required `session_id` edge on every document is removed";
 %   did-schema #414).
 %
-%   did2.schema.cache/sessionIsStated is true only on a flat schema whose root
+%   did2.schema.cache/sessionIsStated is true on a schema whose root
 %   declares no `session_id` (field or edge). There, 'SessionId' is accepted
-%   and nothing is written for it, and it may be left out. On the loaded
-%   nested schema (did-schema `main`) and on a flat schema that still declares
-%   the edge, nothing changes: 'SessionId' is required and written.
+%   and nothing is written for it, and it may be left out. On a schema that
+%   still declares the edge, 'SessionId' is required and written.
 %
-%   setupOnce takes the nested set (did2.unittest.helpers.useNestedSchema), a
-%   flat copy of it (did2.unittest.helpers.flatLayoutSchema), and then, in the
-%   COPY only, removes base's `session_id` edge (when the copy declares it;
-%   the switch schema already declares none).
+%   setupOnce takes a copy of the loaded set (did2.unittest.helpers.
+%   flatLayoutSchema) and, in the COPY only, removes the root's `session_id`
+%   edge (when the copy declares it; the switched schema declares none).
+%   Until 2026-12-12 it also took a nested schema set, on which the session
+%   is stored; that layout's code is removed.
 %
 %   Run with:  results = runtests('did2.unittest.testBuildSessionStated');
 
@@ -25,9 +25,6 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 stated-session build tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nested = did2.unittest.helpers.useNestedSchema(testCase);
-testCase.TestData.nested = nested;
-testCase.TestData.nestedStated = nested.sessionIsStated();
 [~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase);
 testCase.TestData.flatHasEdge = flat.sessionIdIsEdge();
 testCase.TestData.flatStated = flat.sessionIsStated();
@@ -45,20 +42,13 @@ end
 
 % ---- the predicate ----
 
-function testANestedSchemaIsNotStated(testCase)
-verifyFalse(testCase, testCase.TestData.nested.isFlat());
-verifyFalse(testCase, testCase.TestData.nestedStated, ...
-    'a nested schema stores the session: sessionIsStated is false');
-end
-
-function testAFlatSchemaThatDeclaresTheEdgeIsNotStated(testCase)
-% the flat copy as it was made: stated exactly when it declares no edge
+function testASchemaThatDeclaresTheEdgeIsNotStated(testCase)
+% the copy as it was made: stated exactly when it declares no edge
 verifyEqual(testCase, testCase.TestData.flatStated, ~testCase.TestData.flatHasEdge);
 end
 
-function testAFlatSchemaWithNoSessionIdIsStated(testCase)
+function testASchemaWithNoSessionIdIsStated(testCase)
 c = testCase.TestData.stated;
-verifyTrue(testCase, c.isFlat());
 verifyFalse(testCase, c.sessionIdIsEdge());
 verifyTrue(testCase, c.sessionIsStated());
 end
@@ -150,18 +140,6 @@ doc = entity(c, {});
 verifyFalse(testCase, hasEdge(doc, 'session_id'));
 verifyTrue(testCase, isfield(doc, 'id') && ~isempty(doc.id), 'the flat document has its id');
 end
-
-function testOnTheNestedSchemaSessionIdIsStillRequired(testCase)
-c = testCase.TestData.nested;
-verifyError(testCase, @() entity(c, {}), 'did2:build:missingField');
-sid = did.ido.unique_id();
-doc = entity(c, {'SessionId', sid});
-written = hasEdge(doc, 'session_id') || (isfield(doc, 'base') && isfield(doc.base, 'session_id') ...
-    && strcmp(char(doc.base.session_id), sid));
-verifyTrue(testCase, written, 'the nested schema writes the session id as it declares it');
-end
-
-% ---- helpers ----
 
 function doc = entity(c, extra)
 doc = did2.build.document('entity', struct('type', did2.build.term('', 'organism'), ...

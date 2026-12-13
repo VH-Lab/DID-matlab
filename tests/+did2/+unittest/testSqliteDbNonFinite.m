@@ -117,10 +117,10 @@ end
 function testDocumentRoundTripKeepsNonFinite(testCase)
 doc = did2.document(nonFiniteProps());
 back = did2.document.fromJSON(doc.toJSON());
-verifyTrue(testCase, isnan(back.get('demoNumeric.amount')), ...
+verifyTrue(testCase, isnan(back.get('amount')), ...
     'a scalar NaN must read back as NaN, not []');
-verifyEqual(testCase, back.get('demoNumeric.upper'), Inf);
-verifyEqual(testCase, back.get('demoNumeric.lower'), -Inf);
+verifyEqual(testCase, back.get('upper'), Inf);
+verifyEqual(testCase, back.get('lower'), -Inf);
 end
 
 function testMatrixWritesTheLiterals(testCase)
@@ -135,7 +135,7 @@ verifyEqual(testCase, lits, '[NaN,Infinity,-Infinity]', ...
     'the spellings this file and did2.document assume');
 verifyNotEmpty(testCase, strfind(txt, '[[1,NaN],[Infinity,-Infinity]]'), txt);
 back = did2.document.fromJSON(txt);
-verifyTrue(testCase, isequaln(back.get('demoNumeric.samples'), m), ...
+verifyTrue(testCase, isequaln(back.get('samples'), m), ...
     'a matrix with NaN/Inf/-Inf must read back at its shape with every value');
 end
 
@@ -159,9 +159,9 @@ docs = {makeNumeric('nan', NaN, [], []), makeNumeric('inf', Inf, [], []), ...
 db.add(docs);
 want = [NaN Inf -Inf 5];
 for k = 1:numel(docs)
-    got = db.get(docs{k}.get('base.id')).get('demoNumeric.amount');
+    got = db.get(docs{k}.get('base.id')).get('amount');
     verifyTrue(testCase, isequaln(got, want(k)), sprintf( ...
-        '%s read back as %s', docs{k}.get('base.name'), mat2str(got)));
+        '%s read back as %s', docs{k}.get('name'), mat2str(got)));
 end
 % and the read-back document still validates (an [] amount would too, which
 % is why the value is checked above and not only this)
@@ -180,15 +180,15 @@ db.add(doc);
 dbid = db.testHookDbId();
 v = mksqlite(dbid, 'SELECT sqlite_version() AS v');
 fprintf('SQLite under mksqlite: %s\n', char(v.v));
-r = mksqlite(dbid, ['SELECT json_type(body, ''$.demoNumeric.amount'') AS t, ' ...
-    'json_extract(body, ''$.demoNumeric.amount'') IS NULL AS nan_is_null, ' ...
-    'json_extract(body, ''$.demoNumeric.samples[0][2]'') AS inf ' ...
+r = mksqlite(dbid, ['SELECT json_type(body, ''$.amount'') AS t, ' ...
+    'json_extract(body, ''$.amount'') IS NULL AS nan_is_null, ' ...
+    'json_extract(body, ''$.samples[0][2]'') AS inf ' ...
     'FROM documents']);
 verifyEqual(testCase, char(r.t), 'null', 'NaN reads as JSON null');
 verifyEqual(testCase, double(r.nan_is_null), 1);
 verifyEqual(testCase, double(r.inf), Inf, 'Infinity reads as a real infinity');
 e = mksqlite(dbid, ['SELECT COUNT(*) AS n FROM documents, ' ...
-    'json_each(json_extract(documents.body, ''$.demoNumeric.readings''))']);
+    'json_each(json_extract(documents.body, ''$.readings''))']);
 verifyEqual(testCase, double(e.n), 2);
 t = mksqlite(dbid, 'SELECT COUNT(*) AS n FROM documents, json_tree(documents.body)');
 verifyGreaterThan(testCase, double(t.n), 0);
@@ -203,13 +203,13 @@ b = makeNumeric('inf', Inf, [], readings(Inf));
 db.add({a, b});
 dbid = db.testHookDbId();
 q = @(id) mksqlite(dbid, ['SELECT value_num FROM queryable_scalar_elem ' ...
-    'WHERE doc_id = ? AND path = ''demoNumeric.amount'''], id);
+    'WHERE doc_id = ? AND path = ''amount'''], id);
 verifyEmpty(testCase, q(a.get('base.id')), 'a NaN amount has no scalar row');
 rb = q(b.get('base.id'));
 verifyEqual(testCase, numel(rb), 1);
 verifyEqual(testCase, double(rb.value_num), Inf);
 arr = mksqlite(dbid, ['SELECT COUNT(*) AS n FROM queryable_array_elem ' ...
-    'WHERE path = ''demoNumeric.readings[*].value''']);
+    'WHERE path = ''readings[*].value''']);
 verifyGreaterThan(testCase, double(arr.n), 0, ...
     'the array sidecar was filled (a write that errored would leave none)');
 end
@@ -222,26 +222,26 @@ docs = {makeNumeric('nan', NaN, [], readings([NaN 1])), ...
     makeNumeric('five', 5, [], readings(5))};
 db.add(docs);
 queries = {
-    did2.query('demoNumeric.amount', 'exact_number', 5)
-    did2.query('demoNumeric.amount', '~exact_number', 5)
-    did2.query('demoNumeric.amount', 'exact_number', NaN)
-    did2.query('demoNumeric.amount', 'greaterthan', 1e300)
-    did2.query('demoNumeric.amount', 'lessthan', -1e300)
-    did2.query('demoNumeric.amount', 'greaterthaneq', 0)
-    did2.query('demoNumeric.amount', 'lessthaneq', 5)
-    did2.query('demoNumeric.amount', 'hasfield', '')
-    did2.query('demoNumeric.readings[*].value', 'exact_number', 1)
-    did2.query('demoNumeric.readings[*].value', 'greaterthan', 1e300)
-    did2.query('demoNumeric.readings[*].value', 'lessthan', 0)
+    did2.query('amount', 'exact_number', 5)
+    did2.query('amount', '~exact_number', 5)
+    did2.query('amount', 'exact_number', NaN)
+    did2.query('amount', 'greaterthan', 1e300)
+    did2.query('amount', 'lessthan', -1e300)
+    did2.query('amount', 'greaterthaneq', 0)
+    did2.query('amount', 'lessthaneq', 5)
+    did2.query('amount', 'hasfield', '')
+    did2.query('readings[*].value', 'exact_number', 1)
+    did2.query('readings[*].value', 'greaterthan', 1e300)
+    did2.query('readings[*].value', 'lessthan', 0)
     };
 for k = 1:numel(queries)
     q = queries{k};
     hits = db.search(q);
-    got = sort(cellfun(@(d) d.get('base.name'), hits, 'UniformOutput', false));
+    got = sort(cellfun(@(d) d.get('name'), hits, 'UniformOutput', false));
     want = {};
     for j = 1:numel(docs)
         if q.matches(docs{j})
-            want{end+1} = docs{j}.get('base.name'); %#ok<AGROW>
+            want{end+1} = docs{j}.get('name'); %#ok<AGROW>
         end
     end
     verifyEqual(testCase, got, sort(want), sprintf( ...
@@ -254,19 +254,19 @@ end
 
 function props = nonFiniteProps()
 props = struct('document_class', struct('class_name', 'unknownToAnySchema'), ...
-    'demoNumeric', struct('amount', NaN, 'upper', Inf, 'lower', -Inf));
+    'amount', NaN, 'upper', Inf, 'lower', -Inf);
 end
 
 function doc = makeNumeric(name, amount, samples, readingsValue)
 doc = did2.document.blank('demoNumeric');
-doc = doc.set('base.session_id', 'session-nonfinite');
-doc = doc.set('base.name', name);
-doc = doc.set('demoNumeric.amount', amount);
-doc = doc.set('demoNumeric.samples', samples);
+doc = doc.set('session_id', 'session-nonfinite');
+doc = doc.set('name', name);
+doc = doc.set('amount', amount);
+doc = doc.set('samples', samples);
 if isempty(readingsValue)
     readingsValue = struct('value', {});
 end
-doc = doc.set('demoNumeric.readings', readingsValue);
+doc = doc.set('readings', readingsValue);
 end
 
 function r = readings(values)

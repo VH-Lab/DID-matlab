@@ -1321,14 +1321,10 @@ verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:missingValue
 bad = doc;
 bad.document_class.superclasses(numel(own) + 1).class_name = 'session_in_a_dataset';
 verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:badValueKind');
-% the kind's own block must be there: nested, a missing block; flat (the cell
-% named for its kind, did-schema #414), a value that is nowhere
+% the kind's cell must be there (named for its kind, did-schema #414): a
+% value that is nowhere
 bad = rmfield(doc, 'temperature');
-if isfield(doc, 'base')
-    verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:missingClassBlock');
-else
-    verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:valueNowhere');
-end
+verifyError(testCase, @() c.validateDocument(bad), 'did2:validation:valueNowhere');
 % a named calculator carries its kind in its own chain, so it takes none
 verifyEqual(testCase, c.documentAncestors('tuning_curve_calculation', ''), ...
     c.superclasses('tuning_curve_calculation'));

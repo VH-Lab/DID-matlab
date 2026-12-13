@@ -125,8 +125,8 @@ db.add(doc);
 verifyEqual(testCase, db.count(), 1);
 fetched = db.get(doc.get('base.id'));
 verifyEqual(testCase, fetched.className(), 'demoA');
-verifyEqual(testCase, fetched.get('base.name'), 'alice');
-verifyEqual(testCase, fetched.get('demoA.value'), 'a1');
+verifyEqual(testCase, fetched.get('name'), 'alice');
+verifyEqual(testCase, fetched.get('value'), 'a1');
 end
 
 function testAddListOfDocuments(testCase)
@@ -162,7 +162,7 @@ db = testCase.TestData.db;
 doc = makeDemoA('alice', 'a1');
 % Wipe the session_id (mustBeNonEmpty in base.json) and prove that the
 % default Validate=true path rejects it, then accept with Validate=false.
-doc = doc.set('base.session_id', '');
+doc = doc.set('session_id', '');
 verifyError(testCase, @() db.add(doc), 'did2:validation:emptyField');
 db.add(doc, 'Validate', false);
 verifyEqual(testCase, db.count(), 1);
@@ -174,7 +174,7 @@ function testSearchExactString(testCase)
 db = testCase.TestData.db;
 d1 = makeDemoA('alice', 'a1'); db.add(d1);
 d2 = makeDemoA('bob',   'a2'); db.add(d2);
-hits = db.search(did2.query('base.name', 'exact_string', 'alice'));
+hits = db.search(did2.query('name', 'exact_string', 'alice'));
 verifyEqual(testCase, numel(hits), 1);
 verifyEqual(testCase, hits{1}.get('base.id'), d1.get('base.id'));
 end
@@ -186,7 +186,7 @@ db = testCase.TestData.db;
 d1 = makeDemoA('subject_001', 'x'); db.add(d1);
 d2 = makeDemoA('control_001', 'y'); db.add(d2);
 d3 = makeDemoA('subject_007', 'z'); db.add(d3);
-hits = db.search(did2.query('base.name', 'regexp', '^subject_\d+$'));
+hits = db.search(did2.query('name', 'regexp', '^subject_\d+$'));
 ids = cellfun(@(d) d.get('base.id'), hits, 'UniformOutput', false);
 verifyEqual(testCase, sort(ids), ...
     sort({d1.get('base.id'), d3.get('base.id')}));
@@ -196,9 +196,9 @@ function testSearchNegation(testCase)
 db = testCase.TestData.db;
 d1 = makeDemoA('alice', 'a1'); db.add(d1);
 d2 = makeDemoA('bob',   'a2'); db.add(d2);
-hits = db.search(did2.query('base.name', '~exact_string', 'alice'));
+hits = db.search(did2.query('name', '~exact_string', 'alice'));
 verifyEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, hits{1}.get('base.name'), 'bob');
+verifyEqual(testCase, hits{1}.get('name'), 'bob');
 end
 
 function testSearchNegationOnMissingField(testCase)
@@ -206,15 +206,15 @@ function testSearchNegationOnMissingField(testCase)
 % empty resolved-paths list flips to true under ~).
 db = testCase.TestData.db;
 d1 = makeDemoA('alice', 'a1'); db.add(d1);
-hits = db.search(did2.query('base.does_not_exist', '~exact_string', 'x'));
+hits = db.search(did2.query('does_not_exist', '~exact_string', 'x'));
 verifyEqual(testCase, numel(hits), 1);
 end
 
 function testSearchHasfield(testCase)
 db = testCase.TestData.db;
 d1 = makeDemoA('alice', 'a1'); db.add(d1);
-verifyTrue(testCase, ~isempty(db.search(did2.query('demoA.value', 'hasfield', ''))));
-verifyEmpty(testCase, db.search(did2.query('demoA.missing', 'hasfield', '')));
+verifyTrue(testCase, ~isempty(db.search(did2.query('value', 'hasfield', ''))));
+verifyEmpty(testCase, db.search(did2.query('missing', 'hasfield', '')));
 end
 
 % ---- search: array iteration ----
@@ -223,12 +223,12 @@ function testSearchArrayStar(testCase)
 db = testCase.TestData.db;
 doc = makeDemoA('alice', 'a1');
 axes = struct('name', {'x','y','z'}, 'unit', {'um','um','deg'});
-doc = doc.set('demoA.axes', axes);
+doc = doc.set('axes', axes);
 db.add(doc);
 verifyEqual(testCase, ...
-    numel(db.search(did2.query('demoA.axes[*].unit', 'exact_string', 'deg'))), 1);
+    numel(db.search(did2.query('axes[*].unit', 'exact_string', 'deg'))), 1);
 verifyEmpty(testCase, ...
-    db.search(did2.query('demoA.axes[*].unit', 'exact_string', 'parsec')));
+    db.search(did2.query('axes[*].unit', 'exact_string', 'parsec')));
 end
 
 function testSearchNestedArrayStar(testCase)
@@ -237,7 +237,7 @@ doc = makeDemoA('alice', 'a1');
 ms = struct('datasets', { ...
     struct('path', {'0/img','0/lbl'}), ...
     struct('path', {'1/img','1/lbl'})});
-doc = doc.set('demoA.multiscales', ms);
+doc = doc.set('multiscales', ms);
 db.add(doc);
 hits = db.search(did2.query('demoA.multiscales[*].datasets[*].path', ...
     'regexp', '^1/'));
@@ -247,12 +247,12 @@ end
 function testSearchHasmember(testCase)
 db = testCase.TestData.db;
 doc = makeDemoA('alice', 'a1');
-doc = doc.set('demoA.tags', {'red','green','blue'});
+doc = doc.set('tags', {'red','green','blue'});
 db.add(doc);
 verifyEqual(testCase, ...
-    numel(db.search(did2.query('demoA.tags', 'hasmember', 'green'))), 1);
+    numel(db.search(did2.query('tags', 'hasmember', 'green'))), 1);
 verifyEmpty(testCase, ...
-    db.search(did2.query('demoA.tags', 'hasmember', 'yellow')));
+    db.search(did2.query('tags', 'hasmember', 'yellow')));
 end
 
 % ---- search: isa & depends_on (sidecar tables) ----
@@ -292,14 +292,14 @@ d1 = withEdge(makeDemoA('a1', 'x'), 'id-1');      db.add(d1, 'Validate', false);
 d2 = withEdge(makeDemoB('b1', 'y', 'q'), 'id-1'); db.add(d2, 'Validate', false);
 d3 = withEdge(makeDemoA('a2', 'z'), 'id-2');      db.add(d3, 'Validate', false);
 d4 = makeDemoA('a3', 'w');                        db.add(d4);
-names = @(q) sort(cellfun(@(h) char(h.get('base.name')), db.search(q), 'UniformOutput', false));
+names = @(q) sort(cellfun(@(h) char(h.get('name')), db.search(q), 'UniformOutput', false));
 edge1 = did2.query('', 'depends_on', 'parent', 'id-1');
 verifyEqual(testCase, names(edge1), {'a1', 'b1'});
 verifyEqual(testCase, names(did2.query('', 'isa', 'demoB') & edge1), {'b1'});
 verifyEqual(testCase, names(did2.query('', '~depends_on', 'parent', 'id-1')), {'a2', 'a3'});
 verifyEqual(testCase, names(did2.query('', 'depends_on', 'parent', 'id-2') | ...
     did2.query('', 'isa', 'demoB')), {'a2', 'b1'});
-verifyEqual(testCase, names(edge1 & did2.query('base.name', 'exact_string', 'a1')), {'a1'});
+verifyEqual(testCase, names(edge1 & did2.query('name', 'exact_string', 'a1')), {'a1'});
 verifyEqual(testCase, names(did2.query('', 'depends_on', '*', 'id-2')), {'a2'});
 
 % and the plan starts from the edge: documents is not scanned
@@ -332,8 +332,8 @@ db.add(lb, 'Validate', false);
 p1 = edges(makeDemoA('plate1', 'p'), 'formulation', {idOf(ngm)}); db.add(p1, 'Validate', false);
 p2 = edges(makeDemoA('plate2', 'p'), 'formulation', {idOf(nop)}); db.add(p2, 'Validate', false);
 
-names = @(q) sort(cellfun(@(h) char(h.get('base.name')), db.search(q), 'UniformOutput', false));
-named = @(n) did2.query('base.name', 'exact_string', n);
+names = @(q) sort(cellfun(@(h) char(h.get('name')), db.search(q), 'UniformOutput', false));
+named = @(n) did2.query('name', 'exact_string', n);
 withPep = did2.query('', 'depends_on', 'ingredient', named('peptone'));
 isB = did2.query('', 'isa', 'demoB');
 
@@ -375,15 +375,15 @@ db = testCase.TestData.db;
 for n = {'N2', 'N2-GFP', 'CB4856', 'cb_1', '100%', 'a*b'}
     db.add(makeDemoA(n{1}, 'x'));
 end
-names = @(p) sort(cellfun(@(h) char(h.get('base.name')), ...
-    db.search(did2.query('base.name', 'wildcard', p)), 'UniformOutput', false));
+names = @(p) sort(cellfun(@(h) char(h.get('name')), ...
+    db.search(did2.query('name', 'wildcard', p)), 'UniformOutput', false));
 verifyEqual(testCase, names('N2'), {'N2'}, 'no star: the whole value');
 verifyEqual(testCase, names('N2*'), {'N2', 'N2-GFP'});
 verifyEqual(testCase, names('cb*'), {'CB4856', 'cb_1'}, 'case is ignored');
 verifyEqual(testCase, names('*_*'), {'cb_1'}, '_ is literal, not SQL''s any-character');
 verifyEqual(testCase, names('*%'), {'100%'}, '% is literal');
 verifyEqual(testCase, names('a\*b'), {'a*b'}, '\* is a literal star');
-verifyEqual(testCase, numel(db.search(did2.query('base.name', '~wildcard', 'N2*'))), 4);
+verifyEqual(testCase, numel(db.search(did2.query('name', '~wildcard', 'N2*'))), 4);
 end
 
 function testARepeatedEdgeNameIsStored(testCase)
@@ -434,8 +434,8 @@ d1 = makeDemoB('alice', 'a1', 'b1'); db.add(d1);
 d2 = makeDemoB('alice', 'a1', 'b2'); db.add(d2);
 d3 = makeDemoB('bob',   'a1', 'b1'); db.add(d3);
 q = and( ...
-    did2.query('base.name', 'exact_string', 'alice'), ...
-    did2.query('demoB.value_b', 'exact_string', 'b1'));
+    did2.query('name', 'exact_string', 'alice'), ...
+    did2.query('value_b', 'exact_string', 'b1'));
 hits = db.search(q);
 verifyEqual(testCase, numel(hits), 1);
 verifyEqual(testCase, hits{1}.get('base.id'), d1.get('base.id'));
@@ -447,8 +447,8 @@ d1 = makeDemoA('alice', 'a1'); db.add(d1);
 d2 = makeDemoA('bob',   'a2'); db.add(d2);
 d3 = makeDemoA('carol', 'a3'); db.add(d3);
 q = or( ...
-    did2.query('base.name', 'exact_string', 'alice'), ...
-    did2.query('base.name', 'exact_string', 'carol'));
+    did2.query('name', 'exact_string', 'alice'), ...
+    did2.query('name', 'exact_string', 'carol'));
 hits = db.search(q);
 verifyEqual(testCase, numel(hits), 2);
 end
@@ -461,54 +461,61 @@ verifyEqual(testCase, numel(db.search(did2.query.all())), 2);
 verifyEmpty(testCase, db.search(did2.query.none()));
 end
 
-% ---- base.session_id: the field, or the edge that replaced it ----
+% ---- base.session_id: a carried did_v1 document's session ----
 %
-% did-schema V_eta_relation_inheritance_plan.md (2026-10-20) moved
-% `base.session_id` onto a required `session_id` depends_on edge. The
-% `documents.session_id` column stays as the scoping index and is filled from
-% whichever a document has, and a query on `base.session_id` -- NDI's
-% `ndi.query('base.session_id', 'exact_string', sid)` -- finds both shapes.
-% The fixture schema declares the field, so the edge-shaped document is added
-% unvalidated: this pins the storage and the query, not the schema.
+% The documents table has no session_id column ([session membership is its
+% own table], Jess Haley, 2026-12-01: "documents.session_id is dropped with
+% the switch"). A query on `base.session_id` -- NDI's
+% `ndi.query('base.session_id', 'exact_string', sid)` -- reads the session
+% index's rows for a carried did_v1 document's own base.session_id. The
+% session-scoped plan tests below therefore store did_v1 documents of the
+% fixture classes (asV1), each in its session; until 2026-12-12 they stored
+% flat fixture documents and read the dropped column.
 
 function testSessionIdQueryFindsTheFieldAndTheEdge(testCase)
+% base.session_id is a document's own field (a carried did_v1 document's,
+% read from the session index) or its `session_id` edge, as did2.query
+% reads it. The documents.session_id column that held either is gone
+% ([session membership is its own table], Jess Haley, 2026-12-01); the
+% query still finds both.
 db = testCase.TestData.db;
-db.add(makeDemoA('field', 'f'));
+db.add(asV1(makeDemoA('field', 'f'), 'session-field'), 'Validate', false);
 db.add(withSessionEdge(makeDemoA('edge', 'e')), 'Validate', false);
+nameOf = @(d) nameOfDoc(d);
 hits = db.search(did2.query('base.session_id', 'exact_string', 'session-edge'));
 verifyEqual(testCase, numel(hits), 1, 'the edge-shaped document was not found by base.session_id');
-verifyEqual(testCase, hits{1}.get('base.name'), 'edge');
+verifyEqual(testCase, nameOf(hits{1}), 'edge');
 hits = db.search(did2.query('base.session_id', 'exact_string', 'session-field'));
 verifyEqual(testCase, numel(hits), 1, 'the field-shaped document was not found by base.session_id');
-verifyEqual(testCase, hits{1}.get('base.name'), 'field');
+verifyEqual(testCase, nameOf(hits{1}), 'field');
 hits = db.search(did2.query('base.session_id', '~exact_string', 'session-edge'));
-verifyEqual(testCase, cellfun(@(d) d.get('base.name'), hits, 'UniformOutput', false), {'field'});
+verifyEqual(testCase, cellfun(nameOf, hits, 'UniformOutput', false), {'field'});
 verifyEqual(testCase, numel(db.search(did2.query('base.session_id', 'hasfield'))), 2);
 end
 
-function testSessionIdColumnIsFilledFromTheEdge(testCase)
-db = testCase.TestData.db;
-doc = withSessionEdge(makeDemoA('edge', 'e'));
-db.add(doc, 'Validate', false);
-dbid = db.testHookDbId();
-row = mksqlite(dbid, 'SELECT session_id FROM documents WHERE id = ?', doc.get('base.id'));
-verifyEqual(testCase, char(row(1).session_id), 'session-edge');
+function n = nameOfDoc(d)
+% a flat document's `name`, or a did_v1 document's base.name
+s = d.toStruct();
+if isfield(s, 'name')
+    n = char(s.name);
+else
+    n = char(s.base.name);
+end
 end
 
 function testSessionScopeLetsTheEdgeLead(testCase)
-% NDI ANDs `base.session_id = <session>` onto every search, and nearly every
-% document is in that one session. With no statistics SQLite took the session
-% index for selective and walked every document of the session, testing the
-% edge on each (about 60 ms a search on the migrated Dab corpus, 16.4 s in
-% mksqlite over 272 searches, VH-Lab/NDI-matlab#785 run 41876678241). When the
-% conjunction also holds a term the plan can start from, the session test must
-% not take the index; alone it keeps it. The answers do not change.
+% NDI ANDs a session scope onto every search, and nearly every document is
+% in that one session. With no statistics SQLite took the session index for
+% selective and walked every document of the session, testing the edge on
+% each (about 60 ms a search on the migrated Dab corpus, 16.4 s in mksqlite
+% over 272 searches, VH-Lab/NDI-matlab#785 run 41876678241). When the
+% conjunction also holds a term the plan can start from, the session test
+% must not lead; alone it does. The answers do not change.
 db = testCase.TestData.db;
-inS = @(d) d.set('base.session_id', 'S1');
 withEdge = @(d, id) d.set('depends_on', struct('name', {'parent'}, 'document_id', {id}));
-db.add(withEdge(inS(makeDemoA('a1', 'x')), 'id-1'), 'Validate', false);
-db.add(withEdge(inS(makeDemoA('a2', 'y')), 'id-2'), 'Validate', false);
-db.add(withEdge(makeDemoA('a3', 'z'), 'id-1'), 'Validate', false);   % another session
+db.add(asV1(withEdge(makeDemoA('a1', 'x'), 'id-1'), 'S1'));
+db.add(asV1(withEdge(makeDemoA('a2', 'y'), 'id-2'), 'S1'));
+db.add(asV1(withEdge(makeDemoA('a3', 'z'), 'id-1'), 'S2'));   % another session
 names = @(q) sort(cellfun(@(h) char(h.get('base.name')), db.search(q), 'UniformOutput', false));
 sess = did2.query('base.session_id', 'exact_string', 'S1');
 edge1 = did2.query('', 'depends_on', 'parent', 'id-1');
@@ -520,16 +527,15 @@ verifyEqual(testCase, names(sess), {'a1', 'a2'});
 verifyEqual(testCase, names(did2.query('', 'isa', 'demoA') & sess), {'a1', 'a2'});
 for q = {did2.query('', 'isa', 'demoA') & edge1 & sess, anyEdge & sess, ...
         did2.query('', 'depends_on', 'parent', {'id-1', 'id-2'}) & sess}
-    details = planDetails(db, q{1});
-    verifyFalse(testCase, any(contains(details, 'documents_session_id')), ...
-        sprintf('the session index led: %s', strjoin(details, ' | ')));
+    r = db.testHookExplain(q{1});
+    details = {r.plan.detail};
+    verifySubstring(testCase, r.sql, 'WHERE sm.via = ''base.session_id'' AND sm.document_id = documents.id');
     verifyTrue(testCase, any(contains(details, 'depends_on_name_document_id')), ...
         sprintf('plan: %s', strjoin(details, ' | ')));
 end
-% with nothing else to start from, the session index still leads
-details = planDetails(db, did2.query('', 'isa', 'demoA') & sess);
-verifyTrue(testCase, any(contains(details, 'documents_session_id')), ...
-    sprintf('plan: %s', strjoin(details, ' | ')));
+% with nothing else to start from, the session is the uncorrelated IN
+r = db.testHookExplain(did2.query('', 'isa', 'demoA') & sess);
+verifySubstring(testCase, r.sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm');
 end
 
 function testASmallClassLeadsItsSearch(testCase)
@@ -542,14 +548,13 @@ function testASmallClassLeadsItsSearch(testCase)
 % slower than v1." The answers, and their order, are the in-memory
 % evaluator's, whichever plan runs.
 db = testCase.TestData.db;
-inS = @(d) d.set('base.session_id', 'S1');
 for k = 1:40
-    db.add(inS(makeDemoA(sprintf('a%02d', k), 'x')));
+    db.add(asV1(makeDemoA(sprintf('a%02d', k), 'x'), 'S1'));
 end
-db.add(inS(makeDemoB('b1', 'x', 'p')));
-db.add(makeDemoB('b2', 'x', 'q'));   % another session
-db.add(inS(makeDemoB('b3', 'y', 'r')));
-db.add(inS(makeDemoC('c1', 'S1', {'item1', 'id-1'; 'item2', 'id-2'})), 'Validate', false);
+db.add(asV1(makeDemoB('b1', 'x', 'p'), 'S1'));
+db.add(asV1(makeDemoB('b2', 'x', 'q'), 'S2'));   % another session
+db.add(asV1(makeDemoB('b3', 'y', 'r'), 'S1'));
+db.add(asV1(makeDemoC('c1', 'S1', {'item1', 'id-1'; 'item2', 'id-2'}), 'S1'));
 sess = did2.query('base.session_id', 'exact_string', 'S1');
 isB = did2.query('', 'isa', 'demoB');
 isC = did2.query('', 'isa', 'demoC');
@@ -566,15 +571,13 @@ for k = 1:numel(cases)
 end
 verifyEqual(testCase, names(isB & sess), {'b1', 'b3'});
 verifyEqual(testCase, names((isB | isC) & sess), {'b1', 'b3', 'c1'});
-% the small class leads: from superclasses_classname, not the session index
+% the small class leads: from superclasses_classname
 for q = {isB & sess, (isB | isC) & sess, isB}
     r = db.testHookExplain(q{1});
     details = {r.plan.detail};
     verifySubstring(testCase, r.sql, 'documents.id IN (SELECT sc.doc_id FROM superclasses sc');
     verifyTrue(testCase, any(contains(details, 'superclasses_classname')), ...
         sprintf('plan: %s', strjoin(details, ' | ')));
-    verifyFalse(testCase, any(contains(details, 'documents_session_id')), ...
-        sprintf('the session index led: %s', strjoin(details, ' | ')));
 end
 % a class with most of the session, a negated isa, and an isa beside a term
 % that leads keep the correlated EXISTS
@@ -583,9 +586,6 @@ for q = {did2.query('', 'isa', 'demoA') & sess, did2.query('', '~isa', 'demoA') 
     r = db.testHookExplain(q{1});
     verifyFalse(testCase, contains(r.sql, 'IN (SELECT sc.doc_id'), r.sql);
 end
-details = planDetails(db, did2.query('', 'isa', 'demoA') & sess);
-verifyTrue(testCase, any(contains(details, 'documents_session_id')), ...
-    sprintf('plan: %s', strjoin(details, ' | ')));
 end
 
 function testAnOrBesideATermInABranchDoesNotScan(testCase)
@@ -593,24 +593,23 @@ function testAnOrBesideATermInABranchDoesNotScan(testCase)
 % ((isa assertion | isa subject_assertion) & isa term) | isa term_assertion.
 % With its small `or` written to lead, SQLite could not start from it (the
 % `or` shares its branch with another term) and scanned every document of
-% the database, the session index switched off: about 0.6 s a call on Soph
-% shards 0 and 3 (VH-Lab/NDI-matlab#1266, run 45938163468). The search now
-% walks the session, or starts from the branch's other term when that is
-% small. The answers, and their order, are the in-memory evaluator's and the
-% same as with no lead at all.
+% the database (about 0.6 s a call on Soph shards 0 and 3,
+% VH-Lab/NDI-matlab#1266, run 45938163468). The search now walks the
+% session, or starts from the branch's other term when that is small. The
+% answers, and their order, are the in-memory evaluator's and the same as
+% with no lead at all.
 db = testCase.TestData.db;
-inS = @(d) d.set('base.session_id', 'S1');
 for k = 1:60
-    db.add(inS(makeDemoA(sprintf('a%02d', k), 'x')));
+    db.add(asV1(makeDemoA(sprintf('a%02d', k), 'x'), 'S1'));
 end
 for k = 1:3
-    db.add(inS(makeDemoB(sprintf('b%d', k), 'x', 'p')));
+    db.add(asV1(makeDemoB(sprintf('b%d', k), 'x', 'p'), 'S1'));
 end
-db.add(makeDemoB('b9', 'x', 'q'));   % another session
+db.add(asV1(makeDemoB('b9', 'x', 'q'), 'S2'));   % another session
 for k = 1:2
-    db.add(inS(makeDemoC(sprintf('c%d', k), 'S1', {'item1', 'id-1'})), 'Validate', false);
+    db.add(asV1(makeDemoC(sprintf('c%d', k), 'S1', {'item1', 'id-1'}), 'S1'));
 end
-db.add(makeDemoC('c9', 'S2', {'item1', 'id-1'}), 'Validate', false);
+db.add(asV1(makeDemoC('c9', 'S2', {'item1', 'id-1'}), 'S2'));
 sess = did2.query('base.session_id', 'exact_string', 'S1');
 isa_ = @(c) did2.query('', 'isa', c);
 names = @(q) cellfun(@(h) char(h.get('base.name')), db.search(q), 'UniformOutput', false);
@@ -631,7 +630,6 @@ for q = {walked, started}
     verifyFalse(testCase, any(contains(details, 'SCAN documents')), ...
         sprintf('every document was scanned: %s', strjoin(details, ' | ')));
 end
-verifyTrue(testCase, any(contains(planDetails(db, walked), 'documents_session_id')));
 r = db.testHookExplain(started);
 verifyEqual(testCase, numel(strfind(r.sql, 'IN (SELECT sc.doc_id')), 2, r.sql);
 end
@@ -646,17 +644,16 @@ function testTheClassCountsFollowTheWrites(testCase)
 % the counts that pick the plan are read again once enough documents were
 % added: a class that grew past 1/8 of its session stops leading
 db = testCase.TestData.db;
-inS = @(d) d.set('base.session_id', 'S1');
 for k = 1:16
-    db.add(inS(makeDemoA(sprintf('a%02d', k), 'x')));
+    db.add(asV1(makeDemoA(sprintf('a%02d', k), 'x'), 'S1'));
 end
-db.add(inS(makeDemoB('b0', 'x', 'p')));
+db.add(asV1(makeDemoB('b0', 'x', 'p'), 'S1'));
 q = did2.query('', 'isa', 'demoB') & did2.query('base.session_id', 'exact_string', 'S1');
 r = db.testHookExplain(q);
 verifySubstring(testCase, r.sql, 'IN (SELECT sc.doc_id');
 list = cell(1, 120);
 for k = 1:120
-    list{k} = inS(makeDemoB(sprintf('b%03d', k), 'x', 'p'));
+    list{k} = asV1(makeDemoB(sprintf('b%03d', k), 'x', 'p'), 'S1');
 end
 db.add(list);
 r = db.testHookExplain(q);
@@ -666,28 +663,58 @@ end
 
 function doc = makeDemoC(name, sess, edges)
 doc = did2.document.blank('demoC');
-doc = doc.set('base.session_id', sess);
-doc = doc.set('base.name', name);
-doc = doc.set('demoC.value', name);
+doc = doc.set('session_id', sess);
+doc = doc.set('name', name);
+doc = doc.set('value', name);
 doc = doc.set('depends_on', struct('name', edges(:, 1)', 'document_id', edges(:, 2)'));
 end
 
 function testGetReadsTheSessionIdFromTheEdge(testCase)
+% did2.document/get's base.session_id alias reads a `session_id` edge of a
+% document with no base.session_id field
 doc = withSessionEdge(makeDemoA('edge', 'e'));
-verifyFalse(testCase, isfield(doc.toStruct().base, 'session_id'));
+verifyFalse(testCase, isfield(doc.toStruct(), 'base'));
 verifyEqual(testCase, doc.get('base.session_id'), 'session-edge');
 end
 
 function doc = withSessionEdge(doc)
-%WITHSESSIONEDGE The same document with its session id on the edge, not the field.
+%WITHSESSIONEDGE The same document with its session id on an edge, not the field.
 arguments
     doc (1,1) did2.document
 end
 s = doc.toStruct();
-sid = s.base.session_id;
-s.base = rmfield(s.base, 'session_id');
+sid = s.session_id;
+s = rmfield(s, 'session_id');
 s.depends_on = struct('name', 'session_id', 'document_id', sid);
 doc = did2.document(s);
+end
+
+function doc = asV1(doc, sid)
+%ASV1 The flat fixture document DOC carried as a did_v1 document in session
+%   SID: its root fields in a `base` block (base.session_id SID), its own
+%   fields in its class's block, its chain by class_name, stamped did_v1.
+s = doc.toStruct();
+cls = char(s.document_class.class_name);
+own = setdiff(fieldnames(s), {'document_class', 'depends_on', 'files', 'file', ...
+    'id', 'session_id', 'name', 'datestamp', 'creation_timestamp'}, 'stable');
+v1 = struct();
+sc = s.document_class.superclasses;
+v1.document_class = struct('class_name', cls, 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', {sc.class_name}), 'schema_version', 'did_v1');
+deps = s.depends_on;
+if isempty(deps)
+    v1.depends_on = struct('name', {}, 'value', {});
+else
+    v1.depends_on = struct('name', {deps.name}, 'value', {deps.document_id});
+end
+v1.base = struct('id', s.id, 'session_id', sid, 'name', s.name, ...
+    'datestamp', '2024-06-01T12:00:00.000Z');
+blk = struct();
+for k = 1:numel(own)
+    blk.(own{k}) = s.(own{k});
+end
+v1.(cls) = blk;
+doc = did2.document(v1);
 end
 
 % ---- helpers ----
@@ -700,9 +727,9 @@ end
 
 function doc = makeDemoA(name, value)
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('demoA.value', value);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('value', value);
 end
 
 % ---- the creation timestamp, BOTH VINTAGES ------------------------------
@@ -737,7 +764,9 @@ function testAddStillAcceptsTheDidV1Datestamp(testCase)
 % The old spelling must keep working: a database may hold pre-migration
 % documents, and a one-way rename here would refuse them.
 db = testCase.TestData.db;
-doc = withOnlyTimeKey(makeDemoA('v1', 'v'), 'datestamp');
+doc = asV1(makeDemoA('v1', 'v'), 'S1');   % a did_v1 document: base.datestamp
+verifyTrue(testCase, isfield(doc.toStruct().base, 'datestamp'));
+verifyFalse(testCase, isfield(doc.toStruct().base, 'creation_timestamp'));
 db.add(doc, 'Validate', false);
 verifyEqual(testCase, db.count(), 1, ...
     'a did_v1 document (base.datestamp) was refused by the database');
@@ -758,8 +787,8 @@ catch thrown
 end
 verifyEqual(testCase, err, 'did2:database:missingField', ...
     'a document with no creation time was accepted');
-verifySubstring(testCase, msg, 'base.creation_timestamp');
-verifySubstring(testCase, msg, 'base.datestamp');
+verifySubstring(testCase, msg, 'creation_timestamp');
+verifySubstring(testCase, msg, 'datestamp');
 end
 
 function verifySubstring(testCase, haystack, needle)
@@ -773,29 +802,29 @@ function doc = withOnlyTimeKey(doc, keep)
 s = doc.toStruct();
 for name = {'creation_timestamp', 'datestamp'}
     f = name{1};
-    if isfield(s.base, f)
-        s.base = rmfield(s.base, f);
+    if isfield(s, f)
+        s = rmfield(s, f);
     end
 end
 if ~isempty(keep)
-    s.base.(keep) = '2024-06-01T12:00:00.000Z';
+    s.(keep) = '2024-06-01T12:00:00.000Z';
 end
 doc = did2.document(s);
 end
 
 function doc = makeDemoB(name, valueA, valueB)
 doc = did2.document.blank('demoB');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('demoA.value', valueA);
-doc = doc.set('demoB.value_b', valueB);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('value', valueA);
+doc = doc.set('value_b', valueB);
 end
 
 function doc = makeDemoArray(name, axes)
 doc = did2.document.blank('demoArray');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('demoArray.axes', axes);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('axes', axes);
 end
 
 % ---- step 4: queryable scalar values in queryable_scalar_elem ----
@@ -809,7 +838,7 @@ end
 function testScalarSidecarAtCreateAndNoGeneratedColumns(testCase)
 db = testCase.TestData.db;
 paths = db.testHookQueryableScalarPaths();
-verifyTrue(testCase, all(ismember({'base.name', 'base.id', 'demoA.value'}, paths)));
+verifyTrue(testCase, all(ismember({'name', 'id', 'value'}, paths)));
 n = mksqlite(db.testHookDbId(), ['SELECT COUNT(*) AS n FROM pragma_table_xinfo(''documents'') ' ...
     'WHERE name LIKE ''q\_%'' ESCAPE ''\''']);
 verifyEqual(testCase, double(n.n), 0, 'no generated columns on documents');
@@ -822,13 +851,13 @@ function testIndexedScalarMatchesFallback(testCase)
 db = testCase.TestData.db;
 d1 = makeDemoA('alice', 'a1'); db.add(d1);
 d2 = makeDemoA('bob',   'a2'); db.add(d2);
-hits = db.search(did2.query('base.name', 'exact_string', 'alice'));
+hits = db.search(did2.query('name', 'exact_string', 'alice'));
 verifyEqual(testCase, numel(hits), 1);
 verifyEqual(testCase, hits{1}.get('base.id'), d1.get('base.id'));
-hits = db.search(did2.query('base.name', '~exact_string', 'alice'));
+hits = db.search(did2.query('name', '~exact_string', 'alice'));
 verifyEqual(testCase, numel(hits), 1);
 verifyEqual(testCase, hits{1}.get('base.id'), d2.get('base.id'));
-r = db.testHookExplain(did2.query('base.name', 'exact_string', 'alice'));
+r = db.testHookExplain(did2.query('name', 'exact_string', 'alice'));
 verifyTrue(testCase, any(contains({r.plan.detail}, 'qse_path_text')), ...
     sprintf('plan: %s', strjoin({r.plan.detail}, ' | ')));
 end
@@ -841,8 +870,8 @@ rows = mksqlite(db.testHookDbId(), ...
     'SELECT path, value_text FROM queryable_scalar_elem WHERE doc_id = ? ORDER BY path', ...
     doc.get('base.id'));
 got = containers.Map({rows.path}, cellfun(@char, {rows.value_text}, 'UniformOutput', false));
-verifyEqual(testCase, got('base.name'), 'carol');
-verifyEqual(testCase, got('demoA.value'), 'cv');
+verifyEqual(testCase, got('name'), 'carol');
+verifyEqual(testCase, got('value'), 'cv');
 db.remove(doc.get('base.id'));
 n = mksqlite(db.testHookDbId(), 'SELECT COUNT(*) AS n FROM queryable_scalar_elem WHERE doc_id = ?', ...
     doc.get('base.id'));
@@ -874,10 +903,10 @@ verifyEqual(testCase, double(n.n), 0, 'the generated column is gone');
 n = mksqlite(id2, 'SELECT COUNT(*) AS n FROM sqlite_master WHERE name = ''documents_q_base_name''');
 verifyEqual(testCase, double(n.n), 0, 'and its index');
 verifyEqual(testCase, db2.count(), 2);
-hits = db2.search(did2.query('base.name', 'exact_string', 'bob'));
+hits = db2.search(did2.query('name', 'exact_string', 'bob'));
 verifyEqual(testCase, numel(hits), 1);
 verifyEqual(testCase, hits{1}.get('base.id'), d2.get('base.id'));
-n = mksqlite(id2, 'SELECT COUNT(*) AS n FROM queryable_scalar_elem WHERE path = ''base.name''');
+n = mksqlite(id2, 'SELECT COUNT(*) AS n FROM queryable_scalar_elem WHERE path = ''name''');
 verifyEqual(testCase, double(n.n), 2, 'the side table is filled from the bodies');
 end
 
@@ -896,11 +925,11 @@ rows = mksqlite(db.testHookDbId(), ...
 verifyEqual(testCase, numel(rows), 6);
 % mksqlite returns N x 1 struct arrays; flatten via comma-list packing so
 % shape mismatches don't trip the equality checks below.
-unitMask = strcmp({rows.path}, 'demoArray.axes[*].unit');
+unitMask = strcmp({rows.path}, 'axes[*].unit');
 unitRows = rows(unitMask);
 unitValues = cellfun(@char, {unitRows.value_text}, 'UniformOutput', false);
 verifyEqual(testCase, unitValues, {'um','um','deg'});
-sizeMask = strcmp({rows.path}, 'demoArray.axes[*].size');
+sizeMask = strcmp({rows.path}, 'axes[*].size');
 sizeRows = rows(sizeMask);
 sizeValues = [sizeRows.value_num];
 verifyEqual(testCase, sizeValues(:)', [10 20 5]);
@@ -918,11 +947,11 @@ doc = makeDemoArray('many', axes);
 db.add(doc);
 id = doc.get('base.id');
 rows = mksqlite(db.testHookDbId(), ['SELECT elem_index, value_num FROM queryable_array_elem ' ...
-    'WHERE doc_id = ? AND path = ? ORDER BY rowid'], id, 'demoArray.axes[*].size');
+    'WHERE doc_id = ? AND path = ? ORDER BY rowid'], id, 'axes[*].size');
 verifyEqual(testCase, [rows.elem_index], 1:n, 'every element, in order');
 verifyEqual(testCase, [rows.value_num], 1:n);
 rows = mksqlite(db.testHookDbId(), ['SELECT value_text FROM queryable_array_elem ' ...
-    'WHERE doc_id = ? AND path = ? ORDER BY rowid'], id, 'demoArray.axes[*].unit');
+    'WHERE doc_id = ? AND path = ? ORDER BY rowid'], id, 'axes[*].unit');
 verifyEqual(testCase, cellfun(@char, {rows.value_text}, 'UniformOutput', false), ...
     arrayfun(@(k) sprintf('u%d', k), 1:n, 'UniformOutput', false));
 
@@ -957,7 +986,7 @@ ax1 = struct('name', {'x','y'}, 'unit', {'um','um'}, 'size', {1, 2});
 ax2 = struct('name', {'x'},     'unit', {'deg'},     'size', {3});
 d1 = makeDemoArray('d1', ax1); db.add(d1);
 d2 = makeDemoArray('d2', ax2); db.add(d2);
-hits = db.search(did2.query('demoArray.axes[*].unit', 'exact_string', 'deg'));
+hits = db.search(did2.query('axes[*].unit', 'exact_string', 'deg'));
 verifyEqual(testCase, numel(hits), 1);
 verifyEqual(testCase, hits{1}.get('base.id'), d2.get('base.id'));
 end
@@ -970,9 +999,9 @@ big = struct('name', {'x'}, 'unit', {'um'}, 'size', {1000});
 small = struct('name', {'x'}, 'unit', {'um'}, 'size', {5});
 d1 = makeDemoArray('big',   big);   db.add(d1);
 d2 = makeDemoArray('small', small); db.add(d2);
-hits = db.search(did2.query('demoArray.axes[*].size', 'lessthan', 10));
+hits = db.search(did2.query('axes[*].size', 'lessthan', 10));
 verifyEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, hits{1}.get('base.name'), 'small');
+verifyEqual(testCase, hits{1}.get('name'), 'small');
 end
 
 function testSidecarRemovedOnDocDelete(testCase)
@@ -999,7 +1028,7 @@ row = mksqlite(db.testHookDbId(), ...
     'SELECT value FROM meta WHERE key = ?', 'queryable_array_paths');
 verifyEqual(testCase, numel(row), 1);
 parts = strsplit(char(row(1).value), char(10));
-expected = {'demoArray.axes[*].size', 'demoArray.axes[*].unit'};
+expected = {'axes[*].size', 'axes[*].unit'};
 verifyEqual(testCase, sort(parts), expected);
 end
 
@@ -1024,7 +1053,7 @@ rows = mksqlite(db2.testHookDbId(), ...
     'SELECT COUNT(*) AS n FROM queryable_array_elem WHERE doc_id = ?', docId);
 verifyEqual(testCase, double(rows(1).n), 4);
 % A search on the indexed path now goes through the rebuilt sidecar.
-hits = db2.search(did2.query('demoArray.axes[*].unit', 'exact_string', 'deg'));
+hits = db2.search(did2.query('axes[*].unit', 'exact_string', 'deg'));
 verifyEqual(testCase, numel(hits), 1);
 end
 

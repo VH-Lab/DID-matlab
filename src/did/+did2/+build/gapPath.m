@@ -5,11 +5,9 @@ function path = gapPath(path, className, options)
 %   as on today's nested schema (<block>.<field>..., with (k) after a
 %   struct-array field: 'coordinate_system.reference_point',
 %   'dose.value.ingredients(1).amount_per_body_mass'), as did2.build.document
-%   names that field for a document of CLASSNAME on the loaded schema:
-%
-%     - nested schema: PATH unchanged;
-%     - flat schema (did2.schema.cache/isFlat; did-schema #414, [flat document
-%       layout is the target], Jess Haley, 2026-11-30): the leading block is
+%   names that field for a document of CLASSNAME on the loaded schema, where
+%   every v2 document is flat (did-schema #414, [flat document layout is the
+%   target], Jess Haley, 2026-11-30): the leading block is
 %       dropped when it is a class of the document's chain and the next
 %       segment is one of that class's own fields (or `value`, the role field
 %       of a value kind); then a leading `value` is the document's value cell
@@ -22,9 +20,8 @@ function path = gapPath(path, className, options)
 %   G = did2.build.gapPath(G, CLASSNAME, ...) with G a 'Gaps' struct array
 %   ({field, reason}) returns G with each `field` so named.
 %
-%   Callers that pass 'Gaps' write one path and read the right one in either
-%   layout; did2.build.document names gap paths flat on a flat schema
-%   (DID-matlab #589). The name gapPath is Proposed (not decided).
+%   Callers that pass 'Gaps' write one path and read the flat one;
+%   did2.build.document names gap paths flat (DID-matlab #589). The name gapPath is Proposed (not decided).
 %
 %   Options:
 %     'ValueKind'    the document's value kind, as given to did2.build ('')
@@ -53,11 +50,19 @@ end
 if isempty(cache)
     cache = did2.schema.cache.shared();
 end
-if ~cache.isFlat() || isempty(path)
+if isempty(path)
     return;
 end
-chain = cache.documentChain(className, options.ValueKind);
-[cellName, ~, cellOwner] = cache.valueCellField(className, options.ValueKind);
+try
+    chain = cache.documentChain(className, options.ValueKind);
+    [cellName, ~, cellOwner] = cache.valueCellField(className, options.ValueKind);
+catch
+    % no loaded schema can read CLASSNAME (a struct-only caller with no
+    % DID_SCHEMA_PATH): PATH as given. Until the nested-v2 code was removed
+    % (did-schema #414) such a cache read as nested, which also left PATH
+    % unchanged; the flat name needs the class's declarations.
+    return;
+end
 seg = strsplit(path, '.');
 if numel(seg) >= 2
     block = stripIndex(seg{1});

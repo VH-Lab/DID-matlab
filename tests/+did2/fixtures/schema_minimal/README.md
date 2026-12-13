@@ -9,7 +9,7 @@ database machinery; they are not a copy of the V_eta schema set.
 
 | File | Origin | Purpose |
 |---|---|---|
-| `base.json` | copied from did-schema's earlier `stable/base.json` (that tree is deleted, did-schema #88) | The root class. Carries `id`, `session_id`, `name`, `datestamp`. |
+| `base.json` | copied from did-schema's earlier `stable/base.json` (that tree is deleted, did-schema #88) | The root class. Carries `id`, `session_id`, `name`, `creation_timestamp` (`datestamp` until 2026-12-12). |
 | `CURIE_lookups_meta.json` | trimmed subset of upstream | CURIE prefix registry. The cache loads this on construction. |
 | `demoA.json` | translation of v1's `src/did/example_schema/demo_schema1/database_documents/demoA.json` | Extends `base`. Adds one queryable `value` field. |
 | `demoB.json` | translation of v1's `demoB.json` | Extends `demoA`. Adds one `value_b` field. Tests multi-level inheritance (`demoB -> demoA -> base`). |
@@ -31,6 +31,8 @@ hermetic fixture set is the equivalent of "stable only."
 ## Refreshing
 
 `base.json` keeps the field shape the database tests were written
-against (`base.session_id` and `base.datestamp` as fields); it is not
-refreshed from V_eta, whose `base` differs. The `demo*.json` files have
+against (`session_id` as a field; the creation time `creation_timestamp`,
+as a flat document holds it: every v2 document is flat, did-schema [no
+nested v2; layout switch is temporary]); it is not refreshed from V_eta,
+whose root `document` differs. The `demo*.json` files have
 no upstream counterpart; they evolve with the +did2 test suite.

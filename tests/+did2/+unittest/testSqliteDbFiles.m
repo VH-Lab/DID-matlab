@@ -215,9 +215,9 @@ end
 
 function doc = docWithFile(name, fileName, location)
 base = did2.document.blank('demoA');
-base = base.set('base.session_id', sprintf('session-%s', name));
-base = base.set('base.name', name);
-base = base.set('demoA.value', name);
+base = base.set('session_id', sprintf('session-%s', name));
+base = base.set('name', name);
+base = base.set('value', name);
 s = base.toStruct();
 s.files = struct('file_list', {{fileName}}, ...
     'file_info', struct('name', fileName, 'locations', location));

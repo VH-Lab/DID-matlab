@@ -43,6 +43,24 @@ end
 
 % ===================== the builder =========================================
 
+function testAGapPathOfAClassNoSchemaReadsIsAsGiven(testCase)
+% a struct-only caller with no schema that reads the class (NDI-matlab's
+% stimulusBathToBath in its assembler tests, run with no DID_SCHEMA_PATH)
+% gets the path as given, not an error; a class the schema reads is named flat
+p = 'formulation.value.osmolarity.osmolar';
+verifyEqual(testCase, did2.build.gapPath(p, 'no_such_class'), p);
+verifyNotEqual(testCase, did2.build.gapPath('coordinate_system.reference_point', ...
+    'coordinate_system'), 'coordinate_system.reference_point', ...
+    'a class the loaded schema reads: the flat name, no block');
+src = did2.schema.cache.shared().schemaPath;
+empty = tempname();
+mkdir(empty);
+testCase.addTeardown(@() rmdir(empty, 's'));
+testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
+did2.schema.cache.setSchemaPath(empty);
+verifyEqual(testCase, did2.build.gapPath(p, 'formulation'), p, 'an empty schema set reads no class');
+end
+
 function testARequiredFieldListedAsAGapMayBeLeftOut(testCase)
 g = struct('field', 'coordinate_system.reference_point', ...
     'reason', 'v1 probe_geometry does not state where zero is');

@@ -93,37 +93,37 @@ end
 
 function testEitherLeafValidates(testCase) %#ok<INUSD>
 doc = spanDoc();
-doc.span.value.start = struct('seconds', 1.5, 'approximate', false);
+doc.value.start = struct('seconds', 1.5, 'approximate', false);
 did2.schema.cache.shared().validateDocument(doc);
-doc.span.value.start = struct('datetime', '2024-05-30', 'zone', 'America/New_York');
+doc.value.start = struct('datetime', '2024-05-30', 'zone', 'America/New_York');
 did2.schema.cache.shared().validateDocument(doc);
-doc.span.value.marks = {struct('seconds', 1), struct('datetime', '2024-05-31')};
+doc.value.marks = {struct('seconds', 1), struct('datetime', '2024-05-31')};
 did2.schema.cache.shared().validateDocument(doc);
 end
 
 function testACellWithBothTagsOrNeitherFails(testCase)
 doc = spanDoc();
-doc.span.value.start = struct('seconds', 1, 'datetime', '2024-05-30');
+doc.value.start = struct('seconds', 1, 'datetime', '2024-05-30');
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:leafChoice');
-doc.span.value.start = struct('approximate', true);
+doc.value.start = struct('approximate', true);
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:leafChoice');
 end
 
 function testACellCarryingTheOtherLeafsFieldFails(testCase)
 doc = spanDoc();
-doc.span.value.start = struct('seconds', 1, 'zone', 'UTC');
+doc.value.start = struct('seconds', 1, 'zone', 'UTC');
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:leafChoice');
-doc.span.value.start = struct('datetime', '2024-05-30', 'source_numeric', 3);
+doc.value.start = struct('datetime', '2024-05-30', 'source_numeric', 3);
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:leafChoice');
 end
 
 function testACellIsJudgedAsItsLeaf(testCase)
 doc = spanDoc();
-doc.span.value.start = struct('seconds', 'soon');
+doc.value.start = struct('seconds', 'soon');
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
 end
