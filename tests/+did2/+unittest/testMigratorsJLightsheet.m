@@ -47,6 +47,17 @@ end
 function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, ...
     'skipping the lightsheet migrator tests');
+% The v1 lightsheet shape is read where carried v1 is validated now (Decided by
+% Jess Haley, 2026-10-27 [carried v1 validates against NDI templates]): NDI's v1
+% templates (did2.schema.v1Templates: DID_NDI_TEMPLATE_PATH, else $NDI_MATLAB),
+% else DID-matlab's flat copy of them, tests/+did2/fixtures/ndi_templates.
+% did-schema no longer holds the lightsheet_zarr_* tombstones
+% (VH-Lab/DID-matlab#653).
+if ~did2.schema.v1Templates().present
+    prev = getenv('DID_NDI_TEMPLATE_PATH');
+    testCase.addTeardown(@() setenv('DID_NDI_TEMPLATE_PATH', prev));
+    setenv('DID_NDI_TEMPLATE_PATH', fixtureTemplateRoot());
+end
 end
 
 function teardownOnce(testCase)
@@ -54,6 +65,29 @@ did2.unittest.helpers.restoreSchemaPath(testCase);
 end
 
 % ===================== the pyramid =========================================
+
+function testTheFixturesHaveTheV1TemplatesShape(testCase)
+% The fixtures below are the writer's (makePyramid / makeOneLevel /
+% makeSourceFile). Carried v1 is validated against NDI's v1 templates (Decided
+% by Jess Haley, 2026-10-27 [carried v1 validates against NDI templates]), so
+% each fixture's property block holds exactly the fields its template
+% declares, and names only edges the template declares (VH-Lab/DID-matlab#653).
+assumeV1Template(testCase, {'lightsheetZarrPyramid', 'lightsheetZarrLevel', 'fileReference'});
+T = did2.schema.v1Templates();
+fixtures = {writerPyramidV1(), levelV1(0, 'none', 'raw', 4, 'manifest'), ...
+    fileReferenceV1('fref_store_1')};
+for k = 1:numel(fixtures)
+    v1 = fixtures{k};
+    cls = v1.document_class.class_name;
+    t = T.byClass(cls);
+    verifyEqual(testCase, sort(fieldnames(v1.(cls)))', sort(t.blocks.(cls)), ...
+        sprintf('%s: the fixture''s fields are not the template''s (%s)', cls, T.root));
+    edges = {v1.depends_on.name};
+    verifyEmpty(testCase, setdiff(edges, t.edges), ...
+        sprintf('%s: an edge the template does not declare', cls));
+end
+end
+
 
 function testPyramidBecomesAnIntensityObservationWithItsIdPreserved(testCase)
 assumeCompositionSchema(testCase);
@@ -77,11 +111,11 @@ verifyEqual(testCase, edge(obs, 'entity_id'), 'subj_ls_1');
 verifyEqual(testCase, edge(obs, 'instrument_id'), 'elem_scope_1');
 sw = pickByClass(out, 'entity');
 verifyEqual(testCase, numel(sw), 1);
-verifyEqual(testCase, edge(obs, 'software_id'), sw{1}.base.id);
-verifyEqual(testCase, sw{1}.entity.name, ...
+verifyEqual(testCase, edge(obs, 'software_id'), did2.document.idOf(sw{1}));
+verifyEqual(testCase, did2.document.blockOf(sw{1}, 'entity').name, ...
     'NDI lightsheet pyramid builder (ndi.fun.doc.lightsheet.makePyramid)', ...
     'point 5: named for the program, not for pipeline_version');
-verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', sw{1}.entity.type), 'software');
+verifyEqual(testCase, did2.build.vocabularyHandle('entity_type', did2.document.entityTypeOf(sw{1})), 'software');
 % The pyramid carries no time; nothing may claim one (migrator header).
 verifyEqual(testCase, edge(obs, 'time_reference_id'), '');
 % The edges every member of the batch names resolve inside it, given the two
@@ -99,9 +133,9 @@ assumeCompositionSchema(testCase);
 v1 = pyramidV1();
 out = runJ(v1);
 obs = pickById(out, v1.base.id);
-verifyEqual(testCase, obs.value.data_type, 'uint16');
-verifyEqual(testCase, obs.value.source_data_type, '<u2');
-verifyTrue(testCase, isequal(obs.value.data_body, true));
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').data_type, 'uint16');
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').source_data_type, '<u2');
+verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs));
 end
 
 function testThePyramidMigratorMakesNoStoreBodyAndCarriesTheJoin(testCase)
@@ -127,7 +161,7 @@ function testTheStoreRecordBecomesTheObservationsUnheldBody(testCase)
 % recorded by location and not ingested, no content_hash, the checksum in
 % `notes`; nothing transient left on the observation; no orphans.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 p = pyramidV1();
 batch = {p, fileReferenceV1('fref_store_1'), levelV1(0, 'none', 'raw', 4, 'manifest')};
 [out, rep] = runWithPass(batch);
@@ -152,30 +186,30 @@ verifyEqual(testCase, numel(pickByClass(out, 'file_reference')) ...
 bodies = pickByClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 1);
 b = bodies{1};
-verifyEqual(testCase, b.base.id, 'fref_store_1', 'the record''s id is kept');
+verifyEqual(testCase, did2.document.idOf(b), 'fref_store_1', 'the record''s id is kept');
 verifyEqual(testCase, edge(b, 'owner_id'), p.base.id);
-verifyEqual(testCase, b.data_body.format.node, 'EMPTY:0000259');
-verifyEqual(testCase, b.data_body.format.name, 'OME-Zarr');
+verifyEqual(testCase, did2.document.blockOf(b, 'data_body').format.node, 'EMPTY:0000259');
+verifyEqual(testCase, did2.document.blockOf(b, 'data_body').format.name, 'OME-Zarr');
 verifyEqual(testCase, rep.stores_folded_ome_zarr, 1);
 verifyEqual(testCase, rep.stores_folded_tiff_folder, 0);
-verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'filename')), 'brain7.ome.zarr');
-verifyFalse(testCase, isfield(b.data_body, 'size_bytes') && ~isequal(b.data_body.size_bytes, 0), ...
+verifyEqual(testCase, did2.document.blockOf(b, 'data_body').(did2.schema.renamedField('data_body', 'filename')), 'brain7.ome.zarr');
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'size_bytes') && ~isequal(did2.document.blockOf(b, 'data_body').size_bytes, 0), ...
     'file_size 0 means unrecorded: no size_bytes');
-verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'file_created')), '2024-01-02T03:04:05.000');
-verifyEqual(testCase, b.data_body.(did2.schema.renamedField('data_body', 'file_modified')), '2024-01-03T03:04:05.000');
-verifyFalse(testCase, isfield(b.data_body, 'content_hash') && ~isempty(b.data_body.content_hash), ...
+verifyEqual(testCase, did2.document.blockOf(b, 'data_body').(did2.schema.renamedField('data_body', 'file_created')), '2024-01-02T03:04:05.000');
+verifyEqual(testCase, did2.document.blockOf(b, 'data_body').(did2.schema.renamedField('data_body', 'file_modified')), '2024-01-03T03:04:05.000');
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'content_hash') && ~isempty(did2.document.blockOf(b, 'data_body').content_hash), ...
     'the .zattrs MD5 is not a payload hash (L3(e) / L4)');
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), '0123456789abcdef0123456789abcdef'));
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), '.zattrs'));
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), '0123456789abcdef0123456789abcdef'));
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), '.zattrs'));
 % Jess 2026-10-15: the NGFF multiscales name goes to the description; the
 % label stays on the observation. (pyramidV1 states no pyramid_type; the
 % writer's type is kept as text: testAPyramidsTypeIsKeptAsTextInTheDescription.)
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), 'NGFF multiscales name "mean"'));
-verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), 'brain 7 cleared'), ...
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'NGFF multiscales name "mean"'));
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'brain 7 cleared'), ...
     'the label is the observation''s, not the store body''s');
-verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), 'multiscales type'), ...
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'multiscales type'), ...
     'this fixture states no pyramid_type');
-verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), '-- store body:'), ...
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), '-- store body:'), ...
     'the separator is not copied into the description');
 % recorded BY LOCATION, NOT INGESTED
 info = b.files.file_info;
@@ -186,7 +220,7 @@ if iscell(loc); loc = loc{1}; end
 verifyEqual(testCase, loc(1).location, '/data/stores/brain7.ome.zarr');
 verifyEqual(testCase, double(loc(1).ingest), 0);
 % the full-resolution keys moved onto the body
-keys = axisList(b.data);
+keys = axisList(did2.document.blockOf(b, 'data'));
 verifyEqual(testCase, cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false), ...
     {'time', 'channel', 'z', 'y', 'x'});
 % each axis is written as the term registry holds it ([migrator writes the
@@ -225,7 +259,7 @@ function testASmartSpimFolderBecomesTheObservationsUnheldTiffBody(testCase)
 % opaque_body of the observation in the same fold: the record's id, format
 % TIFF, no keys, `redundant` false.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 p = smartSpimPyramidV1();
 fr = fileReferenceV1('fref_store_1');
 fr.fileReference.filename = 'brain7_tiles';
@@ -246,15 +280,15 @@ verifyEqual(testCase, numel(pickByClass(out, 'file_reference')) ...
 bodies = pickByClass(out, 'opaque_body');
 verifyEqual(testCase, numel(bodies), 1);
 b = bodies{1};
-verifyEqual(testCase, b.base.id, 'fref_store_1');
+verifyEqual(testCase, did2.document.idOf(b), 'fref_store_1');
 verifyEqual(testCase, edge(b, 'owner_id'), p.base.id);
-verifyEqual(testCase, b.data_body.format.node, 'EDAM:format_3591');
-verifyEqual(testCase, b.data_body.format.name, 'TIFF');
-verifyTrue(testCase, isfield(b.data_body, 'redundant') && isequal(b.data_body.redundant, false));
+verifyEqual(testCase, did2.document.blockOf(b, 'data_body').format.node, 'EDAM:format_3591');
+verifyEqual(testCase, did2.document.blockOf(b, 'data_body').format.name, 'TIFF');
+verifyTrue(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'redundant') && isequal(did2.document.blockOf(b, 'data_body').redundant, false));
 verifyTrue(testCase, ~isfield(did2.document.blockOf(b, 'data'), 'dimensions') || isempty(did2.document.blockOf(b, 'data').dimensions), ...
     'a TIFF folder body carries no dimensions');
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), 'folder of raw TIFF slices'));
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b.data_body), 'NGFF multiscales name "mean"'));
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'folder of raw TIFF slices'));
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'NGFF multiscales name "mean"'));
 info = b.files.file_info;
 if iscell(info); info = info{1}; end
 loc = info(1).locations;
@@ -333,14 +367,14 @@ obs = pickById(out, 'pyr_ls_1');
 verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared');
 bodies = pickByClass(out, 'opaque_body');
 assertEqual(testCase, numel(bodies), 1, 'the file-less store body');
-verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(bodies{1}.data_body), 'NGFF'), ...
-    did2.unittest.helpers.notesOf(bodies{1}.data_body));
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body')), 'NGFF'), ...
+    did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body')));
 end
 
 function testAnEmptyLabelLeavesNoNotesAfterThePass(testCase)
 % The label part is empty: once the pass moves the name out, `notes` goes.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 p = pyramidV1();
 p.lightsheetZarrPyramid.label = '';
 [out, rep] = runWithPass({p, fileReferenceV1('fref_store_1')});
@@ -349,7 +383,7 @@ verifyEqual(testCase, rep.stores_folded, 1);
 obs = pickById(out, 'pyr_ls_1');
 verifyTrue(testCase, isempty(blockField(obs, 'notes')));
 b = pickByClass(out, 'opaque_body');
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(b{1}.data_body), 'NGFF multiscales name "mean"'));
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b{1}, 'data_body')), 'NGFF multiscales name "mean"'));
 end
 
 % ===================== point 8: the pyramid completes its levels ==========
@@ -368,7 +402,7 @@ verifyEqual(testCase, rep.level_bodies_seen, 1);
 verifyEqual(testCase, rep.level_bodies_completed, 1);
 verifyEqual(testCase, rep.level_unit_disagreements, 0);
 b = onlyBody(testCase, out);
-keys = axisList(b.data);
+keys = axisList(did2.document.blockOf(b, 'data'));
 names = cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false);
 t = keys{strcmp(names, 'time')};
 % units are OM terms (Jess 2026-10-21), node and English label from om-2.0.rdf
@@ -399,7 +433,7 @@ verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, rep.level_unit_disagreements, 1, ...
     'z: the pyramid says millimeter, the level micrometer');
 b = onlyBody(testCase, out);
-keys = axisList(b.data);
+keys = axisList(did2.document.blockOf(b, 'data'));
 names = cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false);
 z = keys{strcmp(names, 'z')};
 % the source's spelling, or on a schema where source_unit is a term
@@ -419,7 +453,7 @@ verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, rep.level_bodies_seen, 0);
 verifyEqual(testCase, rep.level_bodies_without_pyramid, 1);
 b = onlyBody(testCase, out);
-keys = axisList(b.data);
+keys = axisList(did2.document.blockOf(b, 'data'));
 names = cellfun(@(k) did2.convert.axisKey(k.dimTerm), keys, 'UniformOutput', false);
 t = keys{strcmp(names, 'time')};
 verifyFalse(testCase, isfield(t, 'unit') && ~isempty(t.unit), 'nothing to complete it from');
@@ -454,7 +488,7 @@ verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, rep.level_unit_disagreements, 0, ...
     'unit-less index axes must not trip the z/y/x unit check');
 b = onlyBody(testCase, out);
-lax = did2.unittest.helpers.axesOf(b.data);
+lax = did2.unittest.helpers.axesOf(did2.document.blockOf(b, 'data'));
 verifyEqual(testCase, numel(lax), 5);
 verifyEqual(testCase, [lax.nCov], zeros(1, 5), 'the level''s axes are bare too');
 end
@@ -485,15 +519,41 @@ verifyEqual(testCase, v.node, 'NCIT:C184706');
 verifyEqual(testCase, v.name, 'Fluorescence Intensity');
 end
 
-function testAnUnmappedUnitStaysNameOnlyAndIsCounted(testCase)
-% Point 10: a unit with no unambiguous OM mapping keeps its name and no node,
-% and the pass counts it.
+function testAnUnreadUnitCarriesTheDocumentWholeAsV1(testCase)
+% [canonical absent only as needs info] (Decided by Jess Haley, 2026-10-30):
+% "A unit spelling the migrator does not recognise is carried for mapping,
+% not written without a canonical" (carry register carry-155, v1_class *).
+% REWRITTEN for VH-Lab/DID-matlab#653: it was
+% testAnUnmappedUnitStaysNameOnlyAndIsCounted (point 10, 2026-10-14: the unit
+% stays name-only, pyramid_key_units_name_only 1), a shape that decision
+% replaced; with the term check armed the name-only unit was refused and the
+% pyramid quarantined (Test code run 49080275575, job 150973851337).
+% Validate false, as the other carried-as-v1 tests: a carry is the untouched
+% v1 source, checked against NDI's templates, not against V2.
 assumeCompositionSchema(testCase);
 p = pyramidV1();
 p.lightsheetZarrPyramid.axes_units = 'second,,micrometer,micrometer,furlong';
-[out, rep] = runWithPass({p});
+out = did2.convert.v1_to_v2(p, 'Validate', false, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
-verifyEqual(testCase, rep.pyramid_key_units_name_only, 1);
+verifyEqual(testCase, numel(out.migrated), 1, 'one document: the v1 source');
+verifyEqual(testCase, numel(out.passthrough), 1, 'recorded as a pass-1 passthrough');
+verifyEqual(testCase, char(out.migrated{1}.get('base.id')), p.base.id);
+notes = out.summary.migration_notes;
+assertTrue(testCase, isfield(notes, 'carried_as_v1'), 'the carry was not noted');
+d = notes.carried_as_v1.distinct_details{1};
+verifyTrue(testCase, startsWith(d, '[carry-155]') && contains(d, 'furlong') ...
+    && contains(d, 'axis "x"'), d);
+[~, rep] = runWithPass({p});
+verifyEqual(testCase, rep.pyramid_key_units_name_only, 0, 'no name-only unit is written');
+
+% a level whose voxel_size_units the table does not read is carried the same way
+lvl = levelV1(0, 'none', 'raw', 4, 'manifest');
+lvl.lightsheetZarrLevel.voxel_size_units = 'furlong';
+out = did2.convert.v1_to_v2(lvl, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
+verifyEqual(testCase, numel(out.passthrough), 1, 'the level is carried as v1');
+d = out.summary.migration_notes.carried_as_v1.distinct_details{1};
+verifyTrue(testCase, startsWith(d, '[carry-155]') && contains(d, 'voxel_size_units'), d);
 end
 
 function testEveryNgffUnitSpellingIsItsOmTerm(testCase)
@@ -529,10 +589,17 @@ end
 
 function testThePassAnchorsTheObservationDuringTheSession(testCase)
 % Point 1 (Jess 2026-10-14, option A): the batch pass finds the session
-% document for the observation's base.session_id and mints ONE
-% relative_time_reference 'intervalDuring' it; the marker is gone; no orphans.
+% document for the observation's base.session_id and points the observation
+% at ONE time "during" it; the marker is gone; no orphans. That time is the
+% time model's (did-schema #306): Decided by Jess Haley, 2026-12-02 [old time
+% classes retire as the new value lands] retired `relative_time_reference`,
+% and [each time writer writes the new shape] made it the session's one
+% `time_reference`, framed by the session (`frame_id`) and "within" it
+% (origin_relation RO:0002092; did2.convert.sessionTime). This test asserted
+% a relative_time_reference whose referent_id is the session and whose
+% relation is time:intervalDuring until VH-Lab/DID-matlab#653.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'relative_time_reference');
+did2.unittest.helpers.timeModelSchema(testCase);
 sess = sessionEntity();
 [out, rep] = runWithPass({pyramidV1(), sess});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
@@ -547,9 +614,10 @@ trs = edgeAll(obs, 'time_reference_id');
 verifyNumElements(testCase, trs, 1, 'exactly one time reference');
 ref = pickById(out, trs{1});
 verifyNotEmpty(testCase, ref, 'the time reference is in the batch');
-verifyEqual(testCase, ref.document_class.class_name, 'relative_time_reference');
-verifyEqual(testCase, edge(ref, 'referent_id'), sess.base.id, 'measured against the session document');
-verifyEqual(testCase, ref.relative_time_reference.value.relation.node, 'time:intervalDuring');
+verifyEqual(testCase, ref.document_class.class_name, 'time_reference');
+verifyEqual(testCase, edgeAll(ref, 'frame_id'), {did2.document.idOf(sess)}, 'framed by the session document');
+tr = did2.document.blockOf(ref, 'time_reference');
+verifyEqual(testCase, tr.origin_relation.node, 'RO:0002092', 'within the session');
 verifyEqual(testCase, edge(obs, did2.convert.mintSessionDuring('marker')), '', ...
     'the transient marker is removed');
 ref2 = did2.validate.references(out.migrated, 'KnownIds', [{'subj_ls_1', 'elem_scope_1'}, ...
@@ -574,7 +642,7 @@ end
 
 function testAFileReferenceNamedByNoPyramidStaysAPassthrough(testCase)
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 [out, rep] = runWithPass({fileReferenceV1('fref_other_1')});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, rep.store_records_seen, 1);
@@ -616,9 +684,9 @@ verifyEqual(testCase, edge(obs, 'source_file_id'), 'fref_store_1', ...
     'point 4: a SmartSPIM source is joined too (its TIFF folder)');
 verifyFalse(testCase, isempty(blockField(obs, 'dimensions')), ...
     'point 8: the keys ride along (transient) so the pass can complete the levels');
-verifyEqual(testCase, obs.value.data_type, 'uint16');
-verifyFalse(testCase, isfield(obs.value, 'source_data_type') ...
-    && ~isempty(obs.value.source_data_type), 'uint16 is canonical: no source spelling');
+verifyEqual(testCase, did2.document.blockOf(obs, 'value').data_type, 'uint16');
+verifyFalse(testCase, isfield(did2.document.blockOf(obs, 'value'), 'source_data_type') ...
+    && ~isempty(did2.document.blockOf(obs, 'value').source_data_type), 'uint16 is canonical: no source spelling');
 end
 
 function testNoPipelineVersionStillNamesTheBuilderButAssertsNoVersion(testCase)
@@ -634,7 +702,7 @@ verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 sw = pickByClass(out, 'entity');
 verifyEqual(testCase, numel(sw), 1);
 obs = pickById(out, v1.base.id);
-verifyEqual(testCase, edge(obs, 'software_id'), sw{1}.base.id);
+verifyEqual(testCase, edge(obs, 'software_id'), did2.document.idOf(sw{1}));
 verifyEqual(testCase, edge(obs, 'instrument_id'), '');
 verifyEmpty(testCase, versionAssertions(out), 'no version to assert');
 end
@@ -649,7 +717,7 @@ verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 sw = pickByClass(out, 'entity');
 va = versionAssertions(out);
 verifyNumElements(testCase, va, 1);
-verifyEqual(testCase, edge(va{1}, 'entity_id'), sw{1}.base.id);
+verifyEqual(testCase, edge(va{1}, 'entity_id'), did2.document.idOf(sw{1}));
 verifyTrue(testCase, contains(jsonencode(va{1}), 'lightsheet-pipeline 0.3.1'), ...
     'the assertion carries the pipeline_version text');
 end
@@ -681,15 +749,15 @@ verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, out.summary.emitted_nothing_count, 0);
 verifyEqual(testCase, out.summary.unconverted_count, 0);
 b = onlyBody(testCase, out);
-verifyEqual(testCase, b.base.id, v1.base.id, 'the level keeps its id');
+verifyEqual(testCase, did2.document.idOf(b), v1.base.id, 'the level keeps its id');
 verifyEqual(testCase, edge(b, 'owner_id'), 'pyr_ls_1');
 verifyFalse(testCase, isfield(b, 'files'), 'a level holding no bytes has no file member');
 % [light-sheet level label is a note] (Jess Haley, 2026-10-27): the level's
 % label is its description, unchanged; no files says no bytes are stored
-verifyEqual(testCase, did2.unittest.helpers.notesOf(b.data_body), v1.lightsheetZarrLevel.label);
-keys = axisList(b.data);
+verifyEqual(testCase, did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), v1.lightsheetZarrLevel.label);
+keys = axisList(did2.document.blockOf(b, 'data'));
 verifyEqual(testCase, cellfun(@(k) double(k.n), keys), [1 2 200 1024 1024]);
-verifyTrue(testCase, isequal(b.data_body.redundant, true), 'a reduced level stays redundant');
+verifyTrue(testCase, isequal(did2.document.blockOf(b, 'data_body').redundant, true), 'a reduced level stays redundant');
 end
 
 function testALevelWithCodecSettingsIsCarriedAsV1(testCase)
@@ -733,8 +801,8 @@ out = runJ(v1);
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, numel(out.passthrough), 0, 'not carried: the settings have a home');
 b = onlyBody(testCase, out);
-verifyEqual(testCase, b.base.id, v1.base.id);
-c = b.data_body.compression;
+verifyEqual(testCase, did2.document.idOf(b), v1.base.id);
+c = did2.document.blockOf(b, 'data_body').compression;
 assertTrue(testCase, isstruct(c) && isfield(c, 'term'), 'compression is the block');
 verifyEqual(testCase, c.term.name, 'Blosc');
 [codec, settings] = did2.build.compressionCodec(c);
@@ -781,18 +849,18 @@ verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 b = onlyBody(testCase, out);
 verifyEqual(testCase, edge(b, 'owner_id'), 'pyr_ls_1');
 % on the block the schema declares it on (`data` since did-schema #88, D-5)
-verifyEqual(testCase, b.(did2.schema.cache.shared().datumOrderBlock()).datum_order, 'C');
-verifyEqual(testCase, b.sampled_body.byte_order, 'little');
-verifyEqual(testCase, b.sampled_body.fill_value, '0');
+verifyEqual(testCase, did2.document.blockOf(b, did2.schema.cache.shared().datumOrderBlock()).datum_order, 'C');
+verifyEqual(testCase, did2.document.blockOf(b, 'sampled_body').byte_order, 'little');
+verifyEqual(testCase, did2.document.blockOf(b, 'sampled_body').fill_value, '0');
 % `complete` was removed by data_body AMENDMENT 6 [no complete]: a level is
 % a dense grid, and says so by having no row dimension
-verifyFalse(testCase, isfield(b.data, 'complete'));
-verifyFalse(testCase, isfield(b.data_body, 'compression') && ~isempty(b.data_body.compression), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data'), 'complete'));
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'compression') && ~isempty(did2.document.blockOf(b, 'data_body').compression), ...
     'codec raw means no compression');
-verifyFalse(testCase, isfield(b.data_body, 'redundant') && isequal(b.data_body.redundant, true), ...
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'redundant') && isequal(did2.document.blockOf(b, 'data_body').redundant, true), ...
     'level 0 is the measurement, not redundant');
-verifyFalse(testCase, isfield(b.data_body, 'conditions') && ~isempty(b.data_body.conditions));
-keys = axisList(b.data);
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'conditions') && ~isempty(did2.document.blockOf(b, 'data_body').conditions));
+keys = axisList(did2.document.blockOf(b, 'data'));
 verifyEqual(testCase, cellfun(@(k) double(k.chunk), keys), [1 1 64 256 256]);
 verifyEqual(testCase, cellfun(@(k) double(k.n), keys), [1 2 400 2048 2048]);
 end
@@ -802,19 +870,22 @@ function testALevelsBodyKeepsTheLevelsId(testCase)
 % it keeps the v1 level document's base.id, for every level that holds bytes,
 % through the batch pass too; and nothing in the batch dangles.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'relative_time_reference');
+% the session in the batch gets the time model's session time (did-schema #306,
+% [old time classes retire as the new value lands]; relative_time_reference
+% was asked for here until VH-Lab/DID-matlab#653)
+did2.unittest.helpers.timeModelSchema(testCase);
 lvl0 = levelV1(0, 'none', 'raw', 4, 'manifest');
 lvl1 = levelV1(1, 'mean', 'blosc-zstd', 4, 'manifest');
 out = runJ(lvl0);
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 b = onlyBody(testCase, out);
-verifyEqual(testCase, b.base.id, lvl0.base.id);
+verifyEqual(testCase, did2.document.idOf(b), lvl0.base.id);
 
 [out, ~] = runWithPass({pyramidV1(), lvl0, lvl1, sessionEntity()});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 bodies = pickByClass(out, 'sampled_body');
 verifyEqual(testCase, numel(bodies), 2);
-ids = sort(cellfun(@(d) char(d.base.id), bodies, 'UniformOutput', false));
+ids = sort(cellfun(@(d) did2.document.idOf(d), bodies, 'UniformOutput', false));
 verifyEqual(testCase, ids, sort({lvl0.base.id, lvl1.base.id}));
 ref = did2.validate.references(out.migrated, 'KnownIds', [{'subj_ls_1', 'elem_scope_1'}, ...
     did2.unittest.helpers.sessionKnownIds(out.migrated)]);
@@ -888,12 +959,12 @@ assumeCompositionSchema(testCase);
 out = runJ(levelV1(2, 'max', 'blosc-zstd', 4, 'manifest'));
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 b = onlyBody(testCase, out);
-verifyTrue(testCase, isequal(b.data_body.redundant, true));
+verifyTrue(testCase, isequal(did2.document.blockOf(b, 'data_body').redundant, true));
 % the codec name verbatim (it was 'blosc', which lost the inner compressor)
 % (read in either shape: the char, or the {term, parameters} block once the
 % schema declares it -- [compression block and empty levels])
-verifyEqual(testCase, did2.build.compressionCodec(b.data_body.compression), 'blosc-zstd');
-cond = b.data_body.conditions;
+verifyEqual(testCase, did2.build.compressionCodec(did2.document.blockOf(b, 'data_body').compression), 'blosc-zstd');
+cond = did2.document.blockOf(b, 'data_body').conditions;
 if iscell(cond); cond = cond{1}; end
 verifyEqual(testCase, numel(cond), 1);
 % [lightsheet level statistic is STATO statistic] (Jess Haley, 2026-12-02)
@@ -904,7 +975,7 @@ verifyEqual(testCase, termNode(cond(1).term), 'NCIT:C25564', 'point 10');
 
 out = runJ(levelV1(1, 'mean', 'blosc-zstd', 4, 'manifest'));
 b = onlyBody(testCase, out);
-cond = b.data_body.conditions;
+cond = did2.document.blockOf(b, 'data_body').conditions;
 if iscell(cond); cond = cond{1}; end
 verifyEqual(testCase, termName(cond(1).term), 'Arithmetic Mean');
 verifyEqual(testCase, termNode(cond(1).term), 'NCIT:C53319', 'point 10');
@@ -917,8 +988,8 @@ function testLevelZeroOfASingleReductionStoreIsStillTheMeasurement(testCase)
 assumeCompositionSchema(testCase);
 out = runJ(levelV1(0, 'mean', 'raw', 4, 'manifest'));
 b = onlyBody(testCase, out);
-verifyFalse(testCase, isfield(b.data_body, 'redundant') && isequal(b.data_body.redundant, true));
-verifyFalse(testCase, isfield(b.data_body, 'conditions') && ~isempty(b.data_body.conditions));
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'redundant') && isequal(did2.document.blockOf(b, 'data_body').redundant, true));
+verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'conditions') && ~isempty(did2.document.blockOf(b, 'data_body').conditions));
 end
 
 function testPyramidAndLevelsTogetherResolve(testCase)
@@ -1029,25 +1100,23 @@ verifyTrue(testCase, isfield(did2.document.blockOf(obs, 'interaction'), 'method'
     [msg ': method is declared by `interaction`, the path NDI queries']);
 end
 
-function assumeClass(testCase, className)
-arguments
-    testCase (1,1) matlab.unittest.TestCase
-    className {mustBeText}
-end
-
-cache = did2.schema.cache.shared();
-assumeTrue(testCase, cache.hasClass(className), ...
-    sprintf('DID_SCHEMA_PATH lacks %s.', className));
-end
-
 function v = blockField(d, name)
-%BLOCKFIELD The value of field NAME in whichever property block holds it.
+%BLOCKFIELD The value of field NAME in whichever property block holds it: the
+%   top level of a FLAT v2 document (top-level `id`, no `base`; did-schema
+%   [flat document layout is the target], Jess Haley, 2026-11-30), else the
+%   property block of a nested one.
 arguments
     d struct
     name {mustBeText}
 end
 
 v = [];
+if isfield(d, 'id') && ~isfield(d, 'base')
+    if isfield(d, name)
+        v = d.(name);
+    end
+    return;
+end
 fns = fieldnames(d);
 for k = 1:numel(fns)
     b = d.(fns{k});
@@ -1062,11 +1131,15 @@ end
 function assumeCompositionSchema(testCase)
 %ASSUMECOMPOSITIONSCHEMA Skip unless the schema has what these targets need:
 %   statements by composition (an `observation` that takes a value kind, and
-%   `intensity`), the two body classes, and the lightsheet v1 tombstones.
+%   `intensity`), the two body classes and `entity`; and unless the v1
+%   lightsheet shape can be read, from NDI's v1 templates (assumeV1Template).
+%   The v1 classes are not asked of DID_SCHEMA_PATH: did-schema deleted its v1
+%   tombstones (Decided by Jess Haley, 2026-10-27 [carried v1 validates against
+%   NDI templates]), so asking it filtered every test here
+%   (VH-Lab/DID-matlab#653).
 try
     cache = did2.schema.cache.shared();
-    need = {'observation', 'intensity', 'sampled_body', 'opaque_body', ...
-        'entity', 'lightsheet_zarr_pyramid', 'lightsheet_zarr_level'};
+    need = {'observation', 'intensity', 'sampled_body', 'opaque_body', 'entity'};
     missing = need(~cellfun(@(c) cache.hasClass(c), need));
     hasKind = cache.hasClass('observation') && ~isempty(cache.valueKindRule('observation'));
 catch err
@@ -1078,6 +1151,28 @@ assumeEmpty(testCase, missing, sprintf( ...
     strjoin(missing, ', ')));
 assumeTrue(testCase, hasKind, ...
     'DID_SCHEMA_PATH predates statements by composition (observation takes no value kind).');
+assumeV1Template(testCase, {'lightsheetZarrPyramid', 'lightsheetZarrLevel'});
+end
+
+function assumeV1Template(testCase, classNames)
+%ASSUMEV1TEMPLATE Skip unless NDI's v1 templates (did2.schema.v1Templates) hold
+%   every class in CLASSNAMES, by NDI's own camelCase class_name.
+arguments
+    testCase (1,1) matlab.unittest.TestCase
+    classNames {mustBeA(classNames, 'cell')}
+end
+
+T = did2.schema.v1Templates();
+assumeTrue(testCase, T.present, sprintf( ...
+    'no NDI v1 templates are readable (root "%s"): the v1 lightsheet shape cannot be read.', T.root));
+missing = classNames(~cellfun(@(c) isKey(T.byClass, c), classNames));
+assumeEmpty(testCase, missing, sprintf('the NDI v1 templates at %s lack %s.', ...
+    T.root, strjoin(missing, ', ')));
+end
+
+function root = fixtureTemplateRoot()
+%FIXTURETEMPLATEROOT DID-matlab's flat copy of NDI's v1 templates.
+root = fullfile(fileparts(fileparts(mfilename('fullpath'))), 'fixtures', 'ndi_templates');
 end
 
 function msg = reasonsOf(out)
@@ -1105,7 +1200,7 @@ end
 s = [];
 for k = 1:numel(out.migrated)
     d = out.migrated{k}.toStruct();
-    if strcmp(d.base.id, id)
+    if strcmp(did2.document.idOf(d), id)
         s = d;
         return;
     end
@@ -1315,13 +1410,13 @@ f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
 verifyEqual(testCase, sort({f.field}), {'pyramid_name', 'pyramid_type'}, ...
     'name and type are carried fields until the pass places them ([notes are not storage])');
 % the store body is built from the fileReference record, so the batch needs it
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 [out, ~] = runWithPass({writerPyramidV1(), fileReferenceV1('fref_store_1')});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 bodies = pickByClass(out, 'opaque_body');
 assertEqual(testCase, numel(bodies), 1, reasonsOf(out));
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(bodies{1}.data_body), ...
-    'NGFF multiscales name "mean"; NGFF multiscales type "mean"'), did2.unittest.helpers.notesOf(bodies{1}.data_body));
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body')), ...
+    'NGFF multiscales name "mean"; NGFF multiscales type "mean"'), did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body')));
 verifyEmpty(testCase, did2.convert.migrationReport('carriedFields', 'pyr_ls_1'), ...
     'placed in the store body: no longer carried');
 end
@@ -1348,10 +1443,10 @@ for pass = [false true]
     assertEqual(testCase, numel(bodies), 1, reasonsOf(out));
     b = bodies{1};
     verifyEqual(testCase, edge(b, 'owner_id'), 'pyr_ls_1');
-    verifyEqual(testCase, b.data_body.format.node, 'EMPTY:0000259');
+    verifyEqual(testCase, did2.document.blockOf(b, 'data_body').format.node, 'EMPTY:0000259');
     verifyTrue(testCase, ~isfield(b, 'files') || isempty(b.files) ...
         || ~isfield(b.files, 'file_list') || isempty(b.files.file_list), 'no file member');
-    d = did2.unittest.helpers.notesOf(b.data_body);
+    d = did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body'));
     verifyTrue(testCase, contains(d, 'NGFF multiscales name "mean"; NGFF multiscales type "mean"'), d);
     verifyTrue(testCase, contains(d, 'location is not recorded'), d);
     obs = pickById(out, 'pyr_ls_1');

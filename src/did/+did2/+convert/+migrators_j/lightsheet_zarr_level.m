@@ -282,6 +282,18 @@ for k = 1:numel(axesOrder)
         units{k} = char(field(blk, 'voxel_size_units', ''));
     end
 end
+% [canonical absent only as needs info] (Decided by Jess Haley, 2026-10-30):
+% a voxel_size_units the lightsheet unit table does not read carries the level
+% whole as v1 under carry-155, as the pyramid does (jLightsheetUnreadUnits).
+unread = jLightsheetUnreadUnits(axesOrder, field(blk, 'voxel_size', []), units);
+if ~isempty(unread)
+    % carry-register: carry-155
+    did2.convert.reportNote('carried_as_v1', 'lightsheet_zarr_level', baseId(preBody), ...
+        ['[carry-155] needs_mapping: lightsheet_zarr_level.voxel_size_units (' unread ...
+         ' is not a unit the lightsheet unit table reads; [canonical absent only as needs info])']);
+    bodies = {src};   % the untouched source
+    return;
+end
 [dims, covs] = jLightsheetAxes(axesOrder, field(blk, 'shape', []), ...
     field(blk, 'voxel_size', []), field(blk, 'translation', []), ...
     units, {}, field(blk, 'chunks', []));
