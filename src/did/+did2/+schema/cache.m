@@ -115,9 +115,6 @@ classdef cache < handle
     %       getClass            - resolved class definition for a name.
     %       sessionIdIsEdge     - does `base` declare session_id as an edge
     %                             (did-schema, 2026-10-20) or as the field?
-    %       isFlat              - true: a v2 document is flat (kept for
-    %                             NDI-matlab's ndi.v2.isFlat until it stops
-    %                             asking).
     %       sourceUnitIsTerm    - is a value's `source_unit` an ontology_term
     %                             (did-schema, 2026-10-21) or char?
     %       datumOrderBlock     - which block declares `datum_order`:
@@ -789,28 +786,6 @@ classdef cache < handle
                     return;
                 end
             end
-        end
-
-        function tf = isFlat(obj) %#ok<MANU>
-            % isFlat - true: every v2 document is FLAT, every field at the
-            %   top level in one namespace, no class blocks, the document's
-            %   id at `id` (did-schema docs/plans/did_v2_go_forward_class_audit.md,
-            %   Decided by Jess Haley, 2026-11-30 [flat document layout is the
-            %   target]). [no nested v2; layout switch is temporary] (Jess
-            %   Haley, 2026-12-01): "documents will either be v1 nested or v2
-            %   flat"; the schema's `"layout"` key existed only for the switch
-            %   window and is no longer read, and no nested-v2 reader is kept.
-            %   A document stamped 'did_v1' (did2.schema.isV1Stamp) is read as
-            %   stored.
-            %
-            %   No code here asks any more. It is kept, always true, only
-            %   because NDI-matlab's ndi.v2.isFlat asks it and reads a missing
-            %   method as nested (siblings first: it goes once NDI-matlab no
-            %   longer calls it).
-            arguments
-                obj
-            end
-            tf = true;
         end
 
         function tf = sessionIsStated(obj)
