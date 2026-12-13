@@ -161,8 +161,9 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %     nodes checked on OLS): the observation's `variable` is NCIT:C184706
 %     'Fluorescence Intensity' (it was the bare name 'fluorescence'); the
 %     keys' canonical units are OM terms (second om:second-Time, metre
-%     om:metre; Jess 2026-10-21, replacing the UO nodes), an unrecognised
-%     unit stays name-only; the levels'
+%     om:metre; Jess 2026-10-21, replacing the UO nodes); an unrecognised
+%     unit carries the pyramid whole as v1 (carry-155, [canonical absent
+%     only as needs info]; it stayed name-only until #653); the levels'
 %     `summary statistic` values carry NCIT nodes (Maximum NCIT:C25564,
 %     Arithmetic Mean NCIT:C53319). The axis names (time, channel, z, y, x)
 %     and the variable 'summary statistic' stay names with no node (term
@@ -254,6 +255,24 @@ if isempty(sourceId) && isempty(rawDtype)
     % carry-register: carry-019
     did2.convert.reportNote('carried_as_v1', 'lightsheet_zarr_pyramid', obsId, ...
         '[carry-019] unplaced: lightsheet_zarr_pyramid (no source file and no dtype, so the store body''s format is unknown)');
+    bodies = {src};   % the untouched source
+    return;
+end
+% [canonical absent only as needs info] (Decided by Jess Haley, 2026-10-30):
+% "A unit spelling the migrator does not recognise is carried for mapping,
+% not written without a canonical". An axis unit the lightsheet unit table
+% does not read (e.g. 'furlong') carries the pyramid whole as v1 under
+% carry-155; it was written name-only until VH-Lab/DID-matlab#653 (point 10,
+% 2026-10-14), which the armed term check refused, quarantining the pyramid.
+unitAxes = char(field(blk, 'axes_order', ''));
+unread = jLightsheetUnreadUnits(unitAxes, field(blk, 'voxel_size_level0', []), ...
+    defaultSpaceUnits(splitList(field(blk, 'axes_units', ''), numel(unitAxes)), ...
+    unitAxes, char(field(blk, 'voxel_size_units', ''))));
+if ~isempty(unread)
+    % carry-register: carry-155
+    did2.convert.reportNote('carried_as_v1', 'lightsheet_zarr_pyramid', obsId, ...
+        ['[carry-155] needs_mapping: lightsheet_zarr_pyramid.axes_units (' unread ...
+         ' is not a unit the lightsheet unit table reads; [canonical absent only as needs info])']);
     bodies = {src};   % the untouched source
     return;
 end

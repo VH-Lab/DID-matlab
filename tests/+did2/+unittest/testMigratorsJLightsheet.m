@@ -519,15 +519,41 @@ verifyEqual(testCase, v.node, 'NCIT:C184706');
 verifyEqual(testCase, v.name, 'Fluorescence Intensity');
 end
 
-function testAnUnmappedUnitStaysNameOnlyAndIsCounted(testCase)
-% Point 10: a unit with no unambiguous OM mapping keeps its name and no node,
-% and the pass counts it.
+function testAnUnreadUnitCarriesTheDocumentWholeAsV1(testCase)
+% [canonical absent only as needs info] (Decided by Jess Haley, 2026-10-30):
+% "A unit spelling the migrator does not recognise is carried for mapping,
+% not written without a canonical" (carry register carry-155, v1_class *).
+% REWRITTEN for VH-Lab/DID-matlab#653: it was
+% testAnUnmappedUnitStaysNameOnlyAndIsCounted (point 10, 2026-10-14: the unit
+% stays name-only, pyramid_key_units_name_only 1), a shape that decision
+% replaced; with the term check armed the name-only unit was refused and the
+% pyramid quarantined (Test code run 49080275575, job 150973851337).
+% Validate false, as the other carried-as-v1 tests: a carry is the untouched
+% v1 source, checked against NDI's templates, not against V2.
 assumeCompositionSchema(testCase);
 p = pyramidV1();
 p.lightsheetZarrPyramid.axes_units = 'second,,micrometer,micrometer,furlong';
-[out, rep] = runWithPass({p});
+out = did2.convert.v1_to_v2(p, 'Validate', false, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
-verifyEqual(testCase, rep.pyramid_key_units_name_only, 1);
+verifyEqual(testCase, numel(out.migrated), 1, 'one document: the v1 source');
+verifyEqual(testCase, numel(out.passthrough), 1, 'recorded as a pass-1 passthrough');
+verifyEqual(testCase, char(out.migrated{1}.get('base.id')), p.base.id);
+notes = out.summary.migration_notes;
+assertTrue(testCase, isfield(notes, 'carried_as_v1'), 'the carry was not noted');
+d = notes.carried_as_v1.distinct_details{1};
+verifyTrue(testCase, startsWith(d, '[carry-155]') && contains(d, 'furlong') ...
+    && contains(d, 'axis "x"'), d);
+[~, rep] = runWithPass({p});
+verifyEqual(testCase, rep.pyramid_key_units_name_only, 0, 'no name-only unit is written');
+
+% a level whose voxel_size_units the table does not read is carried the same way
+lvl = levelV1(0, 'none', 'raw', 4, 'manifest');
+lvl.lightsheetZarrLevel.voxel_size_units = 'furlong';
+out = did2.convert.v1_to_v2(lvl, 'Validate', false, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
+verifyEqual(testCase, numel(out.passthrough), 1, 'the level is carried as v1');
+d = out.summary.migration_notes.carried_as_v1.distinct_details{1};
+verifyTrue(testCase, startsWith(d, '[carry-155]') && contains(d, 'voxel_size_units'), d);
 end
 
 function testEveryNgffUnitSpellingIsItsOmTerm(testCase)
