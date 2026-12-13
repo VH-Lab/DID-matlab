@@ -144,7 +144,7 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %     `label` is the observation's `notes`, permanently, with or without a
 %     source and with or without the pass. `pyramid_name` (the NGFF
 %     multiscales name) is the store body's `notes`, as
-%     'NGFF multiscales name "..."' (carried on the notes tail, moved by the
+%     'NGFF multiscales name "..."' (carried in the migration report, moved by the
 %     pass; a pyramid with no source has no store body, so it is not kept).
 %     `pyramid_type` is DROPPED: it repeats the levels' summary statistic,
 %     and the v1 docs say not to trust it (an earlier writer labelled mean
