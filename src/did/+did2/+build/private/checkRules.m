@@ -1526,11 +1526,11 @@ end
 end
 
 function oneKindCell(cache, className, doc, ruleName)
-% one_kind_cell (see the header): the value cells DOC holds are at most
-% one, and that one is the cell the schema declares for the document's
-% value kind. A cell is a field named `value` or named for a value kind (a
-% class descending from `value`), at the top level of the (flat) document;
-% a cell embedded in
+% one_kind_cell (see the header): the value cells DOC holds, in either
+% layout, are at most one, and that one is the cell the schema declares for
+% the document's value kind. A cell is a field named `value` or named for a
+% value kind (a class descending from `value`), at the top level of a flat
+% document or directly in a block of a nested one; a cell embedded in
 % another (a dose's ingredient `mass`) is part of that cell, not a second.
 kind = '';
 if isfield(doc, 'document_class') && isstruct(doc.document_class) ...
@@ -1543,18 +1543,38 @@ named = kind;
 if isempty(named)
     named = owner;
 end
-% a v2 document is flat: its cells are top-level fields. The nested-v2 walk
-% over blocks was removed ([no nested v2; layout switch is temporary]: "no
-% nested-v2 reader is kept"; did-schema#556); the rule is declared on V_eta
-% classes, whose documents are flat.
+% NOT CLASSIFIED (did-schema#556, a question for the team): the builder's rules read its in-memory blocks (did2.build ruleView) beside the flat document; no stored nested v2 document is read
+flatDoc = ~isfield(doc, 'base') && isfield(doc, 'id');
+if flatDoc
+    holders = {''};
+else
+    holders = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
+end
 found = {};
-names = fieldnames(doc);
-for k = 1:numel(names)
-    if strcmp(names{k}, 'value') || isValueKindName(cache, names{k})
-        found{end+1} = names{k}; %#ok<AGROW>
+for h = 1:numel(holders)
+    if flatDoc
+        b = doc;
+    else
+        b = doc.(holders{h});
+        if ~isstruct(b) || ~isscalar(b)
+            continue;
+        end
+    end
+    names = fieldnames(b);
+    for k = 1:numel(names)
+        if strcmp(names{k}, 'value') || isValueKindName(cache, names{k})
+            if flatDoc
+                found{end+1} = names{k}; %#ok<AGROW>
+            else
+                found{end+1} = [holders{h} '.' names{k}]; %#ok<AGROW>
+            end
+        end
     end
 end
 expected = want;
+if ~flatDoc && ~isempty(owner)
+    expected = [owner '.' want];
+end
 if isempty(want)
     % no value kind in the chain declares a cell: nothing to match (a class
     % that declares the rule but takes no value kind is the schema's error,
