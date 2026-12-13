@@ -68,6 +68,8 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   entry per (session, document, via) triple, the primary key of the
 %   session_membership table. VIA says which stated link gave the row:
 %     session                 a session entity is a member of itself
+%     session_id              a document's own `session_id` edge, on a schema
+%                             whose root still declares it (step 0)
 %     included_in             an epoch, by its `included_in` relation to a session
 %     frame                   a time's (or an inline time's) `frame_id`: a session,
 %                             an epoch's session, or (STATED only) a group's
@@ -360,6 +362,24 @@ report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind'
     'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
     'relation_walked', 0, 'link_walked', 0, 'containment_walked', 0, ...
     'group_frames', 0, 'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
+
+% 0. a document's own `session_id` edge: the session it stores, on a schema
+% whose root still declares the edge (did-schema 8f79be1d and before; on
+% did-schema main membership is stated and no document carries it). The
+% documents.session_id column held it, and sqlitedb's 'session_id' mode
+% copied it into the index, until did-schema #414 dropped both ([session
+% membership is its own table], Jess Haley, 2026-12-01); its rows come here
+for kX = find(compute)
+    eX = docs(kX).edges;
+    if isempty(eX) || ~isstruct(eX) || ~isfield(eX, 'name') || ~isfield(eX, 'target')
+        continue;
+    end
+    for jX = 1:numel(eX)
+        if strcmp(char(eX(jX).name), 'session_id') && ~isempty(eX(jX).target)
+            addRow(kX, char(eX(jX).target), 'session_id');
+        end
+    end
+end
 
 % 1. a session is its own
 for kX = find(strcmp(kinds, 'session') & compute)
