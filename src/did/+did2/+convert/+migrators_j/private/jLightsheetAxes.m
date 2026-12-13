@@ -44,8 +44,9 @@ function [dims, covs] = jLightsheetAxes(axesOrder, shape, scale, translation, un
 %   source_origin/source_spacing/source_unit the source's own. The canonical
 %   unit is its OM term (Jess 2026-10-21: units are OM terms, consistent with
 %   DID-schema's term registry: second om:second-Time, metre om:metre; this
-%   replaces point 10's UO nodes). An axis whose unit is unrecognised keeps its numbers
-%   and the unit NAME-ONLY, as the source spelled it (point 10); an axis with
+%   replaces point 10's UO nodes). An axis whose unit is unrecognised is an
+%   error here: the callers carry that document whole as v1 first (carry-155,
+%   [canonical absent only as needs info]; jLightsheetUnreadUnits); an axis with
 %   no unit keeps its numbers with NO unit -- the honest "not stated" --
 %   rather than borrowing one. (The SmartSPIM path
 %   writes `t` and `c` with empty units: fromSPIM.m axesDesc.)
@@ -150,13 +151,17 @@ for k = 1:nAx
         % only the indices 0..n-1 (Jess 2026-10-15): no covariate (6.2a)
         opts = {};
     else
-        [factor, canonical] = canonicalUnit(units{k}, kind);
+        [factor, canonical] = jLightsheetCanonicalUnit(units{k}, kind);
         if isempty(canonical) && ~isempty(strtrim(char(units{k})))
-            % Point 10: a unit with no unambiguous OM mapping stays NAME-ONLY,
-            % as the source spelled it, with the source's own numbers. The
-            % store-record pass counts these (pyramid_key_units_name_only).
-            opts = {'Unit', struct('node', '', 'name', strtrim(char(units{k}))), ...
-                'Origin', translation(k), 'Spacing', scale(k)};
+            % [canonical absent only as needs info] (Jess Haley, 2026-10-30):
+            % "A unit spelling the migrator does not recognise is carried for
+            % mapping, not written without a canonical" (carry-155). The
+            % callers carry such a document whole as v1 before they get here
+            % (jLightsheetUnreadUnits); until then it was written name-only
+            % (point 10, 2026-10-14), which the armed term check refuses.
+            error('did2:migrators_j:lightsheet:unreadUnit', ...
+                'Axis "%s" unit "%s" is not a unit the lightsheet table reads (carry-155).', ...
+                axesOrder(k), strtrim(char(units{k})));
         elseif isempty(canonical)
             opts = {'Origin', translation(k), 'Spacing', scale(k)};
         elseif factor == 1 && strcmp(units{k}, canonical)
@@ -195,10 +200,10 @@ function t = unitTerm(name)
 %   nodes. Each node is the OM IRI's local name under the `om:` prefix and
 %   each name is that element's English rdfs:label in om-2.0.rdf, so the
 %   name is OM's spelling ('metre'), not the source's ('meter'). The table
-%   covers every spelling canonicalUnit accepts, so a converted axis's
+%   covers every spelling jLightsheetCanonicalUnit accepts, so a converted axis's
 %   source unit is a term too. The lookup ignores case and surrounding
-%   space, as canonicalUnit does. A spelling not in the table stays
-%   name-only, as the source spelled it.
+%   space, as jLightsheetCanonicalUnit does. It is called only for a spelling
+%   that table reads (an unread one is carried: carry-155).
 arguments
     name {mustBeText}
 end
@@ -243,35 +248,4 @@ if did2.schema.cache.shared().sourceUnitIsTerm()
 else
     u = spelling;
 end
-end
-
-function [factor, canonical] = canonicalUnit(unit, kind)
-%CANONICALUNIT UDUNITS-2 name (as OME-NGFF spells it) -> V_eta canonical.
-arguments
-    unit {mustBeText}
-    kind {mustBeText}
-end
-
-factor = 1;
-canonical = '';
-unit = lower(strtrim(char(unit)));
-if isempty(unit); return; end
-switch kind
-    case 'space'
-        names = {'angstrom', 'nanometer', 'micrometer', 'millimeter', ...
-                 'centimeter', 'meter'};
-        factors = [1e-10, 1e-9, 1e-6, 1e-3, 1e-2, 1];
-        canonicalName = 'meter';
-    case 'time'
-        names = {'nanosecond', 'microsecond', 'millisecond', 'second', ...
-                 'minute', 'hour'};
-        factors = [1e-9, 1e-6, 1e-3, 1, 60, 3600];
-        canonicalName = 'second';
-    otherwise
-        return;
-end
-idx = find(strcmp(unit, names), 1);
-if isempty(idx); return; end
-factor = factors(idx);
-canonical = canonicalName;
 end
