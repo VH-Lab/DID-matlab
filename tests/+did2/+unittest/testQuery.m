@@ -209,9 +209,9 @@ ms = struct('datasets', { ...
     struct('path', {'1/img','1/lbl'})});
 doc = doc.set('multiscales', ms);
 verifyTrue(testCase, ...
-    did2.query('demoA.multiscales[*].datasets[*].path', 'regexp', '^0/').matches(doc));
+    did2.query('multiscales[*].datasets[*].path', 'regexp', '^0/').matches(doc));
 verifyFalse(testCase, ...
-    did2.query('demoA.multiscales[*].datasets[*].path', 'regexp', '^2/').matches(doc));
+    did2.query('multiscales[*].datasets[*].path', 'regexp', '^2/').matches(doc));
 end
 
 function testHasanysubfieldContainsString(testCase)
