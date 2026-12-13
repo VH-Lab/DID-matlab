@@ -84,7 +84,8 @@ on:
       corpora:
         description: >-
           Space- or comma-separated corpus names to run, e.g. "PRED" or
-          "PRED Dab". Empty runs all six.
+          "PRED Dab". Empty runs every corpus not paused in
+          tools/corpus_matrix.py (Soph is paused: run test-soph-corpus.yml).
         required: false
         default: ''
         type: string
@@ -146,49 +147,43 @@ jobs:
   # the same account got one in seconds. So the cost of "just re-run the
   # corpus" was two hours to learn something about 14 documents.
   #
-  # THE DEFAULT IS STILL ALL SIX. An empty input runs the full set, so the
-  # schedule, the push trigger and a bare dispatch are unchanged -- the subset
-  # is opt-in and cannot silently narrow the nightly gate. That matters more
-  # than the convenience: a corpus gate that quietly stopped covering five
-  # corpora would read exactly like one that passed.
+  # THE DEFAULT IS THE FULL SET (every corpus not paused). An empty input runs
+  # it, so the schedule and a bare dispatch are unchanged -- the subset is
+  # opt-in and cannot silently narrow the nightly gate. That matters more than
+  # the convenience: a corpus gate that quietly stopped covering five corpora
+  # would read exactly like one that passed. The select log prints the paused
+  # corpora as NOT MEASURED.
+  #
+  # SOPH IS NOT IN THE DEFAULT, 2026-12-13 (VH-Lab/DID-matlab #658). The list
+  # of six was kept in this file, so tools/corpus_matrix.py PAUSED (Jess Haley,
+  # 2026-10-25: "Can we just stop running soph for now?") never reached this
+  # file: a bare dispatch (run 49097960983) ran Soph unsharded and its job was
+  # cancelled at the 6-hour limit, while the run before it (49033083131) had
+  # named the five by hand. The list is now derived by the same tool as
+  # test-code.yml's: every tests/+did2/+unittest/testCorpus<NAME>.m that is not
+  # PAUSED. Naming a paused corpus fails; Soph runs in test-soph-corpus.yml,
+  # whose whole-session shards fit the limit.
   select:
     name: "select corpora"
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
       - id: pick
         shell: bash
+        env:
+          # Through env, not pasted into the script: the input is free text.
+          CORPORA: ${{ inputs.corpora }}
+        # A TYPO MUST FAIL, NOT SILENTLY RUN NOTHING. An empty matrix is a
+        # green job that measured zero documents -- the all-zero census this
+        # repository has shipped before. The tool exits 1 on an unknown or
+        # paused name, and on a tree with no corpus test file.
         run: |
           set -euo pipefail
-          ALL='["20211116","B","Dab","JH","PRED","Soph"]'
-          RAW='${{ inputs.corpora }}'
-          if [ -z "$(echo "$RAW" | tr -d '[:space:],')" ]; then
-            echo "DENOMINATOR: no selection given -- running all 6 corpora"
-            echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # NO HEREDOC. The first draft piped an indented python heredoc, and
-          # `<<'EOF'` preserves leading whitespace -- the interpreter would have
-          # hit an IndentationError on the runner and nowhere else. Pure bash
-          # has no such trap and this validation is a membership test.
-          picked=""
-          for want in $(echo "$RAW" | tr ',' ' '); do
-            case "$want" in
-              20211116|B|Dab|JH|PRED|Soph) ;;
-              *) echo "::error::unknown corpus '$want'; known: 20211116 B Dab JH PRED Soph"
-                 exit 1 ;;
-            esac
-            # A TYPO MUST FAIL, NOT SILENTLY RUN NOTHING. An empty matrix is a
-            # green job that measured zero documents -- the all-zero census this
-            # repository has shipped before.
-            case ",$picked," in
-              *",\"$want\","*) ;;                      # already selected
-              *) picked="$picked${picked:+,}\"$want\"" ;;
-            esac
-          done
-          echo "DENOMINATOR: selection '$RAW' -> [$picked]"
-          echo "matrix=[$picked]" >> "$GITHUB_OUTPUT"
+          python3 tools/corpus_matrix.py select --corpora "$CORPORA" --github-output "$GITHUB_OUTPUT"
 
   corpus:
     needs: select

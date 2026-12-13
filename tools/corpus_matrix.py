@@ -4,6 +4,7 @@
     python3 tools/corpus_matrix.py matrix --alone JH,Soph [--github-output F]
     python3 tools/corpus_matrix.py check corpus-reports [more roots...]
     python3 tools/corpus_matrix.py gate --event E [--files-from F] [--github-output F]
+    python3 tools/corpus_matrix.py select [--corpora "PRED Dab"] [--github-output F]
 
 THE CORPUS LIST IS DERIVED, NEVER KEPT. Both subcommands read it from
 `tests/+did2/+unittest/testCorpus<NAME>.m`, so a new corpus test lands in the
@@ -42,6 +43,15 @@ PAUSED corpora leave the matrix and the expected set. Jess Haley, 2026-10-25:
 corpus run and its NDI end-to-end outgrew its 350-minute limit. A paused
 corpus is printed as PAUSED (not measured), never as present or passed; it
 still runs by hand through test-soph-corpus.yml (workflow_dispatch).
+
+`select` is test-corpus.yml's `select` job (one job per corpus, a flat list
+written as `matrix=`). An empty --corpora runs every corpus that has a test
+file and is not PAUSED; named corpora must each have a test file. A PAUSED
+corpus is refused by name, not run: test-corpus.yml once kept its own list of
+six, so a bare dispatch (run 49097960983, 2026-12-13) ran Soph unsharded and
+its job was cancelled at the 6-hour limit, while the run before it
+(49033083131) had named the five by hand. Soph runs in test-soph-corpus.yml,
+whose whole-session shards fit the limit.
 """
 from __future__ import annotations
 
@@ -97,6 +107,31 @@ def build_matrix(names, alone, paused=PAUSED):
     covered = sorted(c for e in include for c in e["corpora"].split())
     assert covered == sorted(names), (covered, names)  # each corpus exactly once
     return {"include": include}
+
+
+SOPH_WORKFLOW = "test-soph-corpus.yml"
+
+
+def select(names, raw, paused=PAUSED):
+    """Corpora test-corpus.yml runs, one job each, for the input `raw`."""
+    wanted = [w for w in re.split(r"[,\s]+", raw or "") if w]
+    if not wanted:
+        return [n for n in names if n not in paused]
+    unknown = [w for w in wanted if w not in names]
+    if unknown:
+        raise SystemExit("corpus_matrix: unknown corpus %s; known: %s"
+                         % (unknown, " ".join(names)))
+    held = [w for w in wanted if w in paused]
+    if held:
+        raise SystemExit("corpus_matrix: %s is PAUSED in test-corpus.yml "
+                         "(tools/corpus_matrix.py PAUSED); run it with %s, "
+                         "whose whole-session shards fit the 6-hour job limit"
+                         % (" ".join(held), SOPH_WORKFLOW))
+    picked = []
+    for w in wanted:
+        if w not in picked:
+            picked.append(w)
+    return picked
 
 
 def find_reports(roots):
@@ -178,7 +213,27 @@ def main(argv=None):
     g.add_argument("--event", required=True)
     g.add_argument("--files-from", default=None)
     g.add_argument("--github-output", default=None)
+    s = sub.add_parser("select")
+    s.add_argument("--corpora", default="",
+                   help="space- or comma-separated corpora; empty = all not paused")
+    s.add_argument("--github-output", default=None)
     args = ap.parse_args(argv)
+    if args.cmd == "select":
+        names = discover()
+        picked = select(names, args.corpora)
+        held = [n for n in names if n in PAUSED]
+        print("DENOMINATOR: %d corpus test file(s), %d paused; selection %r "
+              "-> %d corpus job(s): %s" % (len(names), len(held), args.corpora,
+                                           len(picked), " ".join(picked)))
+        if held:
+            print("  PAUSED (not run here, not measured; run with %s): %s"
+                  % (SOPH_WORKFLOW, " ".join(held)))
+        line = "matrix=" + json.dumps(picked, separators=(",", ":"))
+        print(line)
+        if args.github_output:
+            with open(args.github_output, "a") as fh:
+                fh.write(line + "\n")
+        return 0
     if args.cmd == "gate":
         files = None
         if args.files_from and os.path.isfile(args.files_from):
