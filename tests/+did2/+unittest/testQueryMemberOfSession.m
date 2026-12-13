@@ -108,11 +108,11 @@ end
 
 function testBaseSessionIdReadsTheSessionIndex(testCase)
 % the existing scoping query reads the session index's base.session_id rows
-% (the documents.session_id column is dropped, [session membership is its
-% own table])
+% and the `session_id` edges (the documents.session_id column, which held
+% the field or the edge, is dropped, [session membership is its own table])
 [sql, params] = did2.database.compileQuery(did2.query('base.session_id', 'exact_string', 'S1'));
-verifyEqual(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?))');
-verifyEqual(testCase, params, {'S1'});
+verifyEqual(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?) UNION SELECT e.doc_id FROM depends_on e WHERE e.name = ''session_id'' AND (e.document_id = ?))');
+verifyEqual(testCase, params, {'S1', 'S1'});
 end
 
 function testInsideASubQueryItIsLeftToTheRecheck(testCase)

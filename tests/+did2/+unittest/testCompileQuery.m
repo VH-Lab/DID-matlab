@@ -78,13 +78,14 @@ end
 
 function testSessionIdIsAnsweredFromTheSessionIndex(testCase)
 % `base.session_id` compiles against the session index's rows for a carried
-% did_v1 document's own base.session_id (via 'base.session_id'); the
-% documents table has no session_id column ([session membership is its own
-% table], Jess Haley, 2026-12-01) -- never against the body.
+% did_v1 document's own base.session_id (via 'base.session_id') and the
+% `session_id` edges; the documents table has no session_id column, which
+% held the field or the edge ([session membership is its own table], Jess
+% Haley, 2026-12-01) -- never against the body.
 q = did2.query('base.session_id', 'exact_string', 'sid1');
 [sql, params] = did2.database.compileQuery(q, 'QueryablePaths', {'base.session_id'});
-verifyEqual(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?))');
-verifyEqual(testCase, params, {'sid1'});
+verifyEqual(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?) UNION SELECT e.doc_id FROM depends_on e WHERE e.name = ''session_id'' AND (e.document_id = ?))');
+verifyEqual(testCase, params, {'sid1', 'sid1'});
 verifyFalse(testCase, contains(sql, 'json_extract'));
 verifyFalse(testCase, contains(sql, 'queryable_scalar_elem'), ...
     'a queryable base.session_id must still be answered from the session index');
@@ -101,7 +102,7 @@ sql = did2.database.compileQuery(did2.query('base.id', 'exact_string', 'x') & se
     'QueryablePaths', {'base.id'});
 verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
 sql = did2.database.compileQuery(did2.query('', 'isa', 'demoA') & sess);
-verifySubstring(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?))');
+verifySubstring(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?) UNION SELECT e.doc_id FROM depends_on e WHERE e.name = ''session_id'' AND (e.document_id = ?))');
 verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'));
 % (base.id is no such path any more: every document is flat, so it is
 % always the documents.id key)
@@ -118,8 +119,9 @@ function testSessionIdNegatedMatchesADocumentWithNone(testCase)
 q = did2.query('base.session_id', '~exact_string', 'sid1');
 [sql, params] = did2.database.compileQuery(q);
 verifyEqual(testCase, sql, ...
-    '(NOT EXISTS (SELECT 1 FROM session_membership sm WHERE sm.via = ''base.session_id'' AND sm.document_id = documents.id AND (sm.session_id = ?)))');
-verifyEqual(testCase, params, {'sid1'});
+    ['(NOT EXISTS (SELECT 1 FROM session_membership sm WHERE sm.via = ''base.session_id'' AND sm.document_id = documents.id AND (sm.session_id = ?)) AND ' ...
+     'NOT EXISTS (SELECT 1 FROM depends_on e WHERE e.name = ''session_id'' AND e.doc_id = documents.id AND (e.document_id = ?)))']);
+verifyEqual(testCase, params, {'sid1', 'sid1'});
 end
 
 function testSessionIdHasfieldIsTheFieldOrTheEdge(testCase)
@@ -305,7 +307,7 @@ big = did2.query('', 'isa', 'big');
 [sql, params] = did2.database.compileQuery(small & sess, opts{:});
 verifySubstring(testCase, sql, 'documents.id IN (SELECT sc.doc_id FROM superclasses sc WHERE sc.classname = ?)');
 verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
-verifyEqual(testCase, params, {'small', 'sid1'});
+verifyEqual(testCase, params, {'small', 'sid1', 'sid1'});   % the index's rows and the edges
 sql = did2.database.compileQuery((small | small) & sess, opts{:});
 verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 2);
 verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
@@ -351,7 +353,7 @@ q = (((isa_('big1') | isa_('big2')) & isa_('small')) | isa_('ta')) & sess;
 verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 2, sql);
 verifyEqual(testCase, numel(strfind(sql, 'EXISTS (SELECT 1 FROM superclasses sc')), 2, sql);
 verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
-verifyEqual(testCase, params, {'big1', 'big2', 'small', 'ta', 'sid1'});
+verifyEqual(testCase, params, {'big1', 'big2', 'small', 'ta', 'sid1', 'sid1'});
 % an `or` alone in its branch is flattened by SQLite, and still leads
 q = ((isa_('a') | isa_('sa')) | isa_('ta')) & sess;
 sql = did2.database.compileQuery(q, opts{:});

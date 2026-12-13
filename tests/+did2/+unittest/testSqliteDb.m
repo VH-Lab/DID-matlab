@@ -472,6 +472,37 @@ end
 % fixture classes (asV1), each in its session; until 2026-12-12 they stored
 % flat fixture documents and read the dropped column.
 
+function testSessionIdQueryFindsTheFieldAndTheEdge(testCase)
+% base.session_id is a document's own field (a carried did_v1 document's,
+% read from the session index) or its `session_id` edge, as did2.query
+% reads it. The documents.session_id column that held either is gone
+% ([session membership is its own table], Jess Haley, 2026-12-01); the
+% query still finds both.
+db = testCase.TestData.db;
+db.add(asV1(makeDemoA('field', 'f'), 'session-field'), 'Validate', false);
+db.add(withSessionEdge(makeDemoA('edge', 'e')), 'Validate', false);
+nameOf = @(d) nameOfDoc(d);
+hits = db.search(did2.query('base.session_id', 'exact_string', 'session-edge'));
+verifyEqual(testCase, numel(hits), 1, 'the edge-shaped document was not found by base.session_id');
+verifyEqual(testCase, nameOf(hits{1}), 'edge');
+hits = db.search(did2.query('base.session_id', 'exact_string', 'session-field'));
+verifyEqual(testCase, numel(hits), 1, 'the field-shaped document was not found by base.session_id');
+verifyEqual(testCase, nameOf(hits{1}), 'field');
+hits = db.search(did2.query('base.session_id', '~exact_string', 'session-edge'));
+verifyEqual(testCase, cellfun(nameOf, hits, 'UniformOutput', false), {'field'});
+verifyEqual(testCase, numel(db.search(did2.query('base.session_id', 'hasfield'))), 2);
+end
+
+function n = nameOfDoc(d)
+% a flat document's `name`, or a did_v1 document's base.name
+s = d.toStruct();
+if isfield(s, 'name')
+    n = char(s.name);
+else
+    n = char(s.base.name);
+end
+end
+
 function testSessionScopeLetsTheEdgeLead(testCase)
 % NDI ANDs a session scope onto every search, and nearly every document is
 % in that one session. With no statistics SQLite took the session index for

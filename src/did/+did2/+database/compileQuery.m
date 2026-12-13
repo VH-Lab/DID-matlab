@@ -1360,18 +1360,22 @@ p = 'base.session_id';
 end
 
 function [sql, params] = compileSessionIdScalar(op, target, isNeg, correlated)
-% A predicate on `base.session_id`, answered from the session index
-% (session_membership), not the body: the rows the index records from each
-% carried did_v1 document's own `base.session_id` field (via
-% 'base.session_id', did2.database.deriveSessionMembership). The documents
-% table has no session_id column ([session membership is its own table],
-% Jess Haley, 2026-12-01: "documents.session_id is dropped with the
-% switch"). A flat v2 document has no such field, and did2.query reads none
-% for it, so no row and no match. CORRELATED false: the uncorrelated IN,
-% which SQLite can start from through the index's primary key (session_id
-% first); true: EXISTS on this document's rows (sessionScopeFollows).
-% Negated, a document with no session id matches, as for any absent path:
-% NOT EXISTS of the exact form, else the conservative 1=1.
+% A predicate on `base.session_id`: the document's own field or its
+% `session_id` edge, as did2.query reads it (and as `hasfield` compiles it).
+% Neither is read from the body. The field is answered from the session
+% index (session_membership): the rows it records from each carried did_v1
+% document's own `base.session_id` (via 'base.session_id',
+% did2.database.deriveSessionMembership). The edge is answered from the
+% depends_on table (a v2 document on a schema whose root still declares the
+% edge). The documents table has no session_id column, which held the field
+% or the edge ([session membership is its own table], Jess Haley,
+% 2026-12-01: "documents.session_id is dropped with the switch"). A flat v2
+% document of a schema that states membership has neither, so no match.
+% CORRELATED false: the uncorrelated IN of both, which SQLite can start from
+% through each table's index (session_id first; name, document_id); true:
+% EXISTS on this document's rows (sessionScopeFollows). Negated, a document
+% with no session id matches, as for any absent path: NOT EXISTS of the
+% exact form, else the conservative 1=1.
 arguments
     op {mustBeText}
     target
@@ -1380,19 +1384,31 @@ arguments
 end
 
 rows = 'FROM session_membership sm WHERE sm.via = ''base.session_id'' AND ';
+edges = 'FROM depends_on e WHERE e.name = ''session_id'' AND ';
 if ~isNeg
-    [pred, params] = scalarPredicate(op, 'sm.session_id', target);
+    [pred, p1] = scalarPredicate(op, 'sm.session_id', target);
+    [predE, p2] = scalarPredicate(op, 'e.document_id', target);
+    params = [p1, p2];
     if correlated
-        sql = ['EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' pred '))'];
+        sql = ['(EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' pred ')) OR ' ...
+            'EXISTS (SELECT 1 ' edges 'e.doc_id = documents.id AND (' predE ')))'];
     else
-        sql = ['documents.id IN (SELECT sm.document_id ' rows '(' pred '))'];
+        sql = ['documents.id IN (SELECT sm.document_id ' rows '(' pred ') ' ...
+            'UNION SELECT e.doc_id ' edges '(' predE '))'];
     end
     return;
 end
-% the index holds text; an inexact negation is 1=1
+% the index and the edges hold text; an inexact negation is 1=1
 [~, ~, exactPred, exactParams] = scalarPredicate(op, 'sm.session_id', target, 'TEXTCOL');
-[sql, params] = negateExact(['(NOT EXISTS (SELECT 1 ' rows ...
-    'sm.document_id = documents.id AND (@PRED@)))'], exactPred, exactParams);
+[~, ~, exactPredE, exactParamsE] = scalarPredicate(op, 'e.document_id', target, 'TEXTCOL');
+if isempty(exactPred) || isempty(exactPredE)
+    sql = '1=1';
+    params = {};
+    return;
+end
+sql = ['(NOT EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' exactPred ')) AND ' ...
+    'NOT EXISTS (SELECT 1 ' edges 'e.doc_id = documents.id AND (' exactPredE ')))'];
+params = [exactParams, exactParamsE];
 end
 
 function [sql, params] = compileColumnScalar(valueExpr, op, target, isNeg)
