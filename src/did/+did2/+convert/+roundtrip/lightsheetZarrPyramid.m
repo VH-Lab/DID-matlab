@@ -15,11 +15,11 @@ function [v1, spec] = lightsheetZarrPyramid(bodies)
 %     depends_on subject_id              the observation's entity_id
 %     depends_on element_id              its instrument_id
 %     depends_on source_file_id          its transient source_file_id edge
-%     label                              its notes, before the store-body
-%                                        separator
-%     pyramid_name, pyramid_type         'NGFF multiscales name "..."' / 'type'
-%                                        in the notes tail, or in the file-less
-%                                        store body's notes
+%     label                              its notes, whole
+%     pyramid_name, pyramid_type         the run's migration report's carried
+%                                        fields (carry-208, carry-209), or
+%                                        'NGFF multiscales name "..."' / 'type'
+%                                        in the file-less store body's notes
 %     axes_order, shape_level0,          its full-resolution dimensions and
 %     voxel_size_level0,                 covariates (private/lightsheetFrame;
 %     translation_level0, axes_units,    the channel axis's voxel size 1 and
@@ -83,20 +83,13 @@ else
     end
 end
 
-% ---- the notes: the label, then the store body's text ---------------------
-notes = textOf(findField(obs, 'notes'));
-label = notes;
+% ---- the label (the notes), then the store body's text ---------------------
+label = textOf(findField(obs, 'notes'));
 tail = '';
-SEPARATOR = sprintf('\n-- store body: ');
-at = strfind(notes, SEPARATOR);
-if ~isempty(at)
-    label = notes(1:at(end) - 1);
-    tail = notes(at(end) + numel(SEPARATOR):end);
-end
 % [notes are not storage] (Jess Haley, 2026-12-11): the NGFF name and type
 % the migrator carried in the run's migration report (fields pyramid_name and
-% pyramid_type), when no batch pass placed them in a store body; an
-% observation migrated before holds them in the notes tail above
+% pyramid_type), when no batch pass placed them in a store body; the notes
+% are the label alone and are not read for them
 cf = did2.convert.migrationReport('carriedFields', obsId);
 for nm = {'pyramid_name', 'name'; 'pyramid_type', 'type'}'
     if isempty(cf); break; end
