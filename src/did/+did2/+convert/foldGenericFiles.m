@@ -1687,24 +1687,35 @@ end
 function tf = isNgffSource(obs)
 %ISNGFFSOURCE True when the pyramid observation's source dtype is an NGFF
 %   typestring ('<u2'): an OME-Zarr pyramid. The migrator applies the same rule
-%   to the v1 dtype; the observation keeps it as value.source_data_type.
+%   to the v1 dtype; the observation keeps it as `source_data_type`, at its top
+%   level when FLAT (did-schema #414, [flat document layout is the target],
+%   Jess Haley, 2026-11-30), else in its `value` block. Reading only the
+%   blocks folded every flat OME-Zarr store as a TIFF folder, without its keys
+%   (testMigratorsJLightsheet, VH-Lab/DID-matlab#653).
 arguments
     obs % a body; anything that is not a struct is not an NGFF source
 end
 
 tf = false;
 if ~isstruct(obs); return; end
+if isFlatBody(obs)
+    tf = isfield(obs, 'source_data_type') && isNgffTypestring(obs.source_data_type);
+    return;
+end
 fns = fieldnames(obs);
 for k = 1:numel(fns)
     b = obs.(fns{k});
-    if isstruct(b) && isscalar(b) && isfield(b, 'source_data_type')
-        v = b.source_data_type;
-        if (ischar(v) || isstring(v)) && ~isempty(regexp(char(v), '^[<>|][uifcb]\d+$', 'once'))
-            tf = true;
-            return;
-        end
+    if isstruct(b) && isscalar(b) && isfield(b, 'source_data_type') ...
+            && isNgffTypestring(b.source_data_type)
+        tf = true;
+        return;
     end
 end
+end
+
+function tf = isNgffTypestring(v)
+%ISNGFFTYPESTRING True for an NGFF / numpy typestring such as '<u2'.
+tf = (ischar(v) || isstring(v)) && ~isempty(regexp(char(v), '^[<>|][uifcb]\d+$', 'once'));
 end
 
 function v = numField(block, names)
