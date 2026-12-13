@@ -1520,30 +1520,14 @@ if ~keepLink && isfield(obs, 'depends_on') && ~isempty(obs.depends_on)
     end
     obs.depends_on = deps(keep);
 end
-if isFlatBody(obs)
-    % a FLAT observation carries them at its top level (did-schema #414)
-    [obs, keys] = stripFlatCarrier(obs);
-    return;
-end
-names = fieldnames(obs);
-for k = 1:numel(names)
-    blk = obs.(names{k});
-    if ~isstruct(blk) || ~isscalar(blk) || any(strcmp(names{k}, {'base', 'document_class', 'files'}))
-        continue;
-    end
-    if isfield(blk, 'dimensions')
-        covs = [];
-        if isfield(blk, 'covariates'); covs = blk.covariates; end
-        keys = struct('dimensions', {blk.dimensions}, 'covariates', {covs});
-        obs.(names{k}) = rmfield(blk, intersect({'dimensions', 'covariates'}, fieldnames(blk)));
-    end
-end
+% a (flat) observation carries them at its top level (did-schema #414)
+[obs, keys] = stripFlatCarrier(obs);
 end
 
 function [obs, keys] = stripFlatCarrier(obs)
 %STRIPFLATCARRIER stripCarrier's dimensions and covariates on a FLAT
-%   observation, whose fields are its top level (did-schema #414). The same
-%   rules as stripCarrier's nested loop; the edge is handled by the caller.
+%   observation, whose fields are its top level (did-schema #414); the edge
+%   is handled by the caller.
 keys = [];
 if isfield(obs, 'dimensions')
     covs = [];
@@ -1663,18 +1647,10 @@ body = did2.build.opaqueBody(ownerId, format, ...
     'Id', recId, 'SessionId', sessionId, 'CreationTimestamp', created, ...
     'Validate', false);
 if isOmeZarr && ~isempty(keys) && ~isempty(keys.dimensions)
-    if isstruct(body) && ~isfield(body, 'base') && isfield(body, 'id')
-        % a FLAT body (did-schema #414): `data`'s fields are its top level
-        body.dimensions = keys.dimensions;
-        if ~isempty(keys.covariates)
-            body.covariates = keys.covariates;
-        end
-    else
-        if ~isfield(body, 'data') || ~isstruct(body.data); body.data = struct(); end
-        body.data.dimensions = keys.dimensions;
-        if ~isempty(keys.covariates)
-            body.data.covariates = keys.covariates;
-        end
+    % a (flat) body (did-schema #414): `data`'s fields are its top level
+    body.dimensions = keys.dimensions;
+    if ~isempty(keys.covariates)
+        body.covariates = keys.covariates;
     end
 end
 % NOT HELD: the one member is recorded BY LOCATION, ingest 0, exactly as

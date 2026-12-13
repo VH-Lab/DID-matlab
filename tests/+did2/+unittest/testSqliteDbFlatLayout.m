@@ -6,9 +6,8 @@ function tests = testSqliteDbFlatLayout
 %   v2; layout switch is temporary], [shared-name query allowed]).
 %
 %   setupOnce copies the minimal fixture schema (tests/+did2/fixtures/
-%   schema_minimal) and, in the COPY only, adds did_schema_meta.json with
-%   `"layout": "flat"` and renames base's `datestamp` to `creation_timestamp`
-%   (its V_eta name). One database then holds flat v2 documents (fields at
+%   schema_minimal; every v2 document is flat, and its root names the
+%   creation time `creation_timestamp`, its V_eta name). One database then holds flat v2 documents (fields at
 %   the top level, the id at `id`) beside a carried did_v1 document (nested,
 %   `base.id`), as a database on the flat layout will. The tests check that
 %   add, get, search, searchValues, searchJson and jsonById read both
@@ -36,7 +35,6 @@ mkdir(tmp);
 copyfile(fullfile(fixtureDir, '*.json'), tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 renameDatestamp(fullfile(tmp, 'base.json'));
-writeText(fullfile(tmp, 'did_schema_meta.json'), sprintf('{\n    "layout": "flat"\n}\n'));
 did2.schema.cache.setSchemaPath(tmp);
 testCase.TestData.schemaDir = tmp;
 end
@@ -61,10 +59,6 @@ end
 end
 
 % ---- the schema and its paths ----
-
-function testTheCopyIsFlat(testCase)
-verifyTrue(testCase, did2.schema.cache.shared().isFlat());
-end
 
 function testQueryablePathsHaveNoBlock(testCase)
 paths = testCase.TestData.db.testHookQueryableScalarPaths();
@@ -225,51 +219,31 @@ v1Id = v1.base.id;
 end
 
 function doc = nestedDemoA(name, value)
-doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('base.creation_timestamp', '2024-06-01T12:00:00.000Z');
-doc = doc.set('demoA.value', value);
+% the flat demoA put back into class blocks: the nested v2 shape no reader
+% accepts ([no nested v2; layout switch is temporary])
+f = flatDemoA(name, value).toStruct();
+s = struct('document_class', f.document_class, 'depends_on', f.depends_on);
+s.base = struct('id', f.id, 'session_id', f.session_id, 'name', f.name, ...
+    'creation_timestamp', f.creation_timestamp);
+s.demoA = struct('value', f.value);
+doc = did2.document(s);
 end
 
 function doc = flatDemoA(name, value)
-n = nestedDemoA(name, value);
-doc = did2.document(flatten(n.toStruct()));
+% did2.document.blank writes the flat document
+doc = did2.document.blank('demoA');
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('creation_timestamp', '2024-06-01T12:00:00.000Z');
+doc = doc.set('value', value);
 end
 
 function doc = flatDemoArray(name, axes)
-d = did2.document.blank('demoArray');
-d = d.set('base.session_id', sprintf('session-%s', name));
-d = d.set('base.name', name);
-d = d.set('base.creation_timestamp', '2024-06-01T12:00:00.000Z');
-d = d.set('demoArray.axes', axes);
-doc = did2.document(flatten(d.toStruct()));
-end
-
-function f = flatten(s)
-% a nested body as the flat layout holds it: the envelope kept, every
-% block's fields at the top level (the fixture's classes share no name)
-envelope = {'document_class', 'depends_on', 'file', 'files'};
-f = struct();
-names = fieldnames(s);
-for k = 1:numel(names)
-    if any(strcmp(names{k}, envelope))
-        f.(names{k}) = s.(names{k});
-    end
-end
-for k = 1:numel(names)
-    if any(strcmp(names{k}, envelope))
-        continue;
-    end
-    blk = s.(names{k});
-    fns = fieldnames(blk);
-    for j = 1:numel(fns)
-        if isfield(f, fns{j})
-            error('testSqliteDbFlatLayout:collision', '"%s" is held by two blocks.', fns{j});
-        end
-        f.(fns{j}) = blk.(fns{j});
-    end
-end
+doc = did2.document.blank('demoArray');
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('creation_timestamp', '2024-06-01T12:00:00.000Z');
+doc = doc.set('axes', axes);
 end
 
 function b = makeV1Body(id)
@@ -291,6 +265,9 @@ end
 
 function renameDatestamp(file)
 txt = fileread(file);
+if contains(txt, '"name": "creation_timestamp"') && ~contains(txt, '"name": "datestamp"')
+    return;   % the fixture already names it creation_timestamp
+end
 if numel(strfind(txt, '"name": "datestamp"')) ~= 1
     error('testSqliteDbFlatLayout:anchor', '%s: expected one "name": "datestamp".', file);
 end

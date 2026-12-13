@@ -54,25 +54,25 @@ jobs:
           # twice and finding no class (tools/assemble_schema_set.py).
           python3 tools/assemble_schema_set.py did-schema/schemas "${GITHUB_WORKSPACE}/eta-schemas"
 
-      - name: Assemble did-schema's last nested main as the nested schema set (DID_NESTED_SCHEMA_PATH)
-        # testMigratorsJ's configuration tests (testDaqreaderNdr*) build the
-        # nested configuration classes, which the flat did-schema main no longer
-        # holds; they load this nested set (did2.unittest.helpers.useNestedSchema,
-        # via useConfigurationSchema). Without it they errored
-        # 'useNestedSchema:noNestedSchema' (DID-matlab run 49036576784).
+      - name: Assemble the configuration schema set (DID_CONFIGURATION_SCHEMA_PATH)
+        # The tests whose fixture is written in the configuration shape
+        # (did2.unittest.helpers.useConfigurationSchema) need a set that keeps
+        # the configuration classes, which did-schema main retires ([DAQ setup
+        # is statements about the rig], [clock alignment setup is statements
+        # about the rigs]). It is did-schema at 8f79be1d, the last main commit
+        # that keeps them, read flat as every v2 set is ([no nested v2; layout
+        # switch is temporary]; until the nested-v2 code was removed,
+        # did-schema #414, it was the nested set DID_NESTED_SCHEMA_PATH).
+        # tools/check_configuration_schema_set.sh fails the step otherwise.
         run: |
-          # did-schema main is flat since the switch merged (did-schema #539,
-          # 2c6cc40e, 2026-12-12), so the nested set is read at the last main
-          # commit before it, 8f79be1d (nested layout, keeps the configuration
-          # classes); tools/check_nested_schema_set.sh fails the step otherwise.
-          git init -q did-schema-main
-          git -C did-schema-main fetch -q --depth 1 https://github.com/Waltham-Data-Science/did-schema.git 8f79be1d89607dc2fad7d185f39eeab88784b45d
-          git -C did-schema-main checkout -q FETCH_HEAD
-          mkdir -p "${GITHUB_WORKSPACE}/eta-schemas-nested"
-          python3 tools/assemble_schema_set.py did-schema-main/schemas "${GITHUB_WORKSPACE}/eta-schemas-nested"
-          bash tools/check_nested_schema_set.sh "${GITHUB_WORKSPACE}/eta-schemas-nested"
-          echo "DENOMINATOR: $(ls "${GITHUB_WORKSPACE}/eta-schemas-nested" | wc -l) nested schema file(s) from did-schema@$(git -C did-schema-main rev-parse --short HEAD)"
-          echo "DID_NESTED_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas-nested" >> "$GITHUB_ENV"
+          git init -q did-schema-configuration
+          git -C did-schema-configuration fetch -q --depth 1 https://github.com/Waltham-Data-Science/did-schema.git 8f79be1d89607dc2fad7d185f39eeab88784b45d
+          git -C did-schema-configuration checkout -q FETCH_HEAD
+          mkdir -p "${GITHUB_WORKSPACE}/eta-schemas-configuration"
+          python3 tools/assemble_schema_set.py did-schema-configuration/schemas "${GITHUB_WORKSPACE}/eta-schemas-configuration"
+          bash tools/check_configuration_schema_set.sh "${GITHUB_WORKSPACE}/eta-schemas-configuration"
+          echo "DENOMINATOR: $(ls "${GITHUB_WORKSPACE}/eta-schemas-configuration" | wc -l) schema file(s) from did-schema@$(git -C did-schema-configuration rev-parse --short HEAD)"
+          echo "DID_CONFIGURATION_SCHEMA_PATH=${GITHUB_WORKSPACE}/eta-schemas-configuration" >> "$GITHUB_ENV"
 
       - name: Check out NDI-matlab's v1 templates at the locked main
         # [carried v1 validates against NDI templates] (Decided by Jess Haley,

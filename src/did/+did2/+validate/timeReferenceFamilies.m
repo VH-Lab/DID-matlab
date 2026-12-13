@@ -898,15 +898,20 @@ end
 end
 
 function v = trfPathValue(body, dottedPath)
-%TRFPATHVALUE Resolve a dotted path against a document body, SEARCHING the
-%   property blocks for the first segment. The first segment is a FIELD name
-%   ('value'), not a block name, because that is what a schema declares -- which
-%   block hosts it depends on `placement` and on which class in the chain
-%   declared it, so the block is searched for rather than assumed.
+%TRFPATHVALUE Resolve a dotted path against a document body. The first
+%   segment is a FIELD name ('value'), read at the top level first: every v2
+%   document is flat ([no nested v2; layout switch is temporary], Jess Haley,
+%   2026-12-01). A body that does not hold it there (a carried did_v1 body)
+%   has its property blocks searched for it, as before -- which block hosts it
+%   depends on `placement` and on which class in the chain declared it.
 v = [];
 if ~isstruct(body) || ~isscalar(body); return; end
 parts = strsplit(trfChar(dottedPath), '.');
 if isempty(parts) || isempty(parts{1}); return; end
+if isfield(body, parts{1})
+    v = trfWalk(body, parts);
+    return;
+end
 blocks = fieldnames(body);
 for b = 1:numel(blocks)
     bn = blocks{b};
@@ -915,21 +920,28 @@ for b = 1:numel(blocks)
     end
     blk = body.(bn);
     if ~isstruct(blk) || ~isscalar(blk) || ~isfield(blk, parts{1}); continue; end
-    cur = blk.(parts{1});
-    ok = true;
-    for p = 2:numel(parts)
-        if isstruct(cur) && isscalar(cur) && isfield(cur, parts{p})
-            cur = cur.(parts{p});
-        else
-            ok = false;
-            break;
-        end
-    end
+    [cur, ok] = trfWalk(blk, parts);
     if ok
         v = cur;
         return;
     end
 end
+end
+
+function [v, ok] = trfWalk(s, parts)
+% S.(parts{1}).(parts{2})...; OK false (and V []) when a segment is missing
+v = [];
+ok = false;
+cur = s;
+for p = 1:numel(parts)
+    if isstruct(cur) && isscalar(cur) && isfield(cur, parts{p})
+        cur = cur.(parts{p});
+    else
+        return;
+    end
+end
+v = cur;
+ok = true;
 end
 
 function cn = trfClassName(body)

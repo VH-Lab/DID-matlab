@@ -58,7 +58,7 @@ mksqlite(0, 'close');
 verifyEqual(testCase, db.count(), 1, 'the next operation reopens the file');
 verifyEqual(testCase, db.testHookReconnects(), 1);
 verifyTrue(testCase, db.isOpen());
-hits = db.search(did2.query('base.name', 'exact_string', 'alice'));
+hits = db.search(did2.query('name', 'exact_string', 'alice'));
 verifyNumElements(testCase, hits, 1);
 verifyEqual(testCase, db.testHookReconnects(), 1, 'reopened once, then used');
 end
@@ -85,9 +85,9 @@ verifyEqual(testCase, b.testHookDbId(), id, ...
     'precondition: mksqlite reuses the lowest free number');
 b.add(makeDemoA('bob', 'b1'));
 verifyEqual(testCase, a.count(), 1);
-verifyNotEmpty(testCase, a.search(did2.query('base.name', 'exact_string', 'alice')), ...
+verifyNotEmpty(testCase, a.search(did2.query('name', 'exact_string', 'alice')), ...
     'A reads its own file');
-verifyEmpty(testCase, a.search(did2.query('base.name', 'exact_string', 'bob')), ...
+verifyEmpty(testCase, a.search(did2.query('name', 'exact_string', 'bob')), ...
     'not B''s');
 verifyEqual(testCase, a.testHookReconnects(), 1);
 verifyEqual(testCase, b.count(), 1);
@@ -119,7 +119,7 @@ end
 function testExplainReportsAPlanAndWritesNothing(testCase)
 db = newDb(testCase);
 db.add(makeDemoA('alice', 'a1'));
-r = db.testHookExplain(did2.query('base.name', 'exact_string', 'alice'));
+r = db.testHookExplain(did2.query('name', 'exact_string', 'alice'));
 verifySubstring(testCase, r.sql, 'SELECT id, body FROM documents WHERE');
 verifyNotEmpty(testCase, r.plan);
 verifyTrue(testCase, isfield(r.plan, 'detail'));
@@ -142,7 +142,7 @@ arguments
 end
 
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('demoA.value', value);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('value', value);
 end

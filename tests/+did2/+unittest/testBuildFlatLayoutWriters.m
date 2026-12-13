@@ -1,27 +1,24 @@
 function tests = testBuildFlatLayoutWriters
-%TESTBUILDFLATLAYOUTWRITERS did2.build writes a FLAT v2 document when the
-%   loaded schema says `"layout": "flat"`, and today's nested document when
-%   it does not (step 7 of the flat-layout plan, Waltham-Data-Science/
-%   did-schema#414; did-schema docs/plans/did_v2_go_forward_class_audit.md,
-%   Decided by Jess Haley, 2026-11-30 [flat document layout is the target];
-%   2026-12-01 [no nested v2; layout switch is temporary], [one meaning per
-%   name, per-class constraints]).
+%TESTBUILDFLATLAYOUTWRITERS did2.build writes a FLAT v2 document
+%   (Waltham-Data-Science/did-schema#414; did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+%   2026-11-30 [flat document layout is the target]; 2026-12-01 [no nested
+%   v2; layout switch is temporary], [one meaning per name, per-class
+%   constraints]).
 %
-%   did-schema `main` does not declare the layout yet (step 8), so setupOnce
-%   builds every writer's document on the loaded (nested) schema, then on a
-%   copy of it with `"layout": "flat"` added (did2.unittest.helpers.
-%   flatLayoutSchema, the mechanism of DID-matlab #576), with the same
+%   setupOnce builds every writer's document on the loaded schema with fixed
 %   inputs, ids and timestamps. The tests check, for every writer, that
-%     - the flat document has no class block: every top-level key is a field
-%       its chain declares or an envelope key, and its id is `id`;
-%     - it is the nested document with its blocks merged (flatten), and the
-%       nested document is the flat one put back into blocks (unflatten);
-%     - each validates on its own schema and is refused on the other;
-%     - each round trips through JSON text (toJSON, jsondecode, rehydrate,
-%       toJSON) unchanged, and the flat one through a did2 SQLite database;
+%     - the document has no class block: every top-level key is a field its
+%       chain declares or an envelope key, and its id is `id`;
+%     - it validates, and a nested v2 shape of it is refused (no nested-v2
+%       reader, [no nested v2]);
+%     - it round trips through JSON text (toJSON, jsondecode, rehydrate,
+%       toJSON) unchanged, and through a did2 SQLite database;
 %   and that the gap paths, the shared-name rule and the builder's checkers
 %   (checkPipelineMembers, checkMethodSharedAndOwn, checkTimeOrigins) work on
-%   the flat shape. The denominator (writers built) is printed first.
+%   the flat shape. The denominator (writers built) is printed first. Until
+%   2026-12-12 each writer was also built on a nested schema set and the two
+%   compared; that layout's code is removed.
 %
 %   Run with:  results = runtests('did2.unittest.testBuildFlatLayoutWriters');
 
@@ -32,25 +29,20 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 flat-layout writer tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-% the nested set this file compares with its flat copy, on either loaded schema
-nested = did2.unittest.helpers.useNestedSchema(testCase);
-testCase.TestData.nestedIsFlat = nested.isFlat();
 ids = struct();
 for n = {'sid', 'entity', 'subject', 'observation', 'timeref', 'instrument', ...
         'method', 'software', 'child', 'parent', 'directed', 'undirected', ...
         'a', 'b', 'owner', 'sampled', 'opaque', 'absolute', 'relative', ...
-        'referent', 'coordinates', 'alignment'}
+        'referent', 'coordinates', 'alignment', 'deviceAlignment'}
     ids.(n{1}) = did.ido.unique_id();
 end
 testCase.TestData.ids = ids;
 writers = writerList(ids);
 testCase.TestData.writers = writers;
-testCase.TestData.nestedDocs = buildAll(writers, ids, nested);
-testCase.TestData.nested = nested;
-[~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase);
+flat = did2.schema.cache.shared();
 testCase.TestData.flat = flat;
 testCase.TestData.flatDocs = buildAll(writers, ids, flat);
-fprintf('testBuildFlatLayoutWriters: %d writer(s) built on each layout: %s\n', ...
+fprintf('testBuildFlatLayoutWriters: %d writer(s) built: %s\n', ...
     numel(writers), strjoin({writers.name}, ', '));
 end
 
@@ -60,27 +52,19 @@ end
 
 % ===================== every writer ===========================================
 
-function testEveryWriterBuildsOnBothLayouts(testCase)
-assumeLoadedSchemaIsNested(testCase);
-verifyFalse(testCase, testCase.TestData.nestedIsFlat, ...
-    'the loaded schema (did-schema main) has no "layout" key: nested');
-verifyTrue(testCase, testCase.TestData.flat.isFlat());
+function testEveryWriterBuilds(testCase)
 w = testCase.TestData.writers;
 verifyNotEmpty(testCase, w, 'no writer was built: nothing was measured');
 for k = 1:numel(w)
-    n = testCase.TestData.nestedDocs{k};
     f = testCase.TestData.flatDocs{k};
-    verifyFalse(testCase, isa(n, 'MException'), sprintf('%s on the nested schema: %s', ...
-        w(k).name, messageOf(n)));
-    verifyFalse(testCase, isa(f, 'MException'), sprintf('%s on the flat schema: %s', ...
+    verifyFalse(testCase, isa(f, 'MException'), sprintf('%s: %s', ...
         w(k).name, messageOf(f)));
 end
 end
 
 function testAFlatDocumentHasNoClassBlock(testCase)
-assumeLoadedSchemaIsNested(testCase);
 envelope = {'document_class', 'depends_on', 'file', 'files'};
-[w, nd, fd] = built(testCase);
+[w, fd] = built(testCase);
 for k = 1:numel(w)
     f = fd{k};
     info = testCase.TestData.flat.resolvePlacementFor(w(k).className, w(k).kind);
@@ -90,9 +74,8 @@ for k = 1:numel(w)
         w(k).name, strjoin(extra, ', ')));
     verifyFalse(testCase, isfield(f, 'base'), w(k).name);
     verifyTrue(testCase, isfield(f, 'id'), w(k).name);
-    verifyEqual(testCase, f.id, nd{k}.base.id, w(k).name);
+    verifyEqual(testCase, f.id, w(k).id, w(k).name);
     verifyEqual(testCase, did2.document.idOf(f), w(k).id, w(k).name);
-    verifyEqual(testCase, did2.document.idOf(nd{k}), w(k).id, w(k).name);
     blocks = intersect(fieldnames(f), info.blocksContributed);
     blocks = setdiff(blocks, declared);   % a field named like a class is a field
     verifyEmpty(testCase, blocks, sprintf('%s: class blocks in a flat document: %s', ...
@@ -100,52 +83,31 @@ for k = 1:numel(w)
 end
 end
 
-function testFlatIsTheNestedDocumentFlattened(testCase)
-assumeLoadedSchemaIsNested(testCase);
-[w, nd, fd] = built(testCase);
-for k = 1:numel(w)
-    verifyEqual(testCase, orderfields(fd{k}), orderfields(flatten(nd{k})), w(k).name);
-    verifyEqual(testCase, unflatten(testCase.TestData.nested, fd{k}, w(k)), nd{k}, ...
-        [w(k).name ': the flat document put back into blocks']);
-end
-end
-
-function testEachLayoutValidatesOnItsOwnSchemaOnly(testCase)
-assumeLoadedSchemaIsNested(testCase);
-[w, nd, fd] = built(testCase);
+function testEachValidatesAndANestedShapeIsRefused(testCase)
+[w, fd] = built(testCase);
 for k = 1:numel(w)
     testCase.TestData.flat.validateDocument(fd{k});      % no error
-    testCase.TestData.nested.validateDocument(nd{k});    % no error
     % [no nested v2; layout switch is temporary]: no nested-v2 reader
-    verifyError(testCase, @() testCase.TestData.flat.validateDocument(nd{k}), ...
+    verifyError(testCase, @() testCase.TestData.flat.validateDocument( ...
+        unflatten(testCase.TestData.flat, fd{k}, w(k))), ...
         'did2:validation:undeclaredField', w(k).name);
-    verifyError(testCase, @() testCase.TestData.nested.validateDocument(fd{k}), ...
-        'did2:validation:missingClassBlock', w(k).name);
 end
 end
 
-function testEachLayoutRoundTripsThroughJson(testCase)
-[w, nd, fd] = built(testCase);
-caches = {testCase.TestData.nested, testCase.TestData.flat};
+function testEachRoundTripsThroughJson(testCase)
+[w, fd] = built(testCase);
+c = testCase.TestData.flat;
 for k = 1:numel(w)
-    docs = {nd{k}, fd{k}};
-    back = cell(1, 2);
-    for L = 1:2
-        c = caches{L};
-        txt = did2.document(docs{L}).toJSON('SchemaCache', c);
-        back{L} = c.rehydrate(jsondecode(txt));
-        again = did2.document(back{L}).toJSON('SchemaCache', c);
-        verifyEqual(testCase, again, txt, sprintf('%s (%s): JSON text after a round trip', ...
-            w(k).name, layoutName(L)));
-        c.validateDocument(back{L});   % no error
-    end
-    verifyEqual(testCase, orderfields(back{2}), orderfields(flatten(back{1})), ...
-        [w(k).name ': read back, the flat document is the nested one flattened']);
+    txt = did2.document(fd{k}).toJSON('SchemaCache', c);
+    back = c.rehydrate(jsondecode(txt));
+    again = did2.document(back).toJSON('SchemaCache', c);
+    verifyEqual(testCase, again, txt, sprintf('%s: JSON text after a round trip', w(k).name));
+    c.validateDocument(back);   % no error
 end
 end
 
 function testFlatDocumentsRoundTripThroughADatabase(testCase)
-[w, ~, fd] = built(testCase);
+[w, fd] = built(testCase);
 c = testCase.TestData.flat;
 tmpFile = [tempname '.sqlite'];
 db = did2.database.sqlitedb(tmpFile);
@@ -165,9 +127,9 @@ end
 % ===================== the root block, gaps, shared names ======================
 
 function testTheRootFieldsComeFromTheOptions(testCase)
-[w, ~, fd] = built(testCase);
+[w, fd] = built(testCase);
 for k = 1:numel(w)
-    verifyEqual(testCase, fd{k}.creation_timestamp, timestamp(), w(k).name);
+    verifyEqual(testCase, fd{k}.document_creation_timestamp, timestamp(), w(k).name);
 end
 sid = testCase.TestData.ids.sid;
 verifyError(testCase, @() did2.build.document('entity', ...
@@ -212,7 +174,7 @@ try
     verifyFail(testCase, 'an entity with no type was built');
 catch err
     verifyEqual(testCase, err.identifier, 'did2:build:missingField');
-    verifySubstring(testCase, err.message, 'Required field "type"');
+    verifySubstring(testCase, err.message, 'Required field "entity_type"');
 end
 end
 
@@ -381,11 +343,12 @@ switch name
             'Edges', struct('referent_id', ids.referent), 'Id', ids.coordinates, common{:});
     case 'document (clock_alignment)'
         doc = did2.build.document('clock_alignment', struct( ...
-            'value', struct('coefficients', [0.5 1.0001], 'degree', 1), ...
-            'relation', did2.build.term('EMPTY:0000440', 'temporally aligned with'), ...
-            'cost', 0), 'Edges', struct('input_id', ids.a, 'output_id', ids.b, ...
-            'clock_alignment_configuration_id', ids.parent, ...
-            'clock_alignment_policy_id', ids.child), 'Id', ids.alignment, common{:});
+            'value', struct('coefficients', struct( ...
+                'variable', {struct('node', 'STATO:0000656', 'name', 'slope'), ...
+                             struct('node', 'STATO:0000657', 'name', 'intercept')}, ...
+                'numeric', {1.0001, 0.5}, 'power', {1, 0}), 'degree', 1), ...
+            'relation', did2.build.term('EMPTY:0000440', 'temporally aligned with')), 'Edges', struct('input_id', ids.a, 'output_id', ids.b, ...
+            'device_alignment_id', ids.deviceAlignment), 'Id', ids.alignment, common{:});
     otherwise
         error('testBuildFlatLayoutWriters:writer', 'no writer "%s"', name);
 end
@@ -404,17 +367,14 @@ for k = 1:numel(writers)
 end
 end
 
-function [w, nd, fd] = built(testCase)
-% the writers both layouts built (testEveryWriterBuildsOnBothLayouts
-% reports the others)
+function [w, fd] = built(testCase)
+% the writers that built (testEveryWriterBuilds reports the others)
 w = testCase.TestData.writers;
-nd = testCase.TestData.nestedDocs;
 fd = testCase.TestData.flatDocs;
-ok = ~cellfun(@(d) isa(d, 'MException'), nd) & ~cellfun(@(d) isa(d, 'MException'), fd);
+ok = ~cellfun(@(d) isa(d, 'MException'), fd);
 w = w(ok);
-nd = nd(ok);
 fd = fd(ok);
-assertNotEmpty(testCase, w, 'no writer built on both layouts: nothing to measure');
+assertNotEmpty(testCase, w, 'no writer built: nothing to measure');
 end
 
 % ===================== helpers ===============================================
@@ -428,11 +388,6 @@ m = '';
 if isa(x, 'MException')
     m = sprintf('%s: %s', x.identifier, x.message);
 end
-end
-
-function n = layoutName(L)
-names = {'nested', 'flat'};
-n = names{L};
 end
 
 function f = csFields()
@@ -453,42 +408,9 @@ terms = {{'EMPTY:0000394', 'filter order'}, {'NCIT:C54669', 'Overlap'}};
 t = did2.convert.registeredTerm(terms{k}{1}, terms{k}{2});
 end
 
-function f = flatten(s)
-% a nested v2 document as the flat layout holds it: the envelope kept, every
-% block's fields merged into the top level. A name two blocks hold is an
-% error (one namespace per document, testBuildFlatLayoutReadBoth).
-envelope = {'document_class', 'depends_on', 'file', 'files'};
-if ~isfield(s, 'base') && isfield(s, 'id')
-    f = s;   % already flat: built on a schema that says flat (did-schema #469)
-    return;
-end
-f = struct();
-names = fieldnames(s);
-for k = 1:numel(names)
-    if any(strcmp(names{k}, envelope))
-        f.(names{k}) = s.(names{k});
-    end
-end
-for k = 1:numel(names)
-    b = names{k};
-    if any(strcmp(b, envelope))
-        continue;
-    end
-    blk = s.(b);
-    fns = fieldnames(blk);
-    for j = 1:numel(fns)
-        if isfield(f, fns{j})
-            error('testBuildFlatLayoutWriters:collision', ...
-                '"%s" is held by two blocks (the second is %s).', fns{j}, b);
-        end
-        f.(fns{j}) = blk.(fns{j});
-    end
-end
-end
-
 function n = unflatten(cache, f, w)
 % the flat document F put back into the blocks its class and kind declare
-% (on CACHE's schema), in the order the builder writes them
+% (on CACHE's schema): the nested v2 shape, which no reader accepts
 n = struct();
 n.document_class = f.document_class;
 n.depends_on = f.depends_on;
@@ -532,18 +454,6 @@ function deleteIfThere(file)
 if isfile(file)
     delete(file);
 end
-end
-
-function assumeLoadedSchemaIsNested(testCase)
-%ASSUMELOADEDSCHEMAISNESTED Skip a test whose premise is a nested loaded schema.
-%   On a schema that already says flat (did-schema #469) the "nested" side of
-%   this file is flat too, so the test has nothing to compare; it is
-%   filtered (assumeFalse) with the reason, never passed or deleted.
-assumeFalse(testCase, testCase.TestData.nestedIsFlat, ...
-    ['the loaded schema already says "layout": "flat" (did-schema #469, the ' ...
-     'switch): this test measures the nested layout beside the flat one, and ' ...
-     'there is no nested v2 layout to measure ([no nested v2; layout switch ' ...
-     'is temporary])']);
 end
 
 function t = reg(name)

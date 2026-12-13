@@ -70,15 +70,15 @@ arguments
 end
 
 doc = did2.document.blank(className);
-doc = doc.set('base.session_id', 'session-audits');
-doc = doc.set('base.name', 'audits');
+doc = doc.set('session_id', 'session-audits');
+doc = doc.set('name', 'audits');
 body = doc.toStruct();
 end
 
 function body = makeBody()
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', 'session-audits');
-doc = doc.set('base.name', 'audits');
-doc = doc.set('demoA.value', 'a1');
+doc = doc.set('session_id', 'session-audits');
+doc = doc.set('name', 'audits');
+doc = doc.set('value', 'a1');
 body = doc.toStruct();
 end

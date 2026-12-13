@@ -10,22 +10,19 @@ function doc = document(className, fields, options)
 %                        in the chain's root-first order (base first)
 %       files            {file_list} -- only when 'Files' is given
 %
-%   FLAT OR NESTED, AS THE SCHEMA SAYS. On a schema whose did_schema_meta.json
-%   says `"layout": "flat"` (did2.schema.cache/isFlat) the document has no
-%   class blocks: the root class's fields (`id`, the creation timestamp) and
-%   every other class's fields sit at the top level in one namespace, beside
-%   the envelope (document_class, depends_on, files). With no key (did-schema
-%   `main` today) it is the nested shape above, unchanged. Step 7 of the
-%   flat-layout plan (did-schema #414; did-schema
+%   FLAT. The document has no class blocks: the root class's fields (`id`,
+%   the creation timestamp) and every other class's fields sit at the top
+%   level in one namespace, beside the envelope (document_class, depends_on,
+%   files). did-schema #414; did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
 %   2026-11-30 [flat document layout is the target]; 2026-12-01 [no nested
 %   v2; layout switch is temporary], [one meaning per name, per-class
-%   constraints]). The blocks are filled class by class as before, the
-%   builder's rules (checkRules) are checked on them, and on a flat schema
-%   they are then merged into the top level; a name two classes of the
-%   document declare is one field there, given once and checked against
-%   each declaration (two different values for it are refused). Read a built
-%   document's id with did2.document.idOf, which reads either shape.
+%   constraints]. The blocks above are filled class by class, the builder's
+%   rules (checkRules) are checked on them, and they are then merged into
+%   the top level; a name two classes of the document declare is one field
+%   there, given once and checked against each declaration (two different
+%   values for it are refused). Read a built document's id with
+%   did2.document.idOf.
 %
 %   Everything is read from the schema that did2.schema.cache has loaded
 %   (DID_SCHEMA_PATH): no field list, block layout, edge name or version is
@@ -95,11 +92,8 @@ function doc = document(className, fields, options)
 %                          (did2.convert.migrationReport 'gap') under this
 %                          document's id and class. A required field (or
 %                          nested field) may be left out only when a gap names
-%                          its path, as the errors name it:
-%                          'coordinate_system.reference_point',
-%                          'coordinate_system.axes(2).positive_direction';
-%                          on a flat schema the path has no block, as
-%                          the flat validator names it: 'reference_point',
+%                          its path, as the errors name it, with no block,
+%                          as the flat validator names it: 'reference_point',
 %                          'axes(2).positive_direction'.
 %                          The document itself says nothing about it: Decided
 %                          by Jess Haley, 2026-11-01 (did-schema
@@ -199,7 +193,6 @@ if ~isempty(kind) && isempty(rule)
 end
 chain = cache.documentChain(className, kind);
 root = rootOf(cache, chain);   % the root class (`base` today): id, timestamp, session id
-flat = cache.isFlat();    % "layout": "flat" in did_schema_meta.json
 % the value cell under the name the schema gives it: `value` today, the
 % kind's name once did-schema names the cell for its kind
 [fields, cellName, cellOwner] = kindCell(cache, className, kind, chain, fields);
@@ -228,7 +221,7 @@ doc.depends_on = buildEdges(cache, className, edges, chain);
 
 % ---- blocks ------------------------------------------------------------------
 info = cache.resolvePlacementFor(className, kind);
-givenByBlock = routeFields(info, fields, className, root, flat);
+givenByBlock = routeFields(info, fields, className, root);
 gaps = gapEntries(options.Gaps);
 gapScope('-set', {gaps.field});
 clearScope = onCleanup(@() gapScope('-clear'));
@@ -238,7 +231,7 @@ for k = 1:numel(info.blocksContributed)
         doc.(root) = rootBlock(info, root, options, sessionEdge, className, stated);
         continue;
     end
-    doc.(blockName) = fillBlock(info, blockName, givenByBlock, flat);
+    doc.(blockName) = fillBlock(info, blockName, givenByBlock);
 end
 
 % ---- files -------------------------------------------------------------------
@@ -247,12 +240,10 @@ if ~isempty(options.Files)
 end
 
 clear clearScope
-% the builder's rules read the blocks as filled; on a flat schema the
-% document is then those blocks merged into its top level
+% the builder's rules read the blocks as filled; the document is then those
+% blocks merged into its top level
 blocks = doc;
-if flat
-    doc = flattenBlocks(blocks, info.blocksContributed);
-end
+doc = flattenBlocks(blocks, info.blocksContributed);
 % [gap accepted when the report lists it]: the gaps go in the run's migration
 % report, under this document's id; a gap for a field the document gives says
 % something false
@@ -391,8 +382,8 @@ b.value = c;
 v.(owner) = b;
 end
 
-function givenByBlock = routeFields(info, fields, className, root, flat)
-% Map each given field onto the block that declares it. On a flat schema a
+function givenByBlock = routeFields(info, fields, className, root)
+% Map each given field onto the block that declares it. A
 % name two blocks declare is one field ([one meaning per name, per-class
 % constraints]): it goes to each of them, and flattenBlocks keeps the one
 % value.
@@ -424,11 +415,6 @@ for k = 1:numel(names)
              '''CreationTimestamp'' options, not through FIELDS.'], root);
     elseif isKey(owner, name)
         blocks = owner(name);
-        if numel(blocks) > 1 && ~flat
-            error('did2:build:ambiguousField', ...
-                ['Field "%s" is declared by blocks %s of "%s"; pass it as ' ...
-                 'FIELDS.<block>.%s.'], name, strjoin(blocks, ' and '), className, name);
-        end
         for b = 1:numel(blocks)
             givenByBlock = put(givenByBlock, blocks{b}, name, value);
         end
@@ -464,7 +450,7 @@ s.(fieldName) = value;
 m(blockName) = s;
 end
 
-function block = fillBlock(info, blockName, givenByBlock, flat)
+function block = fillBlock(info, blockName, givenByBlock)
 block = struct();
 if isKey(givenByBlock, blockName)
     given = givenByBlock(blockName);
@@ -478,10 +464,7 @@ entries = info.fieldsByBlock(blockName);
 for f = 1:numel(entries)
     def = entries(f).fieldDef;
     name = char(def.name);
-    path = [blockName '.' name];
-    if flat
-        path = name;   % a flat document's field is named without a block
-    end
+    path = name;   % a flat document's field is named without a block
     if isfield(given, name) && ~isAbsent(given.(name))
         block.(name) = fillField(def, given.(name), path);
     elseif isfield(def, 'mustBeNonEmpty') && logical(def.mustBeNonEmpty) ...

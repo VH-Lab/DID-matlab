@@ -1,6 +1,7 @@
 function tests = testSqliteDbSessionMembership
 % testSqliteDbSessionMembership - the session index of did2.database.sqlitedb
-%   on TODAY's schema (base declares `session_id`), and the two table fixes.
+%   on the minimal fixture schema, the dropped documents.session_id, and the
+%   two table fixes.
 %
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
 %   Haley, 2026-12-01 [session membership is its own table]: "SQLite keeps
@@ -9,15 +10,19 @@ function tests = testSqliteDbSessionMembership
 %   `documents` with cascade, an index on `document_id`, maintained on add and
 %   remove and rebuildable by one function from the stated links;
 %   `documents.session_id` is dropped with the switch; `queryable_array_elem`
-%   gets a primary key and `derived_deps` a foreign key to its row" (step 6 of
-%   the flat-layout plan, did-schema #414).
+%   gets a primary key and `derived_deps` a foreign key to its row"
+%   (did-schema #414).
 %
-%   On this schema (the minimal fixture, whose base declares the
-%   `session_id` field) the index is 'session_id' mode: each document's one
-%   row is its documents.session_id, via 'session_id', and every existing read
-%   (`base.session_id` queries, sessionOfId) is unchanged. The 'stated' mode
-%   is testSqliteDbSessionMembershipStated. Databases written before the index
-%   and before the two fixes are opened and converted.
+%   The index is built from stated membership ('stated'). The fixture's
+%   classes state no session (no interaction, no frame), so its flat
+%   documents have no row; a carried did_v1 document's row is its own
+%   base.session_id (via 'base.session_id'), which the `base.session_id`
+%   query, sessionOfId and jsonById read. The documents table has no
+%   session_id column, and a database written with one is converted on
+%   open. Databases written before the index and before the two fixes are
+%   opened and converted. Until 2026-12-12 this file tested the 'session_id'
+%   mode (each document's row its documents.session_id); that mode is removed
+%   with the column. The stated derivation is testSqliteDbSessionMembershipStated.
 %
 %   The whole file is filtered out if mksqlite is not on the MATLAB path.
 
@@ -52,10 +57,10 @@ if isfile(testCase.TestData.tmpFile)
 end
 end
 
-% ---- the index on today's schema ----
+% ---- the index ----
 
-function testTheModeIsSessionId(testCase)
-verifyEqual(testCase, testCase.TestData.db.sessionMembershipMode(), 'session_id');
+function testTheModeIsStated(testCase)
+verifyEqual(testCase, testCase.TestData.db.sessionMembershipMode(), 'stated');
 end
 
 function testTheTableHasItsKeysAndIndex(testCase)
@@ -70,57 +75,76 @@ verifyNumElements(testCase, i, 1);
 verifySubstring(testCase, i(1).sql, 'session_membership(document_id)');
 end
 
-function testEachDocumentIsInItsSessionId(testCase)
+function testTheDocumentsTableHasNoSessionId(testCase)
+% [session membership is its own table]: "documents.session_id is dropped"
+id = testCase.TestData.db.testHookDbId();
+c = mksqlite(id, 'SELECT COUNT(*) AS n FROM pragma_table_xinfo(''documents'') WHERE name = ''session_id''');
+verifyEqual(testCase, double(c.n), 0);
+ix = mksqlite(id, ['SELECT 1 AS hit FROM sqlite_master WHERE type = ''index'' ' ...
+    'AND name = ''documents_session_id''']);
+verifyEmpty(testCase, ix);
+end
+
+function testEachV1DocumentIsInItsBaseSessionId(testCase)
 db = testCase.TestData.db;
-a = demoA('alice', 'sess-1');
-b = demoA('bob', 'sess-2');
-c = demoA('carol', 'sess-1');
-db.add({a, b});
-db.add(c);
+a = makeV1Body('aaaa1111bbbb2222_sessrows_000001', 'sess-1');
+b = makeV1Body('aaaa1111bbbb2222_sessrows_000002', 'sess-2');
+c = makeV1Body('aaaa1111bbbb2222_sessrows_000003', 'sess-1');
+db.add({did2.document(a), did2.document(b)});
+db.add(did2.document(c));
+db.add(demoA('alice', 'sess-1'));   % a flat document states no session
 rows = db.sessionMembership();
-fprintf('testEachDocumentIsInItsSessionId: %d rows for %d documents\n', numel(rows), db.count());
+fprintf('testEachV1DocumentIsInItsBaseSessionId: %d rows for %d documents\n', numel(rows), db.count());
 verifyNumElements(testCase, rows, 3);
-verifyEqual(testCase, unique({rows.via}), {'session_id'});
-verifyEqual(testCase, db.sessionsOf(a.get('base.id')), {'sess-1'});
-verifyEqual(testCase, db.sessionsOf(b), {'sess-2'});
-verifyEqual(testCase, db.sessionMembers('sess-1'), sort({a.get('base.id'), c.get('base.id')}));
+verifyEqual(testCase, unique({rows.via}), {'base.session_id'});
+verifyEqual(testCase, db.sessionsOf(a.base.id), {'sess-1'});
+verifyEqual(testCase, db.sessionsOf(b.base.id), {'sess-2'});
+verifyEqual(testCase, db.sessionMembers('sess-1'), sort({a.base.id, c.base.id}));
 verifyEqual(testCase, db.sessionMembers('no-such-session'), {});
 end
 
-function testTodaysSessionReadsAreUnchanged(testCase)
-% documents.session_id and the `base.session_id` query still answer as before
+function testTheSessionReadsReadTheIndex(testCase)
+% the `base.session_id` query, sessionOfId and jsonById read a document's
+% base.session_id from the index: a did_v1 document's, and none for a flat
+% document (its top-level `session_id` is a field like any other)
 db = testCase.TestData.db;
-a = demoA('alice', 'sess-1');
-b = demoA('bob', 'sess-2');
-db.add({a, b});
+a = makeV1Body('aaaa1111bbbb2222_sessreads_00001', 'sess-1');
+b = makeV1Body('aaaa1111bbbb2222_sessreads_00002', 'sess-2');
+f = demoA('alice', 'sess-1');
+db.add({did2.document(a), did2.document(b), f});
 hits = db.searchIds(did2.query('base.session_id', 'exact_string', 'sess-1'));
-verifyEqual(testCase, hits, {a.get('base.id')});
-[found, sid] = db.sessionOfId(b.get('base.id'));
+verifyEqual(testCase, hits, {a.base.id});
+hits = db.searchIds(did2.query('session_id', 'exact_string', 'sess-1'));
+verifyEqual(testCase, hits, {f.get('base.id')}, 'the flat field is read as a field');
+[found, sid] = db.sessionOfId(b.base.id);
 verifyTrue(testCase, found);
 verifyEqual(testCase, sid, 'sess-2');
-rows = db.jsonById({a.get('base.id')}, {'base.name'});
+[found, sid] = db.sessionOfId(f.get('base.id'));
+verifyTrue(testCase, found);
+verifyEqual(testCase, sid, '');
+rows = db.jsonById({a.base.id, f.get('base.id')}, {'name'});
 verifyEqual(testCase, rows(1).session_id, 'sess-1');
+verifyEqual(testCase, rows(2).session_id, '');
+% negated: a document with no base.session_id matches
+neg = rowSorted(db.searchIds(did2.query('base.session_id', '~exact_string', 'sess-1')));
+verifyEqual(testCase, neg, rowSorted({b.base.id, f.get('base.id')}));
 end
 
-function testTheMembershipQueryAgreesWithBaseSessionIdToday(testCase)
-% `member_of_session` (Proposed (not decided); did-schema #414, step 6), on
-% today's schema, where each document's one membership row is its
-% documents.session_id: it returns what `base.session_id` returns, alone,
-% AND-ed with isa, and with a carried did_v1 document in the same session,
-% and the `base.session_id` answers are the ones they were
+function testTheMembershipQueryAgreesWithBaseSessionId(testCase)
+% `member_of_session` (did-schema [session query is member_of_session]) and
+% `base.session_id` find the same carried did_v1 documents, alone and AND-ed
+% with isa
 db = testCase.TestData.db;
-a = demoA('alice', 'aaaa1111bbbb2222_session00000001');
-b = demoA('bob', 'sess-2');
-c = demoA('carol', 'aaaa1111bbbb2222_session00000001');
-v1 = makeV1Body('aaaa1111bbbb2222_sessionquery_v1');   % in aaaa1111bbbb2222_session00000001
-db.add({a, b, c});
-db.add(did2.document(v1));
-s1 = v1.base.session_id;
+s1 = 'aaaa1111bbbb2222_session00000001';
+v = {makeV1Body('aaaa1111bbbb2222_sessionquery_v1', s1), ...
+    makeV1Body('aaaa1111bbbb2222_sessionquery_v2', 'sess-2'), ...
+    makeV1Body('aaaa1111bbbb2222_sessionquery_v3', s1)};
+db.add(cellfun(@(x) did2.document(x), v, 'UniformOutput', false));
+db.add({demoA('alice', s1), demoA('bob', 'sess-2')});
 bySid = rowSorted(db.searchIds(did2.query('base.session_id', 'exact_string', s1)));
-verifyEqual(testCase, bySid, rowSorted({a.get('base.id'), c.get('base.id'), v1.base.id}), ...
-    'base.session_id answers as before');
+verifyEqual(testCase, bySid, rowSorted({v{1}.base.id, v{3}.base.id}));
 byMembership = rowSorted(db.searchIds(did2.query('', 'member_of_session', s1)));
-fprintf('testTheMembershipQueryAgreesWithBaseSessionIdToday: %d of %d documents in %s by each\n', ...
+fprintf('testTheMembershipQueryAgreesWithBaseSessionId: %d of %d documents in %s by each\n', ...
     numel(byMembership), db.count(), s1);
 verifyEqual(testCase, byMembership, bySid);
 for sid = {s1, 'sess-2', 'no-such-session'}
@@ -128,17 +152,15 @@ for sid = {s1, 'sess-2', 'no-such-session'}
         rowSorted(db.searchIds(did2.query('', 'member_of_session', sid{1}))), ...
         rowSorted(db.searchIds(did2.query('base.session_id', 'exact_string', sid{1}))), sid{1});
     verifyEqual(testCase, ...
-        rowSorted(db.searchIds(and(did2.query('', 'member_of_session', sid{1}), did2.query('', 'isa', 'demoA')))), ...
-        rowSorted(db.searchIds(and(did2.query('base.session_id', 'exact_string', sid{1}), did2.query('', 'isa', 'demoA')))), ...
-        ['isa demoA in ' sid{1}]);
+        rowSorted(db.searchIds(and(did2.query('', 'member_of_session', sid{1}), did2.query('', 'isa', 'demoArray')))), ...
+        rowSorted(db.searchIds(and(did2.query('base.session_id', 'exact_string', sid{1}), did2.query('', 'isa', 'demoArray')))), ...
+        ['isa demoArray in ' sid{1}]);
 end
-verifyEqual(testCase, rowSorted(db.searchIds(did2.query('base.session_id', 'exact_string', 'sess-2'))), ...
-    {b.get('base.id')});
 end
 
 function testAV1DocumentIsInItsBaseSessionId(testCase)
 db = testCase.TestData.db;
-v1 = makeV1Body('aaaa1111bbbb2222_sessionindex_v1');
+v1 = makeV1Body('aaaa1111bbbb2222_sessionindex_v1', 'aaaa1111bbbb2222_session00000001');
 db.add(did2.document(v1));
 verifyEqual(testCase, db.sessionsOf(v1.base.id), {v1.base.session_id});
 end
@@ -153,59 +175,62 @@ end
 
 function testRemoveTakesTheRowsWithIt(testCase)
 db = testCase.TestData.db;
-a = demoA('alice', 'sess-1');
-b = demoA('bob', 'sess-1');
-db.add({a, b});
-db.remove(a.get('base.id'));
+a = makeV1Body('aaaa1111bbbb2222_sessremove_0001', 'sess-1');
+b = makeV1Body('aaaa1111bbbb2222_sessremove_0002', 'sess-1');
+db.add({did2.document(a), did2.document(b)});
+db.remove(a.base.id);
 rows = db.sessionMembership();
 verifyNumElements(testCase, rows, 1);
-verifyEqual(testCase, rows(1).document_id, b.get('base.id'));
+verifyEqual(testCase, rows(1).document_id, b.base.id);
 end
 
 function testRebuildGivesTheSameRows(testCase)
 db = testCase.TestData.db;
-db.add({demoA('alice', 'sess-1'), demoA('bob', 'sess-2'), demoA('carol', 'sess-2')});
+db.add({did2.document(makeV1Body('aaaa1111bbbb2222_sessrebuild_001', 'sess-1')), ...
+    did2.document(makeV1Body('aaaa1111bbbb2222_sessrebuild_002', 'sess-2')), ...
+    demoA('carol', 'sess-2')});
 before = db.sessionMembership();
 report = db.rebuildSessionMembership();
 fprintf('testRebuildGivesTheSameRows: %d documents, %d rows, mode %s\n', ...
     report.documents, report.rows, report.mode);
 verifyEqual(testCase, report.documents, 3);
-verifyEqual(testCase, report.rows, 3);
-verifyEqual(testCase, report.mode, 'session_id');
-verifyEmpty(testCase, report.derivation);
+verifyEqual(testCase, report.rows, 2);
+verifyEqual(testCase, report.mode, 'stated');
+verifyNotEmpty(testCase, report.derivation);
 verifyEqual(testCase, db.sessionMembership(), before);
 end
 
 function testTheVerifyMatchesARebuild(testCase)
 % verifySessionMembership (report only) compares the stored index with a
-% full rebuild; in 'session_id' mode nothing records what a derivation read
+% full rebuild
 db = testCase.TestData.db;
-db.add({demoA('alice', 'sess-1'), demoA('bob', 'sess-2')});
+db.add({did2.document(makeV1Body('aaaa1111bbbb2222_sessverify_0001', 'sess-1')), ...
+    did2.document(makeV1Body('aaaa1111bbbb2222_sessverify_0002', 'sess-2'))});
 before = db.sessionMembership();
 v = db.verifySessionMembership();
 verifyEqual(testCase, v.documents, 2);
-verifyEqual(testCase, v.mode, 'session_id');
+verifyEqual(testCase, v.mode, 'stated');
 verifyEqual(testCase, v.rows_stored, 2);
 verifyEqual(testCase, v.rows_rebuilt, 2);
-verifyEqual(testCase, v.deps_stored, 0);
 verifyTrue(testCase, v.same);
 verifyEqual(testCase, db.sessionMembership(), before, 'the check writes nothing');
 end
 
 function testAFailedAddWritesNoRow(testCase)
 db = testCase.TestData.db;
-a = demoA('alice', 'sess-1');
+a = did2.document(makeV1Body('aaaa1111bbbb2222_sessfailed_0001', 'sess-1'));
 db.add(a);
-verifyError(testCase, @() db.add({demoA('bob', 'sess-2'), a}), ?MException);
+verifyError(testCase, @() db.add({did2.document(makeV1Body( ...
+    'aaaa1111bbbb2222_sessfailed_0002', 'sess-2')), a}), ?MException);
 verifyEqual(testCase, db.sessionMembers('sess-2'), {});
 verifyNumElements(testCase, db.sessionMembership(), 1);
 end
 
 function testADatabaseWithoutTheIndexGainsItOnOpen(testCase)
 db = testCase.TestData.db;
-a = demoA('alice', 'sess-1');
-b = demoA('bob', 'sess-2');
-db.add({a, b});
+a = makeV1Body('aaaa1111bbbb2222_sessgain_00001', 'sess-1');
+b = makeV1Body('aaaa1111bbbb2222_sessgain_00002', 'sess-2');
+db.add({did2.document(a), did2.document(b)});
 db.close();
 id = mksqlite(0, 'open', testCase.TestData.tmpFile);
 mksqlite(id, 'DROP TABLE session_membership');
@@ -214,30 +239,71 @@ mksqlite(id, 'close');
 
 db = did2.database.sqlitedb(testCase.TestData.tmpFile);
 testCase.TestData.db = db;
-verifyEqual(testCase, db.sessionsOf(a.get('base.id')), {'sess-1'});
-verifyEqual(testCase, db.sessionsOf(b.get('base.id')), {'sess-2'});
+verifyEqual(testCase, db.sessionsOf(a.base.id), {'sess-1'});
+verifyEqual(testCase, db.sessionsOf(b.base.id), {'sess-2'});
 verifyNumElements(testCase, db.sessionMembership(), 2);
+end
+
+function testADatabaseWithASessionIdColumnIsConvertedOnOpen(testCase)
+% a database written in the switch window: documents.session_id (indexed),
+% and its index built in 'session_id' mode. Opened, the column and its index
+% are gone, every document is kept in its order (rowid), and the index is
+% rebuilt from the documents' stated links.
+db = testCase.TestData.db;
+a = makeV1Body('aaaa1111bbbb2222_sesscolumn_0001', 'sess-1');
+f = demoA('alice', 'sess-1');
+b = makeV1Body('aaaa1111bbbb2222_sesscolumn_0002', 'sess-2');
+db.add(did2.document(a));
+db.add(f);
+db.add(did2.document(b));
+order = db.allIds();
+db.close();
+id = mksqlite(0, 'open', testCase.TestData.tmpFile);
+mksqlite(id, 'ALTER TABLE documents ADD COLUMN session_id TEXT');
+mksqlite(id, 'UPDATE documents SET session_id = ''old-column''');
+mksqlite(id, 'CREATE INDEX documents_session_id ON documents(session_id)');
+mksqlite(id, 'DELETE FROM session_membership');
+mksqlite(id, ['INSERT INTO session_membership(session_id, document_id, via) ' ...
+    'SELECT session_id, id, ''session_id'' FROM documents']);
+mksqlite(id, 'INSERT OR REPLACE INTO meta(key, value) VALUES(''session_membership_mode'', ''session_id'')');
+mksqlite(id, 'close');
+
+db = did2.database.sqlitedb(testCase.TestData.tmpFile);
+testCase.TestData.db = db;
+id = db.testHookDbId();
+c = mksqlite(id, 'SELECT COUNT(*) AS n FROM pragma_table_xinfo(''documents'') WHERE name = ''session_id''');
+verifyEqual(testCase, double(c.n), 0, 'the column is dropped');
+ix = mksqlite(id, ['SELECT 1 AS hit FROM sqlite_master WHERE type = ''index'' ' ...
+    'AND name = ''documents_session_id''']);
+verifyEmpty(testCase, ix, 'its index is dropped');
+verifyEqual(testCase, db.allIds(), order, 'every document is kept, in its order');
+verifyEqual(testCase, db.get(f.get('base.id')).toStruct().name, 'alice');
+rows = db.sessionMembership();
+verifyEqual(testCase, unique({rows.via}), {'base.session_id'}, 'the index is rebuilt');
+verifyEqual(testCase, db.sessionsOf(a.base.id), {'sess-1'});
+verifyEqual(testCase, db.sessionsOf(f.get('base.id')), {});
+verifyEqual(testCase, db.sessionMembershipMode(), 'stated');
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same);
 end
 
 % ---- report only ----
 
 function testTheCheckReportsItsDenominator(testCase)
-% today's fixture classes state no session (no interaction, no frame), so
-% every document with a session_id is `derived_none`; the check says so
-% and changes nothing
+% the fixture classes state no session (no interaction, no frame), and a
+% flat document stores none, so each is `neither`; the carried v1 document
+% agrees with its base.session_id; the check says so and changes nothing
 db = testCase.TestData.db;
 db.add({demoA('alice', 'sess-1'), demoA('bob', 'sess-2')});
-v1 = makeV1Body('aaaa1111bbbb2222_sessionindex_v2');
+v1 = makeV1Body('aaaa1111bbbb2222_sessionindex_v2', 'aaaa1111bbbb2222_session00000001');
 db.add(did2.document(v1));
 before = db.sessionMembership();
 report = db.checkSessionMembership();
 verifyEqual(testCase, report.documents, 3);
-verifyEqual(testCase, report.with_session_id, 3);
+verifyEqual(testCase, report.with_session_id, 1);
 verifyEqual(testCase, report.agree + report.agree_and_more + report.differ + ...
     report.derived_none + report.derived_only + report.neither, report.documents);
 verifyEqual(testCase, report.agree, 1, 'the carried v1 document: its base.session_id');
-verifyEqual(testCase, report.derived_none, 2);
-verifyEqual(testCase, report.derived_none_by_class, {'demoA', 2});
+verifyEqual(testCase, report.neither, 2);
 verifyEqual(testCase, report.derivation.documents, 3);
 verifyEqual(testCase, db.sessionMembership(), before, 'the check writes nothing');
 end
@@ -286,7 +352,7 @@ for name = {'qae_path_text', 'qae_path_num', 'qae_doc_id'}
     ix = mksqlite(id, 'SELECT 1 AS hit FROM sqlite_master WHERE type = ''index'' AND name = ?', name{1});
     verifyNumElements(testCase, ix, 1, name{1});
 end
-hits = db.searchIds(did2.query('demoArray.axes[*].unit', 'exact_string', 'ms'));
+hits = db.searchIds(did2.query('axes[*].unit', 'exact_string', 'ms'));
 verifyEqual(testCase, hits, {d.get('base.id')});
 end
 
@@ -348,21 +414,26 @@ x = reshape(sort(x), 1, []);
 end
 
 function doc = demoA(name, sid)
+% a flat fixture document: the fixture's root declares `session_id`, a field
+% at the top level like any other
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sid);
-doc = doc.set('base.name', name);
-doc = doc.set('demoA.value', [name '-value']);
+doc = doc.set('session_id', sid);
+doc = doc.set('name', name);
+doc = doc.set('value', [name '-value']);
 end
 
 function doc = demoArray(name, axes)
 doc = did2.document.blank('demoArray');
-doc = doc.set('base.session_id', sprintf('session-%s', name));
-doc = doc.set('base.name', name);
-doc = doc.set('demoArray.axes', axes);
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('axes', axes);
 end
 
-function b = makeV1Body(id)
+function b = makeV1Body(id, sid)
 % a did_v1 body as testSqliteDb's makeV1Body writes it (nested, base.id)
+if nargin < 2
+    sid = 'aaaa1111bbbb2222_session00000001';
+end
 b = struct();
 b.document_class = struct( ...
     'definition', '$NDIDOCUMENTPATH/demoArray.json', ...
@@ -373,7 +444,7 @@ b.document_class = struct( ...
     'superclasses', struct('definition', '$NDIDOCUMENTPATH/base.json'), ...
     'schema_version', 'did_v1');
 b.depends_on = struct('name', 'underlying', 'value', 'aaaa1111bbbb2222_0000000000000001');
-b.base = struct('id', id, 'session_id', 'aaaa1111bbbb2222_session00000001', ...
+b.base = struct('id', id, 'session_id', sid, ...
     'name', 'v1 passthrough', 'datestamp', '2024-06-01T12:00:00.000Z');
 b.demoArray = struct('axes', [], 'legacy_v1_field', 'only v1 has this');
 end

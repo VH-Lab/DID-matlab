@@ -28,9 +28,10 @@ function tests = testSqliteDbMixedKindLeaf
 %   Each query's hits must be (1) exactly the documents of the kind the
 %   operator compares (stated by hand below, not derived), and (2) exactly
 %   what did2.query's in-memory evaluator returns over the stored documents.
-%   It runs on the fixture as it is (nested: `demoA.multiscales...`) and on a
-%   copy marked `"layout": "flat"` (`multiscales...` at the top level), as
-%   testSqliteDbFlatLayout makes it.
+%   It runs on a copy of the fixture (every v2 document is flat:
+%   `multiscales...` at the top level), as testSqliteDbFlatLayout makes it.
+%   Until 2026-12-12 it also ran on the fixture read nested; that layout's
+%   code is removed ([no nested v2; layout switch is temporary]).
 %
 %   The whole file is filtered out if mksqlite is not on the MATLAB path.
 %
@@ -51,8 +52,6 @@ mkdir(tmp);
 copyfile(fullfile(fixtureDir, '*.json'), tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 renameDatestamp(fullfile(tmp, 'base.json'));
-writeText(fullfile(tmp, 'did_schema_meta.json'), sprintf('{\n    "layout": "flat"\n}\n'));
-testCase.TestData.nestedDir = fixtureDir;
 testCase.TestData.flatDir = tmp;
 end
 
@@ -78,10 +77,6 @@ end
 
 % ---- the tests ----
 
-function testMixedKindsOnOneLeafFilterNested(testCase)
-checkEveryQuery(testCase, false);
-end
-
 function testMixedKindsOnOneLeafFilterFlat(testCase)
 checkEveryQuery(testCase, true);
 end
@@ -89,13 +84,8 @@ end
 % ---- the check ----
 
 function checkEveryQuery(testCase, flat)
-if flat
-    did2.schema.cache.setSchemaPath(testCase.TestData.flatDir);
-    verifyTrue(testCase, did2.schema.cache.shared().isFlat(), 'the copy is not flat');
-else
-    did2.schema.cache.setSchemaPath(testCase.TestData.nestedDir);
-    verifyFalse(testCase, did2.schema.cache.shared().isFlat(), 'the fixture is not nested');
-end
+assert(flat, 'every v2 document is flat');
+did2.schema.cache.setSchemaPath(testCase.TestData.flatDir);
 db = did2.database.sqlitedb(testCase.TestData.tmpFile);
 testCase.TestData.db = db;
 ids = fill(db, flat);
@@ -169,20 +159,14 @@ for k = 1:numel(names)
 end
 end
 
-function doc = demoA(name, multiscales, flat)
-d = did2.document.blank('demoA');
-d = d.set('base.session_id', sprintf('session-%s', name));
-d = d.set('base.name', name);
-if flat
-    d = d.set('base.creation_timestamp', '2024-06-01T12:00:00.000Z');
-end
-d = d.set('demoA.value', name);
-d = d.set('demoA.multiscales', multiscales);
-if flat
-    doc = did2.document(flatten(d.toStruct()));
-else
-    doc = d;
-end
+function doc = demoA(name, multiscales, flat) %#ok<INUSD>
+% did2.document.blank writes the flat document
+doc = did2.document.blank('demoA');
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('creation_timestamp', '2024-06-01T12:00:00.000Z');
+doc = doc.set('value', name);
+doc = doc.set('multiscales', multiscales);
 end
 
 function p = leafPath(flat, leaf)
@@ -215,34 +199,11 @@ for j = 1:numel(got)
 end
 end
 
-function f = flatten(s)
-% a nested body as the flat layout holds it (testSqliteDbFlatLayout's
-% flatten): the envelope kept, every block's fields at the top level
-envelope = {'document_class', 'depends_on', 'file', 'files'};
-f = struct();
-names = fieldnames(s);
-for k = 1:numel(names)
-    if any(strcmp(names{k}, envelope))
-        f.(names{k}) = s.(names{k});
-    end
-end
-for k = 1:numel(names)
-    if any(strcmp(names{k}, envelope))
-        continue;
-    end
-    blk = s.(names{k});
-    fns = fieldnames(blk);
-    for j = 1:numel(fns)
-        if isfield(f, fns{j})
-            error('testSqliteDbMixedKindLeaf:collision', '"%s" is held by two blocks.', fns{j});
-        end
-        f.(fns{j}) = blk.(fns{j});
-    end
-end
-end
-
 function renameDatestamp(file)
 txt = fileread(file);
+if contains(txt, '"name": "creation_timestamp"') && ~contains(txt, '"name": "datestamp"')
+    return;   % the fixture already names it creation_timestamp
+end
 if numel(strfind(txt, '"name": "datestamp"')) ~= 1
     error('testSqliteDbMixedKindLeaf:anchor', '%s: expected one "name": "datestamp".', file);
 end

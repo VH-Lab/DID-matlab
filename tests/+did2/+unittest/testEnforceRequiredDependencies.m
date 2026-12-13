@@ -297,7 +297,7 @@ function testAPreExistingFailureStillReportsItsOwnReason(testCase)
 % comparable across runs.
 did2.schema.cache.strictMode('RequiredDependencies', true);
 body = demoCBody(testCase);
-body.demoC.not_a_declared_field = 'x';
+body.not_a_declared_field = 'x';
 body.depends_on = struct('name', {}, 'document_id', {});
 verifyError(testCase, ...
     @() testCase.TestData.cache.validateDocument(body), ...
@@ -420,7 +420,7 @@ function body = demoCBody(testCase)
 % any of the checks under test can run. Populating it here is not cosmetic:
 % without it every assertion below would be verifying the wrong error id.
 doc = did2.document.blank('demoC', 'SchemaCache', testCase.TestData.cache);
-doc = doc.set('base.session_id', 'sess_0000111122223333');
+doc = doc.set('session_id', 'sess_0000111122223333');
 body = doc.toStruct();
 end
 

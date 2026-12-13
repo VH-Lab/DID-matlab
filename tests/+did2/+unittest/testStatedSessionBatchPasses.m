@@ -52,7 +52,6 @@ verifyFalse(testCase, c.sessionIsStated());
 verifyTrue(testCase, c.sessionIdIsEdge());
 useSchema(testCase, 'stated');
 c = did2.schema.cache.shared();
-verifyTrue(testCase, c.isFlat());
 verifyTrue(testCase, c.sessionIsStated());
 end
 
@@ -177,8 +176,7 @@ end
 
 function useSchema(testCase, shape)
 % Point the shared schema cache at a throwaway directory whose only class is a
-% `base`: STORED declares the `session_id` edge, STATED declares none and the
-% directory's did_schema_meta.json says the layout is flat.
+% `base`: STORED declares the `session_id` edge, STATED declares none.
 arguments
     testCase
     shape {mustBeMember(shape, {'stored', 'stated'})}
@@ -195,9 +193,6 @@ if strcmp(shape, 'stored')
         'must_refer_to_document_class', 'entity')};
 else
     base.depends_on = {};
-    fid = fopen(fullfile(dirPath, 'did_schema_meta.json'), 'w');
-    fwrite(fid, '{"layout": "flat"}');
-    fclose(fid);
 end
 base.file = {};
 fid = fopen(fullfile(dirPath, 'base.json'), 'w');

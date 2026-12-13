@@ -144,15 +144,15 @@ end
 
 function doc = demoA(name, sess, value)
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sess);
-doc = doc.set('base.name', name);
-doc = doc.set('demoA.value', value);
+doc = doc.set('session_id', sess);
+doc = doc.set('name', name);
+doc = doc.set('value', value);
 end
 
 function doc = demoC(name, sess, edges)
 doc = did2.document.blank('demoC');
-doc = doc.set('base.session_id', sess);
-doc = doc.set('base.name', name);
-doc = doc.set('demoC.value', name);
+doc = doc.set('session_id', sess);
+doc = doc.set('name', name);
+doc = doc.set('value', name);
 doc = doc.set('depends_on', struct('name', edges(:, 1)', 'document_id', edges(:, 2)'));
 end

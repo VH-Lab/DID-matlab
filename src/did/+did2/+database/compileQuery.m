@@ -4,9 +4,10 @@ function [whereSQL, params, exact] = compileQuery(q, opts)
 %   [WHERESQL, PARAMS] = did2.database.compileQuery(Q) returns a SQL WHERE
 %   clause and a bound-parameter cell array suitable for binding against
 %   the `documents` table (columns: id,
-%   classname, class_version, session_id, datestamp, body, body_hash,
-%   plus the `superclasses(doc_id, classname)` and
-%   `depends_on(doc_id, name, document_id)` sidecar tables).
+%   classname, class_version, datestamp, body, body_hash,
+%   plus the `superclasses(doc_id, classname)`,
+%   `depends_on(doc_id, name, document_id)` and
+%   `session_membership(session_id, document_id, via)` tables).
 %
 %   [WHERESQL, PARAMS] = did2.database.compileQuery(Q, 'QueryablePaths',
 %   PATHS) tells the compiler that the values of the dot-paths in PATHS
@@ -82,20 +83,19 @@ function [whereSQL, params, exact] = compileQuery(q, opts)
 %   every document instead. Jess Haley, 2026-11-06 ([read speed
 %   margin]): "Speed can't be slower than v1. We need to match or beat."
 %
-%   'Flat', true (did2.database.sqlitedb passes did2.schema.cache/isFlat)
-%   compiles for a database whose v2 documents are FLAT (did-schema [flat
-%   document layout is the target], Jess Haley, 2026-11-30): every field at
-%   the top level, the id at `id`, beside carried did_v1 documents that keep
-%   `base.id` ([no nested v2; layout switch is temporary], 2026-12-01). A
-%   query path is the document's own path, so a path names a top-level field
-%   ('name', 'value.count') and matches every class that has it ([shared-name
-%   query allowed], 2026-12-01). Two things change: `base.id` is answered
-%   from the documents.id column, which add fills from either shape
+%   FLAT DOCUMENTS. Every v2 document is FLAT (did-schema [flat document
+%   layout is the target], Jess Haley, 2026-11-30): every field at the top
+%   level, the id at `id`, beside carried did_v1 documents that keep
+%   `base.id` ([no nested v2; layout switch is temporary], 2026-12-01: "a
+%   document is did_v1 nested or did_v2 flat"; no nested-v2 reader is kept).
+%   A query path is the document's own path, so a path names a top-level
+%   field ('name', 'value.count') and matches every class that has it
+%   ([shared-name query allowed], 2026-12-01). `base.id` is answered from
+%   the documents.id column, which add fills from either shape
 %   (did2.document.idOf), as did2.query reads `base.id` from a flat
 %   document's `id`; and a text match read with json_extract is never
-%   counted exact (the PresentClasses rule below reads a path's first
-%   segment as a block, and a flat document has none). Default false: the
-%   nested compile, unchanged.
+%   counted exact (a flat document has no block whose absence could make it
+%   so).
 %
 %   CLASS-PREFIXED PATHS ON A FLAT DATABASE ([class-prefixed reads through
 %   the switch window], Jess Haley, 2026-12-03, did-schema
@@ -103,7 +103,7 @@ function [whereSQL, params, exact] = compileQuery(q, opts)
 %   WITH THE SWITCH, step 10). did2.query reads '<class>.<field>' from a
 %   flat document's top-level <field> when <class> is in its chain and it
 %   has no top-level field named <class> (did2.document.classPrefixedRest).
-%   With 'Flat', a positive term whose path's first segment is a class some
+%   A positive term whose path's first segment is a class some
 %   stored document's chain holds (PresentClasses; any first segment when
 %   it is not given) compiles to (the path as written) OR (the path without
 %   its first segment, on a document with no `base` block and no field
@@ -120,16 +120,25 @@ function [whereSQL, params, exact] = compileQuery(q, opts)
 %   carried did_v1 document by its own base.session_id, which the index
 %   reads ([session membership is stated, not stored]; one term finds v1
 %   and v2 documents together, [a query may join v1 and v2 documents]). It
-%   reads no documents.session_id column, so it answers the same after that
-%   column is dropped with the switch. It compiles to `documents.id IN (SELECT
-%   document_id FROM session_membership ...)`, which SQLite can start from
-%   through the table's primary key (session_id first), the way
-%   `base.session_id` starts from documents_session_id; when another term
+%   compiles to `documents.id IN (SELECT document_id FROM session_membership
+%   ...)`, which SQLite can start from through the table's primary key
+%   (session_id first), as a `base.session_id` term does; when another term
 %   of its conjunction can lead (sessionScopeFollows) it is written as the
 %   correlated EXISTS on (document_id, session_id) instead, so the session
 %   is tested, not walked. Negated, NOT EXISTS. Both forms are exact (the
 %   in-memory recheck asks the same table, did2.query/bindMembership).
-%   Every other term, `base.session_id` included, compiles as before.
+%   Every other term compiles as before.
+%
+%   BASE.SESSION_ID. The documents table has no session_id column ([session
+%   membership is its own table], Jess Haley, 2026-12-01: "documents.session_id
+%   is dropped with the switch"). A term on `base.session_id`, the field a
+%   carried did_v1 document holds, is answered from the session index's
+%   rows for that field (via 'base.session_id', which the index records
+%   from each did_v1 document's own field): `documents.id IN (SELECT
+%   document_id FROM session_membership WHERE via = 'base.session_id' AND
+%   <the test on session_id>)`, or the correlated EXISTS when another term
+%   of its conjunction can lead (sessionScopeFollows). A flat v2 document
+%   has no `base.session_id` and matches no positive term on it.
 %
 %   QueryablePaths and QueryableArrayPaths may also be given already
 %   normalised, as the containers.Map (path -> affinity) this function
@@ -147,7 +156,6 @@ arguments
     opts.PresentClasses = []
     opts.ClassCount = []
     opts.SessionCount = []
-    opts.Flat (1,1) logical = false
 end
 
 [scalarMap, arrayMap] = did2.database.queryablePathMaps( ...
@@ -166,7 +174,6 @@ ctx = struct( ...
     'isaLead', isaLead, ...      % may an isa lead? 'auto' | 'force' | 'off' (isaLeadPlan)
     'classCount', {opts.ClassCount}, ...
     'sessionCount', {opts.SessionCount}, ...
-    'flat', opts.Flat, ...        % flat v2 documents (see 'Flat' above)
     'classPrefixDone', false);    % compiling a class-prefixed term's halves?
 [whereSQL, params] = compileSearchstructArray(q.searchstructure, ctx);
 if nargout > 2
@@ -269,28 +276,15 @@ switch op
                 || isempty(f) || contains(f, '[*]')
             return;
         end
-        if strcmp(f, sessionIdPath()) || (ctx.flat && strcmp(f, flatIdPath()))
+        if strcmp(f, sessionIdPath()) || strcmp(f, flatIdPath())
             tf = true;
         elseif scalarPathIsIndexed(f, ctx)
             tf = strcmpi(char(ctx.queryablePaths(f)), 'TEXT');
-        elseif ctx.flat
-            % flat: a path's first segment is a field, not a block, and
-            % rehydrate reshapes a flat document's own fields, so the block
-            % rule below does not apply; the recheck decides
-            tf = false;
         else
-            % read with json_extract: exact when the path's block is in NO
-            % stored document's class chain (PresentClasses, from the
-            % superclasses sidecar). rehydrate reshapes only the blocks of a
-            % document's own chain, so such a block is evaluated as stored:
-            % json_extract gives text equal to the target exactly when the
-            % path runs through objects to that string, which is when the
-            % evaluator's walkPath reaches the same char. (Typically an old
-            % block name a query still names for older databases, such as
-            % subject_statement.)
-            blk = strtok(f, '.');
-            tf = isa(ctx.presentClasses, 'containers.Map') && ~isempty(blk) ...
-                && ~isKey(ctx.presentClasses, blk);
+            % read with json_extract: a path's first segment is a field of
+            % a flat document, not a block, and rehydrate reshapes a flat
+            % document's own fields, so the recheck decides
+            tf = false;
         end
 end
 end
@@ -327,9 +321,9 @@ end
 function parts = sessionScopeFollows(ssArray, parts, ctx, isaLeader)
 % A conjunction that holds a term SQLite can START from (an uncorrelated
 % `documents.id IN (...)`: a named depends_on, an exact match on a queryable
-% scalar path, or an `or` of such) scopes by session WITHOUT the session
-% index: its `documents.session_id` is written `+documents.session_id`, and
-% the unary + only stops SQLite choosing that index (the value is the same).
+% scalar path, or an `or` of such) scopes by session WITHOUT walking the
+% session: its base.session_id or member_of_session term is written as the
+% correlated EXISTS on the session index (the same test, per document).
 %
 % WHY. NDI scopes every search to its session (ndi.session/database_search
 % ANDs `base.session_id = <id>`), and nearly every document of a database is
@@ -341,7 +335,9 @@ function parts = sessionScopeFollows(ssArray, parts, ctx, isaLeader)
 % mksqlite, about 60 ms each, to return a few documents apiece; the same
 % shape on a 40,000-document SQLite 3.45 file takes 49 ms through the
 % session index and 0.03 ms from the edge (EXPLAIN QUERY PLAN: SEARCH
-% documents USING INDEX documents_session_id vs sqlite_autoindex_documents_1).
+% documents USING INDEX documents_session_id vs sqlite_autoindex_documents_1;
+% measured on the documents.session_id column, dropped with the switch, whose
+% place the session index's base.session_id rows take).
 %
 % A conjunction with no such term keeps the index: the session is then the
 % best place to start (`isa` is a correlated EXISTS and cannot lead).
@@ -360,7 +356,8 @@ if ~any(leads)
 end
 for k = 1:numel(ssArray)
     if isSessionScope(ssArray(k))
-        parts{k} = strrep(parts{k}, 'documents.session_id', '+documents.session_id');
+        parts{k} = compileSessionIdScalar(char(ssArray(k).operation), ...
+            ssArray(k).param1, false, true);
     elseif strcmp(char(ssArray(k).operation), 'member_of_session')
         % the same session scope, from the session index: tested per
         % document (correlated, same parameters) instead of walked
@@ -401,7 +398,7 @@ switch op
         field = char(ss.field);
         tf = isempty(stars) && ~strcmp(field, sessionIdPath()) ...
             && (scalarPathIsIndexed(field, ctx) ...
-                || (ctx.flat && strcmp(field, flatIdPath())));   % documents.id
+                || strcmp(field, flatIdPath()));   % documents.id
 end
 end
 
@@ -593,7 +590,7 @@ switch op
             [sql, params] = compileSessionIdHasField(isNeg);
             return;
         end
-        if ctx.flat && ~ctx.inElement && strcmp(char(ss.field), flatIdPath())
+        if ~ctx.inElement && strcmp(char(ss.field), flatIdPath())
             [sql, params] = compileFlatIdHasField(isNeg);
             return;
         end
@@ -630,15 +627,14 @@ function [cls, rest] = classPrefixOf(ss, ctx)
 % [class-prefixed reads through the switch window] (Jess Haley, 2026-12-03,
 % did-schema docs/plans/did_v2_go_forward_class_audit.md; did-schema#414).
 % REMOVED WITH THE SWITCH (step 10). CLS is the first segment of SS's path
-% and REST the path after it when SS is a document-level term, on a flat
-% database ('Flat'), of an operator that reads a path, whose first segment
+% and REST the path after it when SS is a document-level term of an
+% operator that reads a path, whose first segment
 % (no `[*]`) may be a class: one some stored chain holds (PresentClasses),
 % or any when that is not given. base.id and base.session_id keep their own
 % compile. Else both are ''.
 cls = '';
 rest = '';
-if ~isfield(ctx, 'flat') || ~ctx.flat || ctx.inElement ...
-        || (isfield(ctx, 'classPrefixDone') && ctx.classPrefixDone)
+if ctx.inElement || (isfield(ctx, 'classPrefixDone') && ctx.classPrefixDone)
     return;
 end
 op = char(ss.operation);
@@ -977,10 +973,10 @@ function [sql, params] = compileScalar(op, fieldPath, target, isNeg, ctx)
 
 if isempty(stars)
     if strcmp(prefix, sessionIdPath()) && ~ctx.inElement
-        [sql, params] = compileSessionIdScalar(op, target, isNeg);
+        [sql, params] = compileSessionIdScalar(op, target, isNeg, false);
         return;
     end
-    if ctx.flat && strcmp(prefix, flatIdPath()) && ~ctx.inElement
+    if strcmp(prefix, flatIdPath()) && ~ctx.inElement
         [sql, params] = compileColumnScalar('documents.id', op, target, isNeg);
         return;
     end
@@ -1363,34 +1359,61 @@ function p = sessionIdPath()
 p = 'base.session_id';
 end
 
-function [sql, params] = compileSessionIdScalar(op, target, isNeg)
-% A predicate on `base.session_id` compiles against the `documents.session_id`
-% COLUMN, not the body. did-schema V_eta_relation_inheritance_plan.md
-% (2026-10-20) moved the field onto a required `session_id` depends_on edge,
-% and did2.database.sqlitedb fills the column from whichever the document has
-% (did2.schema.cache.sessionIdOf), so this one predicate finds a did_v1 or older
-% V_eta document by its field and a newer one by its edge -- which is what
-% lets `ndi.query('base.session_id', 'exact_string', sid)` keep working on a
-% v2 database unchanged. The in-memory recheck agrees: did2.query reads the
-% edge for this path when the field is absent.
-%
-% On a field-shape document the column IS the field (it always was filled from
-% it), so nothing a query found before is lost, and the column is indexed
-% (documents_session_id), so the usual scoping query is an index lookup.
-% Negated, a document with no session id matches, as for any absent path.
+function [sql, params] = compileSessionIdScalar(op, target, isNeg, correlated)
+% A predicate on `base.session_id`: the document's own field or its
+% `session_id` edge, as did2.query reads it (and as `hasfield` compiles it).
+% Neither is read from the body. The field is answered from the session
+% index (session_membership): the rows it records from each carried did_v1
+% document's own `base.session_id` (via 'base.session_id',
+% did2.database.deriveSessionMembership). The edge is answered from the
+% depends_on table (a v2 document on a schema whose root still declares the
+% edge). The documents table has no session_id column, which held the field
+% or the edge ([session membership is its own table], Jess Haley,
+% 2026-12-01: "documents.session_id is dropped with the switch"). A flat v2
+% document of a schema that states membership has neither, so no match.
+% CORRELATED false: the uncorrelated IN of both, which SQLite can start from
+% through each table's index (session_id first; name, document_id); true:
+% EXISTS on this document's rows (sessionScopeFollows). Negated, a document
+% with no session id matches, as for any absent path: NOT EXISTS of the
+% exact form, else the conservative 1=1.
 arguments
     op {mustBeText}
     target
     isNeg (1,1) logical
+    correlated (1,1) logical = false
 end
 
-[sql, params] = compileColumnScalar('documents.session_id', op, target, isNeg);
+rows = 'FROM session_membership sm WHERE sm.via = ''base.session_id'' AND ';
+edges = 'FROM depends_on e WHERE e.name = ''session_id'' AND ';
+if ~isNeg
+    [pred, p1] = scalarPredicate(op, 'sm.session_id', target);
+    [predE, p2] = scalarPredicate(op, 'e.document_id', target);
+    params = [p1, p2];
+    if correlated
+        sql = ['(EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' pred ')) OR ' ...
+            'EXISTS (SELECT 1 ' edges 'e.doc_id = documents.id AND (' predE ')))'];
+    else
+        sql = ['documents.id IN (SELECT sm.document_id ' rows '(' pred ') ' ...
+            'UNION SELECT e.doc_id ' edges '(' predE '))'];
+    end
+    return;
+end
+% the index and the edges hold text; an inexact negation is 1=1
+[~, ~, exactPred, exactParams] = scalarPredicate(op, 'sm.session_id', target, 'TEXTCOL');
+[~, ~, exactPredE, exactParamsE] = scalarPredicate(op, 'e.document_id', target, 'TEXTCOL');
+if isempty(exactPred) || isempty(exactPredE)
+    sql = '1=1';
+    params = {};
+    return;
+end
+sql = ['(NOT EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' exactPred ')) AND ' ...
+    'NOT EXISTS (SELECT 1 ' edges 'e.doc_id = documents.id AND (' exactPredE ')))'];
+params = [exactParams, exactParamsE];
 end
 
 function [sql, params] = compileColumnScalar(valueExpr, op, target, isNeg)
 % A scalar predicate on a text column of `documents` (VALUEEXPR):
-% documents.session_id (compileSessionIdScalar) or, on a flat database,
-% documents.id for `base.id` (see 'Flat').
+% documents.id for `base.id` (see FLAT DOCUMENTS in the help).
 arguments
     valueExpr {mustBeText}
     op {mustBeText}
@@ -1439,14 +1462,14 @@ end
 end
 
 function p = flatIdPath()
-% On a flat database ('Flat'), the one path answered from documents.id: a
+% The one path answered from documents.id: a
 % flat document keeps its id at `id`, a carried did_v1 one at `base.id`, and
 % did2.query reads `base.id` from either (its walkPath alias).
 p = 'base.id';
 end
 
 function [sql, params] = compileFlatIdHasField(isNeg)
-% `hasfield base.id` on a flat database: what did2.query's walkPath reads,
+% `hasfield base.id`: what did2.query's walkPath reads,
 % the `base.id` field, or the top-level `id` of a document with no `base`.
 arguments
     isNeg (1,1) logical

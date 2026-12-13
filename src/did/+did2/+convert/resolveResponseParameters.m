@@ -1076,18 +1076,11 @@ if isempty(fr) || ~isnumeric(fr) || ~isscalar(fr)
     return;
 end
 h = [];
-if isFlatBody(leafBody)
-    % flat: the kind cell, named for its kind ([a quantity cell is named for
-    % its kind], Jess Haley, 2026-12-02), read through valueCellIn
-    if ~isempty(did2.document.blockOf(leafBody, 'harmonic_component'))
-        c = did2.schema.cache.shared().valueCellIn(leafBody);
-        if isstruct(c) && isscalar(c) && isfield(c, 'harmonic'); h = c.harmonic; end
-    end
-elseif isfield(leafBody, 'harmonic_component') && isstruct(leafBody.harmonic_component) ...
-        && isfield(leafBody.harmonic_component, 'value') ...
-        && isstruct(leafBody.harmonic_component.value) ...
-        && isfield(leafBody.harmonic_component.value, 'harmonic')
-    h = leafBody.harmonic_component.value.harmonic;
+% a (flat) v2 document: the kind cell, named for its kind ([a quantity cell
+% is named for its kind], Jess Haley, 2026-12-02), read through valueCellIn
+if ~isempty(did2.document.blockOf(leafBody, 'harmonic_component'))
+    c = did2.schema.cache.shared().valueCellIn(leafBody);
+    if isstruct(c) && isscalar(c) && isfield(c, 'harmonic'); h = c.harmonic; end
 end
 if isempty(h) || ~isnumeric(h) || ~isscalar(h)
     return;
