@@ -35,9 +35,6 @@ on:
       # with the same helpers and the same 0-orphan/0-quarantine gate, and
       # additionally writes the census report this one does not. So narrowing
       # here removes a second run of the same corpus, not a source of coverage.
-      # (No longer true: since 2026-12-13, #658, test-corpus.yml leaves Soph
-      # out with the corpora tools/corpus_matrix.py PAUSES, and refuses it by
-      # name; this sharded workflow is where Soph runs.)
       # Keep the file: its `did_schema_ref` input is a real capability the
       # matrix does not offer -- pointing Soph at a different did-schema branch.
       # To run Soph alone: bump the token below and push.
