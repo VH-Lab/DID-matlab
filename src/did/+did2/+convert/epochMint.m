@@ -1282,17 +1282,10 @@ for k = 1:n
                 && isfield(e.variable, 'name') ...
                 && strcmp(char(e.variable.name), 'epochid'));
         end
-        if isFlatBody(b)
-            % flat: the method's fields are the document's top level
-            b.parameters = ps(keepP);
-            if isempty(b.parameters)
-                b = rmfield(b, 'parameters');
-            end
-        else
-            b.method.parameters = ps(keepP);
-            if isempty(b.method.parameters)
-                b.method = rmfield(b.method, 'parameters');
-            end
+        % a (flat) method document: its fields are the document's top level
+        b.parameters = ps(keepP);
+        if isempty(b.parameters)
+            b = rmfield(b, 'parameters');
         end
     end
     bodies{k} = b;
@@ -4122,14 +4115,9 @@ function tf = isRecordingObservation(body)
 %   observation is recognised by its SHAPE, which only jRecordingObservation
 %   produces: an `observation` of a recording value kind, naming an
 %   instrument_id, and carrying NO value (the samples live in the recording,
-%   not on the statement). A pre-#88 body is still recognised by its stamp.
+%   not on the statement).
 tf = false;
 if ~isstruct(body) || ~isfield(body, 'document_class')
-    return;
-end
-if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, 'name') ...
-        && strcmp(char(body.base.name), 'migrated_recording_observation')
-    tf = true;
     return;
 end
 if ~strcmp(char(body.document_class.class_name), 'observation')
@@ -4143,34 +4131,15 @@ if ~hasInstrument
     return;
 end
 kinds = {'voltage', 'current', 'time', 'acceleration', 'temperature', 'intensity'};
-if isFlatBody(body)
-    % flat: the kind is in the class chain, and its cell is written only when
-    % the value is inline ([the one-kind-cell rule], Jess Haley, 2026-12-03)
-    for k = 1:numel(kinds)
-        if ~isempty(did2.document.blockOf(body, kinds{k}))
-            tf = isempty(did2.schema.cache.shared().valueCellIn(body));
-            return;
-        end
-    end
-    return;
-end
+% a (flat) v2 document: the kind is in the class chain, and its cell is
+% written only when the value is inline ([the one-kind-cell rule], Jess
+% Haley, 2026-12-03)
 for k = 1:numel(kinds)
-    if isfield(body, kinds{k})
-        blk = body.(kinds{k});
-        if isstruct(blk) && isfield(blk, 'value') && ~isempty(blk.value)
-            return;     % a value: a measurement, not a recording's statement
-        end
-        tf = true;
+    if ~isempty(did2.document.blockOf(body, kinds{k}))
+        tf = isempty(did2.schema.cache.shared().valueCellIn(body));
         return;
     end
 end
-superNames = {};
-try
-    sc = body.document_class.superclasses;
-    if isstruct(sc); superNames = {sc.class_name}; end
-catch
-end
-tf = any(ismember(kinds, superNames));
 end
 
 function tf = referenceIsEpochScoped(refBody, classById)

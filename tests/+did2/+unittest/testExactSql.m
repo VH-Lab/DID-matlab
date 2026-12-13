@@ -41,13 +41,13 @@ a1 = demoA('a1', 'sessA', 'alpha');
 a2 = demoA('a2', 'sessA', 'Alpha');
 a3 = demoA('a3', 'sessB', '');
 a4 = did2.document.blank('demoA');            % no value set
-a4 = a4.set('base.session_id', 'sessB');
-a4 = a4.set('base.name', 'a4');
+a4 = a4.set('session_id', 'sessB');
+a4 = a4.set('name', 'a4');
 b1 = did2.document.blank('demoB');
-b1 = b1.set('base.session_id', 'sessA');
-b1 = b1.set('base.name', 'b1');
-b1 = b1.set('demoA.value', 'alpha');
-b1 = b1.set('demoB.value_b', 'beta');
+b1 = b1.set('session_id', 'sessA');
+b1 = b1.set('name', 'b1');
+b1 = b1.set('value', 'alpha');
+b1 = b1.set('value_b', 'beta');
 c1 = demoC('c1', 'sessA', {'item1', a1.get('base.id'); 'item2', a2.get('base.id')});
 c2 = demoC('c2', 'sessA', {'item1', a2.get('base.id'); 'item2', a1.get('base.id'); ...
     'item3', a3.get('base.id')});
@@ -84,16 +84,16 @@ end
 
 function doc = demoA(name, sess, value)
 doc = did2.document.blank('demoA');
-doc = doc.set('base.session_id', sess);
-doc = doc.set('base.name', name);
-doc = doc.set('demoA.value', value);
+doc = doc.set('session_id', sess);
+doc = doc.set('name', name);
+doc = doc.set('value', value);
 end
 
 function doc = demoC(name, sess, edges)
 doc = did2.document.blank('demoC');
-doc = doc.set('base.session_id', sess);
-doc = doc.set('base.name', name);
-doc = doc.set('demoC.value', name);
+doc = doc.set('session_id', sess);
+doc = doc.set('name', name);
+doc = doc.set('value', name);
 doc = doc.set('depends_on', struct('name', edges(:, 1)', 'document_id', edges(:, 2)'));
 end
 
@@ -111,7 +111,7 @@ expected = {};
 for k = 1:numel(testCase.TestData.docs)
     d = testCase.TestData.docs{k};
     if q.matches(d)
-        expected{end+1} = d.get('base.name'); %#ok<AGROW>
+        expected{end+1} = nameOf(d); %#ok<AGROW>
     end
 end
 verifyEqual(testCase, fast, checked, 'skipping the recheck changed the answer');
@@ -120,8 +120,18 @@ names = fast;
 end
 
 function n = namesOf(docs)
-n = sort(cellfun(@(d) char(d.get('base.name')), docs, 'UniformOutput', false));
+n = sort(cellfun(@(d) nameOf(d), docs, 'UniformOutput', false));
 if isempty(n); n = {}; end
+end
+
+function n = nameOf(d)
+% a flat v2 document's `name`, or the carried did_v1 document's base.name
+s = d.toStruct();
+if isfield(s, 'name')
+    n = char(s.name);
+else
+    n = char(s.base.name);
+end
 end
 
 % ---- exact operators ----
@@ -145,18 +155,18 @@ check(testCase, did2.query('', 'depends_on', '*', ids.a3), true);
 end
 
 function testExactStringOnAQueryableTextPathIsExact(testCase)
-verifyEqual(testCase, check(testCase, did2.query('demoA.value', 'exact_string', 'alpha'), true), ...
+verifyEqual(testCase, check(testCase, did2.query('value', 'exact_string', 'alpha'), true), ...
     sort({'a1', 'b1'}));
-check(testCase, did2.query('demoA.value', '~exact_string', 'alpha'), true);
-check(testCase, did2.query('base.name', 'exact_string', 'c2'), true);
-check(testCase, did2.query('demoB.value_b', 'exact_string', 'beta'), true);
+check(testCase, did2.query('value', '~exact_string', 'alpha'), true);
+check(testCase, did2.query('name', 'exact_string', 'c2'), true);
+check(testCase, did2.query('value_b', 'exact_string', 'beta'), true);
 end
 
 function testTheV1NumberInATextPathIsStillRechecked(testCase)
 % demoC.value is a queryable TEXT path; the v1 document holds the number 5
 % there, which the sidecar keeps as the text '5'. The query is exact, and
 % the v1 document is rechecked all the same, so it is not returned.
-names = check(testCase, did2.query('demoC.value', 'exact_string', '5'), true);
+names = check(testCase, did2.query('value', 'exact_string', '5'), true);
 verifyEmpty(testCase, names);
 end
 
@@ -169,28 +179,28 @@ end
 function testAndOrOfExactTermsIsExact(testCase)
 ids = testCase.TestData.ids;
 q = (did2.query('', 'isa', 'demoC') & did2.query('', 'depends_on', 'item1', ids.a2)) | ...
-    did2.query('demoA.value', 'exact_string', 'Alpha');
+    did2.query('value', 'exact_string', 'Alpha');
 verifyEqual(testCase, check(testCase, q, true), sort({'a2', 'c2'}));
 end
 
 % ---- inexact: the recheck stays ----
 
 function testInexactOperatorsKeepTheRecheck(testCase)
-check(testCase, did2.query('demoA.value', 'contains_string', 'lph'), false);
-check(testCase, did2.query('demoA.value', 'exact_string_anycase', 'ALPHA'), false);
-check(testCase, did2.query('demoA.value', 'regexp', '^a'), false);
+check(testCase, did2.query('value', 'contains_string', 'lph'), false);
+check(testCase, did2.query('value', 'exact_string_anycase', 'ALPHA'), false);
+check(testCase, did2.query('value', 'regexp', '^a'), false);
 % exact_string '' is not exact (it reads the body; what it finds is
 % testExactStringEmptyFindsTheEmptyValues)
-check(testCase, did2.query('demoA.value', 'exact_string', ''), false);
-check(testCase, did2.query('demoA.value', 'hasfield'), false);
-check(testCase, did2.query('demoA.tags', 'hasmember', 'x'), false);
+check(testCase, did2.query('value', 'exact_string', ''), false);
+check(testCase, did2.query('value', 'hasfield'), false);
+check(testCase, did2.query('tags', 'hasmember', 'x'), false);
 check(testCase, did2.query('', 'depends_on', 'item1', ''), false);
 end
 
 function testOneInexactTermMakesTheWholeQueryInexact(testCase)
-q = did2.query('', 'isa', 'demoA') & did2.query('demoA.value', 'contains_string', 'Al');
+q = did2.query('', 'isa', 'demoA') & did2.query('value', 'contains_string', 'Al');
 verifyEqual(testCase, check(testCase, q, false), {'a2'});
-q = did2.query('', 'isa', 'demoA') | did2.query('demoA.value', 'regexp', 'x');
+q = did2.query('', 'isa', 'demoA') | did2.query('value', 'regexp', 'x');
 check(testCase, q, false);
 end
 
@@ -200,8 +210,8 @@ function testSearchEdgesMatchesTheDocumentsOfSearch(testCase)
 ids = testCase.TestData.ids;
 queries = {did2.query('', 'isa', 'demoC'), ...                              % exact
     did2.query('', 'depends_on', 'item2', {ids.a1, ids.a3}), ...              % exact, v1 doc among them
-    did2.query('demoC.value', 'contains_string', 'c'), ...                    % inexact
-    did2.query('demoC.value', 'exact_string', '5')};                          % exact; v1 doc rechecked out
+    did2.query('value', 'contains_string', 'c'), ...                    % inexact
+    did2.query('value', 'exact_string', '5')};                          % exact; v1 doc rechecked out
 for k = 1:numel(queries)
     edgesMatchSearch(testCase, queries{k}, {'item1', 'item3'});
     edgesMatchSearch(testCase, queries{k}, '*');   % every edge, whatever its name
@@ -224,7 +234,7 @@ for k = 1:numel(docs)
         e = d(j);
         if isfield(e, 'document_id'); v = e.document_id; else; v = e.value; end
         if (isequal(names, '*') || any(strcmp(e.name, names))) && ~isempty(v)
-            want(end+1) = struct('doc_id', char(s.base.id), 'name', char(e.name), ...
+            want(end+1) = struct('doc_id', char(did2.document.idOf(s)), 'name', char(e.name), ...
                 'document_id', char(v)); %#ok<AGROW>
         end
     end
@@ -238,28 +248,28 @@ end
 
 function testSearchValuesMatchesTheDocumentsOfSearch(testCase)
 ids = testCase.TestData.ids;
-paths = {'demoA.value', 'base.name'};
+paths = {'value', 'name'};
 queries = {did2.query('', 'isa', 'demoA'), ...                          % exact, text paths
-    did2.query('demoA.value', 'exact_string', 'alpha'), ...              % exact
-    did2.query('demoA.value', 'contains_string', 'lph'), ...             % inexact
+    did2.query('value', 'exact_string', 'alpha'), ...              % exact
+    did2.query('value', 'contains_string', 'lph'), ...             % inexact
     did2.query('', 'depends_on', 'item1', ids.a1)};                      % exact; v1 doc among them
 for k = 1:numel(queries)
     valuesMatchSearch(testCase, queries{k}, paths);
 end
 % a path that is not a queryable text path is read from the documents
-valuesMatchSearch(testCase, did2.query('', 'isa', 'demoA'), {'demoA.tags'});
+valuesMatchSearch(testCase, did2.query('', 'isa', 'demoA'), {'tags'});
 % an array text path gives its first element, from the array sidecar
 db = testCase.TestData.db;
 two = did2.document.blank('demoArray');
-two = two.set('base.session_id', 'sessA');
-two = two.set('base.name', 'arr2');
-two = two.set('demoArray.axes', struct('name', {'p', 'q'}, 'unit', {'deg', 'pct'}, 'size', {1, 2}));
+two = two.set('session_id', 'sessA');
+two = two.set('name', 'arr2');
+two = two.set('axes', struct('name', {'p', 'q'}, 'unit', {'deg', 'pct'}, 'size', {1, 2}));
 blank1 = did2.document.blank('demoArray');
-blank1 = blank1.set('base.session_id', 'sessA');
-blank1 = blank1.set('base.name', 'arrBlank');
-blank1 = blank1.set('demoArray.axes', struct('name', {'r', 's'}, 'unit', {'', 'pct'}, 'size', {1, 2}));
+blank1 = blank1.set('session_id', 'sessA');
+blank1 = blank1.set('name', 'arrBlank');
+blank1 = blank1.set('axes', struct('name', {'r', 's'}, 'unit', {'', 'pct'}, 'size', {1, 2}));
 db.add({two, blank1});
-valuesMatchSearch(testCase, did2.query('', 'isa', 'demoArray'), {'demoArray.axes[*].unit', 'base.name'});
+valuesMatchSearch(testCase, did2.query('', 'isa', 'demoArray'), {'axes[*].unit', 'name'});
 end
 
 function valuesMatchSearch(testCase, q, paths)
@@ -283,27 +293,29 @@ for k = 1:min(numel(got), numel(docs))
 end
 end
 
-% ---- json_extract on a block no stored chain contains ----
+% ---- json_extract on a field no class declares ----
 
-function testABlockNoStoredChainHasIsExact(testCase)
-% a block named by no stored document's class chain is never reshaped by
-% rehydrate, so a text match on it read with json_extract is exact; a block
-% of a stored chain is not (demoA.tags, a string list, can be reshaped)
+function testATextMatchReadFromTheBodyIsRechecked(testCase)
+% a text match read with json_extract is never exact: a flat document has no
+% block whose absence could make it so (did2.database.compileQuery; every v2
+% document is flat, [no nested v2; layout switch is temporary], Jess Haley,
+% 2026-12-01). Until 2026-12-12 a nested block no stored chain held was
+% read exactly; that layout's code is removed.
 db = testCase.TestData.db;
 d = did2.document.blank('demoA');
-d = d.set('base.session_id', 'sessC');
-d = d.set('base.name', 'old');
+d = d.set('session_id', 'sessC');
+d = d.set('name', 'old');
 s = d.toStruct();
 s.oldblock = struct('variable', struct('name', 'class label'));
 db.add({did2.document(s)}, 'Validate', false);
 testCase.TestData.docs{end+1} = did2.document(s);
-verifyEqual(testCase, check(testCase, did2.query('oldblock.variable.name', 'exact_string', 'class label'), true), ...
+verifyEqual(testCase, check(testCase, did2.query('oldblock.variable.name', 'exact_string', 'class label'), false), ...
     {'old'});
-check(testCase, did2.query('oldblock.variable.name', 'exact_string', 'other'), true);
+check(testCase, did2.query('oldblock.variable.name', 'exact_string', 'other'), false);
 check(testCase, did2.query('', 'isa', 'demoA') & ...
-    (did2.query('demoA.value', 'exact_string', 'alpha') | ...
-     did2.query('oldblock.variable.name', 'exact_string', 'class label')), true);
-check(testCase, did2.query('demoA.tags', 'exact_string', 'green'), false);
+    (did2.query('value', 'exact_string', 'alpha') | ...
+     did2.query('oldblock.variable.name', 'exact_string', 'class label')), false);
+check(testCase, did2.query('tags', 'exact_string', 'green'), false);
 end
 
 % ---- searchValues: numbers and every element of an array ----
@@ -311,14 +323,14 @@ end
 function testSearchValuesNumbersAndAllElements(testCase)
 db = testCase.TestData.db;
 a = did2.document.blank('demoArray');
-a = a.set('base.session_id', 'sessN');
-a = a.set('base.name', 'n3');
-a = a.set('demoArray.axes', struct('name', {'x', 'y', 'z'}, 'unit', {'deg', '', 'um'}, ...
+a = a.set('session_id', 'sessN');
+a = a.set('name', 'n3');
+a = a.set('axes', struct('name', {'x', 'y', 'z'}, 'unit', {'deg', '', 'um'}, ...
     'size', {10, 20, 30}));
 db.add({a});
-q = did2.query('base.name', 'exact_string', 'n3');
+q = did2.query('name', 'exact_string', 'n3');
 verifyTrue(testCase, db.testHookIsExact(q));
-paths = {'demoArray.axes[*].unit', 'demoArray.axes[*].size', 'base.name', 'document_class.class_name'};
+paths = {'axes[*].unit', 'axes[*].size', 'name', 'document_class.class_name'};
 for recheck = [false true]
     db.testHookAlwaysRecheck(recheck);   % true: the decoded route
     r = db.searchValues(q, paths);
@@ -338,20 +350,20 @@ function testSearchValuesManyDocumentsPadded(testCase)
 % position, NDI-matlab run 42325912635)
 db = testCase.TestData.db;
 a = did2.document.blank('demoArray');
-a = a.set('base.session_id', 'sessP');
-a = a.set('base.name', 'p1');
-a = a.set('demoArray.axes', struct('name', {'x', 'y'}, 'unit', {'deg', ''}, 'size', {1, 2}));
+a = a.set('session_id', 'sessP');
+a = a.set('name', 'p1');
+a = a.set('axes', struct('name', {'x', 'y'}, 'unit', {'deg', ''}, 'size', {1, 2}));
 b = did2.document.blank('demoArray');
-b = b.set('base.session_id', 'sessP');
-b = b.set('base.name', 'p2');
+b = b.set('session_id', 'sessP');
+b = b.set('name', 'p2');
 c = did2.document.blank('demoArray');
-c = c.set('base.session_id', 'sessP');
-c = c.set('base.name', 'p3');
-c = c.set('demoArray.axes', struct('name', {'u'}, 'unit', {'mm'}, 'size', {7}));
+c = c.set('session_id', 'sessP');
+c = c.set('name', 'p3');
+c = c.set('axes', struct('name', {'u'}, 'unit', {'mm'}, 'size', {7}));
 db.add({a, b, c});
-q = did2.query('base.session_id', 'exact_string', 'sessP');
+q = did2.query('session_id', 'exact_string', 'sessP');   % the fixture's own field
 verifyTrue(testCase, db.testHookIsExact(q));
-paths = {'demoArray.axes[*].unit', 'base.name', 'demoArray.axes[*].size'};
+paths = {'axes[*].unit', 'name', 'axes[*].size'};
 % b keeps the blank document's axes (whatever the template holds): only
 % the two routes' agreement is checked for it
 got = cell(1, 2);
@@ -379,16 +391,16 @@ end
 function testSearchJsonReadsTheStoredParts(testCase)
 db = testCase.TestData.db;
 a = did2.document.blank('demoArray');
-a = a.set('base.session_id', 'sessJ');
-a = a.set('base.name', 'j1');
-a = a.set('demoArray.axes', struct('name', {'x', 'y'}, 'unit', {'deg', 'um'}, 'size', {10, 20}));
+a = a.set('session_id', 'sessJ');
+a = a.set('name', 'j1');
+a = a.set('axes', struct('name', {'x', 'y'}, 'unit', {'deg', 'um'}, 'size', {10, 20}));
 b = did2.document.blank('demoArray');
-b = b.set('base.session_id', 'sessJ');
-b = b.set('base.name', 'j2');
+b = b.set('session_id', 'sessJ');
+b = b.set('name', 'j2');
 db.add({a, b});
-q = did2.query('base.session_id', 'exact_string', 'sessJ');
+q = did2.query('session_id', 'exact_string', 'sessJ');   % the fixture's own field
 verifyTrue(testCase, db.testHookIsExact(q));
-paths = {'demoArray.axes', 'base.name', 'no_such_block.field'};
+paths = {'axes', 'name', 'no_such_block.field'};
 for recheck = [false true]
     db.testHookAlwaysRecheck(recheck);   % true: from the rebuilt documents
     r = db.searchJson(q, paths);
@@ -405,7 +417,7 @@ for recheck = [false true]
     verifyEqual(testCase, r(2).values{2}, 'j2');
 end
 db.testHookAlwaysRecheck(false);
-verifyError(testCase, @() db.searchJson(q, {'demoArray.axes[*].name'}), 'did2:sqlitedb:searchJsonPath');
+verifyError(testCase, @() db.searchJson(q, {'axes[*].name'}), 'did2:sqlitedb:searchJsonPath');
 end
 
 % ---- sessionOfId: a document's existence and session, by key ----
@@ -413,18 +425,18 @@ end
 function testSessionOfIdAgreesWithGet(testCase)
 db = testCase.TestData.db;
 a = did2.document.blank('demoArray');
-a = a.set('base.session_id', 'sessK');
-a = a.set('base.name', 'k1');
+a = a.set('session_id', 'sessK');
+a = a.set('name', 'k1');
 db.add({a});
 [found, sid] = db.sessionOfId(a.get('base.id'));
 verifyTrue(testCase, found);
 verifyEqual(testCase, sid, char(did2.schema.cache.sessionIdOf(db.get(a.get('base.id')).toStruct())));
-verifyEqual(testCase, sid, 'sessK');
-r = db.jsonById({'no-such-id', a.get('base.id'), a.get('base.id')}, {'base.name', 'demoArray'});
+verifyEqual(testCase, sid, '', 'a flat document stores no base.session_id');
+r = db.jsonById({'no-such-id', a.get('base.id'), a.get('base.id')}, {'name', 'session_id'});
 verifyEqual(testCase, {r.doc_id}, {a.get('base.id')}, 'one row per id held, each once');
-verifyEqual(testCase, r.session_id, 'sessK');
+verifyEqual(testCase, r.session_id, '');
 verifyEqual(testCase, r.values{1}, 'k1');
-verifyTrue(testCase, isstruct(r.values{2}));
+verifyEqual(testCase, r.values{2}, 'sessK', 'its own `session_id` field is a field');
 [found, sid] = db.sessionOfId('no-such-id');
 verifyFalse(testCase, found);
 verifyEqual(testCase, sid, '');
@@ -439,18 +451,18 @@ function testExactStringEmptyFindsTheEmptyValues(testCase)
 % hold a non-empty value, and c1..c3 and the v1 document have no demoA
 % block at all -- an absent value is not an empty one, and none of them
 % match.
-verifyEqual(testCase, check(testCase, did2.query('demoA.value', 'exact_string', ''), false), ...
+verifyEqual(testCase, check(testCase, did2.query('value', 'exact_string', ''), false), ...
     sort({'a3', 'a4'}));
-verifyEqual(testCase, check(testCase, did2.query('demoA.value', '~exact_string', ''), false), ...
+verifyEqual(testCase, check(testCase, did2.query('value', '~exact_string', ''), false), ...
     sort({'a1', 'a2', 'b1', 'c1', 'c2', 'c3', 'v1'}));
-check(testCase, did2.query('demoA.value', 'exact_string_anycase', ''), false);
-check(testCase, did2.query('demoA.value', '~exact_string_anycase', ''), false);
+check(testCase, did2.query('value', 'exact_string_anycase', ''), false);
+check(testCase, did2.query('value', '~exact_string_anycase', ''), false);
 % the evaluator's wildcard matches no empty value, '' and '*' included
-check(testCase, did2.query('demoA.value', 'wildcard', ''), false);
-check(testCase, did2.query('demoA.value', 'wildcard', '*'), false);
-check(testCase, did2.query('demoA.value', '~wildcard', '*'), false);
+check(testCase, did2.query('value', 'wildcard', ''), false);
+check(testCase, did2.query('value', 'wildcard', '*'), false);
+check(testCase, did2.query('value', '~wildcard', '*'), false);
 % the non-empty target is unchanged, still answered exactly from the index
-verifyEqual(testCase, check(testCase, did2.query('demoA.value', 'exact_string', 'alpha'), true), ...
+verifyEqual(testCase, check(testCase, did2.query('value', 'exact_string', 'alpha'), true), ...
     sort({'a1', 'b1'}));
 end
 
@@ -466,8 +478,8 @@ vals = {5, -3, 'abc'};
 names = {'num5', 'numNeg', 'numText'};
 for k = 1:numel(vals)
     d = did2.document.blank('demoA');
-    d = d.set('base.session_id', 'sessN');
-    d = d.set('base.name', names{k});
+    d = d.set('session_id', 'sessN');
+    d = d.set('name', names{k});
     s = d.toStruct();
     s.oldnum = struct('n', vals{k});
     db.add({did2.document(s)}, 'Validate', false);
@@ -481,19 +493,19 @@ function testNumericComparisonsOnTextInTheArraySidecar(testCase)
 % document, stored without validation, holds non-numeric text there.
 db = testCase.TestData.db;
 num = did2.document.blank('demoArray');
-num = num.set('base.session_id', 'sessN');
-num = num.set('base.name', 'sizeNum');
-num = num.set('demoArray.axes', struct('name', {'x', 'y'}, 'unit', {'deg', 'um'}, 'size', {10, -20}));
+num = num.set('session_id', 'sessN');
+num = num.set('name', 'sizeNum');
+num = num.set('axes', struct('name', {'x', 'y'}, 'unit', {'deg', 'um'}, 'size', {10, -20}));
 txt = did2.document.blank('demoArray');
-txt = txt.set('base.session_id', 'sessN');
-txt = txt.set('base.name', 'sizeText');
+txt = txt.set('session_id', 'sessN');
+txt = txt.set('name', 'sizeText');
 s = txt.toStruct();
-s.demoArray.axes = struct('name', {'x', 'y'}, 'unit', {'deg', 'um'}, 'size', {'abc', 'def'});
+s.axes = struct('name', {'x', 'y'}, 'unit', {'deg', 'um'}, 'size', {'abc', 'def'});
 txt = did2.document(s);
 db.add({num});
 db.add({txt}, 'Validate', false);
 testCase.TestData.docs(end+1:end+2) = {num, txt};
-checkNumericOperators(testCase, 'demoArray.axes[*].size');
+checkNumericOperators(testCase, 'axes[*].size');
 end
 
 function testNumericComparisonsOnTextInTheScalarSidecar(testCase)
@@ -516,16 +528,16 @@ mksqlite(dbid, ['CREATE TABLE queryable_scalar_elem (' ...
     'value_text TEXT,' ...
     'value_num REAL,' ...
     'value_raw)']);
-p = 'numblock.x';
+p = 'x';   % a flat document's top-level field
 ids = {'n5', 'nNeg', 'nText', 'nArray', 'nNone'};
 values = {5, -3, 'abc', [1 2], []};       % what the body holds
 stored = {5, -3, 'abc', '[1,2]', []};     % what the sidecar holds ([] = no row)
 bodies = cell(1, numel(ids));
 for k = 1:numel(ids)
     if strcmp(ids{k}, 'nNone')
-        bodies{k} = struct('numblock', struct('y', 1));
+        bodies{k} = struct('y', 1);
     else
-        bodies{k} = struct('numblock', struct('x', values{k}));
+        bodies{k} = struct('x', values{k});
     end
     mksqlite(dbid, 'INSERT INTO documents (id, body) VALUES (?, ?)', ids{k}, jsonencode(bodies{k}));
     if ~isempty(stored{k})

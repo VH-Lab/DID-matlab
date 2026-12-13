@@ -367,14 +367,10 @@ end
 function t = termValue(s)
 t = struct('node', '', 'name', '');
 x = [];
-if isFlatBody(s)
-    % flat: the term cell, read through valueCellIn ([no kind value alias],
-    % Jess Haley, 2026-12-03)
-    if ~isempty(did2.document.blockOf(s, 'term'))
-        x = did2.schema.cache.shared().valueCellIn(s);
-    end
-elseif isfield(s, 'term') && isstruct(s.term) && isfield(s.term, 'value')
-    x = s.term.value;
+% a (flat) v2 document: the term cell, read through valueCellIn ([no kind
+% value alias], Jess Haley, 2026-12-03)
+if ~isempty(did2.document.blockOf(s, 'term'))
+    x = did2.schema.cache.shared().valueCellIn(s);
 end
 if isstruct(x) && ~isempty(x)
     x = x(1);
@@ -393,18 +389,14 @@ keys = cell(1, numel(ks));
 for j = 1:numel(ks)
     s = S{ks(j)};
     ts = '';
-    if isfield(s, 'base') && isfield(s.base, 'creation_timestamp')
-        ts = char(s.base.creation_timestamp);
-    elseif isFlatBody(s) && isfield(s, 'creation_timestamp')
-        ts = char(s.creation_timestamp);   % flat: at the top level
-    elseif isFlatBody(s) && isfield(s, 'document_creation_timestamp')
+    % a (flat) v2 document: at the top level
+    if isfield(s, 'creation_timestamp')
+        ts = char(s.creation_timestamp);
+    elseif isfield(s, 'document_creation_timestamp')
         % [document_creation_timestamp] renames it (siblings first)
         ts = char(s.document_creation_timestamp);
     end
     sid = edgeValue(s, 'session_id');
-    if isempty(sid) && isfield(s, 'base') && isfield(s.base, 'session_id')
-        sid = char(s.base.session_id);
-    end
     keys{j} = sprintf('%s\t%s\t%s', ts, sid, jsonencode(s));
 end
 [~, o] = sort(keys);
@@ -418,24 +410,12 @@ tf = isequaln(neutral(a), neutral(b));
 end
 
 function s = neutral(s)
-if isfield(s, 'base') && isstruct(s.base)
-    if isfield(s.base, 'creation_timestamp'); s.base.creation_timestamp = ''; end
-    if isfield(s.base, 'session_id'); s.base.session_id = ''; end
-elseif isFlatBody(s)
-    % flat: at the top level, under either name ([document_creation_timestamp])
-    for f = {'creation_timestamp', 'document_creation_timestamp'}
-        if isfield(s, f{1}); s.(f{1}) = ''; end
-    end
+% a (flat) v2 document: at the top level, under either name
+% ([document_creation_timestamp])
+for f = {'creation_timestamp', 'document_creation_timestamp'}
+    if isfield(s, f{1}); s.(f{1}) = ''; end
 end
 s = setEdge(s, 'session_id', '');
-end
-
-function tf = isFlatBody(b)
-% a FLAT v2 document: top-level `id` and no `base` block, the shape
-% did2.document.idOf reads as flat (did-schema #414, [flat document layout is
-% the target], Jess Haley, 2026-11-30). Every did_v1 document, and every v2
-% document while did-schema has no "layout": "flat", is nested.
-tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
 % ===================== edges ===========================================

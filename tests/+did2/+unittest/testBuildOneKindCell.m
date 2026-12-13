@@ -19,11 +19,10 @@ function tests = testBuildOneKindCell
 %              (added, or kept where the schema already declares it), so
 %              every value kind (and every statement through its kind)
 %              carries it.
-%   The schemas measured are the loaded one (did-schema `main`: nested, the
-%   cell named `value`; or a flat kind-cell schema when the loaded one is),
-%   and, when the loaded one is nested, its flat kind-cell copy
-%   (did2.unittest.helpers.flatLayoutSchema, 'KindCells', true). The edits
-%   are text insertions; a missing anchor is an error, never a skip.
+%   The schema measured is the loaded one (flat, its cells named for their
+%   kind). The edits are text insertions; a missing anchor is an error,
+%   never a skip. Until 2026-12-12 a nested loaded schema was measured beside
+%   its flat copy; that layout's code is removed.
 %
 %   Documents are built with 'Validate', false: the subject is checkRules,
 %   which runs before validation, and the extra field is in no registry.
@@ -41,11 +40,6 @@ testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 loaded = did2.schema.cache.shared();
 sources = {loaded.schemaPath};
 labels = {layoutLabel(loaded)};
-if ~loaded.isFlat()
-    [~, kc] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
-    sources{end+1} = kc.schemaPath;
-    labels{end+1} = layoutLabel(kc);
-end
 m = struct('label', {}, 'field', {}, 'rule', {});
 for k = 1:numel(sources)
     m(end+1) = struct('label', labels{k}, ...
@@ -234,11 +228,7 @@ end
 end
 
 function s = layoutLabel(c)
-if c.isFlat()
-    s = sprintf('flat (voltage cell `%s`)', c.valueCellField('voltage'));
-else
-    s = sprintf('nested (voltage cell `%s`)', c.valueCellField('voltage'));
-end
+s = sprintf('flat (voltage cell `%s`)', c.valueCellField('voltage'));
 end
 
 function c = editedCopy(testCase, src, withRule)

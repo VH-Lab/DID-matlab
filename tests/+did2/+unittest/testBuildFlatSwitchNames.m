@@ -11,13 +11,12 @@ function tests = testBuildFlatSwitchNames
 %       [document_creation_timestamp]: the root class is `document`, with
 %       top-level `id` and `document_creation_timestamp`.
 %
-%   did-schema `main` holds none of these names yet, so setupOnce makes a
-%   flat copy of the nested schema set with all of them
+%   setupOnce makes a copy of the loaded schema set that holds all of them
 %   (did2.unittest.helpers.flatLayoutSchema with 'KindCells', 'EntityType'
-%   and 'DocumentRoot'), and builds the same documents on the nested set and
-%   on the copy. The nested documents keep today's names (the schema's
-%   layout key decides; key absent: old names, exactly as today). The
-%   denominator (documents built on each schema) is printed first.
+%   and 'DocumentRoot'; did-schema `main` holds them) and builds the
+%   documents on it. The denominator (documents built) is printed first.
+%   Until 2026-12-12 the same documents were also built on a nested schema
+%   set with the old names; that layout's code is removed.
 %
 %   Run with:  results = runtests('did2.unittest.testBuildFlatSwitchNames');
 
@@ -28,21 +27,17 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 flat-switch name tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-nested = did2.unittest.helpers.useNestedSchema(testCase);
-testCase.TestData.nested = nested;
 ids = struct();
 for n = {'sid', 'epoch', 'group', 'subject', 'timeref', 'external'}
     ids.(n{1}) = did.ido.unique_id();
 end
 testCase.TestData.ids = ids;
-testCase.TestData.nestedDocs = buildAll(ids, nested);
 [~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, ...
     'KindCells', true, 'EntityType', true, 'DocumentRoot', true);
 testCase.TestData.flat = flat;
 testCase.TestData.flatDocs = buildAll(ids, flat);
-fprintf(['testBuildFlatSwitchNames: %d document(s) built on the nested schema, ' ...
-    '%d on the flat copy with the switch names\n'], ...
-    numel(fieldnames(testCase.TestData.nestedDocs)), numel(fieldnames(testCase.TestData.flatDocs)));
+fprintf('testBuildFlatSwitchNames: %d document(s) built with the switch names\n', ...
+    numel(fieldnames(testCase.TestData.flatDocs)));
 end
 
 function teardownOnce(testCase)
@@ -52,39 +47,31 @@ end
 % ===================== the schemas ==========================================
 
 function testTheRootClassIsAskedOfTheSchema(testCase)
-verifyEqual(testCase, testCase.TestData.nested.rootClassName(), 'base', ...
-    'the nested schema (did-schema main) names its root `base`');
 verifyEqual(testCase, testCase.TestData.flat.rootClassName(), 'document', ...
-    'the switched copy names its root `document`');
-verifyTrue(testCase, testCase.TestData.flat.sessionIdIsEdge(), ...
-    'the session edge is read from the root, whatever its name');
+    'the switched schema names its root `document`');
+% the session is read from the root, whatever its name: `document` declares
+% no `session_id` ([session membership is stated, not stored])
+verifyFalse(testCase, testCase.TestData.flat.sessionIdIsEdge());
+verifyTrue(testCase, testCase.TestData.flat.sessionIsStated());
 end
 
 % ===================== entity_type ============================================
 
 function testAnEntityIsWrittenWithItsTypeUnderTheSchemasName(testCase)
-n = testCase.TestData.nestedDocs;
 f = testCase.TestData.flatDocs;
 verifyNotEmpty(testCase, fieldnames(f), 'no document was built: nothing was measured');
 for k = {'epoch', 'group'}
-    verifyTrue(testCase, isfield(n.(k{1}), 'entity') && isfield(n.(k{1}).entity, 'type'), ...
-        [k{1} ': nested, `type` in the entity block (did-schema main, unchanged)']);
-    verifyFalse(testCase, isfield(n.(k{1}).entity, 'entity_type'), k{1});
     verifyTrue(testCase, isfield(f.(k{1}), 'entity_type'), ...
         [k{1} ': flat, `entity_type` at the top level']);
     verifyFalse(testCase, isfield(f.(k{1}), 'type'), [k{1} ': flat, no `type`']);
     verifyFalse(testCase, isfield(f.(k{1}), 'entity'), [k{1} ': flat, no entity block']);
-    verifyEqual(testCase, f.(k{1}).entity_type, n.(k{1}).entity.type, ...
-        [k{1} ': the same term under either name']);
+    verifyNotEmpty(testCase, f.(k{1}).entity_type.node, [k{1} ': the term given']);
     testCase.TestData.flat.validateDocument(f.(k{1}));   % no error
 end
 end
 
-function testEntityTypeOfReadsEitherLayoutAndName(testCase)
-n = testCase.TestData.nestedDocs;
+function testEntityTypeOfReadsEitherName(testCase)
 f = testCase.TestData.flatDocs;
-verifyTrue(testCase, did2.build.isVocabulary(did2.document.entityTypeOf(n.epoch), ...
-    'entity_type', 'epoch'), 'nested: entity.type');
 verifyTrue(testCase, did2.build.isVocabulary(did2.document.entityTypeOf(f.epoch), ...
     'entity_type', 'epoch'), 'flat: entity_type');
 verifyTrue(testCase, did2.build.isVocabulary(did2.document.entityTypeOf(did2.document(f.epoch)), ...
@@ -135,10 +122,7 @@ end
 % ===================== external ==============================================
 
 function testTheDataBodyFlagIsExternalAtTheTopLevel(testCase)
-n = testCase.TestData.nestedDocs.external;
 f = testCase.TestData.flatDocs.external;
-verifyTrue(testCase, isfield(n, 'value') && isequal(n.value.data_body, true), ...
-    'nested: `data_body` on the value block (did-schema main, unchanged)');
 verifyTrue(testCase, isfield(f, 'external') && isequal(f.external, true), ...
     'flat: `external` at the top level');
 verifyFalse(testCase, isfield(f, 'data_body'), 'flat: no `data_body`');
@@ -150,7 +134,6 @@ end
 
 function testTheRootFieldsAreTopLevelUnderTheSwitchNames(testCase)
 f = testCase.TestData.flatDocs;
-n = testCase.TestData.nestedDocs;
 names = fieldnames(f);
 for k = 1:numel(names)
     d = f.(names{k});
@@ -168,9 +151,6 @@ for k = 1:numel(names)
     % a reader that takes the root block reads the top level
     verifyEqual(testCase, did2.document.blockOf(d, 'base'), d, [w ': blockOf base']);
     verifyEqual(testCase, did2.document.blockOf(d, 'document'), d, [w ': blockOf document']);
-    % nested, unchanged
-    verifyEqual(testCase, n.(w).base.creation_timestamp, timestamp(), [w ': nested']);
-    verifyFalse(testCase, isfield(n.(w).base, 'document_creation_timestamp'), [w ': nested']);
 end
 end
 
@@ -179,8 +159,6 @@ f = testCase.TestData.flatDocs;
 names = fieldnames(f);
 for k = 1:numel(names)
     verifyTrue(testCase, did2.query.all().matches(did2.document(f.(names{k}))), names{k});
-    verifyTrue(testCase, did2.query.all().matches(did2.document( ...
-        testCase.TestData.nestedDocs.(names{k}))), [names{k} ': nested']);
 end
 tmpFile = [tempname '.sqlite'];
 db = did2.database.sqlitedb(tmpFile);

@@ -4693,22 +4693,10 @@ st = did2.document.blockOf(b, 'statement');   % either layout
 if isempty(st) || ~isfield(st, 'variable'); return; end
 v = st.variable;
 if ~(isstruct(v) && isfield(v, 'name') && strcmp(char(v.name), 'element type')); return; end
-if isFlatBody(b)
-    % a flat document's value cell is the one field named for its kind
-    x = kindCellOf(b, '');
-    if isstruct(x) && isscalar(x) && isfield(x, 'name') && ~isempty(x.name)
-        t = lower(strtrim(char(x.name)));
-    end
-    return;
-end
-fn = fieldnames(b);
-for i = 1:numel(fn)
-    x = b.(fn{i});
-    if isstruct(x) && isscalar(x) && isfield(x, 'value') && isstruct(x.value) ...
-            && isscalar(x.value) && isfield(x.value, 'name') && ~isempty(x.value.name)
-        t = lower(strtrim(char(x.value.name)));
-        return;
-    end
+% a (flat) document's value cell is the one field named for its kind
+x = kindCellOf(b, '');
+if isstruct(x) && isscalar(x) && isfield(x, 'name') && ~isempty(x.name)
+    t = lower(strtrim(char(x.name)));
 end
 end
 
@@ -5285,35 +5273,16 @@ if ~hasInstrument
     return;
 end
 kinds = {'voltage', 'current', 'time', 'acceleration', 'temperature', 'intensity'};
-if isFlatBody(body)
-    % flat: the kind is in the class chain, and its cell is written only when
-    % the value is inline ([the one-kind-cell rule], Jess Haley, 2026-12-03)
-    for k = 1:numel(kinds)
-        if ~isempty(did2.document.blockOf(body, kinds{k}))
-            c = kindCellOf(body, kinds{k});
-            tf = isempty(c);
-            return;
-        end
-    end
-    return;
-end
+% a (flat) document: the kind is in the class chain, and its cell is written
+% only when the value is inline ([the one-kind-cell rule], Jess Haley,
+% 2026-12-03)
 for k = 1:numel(kinds)
-    if isfield(body, kinds{k})
-        blk = body.(kinds{k});
-        if isstruct(blk) && isfield(blk, 'value') && ~isempty(blk.value)
-            return;     % a value: a measurement, not a recording's statement
-        end
-        tf = true;
+    if ~isempty(did2.document.blockOf(body, kinds{k}))
+        c = kindCellOf(body, kinds{k});
+        tf = isempty(c);
         return;
     end
 end
-superNames = {};
-try
-    sc = body.document_class.superclasses;
-    if isstruct(sc); superNames = {sc.class_name}; end
-catch
-end
-tf = any(ismember(kinds, superNames));
 end
 
 function tf = isSessionAnchor(body, sessionId)
@@ -5403,23 +5372,15 @@ function c = kindCellOf(b, kind)
 % the cell of whatever kind B has.
 c = [];
 if ~isstruct(b) || ~isscalar(b); return; end
-if isFlatBody(b)
-    if ~isempty(kind) && isempty(did2.document.blockOf(b, kind)); return; end
-    c = did2.schema.cache.shared().valueCellIn(b);
-elseif ~isempty(kind) && isfield(b, kind) && isstruct(b.(kind)) && isscalar(b.(kind)) ...
-        && isfield(b.(kind), 'value')
-    c = b.(kind).value;
-end
+% a (flat) v2 document
+if ~isempty(kind) && isempty(did2.document.blockOf(b, kind)); return; end
+c = did2.schema.cache.shared().valueCellIn(b);
 end
 
-function b = setBlockField(b, block, field, v)
-% B with class BLOCK's FIELD set to V where B keeps it: at the top level of a
-% FLAT document (isFlatBody), else in the block, as before
-if isFlatBody(b)
-    b.(field) = v;
-else
-    b.(block).(field) = v;
-end
+function b = setBlockField(b, block, field, v) %#ok<INUSL>
+% B with class BLOCK's FIELD set to V where B keeps it: at the top level of
+% a (flat) v2 document. BLOCK names the declaring class, for the reader.
+b.(field) = v;
 end
 
 function v = charField(s, candidates)

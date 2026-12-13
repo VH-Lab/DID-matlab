@@ -126,8 +126,8 @@ c = did2.schema.cache.shared();
 c.loadAllSchemas();
 info = c.queryablePaths();
 paths = {info.scalar.path};
-verifyTrue(testCase, any(strcmp(paths, 'mixture.value.strength.molar')));
-verifyFalse(testCase, any(strcmp(paths, 'mixture.value.strength')), ...
+verifyTrue(testCase, any(strcmp(paths, 'value.strength.molar')));
+verifyFalse(testCase, any(strcmp(paths, 'value.strength')), ...
     'a reference is a cell, not one opaque leaf');
 end
 
@@ -135,19 +135,19 @@ end
 
 function testWellShapedQuantitiesValidate(testCase)
 doc = mixtureDoc();
-doc.mixture.value.strength = struct('molar', 0.001, 'source_value', 1, ...
+doc.value.strength = struct('molar', 0.001, 'source_value', 1, ...
     'source_unit', struct('node', 'om:millimolar', 'name', 'millimolar'), ...
     'approximate', false);
-doc.mixture.value.copied = struct('molar', 0.002, 'source_value', 2);
-doc.mixture.value.items = struct('amount', {struct('meters', 0.1), ...
+doc.value.copied = struct('molar', 0.002, 'source_value', 2);
+doc.value.items = struct('amount', {struct('meters', 0.1), ...
     struct('meters', 0.2, 'tolerance', struct('minus', 0, 'plus', 0.01))});
-doc.mixture.value.n = struct('count', 3, 'approximate', false);
+doc.value.n = struct('count', 3, 'approximate', false);
 did2.schema.cache.shared().validateDocument(doc);
 end
 
 function testATopLevelCellValidates(testCase) %#ok<INUSD>
 doc = lengthDoc();
-doc.length.value = struct('meters', {0.1, 0.2}, 'source_value', {100, 200});
+doc.value = struct('meters', {0.1, 0.2}, 'source_value', {100, 200});
 did2.schema.cache.shared().validateDocument(doc);
 end
 
@@ -155,46 +155,46 @@ end
 
 function testAnUndeclaredFieldInAReferenceFails(testCase)
 doc = mixtureDoc();
-doc.mixture.value.strength = struct('millimolar', 1);
+doc.value.strength = struct('millimolar', 1);
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
 end
 
 function testAnUndeclaredFieldInAHandCopiedCellFails(testCase)
 doc = mixtureDoc();
-doc.mixture.value.copied = struct('molar', 0.002, 'millimolar', 2);
+doc.value.copied = struct('molar', 0.002, 'millimolar', 2);
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
 end
 
 function testAWrongTypeInACellFails(testCase)
 doc = mixtureDoc();
-doc.mixture.value.strength = struct('molar', 'one molar');
+doc.value.strength = struct('molar', 'one molar');
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
 doc = mixtureDoc();
-doc.mixture.value.n = struct('count', 2.5);
+doc.value.n = struct('count', 2.5);
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'a count is an integer');
 end
 
 function testACellThatIsNotAStructFails(testCase)
 doc = mixtureDoc();
-doc.mixture.value.strength = 0.001;
+doc.value.strength = 0.001;
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
 end
 
 function testSeveralValuesInOneSlotFail(testCase)
 doc = mixtureDoc();
-doc.mixture.value.strength = struct('molar', [0.001 0.002]);
+doc.value.strength = struct('molar', [0.001 0.002]);
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
 end
 
 function testAWrongCellInAnArrayElementFails(testCase)
 doc = mixtureDoc();
-doc.mixture.value.items = {struct('amount', struct('meters', 0.1)), ...
+doc.value.items = {struct('amount', struct('meters', 0.1)), ...
     struct('amount', struct('inches', 4))};
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
@@ -202,19 +202,19 @@ end
 
 function testAWrongCompositeInsideACellFails(testCase)
 doc = mixtureDoc();
-doc.mixture.value.items = struct('amount', struct('meters', 0.1, ...
+doc.value.items = struct('amount', struct('meters', 0.1, ...
     'tolerance', struct('sigma', 0.01)));
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'tolerance declares minus and plus only');
 doc = mixtureDoc();
-doc.mixture.value.strength = struct('molar', 0.001, 'source_unit', 'mM');
+doc.value.strength = struct('molar', 0.001, 'source_unit', 'mM');
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'source_unit is a term here, not text');
 end
 
 function testAWronglyShapedTopLevelCellFails(testCase)
 doc = lengthDoc();
-doc.length.value = struct('meters', 0.1, 'feet', 0.33);
+doc.value = struct('meters', 0.1, 'feet', 0.33);
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
 end
@@ -222,7 +222,7 @@ end
 function testDisarmedTheShapeIsNotChecked(testCase)
 did2.schema.cache.strictMode('QuantityShape', false);
 doc = mixtureDoc();
-doc.mixture.value.strength = struct('millimolar', 1);
+doc.value.strength = struct('millimolar', 1);
 did2.schema.cache.shared().validateDocument(doc);
 verifyTrue(testCase, true, 'DID_ENFORCE_QUANTITY_SHAPE=0 is the escape hatch');
 end
@@ -231,12 +231,12 @@ end
 
 function testAUnitAndANumberWithNoCanonicalFail(testCase)
 doc = lengthDoc();
-doc.length.value = struct('source_value', 100, ...
+doc.value = struct('source_value', 100, ...
     'source_unit', struct('node', 'om:millimetre', 'name', 'millimetre'));
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape');
 doc = mixtureDoc();
-doc.mixture.value.items = struct('amount', struct('source_value', 4, ...
+doc.value.items = struct('amount', struct('source_value', 4, ...
     'source_unit', struct('node', '', 'name', 'inch')));
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'a reference inside an array is checked too');
@@ -244,54 +244,54 @@ end
 
 function testACanonicalHoldingNaNIsPresent(testCase) %#ok<INUSD>
 doc = lengthDoc();
-doc.length.value = struct('meters', NaN, 'source_value', 100, ...
+doc.value = struct('meters', NaN, 'source_value', 100, ...
     'source_unit', struct('node', 'om:millimetre', 'name', 'millimetre'));
 did2.schema.cache.shared().validateDocument(doc);
 end
 
 function testAGapExcusesAMissingCanonical(testCase)
 doc = did2.schema.cache.shared().buildBlankDocument('measured');
-doc.base.id = 'measured_1';
-doc.measured.reading = struct('source_value', 100, ...
+doc.id = 'measured_1';
+doc.reading = struct('source_value', 100, ...
     'source_unit', struct('node', 'om:millimetre', 'name', 'millimetre'));
 did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'not listed: refused');
-did2.convert.migrationReport('gap', doc.base.id, 'measured', ...
-    'measured.reading.meters', 'the source states millimetres with no conversion');
+did2.convert.migrationReport('gap', doc.id, 'measured', ...
+    'reading.meters', 'the source states millimetres with no conversion');
 did2.schema.cache.shared().validateDocument(doc);
 % a gap naming the cell itself names a field the document gives (its
 % source_value and source_unit), which did2.schema.reportedGaps refuses: the
 % gap names the canonical
 did2.convert.migrationReport('begin');
-did2.convert.migrationReport('gap', doc.base.id, 'measured', 'measured.reading', 'not stated');
+did2.convert.migrationReport('gap', doc.id, 'measured', 'reading', 'not stated');
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:badGap', 'the cell is given: listing it is refused');
 end
 
 function testANumberWithNoUnitAndNoCanonicalFails(testCase)
 doc = measuredDoc();
-doc.measured.reading = struct('source_value', 100);
+doc.reading = struct('source_value', 100);
 did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'no unit, not listed: refused');
-did2.convert.migrationReport('gap', doc.base.id, 'measured', ...
-    'measured.reading.meters', 'unit not stated');
+did2.convert.migrationReport('gap', doc.id, 'measured', ...
+    'reading.meters', 'unit not stated');
 did2.schema.cache.shared().validateDocument(doc);
 end
 
 function testANonFiniteNumberWithNoCanonicalFails(testCase)
 doc = measuredDoc();
-doc.measured.reading = struct('source_value', NaN, ...
+doc.reading = struct('source_value', NaN, ...
     'source_unit', struct('node', 'om:millimetre', 'name', 'millimetre'));
 did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'NaN, not listed: refused');
-did2.convert.migrationReport('gap', doc.base.id, 'measured', ...
-    'measured.reading.meters', 'the source states no finite number');
+did2.convert.migrationReport('gap', doc.id, 'measured', ...
+    'reading.meters', 'the source states no finite number');
 did2.schema.cache.shared().validateDocument(doc);
 end
 
@@ -299,19 +299,19 @@ function testAValueArrayWithNoUnitIsOneGap(testCase)
 % [waveform unit gap once] (Jess Haley, 2026-11-03): one gap, with no index,
 % for a value of many cells; an indexed gap excuses its own cell only
 doc = did2.schema.cache.shared().buildBlankDocument('measured_series');
-doc.base.id = 'measured_series_1';
-doc.measured_series.readings = struct('source_value', {1, 2, 3});
+doc.id = 'measured_series_1';
+doc.readings = struct('source_value', {1, 2, 3});
 did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'not listed: refused');
-did2.convert.migrationReport('gap', doc.base.id, 'measured_series', ...
-    'measured_series.readings(2).meters', 'unit not stated');
+did2.convert.migrationReport('gap', doc.id, 'measured_series', ...
+    'readings(2).meters', 'unit not stated');
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'one cell listed: the others refused');
 did2.convert.migrationReport('begin');
-did2.convert.migrationReport('gap', doc.base.id, 'measured_series', ...
-    'measured_series.readings.meters', 'unit not stated: 3 numbers');
+did2.convert.migrationReport('gap', doc.id, 'measured_series', ...
+    'readings.meters', 'unit not stated: 3 numbers');
 did2.schema.cache.shared().validateDocument(doc);
 end
 
@@ -322,18 +322,18 @@ function testACellOfSeveralCanonicalsWithNoneFails(testCase)
 % without one; any ONE canonical slot is enough
 for u = {struct('node', '', 'name', 'dilution'), []}
     doc = mixtureDoc();
-    doc.mixture.value.strength = struct('source_value', 1);
-    if ~isempty(u{1}); doc.mixture.value.strength.source_unit = u{1}; end
+    doc.value.strength = struct('source_value', 1);
+    if ~isempty(u{1}); doc.value.strength.source_unit = u{1}; end
     verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
         'did2:validation:quantityShape', 'a reference');
     doc = mixtureDoc();
-    doc.mixture.value.copied = struct('source_value', 1);
-    if ~isempty(u{1}); doc.mixture.value.copied.source_unit = u{1}; end
+    doc.value.copied = struct('source_value', 1);
+    if ~isempty(u{1}); doc.value.copied.source_unit = u{1}; end
     verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
         'did2:validation:quantityShape', 'a hand-copied cell');
 end
 doc = mixtureDoc();
-doc.mixture.value.strength = struct('grams_per_liter', 2, 'source_value', 2, ...
+doc.value.strength = struct('grams_per_liter', 2, 'source_value', 2, ...
     'source_unit', struct('node', '', 'name', 'g/L'));
 did2.schema.cache.shared().validateDocument(doc);
 end
@@ -343,16 +343,16 @@ function testACellOfSeveralCanonicalsIsExcusedByAGap(testCase)
 % nothing says which slot) or the slot itself (resolveDeferredBaths'
 % osmolarity names 'osmolar')
 doc = did2.schema.cache.shared().buildBlankDocument('dosed');
-doc.base.id = 'dosed_1';
-doc.dosed.strength = struct('source_value', 290, ...
+doc.id = 'dosed_1';
+doc.strength = struct('source_value', 290, ...
     'source_unit', struct('node', '', 'name', 'mOsm'));
 did2.convert.migrationReport('begin');
 testCase.addTeardown(@() did2.convert.migrationReport('end'));
 verifyError(testCase, @() did2.schema.cache.shared().validateDocument(doc), ...
     'did2:validation:quantityShape', 'not listed: refused');
-for field = {'dosed.strength.canonical', 'dosed.strength.molar'}
+for field = {'strength.canonical', 'strength.molar'}
     did2.convert.migrationReport('begin');
-    did2.convert.migrationReport('gap', doc.base.id, 'dosed', field{1}, ...
+    did2.convert.migrationReport('gap', doc.id, 'dosed', field{1}, ...
         'the unit has no conversion');
     did2.schema.cache.shared().validateDocument(doc);
 end
@@ -361,7 +361,7 @@ end
 function testWhatTheCanonicalCheckLeavesAlone(testCase) %#ok<INUSD>
 % a cell with no number at all
 doc = lengthDoc();
-doc.length.value = struct('source_unit', ...
+doc.value = struct('source_unit', ...
     struct('node', 'om:millimetre', 'name', 'millimetre'));
 did2.schema.cache.shared().validateDocument(doc);
 end
@@ -396,7 +396,7 @@ end
 
 function doc = measuredDoc()
 doc = did2.schema.cache.shared().buildBlankDocument('measured');
-doc.base.id = 'measured_1';
+doc.id = 'measured_1';
 end
 
 function d = subDef(raw, name)

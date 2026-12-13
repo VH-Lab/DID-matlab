@@ -39,6 +39,7 @@ function report = silentLoss(docs, opts)
 %     total_docs                  documents inspected
 %     empty_required_dependency   struct array {class_name, edge_name, count}
 %     vacuous_required_field      struct array {class_name, block, field_name, count}
+%                                 (block is '' for a flat document's field)
 %     empty_dependency_count      total occurrences
 %     vacuous_field_count         total occurrences
 %     family_count_violation      #63: struct array {class_name, edge_name,
@@ -1005,8 +1006,17 @@ for k = 1:numel(bodies)
             end
             if ~logical(fd.mustBeNonEmpty); continue; end
             fname = char(fd.name);
-            % look for the field in whichever block hosts it -- placement
-            % rules mean it is not always the declaring class's block
+            % a v2 document is flat ([no nested v2; layout switch is
+            % temporary], Jess Haley, 2026-12-01): the field is at its top
+            % level, and `block` is ''. A body that does not hold it there
+            % (a carried did_v1 body) is searched block by block, as before
+            if isfield(body, fname)
+                if isVacuous(body.(fname))
+                    key = sprintf('%s|%s|%s', className, '', fname);
+                    [fldKeys, fldCounts] = bump(fldKeys, fldCounts, key);
+                end
+                continue;
+            end
             blocks = fieldnames(body);
             for b = 1:numel(blocks)
                 bn = blocks{b};
@@ -1222,10 +1232,16 @@ end
 end
 
 function tf = hasInlineTime(body)
-% a block holding a filled inline `time_reference` (an interaction's own
-% moment, [shared time for a moment in its own right])
+% a filled inline `time_reference` (an interaction's own moment, [shared time
+% for a moment in its own right]): at the top level of a flat document (every
+% v2 document, [no nested v2; layout switch is temporary]), else in a block
+% (a carried did_v1 body)
 tf = false;
-if ~isstruct(body); return; end
+if ~isstruct(body) || ~isscalar(body); return; end
+if isfield(body, 'time_reference')
+    tf = isstruct(body.time_reference) && ~isempty(fieldnames(body.time_reference));
+    return;
+end
 names = setdiff(fieldnames(body), {'document_class', 'depends_on', 'files', 'file', 'base'});
 for k = 1:numel(names)
     b = body.(names{k});
@@ -1485,19 +1501,22 @@ end
 end
 
 function v = pathValue(body, dottedPath)
-%PATHVALUE Resolve a dotted path against a document body, searching the
-%   PROPERTY BLOCKS for the first segment.
+%PATHVALUE Resolve a dotted path against a document body.
 %
-%   The first segment is a FIELD name ('value'), not a block name, because that
-%   is what a schema declares. Which block hosts it depends on `placement` and
-%   on which class in the chain declared it, so the block is searched for rather
-%   than assumed -- the same approach the vacuous-field loop above takes, and
-%   for the same reason: assuming the declaring class's block is how a field
-%   goes unread.
+%   The first segment is a FIELD name ('value'). It is read at the top level
+%   first: every v2 document is flat ([no nested v2; layout switch is
+%   temporary], Jess Haley, 2026-12-01). A body that does not hold it there (a
+%   carried did_v1 body) has its PROPERTY BLOCKS searched for it, as before:
+%   which block hosts it depends on `placement` and on which class in the
+%   chain declared it. [] when no reading resolves every segment.
 v = [];
 if ~isstruct(body) || ~isscalar(body); return; end
 parts = strsplit(char(dottedPath), '.');
 if isempty(parts); return; end
+if isfield(body, parts{1})
+    [v, ~] = walkParts(body, parts);
+    return;
+end
 blocks = fieldnames(body);
 for b = 1:numel(blocks)
     bn = blocks{b};
@@ -1506,20 +1525,28 @@ for b = 1:numel(blocks)
     end
     blk = body.(bn);
     if ~isstruct(blk) || ~isscalar(blk) || ~isfield(blk, parts{1}); continue; end
-    cur = blk.(parts{1});
-    ok = true;
-    for p = 2:numel(parts)
-        if isstruct(cur) && isscalar(cur) && isfield(cur, parts{p})
-            cur = cur.(parts{p});
-        else
-            ok = false; break;
-        end
-    end
+    [cur, ok] = walkParts(blk, parts);
     if ok
         v = cur;
         return;
     end
 end
+end
+
+function [v, ok] = walkParts(s, parts)
+% S.(parts{1}).(parts{2})...; OK false (and V []) when a segment is missing
+v = [];
+ok = false;
+cur = s;
+for p = 1:numel(parts)
+    if isstruct(cur) && isscalar(cur) && isfield(cur, parts{p})
+        cur = cur.(parts{p});
+    else
+        return;
+    end
+end
+v = cur;
+ok = true;
 end
 
 function s = uniqueByText(v)
@@ -2678,7 +2705,7 @@ out = struct(args{:});     % 0x0 struct array with the right fields
 if isempty(keys); return; end
 [~, order] = sort(counts, 'descend');
 for k = order(:)'
-    parts = strsplit(keys{k}, '|');
+    parts = strsplit(keys{k}, '|', 'CollapseDelimiters', false);   % an empty part stays
     entry = struct();
     for p = 1:numel(partNames)
         if p <= numel(parts)

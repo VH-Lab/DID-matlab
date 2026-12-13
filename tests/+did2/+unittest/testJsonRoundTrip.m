@@ -206,8 +206,10 @@ s = doc.toStruct();
 out = cache.rehydrate(s);
 verifyTrue(testCase, isstruct(out), ...
     'rehydrate did not return a struct for a class with a fieldless block.');
-verifyTrue(testCase, isfield(out, cls), ...
-    'rehydrate dropped the fieldless block it was iterating over.');
+% a flat document has no block to drop ([no nested v2; layout switch is
+% temporary], Jess Haley, 2026-12-01): its keys come back as they went in
+verifyEqual(testCase, sort(fieldnames(out)), sort(fieldnames(s)), ...
+    'rehydrate changed the keys of a class with a fieldless block.');
 end
 
 function testRehydrateIsANoOpForAnUnknownClass(testCase)
@@ -353,42 +355,10 @@ assertTrue(testCase, cache.hasClass('coordinate_system'), ...
     'coordinate_system is not in this schema set; pick another non-scalar structure field.');
 doc = did2.document.blank('coordinate_system', 'SchemaCache', cache);
 s = doc.toStruct();
-if cache.isFlat()
-    % did2.document.blank writes the class-scoped (nested) blank; on a flat
-    % schema (did-schema #414) the document rehydrate reads is that blank
-    % flattened: the envelope kept and the blocks' fields at the top level,
-    % as testSqliteDbFlatLayout builds its flat fixtures
-    s = flattenBlank(s);
-end
+% did2.document.blank writes the flat blank (did-schema #414): the envelope
+% and every field at the top level
 end
 
-function f = flattenBlank(s)
-envelope = {'document_class', 'depends_on', 'file', 'files'};
-f = struct();
-names = fieldnames(s);
-for k = 1:numel(names)
-    if any(strcmp(names{k}, envelope))
-        f.(names{k}) = s.(names{k});
-    end
-end
-for k = 1:numel(names)
-    if any(strcmp(names{k}, envelope)) || ~isstruct(s.(names{k}))
-        continue;
-    end
-    blk = s.(names{k});
-    fns = fieldnames(blk);
-    for j = 1:numel(fns)
-        if ~isfield(f, fns{j})
-            f.(fns{j}) = blk.(fns{j});
-        end
-    end
-end
-end
-
-% `axes` is read and written where the blank keeps it: in its
-% `coordinate_system` block (nested), or at its top level (a flat schema,
-% did-schema #414, [flat document layout is the target], Jess Haley,
-% 2026-11-30). rehydrate repairs the field in either layout.
 function tf = isNestedBody(s)
 tf = isfield(s, 'coordinate_system') && isstruct(s.coordinate_system);
 end

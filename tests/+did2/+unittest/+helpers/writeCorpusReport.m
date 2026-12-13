@@ -44,13 +44,15 @@ report = struct( ...
 % did-schema tools/bar2_gap.py reads `layout` here for FLAT LAYOUT, which
 % GENERIC MIGRATION DONE requires ([flat layout is part of generic migration],
 % Jess Haley, 2026-12-01, did-schema did_v2_go_forward_class_audit.md): "flat"
-% passes, absent or anything else reads as nested and fails. It is asked of
-% the schema the run loaded (did2.schema.cache/layout: 'flat' when
-% did_schema_meta.json says "layout": "flat", else 'nested'), the same switch
-% every writer reads. A cache that cannot be made writes no `layout`, and the
-% reason under `layout_not_measured`; it is never guessed.
+% passes, absent or anything else reads as nested and fails. Every v2
+% document is flat ([no nested v2; layout switch is temporary], Jess Haley,
+% 2026-12-01): the writers write no other layout, and the schema's
+% `"layout"` key is no longer read. A run whose schema cache cannot be made
+% wrote nothing: it writes no `layout`, and the reason under
+% `layout_not_measured`; it is never guessed.
 try
-    report.layout = char(did2.schema.cache.shared().layout);
+    did2.schema.cache.shared();
+    report.layout = 'flat';
 catch layoutErr
     report.layout_not_measured = layoutErr.message;
 end

@@ -1,27 +1,25 @@
 function tests = testConvertReadsBothLayouts
-%TESTCONVERTREADSBOTHLAYOUTS The +convert readers give the same answer on a
-%   document built nested (the loaded schema, no "layout" key) and on the same
-%   document built flat (a copy of it with `"layout": "flat"` and kind cells,
-%   did2.unittest.helpers.flatLayoutSchema).
+%TESTCONVERTREADSBOTHLAYOUTS The +convert readers read a FLAT v2 document
+%   (did2.unittest.helpers.flatLayoutSchema, a copy of the loaded set with
+%   kind cells).
 %
-%   Flat-layout step 1, siblings first (Waltham-Data-Science/did-schema#414;
-%   did-schema docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
-%   Haley, 2026-11-30 [flat document layout is the target]; 2026-12-01 [no
-%   nested v2; layout switch is temporary]; 2026-12-02 [a quantity cell is
-%   named for its kind]; 2026-12-03 [no kind value alias]). The documents are
-%   built by did2.build with the same inputs, ids and timestamps on each
-%   schema. The tests check that
-%     - each document validates on its own schema, and the nested one still
-%       validates on the loaded schema (no "layout" key: nested is accepted);
-%     - did2.document.blockOf and idOf read the same entity and statement
-%       fields from both;
+%   Waltham-Data-Science/did-schema#414; did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
+%   2026-11-30 [flat document layout is the target]; 2026-12-01 [no nested v2;
+%   layout switch is temporary]; 2026-12-02 [a quantity cell is named for its
+%   kind]; 2026-12-03 [no kind value alias]. The documents are built by
+%   did2.build with fixed inputs, ids and timestamps. The tests check that
+%     - each document builds, validates and is flat;
+%     - did2.document.blockOf and idOf read the entity and statement fields;
 %     - did2.convert.isSortedUnitEntity and did2.convert.hasSpikeTimesVariable
-%       answer the same for both;
-%     - did2.convert.keepTimesOnce drops a second copy of one time in either
-%       layout, and keeps a copy that states a different reading; on a flat
-%       time it sets the creation time aside under either name
-%       (creation_timestamp, document_creation_timestamp).
-%   The denominator (documents built per layout) is printed first.
+%       answer for them;
+%     - did2.convert.keepTimesOnce drops a second copy of one time, and keeps
+%       a copy that states a different reading; it sets the creation time
+%       aside under either name (creation_timestamp,
+%       document_creation_timestamp).
+%   The denominator (documents built) is printed first. Until 2026-12-12 each
+%   document was also built nested on a nested schema set and the answers
+%   compared; that layout's code is removed.
 %
 %   Run with:  results = runtests('did2.unittest.testConvertReadsBothLayouts');
 
@@ -29,12 +27,9 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 convert read-both tests');
+did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 convert read tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-% the nested set this file compares with its flat copy, on either loaded schema
-nested = did2.unittest.helpers.useNestedSchema(testCase);
-testCase.TestData.nestedIsFlat = nested.isFlat();
 ids = struct();
 for n = {'sid', 'unit', 'organism', 'subject', 'spikes', 'timeref', 'frame', 'time'}
     ids.(n{1}) = did.ido.unique_id();
@@ -42,12 +37,10 @@ end
 testCase.TestData.ids = ids;
 names = docNames();
 testCase.TestData.names = names;
-testCase.TestData.nestedDocs = buildAll(names, ids, nested);
-testCase.TestData.nested = nested;
 [~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
 testCase.TestData.flat = flat;
 testCase.TestData.flatDocs = buildAll(names, ids, flat);
-fprintf('testConvertReadsBothLayouts: %d document(s) built on each layout: %s\n', ...
+fprintf('testConvertReadsBothLayouts: %d document(s) built: %s\n', ...
     numel(names), strjoin(names, ', '));
 end
 
@@ -57,75 +50,51 @@ end
 
 % ===================== the documents ==========================================
 
-function testEveryDocumentBuildsAndValidatesOnItsOwnSchema(testCase)
-assumeLoadedSchemaIsNested(testCase);
-verifyFalse(testCase, testCase.TestData.nestedIsFlat, ...
-    'the loaded schema has no "layout" key: nested');
-verifyTrue(testCase, testCase.TestData.flat.isFlat());
+function testEveryDocumentBuildsValidatesAndIsFlat(testCase)
 names = testCase.TestData.names;
 verifyNotEmpty(testCase, names, 'no document was built: nothing was measured');
 for k = 1:numel(names)
-    n = testCase.TestData.nestedDocs{k};
     f = testCase.TestData.flatDocs{k};
-    assertFalse(testCase, isa(n, 'MException'), sprintf('%s nested: %s', names{k}, messageOf(n)));
-    assertFalse(testCase, isa(f, 'MException'), sprintf('%s flat: %s', names{k}, messageOf(f)));
-    % a nested v2 document is still accepted while the key is absent
-    testCase.TestData.nested.validateDocument(n);   % no error
+    assertFalse(testCase, isa(f, 'MException'), sprintf('%s: %s', names{k}, messageOf(f)));
     testCase.TestData.flat.validateDocument(f);     % no error
-    verifyTrue(testCase, isfield(n, 'base'), [names{k} ': nested keeps `base`']);
     verifyFalse(testCase, isfield(f, 'base'), [names{k} ': flat has no `base`']);
 end
 end
 
 % ===================== the accessors ==========================================
 
-function testIdOfAndBlockOfReadTheSameFields(testCase)
-[n, f] = docPair(testCase, 'unit entity');
-verifyEqual(testCase, did2.document.idOf(f), did2.document.idOf(n));
-verifyEqual(testCase, did2.document.idOf(n), testCase.TestData.ids.unit);
-verifyEqual(testCase, did2.document.blockOf(f, 'entity').local_identifier, ...
-    did2.document.blockOf(n, 'entity').local_identifier);
-verifyEqual(testCase, did2.document.blockOf(f, 'entity').type, ...
-    did2.document.blockOf(n, 'entity').type);
-[n, f] = docPair(testCase, 'spike-time observation');
-verifyEqual(testCase, did2.document.blockOf(f, 'statement').variable, ...
-    did2.document.blockOf(n, 'statement').variable);
+function testIdOfAndBlockOfReadTheFields(testCase)
+f = docOf(testCase, 'unit entity');
+verifyEqual(testCase, did2.document.idOf(f), testCase.TestData.ids.unit);
+verifyEqual(testCase, did2.document.blockOf(f, 'entity').local_identifier, 'unit 1');
+verifyEqual(testCase, did2.document.entityTypeOf(f).node, 'CL:0000000');   % `entity_type` or `type`
+f = docOf(testCase, 'spike-time observation');
+verifyEqual(testCase, did2.document.blockOf(f, 'statement').variable.node, 'GO:0001508');
 verifyEmpty(testCase, did2.document.blockOf(f, 'entity'), ...
     'a class not in the chain is not a block of a flat document');
 end
 
 % ===================== the +convert readers ===================================
 
-function testIsSortedUnitEntityAgrees(testCase)
-[n, f] = docPair(testCase, 'unit entity');
-verifyTrue(testCase, did2.convert.isSortedUnitEntity(n), 'nested');
-verifyTrue(testCase, did2.convert.isSortedUnitEntity(f), 'flat');
-[n, f] = docPair(testCase, 'organism entity');
-verifyFalse(testCase, did2.convert.isSortedUnitEntity(n), 'nested');
-verifyFalse(testCase, did2.convert.isSortedUnitEntity(f), 'flat');
+function testIsSortedUnitEntity(testCase)
+verifyTrue(testCase, did2.convert.isSortedUnitEntity(docOf(testCase, 'unit entity')));
+verifyFalse(testCase, did2.convert.isSortedUnitEntity(docOf(testCase, 'organism entity')));
 end
 
-function testHasSpikeTimesVariableAgrees(testCase)
-[n, f] = docPair(testCase, 'spike-time observation');
-verifyTrue(testCase, did2.convert.hasSpikeTimesVariable(n), 'nested');
-verifyTrue(testCase, did2.convert.hasSpikeTimesVariable(f), 'flat');
-[n, f] = docPair(testCase, 'unit entity');
-verifyFalse(testCase, did2.convert.hasSpikeTimesVariable(n), 'nested');
-verifyFalse(testCase, did2.convert.hasSpikeTimesVariable(f), 'flat');
+function testHasSpikeTimesVariable(testCase)
+verifyTrue(testCase, did2.convert.hasSpikeTimesVariable(docOf(testCase, 'spike-time observation')));
+verifyFalse(testCase, did2.convert.hasSpikeTimesVariable(docOf(testCase, 'unit entity')));
 end
 
-function testKeepTimesOnceDropsACopyInEitherLayout(testCase)
-for layout = {'nested', 'flat'}
-    t = docOf(testCase, layout{1}, 'time');
-    other = docOf(testCase, layout{1}, 'time, another reading');
-    verifyEqual(testCase, did2.document.idOf(other), did2.document.idOf(t), ...
-        'the two times share one id');
-    kept = did2.convert.keepTimesOnce({t, t});
-    verifyNumElements(testCase, kept, 1, [layout{1} ': a second copy of one time is dropped']);
-    kept = did2.convert.keepTimesOnce({t, other});
-    verifyNumElements(testCase, kept, 2, ...
-        [layout{1} ': a copy that states a different reading is kept']);
-end
+function testKeepTimesOnceDropsACopy(testCase)
+t = docOf(testCase, 'time');
+other = docOf(testCase, 'time, another reading');
+verifyEqual(testCase, did2.document.idOf(other), did2.document.idOf(t), ...
+    'the two times share one id');
+kept = did2.convert.keepTimesOnce({t, t});
+verifyNumElements(testCase, kept, 1, 'a second copy of one time is dropped');
+kept = did2.convert.keepTimesOnce({t, other});
+verifyNumElements(testCase, kept, 2, 'a copy that states a different reading is kept');
 end
 
 function testKeepTimesOnceSetsAsideEitherCreationTimestampName(testCase)
@@ -133,9 +102,15 @@ function testKeepTimesOnceSetsAsideEitherCreationTimestampName(testCase)
 % creation_timestamp; readers take both names before did-schema renames it
 % (siblings first). A copy written under the new name at another time is
 % still the same time.
-t = docOf(testCase, 'flat', 'time');
-renamed = rmfield(t, 'creation_timestamp');
-renamed.document_creation_timestamp = '2026-12-09T08:00:00.000Z';
+t = docOf(testCase, 'time');
+% the other name than the one the loaded schema writes
+if isfield(t, 'creation_timestamp')
+    renamed = rmfield(t, 'creation_timestamp');
+    renamed.document_creation_timestamp = '2026-12-09T08:00:00.000Z';
+else
+    renamed = rmfield(t, 'document_creation_timestamp');
+    renamed.creation_timestamp = '2026-12-09T08:00:00.000Z';
+end
 kept = did2.convert.keepTimesOnce({t, renamed});
 verifyNumElements(testCase, kept, 1, ...
     'the creation time is set aside under either name');
@@ -183,7 +158,7 @@ end
 
 function docs = buildAll(names, ids, cache)
 % each document on CACHE's schema, or the error it raised (reported per
-% document by testEveryDocumentBuildsAndValidatesOnItsOwnSchema)
+% document by testEveryDocumentBuildsValidatesAndIsFlat)
 docs = cell(1, numel(names));
 for k = 1:numel(names)
     try
@@ -194,20 +169,11 @@ for k = 1:numel(names)
 end
 end
 
-function [n, f] = docPair(testCase, name)
-n = docOf(testCase, 'nested', name);
-f = docOf(testCase, 'flat', name);
-end
-
-function d = docOf(testCase, layout, name)
+function d = docOf(testCase, name)
 k = find(strcmp(testCase.TestData.names, name), 1);
 assertNotEmpty(testCase, k, sprintf('no document "%s"', name));
-if strcmp(layout, 'nested')
-    d = testCase.TestData.nestedDocs{k};
-else
-    d = testCase.TestData.flatDocs{k};
-end
-assertFalse(testCase, isa(d, 'MException'), sprintf('%s %s: %s', name, layout, messageOf(d)));
+d = testCase.TestData.flatDocs{k};
+assertFalse(testCase, isa(d, 'MException'), sprintf('%s: %s', name, messageOf(d)));
 end
 
 function m = messageOf(x)
@@ -215,16 +181,4 @@ m = '';
 if isa(x, 'MException')
     m = sprintf('%s: %s', x.identifier, x.message);
 end
-end
-
-function assumeLoadedSchemaIsNested(testCase)
-%ASSUMELOADEDSCHEMAISNESTED Skip a test whose premise is a nested loaded schema.
-%   On a schema that already says flat (did-schema #469) the "nested" side of
-%   this file is flat too, so the test has nothing to compare; it is
-%   filtered (assumeFalse) with the reason, never passed or deleted.
-assumeFalse(testCase, testCase.TestData.nestedIsFlat, ...
-    ['the loaded schema already says "layout": "flat" (did-schema #469, the ' ...
-     'switch): this test measures the nested layout beside the flat one, and ' ...
-     'there is no nested v2 layout to measure ([no nested v2; layout switch ' ...
-     'is temporary])']);
 end

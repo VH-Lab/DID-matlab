@@ -237,27 +237,15 @@ if f.v1
     end
     return;
 end
-flat = ~isfield(p, 'base') && isfield(p, 'id');
-if flat
-    f.type = firstField(p, {'entity_type', 'type'}, chain, 'entity');
-    f.relation = firstField(p, {'relation'}, chain, {'relation', 'directed_relation', 'undirected_relation'});
-    dv = firstField(p, {'distributive'}, chain, 'statement');
-    if any(strcmp(chain, 'time_reference'))
-        f.timeValue = firstField(p, {'value'}, chain, 'time_reference');
-    elseif any(strcmp(chain, 'interaction')) && isfield(p, 'time_reference') && isstruct(p.time_reference) ...
-            && isfield(p.time_reference, 'value')
-        f.timeValue = p.time_reference.value;
-    end
-else
-    f.type = blockField(p, {'entity'}, 'type');
-    f.relation = blockField(p, {'directed_relation', 'undirected_relation', 'clock_alignment'}, 'relation');
-    dv = blockField(p, {'statement'}, 'distributive');
-    if any(strcmp(chain, 'time_reference'))
-        f.timeValue = blockField(p, {'time_reference'}, 'value');
-    elseif any(strcmp(chain, 'interaction'))
-        tr = blockField(p, {'interaction'}, 'time_reference');
-        if isstruct(tr) && isfield(tr, 'value'); f.timeValue = tr.value; end
-    end
+% a (flat) v2 document: its fields are its top level
+f.type = firstField(p, {'entity_type', 'type'}, chain, 'entity');
+f.relation = firstField(p, {'relation'}, chain, {'relation', 'directed_relation', 'undirected_relation'});
+dv = firstField(p, {'distributive'}, chain, 'statement');
+if any(strcmp(chain, 'time_reference'))
+    f.timeValue = firstField(p, {'value'}, chain, 'time_reference');
+elseif any(strcmp(chain, 'interaction')) && isfield(p, 'time_reference') && isstruct(p.time_reference) ...
+        && isfield(p.time_reference, 'value')
+    f.timeValue = p.time_reference.value;
 end
 f.distributive = (isnumeric(dv) || islogical(dv)) && isscalar(dv) && dv ~= 0;
 end
@@ -270,16 +258,6 @@ end
 for k = 1:numel(names)
     if isfield(p, names{k}) && ~isempty(p.(names{k}))
         v = p.(names{k});
-        return;
-    end
-end
-end
-
-function v = blockField(p, blocks, name)
-v = [];
-for k = 1:numel(blocks)
-    if isfield(p, blocks{k}) && isstruct(p.(blocks{k})) && isfield(p.(blocks{k}), name)
-        v = p.(blocks{k}).(name);
         return;
     end
 end

@@ -146,7 +146,7 @@ function testOneNonBlankLeafIsEnoughToPass(testCase)
 % decision than the one this switch implements.
 did2.schema.cache.strictMode('NonVacuousFields', true);
 doc = blankOf(testCase, 'demoTerm');
-doc = doc.set('demoTerm.term', struct('node', '', 'name', 'temperature'));
+doc = doc.set('term', struct('node', '', 'name', 'temperature'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'one populated leaf makes the composite non-vacuous');
 end
@@ -154,7 +154,7 @@ end
 function testFullyPopulatedCompositePasses(testCase)
 did2.schema.cache.strictMode('NonVacuousFields', true);
 doc = blankOf(testCase, 'demoTerm');
-doc = doc.set('demoTerm.term', ...
+doc = doc.set('term', ...
     struct('node', 'UBERON:0000955', 'name', 'brain'));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true);
@@ -169,7 +169,7 @@ function testARecordedZeroIsAValueNotABlank(testCase)
 % would do it silently because the affected documents look empty.
 did2.schema.cache.strictMode('NonVacuousFields', true);
 doc = blankOf(testCase, 'demoNumeric');
-doc = doc.set('demoNumeric.cell', struct('label', '', 'count', 0));
+doc = doc.set('cell', struct('label', '', 'count', 0));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'a recorded 0 must NOT count as blank');
 end
@@ -177,7 +177,7 @@ end
 function testWhitespaceOnlyCharCountsAsBlank(testCase)
 did2.schema.cache.strictMode('NonVacuousFields', true);
 doc = blankOf(testCase, 'demoTerm');
-doc = doc.set('demoTerm.term', struct('node', '   ', 'name', sprintf('\t')));
+doc = doc.set('term', struct('node', '   ', 'name', sprintf('\t')));
 verifyError(testCase, ...
     @() doc.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:vacuousField');
@@ -193,7 +193,7 @@ verifyError(testCase, ...
     @() doc.validate('SchemaCache', testCase.TestData.cache), ...
     'did2:validation:vacuousField');
 
-doc = doc.set('demoNested.outer', struct('inner', struct('leaf', 'x')));
+doc = doc.set('outer', struct('inner', struct('leaf', 'x')));
 doc.validate('SchemaCache', testCase.TestData.cache);
 verifyTrue(testCase, true, 'a populated deep leaf makes the whole thing real');
 end
@@ -203,13 +203,13 @@ did2.schema.cache.strictMode('NonVacuousFields', true);
 cache = testCase.TestData.cache;
 
 allBlank = blankOf(testCase, 'demoSeries');
-allBlank = allBlank.set('demoSeries.series', ...
+allBlank = allBlank.set('series', ...
     struct('tag', {'', ''}));
 verifyError(testCase, @() allBlank.validate('SchemaCache', cache), ...
     'did2:validation:vacuousField');
 
 oneReal = blankOf(testCase, 'demoSeries');
-oneReal = oneReal.set('demoSeries.series', ...
+oneReal = oneReal.set('series', ...
     struct('tag', {'', 'sweep-2'}));
 oneReal.validate('SchemaCache', cache);
 verifyTrue(testCase, true, 'one populated element makes the array non-vacuous');
@@ -223,7 +223,7 @@ function testAGenuinelyEmptyStructStillRaisesEmptyFieldNotVacuousField(testCase)
 % this switch caused and how much was already there.
 did2.schema.cache.strictMode('NonVacuousFields', true);
 doc = blankOf(testCase, 'demoTerm');
-doc = doc.set('demoTerm.term', struct());
+doc = doc.set('term', struct());
 try
     doc.validate('SchemaCache', testCase.TestData.cache);
     verifyFail(testCase, 'expected a validation error');
@@ -272,7 +272,7 @@ function testCensusAndGateAgreeThatARecordedZeroIsFine(testCase)
 % quarantine real measurements.
 cache = testCase.TestData.cache;
 doc = blankOf(testCase, 'demoNumeric');
-doc = doc.set('demoNumeric.cell', struct('label', '', 'count', 0));
+doc = doc.set('cell', struct('label', '', 'count', 0));
 
 rep = did2.validate.silentLoss({doc}, 'SchemaCache', cache);
 verifyEqual(testCase, rep.total_docs, 1);
@@ -292,7 +292,7 @@ function doc = blankOf(testCase, className)
 % any of the checks under test can run. Populating it here is not cosmetic:
 % without it every assertion below would be verifying the wrong error id.
 doc = did2.document.blank(className, 'SchemaCache', testCase.TestData.cache);
-doc = doc.set('base.session_id', 'sess_0000111122223333');
+doc = doc.set('session_id', 'sess_0000111122223333');
 end
 
 function dirPath = vacuousFixtureDir(fixtureDir)

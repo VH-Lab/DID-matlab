@@ -115,9 +115,9 @@ classdef cache < handle
     %       getClass            - resolved class definition for a name.
     %       sessionIdIsEdge     - does `base` declare session_id as an edge
     %                             (did-schema, 2026-10-20) or as the field?
-    %       isFlat              - does the loaded schema say its v2 documents
-    %                             are flat (`"layout": "flat"` in
-    %                             did_schema_meta.json), or nested (no key)?
+    %       isFlat              - true: a v2 document is flat (kept for
+    %                             NDI-matlab's ndi.v2.isFlat until it stops
+    %                             asking).
     %       sourceUnitIsTerm    - is a value's `source_unit` an ontology_term
     %                             (did-schema, 2026-10-21) or char?
     %       datumOrderBlock     - which block declares `datum_order`:
@@ -154,10 +154,6 @@ classdef cache < handle
         % class_disposition_meta.json, parsed (did2.schema.retiredIndex);
         % empty struct when the schema has no such file
         classDisposition struct = struct()
-        % 'flat' when did_schema_meta.json says "layout": "flat", read once
-        % when the cache is made; 'nested' when the key or the file is
-        % absent (see isFlat, layoutIn)
-        layout (1,:) char = 'nested'
     end
 
     properties (Access = private)
@@ -628,25 +624,15 @@ classdef cache < handle
                 plan = obj.rehydratePlan(s, className, hasSuper);
                 obj.rehydrateMemo(memoKey) = plan;
             end
-            for k = 1:numel(plan.blocks)
-                blockName = plan.blocks{k};
-                if isempty(blockName)
-                    % a flat document (isFlat): its fields are its top level
-                    s = did2.schema.cache.coerceBlock(s, plan.defs{k});
-                    continue;
-                end
-                if ~isfield(s, blockName) || ~isstruct(s.(blockName))
-                    continue;
-                end
-                s.(blockName) = did2.schema.cache.coerceBlock( ...
-                    s.(blockName), plan.defs{k});
-            end
+            % a v2 document is flat: its fields are its top level
+            s = did2.schema.cache.coerceBlock(s, plan.defs{1});
         end
 
         function plan = rehydratePlan(obj, s, className, hasSuper)
-            % rehydratePlan - the blocks rehydrate coerces, with each block's
-            % field definitions, for a document of CLASSNAME with the
-            % superclasses S declares (see rehydrate).
+            % rehydratePlan - the field definitions rehydrate coerces at the
+            % top level of a (flat) document of CLASSNAME with the
+            % superclasses S declares (see rehydrate). PLAN.blocks is {''}
+            % (the document itself), PLAN.defs{1} the definitions.
             kind = '';
             if hasSuper
                 try
@@ -657,45 +643,18 @@ classdef cache < handle
                 end
             end
             info = obj.resolvePlacementFor(className, kind);
-            plan = struct('blocks', {{}}, 'defs', {{}});
-            if obj.isFlat()
-                % one namespace: every declared field, read at the top level
-                % (the block name '' stands for the document itself)
-                entries = obj.flatEntries(info);
-                plan.blocks = {''};
-                plan.defs = {{entries.fieldDef}};
-                return;
-            end
-            for k = 1:numel(info.blocksContributed)
-                blockName = info.blocksContributed{k};
-                % `blocksContributed` and `fieldsByBlock` DO NOT HAVE THE
-                % SAME KEYS, and this line was written as though they did.
-                % A concrete class ALWAYS contributes a block; it earns a
-                % `fieldsByBlock` entry only if it declares a field. Every
-                % `*_calculation` leaf is exactly that shape -- `fields: []`
-                % and `depends_on: []` -- so the map lookup threw "The
-                % specified key is not present in this container" on the
-                % first real read.
-                %
-                % The guard is not invented here: validateDocument (`:843`)
-                % and buildBlockFromEntries (`:1854`) both already test
-                % isKey before indexing this map. Two call sites had the
-                % pattern and the third did not copy it.
-                if ~isKey(info.fieldsByBlock, blockName)
-                    continue;
-                end
-                entries = info.fieldsByBlock(blockName);
-                plan.blocks{end+1} = blockName;
-                plan.defs{end+1} = {entries.fieldDef};
-            end
+            % one namespace: every declared field, read at the top level
+            % (the block name '' stands for the document itself)
+            entries = obj.flatEntries(info);
+            plan = struct('blocks', {{''}}, 'defs', {{{entries.fieldDef}}});
         end
 
         function paths = matrixFieldPaths(obj, s)
             % matrixFieldPaths - where S's class declares a `matrix` field.
             %
             %   PATHS = obj.matrixFieldPaths(S) returns a cell of paths, each a
-            %   cellstr of field names from the document root (block first;
-            %   on a flat schema, isFlat, the field first, with no block),
+            %   cellstr of field names from the document root (the field
+            %   first: a v2 document is flat, with no block),
             %   to every field of type `matrix` in S's class and value kind --
             %   e.g. {'method','parameters','matrix'}. A step through an
             %   array of structures is a step through each of its elements.
@@ -746,23 +705,9 @@ classdef cache < handle
                 return;
             end
             info = obj.resolvePlacementFor(className, kind);
-            if obj.isFlat()
-                % a flat document: paths start at the field, with no block
-                entries = obj.flatEntries(info);
-                paths = did2.schema.cache.matrixPathsIn({entries.fieldDef}, {});
-                obj.matrixPathMemo(memoKey) = paths;
-                return;
-            end
-            for k = 1:numel(info.blocksContributed)
-                blockName = info.blocksContributed{k};
-                if ~isKey(info.fieldsByBlock, blockName)
-                    continue;
-                end
-                entries = info.fieldsByBlock(blockName);
-                found = did2.schema.cache.matrixPathsIn( ...
-                    {entries.fieldDef}, {blockName});
-                paths = [paths, found]; %#ok<AGROW>
-            end
+            % a flat document: paths start at the field, with no block
+            entries = obj.flatEntries(info);
+            paths = did2.schema.cache.matrixPathsIn({entries.fieldDef}, {});
             obj.matrixPathMemo(memoKey) = paths;
         end
 
@@ -832,8 +777,8 @@ classdef cache < handle
             %   name before the switch), whichever the loaded set holds with
             %   no superclass. '' when neither is readable.
             %
-            %   ASKED OF THE SCHEMA, as isFlat is, so one code base reads the
-            %   root of either schema.
+            %   ASKED OF THE SCHEMA, so one code base reads the root of
+            %   either schema.
             arguments
                 obj
             end
@@ -846,42 +791,40 @@ classdef cache < handle
             end
         end
 
-        function tf = isFlat(obj)
-            % isFlat - true when the loaded schema says its v2 documents are
-            %   FLAT: every field at the top level in one namespace, no class
-            %   blocks, the document's id at `id` (did-schema
-            %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess
-            %   Haley, 2026-11-30 [flat document layout is the target]).
+        function tf = isFlat(obj) %#ok<MANU>
+            % isFlat - true: every v2 document is FLAT, every field at the
+            %   top level in one namespace, no class blocks, the document's
+            %   id at `id` (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+            %   Decided by Jess Haley, 2026-11-30 [flat document layout is the
+            %   target]). [no nested v2; layout switch is temporary] (Jess
+            %   Haley, 2026-12-01): "documents will either be v1 nested or v2
+            %   flat"; the schema's `"layout"` key existed only for the switch
+            %   window and is no longer read, and no nested-v2 reader is kept.
+            %   A document stamped 'did_v1' (did2.schema.isV1Stamp) is read as
+            %   stored.
             %
-            %   ASKED OF THE SCHEMA, as sessionIdIsEdge is: did_schema_meta.json
-            %   carries `"layout": "flat"`; no key (did-schema `main` today), or
-            %   no such file, means nested, and everything reads as before.
-            %   [no nested v2; layout switch is temporary] (Jess Haley,
-            %   2026-12-01): "documents will either be v1 nested or v2 flat";
-            %   the key exists only for the window between the siblings
-            %   learning flat and did-schema switching, and no nested-v2
-            %   reader is kept afterwards. So on a flat schema a v2 document
-            %   is read flat, and a document stamped 'did_v1'
-            %   (did2.schema.isV1Stamp) is read as stored, as on a nested one.
+            %   No code here asks any more. It is kept, always true, only
+            %   because NDI-matlab's ndi.v2.isFlat asks it and reads a missing
+            %   method as nested (siblings first: it goes once NDI-matlab no
+            %   longer calls it).
             arguments
                 obj
             end
-            tf = strcmp(obj.layout, 'flat');
+            tf = true;
         end
 
         function tf = sessionIsStated(obj)
-            % sessionIsStated - true when the loaded schema is flat (isFlat)
-            %   AND its root class (`base`, or `document` once the root is
-            %   renamed) declares no `session_id`, as a field or as an edge:
+            % sessionIsStated - true when the loaded schema's root class
+            %   (`document`; `base` in an older set) declares no `session_id`,
+            %   as a field or as an edge:
             %   a document's sessions are then stated by its links, never
             %   stored on it (did-schema docs/plans/did_v2_go_forward_class_audit.md,
             %   Decided by Jess Haley, 2026-11-30 [session membership is
             %   stated, not stored]).
             %
-            %   ASKED OF THE SCHEMA, as isFlat and sessionIdIsEdge are. On
-            %   did-schema `main` (no layout key, `session_id` an edge) and on
-            %   a flat schema that still declares the edge it is false, and
-            %   every writer writes the session id as today. When it is true,
+            %   ASKED OF THE SCHEMA, as sessionIdIsEdge is. On a schema whose
+            %   root still declares the field or the edge it is false. When it
+            %   is true,
             %   did2.build.document accepts 'SessionId' and writes nothing
             %   for it, and did2.convert.v1_to_v2 strips a v1 `base.session_id`
             %   from each v2 body it emits. NDI-matlab mirrors this predicate
@@ -890,9 +833,6 @@ classdef cache < handle
                 obj
             end
             tf = false;
-            if ~obj.isFlat()
-                return;
-            end
             for root = {'base', 'document'}
                 if ~obj.hasClass(root{1})
                     continue;
@@ -918,10 +858,10 @@ classdef cache < handle
             % valueCellField - the field that holds the value cell of a
             %   document of CLASSNAME with value kind KIND: its NAME, its
             %   field definition DEF, and the class that declares it, OWNER
-            %   (the block it sits in on a nested schema). '' / [] / '' when
+            %   (the value kind that declares it). '' / [] / '' when
             %   the document holds no value cell.
             %
-            %   ASKED OF THE SCHEMA, as isFlat is. The cell is declared by
+            %   ASKED OF THE SCHEMA. The cell is declared by
             %   the value kind in the document's chain (a descendant of
             %   `value`: the kind a direction lists, or the kind a named
             %   calculator or clock_alignment carries in its own chain). It is
@@ -978,11 +918,11 @@ classdef cache < handle
         end
 
         function [v, external, name] = valueCellIn(obj, s)
-            % valueCellIn - a document's value cell, read in either layout.
+            % valueCellIn - a (flat) v2 document's value cell.
             %
             %   [V, EXTERNAL, NAME] = obj.valueCellIn(S): V is the cell S
-            %   holds (in the field valueCellField names; at the top level of
-            %   a flat document, in its kind's block of a nested one), or []
+            %   holds (in the field valueCellField names, at the top level of
+            %   the flat document), or []
             %   when S holds none; EXTERNAL is true when the value's bytes are
             %   in data bodies: `external` true (did-schema [data_body flag is
             %   external], Jess Haley, 2026-12-01), declared by `value` and so
@@ -1016,34 +956,16 @@ classdef cache < handle
                     kind = '';
                 end
             end
-            [name, ~, owner] = obj.valueCellField(className, kind);
-            flatDoc = ~isfield(s, 'base') && isfield(s, 'id');
-            holders = {};
-            cellHolder = [];
-            if flatDoc
-                holders = {s};
-                cellHolder = s;
-            else
-                names = setdiff(fieldnames(s), {'document_class', 'depends_on', 'file', 'files'}, 'stable');
-                for k = 1:numel(names)
-                    if isstruct(s.(names{k})) && isscalar(s.(names{k}))
-                        holders{end+1} = s.(names{k}); %#ok<AGROW>
-                    end
-                end
-                if ~isempty(owner) && isfield(s, owner) && isstruct(s.(owner)) && isscalar(s.(owner))
-                    cellHolder = s.(owner);
-                end
+            name = obj.valueCellField(className, kind);
+            % a v2 document is flat: the cell and the flag are at its top level
+            if ~isempty(name) && isfield(s, name)
+                v = s.(name);
             end
-            if ~isempty(name) && isstruct(cellHolder) && isfield(cellHolder, name)
-                v = cellHolder.(name);
-            end
-            for k = 1:numel(holders)
-                for flag = {'external', 'data_body'}
-                    if isfield(holders{k}, flag{1})
-                        d = holders{k}.(flag{1});
-                        if (islogical(d) || isnumeric(d)) && ~isempty(d) && all(d(:))
-                            external = true;
-                        end
+            for flag = {'external', 'data_body'}
+                if isfield(s, flag{1})
+                    d = s.(flag{1});
+                    if (islogical(d) || isnumeric(d)) && ~isempty(d) && all(d(:))
+                        external = true;
                     end
                 end
             end
@@ -1056,7 +978,7 @@ classdef cache < handle
             %   Decided by Jess Haley, 2026-11-30 [one time reference class],
             %   2026-12-01 [time fields are value start and end]).
             %
-            %   ASKED OF THE SCHEMA, as isFlat and sessionIdIsEdge are: the
+            %   ASKED OF THE SCHEMA, as sessionIdIsEdge is: the
             %   migration writes the time model's shape (step 3 of the
             %   time-model pass, did2.convert.resolveTimeModel) only on a
             %   schema that declares it. On did-schema `main` today
@@ -1498,7 +1420,7 @@ classdef cache < handle
             %   Run loadAllSchemas() first if you need a deterministic
             %   set independent of which classes have been touched.
             %
-            %   ON A FLAT SCHEMA (isFlat) a path is the document's own path,
+            %   A v2 document is flat, so a path is the document's own path,
             %   with no block: 'name', not 'entity.name'; `declaringClass`
             %   still names the class. Two classes that declare one name give
             %   one path ([one meaning per name, per-class constraints], Jess
@@ -1508,7 +1430,6 @@ classdef cache < handle
             %   slot typed differently by two value kinds) is left out of both
             %   lists, so it is read from the body (json_extract) and the
             %   in-memory recheck, never compared under one kind's affinity.
-            flat = obj.isFlat();
             scalar = struct('path', {}, 'declaringClass', {}, ...
                 'fieldName', {}, 'type', {}, ...
                 'column', {}, 'affinity', {});
@@ -1517,7 +1438,7 @@ classdef cache < handle
                 'subField', {}, 'type', {}, 'affinity', {});
             seenScalar = containers.Map('KeyType', 'char', 'ValueType', 'logical');
             seenArray  = containers.Map('KeyType', 'char', 'ValueType', 'logical');
-            % flat only: the affinity each path was first seen with, and the
+            % the affinity each path was first seen with, and the
             % paths seen with more than one (left out, see above)
             seenAffinity = containers.Map('KeyType', 'char', 'ValueType', 'char');
             seenArrayAffinity = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -1534,15 +1455,11 @@ classdef cache < handle
                 own = obj.toCellArray(schema.fields);
                 for f = 1:numel(own)
                     fieldDef = own{f};
-                    if flat
-                        path = char(fieldDef.name);
-                    else
-                        path = sprintf('%s.%s', className, char(fieldDef.name));
-                    end
+                    path = char(fieldDef.name);   % a flat document's own path
                     [sc, ar] = obj.collectFieldPaths(fieldDef, className, path);
                     for i = 1:numel(sc)
                         if seenScalar.isKey(sc(i).path)
-                            if flat && ~strcmp(seenAffinity(sc(i).path), sc(i).affinity)
+                            if ~strcmp(seenAffinity(sc(i).path), sc(i).affinity)
                                 mixed(sc(i).path) = true;
                             end
                             continue;
@@ -1553,7 +1470,7 @@ classdef cache < handle
                     end
                     for i = 1:numel(ar)
                         if seenArray.isKey(ar(i).path)
-                            if flat && ~strcmp(seenArrayAffinity(ar(i).path), ar(i).affinity)
+                            if ~strcmp(seenArrayAffinity(ar(i).path), ar(i).affinity)
                                 mixed(ar(i).path) = true;
                             end
                             continue;
@@ -1575,9 +1492,10 @@ classdef cache < handle
         end
 
         function doc = buildBlankDocument(obj, className, kind)
-            % buildBlankDocument - blank v2 document in the
-            %   class-scoped wire shape. Mints a fresh did_uid for
-            %   base.id and the current UTC timestamp for base.datestamp.
+            % buildBlankDocument - blank v2 document in the flat wire
+            %   shape (every field at the top level). Mints a fresh did_uid
+            %   for `id` and the current UTC timestamp for `datestamp`
+            %   when the root declares them.
             %   KIND names the value kind of a statement direction that
             %   takes one (see documentValueKind); default none.
             arguments
@@ -1605,16 +1523,22 @@ classdef cache < handle
 
             doc.depends_on = struct('name', {}, 'document_id', {});
 
-            % Placement-aware block layout: only contributing blocks
-            % appear on the body, each populated with the fields routed
-            % to it (the class's own declaring-class fields plus any
-            % concrete-class-placed fields from abstract ancestors when
-            % this is the leaf).
+            % A v2 document is flat: the fields every contributing class
+            % gives (placement-resolved: the class's own declaring-class
+            % fields plus any concrete-class-placed fields from abstract
+            % ancestors when this is the leaf) are its top level. A name
+            % two classes of the chain declare is written once (one meaning
+            % per name), with the first blank in chain order.
             info = obj.resolvePlacementFor(className, kind);
             for k = 1:numel(info.blocksContributed)
                 blockClass = info.blocksContributed{k};
-                doc.(blockClass) = obj.buildBlockFromEntries( ...
-                    blockClass, info.fieldsByBlock);
+                block = obj.buildBlockFromEntries(blockClass, info.fieldsByBlock);
+                names = fieldnames(block);
+                for j = 1:numel(names)
+                    if ~isfield(doc, names{j})
+                        doc.(names{j}) = block.(names{j});
+                    end
+                end
             end
         end
 
@@ -1711,74 +1635,8 @@ classdef cache < handle
                 error('did2:validation:badGap', '%s.', ...
                     strjoin(gapProblems, '; '));
             end
-            if obj.isFlat()
-                % a flat document (isFlat): one namespace, no class blocks
-                obj.validateFlatFields(s, info, excused);
-            else
-                for k = 1:numel(info.blocksContributed)
-                    blockClass = info.blocksContributed{k};
-                    if ~isfield(s, blockClass)
-                        error('did2:validation:missingClassBlock', ...
-                            'Document is missing the "%s" property block.', blockClass);
-                    end
-                    block = s.(blockClass);
-                    if ~isstruct(block)
-                        error('did2:validation:badClassBlock', ...
-                            'Property block "%s" must be a struct, got %s.', ...
-                            blockClass, class(block));
-                    end
-                    if isKey(info.fieldsByBlock, blockClass)
-                        entries = info.fieldsByBlock(blockClass);
-                    else
-                        entries = struct('fieldDef', {}, 'declaringClass', {}, 'placement', {});
-                    end
-                    declaredNames = cell(1, numel(entries));
-                    for f = 1:numel(entries)
-                        fieldDef = entries(f).fieldDef;
-                        fieldName = char(fieldDef.name);
-                        declaredNames{f} = fieldName;
-                        obj.validateField(block, fieldDef, blockClass, fieldName, excused);
-                    end
-                    % Strict-fields check: every property-block field must be
-                    % declared by the (placement-resolved) schema layout for
-                    % this block. Anything else is mis-keyed data (e.g., a
-                    % v1 field name the migrator forgot to map) or a v1-only
-                    % field that needs an explicit drop. Loud failure beats
-                    % silent passthrough.
-                    blockFns = fieldnames(block);
-                    for fk = 1:numel(blockFns)
-                        fn = blockFns{fk};
-                        if ~any(strcmp(fn, declaredNames))
-                            error('did2:validation:undeclaredField', ...
-                                ['Property block "%s" carries undeclared ' ...
-                                 'field "%s". v2 requires every block ' ...
-                                 'field to be declared by the schema; v1 ' ...
-                                 'fields without a v2 counterpart must ' ...
-                                 'be migrated or explicitly dropped.'], ...
-                                blockClass, fn);
-                        end
-                    end
-                end
-                % Strict top-level check: every top-level key must be either
-                % a structural key, a contributing chain block, or the
-                % optional file/files wrapper. A chain class that does not
-                % contribute a body block (all of its declared fields placed
-                % at concrete_class) appearing as a top-level key on the
-                % body is treated as an undeclared block — the abstract
-                % class has no fields of its own to host on the instance.
-                allowedTop = [info.blocksContributed, {'document_class', 'depends_on', 'file', 'files'}];
-                topFns = fieldnames(s);
-                for tk = 1:numel(topFns)
-                    tn = topFns{tk};
-                    if ~any(strcmp(tn, allowedTop))
-                        error('did2:validation:undeclaredBlock', ...
-                            ['Document carries undeclared top-level block ' ...
-                             '"%s". Either snake_case the key to match a ' ...
-                             'v2 chain class or remove it in a per-class ' ...
-                             'migrator.'], tn);
-                    end
-                end
-            end
+            % a v2 document is flat: one namespace, no class blocks
+            obj.validateFlatFields(s, info, excused);
             % ---- #37: required depends_on edges --------------------------
             % LAST, on purpose. Every check above predates this one, and a
             % document that already fails one of them must keep failing for
@@ -2471,28 +2329,6 @@ classdef cache < handle
             end
             parts = strsplit(folder, {'/', '\'});
             parts = parts(~cellfun(@isempty, parts));
-        end
-
-        function layout = layoutIn(meta, file)
-            % layoutIn - the `layout` key of a parsed did_schema_meta.json
-            %   (META, read from FILE): 'nested' when it has none, 'flat' when
-            %   it says "flat". Any other value, "nested" included, is refused
-            %   (did2:schema:unknownLayout): [layout key is flat or absent]
-            %   (Jess Haley, 2026-12-02), so the key can only switch the
-            %   layout on, and removing it is the only way back.
-            layout = 'nested';
-            if ~isstruct(meta) || ~isfield(meta, 'layout')
-                return;
-            end
-            v = meta.layout;
-            if (ischar(v) || (isstring(v) && isscalar(v))) && strcmp(char(v), 'flat')
-                layout = 'flat';
-                return;
-            end
-            error('did2:schema:unknownLayout', ...
-                ['%s declares "layout": %s. The only value read is "flat"; ' ...
-                 'with no "layout" key documents are nested ([layout key is ' ...
-                 'flat or absent]).'], file, jsonencode(v));
         end
 
         function names = registryFileNames()
@@ -3832,12 +3668,6 @@ classdef cache < handle
             if isfile(dispositionFile)
                 obj.classDisposition = jsondecode(fileread(dispositionFile));
             end
-            % the document layout (isFlat): did_schema_meta.json's top-level
-            % `layout`: "flat", or absent for nested (layoutIn)
-            metaFile = did2.schema.cache.registryFileIn(obj.schemaPath, 'did_schema_meta.json');
-            if isfile(metaFile)
-                obj.layout = did2.schema.cache.layoutIn(jsondecode(fileread(metaFile)), metaFile);
-            end
         end
 
         function out = toCellArray(~, raw)
@@ -4000,8 +3830,11 @@ classdef cache < handle
                 if isfield(block, 'id')
                     block.id = did.ido.unique_id();
                 end
-                if isfield(block, 'datestamp')
-                    block.datestamp = did2.schema.cache.currentUTCTimestamp();
+                % the creation time, under the name the root declares
+                for stamp = {'datestamp', 'creation_timestamp', 'document_creation_timestamp'}
+                    if isfield(block, stamp{1})
+                        block.(stamp{1}) = did2.schema.cache.currentUTCTimestamp();
+                    end
                 end
             end
         end
@@ -4152,7 +3985,7 @@ classdef cache < handle
         function entries = flatEntries(obj, info)
             % flatEntries - every field entry of INFO (resolvePlacementFor),
             %   in chain order, as one list: the fields of a FLAT document
-            %   (isFlat), where no class has a block of its own. Struct array
+            %   (every v2 document), where no class has a block of its own. Struct array
             %   with fieldDef, declaringClass and placement, as fieldsByBlock
             %   holds them. A name two classes of one document declare is
             %   listed once per declaration, so validateFlatFields checks the
@@ -4175,7 +4008,7 @@ classdef cache < handle
 
         function validateFlatFields(obj, s, info, excused)
             % validateFlatFields - validateDocument's field checks for a FLAT
-            %   document (isFlat): each declared field is read at the top
+            %   document (every v2 document): each declared field is read at the top
             %   level of S and checked as validateField checks a block's;
             %   then every top-level key must be a declared field or an
             %   envelope key (document_class, depends_on, file, files). A
