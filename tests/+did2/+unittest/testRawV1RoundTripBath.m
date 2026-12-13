@@ -198,10 +198,12 @@ end
 % import]. The tables are did2.convert.bathTermCorrections.
 
 function testEveryTableChemicalIsARegisteredChEBITerm(testCase)
-% the 11 rows: v1's NCIm node -> the ChEBI node, written under the registry's
+% the 23 rows: v1's NCIm node -> the ChEBI node, written under the registry's
 % name, and reversed to v1's node and v1's own name; each ChEBI node is
-% registered (did-schema main ca0e296b). Carbogen is one chemical,
-% CHEBI:757169 ([carbogen is one chemical]).
+% registered (the first 11 on did-schema main ca0e296b; the other 12, the rest
+% of NDI's Dabrowska, Marder and Birren mixture-table chemicals with a ChEBI
+% node, by did-schema #536). Carbogen is one chemical, CHEBI:757169
+% ([carbogen is one chemical]).
 expected = { ...
     'NCIm:C0032825',  'potassium chloride',                     'CHEBI:32588'; ...
     'NCIm:C0074722',  'sodium bicarbonate',                     'CHEBI:32139'; ...
@@ -213,9 +215,22 @@ expected = { ...
     'NCIm:C0218068',  'relcovaptan',                            'CHEBI:93701'; ...
     'NCIm:C1136571',  'nelivaptan',                             'CHEBI:749076'; ...
     'NCIm:CL1445492', 'carbogen',                               'CHEBI:757169'; ...
-    'NCIm:C0037494',  'sodium chloride',                        'CHEBI:26710'};
+    'NCIm:C0037494',  'sodium chloride',                        'CHEBI:26710'; ...
+    'NCIm:C0003968',  'ascorbic acid',                          'CHEBI:29073'; ...
+    'NCIm:C0031890',  'picrotoxin',                             'CHEBI:134126'; ...
+    'NCIm:C0045858',  '2-Amino-5-phosphopentanoic acid',        'CHEBI:138644'; ...
+    'NCIm:C0099122',  '6-Cyano-7-nitroquinoxaline-2,3-dione',   'CHEBI:34468'; ...
+    'NCIm:C0212364',  'clozapine N-oxide',                      'CHEBI:169893'; ...
+    'NCIm:C0006686',  'calcium chloride',                       'CHEBI:3312'; ...
+    'NCIm:C1572489',  'magnesium sulfate anhydrous',            'CHEBI:32599'; ...
+    'NCIm:C0024472',  'magnesium chloride',                     'CHEBI:6636'; ...
+    'NCIm:C0039705',  'tetrodotoxin',                           'CHEBI:9506'; ...
+    'NCIm:C0041175',  'Tromethamine',                           'CHEBI:9754'; ...
+    'NCIm:C0145330',  'Chloride, Tetraethylammonium',           'CHEBI:78161'; ...
+    'NCIm:C0220874',  'maleic acid',                            'CHEBI:18300'};
 t = did2.convert.bathTermCorrections('tables');
-verifyEqual(testCase, numel(t.chemicals), size(expected, 1), 'the table has 11 rows');
+verifyEqual(testCase, numel(t.chemicals), size(expected, 1), 'the table has 23 rows');
+verifyEqual(testCase, sort({t.chemicals.v1_node}), sort(expected(:, 1)'), 'the table''s v1 nodes');
 ix = did2.schema.termIndex();
 assertTrue(testCase, ix.present, 'no term registry: nothing could be checked');
 for k = 1:size(expected, 1)
@@ -250,8 +265,11 @@ ncimOnly = { ...
     'NCIm:C0078080', 'd(CH2)5(1),Tyr(Me)(2),Arg(8)]-vasopressin', ...
     'vasopressin, 1-(1-mercaptocyclohexaneacetic acid)-2-(O-methyl-L-tyrosine)-8-L-arginine-'};
 t = did2.convert.bathTermCorrections('tables');
-verifyEqual(testCase, {t.ncim_only.node}, ncimOnly(:, 1)', 'the NCIm-only table');
-verifyEqual(testCase, {t.ncim_only.v1_name}, ncimOnly(:, 2)', 'the NCIm-only table''s v1 names');
+% Marder's crustacean cardioactive peptide (did-schema #536) is the fourth row;
+% its registered name is Marder's v1 name, so it is checked below, not here
+verifyEqual(testCase, {t.ncim_only.node}, [ncimOnly(:, 1)', {'NCIm:C0286028'}], 'the NCIm-only table');
+verifyEqual(testCase, {t.ncim_only.v1_name}, [ncimOnly(:, 2)', {'crustacean cardioactive peptide'}], ...
+    'the NCIm-only table''s v1 names');
 for k = 1:size(ncimOnly, 1)
     [node, v1name, regname] = ncimOnly{k, :};
     w = did2.convert.bathTermCorrections('chemical', node, v1name);
@@ -265,6 +283,19 @@ for k = 1:size(ncimOnly, 1)
     key = did2.convert.bathTermCorrections('chemicalKey', node);
     verifyTrue(testCase, key.mapped, [v1name ': not compared by its node']);
 end
+% Marder's crustacean cardioactive peptide ([bath chemicals take ChEBI]: "a
+% chemical with no ChEBI node (... Marder's crustacean cardioactive peptide)
+% keeps its NCIm node"): written under its NCIm node and registered name
+% (which is Marder's v1 name), passes the term check, reverses to itself
+ccap = {'NCIm:C0286028', 'crustacean cardioactive peptide'};
+w = did2.convert.bathTermCorrections('chemical', ccap{:});
+verifyEqual(testCase, w.node, ccap{1}, 'crustacean cardioactive peptide: the node changed');
+verifyEqual(testCase, w.name, ccap{2}, 'crustacean cardioactive peptide: not the registered name');
+verifyTrue(testCase, did2.schema.termRegistered(w, ix), 'crustacean cardioactive peptide: not registered');
+back = did2.convert.bathTermCorrections('v1chemical', w.node, w.name);
+verifyEqual(testCase, {back.node, back.name}, ccap, 'crustacean cardioactive peptide: v1''s term');
+key = did2.convert.bathTermCorrections('chemicalKey', ccap{1});
+verifyTrue(testCase, key.mapped, 'crustacean cardioactive peptide: not compared by its node');
 % CONTROL: the empty node of the vasotocin antagonist names no row in either
 % table, is written as given, and is not registered
 c = {'NCIm:', 'd(CH2)5(1), D-Tyr(2), Thr(4), Orn(8), des-Gly-NH2(9)]-Vasotocin trifluoroacetate salt'};
@@ -333,6 +364,95 @@ verifyNotEqual(testCase, renamed.stimulus_bath.mixture_table, v2.stimulus_bath.m
     'the fixture renamed the row');
 r = did2.convert.roundtrip.check(renamed, mine2);
 verifyTrue(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), describeLost(r));
+end
+
+function testTheOtherTablesChemicalsBecomeChEBIAndRoundTrip(testCase)
+% [bath chemicals take ChEBI] for the rest of NDI's v1 mixture tables
+% (did-schema #536): with the check on, a bath of the 12 chemicals added to
+% the table (Dab's ascorbic acid, picrotoxin, AP5, CNQX and clozapine N-oxide;
+% Marder's calcium chloride, magnesium sulfate, magnesium chloride,
+% tetrodotoxin, Tromethamine, tetraethylammonium chloride and maleic acid,
+% each as NDI's table writes it, in molar) converts; every chemical names its
+% ChEBI node under the registered name, no NCIm node is written, and the round
+% trip rebuilds v1's NCIm node and v1's own name row by row. A bath of
+% Marder's crustacean cardioactive peptide (no ChEBI node) converts under its
+% registered NCIm node and round-trips.
+% CONTROL: before this table change each of these chemicals was refused by the
+% term check and its bath carried (carry-180): the same bath with one row's
+% node replaced by an unregistered one is still carried.
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+requireNcimRows(testCase);
+v1 = dabBath(otherTablesChemicals());
+[mine, out] = bathOutputs(v1);
+rep = out.deferred_bath_resolution;
+verifyEmpty(testCase, quarantinedBaths(out), 'left quarantined');
+verifyEqual(testCase, rep.baths_resolved, 1, 'not converted');
+verifyEqual(testCase, rep.baths_carried_unregistered_term, 0, 'carried');
+subs = substancesOf(mine);
+src = tableRows(v1.stimulus_bath.mixture_table);
+assertEqual(testCase, numel(src), 12, 'the fixture has 12 rows');
+assertEqual(testCase, numel(subs), numel(src), 'one chemical per row');
+for k = 1:numel(src)
+    w = did2.convert.bathTermCorrections('chemical', src(k).node, src(k).name);
+    verifyTrue(testCase, startsWith(w.node, 'CHEBI:'), [src(k).node ': not mapped']);
+    verifyEqual(testCase, subs{k}.node, w.node, [src(k).name ': the ChEBI node']);
+    verifyEqual(testCase, subs{k}.name, did2.convert.registeredTerm(w.node, '').name, ...
+        [src(k).name ': the registered name']);
+end
+verifyEmpty(testCase, regexp(strjoin(cellfun(@(d) jsonencode(d.toStruct()), mine, ...
+    'UniformOutput', false), ' '), 'NCIm:C', 'once'), 'an NCIm node was written');
+back = did2.convert.roundtrip.stimulus_bath(structs(mine));
+rows = tableRows(back.stimulus_bath.mixture_table);
+assertEqual(testCase, numel(rows), numel(src), 'rows rebuilt');
+for k = 1:numel(src)
+    verifyEqual(testCase, rows(k).node, src(k).node, sprintf('row %d: v1''s node', k));
+    verifyEqual(testCase, rows(k).name, src(k).name, sprintf('row %d: v1''s own name', k));
+end
+r = did2.convert.roundtrip.check(v1, mine);
+verifyFalse(testCase, r.carried);
+verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, describeLost(r));
+verifyEmpty(testCase, r.invented, strjoin(r.invented, ', '));
+verifyEmpty(testCase, r.unplaced, strjoin(r.unplaced, '; '));
+% the NCIm-only chemical
+v1 = dabBath(['ontologyName,name,value,ontologyUnit,unitName' newline ...
+    'NCIm:C0286028,"crustacean cardioactive peptide",1e-06,OM:MolarVolumeUnit,Molar' newline]);
+[mine, out] = bathOutputs(v1);
+verifyEqual(testCase, out.deferred_bath_resolution.baths_resolved, 1, 'CCAP: not converted');
+subs = substancesOf(mine);
+assertEqual(testCase, numel(subs), 1, 'CCAP: one chemical');
+verifyEqual(testCase, subs{1}.node, 'NCIm:C0286028', 'CCAP: the NCIm node');
+r = did2.convert.roundtrip.check(v1, mine);
+verifyFalse(testCase, r.carried, 'CCAP');
+verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, describeLost(r));
+% CONTROL: an unregistered node in the same bath is still refused and carried
+other = dabBath(strrep(otherTablesChemicals(), 'NCIm:C0220874,"maleic acid"', ...
+    'CHEBI:28001,"vancomycin"'));
+verifyNotEqual(testCase, other.stimulus_bath.mixture_table, otherTablesChemicals(), ...
+    'the fixture changed the row');
+[~, out] = bathOutputs(other);
+verifyEqual(testCase, out.deferred_bath_resolution.baths_resolved, 0, 'control: converted');
+verifyEqual(testCase, out.deferred_bath_resolution.baths_carried_unregistered_term, 1, ...
+    'control: not carried for the unregistered term');
+end
+
+function t = otherTablesChemicals()
+% the 12 chemicals added to the table by did-schema #536, v1's nodes and names
+% as NDI's tables write them (dabrowska_mixtures.json, marder_mixtures.json,
+% birren_mixtures.txt at NDI-matlab's locked main)
+t = ['ontologyName,name,value,ontologyUnit,unitName' newline ...
+    'NCIm:C0003968,"ascorbic acid",0.001,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0031890,"picrotoxin",2.5e-05,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0045858,"2-Amino-5-phosphopentanoic acid",5e-05,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0099122,"6-Cyano-7-nitroquinoxaline-2,3-dione",1e-05,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0212364,"clozapine N-oxide",2e-05,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0006686,"calcium chloride",0.013,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C1572489,"magnesium sulfate anhydrous",0.01,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0024472,"magnesium chloride",0.013,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0039705,"tetrodotoxin",1e-07,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0041175,"Tromethamine",0.011,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0145330,"Chloride, Tetraethylammonium",0.02,OM:MolarVolumeUnit,Molar' newline ...
+    'NCIm:C0220874,"maleic acid",0.005,OM:MolarVolumeUnit,Molar' newline];
 end
 
 function testAnUnmappedChemicalCarriesCitingCarry180(testCase)
