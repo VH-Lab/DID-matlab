@@ -214,7 +214,7 @@ verifyNotEqual(testCase, referentOf(out, refs{1}), ...
 % the time model (did-schema #306): dev_local_time is a seconds reading
 % whose origin is the epoch ([time readings have no clock term]: readers
 % derive the clock from origin and owner); the extent is end - start
-v = refs{1}.get('time_reference.value');
+v = refs{1}.get('value');
 verifyEqual(testCase, depValueOf(refs{1}, 'origin_id'), char(did2.document.idOf(epochs{1})), ...
     'a dev_local_time reading has the epoch as its origin');
 verifyEqual(testCase, v.start.seconds, 0);

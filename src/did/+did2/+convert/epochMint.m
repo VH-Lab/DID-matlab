@@ -4221,11 +4221,12 @@ if isFlatBody(b)
             end
         end
     end
+    return;
 end
-% a nested body's other `base` fields are not read: the callers ask them of
-% migrated v2 documents (an epoch's session_id, an acquisition system's
-% name), which are flat; no nested-v2 reader is kept ([no nested v2; layout
-% switch is temporary], did-schema#556)
+% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
+if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
+x = b.base.(name);
+if ischar(x) || isstring(x); v = char(x); end
 end
 
 function tf = isFlatBody(b)

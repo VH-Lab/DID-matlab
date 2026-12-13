@@ -402,12 +402,10 @@ classdef document < handle
             %   [timestamps, entity_type and text_kind], Jess Haley,
             %   2026-12-01: entity.type -> entity_type, "NDI and DID code
             %   first"), else its top-level `type` (a flat document written
-            %   before the rename). [] when DOC is not a flat entity (its
-            %   class chain holds no `entity`; a nested document's
-            %   `entity.type` is not read: no did_v1 class is an `entity`,
-            %   and no nested-v2 reader is kept, [no nested v2; layout
-            %   switch is temporary], did-schema#556) or carries no type.
-            %   DOC is a did2.document or a document struct.
+            %   before the rename), else `entity.type` of a NESTED document.
+            %   [] when DOC is not an entity (its class chain holds no
+            %   `entity`) or carries no type. DOC is a did2.document or a
+            %   document struct.
             %
             %   WHY BY THE DOCUMENT'S SHAPE: as idOf. Which name is read is
             %   the one the document carries, so one reader serves a
@@ -416,9 +414,11 @@ classdef document < handle
                 doc = doc.documentProperties;
             end
             t = [];
-            if ~isstruct(doc) || ~isscalar(doc) || isfield(doc, 'base')
-                return;   % flat only (see above)
-            end
+            % NOT CLASSIFIED (did-schema#556, a question for the team): a
+            % nested `entity.type` is no did_v1 shape, but the validators and
+            % the conversion passes still hand this nested bodies (their
+            % tests and in-pipeline bodies); removing it failed CI run
+            % 49086113894
             e = did2.document.blockOf(doc, 'entity');
             if ~isstruct(e) || ~isscalar(e)
                 return;

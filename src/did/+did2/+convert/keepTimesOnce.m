@@ -49,11 +49,12 @@ function c = timeContent(b)
 % what a time states: its time_reference block and its edges other than the
 % session's (the creation time may differ between the writers of one time)
 c = struct('time', [], 'edges', {{}});
-% a FLAT time (did-schema #414): its time_reference fields are its top
-% level, beside the envelope, which is set aside. A nested `time_reference`
-% block is not read ([no nested v2; layout switch is temporary]: "no
-% nested-v2 reader is kept"; did-schema#556).
-if ~isfield(b, 'base') && isfield(b, 'id')
+% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
+if isfield(b, 'time_reference')
+    c.time = b.time_reference;
+elseif ~isfield(b, 'base') && isfield(b, 'id')
+    % a FLAT time (did-schema #414): its time_reference fields are its top
+    % level, beside the envelope, which is set aside as `base` is above
     c.time = rmfield(b, intersect(fieldnames(b), ...
         {'id', 'creation_timestamp', 'document_creation_timestamp', 'document_class', ...
         'depends_on', 'files', 'file'}));

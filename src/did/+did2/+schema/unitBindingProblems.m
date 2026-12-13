@@ -18,10 +18,10 @@ function problems = unitBindingProblems(s, registry)
 %     - a VALUE CELL (a struct with `source_unit` and no `variable`) under a
 %       block's `value` (the value kind's block, e.g. time.value): the
 %       statement's variable (statement.variable).
-%   document_class, depends_on, file and files are not read. S is a FLAT
-%   v2 document: its top-level fields stand for the blocks and its own
-%   `variable` for statement.variable (the nested-v2 walk was removed,
-%   did-schema#556).
+%   document_class, depends_on, base, file and files are not read. A FLAT
+%   document (top-level `id`, no `base` block) is read the same way, its
+%   top-level fields standing for the blocks and its own `variable` for
+%   statement.variable.
 %
 %   See also did2.schema.unitInSet, did2.schema.cache/validateDocument.
 
@@ -42,6 +42,11 @@ if ~isstruct(s) || ~isscalar(s) || ~isstruct(registry) ...
         || ~isfield(registry, 'unit_bindings') || isempty(registry.unit_bindings)
     return;
 end
+stmtVar = [];
+st = did2.document.blockOf(s, 'statement');   % either layout (did-schema #414)
+if isstruct(st) && isscalar(st) && isfield(st, 'variable')
+    stmtVar = st.variable;
+end
 % the value cell's name: `value`, or the kind's own name where the schema
 % names the cell for its kind ([a quantity cell is named for its kind],
 % Jess Haley, 2026-12-02; did2.schema.cache/valueCellField)
@@ -53,12 +58,26 @@ try
     end
 catch
 end
-% a v2 document is FLAT (did-schema #414): its fields are its top level, so
-% the statement's `variable` and the value kind's cell are too. The walk
-% over a nested document's blocks was removed ([no nested v2; layout switch
-% is temporary]: "no nested-v2 reader is kept"; did-schema#556); a did_v1
-% document declares no unit bindings.
-problems = flatProblems(s, registry, cellName);
+if ~isfield(s, 'base') && isfield(s, 'id')
+    % a FLAT document (did2.document.idOf): its fields are its top level,
+    % so the statement's `variable` and the value kind's cell are too
+    problems = flatProblems(s, registry, cellName);
+    return;
+end
+% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
+skip = {'document_class', 'depends_on', 'base', 'file', 'files'};
+blocks = fieldnames(s);
+for k = 1:numel(blocks)
+    b = blocks{k};
+    if any(strcmp(b, skip))
+        continue;
+    end
+    problems = [problems, entries(s.(b), b, registry)]; %#ok<AGROW>
+    if ~strcmp(b, 'statement') && ~isempty(stmtVar) && isstruct(s.(b)) ...
+            && isscalar(s.(b)) && isfield(s.(b), cellName)
+        problems = [problems, valueCells(s.(b).(cellName), [b '.' cellName], stmtVar, registry)]; %#ok<AGROW>
+    end
+end
 end
 
 % ===================== walkers =============================================
