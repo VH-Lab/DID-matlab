@@ -53,8 +53,16 @@ end
 if isempty(path)
     return;
 end
-chain = cache.documentChain(className, options.ValueKind);
-[cellName, ~, cellOwner] = cache.valueCellField(className, options.ValueKind);
+try
+    chain = cache.documentChain(className, options.ValueKind);
+    [cellName, ~, cellOwner] = cache.valueCellField(className, options.ValueKind);
+catch
+    % no loaded schema can read CLASSNAME (a struct-only caller with no
+    % DID_SCHEMA_PATH): PATH as given. Until the nested-v2 code was removed
+    % (did-schema #414) such a cache read as nested, which also left PATH
+    % unchanged; the flat name needs the class's declarations.
+    return;
+end
 seg = strsplit(path, '.');
 if numel(seg) >= 2
     block = stripIndex(seg{1});
