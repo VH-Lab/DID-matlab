@@ -203,9 +203,11 @@ doc = did2.build.statement('observation', did.ido.unique_id(), ...
     'TimeReferenceIds', {did.ido.unique_id()}, 'SessionId', sid, ...
     'ValueKind', 'logical', 'SchemaCache', c);
 c.validateDocument(doc);   % the built cell is valid
+[~, ~, cellName] = c.valueCellIn(doc);   % the cell under the name the schema gives it
+assertNotEmpty(testCase, cellName, 'the built document holds no value cell');
 for w = 1:size(wrong, 1)
     bad = doc;
-    bad.logical = wrong{w, 1};
+    bad.(cellName) = wrong{w, 1};
     verifyError(testCase, @() c.validateDocument(bad), ...
         'did2:validation:typeMismatch', wrong{w, 2});
 end

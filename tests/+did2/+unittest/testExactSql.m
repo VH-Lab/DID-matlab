@@ -111,7 +111,7 @@ expected = {};
 for k = 1:numel(testCase.TestData.docs)
     d = testCase.TestData.docs{k};
     if q.matches(d)
-        expected{end+1} = d.get('name'); %#ok<AGROW>
+        expected{end+1} = nameOf(d); %#ok<AGROW>
     end
 end
 verifyEqual(testCase, fast, checked, 'skipping the recheck changed the answer');
@@ -120,8 +120,18 @@ names = fast;
 end
 
 function n = namesOf(docs)
-n = sort(cellfun(@(d) char(d.get('name')), docs, 'UniformOutput', false));
+n = sort(cellfun(@(d) nameOf(d), docs, 'UniformOutput', false));
 if isempty(n); n = {}; end
+end
+
+function n = nameOf(d)
+% a flat v2 document's `name`, or the carried did_v1 document's base.name
+s = d.toStruct();
+if isfield(s, 'name')
+    n = char(s.name);
+else
+    n = char(s.base.name);
+end
 end
 
 % ---- exact operators ----
@@ -224,7 +234,7 @@ for k = 1:numel(docs)
         e = d(j);
         if isfield(e, 'document_id'); v = e.document_id; else; v = e.value; end
         if (isequal(names, '*') || any(strcmp(e.name, names))) && ~isempty(v)
-            want(end+1) = struct('doc_id', char(s.base.id), 'name', char(e.name), ...
+            want(end+1) = struct('doc_id', char(did2.document.idOf(s)), 'name', char(e.name), ...
                 'document_id', char(v)); %#ok<AGROW>
         end
     end
@@ -283,12 +293,14 @@ for k = 1:min(numel(got), numel(docs))
 end
 end
 
-% ---- json_extract on a block no stored chain contains ----
+% ---- json_extract on a field no class declares ----
 
-function testABlockNoStoredChainHasIsExact(testCase)
-% a block named by no stored document's class chain is never reshaped by
-% rehydrate, so a text match on it read with json_extract is exact; a block
-% of a stored chain is not (demoA.tags, a string list, can be reshaped)
+function testATextMatchReadFromTheBodyIsRechecked(testCase)
+% a text match read with json_extract is never exact: a flat document has no
+% block whose absence could make it so (did2.database.compileQuery; every v2
+% document is flat, [no nested v2; layout switch is temporary], Jess Haley,
+% 2026-12-01). Until 2026-12-12 a nested block no stored chain held was
+% read exactly; that layout's code is removed.
 db = testCase.TestData.db;
 d = did2.document.blank('demoA');
 d = d.set('session_id', 'sessC');
@@ -297,12 +309,12 @@ s = d.toStruct();
 s.oldblock = struct('variable', struct('name', 'class label'));
 db.add({did2.document(s)}, 'Validate', false);
 testCase.TestData.docs{end+1} = did2.document(s);
-verifyEqual(testCase, check(testCase, did2.query('oldblock.variable.name', 'exact_string', 'class label'), true), ...
+verifyEqual(testCase, check(testCase, did2.query('oldblock.variable.name', 'exact_string', 'class label'), false), ...
     {'old'});
-check(testCase, did2.query('oldblock.variable.name', 'exact_string', 'other'), true);
+check(testCase, did2.query('oldblock.variable.name', 'exact_string', 'other'), false);
 check(testCase, did2.query('', 'isa', 'demoA') & ...
     (did2.query('value', 'exact_string', 'alpha') | ...
-     did2.query('oldblock.variable.name', 'exact_string', 'class label')), true);
+     did2.query('oldblock.variable.name', 'exact_string', 'class label')), false);
 check(testCase, did2.query('tags', 'exact_string', 'green'), false);
 end
 
@@ -516,16 +528,16 @@ mksqlite(dbid, ['CREATE TABLE queryable_scalar_elem (' ...
     'value_text TEXT,' ...
     'value_num REAL,' ...
     'value_raw)']);
-p = 'numblock.x';
+p = 'x';   % a flat document's top-level field
 ids = {'n5', 'nNeg', 'nText', 'nArray', 'nNone'};
 values = {5, -3, 'abc', [1 2], []};       % what the body holds
 stored = {5, -3, 'abc', '[1,2]', []};     % what the sidecar holds ([] = no row)
 bodies = cell(1, numel(ids));
 for k = 1:numel(ids)
     if strcmp(ids{k}, 'nNone')
-        bodies{k} = struct('numblock', struct('y', 1));
+        bodies{k} = struct('y', 1);
     else
-        bodies{k} = struct('numblock', struct('x', values{k}));
+        bodies{k} = struct('x', values{k});
     end
     mksqlite(dbid, 'INSERT INTO documents (id, body) VALUES (?, ?)', ids{k}, jsonencode(bodies{k}));
     if ~isempty(stored{k})

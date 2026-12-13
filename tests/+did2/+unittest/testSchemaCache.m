@@ -439,7 +439,7 @@ entry = info.scalar(strcmp(paths, 'reading.volts'));
 verifyEqual(testCase, numel(entry), 1);
 verifyEqual(testCase, entry.type, 'double');
 verifyEqual(testCase, entry.affinity, 'REAL');
-verifyEqual(testCase, entry.column, 'q_democell_reading_volts');
+verifyEqual(testCase, entry.column, 'q_reading_volts');   % a flat path: no class block
 unitEntry = info.scalar(strcmp(paths, 'reading.source_unit'));
 verifyEqual(testCase, unitEntry.affinity, 'TEXT');
 end

@@ -67,7 +67,7 @@ function testIdOfAndBlockOfReadTheFields(testCase)
 f = docOf(testCase, 'unit entity');
 verifyEqual(testCase, did2.document.idOf(f), testCase.TestData.ids.unit);
 verifyEqual(testCase, did2.document.blockOf(f, 'entity').local_identifier, 'unit 1');
-verifyEqual(testCase, did2.document.blockOf(f, 'entity').type.node, 'CL:0000000');
+verifyEqual(testCase, did2.document.entityTypeOf(f).node, 'CL:0000000');   % `entity_type` or `type`
 f = docOf(testCase, 'spike-time observation');
 verifyEqual(testCase, did2.document.blockOf(f, 'statement').variable.node, 'GO:0001508');
 verifyEmpty(testCase, did2.document.blockOf(f, 'entity'), ...
@@ -103,8 +103,14 @@ function testKeepTimesOnceSetsAsideEitherCreationTimestampName(testCase)
 % (siblings first). A copy written under the new name at another time is
 % still the same time.
 t = docOf(testCase, 'time');
-renamed = rmfield(t, 'creation_timestamp');
-renamed.document_creation_timestamp = '2026-12-09T08:00:00.000Z';
+% the other name than the one the loaded schema writes
+if isfield(t, 'creation_timestamp')
+    renamed = rmfield(t, 'creation_timestamp');
+    renamed.document_creation_timestamp = '2026-12-09T08:00:00.000Z';
+else
+    renamed = rmfield(t, 'document_creation_timestamp');
+    renamed.creation_timestamp = '2026-12-09T08:00:00.000Z';
+end
 kept = did2.convert.keepTimesOnce({t, renamed});
 verifyNumElements(testCase, kept, 1, ...
     'the creation time is set aside under either name');

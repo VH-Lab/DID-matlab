@@ -371,7 +371,7 @@ end
 function testBuildFillsAReference(testCase)
 % qualified by the declaring class: a bare 'value.strength' reads its first
 % segment as the chain class `value` (fieldDef), which declares no strength
-v = did2.build.composite('mixture', 'value.strength', ...
+v = did2.build.composite('mixture', 'mixture.value.strength', ...
     struct('molar', 0.001, 'source_value', 1));
 verifyEqual(testCase, v.molar, 0.001);
 verifyEqual(testCase, v.source_value, 1);
