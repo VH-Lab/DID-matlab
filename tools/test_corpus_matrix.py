@@ -19,6 +19,7 @@ sys.path.insert(0, HERE)
 import corpus_matrix as cm  # noqa: E402
 
 WORKFLOW = os.path.join(REPO, ".github", "workflows", "test-code.yml")
+CORPUS_WORKFLOW = os.path.join(REPO, ".github", "workflows", "test-corpus.yml")
 
 
 def fake_repo(names):
@@ -217,6 +218,101 @@ class TestWorkflowWiring(unittest.TestCase):
         needs = doc["jobs"]["aggregate"]["needs"]
         self.assertIn("corpus", needs)
         self.assertFalse(doc["jobs"]["corpus"]["strategy"]["fail-fast"])
+
+
+class TestSelect(unittest.TestCase):
+    """test-corpus.yml's selection (VH-Lab/DID-matlab #658: a bare dispatch,
+    run 49097960983, ran Soph unsharded and hit the 6-hour limit)."""
+
+    NAMES = ["20211116", "B", "Dab", "JH", "PRED", "Soph"]
+
+    def test_empty_selection_is_every_corpus_not_paused(self):
+        for raw in ("", "  ", " , ", None):
+            self.assertEqual(cm.select(self.NAMES, raw),
+                             ["20211116", "B", "Dab", "JH", "PRED"])
+
+    def test_the_real_tree_selects_five_and_not_soph(self):
+        picked = cm.select(cm.discover(), "")
+        self.assertNotIn("Soph", picked)
+        self.assertEqual(picked, ["20211116", "B", "Dab", "JH", "PRED"])
+
+    def test_named_corpora_keep_order_and_drop_repeats(self):
+        self.assertEqual(cm.select(self.NAMES, "PRED,Dab  PRED"),
+                         ["PRED", "Dab"])
+
+    def test_unknown_name_is_an_error(self):
+        with self.assertRaises(SystemExit) as e:
+            cm.select(self.NAMES, "PRED Bogus")
+        self.assertIn("Bogus", str(e.exception))
+
+    def test_paused_name_is_refused_and_points_at_the_sharded_workflow(self):
+        with self.assertRaises(SystemExit) as e:
+            cm.select(self.NAMES, "PRED Soph")
+        self.assertIn(cm.SOPH_WORKFLOW, str(e.exception))
+
+    def test_cli_writes_the_matrix(self):
+        with tempfile.TemporaryDirectory() as d:
+            gho = os.path.join(d, "out")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                cm.main(["select", "--corpora", "", "--github-output", gho])
+            with open(gho) as fh:
+                self.assertEqual(
+                    fh.read(),
+                    'matrix=["20211116","B","Dab","JH","PRED"]\n')
+            out = buf.getvalue()
+            self.assertTrue(out.startswith("DENOMINATOR: 6 corpus test file(s), "
+                                           "1 paused"), out)
+            self.assertIn("PAUSED (not run here, not measured", out)
+
+
+class TestCorpusWorkflowSelect(unittest.TestCase):
+    """test-corpus.yml takes its corpus list from the tool, never its own."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(CORPUS_WORKFLOW) as fh:
+            cls.text = fh.read()
+        cls.lines = cls.text.split("\n")
+
+    def job(self, name):
+        start = [i for i, ln in enumerate(self.lines) if ln == "  %s:" % name]
+        self.assertEqual(len(start), 1, "job %s" % name)
+        s = start[0]
+        e = next((i for i in range(s + 1, len(self.lines))
+                  if re.match(r"^  \S.*:\s*$", self.lines[i])), len(self.lines))
+        return "\n".join(ln for ln in self.lines[s:e]
+                         if not ln.lstrip().startswith("#"))
+
+    def test_select_runs_the_tool_on_a_checkout(self):
+        sel = self.job("select")
+        self.assertIn("actions/checkout@", sel)
+        self.assertIn('tools/corpus_matrix.py select --corpora "$CORPORA"', sel)
+        self.assertIn("CORPORA: ${{ inputs.corpora }}", sel)
+        self.assertIn('--github-output "$GITHUB_OUTPUT"', sel)
+
+    def test_select_keeps_no_corpus_list_of_its_own(self):
+        sel = self.job("select")
+        for n in cm.discover():
+            self.assertNotRegex(sel, r"\b%s\b" % re.escape(n),
+                                "select job names corpus %s itself" % n)
+
+    def test_corpus_matrix_is_the_select_output(self):
+        self.assertIn("corpus: ${{ fromJSON(needs.select.outputs.matrix) }}",
+                      self.job("corpus"))
+
+    def test_yaml_select_job(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML not installed -- YAML cross-check NOT RUN")
+        doc = yaml.safe_load(self.text)
+        steps = doc["jobs"]["select"]["steps"]
+        pick = [s for s in steps if s.get("id") == "pick"]
+        self.assertEqual(len(pick), 1)
+        self.assertIn("corpus_matrix.py select", pick[0]["run"])
+        self.assertTrue(any("actions/checkout" in s.get("uses", "")
+                            for s in steps[:steps.index(pick[0])]))
 
 
 class TestNdiRefFallback(unittest.TestCase):
