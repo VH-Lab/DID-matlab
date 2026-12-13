@@ -113,7 +113,6 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %                             `coordinate_system_id`
 %     value                   a standalone value document: the statements and
 %                             relations naming it by `value_id`
-%     purpose                 a purpose: its interactions (`interaction_id`)
 %     owner                   a data body: its owner's sessions (`owner_id`)
 %     base.session_id         a document carried whole as v1
 %   A migration document has no session.
@@ -228,8 +227,8 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   statements (interactions and assertions) naming it by
 %   `coordinate_system_id`; a standalone value document (a `value` that is
 %   not a statement) those of the statements and relations naming it by
-%   `value_id`; a purpose those of the interactions its `interaction_id`
-%   names. A data body owned by a value document takes the value's sessions
+%   `value_id`. (`purpose` retired: [purpose retires], Jess Haley,
+%   2026-12-11, did-schema did_v2_go_forward_class_audit.md.) A data body owned by a value document takes the value's sessions
 %   ([a body owned by a value follows the value]). A data body or a
 %   standalone value naming a method by `method_id`, or a coordinate_system
 %   by `coordinate_system_id`, is a user of it too, so the method or
@@ -562,7 +561,7 @@ end
 
 % 10. a method or coordinate_system: the sessions of what names it (a
 % statement, a data body or a standalone value: [a body or value passes its
-% sessions to what it names]); a purpose: its interactions'
+% sessions to what it names])
 for kX = find(ismember(kinds, {'method', 'coordinate_system'}) & compute)
     read(kX, ['in:' ids{kX}]);
 end
@@ -570,15 +569,6 @@ usedBy('method_id', {'interaction', 'dated_manipulation', 'data_body', 'value'},
 usedBy('coordinate_system_id', {'interaction', 'dated_manipulation', 'assertion', ...
     'data_body', 'value'}, ...
     'coordinate_system');
-for kX = find(strcmp(kinds, 'purpose') & compute)
-    intX = edgeTargets(docs(kX), 'interaction_id');
-    for jX = 1:numel(intX)
-        iX = lookupFor(kX, intX{jX});
-        if iX > 0 && any(strcmp(kinds{iX}, {'interaction', 'dated_manipulation'}))
-            addFrom(kX, iX, 'purpose');
-        end
-    end
-end
 
 % 11. a document carried whole as v1: its base.session_id
 for kX = find(strcmp(kinds, 'v1') & compute)
@@ -1305,8 +1295,6 @@ elseif any(strcmp(chain, 'method'))
     kind = 'method';
 elseif any(strcmp(chain, 'coordinate_system'))
     kind = 'coordinate_system';
-elseif any(strcmp(chain, 'purpose'))
-    kind = 'purpose';
 elseif any(strcmp(chain, 'migration'))
     kind = 'migration';
 elseif any(strcmp(chain, 'value')) && ~any(strcmp(chain, 'statement'))
@@ -1340,7 +1328,7 @@ switch kind
         s = 8;
     case 'data_body'
         s = 9;
-    case {'method', 'coordinate_system', 'purpose'}
+    case {'method', 'coordinate_system'}
         s = 10;
     case 'v1'
         s = 11;
