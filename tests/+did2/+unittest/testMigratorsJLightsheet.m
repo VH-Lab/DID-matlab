@@ -47,6 +47,17 @@ end
 function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, ...
     'skipping the lightsheet migrator tests');
+% The v1 lightsheet shape is read where carried v1 is validated now (Decided by
+% Jess Haley, 2026-10-27 [carried v1 validates against NDI templates]): NDI's v1
+% templates (did2.schema.v1Templates: DID_NDI_TEMPLATE_PATH, else $NDI_MATLAB),
+% else DID-matlab's flat copy of them, tests/+did2/fixtures/ndi_templates.
+% did-schema no longer holds the lightsheet_zarr_* tombstones
+% (VH-Lab/DID-matlab#653).
+if ~did2.schema.v1Templates().present
+    prev = getenv('DID_NDI_TEMPLATE_PATH');
+    testCase.addTeardown(@() setenv('DID_NDI_TEMPLATE_PATH', prev));
+    setenv('DID_NDI_TEMPLATE_PATH', fixtureTemplateRoot());
+end
 end
 
 function teardownOnce(testCase)
@@ -54,6 +65,29 @@ did2.unittest.helpers.restoreSchemaPath(testCase);
 end
 
 % ===================== the pyramid =========================================
+
+function testTheFixturesHaveTheV1TemplatesShape(testCase)
+% The fixtures below are the writer's (makePyramid / makeOneLevel /
+% makeSourceFile). Carried v1 is validated against NDI's v1 templates (Decided
+% by Jess Haley, 2026-10-27 [carried v1 validates against NDI templates]), so
+% each fixture's property block holds exactly the fields its template
+% declares, and names only edges the template declares (VH-Lab/DID-matlab#653).
+assumeV1Template(testCase, {'lightsheetZarrPyramid', 'lightsheetZarrLevel', 'fileReference'});
+T = did2.schema.v1Templates();
+fixtures = {writerPyramidV1(), levelV1(0, 'none', 'raw', 4, 'manifest'), ...
+    fileReferenceV1('fref_store_1')};
+for k = 1:numel(fixtures)
+    v1 = fixtures{k};
+    cls = v1.document_class.class_name;
+    t = T.byClass(cls);
+    verifyEqual(testCase, sort(fieldnames(v1.(cls)))', sort(t.blocks.(cls)), ...
+        sprintf('%s: the fixture''s fields are not the template''s (%s)', cls, T.root));
+    edges = {v1.depends_on.name};
+    verifyEmpty(testCase, setdiff(edges, t.edges), ...
+        sprintf('%s: an edge the template does not declare', cls));
+end
+end
+
 
 function testPyramidBecomesAnIntensityObservationWithItsIdPreserved(testCase)
 assumeCompositionSchema(testCase);
@@ -127,7 +161,7 @@ function testTheStoreRecordBecomesTheObservationsUnheldBody(testCase)
 % recorded by location and not ingested, no content_hash, the checksum in
 % `notes`; nothing transient left on the observation; no orphans.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 p = pyramidV1();
 batch = {p, fileReferenceV1('fref_store_1'), levelV1(0, 'none', 'raw', 4, 'manifest')};
 [out, rep] = runWithPass(batch);
@@ -225,7 +259,7 @@ function testASmartSpimFolderBecomesTheObservationsUnheldTiffBody(testCase)
 % opaque_body of the observation in the same fold: the record's id, format
 % TIFF, no keys, `redundant` false.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 p = smartSpimPyramidV1();
 fr = fileReferenceV1('fref_store_1');
 fr.fileReference.filename = 'brain7_tiles';
@@ -340,7 +374,7 @@ end
 function testAnEmptyLabelLeavesNoNotesAfterThePass(testCase)
 % The label part is empty: once the pass moves the name out, `notes` goes.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 p = pyramidV1();
 p.lightsheetZarrPyramid.label = '';
 [out, rep] = runWithPass({p, fileReferenceV1('fref_store_1')});
@@ -529,10 +563,17 @@ end
 
 function testThePassAnchorsTheObservationDuringTheSession(testCase)
 % Point 1 (Jess 2026-10-14, option A): the batch pass finds the session
-% document for the observation's base.session_id and mints ONE
-% relative_time_reference 'intervalDuring' it; the marker is gone; no orphans.
+% document for the observation's base.session_id and points the observation
+% at ONE time "during" it; the marker is gone; no orphans. That time is the
+% time model's (did-schema #306): Decided by Jess Haley, 2026-12-02 [old time
+% classes retire as the new value lands] retired `relative_time_reference`,
+% and [each time writer writes the new shape] made it the session's one
+% `time_reference`, framed by the session (`frame_id`) and "within" it
+% (origin_relation RO:0002092; did2.convert.sessionTime). This test asserted
+% a relative_time_reference whose referent_id is the session and whose
+% relation is time:intervalDuring until VH-Lab/DID-matlab#653.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'relative_time_reference');
+did2.unittest.helpers.timeModelSchema(testCase);
 sess = sessionEntity();
 [out, rep] = runWithPass({pyramidV1(), sess});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
@@ -547,9 +588,10 @@ trs = edgeAll(obs, 'time_reference_id');
 verifyNumElements(testCase, trs, 1, 'exactly one time reference');
 ref = pickById(out, trs{1});
 verifyNotEmpty(testCase, ref, 'the time reference is in the batch');
-verifyEqual(testCase, ref.document_class.class_name, 'relative_time_reference');
-verifyEqual(testCase, edge(ref, 'referent_id'), sess.base.id, 'measured against the session document');
-verifyEqual(testCase, ref.relative_time_reference.value.relation.node, 'time:intervalDuring');
+verifyEqual(testCase, ref.document_class.class_name, 'time_reference');
+verifyEqual(testCase, edgeAll(ref, 'frame_id'), {sess.base.id}, 'framed by the session document');
+tr = did2.document.blockOf(ref, 'time_reference');
+verifyEqual(testCase, tr.origin_relation.node, 'RO:0002092', 'within the session');
 verifyEqual(testCase, edge(obs, did2.convert.mintSessionDuring('marker')), '', ...
     'the transient marker is removed');
 ref2 = did2.validate.references(out.migrated, 'KnownIds', [{'subj_ls_1', 'elem_scope_1'}, ...
@@ -574,7 +616,7 @@ end
 
 function testAFileReferenceNamedByNoPyramidStaysAPassthrough(testCase)
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 [out, rep] = runWithPass({fileReferenceV1('fref_other_1')});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, rep.store_records_seen, 1);
@@ -802,7 +844,10 @@ function testALevelsBodyKeepsTheLevelsId(testCase)
 % it keeps the v1 level document's base.id, for every level that holds bytes,
 % through the batch pass too; and nothing in the batch dangles.
 assumeCompositionSchema(testCase);
-assumeClass(testCase, 'relative_time_reference');
+% the session in the batch gets the time model's session time (did-schema #306,
+% [old time classes retire as the new value lands]; relative_time_reference
+% was asked for here until VH-Lab/DID-matlab#653)
+did2.unittest.helpers.timeModelSchema(testCase);
 lvl0 = levelV1(0, 'none', 'raw', 4, 'manifest');
 lvl1 = levelV1(1, 'mean', 'blosc-zstd', 4, 'manifest');
 out = runJ(lvl0);
@@ -1029,17 +1074,6 @@ verifyTrue(testCase, isfield(did2.document.blockOf(obs, 'interaction'), 'method'
     [msg ': method is declared by `interaction`, the path NDI queries']);
 end
 
-function assumeClass(testCase, className)
-arguments
-    testCase (1,1) matlab.unittest.TestCase
-    className {mustBeText}
-end
-
-cache = did2.schema.cache.shared();
-assumeTrue(testCase, cache.hasClass(className), ...
-    sprintf('DID_SCHEMA_PATH lacks %s.', className));
-end
-
 function v = blockField(d, name)
 %BLOCKFIELD The value of field NAME in whichever property block holds it.
 arguments
@@ -1062,11 +1096,15 @@ end
 function assumeCompositionSchema(testCase)
 %ASSUMECOMPOSITIONSCHEMA Skip unless the schema has what these targets need:
 %   statements by composition (an `observation` that takes a value kind, and
-%   `intensity`), the two body classes, and the lightsheet v1 tombstones.
+%   `intensity`), the two body classes and `entity`; and unless the v1
+%   lightsheet shape can be read, from NDI's v1 templates (assumeV1Template).
+%   The v1 classes are not asked of DID_SCHEMA_PATH: did-schema deleted its v1
+%   tombstones (Decided by Jess Haley, 2026-10-27 [carried v1 validates against
+%   NDI templates]), so asking it filtered every test here
+%   (VH-Lab/DID-matlab#653).
 try
     cache = did2.schema.cache.shared();
-    need = {'observation', 'intensity', 'sampled_body', 'opaque_body', ...
-        'entity', 'lightsheet_zarr_pyramid', 'lightsheet_zarr_level'};
+    need = {'observation', 'intensity', 'sampled_body', 'opaque_body', 'entity'};
     missing = need(~cellfun(@(c) cache.hasClass(c), need));
     hasKind = cache.hasClass('observation') && ~isempty(cache.valueKindRule('observation'));
 catch err
@@ -1078,6 +1116,28 @@ assumeEmpty(testCase, missing, sprintf( ...
     strjoin(missing, ', ')));
 assumeTrue(testCase, hasKind, ...
     'DID_SCHEMA_PATH predates statements by composition (observation takes no value kind).');
+assumeV1Template(testCase, {'lightsheetZarrPyramid', 'lightsheetZarrLevel'});
+end
+
+function assumeV1Template(testCase, classNames)
+%ASSUMEV1TEMPLATE Skip unless NDI's v1 templates (did2.schema.v1Templates) hold
+%   every class in CLASSNAMES, by NDI's own camelCase class_name.
+arguments
+    testCase (1,1) matlab.unittest.TestCase
+    classNames {mustBeA(classNames, 'cell')}
+end
+
+T = did2.schema.v1Templates();
+assumeTrue(testCase, T.present, sprintf( ...
+    'no NDI v1 templates are readable (root "%s"): the v1 lightsheet shape cannot be read.', T.root));
+missing = classNames(~cellfun(@(c) isKey(T.byClass, c), classNames));
+assumeEmpty(testCase, missing, sprintf('the NDI v1 templates at %s lack %s.', ...
+    T.root, strjoin(missing, ', ')));
+end
+
+function root = fixtureTemplateRoot()
+%FIXTURETEMPLATEROOT DID-matlab's flat copy of NDI's v1 templates.
+root = fullfile(fileparts(fileparts(mfilename('fullpath'))), 'fixtures', 'ndi_templates');
 end
 
 function msg = reasonsOf(out)
@@ -1315,7 +1375,7 @@ f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
 verifyEqual(testCase, sort({f.field}), {'pyramid_name', 'pyramid_type'}, ...
     'name and type are carried fields until the pass places them ([notes are not storage])');
 % the store body is built from the fileReference record, so the batch needs it
-assumeClass(testCase, 'file_reference');
+assumeV1Template(testCase, {'fileReference'});
 [out, ~] = runWithPass({writerPyramidV1(), fileReferenceV1('fref_store_1')});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 bodies = pickByClass(out, 'opaque_body');
