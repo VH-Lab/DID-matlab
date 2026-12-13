@@ -35,7 +35,13 @@ function [names, rows] = noMigratorCarryRows(v1Name)
 %   Jess Haley, 2026-12-09 [bootstrap classes carried for now], "I think #503
 %   being carried for now makes sense": carried whole as v1 and counted
 %   (carry-204) until a V_eta target is decided (did-schema #503). Without a
-%   row here v1_to_v2 quarantined it (no migrator).
+%   row here v1_to_v2 quarantined it (no migrator). Then Decided by Jess
+%   Haley, 2026-12-10 [bootstrap speed tuning waits for a dataset]: "neither
+%   class gets a V_eta target now; both stay carried whole ... until a
+%   dataset that holds them is imported". So carry-204 is awaiting_home: under
+%   [corpora first] the document stays readable as v1 and the migration
+%   report lists it by id, why 'waits for its v2 home' (the v1_to_v2 note is
+%   '[carry-204] awaiting_home: ...').
 %
 %   NOT LISTED since 2026-12-11: hartley_reverse_correlation,
 %   reverse_correlation and speed_tuning_bootstrap, which this table carried

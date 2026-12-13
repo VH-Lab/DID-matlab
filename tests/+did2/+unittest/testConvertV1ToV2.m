@@ -630,6 +630,30 @@ for c = {'speedtuning_bootstrap_calc'}
 end
 end
 
+function testTheBootstrapCalculationIsReportedByIdAsDeferred(testCase)
+% [bootstrap speed tuning waits for a dataset] (Jess Haley, 2026-12-10,
+% did-schema #503): "neither class gets a V_eta target now; both stay carried
+% whole under carry-203 and carry-204 ... until a dataset that holds them is
+% imported"; with [corpora first] (Jess Haley, 2026-12-11) its documents "stay
+% readable in v1 and the run reports them". A v1 `speedtuning_bootstrap_calc`
+% is carried as its untouched v1 source, its note citing carry-204 as
+% awaiting_home, and the migration report lists it by id, why 'waits for its
+% v2 home', with the documents it read as the denominator.
+v1 = makeV1Skeleton('speedtuning_bootstrap_calc');
+v1.base.id = 'aabb1122ccdd3344_00000000000000b4';
+v1.speedtuning_bootstrap_calc = struct('foo', 'bar');
+v1 = jsondecode(jsonencode(v1));
+[carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+verifyEmpty(testCase, out.quarantine, 'quarantined');
+verifyTrue(testCase, carried, 'not carried as the untouched v1 source');
+verifyTrue(testCase, contains(notes, '[carry-204] awaiting_home: '), notes);
+rep = did2.convert.migrationReport('collect', out.migrated);
+verifyEqual(testCase, rep.counts.documents, 1, 'the denominator');
+verifyEqual(testCase, rep.counts.not_migrated, 1);
+verifyEqual(testCase, {rep.not_migrated.document_id}, {v1.base.id});
+verifyEqual(testCase, {rep.not_migrated.why}, {'waits for its v2 home'});
+end
+
 function restore = setTemplates(testCase)
 prev = getenv('DID_NDI_TEMPLATE_PATH');
 testCase.addTeardown(@() setenv('DID_NDI_TEMPLATE_PATH', prev));
