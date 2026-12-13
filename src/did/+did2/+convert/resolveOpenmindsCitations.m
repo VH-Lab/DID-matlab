@@ -1703,7 +1703,10 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
-for name = {'creation_timestamp', 'datestamp'}
+% serves a did_v1 body (a pre-migration body keeps `base.datestamp`); a
+% nested v2 body's `base.creation_timestamp` is not read ([no nested v2;
+% layout switch is temporary], did-schema#556)
+for name = {'datestamp'}
     f = name{1};
     if isfield(body.base, f) && ~isempty(body.base.(f))
         ts = body.base.(f);

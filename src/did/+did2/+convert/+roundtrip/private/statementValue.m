@@ -26,19 +26,8 @@ if isstruct(doc) && isscalar(doc) && ~isfield(doc, 'base') && isfield(doc, 'id')
         kind = k;
         value = v;
     end
-    return;
 end
-skip = {'document_class', 'base', 'depends_on', 'statement', 'observation', ...
-    'assertion', 'manipulation', 'calculation', 'interaction', 'files', 'file'};
-fns = fieldnames(doc);
-for k = 1:numel(fns)
-    f = fns{k};
-    if any(strcmp(f, skip)); continue; end
-    b = doc.(f);
-    if isstruct(b) && isscalar(b) && isfield(b, 'value')
-        kind = f;
-        value = b.value;
-        return;
-    end
-end
+% a nested document's blocks are not scanned: a statement is a V_eta class,
+% and no nested-v2 reader is kept ([no nested v2; layout switch is
+% temporary], did-schema#556)
 end

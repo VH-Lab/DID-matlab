@@ -31,9 +31,8 @@ classdef document < handle
     %       validate     - validate this document against its schema.
     %
     %   did2.document Static Methods:
-    %       idOf         - a document's id in either layout: `id` (flat v2),
-    %                      else `base.id` (nested: did_v1, and v2 until
-    %                      did-schema switches to the flat layout).
+    %       idOf         - a document's id in either shape: `id` (flat v2),
+    %                      else `base.id` (a carried did_v1 document).
     %       setIdOf      - a document struct with its id replaced, where
     %                      its layout keeps it (`id` or `base.id`).
     %       blockOf      - the fields of one class of a document in either
@@ -319,6 +318,7 @@ classdef document < handle
                 id = char(doc.id);
             elseif isfield(doc, 'base') && isstruct(doc.base) && isscalar(doc.base) ...
                     && isfield(doc.base, 'id')
+                % serves carried did_v1 documents, which keep `base.id` (did-schema#556)
                 id = char(doc.base.id);
             end
         end
@@ -338,6 +338,7 @@ classdef document < handle
             if ~isfield(doc, 'base') && isfield(doc, 'id')
                 doc.id = id;
             else
+                % serves carried did_v1 documents, which keep `base.id` (did-schema#556)
                 doc.base.id = id;
             end
         end
@@ -347,8 +348,8 @@ classdef document < handle
             %   layout.
             %
             %   B = did2.document.blockOf(DOC, BLOCK) is DOC.(BLOCK) for a
-            %   NESTED document that has the block (every did_v1 document,
-            %   and every v2 document until did-schema switches layout), and
+            %   NESTED document that has the block (a carried did_v1
+            %   document), and
             %   DOC itself for a FLAT document (top-level `id` and
             %   `document_class`, no `base` block: the shape idOf reads as
             %   flat) whose class chain (document_class.class_name and its
@@ -384,6 +385,9 @@ classdef document < handle
                     b = doc;
                 end
             elseif isfield(doc, block) && isstruct(doc.(block)) && isscalar(doc.(block))
+                % serves carried did_v1 documents, which keep their class
+                % blocks (callers ask for v1 blocks such as element,
+                % subject, ngrid; did-schema#556)
                 b = doc.(block);
             end
         end
@@ -398,11 +402,12 @@ classdef document < handle
             %   [timestamps, entity_type and text_kind], Jess Haley,
             %   2026-12-01: entity.type -> entity_type, "NDI and DID code
             %   first"), else its top-level `type` (a flat document written
-            %   before the rename), else `entity.type` of a NESTED document
-            %   (every v2 document while did-schema is nested). [] when DOC
-            %   is not an entity (its class chain holds no `entity`) or
-            %   carries no type. DOC is a did2.document or a document
-            %   struct.
+            %   before the rename). [] when DOC is not a flat entity (its
+            %   class chain holds no `entity`; a nested document's
+            %   `entity.type` is not read: no did_v1 class is an `entity`,
+            %   and no nested-v2 reader is kept, [no nested v2; layout
+            %   switch is temporary], did-schema#556) or carries no type.
+            %   DOC is a did2.document or a document struct.
             %
             %   WHY BY THE DOCUMENT'S SHAPE: as idOf. Which name is read is
             %   the one the document carries, so one reader serves a
@@ -411,6 +416,9 @@ classdef document < handle
                 doc = doc.documentProperties;
             end
             t = [];
+            if ~isstruct(doc) || ~isscalar(doc) || isfield(doc, 'base')
+                return;   % flat only (see above)
+            end
             e = did2.document.blockOf(doc, 'entity');
             if ~isstruct(e) || ~isscalar(e)
                 return;

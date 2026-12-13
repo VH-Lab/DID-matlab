@@ -794,6 +794,7 @@ arguments
     b (1,1) struct
 end
 
+% serves carried did_v1 documents (did-schema#556): lends the v1 syncgraph/syncrule body re-run through its migrator the base.session_id it reads
 if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
         || isfield(b.base, 'session_id')
     return;

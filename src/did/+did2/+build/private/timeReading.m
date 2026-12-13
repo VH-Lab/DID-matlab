@@ -37,19 +37,11 @@ t = struct('shared', false, 'inline', false, 'value', [], ...
 if ~isstruct(doc) || ~isscalar(doc)
     return;
 end
-if isFlatDoc(doc)
-    % a flat document (did-schema #414): its fields are its top level, so
-    % the document is the one block read below
-    views = {doc};
-else
-    blocks = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
-    blocks = reshape(blocks, 1, []);
-    % the time_reference block first: on the new class it holds the reading
-    if any(strcmp(blocks, 'time_reference'))
-        blocks = [{'time_reference'}, setdiff(blocks, {'time_reference'}, 'stable')];
-    end
-    views = cellfun(@(b) doc.(b), blocks, 'UniformOutput', false);
-end
+% a v2 document is flat (did-schema #414): its fields are its top level, so
+% the document is the one block read below. The nested-v2 walk over blocks
+% was removed ([no nested v2; layout switch is temporary]: "no nested-v2
+% reader is kept"; did-schema#556).
+views = {doc};
 inlineTime = [];
 for b = 1:numel(views)
     block = views{b};

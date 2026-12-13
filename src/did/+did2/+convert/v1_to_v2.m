@@ -1444,6 +1444,10 @@ for k = 1:numel(bodies)
         end
         continue;
     end
+    % NOT CLASSIFIED (did-schema#556, a question for the team): a nested
+    % emitted body is a did_v1 document handed on to a later step (whose
+    % class block keeps its name) or a nested v2 one; which one reaches
+    % here is not measured
     fns = fieldnames(b);
     for j = 1:numel(fns)
         if any(strcmp(fns{j}, skip)) || ~isstruct(b.(fns{j})) || ~isscalar(b.(fns{j}))
@@ -1630,55 +1634,21 @@ end
 end
 
 function body = renameOutboundBaseFields(body, targetVersion, sessionEdge, sessionStated)
-%RENAMEOUTBOUNDBASEFIELDS did_v1 `base` field names -> their V_eta spellings.
-%
-%   ONE PLACE, ON THE WAY OUT, FOR EVERY BODY. This runs on each emitted body
-%   immediately before validation, which is the only point in the pipeline that ALL documents pass through -- the ones a
-%   migrator constructed, the ones a 1->N split produced, and the passthroughs
-%   that no migrator touched at all.
-%
-%   ---------------------------------------------------------------------
-%   WHY NOT AT THE 65 CONSTRUCTION SITES, AND WHY NOT INBOUND
-%   ---------------------------------------------------------------------
-%   The obvious version of this change is to rename the field wherever a
-%   `base` block is built. That is 65+ sites, and it MISSES EVERY PASSTHROUGH:
-%   a document with no migrator still carries a `base` block, still validates
-%   against a V_eta tombstone, and would still be carrying the old field name.
-%
-%   The other obvious version was the inbound rename pass (universalRenames,
-%   deleted with [migrators read raw v1]) -- but that ran before the migrators. Renaming
-%   there would break every migrator that reads `baseField(preBody,
-%   'datestamp')`, and it would break them SILENTLY: the read returns empty,
-%   the caller falls back to the sentinel, and the document validates carrying
-%   a fabricated creation time. Nothing counts that. Doing it outbound means
-%   migrators keep reading and writing did_v1 spelling internally and NOT ONE
-%   of them needed to change.
-%
-%   THE FAILURE MODE IS LOUD BY CONSTRUCTION. If this function ever fails to
-%   reach a body, that body keeps `base.datestamp` -- an undeclared field
-%   under V_eta -- and quarantines. The dangerous direction (a silently
-%   wrong timestamp) is not reachable from here.
-%
-%   STATUS: NOT VERIFIED BY EXECUTION -- no MATLAB in the authoring
-%   environment.
-%
-%   `session_id` -> THE `session_id` EDGE, when SESSIONEDGE (the loaded `base`
-%   declares the edge: did-schema V_eta_relation_inheritance_plan.md,
-%   2026-10-20). The same argument as `datestamp`: every body, constructed or
-%   passed through, carries the v1 field until here, and every migrator keeps
-%   reading and writing it. The edge's target is the session (or dataset)
-%   entity, whose base.id IS the session id (migrators_j.session re-ids the
-%   session document to make that true), so the value moves unchanged. A body
-%   with no field (already moved, or built on the edge shape) is left as it is,
-%   so a batch pass may send its bodies back through here.
+%RENAMEOUTBOUNDBASEFIELDS The session an emitted body drops, on the way out.
 %
 %   `session_id` -> NOTHING, when SESSIONSTATED (a flat schema whose root
 %   declares no `session_id`: did2.schema.cache/sessionIsStated; Decided by
-%   Jess Haley, 2026-11-30 [session membership is stated, not stored]): the
-%   v1 field and any `session_id` edge are removed, and the document's
-%   sessions come from its stated links (did2.database.deriveSessionMembership).
-%   The id it had is noted in did2.convert.sessionLedger under the body's
-%   id, for the batch passes (did2.convert.sessionOf); never in the body.
+%   Jess Haley, 2026-11-30 [session membership is stated, not stored]): any
+%   `session_id` edge is removed, and the document's sessions come from its
+%   stated links (did2.database.deriveSessionMembership). The id it had is
+%   noted in did2.convert.sessionLedger under the body's id, for the batch
+%   passes (did2.convert.sessionOf); never in the body.
+%
+%   Until 2026-12-13 it also renamed a nested body's `base` fields
+%   (`datestamp` -> `creation_timestamp`, `base.session_id` -> the
+%   `session_id` edge when SESSIONEDGE). An emitted v2 body is flat, and no
+%   nested-v2 code is kept ([no nested v2; layout switch is temporary],
+%   did-schema#556); SESSIONEDGE is kept for the callers' signature.
 arguments
     body
     targetVersion (1,:) char
@@ -1695,23 +1665,12 @@ if sessionStated
         did2.schema.cache.sessionIdOf(body));
     body = dropSessionId(body);
 end
-if ~isfield(body, 'base') || ~isstruct(body.base) || ~isscalar(body.base)
-    return;
-end
-if sessionEdge && isfield(body.base, 'session_id')
-    body = moveSessionIdToEdge(body);
-end
-% `datestamp` -> `creation_timestamp`. `<noun>_<kind>` is the measured house
-% style (13 `_name`, 11 `_time`, 10 `_type`, 5 `_id`; 0 bare participles in
-% 472 field names), and the kind word is `_timestamp` rather than `_time`
-% because all 22 existing `_time`/`_times` fields are NUMERIC -- offsets and
-% durations in seconds, never wall-clock instants.
-if isfield(body.base, 'datestamp')
-    if ~isfield(body.base, 'creation_timestamp')
-        body.base.creation_timestamp = body.base.datestamp;
-    end
-    body.base = rmfield(body.base, 'datestamp');
-end
+% The `base` renames (`session_id` -> the edge, `datestamp` ->
+% `creation_timestamp`) read a nested body's `base` block. Only an emitted
+% (not carried) body reaches here, and an emitted v2 body is flat; a nested
+% one is a nested v2 document, which is refused, and no nested-v2 code is
+% kept ([no nested v2; layout switch is temporary], did-schema#556). A
+% carried did_v1 body never reaches here ("no base fields renamed").
 end
 
 function body = dropSessionId(body)
@@ -1738,74 +1697,6 @@ if iscell(deps)
 elseif isstruct(deps) && isfield(deps, 'name')
     body.depends_on = deps(~arrayfun(@(d) strcmp(char(d.name), 'session_id'), deps));
 end
-end
-
-function body = moveSessionIdToEdge(body)
-%MOVESESSIONIDTOEDGE `base.session_id` -> the `session_id` depends_on edge.
-%   The field is the authority: a `session_id` edge already on the body is
-%   replaced by it, not kept beside it (base declares the edge once, and an
-%   epoch minted by did2.convert.epochMint carries one naming the session
-%   document, which on this shape is the same id). An empty field is removed
-%   and writes no edge -- the validator then reports the required edge as
-%   missing, which is the honest outcome for a document with no session.
-%
-%   The other edges are left exactly as they are, in order and with their key
-%   spelling; the new entry goes LAST and takes the spelling of the entries
-%   beside it (`value` on a raw
-%   migrator body, `document_id` on one the builder wrote), so a struct array
-%   stays one struct array.
-sid = char(body.base.session_id);
-body.base = rmfield(body.base, 'session_id');
-if ~isfield(body, 'depends_on') || isempty(body.depends_on)
-    deps = struct('name', {}, 'document_id', {});
-else
-    deps = body.depends_on;
-end
-if iscell(deps)
-    keep = true(1, numel(deps));
-    for k = 1:numel(deps)
-        keep(k) = ~(isstruct(deps{k}) && isfield(deps{k}, 'name') ...
-            && strcmp(char(deps{k}.name), 'session_id'));
-    end
-    deps = deps(keep);
-    if ~isempty(sid)
-        deps = [reshape(deps, 1, []), {struct('name', 'session_id', 'document_id', sid)}];
-    end
-    body.depends_on = deps;
-    return;
-end
-if isempty(deps)
-    if ~isempty(sid)
-        body.depends_on = struct('name', 'session_id', 'document_id', sid);
-    else
-        body.depends_on = struct('name', {}, 'document_id', {});
-    end
-    return;
-end
-names = fieldnames(deps);
-key = 'document_id';
-for candidate = {'document_id', 'value', 'id'}
-    if any(strcmp(names, candidate{1}))
-        key = candidate{1};
-        break;
-    end
-end
-for f = {'name', key}
-    if ~any(strcmp(names, f{1}))
-        [deps.(f{1})] = deal('');   % a shape with no such key gains it, empty
-        names{end+1} = f{1}; %#ok<AGROW>
-    end
-end
-deps = deps(~arrayfun(@(d) strcmp(char(d.name), 'session_id'), deps));
-if isempty(sid)
-    body.depends_on = deps;
-    return;
-end
-entry = cell2struct(repmat({''}, numel(names), 1), names, 1);
-entry = orderfields(entry, deps);
-entry.name = 'session_id';
-entry.(key) = sid;
-body.depends_on = [reshape(deps, 1, []), entry];
 end
 
 function ts = currentUTCTimestamp()
@@ -2188,6 +2079,7 @@ for k = reshape(find(done & ~carried & ~target & isList), 1, [])
             continue;
         end
         m = ensureStruct(bodies{j});
+        % serves carried did_v1 documents (did-schema#556): m is a v1 session_in_a_dataset body, which keeps base.session_id
         if ~isfield(m, 'base') || ~isstruct(m.base) || ~isfield(m.base, 'session_id') ...
                 || ~strcmp(char(m.base.session_id), datasetId) ...
                 || ~isfield(m, 'session_in_a_dataset') || ~isstruct(m.session_in_a_dataset)
@@ -2336,13 +2228,10 @@ if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, '
             || ~isempty(did2.document.blockOf(body, 'acquisition_epoch'))
         holders = {body};
     end
-else
-    for b = {'data', 'acquisition_epoch'}
-        if isfield(body, b{1}) && isstruct(body.(b{1})) && isscalar(body.(b{1}))
-            holders{end+1} = body.(b{1}); %#ok<AGROW>
-        end
-    end
 end
+% a nested `data` / `acquisition_epoch` block is not read (V_eta blocks; no
+% nested-v2 reader is kept, [no nested v2; layout switch is temporary],
+% did-schema#556)
 for h = 1:numel(holders)
     if ~isfield(holders{h}, 'dimensions')
         continue;

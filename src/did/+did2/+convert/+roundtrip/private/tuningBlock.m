@@ -288,17 +288,10 @@ if ~isfield(leaf, 'base') && isfield(leaf, 'id')
     for n = {'circular_statistics', 'interpolated_values'}
         if isfield(leaf, n{1}); own.(n{1}) = leaf.(n{1}); end
     end
-    return;
 end
-fns = fieldnames(leaf);
-for k = 1:numel(fns)
-    b = leaf.(fns{k});
-    if isstruct(b) && isscalar(b) && (isfield(b, 'circular_statistics') ...
-            || isfield(b, 'interpolated_values'))
-        own = b;
-        return;
-    end
-end
+% a nested leaf's blocks are not scanned: the leaf is a V_eta calculation,
+% and no nested-v2 reader is kept ([no nested v2; layout switch is
+% temporary], did-schema#556)
 end
 
 function [name, values, bad] = oneAxis(leaf)

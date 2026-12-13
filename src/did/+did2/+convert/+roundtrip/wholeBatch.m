@@ -1265,14 +1265,13 @@ for k = 1:numel(docs)
         return;
     end
     if strcmp(v, 'equipment type') && ~isempty(did2.document.blockOf(b, 'term'))
-        % the term cell: `term.value` nested, read through valueCellIn on a
-        % flat document ([no kind value alias], Jess Haley, 2026-12-03)
+        % the term cell, read through valueCellIn on the flat document ([no
+        % kind value alias], Jess Haley, 2026-12-03); a nested `term.value`
+        % is not read ([no nested v2; layout switch is temporary],
+        % did-schema#556)
+        c = [];
         if ~isfield(b, 'base') && isfield(b, 'id')
             c = did2.schema.cache.shared().valueCellIn(b);
-        elseif isfield(b.term, 'value')
-            c = b.term.value;
-        else
-            c = [];
         end
         if isstruct(c) && isfield(c, 'node') && strcmp(char(c.node), char(kind.node))
             hasKind = true;

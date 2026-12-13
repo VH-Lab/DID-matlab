@@ -4221,11 +4221,11 @@ if isFlatBody(b)
             end
         end
     end
-    return;
 end
-if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
-x = b.base.(name);
-if ischar(x) || isstring(x); v = char(x); end
+% a nested body's other `base` fields are not read: the callers ask them of
+% migrated v2 documents (an epoch's session_id, an acquisition system's
+% name), which are flat; no nested-v2 reader is kept ([no nested v2; layout
+% switch is temporary], did-schema#556)
 end
 
 function tf = isFlatBody(b)
@@ -4233,6 +4233,7 @@ function tf = isFlatBody(b)
 % did2.document.idOf reads as flat (did-schema #414, [flat document layout is
 % the target], Jess Haley, 2026-11-30). Every did_v1 document, and every v2
 % document while did-schema has no "layout": "flat", is nested.
+% serves carried did_v1 documents (did-schema#556): the flat test; a nested body here is a did_v1 one (creationTime reads its base.datestamp)
 tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
@@ -4656,7 +4657,10 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
-for name = {'creation_timestamp', 'datestamp'}
+% serves a did_v1 body (a pre-migration body keeps `base.datestamp`); a
+% nested v2 body's `base.creation_timestamp` is not read ([no nested v2;
+% layout switch is temporary], did-schema#556)
+for name = {'datestamp'}
     f = name{1};
     if isfield(body.base, f) && ~isempty(body.base.(f))
         ts = body.base.(f);
@@ -4679,6 +4683,7 @@ arguments
     b (1,1) struct
 end
 
+% serves carried did_v1 documents (did-schema#556): lends a v1 body re-run through a v1 migrator the base.session_id field the migrator reads
 if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
         || isfield(b.base, 'session_id')
     return;

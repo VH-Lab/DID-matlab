@@ -791,15 +791,11 @@ classdef epochIndex < handle
         function v = baseField(b, name)
             v = '';
             if strcmp(name, 'id')
-                % either layout: `id` flat, `base.id` nested
+                % either shape: `id` flat, `base.id` a carried did_v1 one
                 v = did2.convert.epochIndex.charOf(did2.document.idOf(b));
-                return;
             end
-            if ~isfield(b, 'base') || ~isstruct(b.base) || ~isscalar(b.base) ...
-                    || ~isfield(b.base, name)
-                return;
-            end
-            v = did2.convert.epochIndex.charOf(b.base.(name));
+            % no other name is asked; a nested `base` block is not read
+            % (no nested-v2 reader is kept, did-schema#556)
         end
 
         function v = charField(s, names)

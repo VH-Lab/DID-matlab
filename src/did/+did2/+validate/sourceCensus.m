@@ -605,6 +605,7 @@ if strcmp(name, 'id') && ~isempty(did2.document.idOf(b))
     return;
 end
 v = '';
+% serves carried did_v1 documents (did-schema#556): the census reads the v1 SOURCE bodies, which keep base.session_id
 if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
 x = b.base.(name);
 if ischar(x) || isstring(x); v = char(x); end
