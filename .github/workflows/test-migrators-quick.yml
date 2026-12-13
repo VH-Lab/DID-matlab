@@ -288,6 +288,7 @@ jobs:
           python3 tools/test_affected_corpora.py
           python3 tools/test_corpus_matrix.py
           python3 tools/test_schema_layouts.py
+          python3 tools/test_check_configuration_schema_set.py
 
       - name: Batch post-passes must be called, persisted and printed (python, <1s)
         # tests/+did2/+unittest/testBatchPassWiring.m gates the CALLED leg from
