@@ -216,29 +216,29 @@ runRandomSequence(testCase, [graph(), supportingDocs()], 9:10, 80, 'either');
 end
 
 function testTheDecidedThresholds(testCase)
-% the decided thresholds, on 164 documents (four copies of the graph and its
-% supporting documents, ids suffixed): 1% is 1.64 documents
+% the decided thresholds, on 160 documents (four copies of the graph and its
+% supporting documents, ids suffixed): 1% is 1.60 documents
 db = testCase.TestData.db;
 docs = blocks(4);
 ids = cellfun(@(d) did2.document.idOf(d), docs, 'UniformOutput', false);
 byId = @(names) docs(ismember(ids, names));
 db.add(docs, 'Validate', false);
-verifyEqual(testCase, db.count(), 164);
+verifyEqual(testCase, db.count(), 160);
 u0 = db.testHookMembershipUpkeep();
-db.remove('O3_b1');                          % 1 <= min(1.64, 200): incremental
+db.remove('O3_b1');                          % 1 <= min(1.60, 200): incremental
 u1 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u1.full, u1.incremental], [u0.full, u0.incremental + 1], 'remove of 1');
 verifyTrue(testCase, db.verifySessionMembership().same);
-db.remove({'O2_b2', 'O4_b2'});               % 2 > min(1.63, 200): one rebuild
+db.remove({'O2_b2', 'O4_b2'});               % 2 > min(1.59, 200): one rebuild
 u2 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u2.full, u2.incremental], [u1.full + 1, u1.incremental], 'batch remove of 2');
-verifyEqual(testCase, db.count(), 161);
+verifyEqual(testCase, db.count(), 157);
 verifyTrue(testCase, db.verifySessionMembership().same);
-db.add(byId({'O3_b1'}), 'Validate', false);  % 1 <= 1% of 162: incremental
+db.add(byId({'O3_b1'}), 'Validate', false);  % 1 <= 1% of 158: incremental
 u3 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u3.full, u3.incremental], [u2.full, u2.incremental + 1], 'add of 1');
 verifyTrue(testCase, db.verifySessionMembership().same);
-db.add(byId({'O2_b2', 'O4_b2'}), 'Validate', false);   % 2 > 1% of 164: rebuild
+db.add(byId({'O2_b2', 'O4_b2'}), 'Validate', false);   % 2 > 1% of 160: rebuild
 u4 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u4.full, u4.incremental], [u3.full + 1, u3.incremental], 'add of 2');
 verifyTrue(testCase, db.verifySessionMembership().same);
@@ -251,7 +251,7 @@ verifyEqual(testCase, [u5.full, u5.incremental], [u4.full, u4.incremental + 1], 
 db.remove({'O7_b3', 'O8_b3', 'A2_b3'});
 u6 = db.testHookMembershipUpkeep();
 verifyEqual(testCase, [u6.full, u6.incremental], [u5.full + 1, u5.incremental], 'batch remove of 3, cap 2');
-verifyEqual(testCase, db.count(), 159);
+verifyEqual(testCase, db.count(), 155);
 verifyTrue(testCase, db.verifySessionMembership().same);
 end
 
