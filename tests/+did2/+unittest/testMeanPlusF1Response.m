@@ -462,7 +462,7 @@ end
 function c = migratedWithId(out, id)
 c = {};
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         c{end+1} = out.migrated{k}; %#ok<AGROW>
     end
 end
@@ -473,7 +473,7 @@ function c = sourceDocs(out, sourceId)
 rows = out.source_outputs(strcmp({out.source_outputs.id}, sourceId));
 c = {};
 for k = 1:numel(out.migrated)
-    if ~isempty(rows) && any(strcmp(char(out.migrated{k}.get('base.id')), rows(1).output_ids))
+    if ~isempty(rows) && any(strcmp(char(did2.document.idOf(out.migrated{k})), rows(1).output_ids))
         c{end+1} = out.migrated{k}; %#ok<AGROW>
     end
 end
@@ -482,7 +482,7 @@ end
 function b = bodyWithId(out, id)
 b = struct();
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         b = out.migrated{k}.toStruct();
         return;
     end

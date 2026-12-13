@@ -92,7 +92,7 @@ end
 % [v1 name is the entity name]: base.name equal to the local identifier is
 % written to entity.name, and base.name is rebuilt from it (matched, not
 % restated)
-verifyEqual(testCase, char(out.migrated{1}.get('entity.name')), 'mouse_42@lab');
+verifyEqual(testCase, char(out.migrated{1}.get('name')), 'mouse_42@lab');
 verifyTrue(testCase, any(strcmp('base.name', r.matched)));
 verifyEmpty(testCase, r.restated);
 end
@@ -163,8 +163,8 @@ v1 = ndiSubject('mouse_44', '', 'Mouse forty-four');
 out = runRaw(v1);
 verifyEqual(testCase, numel(out.migrated), subjectDocCount());
 verifyEmpty(testCase, out.passthrough);
-verifyEqual(testCase, char(out.migrated{1}.get('entity.name')), 'Mouse forty-four');
-verifyEqual(testCase, char(out.migrated{1}.get('entity.local_identifier')), 'mouse_44');
+verifyEqual(testCase, char(out.migrated{1}.get('name')), 'Mouse forty-four');
+verifyEqual(testCase, char(out.migrated{1}.get('local_identifier')), 'mouse_44');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyRoundTrip(testCase, r);
 verifyTrue(testCase, any(strcmp('base.name', r.matched)));
@@ -186,7 +186,7 @@ verifyEmpty(testCase, out.quarantine, reasons);
 names = {};
 for k = 1:numel(out.migrated)
     if strcmp(out.migrated{k}.className(), 'entity')
-        names{end+1} = char(out.migrated{k}.get('entity.name')); %#ok<AGROW>
+        names{end+1} = char(out.migrated{k}.get('name')); %#ok<AGROW>
     end
 end
 verifyEqual(testCase, sort(names), sort({'Mouse forty-seven', 'the treated cohort, B'}));
@@ -265,8 +265,8 @@ v1 = namedGroup({'m_1'});
 v1.base.name = 'the treated cohort, B';
 out = runRaw(v1);
 grp = out.migrated{1};
-verifyEqual(testCase, char(grp.get('entity.name')), 'the treated cohort, B');
-verifyEqual(testCase, char(grp.get('entity.local_identifier')), 'cohortB');
+verifyEqual(testCase, char(grp.get('name')), 'the treated cohort, B');
+verifyEqual(testCase, char(grp.get('local_identifier')), 'cohortB');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyRoundTrip(testCase, r);
 end

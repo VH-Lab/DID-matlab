@@ -708,7 +708,7 @@ out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, numel(out.migrated), 1, 'one document: the v1 source');
 verifyEqual(testCase, numel(out.passthrough), 1, 'recorded as a pass-1 passthrough');
-verifyEqual(testCase, char(out.migrated{1}.get('base.id')), v1.base.id);
+verifyEqual(testCase, char(did2.document.idOf(out.migrated{1})), v1.base.id);
 notes = out.summary.migration_notes;
 assertTrue(testCase, isfield(notes, 'carried_as_v1'), 'the carry was not noted');
 d = notes.carried_as_v1.distinct_details{1};

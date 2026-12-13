@@ -395,7 +395,7 @@ end
 function doc = docWithId(out, id)
 doc = [];
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         doc = out.migrated{k};
         return;
     end
@@ -442,7 +442,7 @@ for e = ofClass(out, 'epoch')
     % today the epoch holds its references; on the time model the time names
     % its epoch by frame_id ([times are linked from the time, not the epoch])
     if any(ismember(edgesOf(e{1}, 'time_reference_id'), refIds)) ...
-            || any(strcmp(frames, char(e{1}.get('base.id'))))
+            || any(strcmp(frames, char(did2.document.idOf(e{1}))))
         docs{end+1} = e{1}; %#ok<AGROW>
     end
 end
@@ -464,7 +464,7 @@ for k = 1:numel(sysIds)
     docs{end+1} = sys; %#ok<AGROW>
     for sw = edgesOf(sys, 'software_id')
         s = docWithId(out, sw{1});
-        if ~isempty(s) && ~any(cellfun(@(d) strcmp(char(d.get('base.id')), sw{1}), docs))
+        if ~isempty(s) && ~any(cellfun(@(d) strcmp(char(did2.document.idOf(d)), sw{1}), docs))
             docs{end+1} = s; %#ok<AGROW>
         end
     end

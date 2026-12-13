@@ -202,7 +202,7 @@ verifyEqual(testCase, leaf.get('document_class.schema_version'), 'did_v2');
 % `stimulus_response_scalar_id` in depends_on -- and both of those classes fold
 % to tuning_curve_calculation, which resolves the edge by existence. Minting a
 % new id here is the mistake that cost 11,448 orphans.
-verifyEqual(testCase, leaf.get('base.id'), 'resp_412fa1');
+verifyEqual(testCase, did2.document.idOf(leaf), 'resp_412fa1');
 verifyEqual(testCase, did2.convert.sessionOf(leaf), 'sess_0001');
 end
 
@@ -242,7 +242,7 @@ verifyEqual(testCase, depValue(b, 'method_id'), 'param_77c19b');
 % binding requires. The session-anchor spelling of the same assertion lives in
 % testWithNoEpochStringTheAnchorIsStillTheDuringSessionReference.
 anchor = findClass(testCase, out, 'relative_time_reference');
-verifyEqual(testCase, depValue(b, 'time_reference_id'), anchor.get('base.id'));
+verifyEqual(testCase, depValue(b, 'time_reference_id'), did2.document.idOf(anchor));
 verifyEqual(testCase, char(anchor.get('relative_time_reference.value.relation.node')), ...
     'time:intervalDuring');
 % #88 has one time-reference class, so "an epoch anchor, not the session one"
@@ -303,8 +303,8 @@ verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'method')
 % recorded anywhere in this family, so `variable` is the v1-level label.
 % [term picks batch 1] (1) (Decided by Jess Haley, 2026-11-03): the registered
 % EMPTY:0000398 "neural response" ("stimulus response" before).
-verifyEqual(testCase, leaf.get('statement.variable.name'), 'neural response');
-verifyEqual(testCase, leaf.get('statement.variable.node'), 'EMPTY:0000398');
+verifyEqual(testCase, leaf.get('variable.name'), 'neural response');
+verifyEqual(testCase, leaf.get('variable.node'), 'EMPTY:0000398');
 
 v1 = responseFixture('F1');
 v1.depends_on(strcmp({v1.depends_on.name}, ...
@@ -312,7 +312,7 @@ v1.depends_on(strcmp({v1.depends_on.name}, ...
 leaf = findHarmonicCalc(testCase, runJ(withEpochEdge(v1)));
 % INVERTED 2026-10-30 from the app name: [data analysis is the general method]
 % (Jess Haley, did-schema V_eta_go_forward_class_audit.md, G29)
-verifyEqual(testCase, char(leaf.get('interaction.method.term.node')), ...
+verifyEqual(testCase, char(leaf.get('method.term.node')), ...
     'EDAM:operation_2945');
 verifyEmpty(testCase, depValue(leaf.toStruct(), 'method_id'));
 end
@@ -456,7 +456,7 @@ verifyEqual(testCase, sort(n.distinct_details), {'input', 'none'});
 verifyFalse(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'));
 b = [];
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), withCtl.base.id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), withCtl.base.id)
         b = out.migrated{k}.toStruct();
     end
 end
@@ -553,14 +553,14 @@ verifyEqual(testCase, numel(out.migrated), 3);   % + the software entity (#88)
 leaf   = findHarmonicCalc(testCase, out);
 anchor = findClass(testCase, out, 'relative_time_reference');
 verifyEqual(testCase, depValue(leaf.toStruct(), 'time_reference_id'), ...
-    anchor.get('base.id'));
+    did2.document.idOf(anchor));
 % #88: one time-reference class; the session anchor is a relative_time_reference
 % whose referent is the session and whose relation is the OWL-Time 'during'.
 verifyEqual(testCase, char(anchor.get('relative_time_reference.value.relation.node')), ...
     'time:intervalDuring');
 verifyEqual(testCase, depValue(anchor.toStruct(), 'referent_id'), 'sess_0001');
 % id still preserved on the branch that does not have an epoch document
-verifyEqual(testCase, leaf.get('base.id'), 'resp_412fa1');
+verifyEqual(testCase, did2.document.idOf(leaf), 'resp_412fa1');
 end
 
 % ===================== the parameters document =============================
@@ -575,7 +575,7 @@ verifyEqual(testCase, numel(out.migrated), 1);
 d = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(d), ...
     'stimulus_response_scalar_parameters_basic');
-verifyEqual(testCase, d.get('base.id'), 'param_77c19b');
+verifyEqual(testCase, did2.document.idOf(d), 'param_77c19b');
 blk = 'stimulus_response_scalar_parameters_basic.';
 verifyEqual(testCase, d.get([blk 'temporalfreqfunc']), 'ndi.fun.stimulustemporalfrequency');
 verifyEqual(testCase, d.get([blk 'freq_response']), 1);
@@ -691,7 +691,7 @@ end
 % calculation + anchor + software entity + the passed-through parameters document
 verifyEqual(testCase, numel(out.migrated), 4);
 leaf = findHarmonicCalc(testCase, out);
-verifyEqual(testCase, leaf.get('base.id'), 'resp_412fa1');
+verifyEqual(testCase, did2.document.idOf(leaf), 'resp_412fa1');
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 2);
 
 % ...and no silent loss: no empty required edge, no vacuous required field on

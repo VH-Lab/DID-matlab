@@ -796,7 +796,7 @@ end
 function doc = docWithId(out, id)
 doc = [];
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         doc = out.migrated{k};
         return;
     end

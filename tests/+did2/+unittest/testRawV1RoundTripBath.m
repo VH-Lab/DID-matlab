@@ -689,7 +689,7 @@ ids = did2.convert.v1read.readDependsOn(f, 'Name', '^ingredient_id$');
 subs = {};
 for j = 1:numel(ids)
     for k = 1:numel(docs)
-        if strcmp(char(docs{k}.get('base.id')), char(ids(j).document_id))
+        if strcmp(char(did2.document.idOf(docs{k})), char(ids(j).document_id))
             subs{end+1} = did2.unittest.helpers.valueCell(docs{k}).substance; %#ok<AGROW>
         end
     end
@@ -744,7 +744,7 @@ for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
         {'Marder anatomical location', marderBath(), {}}}
     [label, v1, known] = c{1}{:};
     [mine, out] = bathOutputs(v1);
-    ids = cellfun(@(d) char(d.get('base.id')), mine, 'UniformOutput', false);
+    ids = cellfun(@(d) char(did2.document.idOf(d)), mine, 'UniformOutput', false);
     e = epochEntity(v1);
     out.migrated{end+1} = did2.document(e);
     keep = {did2.document.idOf(e)};
@@ -767,7 +767,7 @@ for c = {{'Dab one drug', dabBath(oneDrug()), {}}, ...
     verifyEqual(testCase, out.epoch_mint.bath_anchors_on_epoch_time, 1, label);
     docs = {};
     for k = 1:numel(out.migrated)
-        if any(strcmp(char(out.migrated{k}.get('base.id')), [ids, keep]))
+        if any(strcmp(char(did2.document.idOf(out.migrated{k})), [ids, keep]))
             docs{end+1} = out.migrated{k}; %#ok<AGROW>
         end
     end
@@ -1105,7 +1105,7 @@ verifyEmpty(testCase, quarantinedBaths(out), 'left quarantined');
 verifyEqual(testCase, out.deferred_bath_resolution.baths_carried_no_clock, 1);
 mine = {};
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), v1.base.id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), v1.base.id)
         mine{end+1} = out.migrated{k}; %#ok<AGROW>
     end
 end
@@ -1154,7 +1154,7 @@ verifyEqual(testCase, edgeOf(named, 'frame_id'), {did2.document.idOf(e)}, 'the t
 verifyEqual(testCase, edgeOf(named, 'origin_id'), {did2.document.idOf(e)}, 'the time does not count from the epoch');
 % the bath's documents, less the session time it no longer names, with its
 % epoch and the epoch's time
-ids = cellfun(@(d) char(d.get('base.id')), mine, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), mine, 'UniformOutput', false);
 docs = {};
 seen = {};
 for k = 1:numel(out.migrated)
@@ -1206,7 +1206,7 @@ for c = {{'no time on the clock', {}}, {'two times on the clock', {'stim_1', 'st
     verifyEqual(testCase, out.epoch_mint.bath_anchors_carried_no_epoch_time, 1, [label ': not carried']);
     mine = {};
     for k = 1:numel(out.migrated)
-        if strcmp(char(out.migrated{k}.get('base.id')), v1.base.id)
+        if strcmp(char(did2.document.idOf(out.migrated{k})), v1.base.id)
             mine{end+1} = out.migrated{k}; %#ok<AGROW>
         end
     end
@@ -1304,7 +1304,7 @@ n = numel(first.migrated);
 mine = out.migrated(n + 1:end);
 if isempty(mine)
     for k = 1:numel(out.migrated)
-        if strcmp(char(out.migrated{k}.get('base.id')), v1.base.id)
+        if strcmp(char(did2.document.idOf(out.migrated{k})), v1.base.id)
             mine = out.migrated(k);
         end
     end
@@ -1319,7 +1319,7 @@ function b = docById(docs, id)
 % the struct of the first document in DOCS whose base.id is ID ([] when none)
 b = [];
 for k = 1:numel(docs)
-    if strcmp(char(docs{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(docs{k})), id)
         b = docs{k}.toStruct();
         return;
     end
@@ -1350,7 +1350,7 @@ label = sprintf('stimulus_bath (%s)', part);
 verifyEmpty(testCase, quarantinedBaths(out), [label ': deferred, not carried']);
 hit = [];
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), v1.base.id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), v1.base.id)
         hit = out.migrated{k}.toStruct();
     end
 end

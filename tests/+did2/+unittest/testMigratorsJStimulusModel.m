@@ -155,7 +155,7 @@ verifyEqual(testCase, numel(out.migrated), 1);
 
 d = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'stimulus_presentation');
-verifyEqual(testCase, d.get('base.id'), 'pres_b671ff');
+verifyEqual(testCase, did2.document.idOf(d), 'pres_b671ff');
 verifyEqual(testCase, d.get('base.session_id'), 'sess_0001');
 verifyEqual(testCase, d.get('stimulus_presentation.presentation_order'), ...
     [1; 2; 3; 1; 2; 3]);
@@ -289,7 +289,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 1);
 d = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'control_stimulus_ids');
-verifyEqual(testCase, d.get('base.id'), 'ctrl_20e84c');
+verifyEqual(testCase, did2.document.idOf(d), 'ctrl_20e84c');
 verifyEqual(testCase, d.get('control_stimulus_ids.control_stimulus_ids'), [3; 3; 3; 6; 6; 6]);
 verifyEqual(testCase, out.summary.unconverted_count, 1);
 end

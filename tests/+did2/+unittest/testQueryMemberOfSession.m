@@ -59,7 +59,7 @@ verifyTrue(testCase, both.matches(v));
 neg = did2.query('', '~member_of_session', 'S1').bindMembership(isMember);
 verifyFalse(testCase, neg.matches(f));
 verifyTrue(testCase, neg.matches(x));
-inOr = or(did2.query('base.id', 'exact_string', 'X'), ...
+inOr = or(did2.query('id', 'exact_string', 'X'), ...   % a flat document's id
     did2.query('', 'member_of_session', 'S2')).bindMembership(isMember);
 verifyTrue(testCase, inOr.matches(x));
 verifyTrue(testCase, inOr.matches(v));

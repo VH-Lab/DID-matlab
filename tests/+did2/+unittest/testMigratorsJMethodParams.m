@@ -72,7 +72,7 @@ for k = 1:numel(out.migrated)
     m = out.migrated{k};
     if ~strcmp(did2.unittest.helpers.classKey(m), 'method'); continue; end
     try
-        t = m.get('method.term');
+        t = m.get('term');
     catch
         t = [];
     end
@@ -134,7 +134,7 @@ function s = bag(doc)
 %   term / count. This rebuilds the struct the pre-#88 bag held, so a test can
 %   still ask for bag(d).filter.filter_type.
 s = struct();
-list = doc.get('method.parameters');
+list = doc.get('parameters');
 if isstruct(list); list = num2cell(list); end
 for k = 1:numel(list)
     e = list{k};
@@ -201,7 +201,7 @@ end
 
 function e = paramEntry(testCase, doc, variableName)
 %PARAMENTRY The one `parameter` row whose bound variable is VARIABLENAME.
-list = doc.get('method.parameters');
+list = doc.get('parameters');
 for k = 1:numel(list)
     if strcmp(list(k).variable.name, variableName)
         e = list(k);
@@ -216,7 +216,7 @@ e = struct('variable', struct('node', '', 'name', ''), 'source_unit', '', ...
 end
 
 function names = paramVariables(doc)
-list = doc.get('method.parameters');
+list = doc.get('parameters');
 names = {};
 for k = 1:numel(list)
     names{end+1} = list(k).variable.name; %#ok<AGROW>
@@ -366,11 +366,11 @@ verifyEqual(testCase, d.get('document_class.schema_version'), 'did_v2');
 % so spikewaves, spike_clusters and the modification still resolve; the
 % settings method keeps the name
 steps = pipelineSteps(testCase, out, 'sep_1');
-verifyNotEqual(testCase, d.get('base.id'), 'sep_1');
-verifyEqual(testCase, char(did2.document.idOf(steps{2})), char(d.get('base.id')));
-verifyEqual(testCase, d.get('method.name'), 'default');
+verifyNotEqual(testCase, did2.document.idOf(d), 'sep_1');
+verifyEqual(testCase, char(did2.document.idOf(steps{2})), char(did2.document.idOf(d)));
+verifyEqual(testCase, d.get('name'), 'default');
 % and again on the declared field that exists for that query
-verifyEqual(testCase, d.get('method.name'), 'default');
+verifyEqual(testCase, d.get('name'), 'default');
 end
 
 function testExtractionIsAPipelineOfTheFilterThenTheDetection(testCase)
@@ -386,7 +386,7 @@ verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
 steps = pipelineSteps(testCase, out, 'sep_p');
 assertNumElements(testCase, steps, 2);
-verifyEqual(testCase, char(did2.document.idOf(steps{2})), char(d.get('base.id')), 'the detection settings run second');
+verifyEqual(testCase, char(did2.document.idOf(steps{2})), char(did2.document.idOf(d)), 'the detection settings run second');
 f = steps{1};
 verifyEqual(testCase, char(did2.document.blockOf(f, 'method').term.node), 'EMPTY:0000387');
 ps = did2.document.blockOf(f, 'method').parameters;
@@ -440,7 +440,7 @@ v1.spike_extraction_parameters.do_filter = 0;
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
-verifyEqual(testCase, d.get('base.id'), 'sep_nf');
+verifyEqual(testCase, did2.document.idOf(d), 'sep_nf');
 n = 0;
 for k = 1:numel(out.migrated)
     n = n + any(strcmp(did2.unittest.helpers.classKey(out.migrated{k}), {'method', 'directed_relation'}));
@@ -672,10 +672,10 @@ out = runJ(extractionBody('sep_12', 'default', 'sess_A'));
 verifyEqual(testCase, numel(out.migrated), 7);
 mp = settingsMethod(testCase, out);
 sw = onlyClass(testCase, out, 'software');
-verifyEqual(testCase, sw.get('entity.name'), 'ndi_app_spikeextractor');
-verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi_app_spikeextractor@1.2.3');
+verifyEqual(testCase, sw.get('name'), 'ndi_app_spikeextractor');
+verifyEqual(testCase, sw.get('local_identifier'), 'ndi_app_spikeextractor@1.2.3');
 verifyEqual(testCase, did2.unittest.helpers.sessionRead(sw, depValue(sw, 'session_id')), 'sess_A');
-verifyEqual(testCase, depValue(mp, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(mp, 'software_id'), did2.document.idOf(sw));
 verifyEqual(testCase, cellstr(sw.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier'))), ...
     {'https://github.com/VH-Lab/NDI-matlab'});
 end
@@ -749,7 +749,7 @@ out = runJ(modificationBody('sepm_1', 'default', 'sess_A', 'sep_1', 'elem_9', 't
 verifyEmpty(testCase, out.quarantine);
 d = settingsMethod(testCase, out);
 verifyEqual(testCase, numel(pipelineSteps(testCase, out, 'sepm_1')), 2, 'the pipeline keeps the v1 id');
-verifyEqual(testCase, d.get('method.name'), 'default');
+verifyEqual(testCase, d.get('name'), 'default');
 verifyEqual(testCase, depValue(d, 'parent_id'), 'sep_1');
 verifyEqual(testCase, depValue(d, 'entity_id'), 'elem_9');
 verifyEqual(testCase, depValue(d, 'epoch_id'), 'epoch_sess_A_t00042', ...
@@ -833,7 +833,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 1, 'one document, the v1 source');
 d = out.migrated{1};
 verifyEqual(testCase, d.get('document_class.class_name'), 'sorting_parameters');
-verifyEqual(testCase, d.get('base.id'), 'sp_1');
+verifyEqual(testCase, did2.document.idOf(d), 'sp_1');
 verifyEqual(testCase, d.get('base.name'), 'default');
 verifyEqual(testCase, d.get('sorting_parameters.num_pca_features'), 10);
 notes = out.summary.migration_notes;
@@ -880,7 +880,7 @@ out = runJ(vmspikeBody('vm_4', 'sess_A', 'elem_1', 't00001', [0.11 0.22 0.35]));
 verifyEqual(testCase, numel(out.migrated), 1);
 d = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'vmspikefilteringparameters');
-verifyEqual(testCase, d.get('base.id'), 'vm_4');
+verifyEqual(testCase, did2.document.idOf(d), 'vm_4');
 verifyEqual(testCase, d.get('vmspikefilteringparameters.spiketimes'), [0.11 0.22 0.35], ...
     'AbsTol', 1e-12);
 % and the report can tell a deliberate passthrough from a successful fold
@@ -902,7 +902,7 @@ for value = {1e-4, 0}
     v1 = vmspikeBody('vm_5', 'sess_A', 'elem_1', 't00001', '');
     v1.vmspikefilteringparameters.new_sampling_rate = value{1};
     d = settingsMethod(testCase, runJ(v1));
-    verifyFalse(testCase, contains(lower(jsonencode(d.get('method.parameters'))), 'resampl'), ...
+    verifyFalse(testCase, contains(lower(jsonencode(d.get('parameters'))), 'resampl'), ...
         'a resampling parameter is written');
     e = paramEntryByNode(testCase, d, 'wikidata:Q137925352');
     verifyEqual(testCase, e.numeric, value{1}, 'the input sample interval as v1 states it');
@@ -914,7 +914,7 @@ end
 
 function e = paramEntryByNode(testCase, doc, node)
 %PARAMENTRYBYNODE The one `parameter` row whose bound variable's node is NODE.
-list = doc.get('method.parameters');
+list = doc.get('parameters');
 hit = arrayfun(@(x) isstruct(x.variable) && isfield(x.variable, 'node') ...
     && strcmp(char(x.variable.node), node), list);
 assertEqual(testCase, nnz(hit), 1, sprintf('one parameter entry for %s', node));
@@ -939,7 +939,7 @@ d = settingsMethod(testCase, out);
 verifyFalse(testCase, isfield(bag(d), 'filter'), 'no filter setting is left in the settings');
 steps = pipelineSteps(testCase, out, 'vm_6');
 assertNumElements(testCase, steps, 2);
-verifyEqual(testCase, char(did2.document.idOf(steps{1})), char(d.get('base.id')), 'the settings run first');
+verifyEqual(testCase, char(did2.document.idOf(steps{1})), char(did2.document.idOf(d)), 'the settings run first');
 verifySavitzkyGolay(testCase, steps{2});
 verifyEqual(testCase, depValue(steps{2}, 'entity_id'), 'elem_1');
 % the writer's median filter (intracell_strf_binnedspikeratevm.m: 'medfilt1',
@@ -1029,14 +1029,14 @@ verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'migrated, not carried');
 steps = pipelineSteps(testCase, out, 'vm_un');
 verifyNumElements(testCase, steps, 2);
-g = out.migrated(cellfun(@(d) strcmp(d.get('base.id'), 'vm_un'), out.migrated));
-verifyEqual(testCase, char(g{1}.get('entity.name')), 'vmspike filtering');
+g = out.migrated(cellfun(@(d) strcmp(did2.document.idOf(d), 'vm_un'), out.migrated));
+verifyEqual(testCase, char(g{1}.get('name')), 'vmspike filtering');
 e = extractionBody('sep_un', '', 'sess_A');
 out = runJ(e);
 verifyEmpty(testCase, out.quarantine);
-g = out.migrated(cellfun(@(d) strcmp(d.get('base.id'), 'sep_un'), out.migrated));
+g = out.migrated(cellfun(@(d) strcmp(did2.document.idOf(d), 'sep_un'), out.migrated));
 assertNumElements(testCase, g, 1);
-verifyEqual(testCase, char(g{1}.get('entity.name')), 'spike extraction');
+verifyEqual(testCase, char(g{1}.get('name')), 'spike extraction');
 end
 
 function testVmspikeDefersItsEpochToTheEpochPass(testCase)

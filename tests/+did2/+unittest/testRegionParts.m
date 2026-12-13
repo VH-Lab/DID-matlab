@@ -119,7 +119,7 @@ verifyEqual(testCase, did2.unittest.helpers.creationTimestampOf(p), '2024-06-01T
 verifyEqual(testCase, depVal(byId(out.migrated, 'td_a'), 'entity_id'), ids.part);
 verifyEqual(testCase, depVal(byId(out.migrated, 'td_b'), 'entity_id'), ids.part);
 % no duplicate id is left anywhere in the batch
-allIds = cellfun(@(d) char(d.get('base.id')), out.migrated, 'UniformOutput', false);
+allIds = cellfun(@(d) char(did2.document.idOf(d)), out.migrated, 'UniformOutput', false);
 verifyEqual(testCase, numel(unique(allIds)), numel(allIds));
 % and each source still round trips on the documents its ids name
 for v1 = {a, b}
@@ -311,13 +311,13 @@ out = did2.convert.resolveRegionParts(out, 'Validate', false, 'TargetVersion', '
 end
 
 function n = countId(docs, id)
-n = sum(cellfun(@(d) strcmp(char(d.get('base.id')), id), docs));
+n = sum(cellfun(@(d) strcmp(char(did2.document.idOf(d)), id), docs));
 end
 
 function d = byId(docs, id)
 d = [];
 for k = 1:numel(docs)
-    if strcmp(char(docs{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(docs{k})), id)
         d = docs{k};
         return;
     end
@@ -359,7 +359,7 @@ function n = nSideObservations(docs)
 n = 0;
 for k = 1:numel(docs)
     if strcmp(did2.unittest.helpers.classKey(docs{k}), 'observation+term') ...
-            && strcmpi(docs{k}.get('statement.variable').node, 'NCIT:C13717')
+            && strcmpi(docs{k}.get('variable').node, 'NCIT:C13717')
         n = n + 1;
     end
 end
@@ -374,7 +374,7 @@ row = out.source_outputs(strcmp({out.source_outputs.id}, v1.base.id));
 ids = row.output_ids;
 mine = {};
 for k = 1:numel(out.migrated)
-    if any(strcmp(char(out.migrated{k}.get('base.id')), ids))
+    if any(strcmp(char(did2.document.idOf(out.migrated{k})), ids))
         mine{end+1} = out.migrated{k}; %#ok<AGROW>
     end
 end

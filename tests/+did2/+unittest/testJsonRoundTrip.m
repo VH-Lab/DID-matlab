@@ -267,7 +267,7 @@ try
     db.add(doc, 'Validate', true);
 
     step = 'db.get (this is the READ the whole test is about)';
-    readBack = db.get(doc.get('base.id'));
+    readBack = db.get(did2.document.idOf(doc));
 catch err
     % PRINTED, not just thrown. The stack is included because "which line
     % of which file" is exactly what the verdict block cannot say.

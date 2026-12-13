@@ -183,15 +183,15 @@ doc = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'session');
 if did2.schema.cache.shared().sessionIdIsEdge() || did2.schema.cache.shared().sessionIsStated()
     % the session entity's id IS its session id (see the next test)
-    verifyEqual(testCase, doc.get('base.id'), 'sess_09');
+    verifyEqual(testCase, did2.document.idOf(doc), 'sess_09');
 else
-    verifyEqual(testCase, doc.get('base.id'), 'sess_doc_1');
+    verifyEqual(testCase, did2.document.idOf(doc), 'sess_doc_1');
 end
 % the session it belongs to: stored (base.session_id, or the edge), or, on a
 % schema that states membership, the one the migration noted
 % (did2.convert.sessionOf)
 verifyEqual(testCase, did2.convert.sessionOf(doc), 'sess_09');
-verifyEqual(testCase, doc.get('entity.local_identifier'), 'ts_2024');
+verifyEqual(testCase, doc.get('local_identifier'), 'ts_2024');
 end
 
 function testOnTheEdgeShapeTheSessionIsReIdToItsSessionId(testCase)
@@ -245,7 +245,7 @@ for f = {'type', 'date', 'purpose'}
     verifyFalse(testCase, isfield(blk, f{1}), ...
         sprintf('session.%s survived; it is undeclared and will quarantine', f{1}));
 end
-verifyEqual(testCase, out.migrated{1}.get('entity.local_identifier'), 'ts_2024');
+verifyEqual(testCase, out.migrated{1}.get('local_identifier'), 'ts_2024');
 end
 
 function testTheRenamedDocumentValidates(testCase)
@@ -255,7 +255,7 @@ assumeVEtaSchemas(testCase);
 out = runJValidated(sessionVZetaVintage('ts_2024'));
 verifyEmpty(testCase, out.quarantine, reasonsOf(out));
 assertEqual(testCase, numel(out.migrated), 1, 'nothing emitted');
-verifyEqual(testCase, out.migrated{1}.get('entity.local_identifier'), 'ts_2024');
+verifyEqual(testCase, out.migrated{1}.get('local_identifier'), 'ts_2024');
 end
 
 function testAnEmptyReferenceIsCountedRatherThanInvented(testCase)
@@ -292,6 +292,6 @@ v1 = sessionV1('ts_2024');
 v1 = rmfield(v1, 'session');
 out = runJ(v1);
 assertEqual(testCase, numel(out.migrated), 1, 'nothing emitted');
-verifyEqual(testCase, out.migrated{1}.get('base.id'), did2.unittest.helpers.sessionDocumentId('sess_doc_1', 'sess_09'), ...
+verifyEqual(testCase, did2.document.idOf(out.migrated{1}), did2.unittest.helpers.sessionDocumentId('sess_doc_1', 'sess_09'), ...
     'the block is not rewritten; on the edge shape the session is still re-id');
 end

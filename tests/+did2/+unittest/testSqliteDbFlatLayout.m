@@ -98,13 +98,21 @@ end
 
 % ---- search: both shapes, one answer ----
 
-function testBaseIdFindsBothShapes(testCase)
+function testEachIdPathFindsItsOwnShape(testCase)
+% `id` is a flat document's id, `base.id` a did_v1 one's; the switch-window
+% alias that read `base.id` from a flat `id` was removed with the switch
+% ([base.id read through the switch window], did-schema#556). An `or` of the
+% two finds either ([a query may join v1 and v2 documents]).
 db = testCase.TestData.db;
 [flatIds, v1Id] = fill(db);
-hits = db.searchIds(did2.query('base.id', 'exact_string', flatIds{1}));
-verifyEqual(testCase, hits, flatIds(1));
-hits = db.searchIds(did2.query('base.id', 'exact_string', v1Id));
-verifyEqual(testCase, hits, {v1Id});
+verifyEqual(testCase, db.searchIds(did2.query('id', 'exact_string', flatIds{1})), flatIds(1));
+verifyEmpty(testCase, db.searchIds(did2.query('id', 'exact_string', v1Id)));
+verifyEqual(testCase, db.searchIds(did2.query('base.id', 'exact_string', v1Id)), {v1Id});
+verifyEmpty(testCase, db.searchIds(did2.query('base.id', 'exact_string', flatIds{1})));
+either = did2.query('id', 'exact_string', flatIds{1}) | did2.query('base.id', 'exact_string', flatIds{1});
+verifyEqual(testCase, db.searchIds(either), flatIds(1));
+either = did2.query('id', 'exact_string', v1Id) | did2.query('base.id', 'exact_string', v1Id);
+verifyEqual(testCase, db.searchIds(either), {v1Id});
 end
 
 function testSearchesAgreeWithTheEvaluator(testCase)
@@ -119,8 +127,14 @@ queries = {
     did2.query('base.id', 'hasfield')
     did2.query('base.id', '~hasfield')
     or(did2.query('base.id', 'exact_string', flatIds{1}), did2.query('base.id', 'exact_string', v1Id))
+    or(did2.query('id', 'exact_string', flatIds{1}), did2.query('base.id', 'exact_string', v1Id))
     did2.query('id', 'exact_string', flatIds{1})
     did2.query('id', 'exact_string', v1Id)
+    did2.query('id', '~exact_string', flatIds{2})
+    did2.query('id', 'exact_string_anycase', upper(flatIds{1}))
+    did2.query('id', 'regexp', ['^' flatIds{3}(1:6)])
+    did2.query('id', 'hasfield')
+    did2.query('id', '~hasfield')
     did2.query('name', 'exact_string', 'alice')
     did2.query('name', 'contains_string', 'a')
     did2.query('name', '~exact_string', 'alice')
@@ -130,9 +144,9 @@ queries = {
     did2.query('', 'isa', 'demoArray')
     did2.query('demoA.value', 'exact_string', 'a1')
     did2.query('base.name', 'exact_string', 'v1 passthrough')
-    % [class-prefixed reads through the switch window] (Jess Haley,
-    % 2026-12-03; removed in step 10): '<class>.<field>' reads a flat
-    % document's top-level <field> when <class> is in its chain
+    % '<class>.<field>' on a flat document: read as written, never from
+    % its top-level <field> ([class-prefixed reads through the switch
+    % window] was removed with the switch, did-schema#556)
     did2.query('base.name', 'exact_string', 'alice')
     did2.query('demoA.name', 'exact_string', 'bob')
     did2.query('demoA.value', '~exact_string', 'a1')
@@ -161,19 +175,16 @@ for k = 1:numel(queries)
 end
 end
 
-function testAClassPrefixedPathReadsFlatDocumentsOfThatClass(testCase)
+function testAClassPrefixedPathIsReadAsWritten(testCase)
 % [class-prefixed reads through the switch window] (did-schema
-% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-03; removed in step
-% 10): demoA.value finds the flat demoA documents, not the demoArray one,
-% and is rechecked (inexact)
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-03) was removed with
+% the switch (did-schema#556): demoA.value finds no flat document (none has
+% a `demoA` field); the flat path `value` finds them
 db = testCase.TestData.db;
 flatIds = fill(db);
-q = did2.query('demoA.value', 'exact_string', 'b2');
-verifyEqual(testCase, db.searchIds(q), flatIds(2));
-verifyFalse(testCase, db.testHookIsExact(q));
-hits = db.searchIds(did2.query('demoA.value', 'hasfield'));
-verifyEqual(testCase, sort(reshape(hits, 1, [])), sort(flatIds(1:2)));
-verifyEmpty(testCase, db.searchIds(did2.query('demoArray.value', 'hasfield')));
+verifyEmpty(testCase, db.searchIds(did2.query('demoA.value', 'exact_string', 'b2')));
+verifyEmpty(testCase, db.searchIds(did2.query('demoA.value', 'hasfield')));
+verifyEqual(testCase, db.searchIds(did2.query('value', 'exact_string', 'b2')), flatIds(2));
 end
 
 function testASharedNameMatchesEveryClass(testCase)
@@ -190,7 +201,7 @@ end
 function testSearchValuesSearchJsonAndJsonByIdReadFlatPaths(testCase)
 db = testCase.TestData.db;
 [flatIds, v1Id] = fill(db);
-q = did2.query('base.id', 'exact_string', flatIds{1});
+q = did2.query('id', 'exact_string', flatIds{1});
 rows = db.searchValues(q, {'value', 'name', 'document_class.class_name'});
 verifyNumElements(testCase, rows, 1);
 verifyEqual(testCase, rows(1).doc_id, flatIds{1});

@@ -295,11 +295,11 @@ verifyTrue(testCase, any(strcmp(names, 'software')));
 
 reader = firstOfClass(out, 'acquisition_reader');
 verifyEqual(testCase, depValue(reader, 'software_id'), ...
-    firstOfClass(out, 'software').get('base.id'));
+    did2.document.idOf(firstOfClass(out, 'software')));
 
 sw = firstOfClass(out, 'software');
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.daq.reader.mfdaq.intan');
-verifyEqual(testCase, sw.get('entity.local_identifier'), ...
+verifyEqual(testCase, sw.get('name'), 'ndi.daq.reader.mfdaq.intan');
+verifyEqual(testCase, sw.get('local_identifier'), ...
     'ndi.daq.reader.mfdaq.intan');
 % v1's daqreader template has NO version field, so nothing may be invented here.
 % verifyEmpty + verifyClass, NOT verifyEqual(...,''): verifyEqual compares SIZE
@@ -317,7 +317,7 @@ function testDaqreaderPreservesItsBaseId(testCase)
 % templates (daqsystem + the three ingest classes); minting a fresh id here
 % would dangle every one of them -- the 11,448-orphan failure.
 out = runJ(daqreaderV1('ndi.daq.reader.mfdaq.intan'));
-verifyEqual(testCase, out.migrated{1}.get('base.id'), 'reader_id_1');
+verifyEqual(testCase, did2.document.idOf(out.migrated{1}), 'reader_id_1');
 end
 
 function testDaqreaderCarriesTheEmptySessionSentinel(testCase)
@@ -360,10 +360,10 @@ names = classNames(out);
 verifyEqual(testCase, numel(names), 2);
 verifyTrue(testCase, any(strcmp(names, 'acquisition_reader')));
 reader = firstOfClass(out, 'acquisition_reader');
-verifyEqual(testCase, reader.get('acquisition_reader.reader_string'), 'intan');
+verifyEqual(testCase, reader.get('reader_string'), 'intan');
 % The id still rides on the reader -- that is what keeps daqsystem.reader_id
 % resolving, and it is asserted separately in testDaqreaderPreservesItsBaseId.
-verifyEqual(testCase, reader.get('base.id'), 'reader_id_1');
+verifyEqual(testCase, did2.document.idOf(reader), 'reader_id_1');
 end
 
 function testDaqreaderWithAReaderStringButNoClassEmitsNoEmptyEdge(testCase)
@@ -382,7 +382,7 @@ v1.daqreader.reader_string = 'intan';
 out = runJ(v1);
 verifyEqual(testCase, classNames(out), {'acquisition_reader'});
 reader = firstOfClass(out, 'acquisition_reader');
-verifyEqual(testCase, reader.get('acquisition_reader.reader_string'), 'intan');
+verifyEqual(testCase, reader.get('reader_string'), 'intan');
 verifyEmpty(testCase, depValue(reader, 'software_id'), ...
     'software_id must be ABSENT when there is no software, never blank');
 end
@@ -397,14 +397,14 @@ verifyTrue(testCase, any(strcmp(names, 'epoch_parameter_reader')));
 verifyTrue(testCase, any(strcmp(names, 'software')));
 
 reader = firstOfClass(out, 'epoch_parameter_reader');
-verifyEqual(testCase, reader.get('base.id'), 'mdreader_id_1');
+verifyEqual(testCase, did2.document.idOf(reader), 'mdreader_id_1');
 verifyEqual(testCase, ...
     reader.get(did2.unittest.helpers.renamedPath('epoch_parameter_reader', 'file_regex')), ...
     filePatternsExpected('.*\.tsv\>'));
 
 sw = firstOfClass(out, 'software');
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.daq.metadatareader');
-verifyEqual(testCase, depValue(reader, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, sw.get('name'), 'ndi.daq.metadatareader');
+verifyEqual(testCase, depValue(reader, 'software_id'), did2.document.idOf(sw));
 end
 
 function testMetadataReaderPreservesItsBaseId(testCase)
@@ -414,7 +414,7 @@ function testMetadataReaderPreservesItsBaseId(testCase)
 % would leave that required edge pointing at nothing.
 out = runJ(daqmetadatareaderV1('ndi.daq.metadatareader', '.*\.tsv\>'));
 verifyEqual(testCase, ...
-    firstOfClass(out, 'epoch_parameter_reader').get('base.id'), ...
+    did2.document.idOf(firstOfClass(out, 'epoch_parameter_reader')), ...
     'mdreader_id_1');
 end
 
@@ -516,9 +516,9 @@ sw  = firstOfClass(out, 'software');
 % The class name is carried as the software entity's identity, and the edge
 % points at THAT document -- not at a string field, which acquisition_system
 % still does not have ("fields": []).
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.daq.system.mfdaq');
-verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.daq.system.mfdaq');
-verifyEqual(testCase, depValue(sys, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, sw.get('name'), 'ndi.daq.system.mfdaq');
+verifyEqual(testCase, sw.get('local_identifier'), 'ndi.daq.system.mfdaq');
+verifyEqual(testCase, depValue(sys, 'software_id'), did2.document.idOf(sw));
 
 % v1's daqsystem template has ONE field and it is the class name, so there is no
 % version to invent. verifyEmpty + verifyClass rather than verifyEqual(...,''),
@@ -541,19 +541,19 @@ out = runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'}));
 sys = firstOfClass(out, did2.convert.acquisitionConfigurationClass());
 dev = firstOfClass(out, 'device');
 verifyNotEmpty(testCase, dev, 'the daqsystem mints no device entity');
-verifyEqual(testCase, dev.get('entity.name'), 'intan1');
+verifyEqual(testCase, dev.get('name'), 'intan1');
 ds = dev.toStruct();
 verifyTrue(testCase, ~isfield(did2.document.blockOf(ds, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(ds, 'entity').local_identifier), ...
     'the rig''s device writes name only, no local_identifier');
-verifyEqual(testCase, depValue(sys, 'device_id'), dev.get('base.id'));
+verifyEqual(testCase, depValue(sys, 'device_id'), did2.document.idOf(dev));
 verifyEqual(testCase, did2.unittest.helpers.sessionRead(dev, did2.schema.cache.sessionIdOf(dev.toStruct())), 'session_id_1');
 % a fresh id: neither the rig's own (kept by the acquisition_system) nor its software's
 sw = firstOfClass(out, 'software');
-verifyNotEqual(testCase, dev.get('base.id'), 'system_id_1');
-verifyNotEqual(testCase, dev.get('base.id'), sw.get('base.id'));
+verifyNotEqual(testCase, did2.document.idOf(dev), 'system_id_1');
+verifyNotEqual(testCase, did2.document.idOf(dev), did2.document.idOf(sw));
 % derived, not random ([migration reliability practices] (b)): two runs agree
 again = firstOfClass(runJ(daqsystemV1('ndi.daq.system.mfdaq', {'md_id_1'})), 'device');
-verifyEqual(testCase, again.get('base.id'), dev.get('base.id'));
+verifyEqual(testCase, did2.document.idOf(again), did2.document.idOf(dev));
 end
 
 function testTwoSessionsRigsOfOneNameAreTwoDevices(testCase)
@@ -572,7 +572,7 @@ for k = 1:numel(out.migrated)
     end
 end
 verifyNumElements(testCase, devs, 2);
-verifyNotEqual(testCase, devs{1}.get('base.id'), devs{2}.get('base.id'));
+verifyNotEqual(testCase, did2.document.idOf(devs{1}), did2.document.idOf(devs{2}));
 verifyEqual(testCase, sort(cellfun(@(d) char(did2.unittest.helpers.sessionRead(d, did2.schema.cache.sessionIdOf(d.toStruct()))), ...
     devs, 'UniformOutput', false)), {'session_id_1', 'session_id_2'});
 end
@@ -596,7 +596,7 @@ end
 assertNotEmpty(testCase, rels, 'the rig device states no session');
 rb = rels.toStruct();
 verifyEqual(testCase, did2.document.blockOf(rb, 'directed_relation').relation.node, 'RO:0000056');
-verifyEqual(testCase, depValue(rels, 'child_id'), char(dev.get('base.id')));
+verifyEqual(testCase, depValue(rels, 'child_id'), char(did2.document.idOf(dev)));
 verifyEqual(testCase, depValue(rels, 'parent_id'), 'session_id_1');
 verifyEqual(testCase, out.summary.migration_notes.session_participation_stated.count, 1);
 verifyFalse(testCase, isfield(out.summary.migration_notes, 'session_participation_missing'));
@@ -645,7 +645,7 @@ rdr = struct('document_class', struct('class_name', 'daqreader'), ...
 out = runJ({nav, rdr, daqsystemV1('ndi.daq.system.mfdaq', {})});
 dev = firstOfClass(out, 'device');
 assertNotEmpty(testCase, dev);
-devId = char(dev.get('base.id'));
+devId = char(did2.document.idOf(dev));
 texts = {};
 for k = 1:numel(out.migrated)
     if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion+term') ...
@@ -700,7 +700,7 @@ rdr = struct('document_class', struct('class_name', 'daqreader_ndr'), ...
 out = runJ({nav, rdr, daqsystemV1('ndi.daq.system.mfdaq', {})});
 dev = firstOfClass(out, 'device');
 assertNotEmpty(testCase, dev);
-devId = char(dev.get('base.id'));
+devId = char(did2.document.idOf(dev));
 texts = {};
 for k = 1:numel(out.migrated)
     if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'assertion+term') ...
@@ -754,7 +754,7 @@ for c = 1:numel(cases)
     verifyEqual(testCase, char(doc.get('document_class.class_name')), 'daqsystem', label);
     verifyEqual(testCase, char(doc.get('document_class.schema_version')), 'did_v1', ...
         [label ': carried, not converted']);
-    verifyEqual(testCase, char(doc.get('base.id')), 'system_id_1', label);
+    verifyEqual(testCase, char(did2.document.idOf(doc)), 'system_id_1', label);
     % unchanged: the carried body is the v1 source (its depends_on included)
     got = doc.toStruct();
     want = cases{c};
@@ -819,15 +819,15 @@ dev = firstOfClass(out, 'device');
 verifyNotEmpty(testCase, sys, 'the named rig converts');
 verifyNotEmpty(testCase, dev, 'the named rig mints its device');
 if ~isempty(sys) && ~isempty(dev)
-    verifyEqual(testCase, char(sys.get('base.id')), 'system_id_1');
-    verifyEqual(testCase, depValue(sys, 'device_id'), dev.get('base.id'));
-    verifyEqual(testCase, dev.get('entity.name'), 'intan1');
+    verifyEqual(testCase, char(did2.document.idOf(sys)), 'system_id_1');
+    verifyEqual(testCase, depValue(sys, 'device_id'), did2.document.idOf(dev));
+    verifyEqual(testCase, dev.get('name'), 'intan1');
 end
 verifyEqual(testCase, nnz(strcmp(classNames(out), 'device')), 1, 'one device: the named rig''s');
 carriedIds = {};
 for k = 1:numel(out.migrated)
     if strcmp(char(out.migrated{k}.get('document_class.schema_version')), 'did_v1')
-        carriedIds{end+1} = char(out.migrated{k}.get('base.id')); %#ok<AGROW>
+        carriedIds{end+1} = char(did2.document.idOf(out.migrated{k})); %#ok<AGROW>
     end
 end
 verifyEqual(testCase, carriedIds, {'system_id_2'}, 'only the unnamed rig is carried');
@@ -859,7 +859,7 @@ rig.base.name = '';
 out = runJValidated({daqreaderV1('ndi.daq.reader.mfdaq.intan'), rig});
 verifyEqual(testCase, out.summary.quarantine_count, 0, reasonsOf(out));
 verifyEqual(testCase, out.summary.unnamed_rigs.unnamed_carried_malformed, 1);
-ids = cellfun(@(d) char(d.get('base.id')), out.migrated, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), out.migrated, 'UniformOutput', false);
 verifyTrue(testCase, any(strcmp(ids, 'reader_id_1')), 'the reader converts, keeping its id');
 verifyTrue(testCase, any(strcmp(ids, 'system_id_1')), 'the rig is carried, keeping its id');
 end
@@ -887,8 +887,8 @@ function testDaqsystemSoftwareTakesAFreshIdNotTheSystemsOwn(testCase)
 out = runJ(daqsystemV1('ndi.daq.system.mfdaq', {}));
 sys = firstOfClass(out, did2.convert.acquisitionConfigurationClass());
 sw  = firstOfClass(out, 'software');
-verifyEqual(testCase, sys.get('base.id'), 'system_id_1');
-verifyNotEqual(testCase, sw.get('base.id'), 'system_id_1');
+verifyEqual(testCase, did2.document.idOf(sys), 'system_id_1');
+verifyNotEqual(testCase, did2.document.idOf(sw), 'system_id_1');
 end
 
 function testDaqsystemWithAClassNameAndNoEdgesIsRefused(testCase)
@@ -930,7 +930,7 @@ function testDaqsystemPreservesIdAndName(testCase)
 % (daqsystem_load). A depends_on sweep sees none of that.
 out = runJ(daqsystemV1('', {}));
 sys = out.migrated{1};
-verifyEqual(testCase, sys.get('base.id'), 'system_id_1');
+verifyEqual(testCase, did2.document.idOf(sys), 'system_id_1');
 % #88: V_eta writes no base.name; the system's name is acquisition_system.name
 verifyEqual(testCase, sys.get([did2.convert.acquisitionConfigurationClass() '.name']), 'intan1');
 end

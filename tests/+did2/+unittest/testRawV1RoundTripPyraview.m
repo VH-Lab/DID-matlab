@@ -72,7 +72,7 @@ for b = bands()
     d = out.migrated{1};
     verifyEqual(testCase, did2.unittest.helpers.classKey(d), 'pyraview', b{1});
     verifyEqual(testCase, char(d.get('document_class.schema_version')), 'did_v1', b{1});
-    verifyEqual(testCase, char(d.get('base.id')), v1.base.id, [b{1} ': id kept']);
+    verifyEqual(testCase, char(did2.document.idOf(d)), v1.base.id, [b{1} ': id kept']);
     notes = out.summary.migration_notes;
     assertTrue(testCase, isfield(notes, 'carried_as_v1'), [b{1} ': the carry is not noted']);
     verifyEqual(testCase, notes.carried_as_v1.count, 1, b{1});

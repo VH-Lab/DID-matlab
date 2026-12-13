@@ -136,7 +136,7 @@ obs = firstOfClass(out, 'observation+voltage');
 verifyNotEmpty(testCase, obs, 'no voltage_observation was emitted for an n-trode epoch');
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'specimen_1');   % the SPECIMEN
 verifyEqual(testCase, depValue(obs, 'instrument_id'), 'el_1');      % the electrode (T7)
-verifyEqual(testCase, obs.get('statement.variable').name, 'voltage');
+verifyEqual(testCase, obs.get('variable').name, 'voltage');
 verifyTrue(testCase, did2.unittest.helpers.valueIsExternal(obs), ...
     'the recording''s value is its epoch files: data_body must be true');
 % timing: the EPOCH, not the session (one observation per element per epoch)
@@ -175,7 +175,7 @@ verifyEqual(testCase, numel(bodies), 2, 'one opaque_body per named file');
 locs = {};
 for i = 1:numel(bodies)
     b = bodies{i}.toStruct();
-    verifyEqual(testCase, ownersOf(b), {char(obs.get('base.id'))});
+    verifyEqual(testCase, ownersOf(b), {char(did2.document.idOf(obs))});
     fi = b.files.file_info;
     verifyEqual(testCase, char(fi(1).name), 'body_data_0');
     verifyEqual(testCase, char(fi(1).locations.location_type), 'file');
@@ -198,8 +198,8 @@ out = runEpoch(elementDoc('ctx_probe', 'n-trode', 'ndi.probe.timeseries.mfdaq', 
     {'/data/t00001/t00001.rhd'});
 sub = firstOfClass(out, 'device');   % #88: an entity of type device
 obs = firstOfClass(out, 'observation+voltage');
-verifyEqual(testCase, sub.get('base.id'), 'el_1');
-verifyNotEqual(testCase, obs.get('base.id'), 'el_1');
+verifyEqual(testCase, did2.document.idOf(sub), 'el_1');
+verifyNotEqual(testCase, did2.document.idOf(obs), 'el_1');
 end
 
 % ===================== multi-channel ======================================
@@ -234,8 +234,8 @@ for k = 1:numel(out.migrated)
     end
 end
 verifyNotEmpty(testCase, w, 'the probe is wired to no system');
-verifyEqual(testCase, char(w.get('directed_relation.relation.node')), 'RO:0002170');
-ch = w.get('directed_relation.conditions');
+verifyEqual(testCase, char(w.get('relation.node')), 'RO:0002170');
+ch = w.get('conditions');
 verifyEqual(testCase, char(ch(1).variable.node), 'EMPTY:0000370');   % ai
 verifyEqual(testCase, double(ch(1).numeric(:))', [11 12 13 14]);   % the new numeric shape
 verifyEqual(testCase, countOfClass(out, 'sampled_body'), 0);
@@ -254,7 +254,7 @@ out = runEpoch(elementDoc('ctx', 'extracellular_electrode-4', 'ndi.probe.timeser
     {'/data/t00001/t00001.rhd'});
 verifyEqual(testCase, countOfClass(out, 'observation+voltage'), 1);
 obs = firstOfClass(out, 'observation+voltage');
-verifyEqual(testCase, obs.get('statement.variable').name, 'voltage');
+verifyEqual(testCase, obs.get('variable').name, 'voltage');
 end
 
 function testSingleChannelPipetteCarriesNoChannelAxis(testCase)
@@ -389,7 +389,7 @@ function testAnExactPipetteTypeStillRecordsOneQuantity(testCase)
 verifyEqual(testCase, countOfClass(out, 'observation+voltage'), 1);
 verifyEqual(testCase, countOfClass(out, 'observation+current'), 0);
 volt = firstOfClass(out, 'observation+voltage');
-verifyEqual(testCase, volt.get('statement.variable').node, 'AFO:AFR_0001916');
+verifyEqual(testCase, volt.get('variable').node, 'AFO:AFR_0001916');
 verifyEqual(testCase, depValue(volt, 'entity_id'), 'specimen_1');
 % (and, the control of testABarePatchSharpOrEventRowIsCarried, the element is
 % not carried: kind and mode rebuild patch-Vm)
@@ -400,7 +400,7 @@ out = runEpoch(elementDoc('pi', 'patch-I', 'ndi.probe.timeseries.mfdaq', 1, 'spe
 verifyEqual(testCase, countOfClass(out, 'observation+current'), 1);
 verifyEqual(testCase, countOfClass(out, 'observation+voltage'), 0);
 curr = firstOfClass(out, 'observation+current');
-verifyEqual(testCase, curr.get('statement.variable').node, 'NCIT:C48434');
+verifyEqual(testCase, curr.get('variable').node, 'NCIT:C48434');
 end
 
 function testCurrentPipetteIsNotLabelledVoltage(testCase)
@@ -430,14 +430,14 @@ verifyNotEmpty(testCase, obs);
 % Haley, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
 % variable is NCIT:C221750 "Imaging Signal Intensity", no longer the bare
 % name "intensity"; the value kind stays `intensity` (the class key above)
-verifyEqual(testCase, obs.get('statement.variable').node, 'NCIT:C221750');
-verifyEqual(testCase, obs.get('statement.variable').name, 'Imaging Signal Intensity');
+verifyEqual(testCase, obs.get('variable').node, 'NCIT:C221750');
+verifyEqual(testCase, obs.get('variable').name, 'Imaging Signal Intensity');
 verifyEqual(testCase, depValue(obs, 'instrument_id'), 'el_1');
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'specimen_1');
 verifyFalse(testCase, hasRelation(out, 'observes'));
 b = firstOfClass(out, 'opaque_body');
 verifyNotEmpty(testCase, b);
-verifyEqual(testCase, char(b.get('data_body.format').node), 'EDAM:format_3591');
+verifyEqual(testCase, char(b.get('format').node), 'EDAM:format_3591');
 end
 
 % ===================== the recording mode =================================
@@ -583,7 +583,7 @@ verifyNotEmpty(testCase, firstOfClass(out, 'device'), 'no device entity');
 kind = assertionWithVariable(out, 'Equipment Type');
 verifyNotEmpty(testCase, kind, 'no Equipment Type assertion');
 if ~isempty(kind)
-    verifyEqual(testCase, char(kind.get('statement.variable').node), 'NCIT:C178920');
+    verifyEqual(testCase, char(kind.get('variable').node), 'NCIT:C178920');
     value = did2.unittest.helpers.valueCell(kind);
     verifyEqual(testCase, char(value.node), 'SNOMEDCT:36645008');
     verifyEqual(testCase, char(value.name), 'Stimulator');
@@ -730,7 +730,7 @@ tf = false;
 for k = 1:numel(out.migrated)
     d = out.migrated{k};
     if ~strcmp(d.get('document_class.class_name'), 'directed_relation'); continue; end
-    r = d.get('directed_relation.relation');
+    r = d.get('relation');
     if did2.build.isVocabulary(r, 'relation', relationName); tf = true; return; end   % by node (L1)
 end
 end
@@ -742,7 +742,7 @@ d = [];
 for k = 1:numel(out.migrated)
     doc = out.migrated{k};
     if ~strcmp(did2.unittest.helpers.classKey(doc), 'assertion+term'); continue; end
-    v = doc.get('statement.variable');
+    v = doc.get('variable');
     if strcmp(v.name, variableName); d = doc; return; end
 end
 end
@@ -828,7 +828,7 @@ function d = docById(out, id)
 d = [];
 if isempty(id); return; end
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id); d = out.migrated{k}; return; end
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id); d = out.migrated{k}; return; end
 end
 end
 

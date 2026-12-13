@@ -337,7 +337,7 @@ verifyEqual(testCase, b.data_dim,  '', 'placeholder data_dim is kept');
 verifyEqual(testCase, b.time_type, '');
 verifyEqual(testCase, b.data_type, '');
 verifyEqual(testCase, b.samples_regular_intervals, 0);
-verifyEqual(testCase, d.get('base.id'), 'bsp_1');
+verifyEqual(testCase, did2.document.idOf(d), 'bsp_1');
 end
 
 function verifyCarriedNeedsMapping(testCase, out, id)
@@ -370,7 +370,7 @@ verifyEqual(testCase, b.data_size, 32);
 verifyEqual(testCase, b.data_type, 'float32');
 verifyEqual(testCase, b.data_dim, 1);
 verifyEqual(testCase, b.samples_regular_intervals, 1);
-verifyEqual(testCase, d.get('base.id'), 'bsp_2');
+verifyEqual(testCase, did2.document.idOf(d), 'bsp_2');
 end
 
 function testBinaryseriesDataTypeFieldSurvivesUniversalRenames(testCase)
@@ -742,7 +742,7 @@ if ~isempty(out.quarantine)
 end
 d = onlyClass(testCase, out, 'projectvar');
 % id preserved, class unchanged, payload untouched
-verifyEqual(testCase, d.get('base.id'), 'pv_1');
+verifyEqual(testCase, did2.document.idOf(d), 'pv_1');
 verifyEqual(testCase, d.get('projectvar.data'), 'x=3; y=4');
 verifyEqual(testCase, d.get('projectvar.type'), 'annotation');
 verifyEqual(testCase, d.get('projectvar.description'), ...

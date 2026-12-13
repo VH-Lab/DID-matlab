@@ -64,7 +64,7 @@ db.close();
 db2 = did2.database.sqlitedb(testCase.TestData.tmpFile);
 cleanup = onCleanup(@() db2.close()); %#ok<NASGU>
 verifyEqual(testCase, db2.count(), 1);
-verifyTrue(testCase, db2.has(doc.get('base.id')));
+verifyTrue(testCase, db2.has(did2.document.idOf(doc)));
 end
 
 function testRejectsForeignSchemaFile(testCase)
@@ -123,7 +123,7 @@ db = testCase.TestData.db;
 doc = makeDemoA('alice', 'a1');
 db.add(doc);
 verifyEqual(testCase, db.count(), 1);
-fetched = db.get(doc.get('base.id'));
+fetched = db.get(did2.document.idOf(doc));
 verifyEqual(testCase, fetched.className(), 'demoA');
 verifyEqual(testCase, fetched.get('name'), 'alice');
 verifyEqual(testCase, fetched.get('value'), 'a1');
@@ -140,9 +140,9 @@ function testRemoveDeletesDocumentAndSidecars(testCase)
 db = testCase.TestData.db;
 doc = makeDemoB('alice', 'a1', 'b1');
 db.add(doc);
-db.remove(doc.get('base.id'));
+db.remove(did2.document.idOf(doc));
 verifyEqual(testCase, db.count(), 0);
-verifyFalse(testCase, db.has(doc.get('base.id')));
+verifyFalse(testCase, db.has(did2.document.idOf(doc)));
 end
 
 function testAllIdsRespectsInsertionOrder(testCase)
@@ -152,7 +152,7 @@ d2 = makeDemoA('b', 'y'); db.add(d2);
 d3 = makeDemoA('c', 'z'); db.add(d3);
 ids = db.allIds();
 verifyEqual(testCase, ids, ...
-    {d1.get('base.id'), d2.get('base.id'), d3.get('base.id')});
+    {did2.document.idOf(d1), did2.document.idOf(d2), did2.document.idOf(d3)});
 end
 
 function testValidateFalseSkipsSchemaCheck(testCase)
@@ -176,7 +176,7 @@ d1 = makeDemoA('alice', 'a1'); db.add(d1);
 d2 = makeDemoA('bob',   'a2'); db.add(d2);
 hits = db.search(did2.query('name', 'exact_string', 'alice'));
 verifyEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, hits{1}.get('base.id'), d1.get('base.id'));
+verifyEqual(testCase, did2.document.idOf(hits{1}), did2.document.idOf(d1));
 end
 
 function testSearchRegexpPostFilters(testCase)
@@ -187,9 +187,9 @@ d1 = makeDemoA('subject_001', 'x'); db.add(d1);
 d2 = makeDemoA('control_001', 'y'); db.add(d2);
 d3 = makeDemoA('subject_007', 'z'); db.add(d3);
 hits = db.search(did2.query('name', 'regexp', '^subject_\d+$'));
-ids = cellfun(@(d) d.get('base.id'), hits, 'UniformOutput', false);
+ids = cellfun(@(d) did2.document.idOf(d), hits, 'UniformOutput', false);
 verifyEqual(testCase, sort(ids), ...
-    sort({d1.get('base.id'), d3.get('base.id')}));
+    sort({did2.document.idOf(d1), did2.document.idOf(d3)}));
 end
 
 function testSearchNegation(testCase)
@@ -317,7 +317,7 @@ function testSearchDependsOnAQueryOrAList(testCase)
 % may itself nest (plates poured from such a formulation), sit in an or,
 % be negated, or be the wildcard edge; a list of ids means any of them.
 db = testCase.TestData.db;
-idOf = @(d) char(d.get('base.id'));
+idOf = @(d) char(did2.document.idOf(d));
 edges = @(d, name, ids) d.set('depends_on', struct('name', repmat({name}, 1, numel(ids)), ...
     'document_id', ids));
 pep = makeDemoA('peptone', 'x'); db.add(pep);
@@ -438,7 +438,7 @@ q = and( ...
     did2.query('value_b', 'exact_string', 'b1'));
 hits = db.search(q);
 verifyEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, hits{1}.get('base.id'), d1.get('base.id'));
+verifyEqual(testCase, did2.document.idOf(hits{1}), did2.document.idOf(d1));
 end
 
 function testSearchOr(testCase)
@@ -617,7 +617,7 @@ all_ = db.search(did2.query());
 expect = @(q) cellfun(@(h) char(h.get('base.name')), all_(cellfun(@(h) q.matches(h), all_)), ...
     'UniformOutput', false);
 valueIds = @(q) valueRowIds(db, q);
-searchIds = @(q) cellfun(@(h) char(h.get('base.id')), db.search(q), 'UniformOutput', false);
+searchIds = @(q) cellfun(@(h) char(did2.document.idOf(h)), db.search(q), 'UniformOutput', false);
 % the small `or` (demoB, demoArray) beside the big demoA: the session leads
 walked = (((isa_('demoB') | isa_('demoArray')) & isa_('demoA')) | isa_('demoC')) & sess;
 % the small demoB beside a big `or`: demoB leads its branch
@@ -853,10 +853,10 @@ d1 = makeDemoA('alice', 'a1'); db.add(d1);
 d2 = makeDemoA('bob',   'a2'); db.add(d2);
 hits = db.search(did2.query('name', 'exact_string', 'alice'));
 verifyEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, hits{1}.get('base.id'), d1.get('base.id'));
+verifyEqual(testCase, did2.document.idOf(hits{1}), did2.document.idOf(d1));
 hits = db.search(did2.query('name', '~exact_string', 'alice'));
 verifyEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, hits{1}.get('base.id'), d2.get('base.id'));
+verifyEqual(testCase, did2.document.idOf(hits{1}), did2.document.idOf(d2));
 r = db.testHookExplain(did2.query('name', 'exact_string', 'alice'));
 verifyTrue(testCase, any(contains({r.plan.detail}, 'qse_path_text')), ...
     sprintf('plan: %s', strjoin({r.plan.detail}, ' | ')));
@@ -868,13 +868,13 @@ doc = makeDemoA('carol', 'cv');
 db.add(doc);
 rows = mksqlite(db.testHookDbId(), ...
     'SELECT path, value_text FROM queryable_scalar_elem WHERE doc_id = ? ORDER BY path', ...
-    doc.get('base.id'));
+    did2.document.idOf(doc));
 got = containers.Map({rows.path}, cellfun(@char, {rows.value_text}, 'UniformOutput', false));
 verifyEqual(testCase, got('name'), 'carol');
 verifyEqual(testCase, got('value'), 'cv');
-db.remove(doc.get('base.id'));
+db.remove(did2.document.idOf(doc));
 n = mksqlite(db.testHookDbId(), 'SELECT COUNT(*) AS n FROM queryable_scalar_elem WHERE doc_id = ?', ...
-    doc.get('base.id'));
+    did2.document.idOf(doc));
 verifyEqual(testCase, double(n.n), 0, 'removed with the document');
 end
 
@@ -905,7 +905,7 @@ verifyEqual(testCase, double(n.n), 0, 'and its index');
 verifyEqual(testCase, db2.count(), 2);
 hits = db2.search(did2.query('name', 'exact_string', 'bob'));
 verifyEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, hits{1}.get('base.id'), d2.get('base.id'));
+verifyEqual(testCase, did2.document.idOf(hits{1}), did2.document.idOf(d2));
 n = mksqlite(id2, 'SELECT COUNT(*) AS n FROM queryable_scalar_elem WHERE path = ''name''');
 verifyEqual(testCase, double(n.n), 2, 'the side table is filled from the bodies');
 end
@@ -945,7 +945,7 @@ axes = struct('name', repmat({'a'}, 1, n), 'unit', arrayfun(@(k) sprintf('u%d', 
     'UniformOutput', false), 'size', num2cell(1:n));
 doc = makeDemoArray('many', axes);
 db.add(doc);
-id = doc.get('base.id');
+id = did2.document.idOf(doc);
 rows = mksqlite(db.testHookDbId(), ['SELECT elem_index, value_num FROM queryable_array_elem ' ...
     'WHERE doc_id = ? AND path = ? ORDER BY rowid'], id, 'axes[*].size');
 verifyEqual(testCase, [rows.elem_index], 1:n, 'every element, in order');
@@ -961,11 +961,11 @@ d = d.set('depends_on', struct('name', repmat({'parent'}, 1, m), ...
     'document_id', arrayfun(@(k) sprintf('id-%d', k), 1:m, 'UniformOutput', false)));
 db.add(d, 'Validate', false);
 links = mksqlite(db.testHookDbId(), ...
-    'SELECT document_id FROM depends_on WHERE doc_id = ? ORDER BY rowid', d.get('base.id'));
+    'SELECT document_id FROM depends_on WHERE doc_id = ? ORDER BY rowid', did2.document.idOf(d));
 verifyEqual(testCase, cellfun(@char, {links.document_id}, 'UniformOutput', false), ...
     arrayfun(@(k) sprintf('id-%d', k), 1:m, 'UniformOutput', false));
 sc = mksqlite(db.testHookDbId(), ...
-    'SELECT classname FROM superclasses WHERE doc_id = ? ORDER BY rowid', d.get('base.id'));
+    'SELECT classname FROM superclasses WHERE doc_id = ? ORDER BY rowid', did2.document.idOf(d));
 verifyEqual(testCase, sort(cellfun(@char, {sc.classname}, 'UniformOutput', false)), sort({'base', 'demoA'}));
 end
 
@@ -974,7 +974,7 @@ db = testCase.TestData.db;
 d = makeDemoA('plain', 'x');
 db.add(d);
 n = mksqlite(db.testHookDbId(), ...
-    'SELECT COUNT(*) AS n FROM queryable_array_elem WHERE doc_id = ?', d.get('base.id'));
+    'SELECT COUNT(*) AS n FROM queryable_array_elem WHERE doc_id = ?', did2.document.idOf(d));
 verifyEqual(testCase, double(n.n), 0);
 end
 
@@ -988,7 +988,7 @@ d1 = makeDemoArray('d1', ax1); db.add(d1);
 d2 = makeDemoArray('d2', ax2); db.add(d2);
 hits = db.search(did2.query('axes[*].unit', 'exact_string', 'deg'));
 verifyEqual(testCase, numel(hits), 1);
-verifyEqual(testCase, hits{1}.get('base.id'), d2.get('base.id'));
+verifyEqual(testCase, did2.document.idOf(hits{1}), did2.document.idOf(d2));
 end
 
 function testSidecarNumericComparisonRoutes(testCase)
@@ -1010,7 +1010,7 @@ db = testCase.TestData.db;
 axes = struct('name', {'x'}, 'unit', {'um'}, 'size', {7});
 doc = makeDemoArray('delme', axes);
 db.add(doc);
-docId = doc.get('base.id');
+docId = did2.document.idOf(doc);
 preRows = mksqlite(db.testHookDbId(), ...
     'SELECT COUNT(*) AS n FROM queryable_array_elem WHERE doc_id = ?', docId);
 verifyEqual(testCase, double(preRows(1).n), 2);
@@ -1040,7 +1040,7 @@ db = testCase.TestData.db;
 axes = struct('name', {'x','y'}, 'unit', {'um','deg'}, 'size', {1, 2});
 doc = makeDemoArray('reb', axes);
 db.add(doc);
-docId = doc.get('base.id');
+docId = did2.document.idOf(doc);
 mksqlite(db.testHookDbId(), 'DELETE FROM queryable_array_elem');
 mksqlite(db.testHookDbId(), ...
     'INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)', ...

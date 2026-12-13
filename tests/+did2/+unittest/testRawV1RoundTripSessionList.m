@@ -39,7 +39,7 @@ function testAListTheMembershipsRebuildWritesNothing(testCase)
 batch = rebuildingBatch();
 out = runRaw(batch);
 verifyEmpty(testCase, out.quarantine);
-ids = cellfun(@(d) char(d.get('base.id')), out.migrated, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), out.migrated, 'UniformOutput', false);
 verifyFalse(testCase, any(strcmp(ids, 'dsi_1')), 'the list writes no v2 document');
 verifyFalse(testCase, any(strcmp({out.passthrough.id}, 'dsi_1')), 'not carried');
 % the inverse of nothing rebuilds nothing, and says so

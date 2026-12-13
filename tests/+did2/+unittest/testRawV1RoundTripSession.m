@@ -87,7 +87,7 @@ for k = 1:size(cases, 1)
     verifyEmpty(testCase, out.quarantine, label);
     verifyEqual(testCase, numel(out.migrated), 1, label);
     verifyEmpty(testCase, out.passthrough, [label ': converted']);
-    verifyEqual(testCase, char(out.migrated{1}.get('entity.local_identifier')), ...
+    verifyEqual(testCase, char(out.migrated{1}.get('local_identifier')), ...
         v1.session.reference, label);
     r = did2.convert.roundtrip.check(v1, out.migrated);
     verifyFalse(testCase, r.carried, label);
@@ -480,7 +480,7 @@ for k = 1:size(cases, 1)
     verifyEmpty(testCase, out.passthrough, [label ': carried']);
     ent = docWithId(out, entId);
     verifyNotEmpty(testCase, ent, label);
-    verifyEqual(testCase, char(ent.get('entity.name')), v1.base.name, label);
+    verifyEqual(testCase, char(ent.get('name')), v1.base.name, label);
     r = did2.convert.roundtrip.check(v1, out.migrated);
     verifyRoundTrip(testCase, r, label, expectedLost);
     verifyTrue(testCase, any(strcmp('base.name', r.matched)), label);
@@ -637,7 +637,7 @@ end
 function doc = docWithId(out, id)
 doc = [];
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         doc = out.migrated{k};
         return;
     end

@@ -370,7 +370,7 @@ verifyEqual(testCase, numel(out.migrated), 1);
 doc = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(doc), ...
     'daqmetadatareader_epochdata_ingested');
-verifyEqual(testCase, doc.get('base.id'), 'amf_1');
+verifyEqual(testCase, did2.document.idOf(doc), 'amf_1');
 verifyEqual(testCase, depVal(doc, 'daqmetadatareader_id'), 'mdr_1');
 verifyEqual(testCase, doc.get('files.file_list'), {'data.bin'});
 verifyEqual(testCase, out.summary.unconverted_count, 1);
@@ -419,7 +419,7 @@ out = runJ(v1);
 verifyEqual(testCase, numel(out.migrated), 1);
 verifyEqual(testCase, did2.unittest.helpers.classKey(out.migrated{1}), ...
     'daqmetadatareader_epochdata_ingested');
-verifyEqual(testCase, out.migrated{1}.get('base.id'), 'amf_1');
+verifyEqual(testCase, did2.document.idOf(out.migrated{1}), 'amf_1');
 end
 
 
@@ -478,7 +478,7 @@ function testReaderIngestedSourceSurvivesTheLift(testCase)
 out = runJ(withEpochEdge(readerIngestedV1({'dev_local_time'}, [0; 10]), 'epoch_doc_1'));
 src = docsOfClass(out, 'daqreader_epochdata_ingested');
 verifyEqual(testCase, numel(src), 1);
-verifyEqual(testCase, src{1}.get('base.id'), 'ing_1');
+verifyEqual(testCase, did2.document.idOf(src{1}), 'ing_1');
 verifyEqual(testCase, src{1}.get('epochid.epochid'), 't00001');
 verifyEqual(testCase, numel(src{1}.get('files.file_list')), 2);
 % [retired classes leave V2] (1): kept as the v1 document it is, not written as
@@ -579,7 +579,7 @@ out = runJ(withEpochEdge(readerIngestedV1({'approx_utc'}, t0t1), 'epoch_doc_1'))
 refs = docsOfClass(out, 'relative_time_reference');
 verifyEqual(testCase, numel(refs), 1);
 did2.unittest.helpers.verifyClock(testCase, refs{1}.get('relative_time_reference.value.clock'), 'utc');   % by node [clock terms get nodes]
-verifyEqual(testCase, refs{1}.get('time_reference.clock_tolerance.seconds'), 5);
+verifyEqual(testCase, refs{1}.get('clock_tolerance.seconds'), 5);
 % and the magnitude did NOT collapse back into a flag on either value cell
 val = refs{1}.get('relative_time_reference.value');
 verifyFalse(testCase, isfield(val, 'approximate'));

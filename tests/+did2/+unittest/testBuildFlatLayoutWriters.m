@@ -119,8 +119,11 @@ for k = 1:numel(w)
     got = db.get(w(k).id);
     verifyEqual(testCase, got.toJSON('SchemaCache', c), ...
         did2.document(fd{k}).toJSON('SchemaCache', c), [w(k).name ': stored and read back']);
-    q = did2.query('base.id', 'exact_string', w(k).id);   % [base.id read through the switch window]
+    q = did2.query('id', 'exact_string', w(k).id);   % a flat document's own path
     verifyEqual(testCase, numel(db.search(q)), 1, w(k).name);
+    % the switch-window alias is gone (did-schema#556)
+    q = did2.query('base.id', 'exact_string', w(k).id);
+    verifyEqual(testCase, numel(db.search(q)), 0, w(k).name);
 end
 end
 

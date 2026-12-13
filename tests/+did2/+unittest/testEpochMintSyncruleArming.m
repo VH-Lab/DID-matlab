@@ -83,7 +83,7 @@ end
 function doc = docWithId(out, id)
 doc = [];
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         doc = out.migrated{k};
         return;
     end
@@ -140,7 +140,7 @@ verifyEmpty(testCase, ofClass(out, 'syncrule_mapping'), ...
 align = ofClass(out, 'clock_alignment');
 verifyNumElements(testCase, align, 1, ...
     'one clock_alignment per folded mapping');
-verifyEqual(testCase, char(align{1}.get('base.id')), 'map_0001', ...
+verifyEqual(testCase, char(did2.document.idOf(align{1})), 'map_0001', ...
     'base.id is preserved, or syncgraph_id/syncrule_id into it break');
 
 % ...and the two relative_reference endpoints appear. The epoch sources here are
@@ -164,7 +164,7 @@ verifyNumElements(testCase, align, 1);
 % epoch local_identifier -> minted epoch document id
 epochId = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for e = ofClass(out, 'epoch')
-    epochId(char(e{1}.get('entity.local_identifier'))) = char(e{1}.get('base.id'));
+    epochId(char(e{1}.get('local_identifier'))) = char(did2.document.idOf(e{1}));
 end
 verifyTrue(testCase, isKey(epochId, 't00001') && isKey(epochId, 't00002'), ...
     'both endpoint epochs must have been minted');

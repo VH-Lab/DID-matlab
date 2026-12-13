@@ -370,7 +370,7 @@ for c = 1:size(cases, 1)
     verifyEqual(testCase, classNameOfBody(p), 'stimulus_response_scalar_parameters_basic', label);
     m = {};
     for k = 1:numel(out.migrated)
-        if strcmp(char(out.migrated{k}.get('base.id')), pid)
+        if strcmp(char(did2.document.idOf(out.migrated{k})), pid)
             m = {out.migrated{k}};
         end
     end
@@ -462,7 +462,7 @@ verifyEqual(testCase, rep.orphans_dropped_identical_twin, 1);
 verifyEqual(testCase, rep.orphans_kept_no_identical_twin, 0);
 verifyEqual(testCase, rep.parameters_documents_seen, 2);
 verifyEqual(testCase, rep.parameters_documents_deleted, 0, 'not a converted document');
-ids = cellfun(@(d) char(d.get('base.id')), out.migrated, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), out.migrated, 'UniformOutput', false);
 verifyFalse(testCase, any(strcmp(ids, 'par_o')), 'the orphan is not migrated');
 verifyEqual(testCase, out.summary.migrated_count, numel(out.migrated));
 % the used document is unaffected: its method, isspike rebuilt, not written
@@ -868,7 +868,7 @@ function c = migratedWithId(out, id)
 % the migrated documents (a cell of did2.document) whose base.id is ID
 c = {};
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         c{end+1} = out.migrated{k}; %#ok<AGROW>
     end
 end
@@ -877,7 +877,7 @@ end
 function b = bodyWithId(out, id)
 b = struct();
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         b = out.migrated{k}.toStruct();
         return;
     end

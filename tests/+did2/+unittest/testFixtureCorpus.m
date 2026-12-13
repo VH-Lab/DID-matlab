@@ -487,7 +487,7 @@ verifyEqual(testCase, rep.refused_total, 2);
 verifyEqual(testCase, rep.fold_quarantined, 0);
 verifyEqual(testCase, classOf(result.migrated, 'om_gf_01'), 'generic_file', ...
     'a generic_file whose dates cannot be placed was folded anyway');
-verifyEqual(testCase, result.migrated{strcmp(cellfun(@(d) char(d.get('base.id')), ...
+verifyEqual(testCase, result.migrated{strcmp(cellfun(@(d) char(did2.document.idOf(d)), ...
     result.migrated, 'UniformOutput', false), 'om_gf_01')}.get('generic_file.dateCreated'), ...
     739000.5, 'the carried file keeps its dates');
 
@@ -528,14 +528,14 @@ verifyNumElements(testCase, bodyIdx, 1, ...
     'expected exactly one opaque_body hanging off the folded statement');
 if isscalar(bodyIdx)
     ob = result.migrated{bodyIdx};
-    verifyEqual(testCase, char(ob.get('data_body.content_hash')), ...
+    verifyEqual(testCase, char(ob.get('content_hash')), ...
         'd41d8cd98f00b204e9800998ecf8427e', ...
         'the MD5 was dropped -- the field opaque_body gained exists for it');
     % format is an ontology TERM since lightsheet point 4 (the CURIE is its
     % node); on v_eta-pre73, which test-fixtures.yml pinned until the
     % 2026-10-21 migrator port, it is the CURIE
     % string (did2.build.formatTerm follows the loaded schema).
-    fmt = ob.get('data_body.format');
+    fmt = ob.get('format');
     if isstruct(fmt); fmt = fmt.node; end
     verifyEqual(testCase, char(fmt), 'EMPTY:0000253');
     verifyEqual(testCase, char(ob.get(did2.unittest.helpers.renamedPath('data_body', 'filename'))), ...
@@ -556,7 +556,7 @@ for k = 1:size(fits, 1)
     [fid, fcls, frow] = fits{k, :};
     verifyEqual(testCase, classOf(result.migrated, fid), fcls, ...
         sprintf('%s: not carried as its v1 class', fid));
-    at = find(strcmp(cellfun(@(d) char(d.get('base.id')), result.migrated, ...
+    at = find(strcmp(cellfun(@(d) char(did2.document.idOf(d)), result.migrated, ...
         'UniformOutput', false), fid));
     verifyNumElements(testCase, at, 1, sprintf('%s: one document, its id kept', fid));
     if isscalar(at)
@@ -757,7 +757,7 @@ function cn = classOf(migrated, docId)
 %CLASSOF The class of the migrated document with base.id == DOCID; '' if absent.
 cn = '';
 for k = 1:numel(migrated)
-    if strcmp(char(migrated{k}.get('base.id')), docId)
+    if strcmp(char(did2.document.idOf(migrated{k})), docId)
         cn = char(did2.unittest.helpers.classKey(migrated{k}));
         return;
     end
@@ -791,7 +791,7 @@ function v = edgeOf(migrated, docId, edgeName)
 % resolves them in this order.
 v = '';
 for k = 1:numel(migrated)
-    if ~strcmp(char(migrated{k}.get('base.id')), docId); continue; end
+    if ~strcmp(char(did2.document.idOf(migrated{k})), docId); continue; end
     deps = migrated{k}.get('depends_on');
     for d = 1:numel(deps)
         if ~strcmp(deps(d).name, edgeName); continue; end

@@ -231,7 +231,7 @@ function docs = own(migrated, batch)
 % the documents emitted for the first source: every one but those of the
 % element beside it (its carry)
 others = cellfun(@(b) char(b.base.id), batch(2:end), 'UniformOutput', false);
-keep = cellfun(@(d) ~any(strcmp(char(d.get('base.id')), others)), migrated);
+keep = cellfun(@(d) ~any(strcmp(char(did2.document.idOf(d)), others)), migrated);
 docs = migrated(keep);
 end
 

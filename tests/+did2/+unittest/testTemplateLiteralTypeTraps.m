@@ -225,7 +225,7 @@ out = runJValidated(stimulusParameterBody(21.5));
 verifyEmpty(testCase, out.quarantine);
 d = onlyClass(testCase, out, 'stimulus_parameter');
 verifyEqual(testCase, d.get('stimulus_parameter.value'), 21.5, 'AbsTol', 1e-12);
-verifyEqual(testCase, d.get('base.id'), 'sp_1');
+verifyEqual(testCase, did2.document.idOf(d), 'sp_1');
 end
 
 function testStimulusParameterVectorValueSurvives(testCase)
@@ -298,7 +298,7 @@ out = did2.convert.v1_to_v2(v1, 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEmpty(testCase, out.quarantine);
 assertEqual(testCase, numel(out.migrated), 1);
 d = out.migrated{1};
-verifyEqual(testCase, d.get('base.id'), 'is_1');   % passthrough: id preserved
+verifyEqual(testCase, did2.document.idOf(d), 'is_1');   % passthrough: id preserved
 verifyEqual(testCase, out.summary.passthrough_unvalidated_no_schema_count, 1);
 end
 
@@ -415,7 +415,7 @@ function testAnApproxUtcTimestampKeepsItsFiveSeconds(testCase)
 % absolute], Jess Haley, 2026-10-31)
 [~, anchor] = builtStack(testCase, 739038.5, 'approx_utc');
 verifyEqual(testCase, anchor.get('document_class.class_name'), 'absolute_time_reference');
-verifyEqual(testCase, anchor.get('time_reference.clock_tolerance.seconds'), 5);
+verifyEqual(testCase, anchor.get('clock_tolerance.seconds'), 5);
 verifyEqual(testCase, char(anchor.get('absolute_time_reference.value.start').utc), ...
     '2023-06-01T12:00:00.000Z');
 end

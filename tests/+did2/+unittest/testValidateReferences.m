@@ -27,7 +27,7 @@ end
 function testNoOrphansWhenBatchSelfContained(testCase)
 parent = makeDemoA('parent');
 child  = makeDemoA('child');
-child  = setDependsOn(child, 'parent_id', parent.get('base.id'));
+child  = setDependsOn(child, 'parent_id', did2.document.idOf(parent));
 report = did2.validate.references({parent, child});
 verifyEqual(testCase, report.total_docs, 2);
 verifyEqual(testCase, report.edges_examined, 1);
@@ -51,7 +51,7 @@ verifyEqual(testCase, report.orphan_count, 1);
 verifyEqual(testCase, report.orphans(1).edge_name, 'parent_id');
 verifyEqual(testCase, report.orphans(1).edge_document_id, ...
     'deadbeefdeadbeef_0000111122223333');
-verifyEqual(testCase, report.orphans(1).doc_id, child.get('base.id'));
+verifyEqual(testCase, report.orphans(1).doc_id, did2.document.idOf(child));
 verifyEqual(testCase, report.orphans(1).doc_class, 'demoA');
 end
 
@@ -71,7 +71,7 @@ parent = makeDemoA('parent');
 child  = makeDemoA('child');
 child  = setDependsOn(child, ...
     {'parent_id', 'missing_id'}, ...
-    {parent.get('base.id'), ...
+    {did2.document.idOf(parent), ...
      'ccccccccccccccccc_0000111122223333'});
 report = did2.validate.references({parent, child});
 verifyEqual(testCase, report.edges_examined, 2);
@@ -103,7 +103,7 @@ parent = makeDemoA('first-batch-parent');
 db.add(parent);
 
 child = makeDemoA('second-batch-child');
-child = setDependsOn(child, 'parent_id', parent.get('base.id'));
+child = setDependsOn(child, 'parent_id', did2.document.idOf(parent));
 
 batchOnly = did2.validate.references({child});
 verifyEqual(testCase, batchOnly.orphan_count, 1, ...
@@ -119,7 +119,7 @@ end
 function testAcceptsStructArrayOfBodies(testCase)
 parent = makeDemoA('p');
 child  = makeDemoA('c');
-child  = setDependsOn(child, 'parent_id', parent.get('base.id'));
+child  = setDependsOn(child, 'parent_id', did2.document.idOf(parent));
 arr = [parent.toStruct(); child.toStruct()];
 report = did2.validate.references(arr);
 verifyEqual(testCase, report.total_docs, 2);
@@ -129,7 +129,7 @@ end
 function testAcceptsDocumentObjectArray(testCase)
 parent = makeDemoA('p');
 child  = makeDemoA('c');
-child  = setDependsOn(child, 'parent_id', parent.get('base.id'));
+child  = setDependsOn(child, 'parent_id', did2.document.idOf(parent));
 arr = [parent, child];
 report = did2.validate.references(arr);
 verifyEqual(testCase, report.total_docs, 2);

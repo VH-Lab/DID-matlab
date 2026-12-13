@@ -301,7 +301,7 @@ function testGenericFilePassesThroughIdPreserved(testCase)
 out = runJValidated(genericFileWriterBody('gf_1', 'sess_1', 'subjgrp_1'));
 verifyNoQuarantine(testCase, out, 'generic_file');
 d = onlyClass(testCase, out, 'generic_file');
-verifyEqual(testCase, char(d.get('base.id')), 'gf_1');
+verifyEqual(testCase, char(did2.document.idOf(d)), 'gf_1');
 verifyEqual(testCase, char(d.get('document_class.schema_version')), 'did_v1');
 verifyEqual(testCase, depValue(d, 'document_id'), 'subjgrp_1');
 end
@@ -417,7 +417,7 @@ for k = 1:numel(out.migrated)
     end
 end
 assertNotEmpty(testCase, body, 'CONTROL: no opaque_body owned by the folded file');
-verifyEqual(testCase, char(body.get('data_body.format').node), 'EMPTY:0000253');
+verifyEqual(testCase, char(body.get('format').node), 'EMPTY:0000253');
 end
 
 function [out, rep] = genericFileFold()
@@ -452,7 +452,7 @@ end
 function d = byId(out, id)
 d = [];
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         d = out.migrated{k};
     end
 end
@@ -465,7 +465,7 @@ out = runJValidated(validIntervalWriterBody('vi_1', 'sess_1', 'probe_1', ...
     intervalEntry(10.5, 300.25, 'dev_local_time', 't00003')));
 verifyNoQuarantine(testCase, out, 'valid_interval');
 d = onlyClass(testCase, out, 'valid_interval');
-verifyEqual(testCase, char(d.get('base.id')), 'vi_1');
+verifyEqual(testCase, char(did2.document.idOf(d)), 'vi_1');
 % element_id, set at markgarbage.m:95 from the PROBE's id. migrators_j.element
 % promotes elements to subjects with ids PRESERVED, so this edge resolves.
 verifyEqual(testCase, depValue(d, 'element_id'), 'probe_1');
