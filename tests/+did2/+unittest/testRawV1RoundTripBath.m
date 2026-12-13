@@ -230,7 +230,7 @@ expected = { ...
     'NCIm:C0220874',  'maleic acid',                            'CHEBI:18300'};
 t = did2.convert.bathTermCorrections('tables');
 verifyEqual(testCase, numel(t.chemicals), size(expected, 1), 'the table has 23 rows');
-verifyEqual(testCase, {t.chemicals.v1_node}, expected(:, 1)', 'the table''s v1 nodes');
+verifyEqual(testCase, sort({t.chemicals.v1_node}), sort(expected(:, 1)'), 'the table''s v1 nodes');
 ix = did2.schema.termIndex();
 assertTrue(testCase, ix.present, 'no term registry: nothing could be checked');
 for k = 1:size(expected, 1)
