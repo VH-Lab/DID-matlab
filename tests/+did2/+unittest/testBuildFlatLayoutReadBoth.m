@@ -14,9 +14,11 @@ function tests = testBuildFlatLayoutReadBoth
 %     - a built document is flat and validates, and a nested v2 document is
 %       refused (no nested-v2 reader, [no nested v2]);
 %     - rehydrate, matrixFieldPaths and queryablePaths read top-level paths;
-%     - did2.document.idOf, did2.document/get('base.id') and did2.query read
-%       the id of a flat document and of a did_v1 one; compileQuery answers
-%       `base.id` from documents.id.
+%     - did2.document.idOf reads the id of a flat document and of a did_v1
+%       one; did2.document/get and did2.query read `id` on a flat document
+%       and `base.id` on a did_v1 one, each by its own path (the
+%       switch-window aliases were removed with the switch, did-schema#556);
+%       compileQuery answers both from documents.id.
 %   Until 2026-12-12 this file compared each read with the nested layout on
 %   a nested schema set; that layout's code is removed.
 %
@@ -225,33 +227,53 @@ verifyEqual(testCase, did2.document.idOf(v1), 'v1-id');
 df = did2.document(f);
 verifyEqual(testCase, did2.document.idOf(df), f.id);
 verifyEqual(testCase, did2.document.idOf(struct('x', 1)), '');
-verifyEqual(testCase, df.get('base.id'), f.id);
+verifyEqual(testCase, df.get('id'), f.id);
+% no switch-window alias: `base.id` is a did_v1 document's path only
+% ([base.id read through the switch window], "it is removed with the
+% switch"; did-schema#556)
+verifyError(testCase, @() df.get('base.id'), 'did2:document:missingField');
+verifyEqual(testCase, did2.document(v1).get('base.id'), 'v1-id');
 end
 
-function testQueryReadsBaseIdOfAFlatDocument(testCase)
+function testQueryReadsIdOfAFlatDocumentAndBaseIdOfAV1One(testCase)
+% each shape by its own path; the switch-window aliases are gone ([base.id
+% read through the switch window], [class-prefixed reads through the switch
+% window]: "it is removed with the switch"; did-schema#556)
 f = testCase.TestData.docs(1).flat;
-q = did2.query('base.id', 'exact_string', f.id);
-verifyTrue(testCase, q.matches(did2.document(f)));
-verifyFalse(testCase, did2.query('base.id', 'exact_string', 'other').matches(did2.document(f)));
-verifyTrue(testCase, did2.query('base.id', 'hasfield').matches(did2.document(f)));
-verifyTrue(testCase, did2.query('id', 'exact_string', f.id).matches(did2.document(f)));
-% a field named like a block is a top-level field on a flat document
-verifyTrue(testCase, did2.query('local_identifier', 'exact_string', 'mouse 7').matches(did2.document(f)));
-% and the block path reads it too through the switch window ([class-prefixed
-% reads through the switch window], Jess Haley, 2026-12-03): `entity` is in
-% the flat document's chain (testClassPrefixedFlatReads)
-verifyTrue(testCase, did2.query('entity.local_identifier', 'exact_string', 'mouse 7').matches(did2.document(f)));
+df = did2.document(f);
+v1 = did2.document(struct('document_class', struct('class_name', 'subject', ...
+    'schema_version', 'did_v1'), 'base', struct('id', 'v1-id', 'session_id', 's')));
+verifyTrue(testCase, did2.query('id', 'exact_string', f.id).matches(df));
+verifyFalse(testCase, did2.query('id', 'exact_string', 'other').matches(df));
+verifyTrue(testCase, did2.query('id', 'hasfield').matches(df));
+verifyFalse(testCase, did2.query('base.id', 'exact_string', f.id).matches(df));
+verifyFalse(testCase, did2.query('base.id', 'hasfield').matches(df));
+verifyTrue(testCase, did2.query('base.id', 'exact_string', 'v1-id').matches(v1));
+verifyFalse(testCase, did2.query('id', 'exact_string', 'v1-id').matches(v1));
+% a query that finds either ORs the two ([a query may join v1 and v2 documents])
+q = did2.query('id', 'exact_string', f.id) | did2.query('base.id', 'exact_string', f.id);
+verifyTrue(testCase, q.matches(df));
+% a field named like a block is a top-level field on a flat document, read
+% by its own path only
+verifyTrue(testCase, did2.query('local_identifier', 'exact_string', 'mouse 7').matches(df));
+verifyFalse(testCase, did2.query('entity.local_identifier', 'exact_string', 'mouse 7').matches(df));
 end
 
-function testCompileQueryAnswersBaseIdFromTheColumn(testCase)
+function testCompileQueryAnswersEachIdPathFromTheColumn(testCase)
 q = did2.query('base.id', 'exact_string', 'abc');
-[sqlFlat, pFlat, exactFlat] = did2.database.compileQuery(q);
+[sqlV1, pV1, exactV1] = did2.database.compileQuery(q);
+verifySubstring(testCase, sqlV1, 'documents.id');
+verifySubstring(testCase, sqlV1, '$.base.id');   % only a document with base.id
+verifyEqual(testCase, pV1, {'abc'});
+verifyTrue(testCase, exactV1);
+[sqlFlat, pFlat, exactFlat] = did2.database.compileQuery(did2.query('id', 'exact_string', 'abc'));
 verifySubstring(testCase, sqlFlat, 'documents.id');
-verifyFalse(testCase, contains(sqlFlat, '$.base.id'));
+verifySubstring(testCase, sqlFlat, '$.base');    % only a document with no base
 verifyEqual(testCase, pFlat, {'abc'});
 verifyTrue(testCase, exactFlat);
 [sqlHas, ~, exactHas] = did2.database.compileQuery(did2.query('base.id', 'hasfield'));
-verifySubstring(testCase, sqlHas, '$.id');
+verifySubstring(testCase, sqlHas, '$.base.id');
+verifyFalse(testCase, contains(sqlHas, '$.id'''));
 verifyFalse(testCase, exactHas);
 % a path read with json_extract is never counted exact
 [~, ~, exactName] = did2.database.compileQuery(did2.query('name', 'exact_string', 'x'), ...

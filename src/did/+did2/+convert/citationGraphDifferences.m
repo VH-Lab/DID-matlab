@@ -363,7 +363,8 @@ end
 
 function c = kindCellOf(b, kind)
 % the value cell of value kind KIND ('term', 'text', ...) in B, [] when B
-% holds none. NESTED: getIn(B, KIND, 'value'), as before. FLAT (top-level `id`,
+% holds none. A nested `<kind>.value` is not read (a V_eta block; no nested-v2
+% reader is kept, did-schema#556). FLAT (top-level `id`,
 % no `base` block; did-schema #414): the cell did2.schema.cache/valueCellIn
 % reads, named for the kind ([a quantity cell is named for its kind], Jess
 % Haley, 2026-12-02; [no kind value alias], 2026-12-03), when KIND is in B's
@@ -373,9 +374,7 @@ if ~isstruct(b) || ~isscalar(b); return; end
 if ~isfield(b, 'base') && isfield(b, 'id')
     if isempty(did2.document.blockOf(b, kind)); return; end
     c = did2.schema.cache.shared().valueCellIn(b);
-    return;
 end
-c = getIn(b, kind, 'value');
 end
 
 function v = getIn(s, varargin)

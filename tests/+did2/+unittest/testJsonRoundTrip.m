@@ -267,7 +267,7 @@ try
     db.add(doc, 'Validate', true);
 
     step = 'db.get (this is the READ the whole test is about)';
-    readBack = db.get(doc.get('base.id'));
+    readBack = db.get(did2.document.idOf(doc));
 catch err
     % PRINTED, not just thrown. The stack is included because "which line
     % of which file" is exactly what the verdict block cannot say.
@@ -291,7 +291,7 @@ fprintf('DENOMINATOR: 1 document written and read back, class "%s"\n', ...
 % #88: `entity.global_identifier` is a list of strings (pre-#88 it was a
 % {scheme, value} structure array, which is what the 2026-08-14 defect broke).
 % The value written must be the value read back, in a shape `cellstr` accepts.
-gids = readBack.get(['entity.' did2.schema.renamedField('entity', 'global_identifier', cache)]);
+gids = readBack.get(did2.schema.renamedField('entity', 'global_identifier', cache));
 readOk = (iscell(gids) || ischar(gids) || isstring(gids));
 verifyTrue(testCase, readOk, sprintf( ...
     'entity.global_identifier came back as a %s, not a list of strings.', ...

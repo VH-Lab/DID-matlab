@@ -462,7 +462,7 @@ out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 obs = docOfClass(testCase, out, 'observation+term');
 verifyEqual(testCase, did2.unittest.helpers.valueCell(obs).node, 'NCBITaxon:10090');
-verifyEqual(testCase, obs.get('statement.variable.node'), 'NCIT:C14250');
+verifyEqual(testCase, obs.get('variable.node'), 'NCIT:C14250');
 verifyTrue(testCase, any(strcmp(classNames(out), did2.unittest.helpers.timeClassName())));
 end
 

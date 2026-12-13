@@ -85,7 +85,7 @@ sw  = out.migrated{find(strcmp(names, 'software'), 1)};
 % epochfiles_ingested.filenavigator_id are BOTH declared "mustbenotempty": 1 on
 % NDI origin/main, and +ndi/+daq/system.m:36-44 looks the navigator up by that
 % id, so minting a fresh one here would dangle every daqsystem in the corpus.
-verifyEqual(testCase, efp.get('base.id'), 'fn_1');
+verifyEqual(testCase, did2.document.idOf(efp), 'fn_1');
 verifyEqual(testCase, did2.convert.sessionOf(efp), 'sess_1');
 verifyEqual(testCase, efp.get('document_class.schema_version'), 'did_v2');
 
@@ -98,8 +98,8 @@ verifyEqual(testCase, efp.get(did2.unittest.helpers.renamedPath('epoch_file_patt
     'ndi.epoch.epochprobemap_daqsystem');
 
 % the implementation class name became an EDGE, not a string field
-verifyEqual(testCase, depValue(efp.toStruct(), 'software_id'), sw.get('base.id'));
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.file.navigator');
+verifyEqual(testCase, depValue(efp.toStruct(), 'software_id'), did2.document.idOf(sw));
+verifyEqual(testCase, sw.get('name'), 'ndi.file.navigator');
 % v1 records no version for the navigator class (the template has no version
 % field), so the dedup handle is the bare name.
 %
@@ -112,7 +112,7 @@ verifyEqual(testCase, sw.get('entity.name'), 'ndi.file.navigator');
 % tests what the assertion is actually for.
 % #88: the software is an entity; with no version there is no version
 % assertion and the local identifier is the bare class name
-verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.file.navigator');
+verifyEqual(testCase, sw.get('local_identifier'), 'ndi.file.navigator');
 
 % and the v1 block does not survive anywhere
 verifyFalse(testCase, isfield(efp.toStruct(), 'filenavigator'));
@@ -236,9 +236,9 @@ v1 = navBody('{ ''#.tif'' }', 'ndi.epoch.epochprobemap_daqsystem', '');
 v1.filenavigator.ndi_filenavigator_class = 'ndi.setup.file.navigator.vhPrairie2p';
 out = runJ(v1);
 sw = firstOfClass(out, 'software');
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.setup.file.navigator.vhPrairie2p');
+verifyEqual(testCase, sw.get('name'), 'ndi.setup.file.navigator.vhPrairie2p');
 % #88: V_eta writes no base.name (#73 item 54); the class is the entity's handle
-verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.setup.file.navigator.vhPrairie2p');
+verifyEqual(testCase, sw.get('local_identifier'), 'ndi.setup.file.navigator.vhPrairie2p');
 end
 
 % ===================== family 2: the app -> software fold ==================
@@ -283,18 +283,18 @@ verifyTrue(testCase, any(strcmp(names, 'software')), ...
     ['no software entity was minted -- the app fold read a field name that ' ...
      'universalRenames had already rewritten']);
 sw = out.migrated{find(strcmp(names, 'software'), 1)};
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.calc.vis.oridir');
+verifyEqual(testCase, sw.get('name'), 'ndi.calc.vis.oridir');
 % #88: the version is a text_assertion about the software (see local_identifier)
 
 % the dedup key the deferred second pass will merge on
-verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.calc.vis.oridir@1.2');
+verifyEqual(testCase, sw.get('local_identifier'), 'ndi.calc.vis.oridir@1.2');
 % CHANGED 2026-12-11 ([software components are named as their repo calls
 % them], Decided by Jess Haley, did-schema did_v2_go_forward_class_audit.md):
 % the calculator is a component "part of" its program, the software named from
 % app.url, which carries the url (entity.global_identifier, a plain string)
 % and the version; before, the url rode on the one software entity
 isProg = cellfun(@(d) strcmp(did2.unittest.helpers.classKey(d), 'software') ...
-    && strcmp(d.get('entity.name'), 'NDI-matlab'), out.migrated);
+    && strcmp(d.get('name'), 'NDI-matlab'), out.migrated);
 verifyEqual(testCase, nnz(isProg), 1, 'the program the calculator is part of');
 prog = out.migrated{find(isProg, 1)};
 verifyEqual(testCase, cellstr(prog.get(did2.unittest.helpers.renamedPath('entity', 'global_identifier'))), {'https://github.com/VH-Lab/NDI-matlab'});
@@ -302,7 +302,7 @@ isPart = cellfun(@(d) strcmp(did2.unittest.helpers.classKey(d), 'directed_relati
 verifyGreaterThanOrEqual(testCase, nnz(isPart), 1, 'the component is part of its program');
 
 leaf = out.migrated{find(strcmp(names, 'orientation_direction_tuning_calculation'), 1)};
-verifyEqual(testCase, depValue(leaf.toStruct(), 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(leaf.toStruct(), 'software_id'), did2.document.idOf(sw));
 % run-specific details go to execution_environment on the interaction, NOT onto
 % the software entity (the software's identity is name+version; the os it
 % happened to run on is a fact about this run).
@@ -363,14 +363,14 @@ verifyEmpty(testCase, out.quarantine);
 sw = {};
 for k = 1:numel(out.migrated)
     if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'software') ...
-            && strcmp(out.migrated{k}.get('entity.name'), 'ndi.calc.vis.oridir')
+            && strcmp(out.migrated{k}.get('name'), 'ndi.calc.vis.oridir')
         sw{end+1} = out.migrated{k}; %#ok<AGROW>
     end
 end
 verifyEqual(testCase, numel(sw), 2);
-verifyEqual(testCase, sw{1}.get('entity.local_identifier'), 'ndi.calc.vis.oridir@1.2');
-verifyEqual(testCase, sw{2}.get('entity.local_identifier'), 'ndi.calc.vis.oridir@1.2');
-verifyNotEqual(testCase, sw{1}.get('base.id'), sw{2}.get('base.id'));
+verifyEqual(testCase, sw{1}.get('local_identifier'), 'ndi.calc.vis.oridir@1.2');
+verifyEqual(testCase, sw{2}.get('local_identifier'), 'ndi.calc.vis.oridir@1.2');
+verifyNotEqual(testCase, did2.document.idOf(sw{1}), did2.document.idOf(sw{2}));
 end
 
 
@@ -520,7 +520,7 @@ function n = entityName(out, id)
 % the entity.name of the document with base.id ID ('' when none)
 n = '';
 for k = 1:numel(out.migrated)
-    if strcmp(out.migrated{k}.get('base.id'), id)
+    if strcmp(did2.document.idOf(out.migrated{k}), id)
         e = did2.document.blockOf(out.migrated{k}, 'entity');
         if isfield(e, 'name'); n = char(e.name); end
         return;

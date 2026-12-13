@@ -205,7 +205,7 @@ verifyEqual(testCase, out.epoch_mint.spikewaves_deferred_carried_dependent, 1);
 verifyEmpty(testCase, out.quarantine, quarantineText(out));
 sw = [];
 for k = 1:numel(out.migrated)
-    if strcmp(out.migrated{k}.get('base.id'), f.id); sw = out.migrated{k}.toStruct(); end
+    if strcmp(did2.document.idOf(out.migrated{k}), f.id); sw = out.migrated{k}.toStruct(); end
 end
 assertNotEmpty(testCase, sw);
 verifyEqual(testCase, char(sw.document_class.class_name), 'spikewaves');

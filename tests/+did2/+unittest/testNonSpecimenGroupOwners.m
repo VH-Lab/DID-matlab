@@ -478,7 +478,7 @@ own = ownersOf(result, slot);
 assertNumElements(testCase, own, 1, [slot ': one owner']);
 k = [];
 for j = 1:numel(result.migrated)
-    if strcmp(char(result.migrated{j}.get('base.id')), own{1}); k = j; return; end
+    if strcmp(char(did2.document.idOf(result.migrated{j})), own{1}); k = j; return; end
 end
 assertNotEmpty(testCase, k, [slot ': its owner is in the batch']);
 end
@@ -490,7 +490,7 @@ end
 function d = docById(result, id)
 d = [];
 for k = 1:numel(result.migrated)
-    if strcmp(char(result.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(result.migrated{k})), id)
         d = result.migrated{k}.toStruct();
         return;
     end

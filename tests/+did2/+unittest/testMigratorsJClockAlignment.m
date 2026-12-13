@@ -192,7 +192,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 1);
 doc = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'syncrule');
-verifyEqual(testCase, doc.get('base.id'), 'rule_ctoe');
+verifyEqual(testCase, did2.document.idOf(doc), 'rule_ctoe');
 verifyEqual(testCase, out.summary.unconverted_by_class.syncrule, 1);
 verifyEqual(testCase, countClass(out, 'acquisition_channels'), 0);
 verifyEqual(testCase, countClass(out, 'clock_alignment_configuration'), 0);
@@ -367,10 +367,10 @@ function testFilematchBecomesAChannellessConfiguration(testCase)
 % method.parameters entry.
 out = runJ(syncruleFixture('filematch'));
 cfg = findClass(testCase, out, 'clock_alignment_configuration');
-verifyEqual(testCase, cfg.get('base.id'), 'rule_filematch');
+verifyEqual(testCase, did2.document.idOf(cfg), 'rule_filematch');
 verifyEqual(testCase, countClass(out, 'acquisition_channels'), 0);
 verifyEmpty(testCase, depVal(cfg, 'acquisition_channels_id'));
-p = cfg.get('clock_alignment_configuration.method').parameters;
+p = cfg.get('method').parameters;
 verifyEqual(testCase, p(1).count, 2);
 verifyEqual(testCase, countClass(out, 'software'), 1);
 verifyNotEmpty(testCase, depVal(cfg, 'software_id'));
@@ -384,9 +384,9 @@ function testSoftwareCarriesTheImplementationClass(testCase)
 % class. UPDATED for #88: shown on the folding (file-based) rule.
 out = runJ(syncruleFixture('filematch'));
 sw = findClass(testCase, out, 'software');
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.time.syncrule.filematch');
+verifyEqual(testCase, sw.get('name'), 'ndi.time.syncrule.filematch');
 cfg = findClass(testCase, out, 'clock_alignment_configuration');
-verifyEqual(testCase, depVal(cfg, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depVal(cfg, 'software_id'), did2.document.idOf(sw));
 end
 
 
@@ -401,7 +401,7 @@ function testSyncgraphPassesThroughUntilTheSessionDocumentResolves(testCase)
 % preserved.
 out = runJ(syncgraphFixture({'rule_a', 'rule_b', 'rule_c'}));
 policy = findClass(testCase, out, 'clock_alignment_policy');
-verifyEqual(testCase, policy.get('base.id'), 'graph_0001', ...
+verifyEqual(testCase, did2.document.idOf(policy), 'graph_0001', ...
     'base.id must survive, or syncrule_mapping.syncgraph_id and the live NDI query break');
 verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), 'sess_0001');
 end
@@ -414,7 +414,7 @@ v1 = syncgraphFixture({'rule_a', 'rule_b', 'rule_c'});
 v1.depends_on(end+1) = struct('name', 'session_document_id', 'value', 'sessdoc_1');
 out = runJ(v1);
 policy = findClass(testCase, out, 'clock_alignment_policy');
-verifyEqual(testCase, policy.get('base.id'), 'graph_0001');
+verifyEqual(testCase, did2.document.idOf(policy), 'graph_0001');
 verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), ...
     did2.unittest.helpers.sessionDocumentId('sessdoc_1', 'sess_0001'), ...
     'the edge must name the session DOCUMENT, never base.session_id');
@@ -485,7 +485,7 @@ out = runJ(mappingFixture(false));
 verifyEqual(testCase, numel(out.migrated), 1);
 doc = out.migrated{1};
 verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'syncrule_mapping');
-verifyEqual(testCase, doc.get('base.id'), 'map_0001');
+verifyEqual(testCase, did2.document.idOf(doc), 'map_0001');
 verifyEqual(testCase, doc.get('syncrule_mapping.mapping'), [1.0002 -0.5]);
 % UPDATED 2026-10-26: carried UNTOUCHED as v1 ([passthrough stays v1],
 % [generic stage is lossless]) -- stamped did_v1, the nodes not re-nested
@@ -573,7 +573,7 @@ out = did2.convert.v1_to_v2({graph, mappingFixture(false)}, ...
     'Validate', false, 'TargetVersion', 'did_v2');
 policy = findClass(testCase, out, 'clock_alignment_policy');
 mapping = findClass(testCase, out, 'syncrule_mapping');
-verifyEqual(testCase, depVal(mapping, 'syncgraph_id'), policy.get('base.id'));
+verifyEqual(testCase, depVal(mapping, 'syncgraph_id'), did2.document.idOf(policy));
 end
 
 % ===================== syncrule_mapping: the OPEN gate ====================
@@ -584,7 +584,7 @@ out = runJ(mappingFixture(true));
 % per-system references epochMint stamped; the migrator mints none
 verifyEqual(testCase, numel(out.migrated), 1);
 align = findClass(testCase, out, 'clock_alignment');
-verifyEqual(testCase, align.get('base.id'), 'map_0001');       % PRESERVED
+verifyEqual(testCase, did2.document.idOf(align), 'map_0001');       % PRESERVED
 verifyEqual(testCase, countClass(out, 'relative_time_reference'), 0);
 end
 
@@ -594,8 +594,8 @@ align = findClass(testCase, out, 'clock_alignment');
 coeffs = did2.unittest.helpers.valueCell(align).coefficients;
 verifyEqual(testCase, coeffs, [1.0002 -0.5]);
 verifyEqual(testCase, did2.unittest.helpers.valueCell(align).degree, numel(coeffs) - 1);
-verifyEqual(testCase, align.get('clock_alignment.cost'), 1);
-rel = align.get('clock_alignment.relation');
+verifyEqual(testCase, align.get('cost'), 1);
+rel = align.get('relation');
 verifyEqual(testCase, rel.name, 'temporally aligned with');
 % The node is the one the LOADED schema's clock_alignment.relation binding
 % declares for "temporally aligned with": empty on did-schema main, EMPTY:0000440
@@ -829,7 +829,7 @@ function ids = emittedIds(out, className)
 ids = {};
 for k = 1:numel(out.migrated)
     if strcmp(out.migrated{k}.get('document_class.class_name'), className)
-        ids{end+1} = out.migrated{k}.get('base.id'); %#ok<AGROW>
+        ids{end+1} = did2.document.idOf(out.migrated{k}); %#ok<AGROW>
     end
 end
 end
@@ -872,7 +872,7 @@ end
 function doc = docWithId(testCase, out, id)
 doc = [];
 for k = 1:numel(out.migrated)
-    if strcmp(out.migrated{k}.get('base.id'), id)
+    if strcmp(did2.document.idOf(out.migrated{k}), id)
         doc = out.migrated{k};
         return;
     end

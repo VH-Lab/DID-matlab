@@ -962,13 +962,13 @@ if ~isstruct(body) || ~isscalar(body); return; end
 id = trfChar(did2.document.idOf(body));
 end
 
-function nm = trfBaseName(body)
-%TRFBASENAME The document's `base.name`, or '' -- the emitter hint.
+function nm = trfBaseName(body) %#ok<INUSD>
+%TRFBASENAME The document's `base.name` -- the emitter hint -- which a v2
+%   document no longer has: a v2 document is flat, with no `base` block, and
+%   the nested-v2 read was removed ([no nested v2; layout switch is
+%   temporary]: "no nested-v2 reader is kept"; did-schema#556). Always '';
+%   the report counts every slot under multi_slots_without_statement_name.
 nm = '';
-if ~isstruct(body) || ~isscalar(body) || ~isfield(body, 'base'); return; end
-bs = body.base;
-if ~isstruct(bs) || ~isscalar(bs) || ~isfield(bs, 'name'); return; end
-nm = trfChar(bs.name);
 end
 
 function s = trfLastSegment(dottedPath)

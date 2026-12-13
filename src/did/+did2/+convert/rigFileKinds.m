@@ -93,6 +93,7 @@ switch action
                     continue;
                 end
             end
+            % serves carried did_v1 documents (did-schema#556): reads the v1 filenavigator/daqreader documents, which keep base.id
             if ~isstruct(b) || ~isfield(b, 'document_class') || ~isfield(b, 'base') ...
                     || ~isfield(b.base, 'id')
                 continue;

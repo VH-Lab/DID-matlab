@@ -49,6 +49,7 @@ function c = timeContent(b)
 % what a time states: its time_reference block and its edges other than the
 % session's (the creation time may differ between the writers of one time)
 c = struct('time', [], 'edges', {{}});
+% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
 if isfield(b, 'time_reference')
     c.time = b.time_reference;
 elseif ~isfield(b, 'base') && isfield(b, 'id')

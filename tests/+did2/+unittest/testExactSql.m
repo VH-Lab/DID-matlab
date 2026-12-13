@@ -48,10 +48,10 @@ b1 = b1.set('session_id', 'sessA');
 b1 = b1.set('name', 'b1');
 b1 = b1.set('value', 'alpha');
 b1 = b1.set('value_b', 'beta');
-c1 = demoC('c1', 'sessA', {'item1', a1.get('base.id'); 'item2', a2.get('base.id')});
-c2 = demoC('c2', 'sessA', {'item1', a2.get('base.id'); 'item2', a1.get('base.id'); ...
-    'item3', a3.get('base.id')});
-c3 = demoC('c3', 'sessB', {'item1', a3.get('base.id'); 'item2', a3.get('base.id')});
+c1 = demoC('c1', 'sessA', {'item1', did2.document.idOf(a1); 'item2', did2.document.idOf(a2)});
+c2 = demoC('c2', 'sessA', {'item1', did2.document.idOf(a2); 'item2', did2.document.idOf(a1); ...
+    'item3', did2.document.idOf(a3)});
+c3 = demoC('c3', 'sessB', {'item1', did2.document.idOf(a3); 'item2', did2.document.idOf(a3)});
 docs = {a1, a2, a3, a4, b1, c1, c2, c3};
 db.add(docs(1:5));
 db.add(docs(6:8), 'Validate', false);   % edges set directly, as testSqliteDb does
@@ -62,12 +62,12 @@ v1 = struct('document_class', struct('class_name', 'demoC', 'class_version', '1.
     'base', struct('id', 'v1doc_0000000000000001', 'session_id', 'sessA', 'name', 'v1', ...
         'datestamp', '2026-11-06T00:00:00.000Z', 'creation_timestamp', '2026-11-06T00:00:00.000Z'), ...
     'demoC', struct('value', 5), ...
-    'depends_on', struct('name', {'item1', 'item2'}, 'value', {a1.get('base.id'), a3.get('base.id')}));
+    'depends_on', struct('name', {'item1', 'item2'}, 'value', {did2.document.idOf(a1), did2.document.idOf(a3)}));
 v1doc = did2.document(v1);
 db.add({v1doc}, 'Validate', false);
 testCase.TestData.docs = [docs, {v1doc}];
-testCase.TestData.ids = struct('a1', a1.get('base.id'), 'a2', a2.get('base.id'), ...
-    'a3', a3.get('base.id'));
+testCase.TestData.ids = struct('a1', did2.document.idOf(a1), 'a2', did2.document.idOf(a2), ...
+    'a3', did2.document.idOf(a3));
 end
 
 function teardown(testCase)
@@ -278,7 +278,7 @@ got = db.searchValues(q, paths);
 db.testHookAlwaysRecheck(true);
 docs = db.search(q);
 db.testHookAlwaysRecheck(false);
-verifyEqual(testCase, {got.doc_id}, cellfun(@(d) char(d.get('base.id')), docs, ...
+verifyEqual(testCase, {got.doc_id}, cellfun(@(d) char(did2.document.idOf(d)), docs, ...
     'UniformOutput', false), 'searchValues: documents or their order');
 for k = 1:min(numel(got), numel(docs))
     s = docs{k}.toStruct();
@@ -371,7 +371,7 @@ gotAll = cell(1, 2);
 for recheck = [false true]
     db.testHookAlwaysRecheck(recheck);
     r = db.searchValues(q, paths, 'AllElements', true);
-    verifyEqual(testCase, {r.doc_id}, cellfun(@(x) x.get('base.id'), {a, b, c}, 'UniformOutput', false));
+    verifyEqual(testCase, {r.doc_id}, cellfun(@(x) did2.document.idOf(x), {a, b, c}, 'UniformOutput', false));
     verifyEqual(testCase, r(1).values, {{'deg', ''}, 'p1', {1, 2}}, sprintf('p1 (decoded %d)', recheck));
     verifyEqual(testCase, r(2).values{2}, 'p2');
     verifyEqual(testCase, r(3).values, {{'mm'}, 'p3', {7}}, sprintf('p3 (decoded %d)', recheck));
@@ -404,7 +404,7 @@ paths = {'axes', 'name', 'no_such_block.field'};
 for recheck = [false true]
     db.testHookAlwaysRecheck(recheck);   % true: from the rebuilt documents
     r = db.searchJson(q, paths);
-    verifyEqual(testCase, {r.doc_id}, {a.get('base.id'), b.get('base.id')});
+    verifyEqual(testCase, {r.doc_id}, {did2.document.idOf(a), did2.document.idOf(b)});
     ax = r(1).values{1};
     if isstruct(ax); ax = num2cell(ax); end
     ax = reshape(ax, 1, []);   % either orientation: the shapes are not rebuilt
@@ -428,12 +428,12 @@ a = did2.document.blank('demoArray');
 a = a.set('session_id', 'sessK');
 a = a.set('name', 'k1');
 db.add({a});
-[found, sid] = db.sessionOfId(a.get('base.id'));
+[found, sid] = db.sessionOfId(did2.document.idOf(a));
 verifyTrue(testCase, found);
-verifyEqual(testCase, sid, char(did2.schema.cache.sessionIdOf(db.get(a.get('base.id')).toStruct())));
+verifyEqual(testCase, sid, char(did2.schema.cache.sessionIdOf(db.get(did2.document.idOf(a)).toStruct())));
 verifyEqual(testCase, sid, '', 'a flat document stores no base.session_id');
-r = db.jsonById({'no-such-id', a.get('base.id'), a.get('base.id')}, {'name', 'session_id'});
-verifyEqual(testCase, {r.doc_id}, {a.get('base.id')}, 'one row per id held, each once');
+r = db.jsonById({'no-such-id', did2.document.idOf(a), did2.document.idOf(a)}, {'name', 'session_id'});
+verifyEqual(testCase, {r.doc_id}, {did2.document.idOf(a)}, 'one row per id held, each once');
 verifyEqual(testCase, r.session_id, '');
 verifyEqual(testCase, r.values{1}, 'k1');
 verifyEqual(testCase, r.values{2}, 'sessK', 'its own `session_id` field is a field');

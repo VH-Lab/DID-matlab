@@ -169,26 +169,11 @@ try
 catch
     kind = '';
 end
-if ~isempty(kind) && isfield(s, kind) && isstruct(s.(kind)) && isfield(s.(kind), 'value')
-    value = s.(kind).value;
-    return;
-end
-if ~isempty(className) && isfield(s, className) && isstruct(s.(className)) ...
-        && isfield(s.(className), 'value')
-    kind = className;
-    value = s.(className).value;
-    return;
-end
+% a v2 document is flat: its cell is the one valueCellIn reads above. The
+% nested-v2 reads (`<kind>.value`, `<class>.value`, any block's `value`)
+% were removed ([no nested v2; layout switch is temporary]: "no nested-v2
+% reader is kept"; [no kind value alias]; did-schema#556).
 kind = '';
-blocks = setdiff(fieldnames(s), {'document_class', 'depends_on', 'base', 'files', 'file'}, 'stable');
-for k = 1:numel(blocks)
-    b = s.(blocks{k});
-    if isstruct(b) && isscalar(b) && isfield(b, 'value')
-        value = b.value;
-        kind = blocks{k};
-        return;
-    end
-end
 end
 
 function names = classCanonical(className, cacheArg)

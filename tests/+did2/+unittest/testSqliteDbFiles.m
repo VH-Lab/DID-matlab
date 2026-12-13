@@ -52,11 +52,11 @@ db = testCase.TestData.db;
 src = writeSource(testCase, 'a.bin', uint8(1:10));
 doc = docWithFile('alice', 'data', loc(src, 'uid_a', true));
 db.add(doc);
-p = db.filePath(doc.get('base.id'), 'data');
+p = db.filePath(did2.document.idOf(doc), 'data');
 verifyEqual(testCase, p, fullfile(db.fileDir, 'uid_a'));
 verifyEqual(testCase, readBytes(p), uint8(1:10));
 verifyTrue(testCase, isfile(src), 'delete_original false: the source stays');
-verifyEqual(testCase, db.fileNames(doc.get('base.id')), {'data'});
+verifyEqual(testCase, db.fileNames(did2.document.idOf(doc)), {'data'});
 end
 
 function testDeleteOriginalRemovesTheSourceAfterTheAdd(testCase)
@@ -72,7 +72,7 @@ db = testCase.TestData.db;
 src = writeSource(testCase, 'c.bin', uint8(3));
 doc = docWithFile('carol', 'raw', loc(src, 'uid_c', false));
 db.add(doc);
-[tf, p] = db.hasFile(doc.get('base.id'), 'raw');
+[tf, p] = db.hasFile(did2.document.idOf(doc), 'raw');
 verifyTrue(testCase, tf);
 verifyEqual(testCase, p, src);
 verifyFalse(testCase, isfile(fullfile(db.fileDir, 'uid_c')), 'not ingested: not copied');
@@ -86,7 +86,7 @@ db.add(doc);
 db.close();
 db2 = did2.database.sqlitedb(testCase.TestData.dbFile);
 testCase.TestData.db = db2;
-verifyEqual(testCase, readBytes(db2.filePath(doc.get('base.id'), 'data')), uint8(42));
+verifyEqual(testCase, readBytes(db2.filePath(did2.document.idOf(doc), 'data')), uint8(42));
 end
 
 % ---- refusals leave nothing behind ----
@@ -130,7 +130,7 @@ catch
     failed = true;
 end
 verifyTrue(testCase, failed, 'adding a stored id again must fail');
-verifyFalse(testCase, db.has(d2.get('base.id')));
+verifyFalse(testCase, db.has(did2.document.idOf(d2)));
 verifyFalse(testCase, isfile(fullfile(db.fileDir, 'uid_j')), 'the copy is undone');
 verifyTrue(testCase, isfile(fullfile(db.fileDir, 'uid_i')), 'what was already stored stays');
 end
@@ -150,7 +150,7 @@ function testRemovingADocumentDeletesItsBytes(testCase)
 db = testCase.TestData.db;
 doc = docWithFile('mia', 'data', loc(writeSource(testCase, 'm.bin', uint8(7)), 'uid_m', true));
 db.add(doc);
-db.remove(doc.get('base.id'));
+db.remove(did2.document.idOf(doc));
 verifyFalse(testCase, isfile(fullfile(db.fileDir, 'uid_m')));
 end
 
@@ -160,9 +160,9 @@ src = writeSource(testCase, 'n.bin', uint8(8));
 d1 = docWithFile('nia', 'data', loc(src, 'uid_n', true));
 d2 = docWithFile('ned', 'data', loc(src, 'uid_n', true));
 db.add({d1, d2});
-db.remove(d1.get('base.id'));
+db.remove(did2.document.idOf(d1));
 verifyTrue(testCase, isfile(fullfile(db.fileDir, 'uid_n')), 'd2 still records it');
-db.remove(d2.get('base.id'));
+db.remove(did2.document.idOf(d2));
 verifyFalse(testCase, isfile(fullfile(db.fileDir, 'uid_n')));
 end
 
@@ -173,7 +173,7 @@ db = testCase.TestData.db;
 src = writeSource(testCase, 'o.bin', uint8(9));
 doc = docWithFile('olga', 'raw', loc(src, 'uid_o', false));
 db.add(doc);
-id = doc.get('base.id');
+id = did2.document.idOf(doc);
 verifyError(testCase, @() db.filePath(id, 'other'), 'did2:database:noSuchFile');
 delete(src);
 verifyError(testCase, @() db.filePath(id, 'raw'), 'did2:database:fileNotHere');
@@ -192,7 +192,7 @@ testCase.TestData.db = db2;
 src = writeSource(testCase, 'p.bin', uint8(4));
 doc = docWithFile('pat', 'data', loc(src, 'uid_p', true));
 db2.add(doc);
-verifyEqual(testCase, readBytes(db2.filePath(doc.get('base.id'), 'data')), uint8(4));
+verifyEqual(testCase, readBytes(db2.filePath(did2.document.idOf(doc), 'data')), uint8(4));
 end
 
 % ---- the document is validated with its files block ----
@@ -201,7 +201,7 @@ function testADocumentWithFilesValidates(testCase)
 db = testCase.TestData.db;
 doc = docWithFile('quinn', 'data', loc(writeSource(testCase, 'q.bin', uint8(1)), 'uid_q', true));
 db.add(doc, 'Validate', true);
-verifyTrue(testCase, db.has(doc.get('base.id')));
+verifyTrue(testCase, db.has(did2.document.idOf(doc)));
 end
 
 % ---- helpers ----

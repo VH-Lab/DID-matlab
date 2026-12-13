@@ -240,7 +240,7 @@ verifyEqual(testCase, numel(out.migrated), 3);   % + the software entity (#88)
 leaf = findHarmonicCalc(testCase, out);
 anchor = findClass(testCase, out, 'relative_time_reference');
 verifyEqual(testCase, depValue(leaf.toStruct(), 'time_reference_id'), ...
-    char(anchor.get('base.id')));
+    char(did2.document.idOf(anchor)));
 % the SESSION anchor: its referent is the session (#88 has one time-reference
 % class, so the referent is what distinguishes it from branch 1's)
 verifyEqual(testCase, depValue(anchor.toStruct(), 'referent_id'), 'sess_0001');
@@ -253,7 +253,7 @@ out = runJ(withEpochEdge(responseFixture('t00003'), 'epochdoc_aa11'));
 verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 3);   % + the software entity (#88)
 leaf = findHarmonicCalc(testCase, out);
-verifyEqual(testCase, char(leaf.get('base.id')), 'resp_412fa1');   % id preserved
+verifyEqual(testCase, char(did2.document.idOf(leaf)), 'resp_412fa1');   % id preserved
 end
 
 function testTheAnchorIsARelativeReferenceOntoTheEpochNotASessionAnchor(testCase)
@@ -274,7 +274,7 @@ verifyEqual(testCase, nRefs, 1);
 rb = ref.toStruct();
 verifyEqual(testCase, depValue(rb, 'referent_id'), 'epochdoc_aa11');
 verifyEqual(testCase, depValue(leaf.toStruct(), 'time_reference_id'), ...
-    char(ref.get('base.id')));
+    char(did2.document.idOf(ref)));
 end
 
 function testTheEpochAnchorStatesTheRelationAndTheClockAndNoInventedOffset(testCase)

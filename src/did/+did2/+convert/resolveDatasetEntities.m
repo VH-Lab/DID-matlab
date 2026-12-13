@@ -303,13 +303,10 @@ for k = 1:n
             ds = docs{bestDatasetIdx(id)};
             have = entityLocalIdentifier(ds);
             if isempty(have)
-                % where the entity keeps it: its block (nested), or the top
-                % level of a flat document (did-schema #414), where set()
-                % with the class-prefixed path would add an `entity` field
-                lidPath = 'entity.local_identifier';
-                flatPath = did2.document.classPrefixedRest(ds, lidPath);
-                if ~isempty(flatPath); lidPath = flatPath; end
-                ds.set(lidPath, ref);
+                % the top-level `local_identifier` of the flat dataset
+                % entity (no did_v1 class is an `entity`; the class-prefixed
+                % path went with the switch, did-schema#556)
+                ds.set('local_identifier', ref);
                 docs{bestDatasetIdx(id)} = ds;
                 report.dataset_local_identifier_from_session = ...
                     report.dataset_local_identifier_from_session + 1;

@@ -92,8 +92,8 @@ for k = 1:numel(cases)
     cache = did2.schema.cache.shared();
     back = did2.document.fromJSON(did2.document(doc).toJSON('SchemaCache', cache), ...
         'SchemaCache', cache);
-    verifyEqual(testCase, back.get('statement.conditions').source_numeric, src, class(src));
-    verifyEqual(testCase, back.get('interaction.method.parameters').source_numeric, src, class(src));
+    verifyEqual(testCase, back.get('conditions').source_numeric, src, class(src));
+    verifyEqual(testCase, back.get('method.parameters').source_numeric, src, class(src));
     verifyWarningFree(testCase, @() back.validate('SchemaCache', cache));
 end
 % a string scalar is text

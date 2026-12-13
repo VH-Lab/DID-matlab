@@ -1444,6 +1444,10 @@ for k = 1:numel(bodies)
         end
         continue;
     end
+    % NOT CLASSIFIED (did-schema#556, a question for the team): a nested
+    % emitted body is a did_v1 document handed on to a later step (whose
+    % class block keeps its name) or a nested v2 one; which one reaches
+    % here is not measured
     fns = fieldnames(b);
     for j = 1:numel(fns)
         if any(strcmp(fns{j}, skip)) || ~isstruct(b.(fns{j})) || ~isscalar(b.(fns{j}))
@@ -1698,6 +1702,7 @@ end
 if ~isfield(body, 'base') || ~isstruct(body.base) || ~isscalar(body.base)
     return;
 end
+% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
 if sessionEdge && isfield(body.base, 'session_id')
     body = moveSessionIdToEdge(body);
 end
@@ -2188,6 +2193,7 @@ for k = reshape(find(done & ~carried & ~target & isList), 1, [])
             continue;
         end
         m = ensureStruct(bodies{j});
+        % serves carried did_v1 documents (did-schema#556): m is a v1 session_in_a_dataset body, which keeps base.session_id
         if ~isfield(m, 'base') || ~isstruct(m.base) || ~isfield(m.base, 'session_id') ...
                 || ~strcmp(char(m.base.session_id), datasetId) ...
                 || ~isfield(m, 'session_in_a_dataset') || ~isstruct(m.session_in_a_dataset)
@@ -2336,13 +2342,10 @@ if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, '
             || ~isempty(did2.document.blockOf(body, 'acquisition_epoch'))
         holders = {body};
     end
-else
-    for b = {'data', 'acquisition_epoch'}
-        if isfield(body, b{1}) && isstruct(body.(b{1})) && isscalar(body.(b{1}))
-            holders{end+1} = body.(b{1}); %#ok<AGROW>
-        end
-    end
 end
+% a nested `data` / `acquisition_epoch` block is not read (V_eta blocks; no
+% nested-v2 reader is kept, [no nested v2; layout switch is temporary],
+% did-schema#556)
 for h = 1:numel(holders)
     if ~isfield(holders{h}, 'dimensions')
         continue;

@@ -1421,6 +1421,9 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
+% serves carried did_v1 documents (`base.datestamp`, did-schema#556); the
+% `base.creation_timestamp` read is NOT CLASSIFIED (a question for the
+% team): an emitted body's renamed `base` still reaches it (CI run 49087106465)
 for name = {'creation_timestamp', 'datestamp'}
     f = name{1};
     if isfield(body.base, f) && ~isempty(body.base.(f))

@@ -967,7 +967,7 @@ db = did2.database.sqlitedb(f);
 cleanup = onCleanup(@() closeAndDelete(db, f)); %#ok<NASGU>
 d = did2.document(doc);
 db.add(d);
-back = db.get(d.get('base.id'));
+back = db.get(did2.document.idOf(d));
 verifyTrue(testCase, isnan(did2.unittest.helpers.valueCell(back).volume.liters), ...
     'the unrecorded amount must read back as NaN, not []');
 back.validate();

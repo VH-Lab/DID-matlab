@@ -1541,6 +1541,7 @@ function tf = isFlatBody(b)
 % a FLAT v2 document: top-level `id` and no `base` block, the shape
 % did2.document.idOf reads as flat (did-schema #414, [flat document layout is
 % the target], Jess Haley, 2026-11-30). Every did_v1 document is nested.
+% serves carried did_v1 documents (did-schema#556): the flat test; a nested body here is a did_v1 one (creationTime reads its base.datestamp)
 tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
@@ -1962,6 +1963,9 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
+% serves carried did_v1 documents (`base.datestamp`, did-schema#556); the
+% `base.creation_timestamp` read is NOT CLASSIFIED (a question for the
+% team): an emitted body's renamed `base` still reaches it (CI run 49087106465)
 for name = {'creation_timestamp', 'datestamp'}
     f = name{1};
     if isfield(body.base, f) && ~isempty(body.base.(f))

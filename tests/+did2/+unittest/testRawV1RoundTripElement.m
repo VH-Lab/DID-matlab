@@ -174,8 +174,8 @@ function testTheLocalIdentifierIsNameBarReference(testCase)
 v1 = probeDoc('el_probe', 'leftcortex', 2, 'n-trode', 'ndi.probe.timeseries.mfdaq');
 out = runRaw(v1);
 ent = out.migrated{1};
-verifyEqual(testCase, ent.get('entity.local_identifier'), 'leftcortex | 2');
-verifyEqual(testCase, char(ent.get('entity.name')), 'leftcortex');
+verifyEqual(testCase, ent.get('local_identifier'), 'leftcortex | 2');
+verifyEqual(testCase, char(ent.get('name')), 'leftcortex');
 [n, r] = did2.convert.elementNameReference('leftcortex | 2');
 verifyEqual(testCase, n, 'leftcortex');
 verifyEqual(testCase, r, 2);

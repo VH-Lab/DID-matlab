@@ -222,7 +222,7 @@ for k = 1:size(cases, 1)
     verifyEmpty(testCase, out.passthrough, [name ': converted, not carried']);
     verifyNumElements(testCase, out.migrated, 1, name);
     a = out.migrated{1};
-    verifyEqual(testCase, char(a.get('statement.variable').name), 'genetic strain type', name);
+    verifyEqual(testCase, char(a.get('variable').name), 'genetic strain type', name);
     verifyEqual(testCase, char(did2.unittest.helpers.valueCell(a).node), node, [name ': the node from the IRI']);
     verifyNotEmpty(testCase, char(did2.unittest.helpers.valueCell(a).name), name);
     r = did2.convert.roundtrip.check(v1, out.migrated);

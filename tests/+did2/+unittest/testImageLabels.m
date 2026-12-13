@@ -76,7 +76,7 @@ out = run({stack('is_01', 'a two-photon stack'), label('lab_1', 'is_01', 'EMPTY:
 obs = docById(out, 'is_01');
 assertNotEmpty(testCase, obs, 'the image did not migrate');
 verifyEqual(testCase, did2.unittest.helpers.classKey(obs), 'observation+intensity');
-verifyEqual(testCase, obs.get('statement.variable').node, 'NCIT:C91063', ...
+verifyEqual(testCase, obs.get('variable').node, 'NCIT:C91063', ...
     'EMPTY:0000129 video recording is written as Video Recording');
 verifyEmpty(testCase, docById(out, 'lab_1'), 'the label was not consumed');
 r = out.image_label_consumption;
@@ -86,7 +86,7 @@ end
 
 function testAKeptNodeIsTheVariableAsWritten(testCase)
 out = run({stack('is_01', 'a stack'), label('lab_1', 'is_01', 'EMPTY:0000133')});
-verifyEqual(testCase, docById(out, 'is_01').get('statement.variable').node, 'EMPTY:0000133');
+verifyEqual(testCase, docById(out, 'is_01').get('variable').node, 'EMPTY:0000133');
 verifyEmpty(testCase, docById(out, 'lab_1'));
 end
 
@@ -97,8 +97,8 @@ out = run({stack('is_m', 'arena mask'), label('lab_m', 'is_m', 'EMPTY:0000130')}
 m = docById(out, 'is_m');
 assertNotEmpty(testCase, m, 'the labelled mask did not migrate');
 verifyEqual(testCase, did2.unittest.helpers.classKey(m), 'calculation+logical');
-verifyEqual(testCase, m.get('statement.variable').node, 'NCIT:C85402');
-conds = m.get('statement.conditions');
+verifyEqual(testCase, m.get('variable').node, 'NCIT:C85402');
+conds = m.get('conditions');
 if ~iscell(conds); conds = num2cell(conds); end
 loc = conds(cellfun(@(c) isstruct(c.variable) && strcmp(c.variable.node, 'NCIT:C25341'), conds));
 assertNumElements(testCase, loc, 1, 'one Location condition');
@@ -106,7 +106,7 @@ verifyEqual(testCase, loc{1}.term.node, 'EMPTY:0000326', 'Location = arena');
 verifyEmpty(testCase, docById(out, 'lab_m'), 'the mask''s label was not consumed');
 % the bacterial patch mask
 out = run({stack('is_b', 'bacteria mask'), label('lab_b', 'is_b', 'EMPTY:0000131')});
-conds = docById(out, 'is_b').get('statement.conditions');
+conds = docById(out, 'is_b').get('conditions');
 if ~iscell(conds); conds = num2cell(conds); end
 loc = conds(cellfun(@(c) isstruct(c.variable) && strcmp(c.variable.node, 'NCIT:C25341'), conds));
 verifyEqual(testCase, loc{1}.term.node, 'EMPTY:0000325', 'Location = bacterial patch');

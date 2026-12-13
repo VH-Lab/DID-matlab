@@ -317,7 +317,7 @@ function testDocumentBlankConvenience(testCase)
 doc = did2.document.blank('demoA');
 verifyEqual(testCase, doc.className(), 'demoA');
 verifyEqual(testCase, doc.classVersion(), '1.0.0');
-verifyEqual(testCase, numel(doc.get('base.id')), 33);
+verifyEqual(testCase, numel(did2.document.idOf(doc)), 33);
 end
 
 function testDocumentValidateRoundTrip(testCase)

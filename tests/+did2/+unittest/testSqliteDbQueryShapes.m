@@ -145,11 +145,11 @@ searchNames(testCase, inClass('demoA', did2.query('axes[*]', '~hasfield')));
 end
 
 function testNestedStarPathsOverOneEntryArrays(testCase)
-q = did2.query('demoA.multiscales[*].datasets[*].path', 'exact_string', '0/img');
+q = did2.query('multiscales[*].datasets[*].path', 'exact_string', '0/img');
 verifyEqual(testCase, searchNames(testCase, q), {'oneAxis'});
-q = did2.query('demoA.multiscales[*].datasets[*].path', 'exact_string', '2/img');
+q = did2.query('multiscales[*].datasets[*].path', 'exact_string', '2/img');
 verifyEqual(testCase, searchNames(testCase, q), {'oneTag'});
-searchNames(testCase, did2.query('demoA.multiscales[*].datasets[*].path', '~exact_string', '0/img'));
+searchNames(testCase, did2.query('multiscales[*].datasets[*].path', '~exact_string', '0/img'));
 end
 
 function testTheSidecarRouteAgrees(testCase)

@@ -114,7 +114,7 @@ result.source_outputs(k).class_name = '';
 result.source_outputs(k).output_ids = {};
 keep = true(1, numel(result.migrated));
 for j = 1:numel(result.migrated)
-    keep(j) = ~strcmp(char(result.migrated{j}.get('base.id')), 'wb_subj_1');
+    keep(j) = ~strcmp(char(did2.document.idOf(result.migrated{j})), 'wb_subj_1');
 end
 result.migrated = result.migrated(keep);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -221,7 +221,7 @@ function testADocumentABatchPassRemovedLosesTheIdAndIsCounted(testCase)
 [bodies, result] = cleanBatch();
 keep = true(1, numel(result.migrated));
 for k = 1:numel(result.migrated)
-    keep(k) = ~strcmp(char(result.migrated{k}.get('base.id')), 'wb_subj_2');
+    keep(k) = ~strcmp(char(did2.document.idOf(result.migrated{k})), 'wb_subj_2');
 end
 result.migrated = result.migrated(keep);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -257,7 +257,7 @@ verifyEqual(testCase, r.sources_ok, 3, describe(r));
 % its document gone: still quarantined, neither id-checked nor compared
 keep = true(1, numel(result.migrated));
 for j = 1:numel(result.migrated)
-    keep(j) = ~strcmp(char(result.migrated{j}.get('base.id')), 'wb_subj_1');
+    keep(j) = ~strcmp(char(did2.document.idOf(result.migrated{j})), 'wb_subj_1');
 end
 result.migrated = result.migrated(keep);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);
@@ -2048,7 +2048,7 @@ end
 assertNotEmpty(testCase, lv, 'a level body is among what it became');
 keep = true(1, numel(result.migrated));
 for j = 1:numel(result.migrated)
-    keep(j) = ~strcmp(char(result.migrated{j}.get('base.id')), lv);
+    keep(j) = ~strcmp(char(did2.document.idOf(result.migrated{j})), lv);
 end
 result.migrated = result.migrated(keep);
 r = did2.convert.roundtrip.wholeBatch(bodies, result);

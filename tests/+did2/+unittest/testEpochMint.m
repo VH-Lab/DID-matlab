@@ -97,7 +97,7 @@ id = depValueOf(ref, 'clock_owner_id');
 if ~isempty(id); return; end
 frame = depValueOf(ref, 'frame_id');
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), frame)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), frame)
         id = did2.unittest.helpers.sessionRead(out.migrated{k}, depValueOf(out.migrated{k}, 'session_id'));
         return;
     end
@@ -115,7 +115,7 @@ function verifyEpochAndItsTime(testCase, epoch, ref)
 %   Today: the epoch HOLDS the reference (its time_reference_id). The time
 %   model ([times are linked from the time, not the epoch], Jess Haley,
 %   2026-12-02): the epoch names no time; the time names the epoch by frame_id.
-eid = char(epoch.get('base.id'));
+eid = char(did2.document.idOf(epoch));
 verifyEqual(testCase, depValueOf(ref, 'frame_id'), eid, 'the time is not framed by the epoch');
 verifyEmpty(testCase, depValueOf(epoch, 'time_reference_id'), 'the epoch names a time');
 end
@@ -208,14 +208,14 @@ verifyEqual(testCase, rep.epoch_extent_refused_no_device, 0);
 verifyNotEqual(testCase, referentOf(out, refs{1}), ...
     did2.unittest.helpers.sessionDocumentId('sess_doc_1', 'sess_1'));
 verifyNotEqual(testCase, referentOf(out, refs{1}), ...
-    char(epochs{1}.get('base.id')), 'anchoring to the epoch would be circular');
+    char(did2.document.idOf(epochs{1})), 'anchoring to the epoch would be circular');
 
 % the clock and the extent, carried from the v1 block
 % the time model (did-schema #306): dev_local_time is a seconds reading
 % whose origin is the epoch ([time readings have no clock term]: readers
 % derive the clock from origin and owner); the extent is end - start
-v = refs{1}.get('time_reference.value');
-verifyEqual(testCase, depValueOf(refs{1}, 'origin_id'), char(epochs{1}.get('base.id')), ...
+v = refs{1}.get('value');
+verifyEqual(testCase, depValueOf(refs{1}, 'origin_id'), char(did2.document.idOf(epochs{1})), ...
     'a dev_local_time reading has the epoch as its origin');
 verifyEqual(testCase, v.start.seconds, 0);
 verifyEqual(testCase, v.end.seconds - v.start.seconds, 452.709856, 'AbsTol', 1e-9);
@@ -496,7 +496,7 @@ end
 verifyEqual(testCase, sort(owned), sort({rigDeviceOf(out, 'daq_rig1'), rigDeviceOf(out, 'daq_rig2')}), ...
     'each system''s reading is its device''s time');
 verifyEqual(testCase, numel(unique(ends)), 2, 'the two differing readings are both kept');
-ids = cellfun(@(d) char(d.get('base.id')), times, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), times, 'UniformOutput', false);
 verifyEqual(testCase, numel(unique(ids)), numel(ids), 'no two times share an id');
 r = did2.convert.roundtrip.wholeBatch(v1, out);
 for id = {'ee_1', 'ee_2'}
@@ -527,13 +527,13 @@ for withRig = [true, false]
     assertEqual(testCase, rep.pyraview_deferred_resolved, 1, what);
     obs = [];
     for k = 1:numel(out.migrated)
-        if strcmp(char(out.migrated{k}.get('base.id')), 'pv_1'); obs = out.migrated{k}; end
+        if strcmp(char(did2.document.idOf(out.migrated{k})), 'pv_1'); obs = out.migrated{k}; end
     end
     assertNotEmpty(testCase, obs, [what ': the pyraview''s observation keeps its v1 id']);
     tid = depValueOf(obs, 'time_reference_id');
     t = [];
     for k = 1:numel(out.migrated)
-        if strcmp(char(out.migrated{k}.get('base.id')), tid); t = out.migrated{k}; end
+        if strcmp(char(did2.document.idOf(out.migrated{k})), tid); t = out.migrated{k}; end
     end
     assertNotEmpty(testCase, t, [what ': the pyraview names a time in the batch']);
     if withRig
@@ -890,7 +890,7 @@ verifyEqual(testCase, rep.epochs_minted, 2, ...
     'one epoch-id string under two sessions is TWO epochs, never one');
 epochs = ofClass(out, 'epoch');
 verifyEqual(testCase, numel(epochs), 2);
-lids = sort(cellfun(@(d) char(d.get('entity.local_identifier')), epochs, ...
+lids = sort(cellfun(@(d) char(d.get('local_identifier')), epochs, ...
     'UniformOutput', false));
 verifyEqual(testCase, lids, {'t00070', 't00070'}, ...
     'both keep the v1 handle -- 30 live NDI sites match that string');
@@ -963,7 +963,7 @@ function testTheIngestedManifestIsAKeySource(testCase)
 verifyEqual(testCase, rep.documents_with_epoch_id, 1);
 verifyEqual(testCase, rep.epochs_minted, 1);
 epochs = ofClass(out, 'epoch');
-verifyEqual(testCase, char(epochs{1}.get('entity.local_identifier')), 't00070');
+verifyEqual(testCase, char(epochs{1}.get('local_identifier')), 't00070');
 end
 
 % ===================== the refusals, each counted ======================
@@ -1080,7 +1080,7 @@ v1 = { sessionBody('sd_A', 'sess_A', 'ts_2008'), ...
 [out, rep1] = mintFrom(v1);
 verifyEqual(testCase, rep1.epochs_minted, 1);
 firstEpochs = ofClass(out, 'epoch');
-firstId = char(firstEpochs{1}.get('base.id'));
+firstId = char(did2.document.idOf(firstEpochs{1}));
 
 [out2, rep2] = did2.convert.epochMint(out, ...
     'Validate', false, 'TargetVersion', 'did_v2');
@@ -1089,7 +1089,7 @@ verifyEqual(testCase, rep2.epochs_found_existing, 1, ...
     'and must say it FOUND the epoch rather than that there was none');
 secondEpochs = ofClass(out2, 'epoch');
 verifyEqual(testCase, numel(secondEpochs), 1);
-verifyEqual(testCase, char(secondEpochs{1}.get('base.id')), firstId, ...
+verifyEqual(testCase, char(did2.document.idOf(secondEpochs{1})), firstId, ...
     'the epoch id must be stable across runs -- everything else points at it');
 end
 
@@ -1159,7 +1159,7 @@ verifyEmpty(testCase, out.quarantine);
 mp = ofClass(out, 'method');
 verifyEqual(testCase, numel(mp), 2, 'the filter step and the detection settings');
 epochs = ofClass(out, 'epoch');
-epochDocId = char(epochs{1}.get('base.id'));
+epochDocId = char(did2.document.idOf(epochs{1}));
 for k = 1:numel(mp)
     verifyEqual(testCase, depValue(mp{k}.toStruct(), 'epoch_id'), epochDocId, ...
         'the edge must point at the minted epoch, not at the v1 string');
@@ -1220,7 +1220,7 @@ verifyEqual(testCase, rep.mint_quarantined, 0, ...
 verifyEqual(testCase, rep.epochs_minted, 1);
 epochs = ofClass(out, 'epoch');
 d = epochs{1};
-verifyEqual(testCase, char(d.get('entity.local_identifier')), 't00069');
+verifyEqual(testCase, char(d.get('local_identifier')), 't00069');
 verifyEqual(testCase, did2.unittest.helpers.sessionRead(d, depValue(d.toStruct(), 'session_id')), did2.unittest.helpers.sessionDocumentId('sd_A', 'sess_A'));
 end
 
@@ -1375,7 +1375,7 @@ function testTheFoldedFilePointsAtTheEpochThatWasMinted(testCase)
     metadataIngestedBody('amf_1', 'sess_A', 't00001', 'mdr_1', {'data.bin'})});
 epochs = ofClass(out, 'epoch');
 verifyNumElements(testCase, epochs, 1);
-verifyEqual(testCase, char(epochs{1}.get('entity.local_identifier')), 't00001');
+verifyEqual(testCase, char(epochs{1}.get('local_identifier')), 't00001');
 kept = ofClass(out, 'daqmetadatareader_epochdata_ingested');
 s = kept{1}.toStruct();
 verifyEqual(testCase, depValue(s, 'daqmetadatareader_id'), 'mdr_1');
@@ -1389,7 +1389,7 @@ function testTheFoldPreservesTheIdAndCarriesTheBytes(testCase)
     sessionBody('sd_A', 'sess_A', 'ts_2008'), ...
     metadataIngestedBody('amf_1', 'sess_A', 't00001', 'mdr_1', {'data.bin'})});
 kept = ofClass(out, 'daqmetadatareader_epochdata_ingested');
-verifyEqual(testCase, char(kept{1}.get('base.id')), 'amf_1');
+verifyEqual(testCase, char(did2.document.idOf(kept{1})), 'amf_1');
 s = kept{1}.toStruct();
 verifyTrue(testCase, isfield(s, 'files') && isfield(s.files, 'file_list'));
 verifyTrue(testCase, any(strcmp(s.files.file_list, 'data.bin')), ...
@@ -1771,7 +1771,7 @@ function testTheMintedReferencesAreTheEmittersOwnAndKeepTheirIds(testCase)
 % nobody minted.
 [out, ~] = mintWithArming(oneMetadataBatch(), foldPlusNReferences(2));
 landed = ofClass(out, refClass());
-ids = sort(cellfun(@(d) char(d.get('base.id')), landed, 'UniformOutput', false));
+ids = sort(cellfun(@(d) char(did2.document.idOf(d)), landed, 'UniformOutput', false));
 verifyNumElements(testCase, unique(ids), 2, ...
     'two distinct reference documents, not one document counted twice');
 for k = 1:numel(landed)
@@ -1984,7 +1984,7 @@ function id = rigDeviceOf(out, sysId)
 % rig's device, +migrators_j/daqsystem.m); '' when none
 id = '';
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), sysId)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), sysId)
         id = depValueOf(out.migrated{k}, 'device_id');
         return;
     end

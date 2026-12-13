@@ -115,19 +115,19 @@ db.add({did2.document(a), did2.document(b), f});
 hits = db.searchIds(did2.query('base.session_id', 'exact_string', 'sess-1'));
 verifyEqual(testCase, hits, {a.base.id});
 hits = db.searchIds(did2.query('session_id', 'exact_string', 'sess-1'));
-verifyEqual(testCase, hits, {f.get('base.id')}, 'the flat field is read as a field');
+verifyEqual(testCase, hits, {did2.document.idOf(f)}, 'the flat field is read as a field');
 [found, sid] = db.sessionOfId(b.base.id);
 verifyTrue(testCase, found);
 verifyEqual(testCase, sid, 'sess-2');
-[found, sid] = db.sessionOfId(f.get('base.id'));
+[found, sid] = db.sessionOfId(did2.document.idOf(f));
 verifyTrue(testCase, found);
 verifyEqual(testCase, sid, '');
-rows = db.jsonById({a.base.id, f.get('base.id')}, {'name'});
+rows = db.jsonById({a.base.id, did2.document.idOf(f)}, {'name'});
 verifyEqual(testCase, rows(1).session_id, 'sess-1');
 verifyEqual(testCase, rows(2).session_id, '');
 % negated: a document with no base.session_id matches
 neg = rowSorted(db.searchIds(did2.query('base.session_id', '~exact_string', 'sess-1')));
-verifyEqual(testCase, neg, rowSorted({b.base.id, f.get('base.id')}));
+verifyEqual(testCase, neg, rowSorted({b.base.id, did2.document.idOf(f)}));
 end
 
 function testTheMembershipQueryAgreesWithBaseSessionId(testCase)
@@ -169,7 +169,7 @@ function testADocumentWithNoSessionHasNoRow(testCase)
 db = testCase.TestData.db;
 a = demoA('nobody', '');
 db.add(a, 'Validate', false);
-verifyEqual(testCase, db.sessionsOf(a.get('base.id')), {});
+verifyEqual(testCase, db.sessionsOf(did2.document.idOf(a)), {});
 verifyEmpty(testCase, db.sessionMembership());
 end
 
@@ -277,11 +277,11 @@ ix = mksqlite(id, ['SELECT 1 AS hit FROM sqlite_master WHERE type = ''index'' ' 
     'AND name = ''documents_session_id''']);
 verifyEmpty(testCase, ix, 'its index is dropped');
 verifyEqual(testCase, db.allIds(), order, 'every document is kept, in its order');
-verifyEqual(testCase, db.get(f.get('base.id')).toStruct().name, 'alice');
+verifyEqual(testCase, db.get(did2.document.idOf(f)).toStruct().name, 'alice');
 rows = db.sessionMembership();
 verifyEqual(testCase, unique({rows.via}), {'base.session_id'}, 'the index is rebuilt');
 verifyEqual(testCase, db.sessionsOf(a.base.id), {'sess-1'});
-verifyEqual(testCase, db.sessionsOf(f.get('base.id')), {});
+verifyEqual(testCase, db.sessionsOf(did2.document.idOf(f)), {});
 verifyEqual(testCase, db.sessionMembershipMode(), 'stated');
 verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same);
 end
@@ -353,7 +353,7 @@ for name = {'qae_path_text', 'qae_path_num', 'qae_doc_id'}
     verifyNumElements(testCase, ix, 1, name{1});
 end
 hits = db.searchIds(did2.query('axes[*].unit', 'exact_string', 'ms'));
-verifyEqual(testCase, hits, {d.get('base.id')});
+verifyEqual(testCase, hits, {did2.document.idOf(d)});
 end
 
 % ---- derived_deps gets a foreign key to its row ----
@@ -362,7 +362,7 @@ function testADroppedDerivedRowTakesItsIds(testCase)
 db = testCase.TestData.db;
 a = demoA('alice', 'sess-1');
 db.add(a);
-db.derivedPut('ns', 'sc', 'k', '{}', 'v1', {a.get('base.id')});
+db.derivedPut('ns', 'sc', 'k', '{}', 'v1', {did2.document.idOf(a)});
 id = db.testHookDbId();
 t = mksqlite(id, 'SELECT sql FROM sqlite_master WHERE type = ''table'' AND name = ''derived_deps''');
 verifySubstring(testCase, t(1).sql, 'REFERENCES derived_rows(rid) ON DELETE CASCADE');
@@ -378,7 +378,7 @@ db = testCase.TestData.db;
 a = demoA('alice', 'sess-1');
 b = demoA('bob', 'sess-1');
 db.add({a, b});
-db.derivedPut('ns', 'sc', 'k', '{}', 'v1', {a.get('base.id'), b.get('base.id')});
+db.derivedPut('ns', 'sc', 'k', '{}', 'v1', {did2.document.idOf(a), did2.document.idOf(b)});
 db.close();
 id = mksqlite(0, 'open', testCase.TestData.tmpFile);
 mksqlite(id, 'ALTER TABLE derived_deps RENAME TO t');
@@ -395,12 +395,12 @@ testCase.TestData.db = db;
 id = db.testHookDbId();
 t = mksqlite(id, 'SELECT sql FROM sqlite_master WHERE type = ''table'' AND name = ''derived_deps''');
 verifySubstring(testCase, t(1).sql, 'REFERENCES derived_rows(rid) ON DELETE CASCADE');
-verifyEqual(testCase, db.derivedDeps('ns', 'sc', 'k'), sort({a.get('base.id'), b.get('base.id')}));
+verifyEqual(testCase, db.derivedDeps('ns', 'sc', 'k'), sort({did2.document.idOf(a), did2.document.idOf(b)}));
 n = mksqlite(id, 'SELECT COUNT(*) AS n FROM derived_deps');
 verifyEqual(testCase, double(n.n), 2, 'the id of no row is not copied');
 verifyEqual(testCase, db.derivedGet('ns', 'sc', 'k', 'v1'), '{}');
 % invalidation still works through the rebuilt table
-db.remove(a.get('base.id'));
+db.remove(did2.document.idOf(a));
 verifyEmpty(testCase, db.derivedGet('ns', 'sc', 'k', 'v1'));
 n = mksqlite(id, 'SELECT COUNT(*) AS n FROM derived_deps');
 verifyEqual(testCase, double(n.n), 0);

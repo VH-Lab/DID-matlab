@@ -3401,6 +3401,10 @@ classdef sqlitedb < handle
             %   BOTH NAMES IN THE ERROR. A document carrying neither is a real
             %   fault, and naming only one spelling would send the next reader
             %   looking for the wrong field.
+            % serves carried did_v1 documents (`base.datestamp`,
+            % did-schema#556); `base.creation_timestamp` is NOT CLASSIFIED (a
+            % question for the team): stored bodies still carry it (CI run
+            % 49087106465)
             for name = {'creation_timestamp', 'datestamp'}
                 f = name{1};
                 if isfield(s, 'base') && isstruct(s.base) ...

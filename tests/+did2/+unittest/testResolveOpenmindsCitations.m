@@ -768,7 +768,7 @@ end
 function b = docWithIdIn(out, id)
 b = [];
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         b = out.migrated{k}.toStruct();
         return;
     end
@@ -1158,7 +1158,7 @@ end
 function ids = allIds(out)
 ids = cell(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
-    ids{k} = char(out.migrated{k}.get('base.id'));
+    ids{k} = char(did2.document.idOf(out.migrated{k}));
 end
 end
 
@@ -1183,7 +1183,7 @@ function ids = idsOfClass(out, className)
 idx = classesOf(out, className);
 ids = cell(1, numel(idx));
 for k = 1:numel(idx)
-    ids{k} = char(out.migrated{idx(k)}.get('base.id'));
+    ids{k} = char(did2.document.idOf(out.migrated{idx(k)}));
 end
 end
 

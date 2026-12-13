@@ -510,8 +510,8 @@ verifyEqual(testCase, uses, {'resp_412fa1', 'param_77c19b'; ...
     'resp_second42', 'param_77c19b'; 'resp_third77', 'param_cont01'});
 % the same batch twice gives the same documents (ids deterministic)
 [again, ~] = runFold(testCase, {r1, r2, parametersFixture(), r3, p0});
-ids1 = sort(cellfun(@(d) char(d.get('base.id')), out.migrated, 'UniformOutput', false));
-ids2 = sort(cellfun(@(d) char(d.get('base.id')), again.migrated, 'UniformOutput', false));
+ids1 = sort(cellfun(@(d) char(did2.document.idOf(d)), out.migrated, 'UniformOutput', false));
+ids2 = sort(cellfun(@(d) char(did2.document.idOf(d)), again.migrated, 'UniformOutput', false));
 verifyEqual(testCase, ids2, ids1);
 end
 
@@ -761,7 +761,7 @@ obs = did2.build.statement('observation', entityId, ...
     'ValueKind', 'time', 'DataBody', true, 'TimeReferenceIds', {did2.document.idOf(anchor)}, ...
     'SessionId', sid, 'CreationTimestamp', ts, 'Id', obsId, 'Validate', false);
 add = {obs, anchor};
-have = cellfun(@(d) char(d.get('base.id')), out.migrated, 'UniformOutput', false);
+have = cellfun(@(d) char(did2.document.idOf(d)), out.migrated, 'UniformOutput', false);
 if ~any(strcmp(have, entityId))
     add{end+1} = subjectEntity(entityId, subjectType, sid, ts);
 end

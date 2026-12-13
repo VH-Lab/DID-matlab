@@ -146,7 +146,7 @@ db = openDb(testCase);
 doc = makeNumeric('n', NaN, [1 NaN Inf], readings([NaN 2]));
 db.add(doc);
 row = mksqlite(db.testHookDbId(), 'SELECT body FROM documents WHERE id = ?', ...
-    doc.get('base.id'));
+    did2.document.idOf(doc));
 body = char(row.body);
 verifyNotEmpty(testCase, strfind(body, '"amount":NaN'), body);
 verifyNotEmpty(testCase, strfind(body, 'Infinity'), body);
@@ -159,14 +159,14 @@ docs = {makeNumeric('nan', NaN, [], []), makeNumeric('inf', Inf, [], []), ...
 db.add(docs);
 want = [NaN Inf -Inf 5];
 for k = 1:numel(docs)
-    got = db.get(docs{k}.get('base.id')).get('amount');
+    got = db.get(did2.document.idOf(docs{k})).get('amount');
     verifyTrue(testCase, isequaln(got, want(k)), sprintf( ...
         '%s read back as %s', docs{k}.get('name'), mat2str(got)));
 end
 % and the read-back document still validates (an [] amount would too, which
 % is why the value is checked above and not only this)
 for k = 1:numel(docs)
-    db.get(docs{k}.get('base.id')).validate();
+    db.get(did2.document.idOf(docs{k})).validate();
 end
 end
 
@@ -204,8 +204,8 @@ db.add({a, b});
 dbid = db.testHookDbId();
 q = @(id) mksqlite(dbid, ['SELECT value_num FROM queryable_scalar_elem ' ...
     'WHERE doc_id = ? AND path = ''amount'''], id);
-verifyEmpty(testCase, q(a.get('base.id')), 'a NaN amount has no scalar row');
-rb = q(b.get('base.id'));
+verifyEmpty(testCase, q(did2.document.idOf(a)), 'a NaN amount has no scalar row');
+rb = q(did2.document.idOf(b));
 verifyEqual(testCase, numel(rb), 1);
 verifyEqual(testCase, double(rb.value_num), Inf);
 arr = mksqlite(dbid, ['SELECT COUNT(*) AS n FROM queryable_array_elem ' ...

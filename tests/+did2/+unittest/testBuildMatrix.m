@@ -196,7 +196,7 @@ cache = did2.schema.cache.shared();
 m = noiseMethod(testCase);
 back = did2.document.fromJSON(did2.document(m).toJSON('SchemaCache', cache), ...
     'SchemaCache', cache);
-params = back.get('method.parameters');
+params = back.get('parameters');
 fprintf('DENOMINATOR: 1 method document, %d parameter(s) round-tripped through JSON\n', ...
     numel(params));
 verifyMatrix(testCase, entry(params, 'grid color set').numeric, palette(), 'palette (4 x 3)');
@@ -216,7 +216,7 @@ m = did2.build.method([], did2.build.list( ...
     'SessionId', testCase.TestData.sid);
 back = did2.document.fromJSON(did2.document(m).toJSON('SchemaCache', cache), ...
     'SchemaCache', cache);
-params = back.get('method.parameters');
+params = back.get('parameters');
 verifyMatrix(testCase, entry(params, 'Unit Conversion Factor').numeric, 7, 'scalar');
 verifyMatrix(testCase, entry(params, 'Random Seed').numeric, nd, '2 x 3 x 2');
 verifyMatrix(testCase, entry(params, 'Amplitude').numeric, [1/3 0.1 -2.5e-17 NaN], ...
@@ -236,7 +236,7 @@ testCase.addTeardown(@() db.close());
 m = noiseMethod(testCase);
 db.add(did2.document(m), 'Validate', true);
 back = db.get(did2.document.idOf(m));
-params = back.get('method.parameters');
+params = back.get('parameters');
 fprintf('DENOMINATOR: 1 method document written to and read from a did2 sqlite db, %d parameter(s)\n', ...
     numel(params));
 verifyMatrix(testCase, entry(params, 'grid color set').numeric, palette(), 'palette (4 x 3)');

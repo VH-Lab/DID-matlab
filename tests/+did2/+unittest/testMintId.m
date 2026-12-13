@@ -121,7 +121,7 @@ verifyEqual(testCase, did2.convert.mintId('-depth'), 0, 'v1_to_v2 closes its con
 end
 
 function ids = idsOf(r)
-ids = cellfun(@(d) char(d.get('base.id')), r.migrated, 'UniformOutput', false);
+ids = cellfun(@(d) char(did2.document.idOf(d)), r.migrated, 'UniformOutput', false);
 ids = sort(ids);
 end
 
@@ -162,6 +162,6 @@ r1 = did2.convert.v1_to_v2({v1}, 'Validate', false);
 r2 = did2.convert.v1_to_v2({v1}, 'Validate', false);
 verifyEmpty(testCase, r1.quarantine);
 verifyGreaterThan(testCase, numel(r1.migrated), 1, 'the anchor was not minted');
-verifyEqual(testCase, cellfun(@(d) d.get('base.id'), r1.migrated, 'UniformOutput', false), ...
-    cellfun(@(d) d.get('base.id'), r2.migrated, 'UniformOutput', false));
+verifyEqual(testCase, cellfun(@(d) did2.document.idOf(d), r1.migrated, 'UniformOutput', false), ...
+    cellfun(@(d) did2.document.idOf(d), r2.migrated, 'UniformOutput', false));
 end

@@ -54,12 +54,12 @@ did2.unittest.helpers.useConfigurationSchema(testCase);
 out = runJ(syncruleBody('ndi.time.syncrule.commonTriggersOverlappingEpochs'));
 verifyEmpty(testCase, out.quarantine);
 sw = firstOfClass(testCase, out, 'software');
-verifyEqual(testCase, sw.get('entity.name'), ...
+verifyEqual(testCase, sw.get('name'), ...
     'ndi.time.syncrule.commonTriggersOverlappingEpochs');
-verifyEqual(testCase, sw.get('entity.local_identifier'), ...
+verifyEqual(testCase, sw.get('local_identifier'), ...
     'ndi.time.syncrule.commonTriggersOverlappingEpochs');
 cfg = firstOfClass(testCase, out, 'clock_alignment_configuration');
-verifyEqual(testCase, depValue(cfg.toStruct(), 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(cfg.toStruct(), 'software_id'), did2.document.idOf(sw));
 end
 
 
@@ -77,7 +77,7 @@ did2.unittest.helpers.useConfigurationSchema(testCase);
 out = runJ(syncruleBody('ndi.time.syncrule.commonTriggersOverlappingEpochs'));
 sw = firstOfClass(testCase, out, 'software');
 verifyFalse(testCase, any(strcmp(classNames(out), 'assertion+text')));
-verifyFalse(testCase, contains(sw.get('entity.local_identifier'), '@'));
+verifyFalse(testCase, contains(sw.get('local_identifier'), '@'));
 end
 
 
@@ -126,20 +126,20 @@ function testSettingsSoftwareCarriesTheDedupHandleWithItsVersion(testCase)
 out = runJ(extractionParamsBody('ndi.app.spikeextractor', '2.1'));
 verifyEmpty(testCase, out.quarantine);
 sw = firstOfClass(testCase, out, 'software');
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.app.spikeextractor');
-verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.app.spikeextractor@2.1');
+verifyEqual(testCase, sw.get('name'), 'ndi.app.spikeextractor');
+verifyEqual(testCase, sw.get('local_identifier'), 'ndi.app.spikeextractor@2.1');
 ver = firstOfClass(testCase, out, 'assertion+text');
-verifyEqual(testCase, depValue(ver.toStruct(), 'entity_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(ver.toStruct(), 'entity_id'), did2.document.idOf(sw));
 verifyEqual(testCase, did2.unittest.helpers.valueCell(ver).text, '2.1');
 mp = firstOfClass(testCase, out, 'method');
-verifyEqual(testCase, depValue(mp.toStruct(), 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(mp.toStruct(), 'software_id'), did2.document.idOf(sw));
 % [the pipeline carries the v1 id] (Jess Haley, 2026-12-02): the filter makes
 % the settings a pipeline, whose group keeps the v1 id
-kept = out.migrated(cellfun(@(d) strcmp(d.get('base.id'), 'sep_1'), out.migrated));
+kept = out.migrated(cellfun(@(d) strcmp(did2.document.idOf(d), 'sep_1'), out.migrated));
 assertNumElements(testCase, kept, 1, 'one document keeps the v1 id');
 verifyEqual(testCase, char(kept{1}.get('document_class.class_name')), 'entity', ...
     'the v1 id is the pipeline group''s');
-verifyNotEqual(testCase, mp.get('base.id'), 'sep_1');
+verifyNotEqual(testCase, did2.document.idOf(mp), 'sep_1');
 end
 
 
@@ -376,7 +376,7 @@ end
 function n = nameOf(out, id)
 n = '';
 for k = 1:numel(out.migrated)
-    if strcmp(out.migrated{k}.get('base.id'), id)
+    if strcmp(did2.document.idOf(out.migrated{k}), id)
         e = did2.document.blockOf(out.migrated{k}, 'entity');
         if isfield(e, 'name'); n = char(e.name); end
         return;

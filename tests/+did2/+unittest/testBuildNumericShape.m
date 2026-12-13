@@ -280,7 +280,7 @@ cache = did2.schema.cache.shared();
 doc = recording(testCase, 'new');
 back = did2.document.fromJSON(did2.document(doc).toJSON('SchemaCache', cache), ...
     'SchemaCache', cache);
-covs = back.get('data.covariates');
+covs = back.get('covariates');
 if iscell(covs); covs = [covs{:}]; end
 depth = covs(strcmp(arrayfun(@(c) c.variable.name, covs, 'UniformOutput', false), 'Z-Coordinate'));
 verifyEqual(testCase, size(depth.numeric), [1 3], 'a row stays a row');

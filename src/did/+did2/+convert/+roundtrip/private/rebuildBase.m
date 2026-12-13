@@ -4,39 +4,32 @@ function [base, entity] = rebuildBase(body)
 %   on a flat entity document, the top-level fields `entity` declares itself,
 %   ownBlockOf).
 %
-%   id          base.id (nested), or top-level `id` (flat)
-%   session_id  base.session_id, or the `session_id` edge when `base` has no
-%               such field (did2.schema.cache.sessionIdOf: the edge v1_to_v2
-%               writes on the way out)
-%   datestamp   base.creation_timestamp (v1_to_v2 renames datestamp on the
-%               way out), else base.datestamp; on a flat document the
-%               top-level creation_timestamp
+%   id          the top-level `id`
+%   session_id  the session the body is placed in (did2.convert.sessionOf)
+%   datestamp   the top-level creation_timestamp (v1_to_v2 renames
+%               datestamp on the way out), or document_creation_timestamp
+%
+%   BODY is a flat v2 document; a nested one's `base` block is not read
+%   ([no nested v2; layout switch is temporary]: "no nested-v2 reader is
+%   kept"; did-schema#556).
 %
 %   `name` is NOT rebuilt here: v2 never writes base.name (#73 item 54), so
 %   each inverse states what it can only have been (spec.equivalents).
 
 base = struct('id', '', 'session_id', '', 'datestamp', '');
 entity = struct();
-% Either layout (did-schema #414, [flat document layout is the target], Jess
-% Haley, 2026-11-30): a NESTED document keeps id and creation_timestamp in its
-% `base` block; a FLAT one (top-level `id`, no `base` block, the shape
-% did2.document.idOf reads as flat) keeps them at its top level.
+% A FLAT document (did-schema #414, [flat document layout is the target],
+% Jess Haley, 2026-11-30) keeps id and creation_timestamp at its top level.
 base.id = did2.document.idOf(body);
-if isfield(body, 'base') && isstruct(body.base) && isscalar(body.base)
-    b = body.base;
-elseif isfield(body, 'id')
+b = struct();
+if ~isfield(body, 'base') && isfield(body, 'id')
     b = body;
-else
-    b = struct();
 end
 if isfield(b, 'creation_timestamp')
     base.datestamp = char(b.creation_timestamp);
-elseif ~isfield(body, 'base') && isfield(b, 'document_creation_timestamp')
-    % a flat document under the new name ([document_creation_timestamp],
-    % siblings first: read both before did-schema renames it)
+elseif isfield(b, 'document_creation_timestamp')
+    % the new name ([document_creation_timestamp])
     base.datestamp = char(b.document_creation_timestamp);
-elseif isfield(b, 'datestamp')
-    base.datestamp = char(b.datestamp);
 end
 base.session_id = char(did2.convert.sessionOf(body));
 % the entity's own fields: its block (nested), or on a flat document only

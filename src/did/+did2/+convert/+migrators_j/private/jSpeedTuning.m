@@ -89,10 +89,9 @@ if ~isfield(leaf, 'base') && isfield(leaf, 'id')
             mf = c.model_fit;
         end
     end
-elseif isfield(leaf, 'tuning_curve') && isfield(leaf.tuning_curve, 'value') ...
-        && isfield(leaf.tuning_curve.value, 'model_fit')
-    mf = leaf.tuning_curve.value.model_fit;
 end
+% a nested `tuning_curve.value` is not read (a V_eta block; no nested-v2
+% reader is kept, [no nested v2; layout switch is temporary], did-schema#556)
 if isstruct(mf); mf = num2cell(mf); end
 names = {};
 for k = 1:numel(mf)

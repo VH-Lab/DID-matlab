@@ -31,9 +31,9 @@ if ~isfield(body, 'base') && isfield(body, 'id')
     if ~isempty(did2.document.blockOf(body, 'harmonic_component'))
         v = did2.schema.cache.shared().valueCellIn(body);
     end
-elseif isfield(body, 'harmonic_component') && isstruct(body.harmonic_component) ...
-        && isscalar(body.harmonic_component) && isfield(body.harmonic_component, 'value')
-    v = body.harmonic_component.value;
 end
+% a nested `harmonic_component.value` is not read: a V_eta block, and no
+% nested-v2 reader is kept ([no nested v2; layout switch is temporary],
+% did-schema#556)
 tf = isstruct(v) && isscalar(v) && ~(isfield(v, 'harmonic') && ~isempty(v.harmonic));
 end

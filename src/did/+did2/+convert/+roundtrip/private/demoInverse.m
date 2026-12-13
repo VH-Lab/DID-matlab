@@ -37,9 +37,11 @@ if ~isfield(body, 'base') && isfield(body, 'id')
     v1 = undoOutbound(rest);
     v1.base = rebuildBase(body);
 else
-    v1 = undoOutbound(body);
-    demo = struct();
-    if isfield(v1, 'demo'); demo = v1.demo; v1 = rmfield(v1, 'demo'); end
+    % a nested `demo` is a nested v2 document: not read ([no nested v2;
+    % layout switch is temporary]: "no nested-v2 reader is kept";
+    % did-schema#556)
+    spec.unplaced{end+1} = 'the demo document is not flat (no nested v2 document is read)';
+    return;
 end
 v1.document_class = struct('class_name', v1Class);
 % [demo keeps its name] (Jess Haley, 2026-11-19): the v1 base.name is the

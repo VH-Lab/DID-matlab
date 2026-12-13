@@ -46,7 +46,7 @@ verifyEqual(testCase, rep.syncgraphs_seen, 0);
 verifyEqual(testCase, rep.policies_folded, 0);
 verifyEqual(testCase, rep.refused_total, 0);
 policy = firstOf(out, 'clock_alignment_policy');
-verifyEqual(testCase, policy.get('base.id'), 'graph_1');
+verifyEqual(testCase, did2.document.idOf(policy), 'graph_1');
 verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depValue(policy, 'session_id')), ...
     did2.unittest.helpers.sessionDocumentId('sessdoc_A', 'sess_A'));
 verifyEqual(testCase, depValue(policy, 'clock_alignment_configuration_id'), 'rule_1');
@@ -164,7 +164,7 @@ verifyEqual(testCase, countOf(out, 'clock_alignment_configuration'), 1);
 verifyEqual(testCase, countOf(out, 'acquisition_channels'), 0);
 
 cfg = firstOf(out, 'clock_alignment_configuration');
-verifyEqual(testCase, cfg.get('base.id'), 'rule_ff');      % base.id PRESERVED
+verifyEqual(testCase, did2.document.idOf(cfg), 'rule_ff');      % base.id PRESERVED
 verifyEmpty(testCase, depValues(cfg, 'acquisition_channels_id'));
 verifyNotEmpty(testCase, depValue(cfg, 'software_id'));
 verifyEmpty(testCase, depValue(cfg, 'resolved_acquisition_system_id'));
@@ -181,7 +181,7 @@ verifyEqual(testCase, rep.syncrule_ends_named_device, 2);
 verifyEqual(testCase, rep.syncrule_refused_no_device, 0);
 verifyEqual(testCase, rep.syncrule_names_no_device, 0);
 % number_fullpath_matches and syncfilename are DECLARED method.parameters.
-m = cfg.get('clock_alignment_configuration.method');
+m = cfg.get('method');
 entries = asEntries(m.parameters);
 names = cellfun(@(e) char(e.variable.name), entries, 'UniformOutput', false);
 % syncfilename is EDAM:data_1050 "File name" (Jess Haley, 2026-11-03, batch 2)
@@ -305,7 +305,7 @@ verifyEqual(testCase, rep.syncrule_configurations_folded, 0);
 verifyEqual(testCase, countOf(out, 'syncrule'), 1);
 verifyEqual(testCase, countOf(out, 'clock_alignment_configuration'), 0);
 verifyEqual(testCase, countOf(out, 'acquisition_channels'), 0);
-verifyEqual(testCase, firstOf(out, 'syncrule').get('base.id'), 'rule_ff');
+verifyEqual(testCase, did2.document.idOf(firstOf(out, 'syncrule')), 'rule_ff');
 end
 
 
@@ -351,7 +351,7 @@ verifyEqual(testCase, rep.syncrule_ends_named_device, 0);
 verifyEqual(testCase, rep.syncrule_configurations_folded, 0);
 verifyEqual(testCase, countOf(out, 'clock_alignment_configuration'), 0);
 verifyEqual(testCase, countOf(out, 'syncrule'), 1);
-verifyEqual(testCase, firstOf(out, 'syncrule').get('base.id'), 'rule_ff');
+verifyEqual(testCase, did2.document.idOf(firstOf(out, 'syncrule')), 'rule_ff');
 end
 
 
@@ -479,12 +479,12 @@ verifyEqual(testCase, rep.syncrule_configurations_folded, 1);
 verifyEqual(testCase, countOf(out, 'syncrule'), 0);
 verifyEqual(testCase, countOf(out, 'acquisition_channels'), 0);
 cfg = firstOf(out, 'clock_alignment_configuration');
-verifyEqual(testCase, cfg.get('base.id'), 'rule_ct');
+verifyEqual(testCase, did2.document.idOf(cfg), 'rule_ct');
 [inEdge, outEdge] = did2.unittest.helpers.syncEdgeNames();   % [sync configuration edges are input and output]
 verifyEqual(testCase, depValue(cfg, inEdge), rigDevice(out, 'sys_1'));
 verifyEqual(testCase, depValue(cfg, outEdge), rigDevice(out, 'sys_2'));
 verifyEmpty(testCase, depValues(cfg, 'acquisition_channels_id'));
-entries = asEntries(cfg.get('clock_alignment_configuration.method').parameters);
+entries = asEntries(cfg.get('method').parameters);
 % the registry's labels for EMPTY:0000433 / EMPTY:0000434 ('input trigger
 % channel' / 'output trigger channel' once did-schema renames them, [sync
 % configuration edges are input and output])
@@ -500,7 +500,7 @@ verifyEqual(testCase, char(chTo.variable.node), 'EMPTY:0000434');
 verifyEmpty(testCase, entryNamed(entries, 'daqsystem ch1'));
 verifyEmpty(testCase, entryNamed(entries, 'daqsystem ch2'));
 verifyEmpty(testCase, entryNamed(entries, 'daqsystem1 name'));   % a name is an edge
-did2.unittest.helpers.verifyClock(testCase, cfg.get('clock_alignment_configuration.clock'), 'dev_local_time');   % by node [clock terms get nodes]
+did2.unittest.helpers.verifyClock(testCase, cfg.get('clock'), 'dev_local_time');   % by node [clock terms get nodes]
 end
 
 
@@ -670,7 +670,7 @@ function id = rigDevice(result, sysId)
 id = '';
 for k = 1:numel(result.migrated)
     d = result.migrated{k};
-    if strcmp(char(d.get('base.id')), sysId)
+    if strcmp(char(did2.document.idOf(d)), sysId)
         id = depValue(d, 'device_id');
         return;
     end

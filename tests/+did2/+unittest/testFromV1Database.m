@@ -115,7 +115,7 @@ db = did2.database.sqlitedb(testCase.TestData.dstPath);
 cleanup = onCleanup(@() db.close()); %#ok<NASGU>
 m = db.get(rec.migration_id);
 verifyEqual(testCase, m.className(), 'migration');
-method = m.get('migration.method');
+method = m.get('method');
 verifyEqual(testCase, char(method.term.node), 'EDAM:operation_3434');
 ms = m.toStruct();
 if migrationDeclares('software_id')
@@ -144,7 +144,7 @@ verifyEqual(testCase, char(sid), 'aabb1122ccdd3344_9900aabbccddeeff', ...
     'no dataset in the run: the record points at the session');
 body = db.get(rec.report_id);
 verifyEqual(testCase, body.className(), 'opaque_body');
-verifyEqual(testCase, char(body.get('data_body.format').node), 'EDAM:format_3464');
+verifyEqual(testCase, char(body.get('format').node), 'EDAM:format_3464');
 report = jsondecode(fileread(db.filePath(rec.report_id, 'body_data_0')));
 verifyTrue(testCase, all(isfield(report, {'gaps', 'carried_as_v1', 'known_v1_defects', 'counts'})));
 verifyEqual(testCase, report.counts.documents, 2);
@@ -226,7 +226,7 @@ for k = 1:2
         verifyEqual(testCase, edgeValue(m, 'entity_id'), ds{k});
     end
 end
-verifyNotEqual(testCase, records{1}.get('base.id'), records{3}.get('base.id'));
+verifyNotEqual(testCase, did2.document.idOf(records{1}), did2.document.idOf(records{3}));
 % a document belonging to neither dataset: not decided
 docs{end+1} = entityDoc('ob00000000000010_0000000000000000', 'organism', 'elsewhere0000000_0000000000000000');
 verifyError(testCase, @() did2.convert.migrationRecord(docs, 'Validate', false, ...

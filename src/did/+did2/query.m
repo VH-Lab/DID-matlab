@@ -103,7 +103,8 @@ classdef query
     %       resolvePath - low-level: resolve a `[*]`-aware dot-path.
     %
     %   Usage:
-    %       q = did2.query('base.id', 'exact_string', someId);
+    %       q = did2.query('id', 'exact_string', someId);        % a flat v2 document
+    %       q = did2.query('base.id', 'exact_string', someId);   % a did_v1 document
     %       q = did2.query('base.name', 'regexp', '^subject_');
     %       q = did2.query('', 'isa', 'demoA');
     %       q = did2.query('axes[*].unit', 'exact_string', 'micrometer');
@@ -690,13 +691,14 @@ classdef query
                      '(did2.database.sqlitedb binds it), or bind it first with ' ...
                      'q.bindMembership(@(id, sids) <is id a member of any of sids>).']);
             end
-            ids = did2.query.walkPath(doc, 'base.id');
+            % the id in either shape: a flat v2 document's `id`, a carried
+            % did_v1 document's `base.id` (did2.document.idOf)
+            id = did2.document.idOf(doc);
             tf = false;
-            if isempty(ids) || ~(ischar(ids{1}) || (isstring(ids{1}) && isscalar(ids{1}))) ...
-                    || strlength(string(ids{1})) == 0
+            if isempty(id)
                 return;
             end
-            tf = logical(isMember(char(ids{1}), did2.query.sessionIdList(sessions)));
+            tf = logical(isMember(id, did2.query.sessionIdList(sessions)));
         end
 
         function tf = opHasMember(doc, fieldPath, target)
@@ -925,38 +927,6 @@ classdef query
                     values = {sid};
                 end
                 return;
-            end
-            if strcmp(fieldPath, 'base.id') && isstruct(s) && isscalar(s) ...
-                    && ~isfield(s, 'base') && isfield(s, 'id') ...
-                    && isfield(s, 'document_class')
-                % THE SECOND ALIAS: a FLAT document (did-schema [flat document
-                % layout is the target], Jess Haley, 2026-11-30) keeps its id
-                % at `id` and has no `base` block, so `base.id` (NDI's
-                % `ndi.query('base.id', ...)`) reads `id` there, as
-                % did2.document/get and did2.document.idOf do. A nested
-                % document has a `base` block and reads as before. A
-                % hasanyelement element (no document_class) is not aliased.
-                % did2.database.compileQuery answers it from documents.id on
-                % a flat schema.
-                values = {s.id};
-                return;
-            end
-            if isstruct(s) && isscalar(s) && ~isfield(s, 'base') ...
-                    && isfield(s, 'document_class') && any(char(fieldPath) == '.')
-                % [class-prefixed reads through the switch window] (did-schema
-                % docs/plans/did_v2_go_forward_class_audit.md, Jess Haley,
-                % 2026-12-03; did-schema#414): on a FLAT document whose class
-                % chain holds <class> and which has no top-level field named
-                % <class>, '<class>.<field>' reads the top-level <field>, as
-                % did2.document/get does (did2.document.classPrefixedRest).
-                % REMOVED WITH THE SWITCH (step 10), with the base.id alias
-                % above. A nested document (it has a `base` block) and a
-                % hasanyelement element (no document_class) read as before.
-                % did2.database.compileQuery ('Flat') compiles the same read.
-                rest = did2.document.classPrefixedRest(s, fieldPath);
-                if ~isempty(rest)
-                    fieldPath = rest;
-                end
             end
             parts = did2.query.splitPath(fieldPath);
             current = {s};

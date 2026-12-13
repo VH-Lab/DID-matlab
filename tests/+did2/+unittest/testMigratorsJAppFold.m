@@ -313,15 +313,15 @@ out = runJ(sorterBody('kilosort_clusters', 'kilosort_directory', true));
 verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 9);
 sw = softwareNamed(testCase, out, 'ndi.app.spikesorter');
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.app.spikesorter');
-verifyEqual(testCase, sw.get('entity.local_identifier'), 'ndi.app.spikesorter@1.4.2');
-ver = versionOf(testCase, out, sw.get('base.id'));
-verifyEqual(testCase, ver.get('statement.variable').name, 'version number');
+verifyEqual(testCase, sw.get('name'), 'ndi.app.spikesorter');
+verifyEqual(testCase, sw.get('local_identifier'), 'ndi.app.spikesorter@1.4.2');
+ver = versionOf(testCase, out, did2.document.idOf(sw));
+verifyEqual(testCase, ver.get('variable').name, 'version number');
 verifyEqual(testCase, did2.unittest.helpers.valueCell(ver).text, '1.4.2');
 verifyEqual(testCase, did2.unittest.helpers.sessionRead(sw, depValue(sw, 'session_id')), 'sess_09');
 obs = onlyClass(testCase, out, 'calculation+label');
-verifyEqual(testCase, depValue(obs, 'software_id'), sw.get('base.id'));
-verifyEqual(testCase, obs.get('base.id'), 'srt_1');            % id still preserved
+verifyEqual(testCase, depValue(obs, 'software_id'), did2.document.idOf(sw));
+verifyEqual(testCase, did2.document.idOf(obs), 'srt_1');            % id still preserved
 verifyEqual(testCase, depValue(obs, 'entity_id'), 'rec_sub_1');
 end
 
@@ -336,9 +336,9 @@ function testKilosortExecutionEnvironmentIsCarried(testCase)
 out = runJ(sorterBody('kilosort_clusters', 'kilosort_directory', true));
 obs = onlyClass(testCase, out, 'calculation+label');
 verifyEqual(testCase, depValue(obs, 'operating_system_id'), ...
-    softwareNamed(testCase, out, 'GLNXA64').get('base.id'));
+    did2.document.idOf(softwareNamed(testCase, out, 'GLNXA64')));
 verifyEqual(testCase, depValue(obs, 'interpreter_id'), ...
-    softwareNamed(testCase, out, 'MATLAB').get('base.id'));
+    did2.document.idOf(softwareNamed(testCase, out, 'MATLAB')));
 verifyFalse(testCase, hasClass(out, 'runtime_environment'));
 s = obs.toStruct();
 verifyFalse(testCase, isfield(did2.document.blockOf(s, 'interaction'), 'execution_environment'));
@@ -361,11 +361,11 @@ out = runJ(sorterBody('kiasort_clusters', 'kiasort_directory', true));
 verifyEmpty(testCase, out.quarantine);
 sw  = softwareNamed(testCase, out, 'ndi.app.spikesorter');
 obs = onlyClass(testCase, out, 'calculation+label');
-verifyEqual(testCase, depValue(obs, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(obs, 'software_id'), did2.document.idOf(sw));
 % INVERTED 2026-10-29 from method term 'kiasort': [method terms are general]
 % (Jess Haley, 2026-10-26, did-schema V_eta_go_forward_class_audit.md) -- the
 % method term is wikidata:Q2003571 "Spike sorting"; the sorter is the software.
-verifyEqual(testCase, char(obs.get('interaction.method.term.node')), 'wikidata:Q2003571');
+verifyEqual(testCase, char(obs.get('method.term.node')), 'wikidata:Q2003571');
 end
 
 function testSorterObservationValueIsInItsOpaqueBody(testCase)
@@ -393,7 +393,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 4);
 sw = softwareNamed(testCase, out, 'kilosort');
 obs = onlyClass(testCase, out, 'calculation+label');
-verifyEqual(testCase, depValue(obs, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(obs, 'software_id'), did2.document.idOf(sw));
 verifyEmpty(testCase, depValue(obs, 'operating_system_id'));
 verifyEmpty(testCase, depValue(obs, 'interpreter_id'));
 verifyFalse(testCase, hasClass(out, 'assertion+text'), 'no version is invented');
@@ -432,8 +432,8 @@ verifyEqual(testCase, numel(out.migrated), 9);   % 5 before 2026-10-21: + OS, in
 verifyTrue(testCase, hasClass(out, 'opaque_body'));
 sw  = softwareNamed(testCase, out, 'ndi.app.spikesorter');
 obs = onlyClass(testCase, out, 'calculation+label');
-verifyEqual(testCase, depValue(obs, 'software_id'), sw.get('base.id'));
-verifyEqual(testCase, obs.get('base.id'), 'jc_1');             % id still preserved
+verifyEqual(testCase, depValue(obs, 'software_id'), did2.document.idOf(sw));
+verifyEqual(testCase, did2.document.idOf(obs), 'jc_1');             % id still preserved
 end
 
 
@@ -445,7 +445,7 @@ verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, numel(out.migrated), 4);
 sw = softwareNamed(testCase, out, 'jrclust');
 verifyEqual(testCase, depValue(onlyClass(testCase, out, 'calculation+label'), 'software_id'), ...
-    sw.get('base.id'));
+    did2.document.idOf(sw));
 end
 
 % ===================== neuron_extracellular ================================
@@ -459,11 +459,11 @@ out = runJ(neuronBody(true, true));
 verifyEmpty(testCase, out.quarantine);
 sw = softwareNamed(testCase, out, 'ndi.app.spikesorter');
 qcalc = onlyClass(testCase, out, 'calculation+score');
-verifyEqual(testCase, depValue(qcalc, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(qcalc, 'software_id'), did2.document.idOf(sw));
 verifyNotEmpty(testCase, depValue(qcalc, 'operating_system_id'));
 verifyNotEmpty(testCase, depValue(qcalc, 'interpreter_id'));
 cidx = onlyClass(testCase, out, 'calculation+label');
-verifyEqual(testCase, depValue(cidx, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(cidx, 'software_id'), did2.document.idOf(sw));
 % [neuron uses the sorted unit's cell] (Jess Haley, 2026-10-27): no unit entity
 % and no derived_from are minted, so nothing but the calculations names it
 verifyFalse(testCase, hasClass(out, 'cell'));
@@ -483,7 +483,7 @@ verifyFalse(testCase, hasClass(out, 'calculation+score'));
 verifyFalse(testCase, hasClass(out, 'calculation+voltage'));
 sw = softwareNamed(testCase, out, 'ndi.app.spikesorter');
 cidx = onlyClass(testCase, out, 'calculation+label');
-verifyEqual(testCase, depValue(cidx, 'software_id'), sw.get('base.id'));
+verifyEqual(testCase, depValue(cidx, 'software_id'), did2.document.idOf(sw));
 end
 
 % ===================== vmspikefit ==========================================
@@ -529,7 +529,7 @@ assertEqual(testCase, numel(out.migrated), 1, strjoin(classNames(out), ', '));
 d = out.migrated{1};
 verifyEqual(testCase, char(d.get('document_class.schema_version')), 'did_v1');
 verifyEqual(testCase, char(d.get('document_class.class_name')), 'vmspikefit');
-verifyEqual(testCase, char(d.get('base.id')), char(v1.base.id), 'id kept');
+verifyEqual(testCase, char(did2.document.idOf(d)), char(v1.base.id), 'id kept');
 verifyEqual(testCase, jsonencode(d.get('app')), jsonencode(v1.app), ...
     'the app block is carried as v1 wrote it');
 verifyEqual(testCase, jsonencode(d.get('vmspikefit')), jsonencode(v1.vmspikefit));
@@ -560,7 +560,7 @@ verifyFalse(testCase, isfield(v1.app, 'app_name'));
 
 out = runJ(v1);
 sw  = softwareNamed(testCase, out, 'ndi.app.spikesorter');
-verifyEqual(testCase, sw.get('entity.name'), 'ndi.app.spikesorter');
+verifyEqual(testCase, sw.get('name'), 'ndi.app.spikesorter');
 end
 
 function d = softwareNamed(testCase, out, name)

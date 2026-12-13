@@ -834,7 +834,7 @@ end
 function ids = idsOf(out)
 ids = cell(1, numel(out.migrated));
 for k = 1:numel(out.migrated)
-    ids{k} = char(out.migrated{k}.get('base.id'));
+    ids{k} = char(did2.document.idOf(out.migrated{k}));
 end
 ids = sort(ids);
 end
@@ -896,7 +896,7 @@ end
 function b = docWithId(out, id)
 b = struct();
 for k = 1:numel(out.migrated)
-    if strcmp(char(out.migrated{k}.get('base.id')), id)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), id)
         b = out.migrated{k}.toStruct();
         return;
     end

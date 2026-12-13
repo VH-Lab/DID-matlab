@@ -34,12 +34,12 @@ a1 = demoA('a1', 'sessA', 'alpha');
 a2 = demoA('a2', 'sessA', 'beta');
 a3 = demoA('a3', 'sessA', 'gamma');
 db.add({a1, a2, a3});
-c1 = demoC('c1', 'sessA', {'item1', a1.get('base.id')});
+c1 = demoC('c1', 'sessA', {'item1', did2.document.idOf(a1)});
 db.add({c1}, 'Validate', false);
-testCase.TestData.ids = struct('a1', a1.get('base.id'), 'a2', a2.get('base.id'), ...
-    'a3', a3.get('base.id'), 'c1', c1.get('base.id'));
+testCase.TestData.ids = struct('a1', did2.document.idOf(a1), 'a2', did2.document.idOf(a2), ...
+    'a3', did2.document.idOf(a3), 'c1', did2.document.idOf(c1));
 % one row derived from a1 and c1
-db.derivedPut('ns', 'sys1', 'k', '{"x":1}', 'v1', {a1.get('base.id'), c1.get('base.id')});
+db.derivedPut('ns', 'sys1', 'k', '{"x":1}', 'v1', {did2.document.idOf(a1), did2.document.idOf(c1)});
 end
 
 function teardown(testCase)

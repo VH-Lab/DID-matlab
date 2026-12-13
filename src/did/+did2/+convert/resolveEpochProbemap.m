@@ -5360,6 +5360,7 @@ function tf = isFlatBody(b)
 % a FLAT v2 document: top-level `id` and no `base` block, the shape
 % did2.document.idOf reads as flat (did-schema #414). Every did_v1 document,
 % and every v2 document while did-schema has no "layout": "flat", is nested.
+% serves carried did_v1 documents (did-schema#556): the flat test; baseField reads a v1 body's base.id/name/datestamp otherwise
 tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 

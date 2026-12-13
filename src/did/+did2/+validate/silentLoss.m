@@ -1596,6 +1596,7 @@ v = [];
 if isstruct(body) && isscalar(body) && ~isfield(body, 'base') && isfield(body, 'id')
     v = body.id;
 elseif isstruct(body) && isscalar(body) && ~isempty(did2.document.idOf(body))
+    % serves carried did_v1 documents, which keep base.id (did-schema#556)
     v = did2.document.idOf(body);
 end
 if ischar(v); id = v; elseif isstring(v) && isscalar(v); id = char(v); end
