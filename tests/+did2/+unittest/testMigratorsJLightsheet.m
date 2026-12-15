@@ -166,6 +166,10 @@ assumeCompositionSchema(testCase);
 assumeV1Template(testCase, {'fileReference'});
 p = pyramidV1();
 batch = {p, fileReferenceV1('fref_store_1'), levelV1(0, 'none', 'raw', 4, 'manifest')};
+% a fresh run, as a run writer holds one, so the carried fields read below are
+% this batch's alone
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
 [out, rep] = runWithPass(batch);
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 fprintf(['\n--- store records: %d record(s), %d carrier(s), folded %d, ' ...
@@ -292,6 +296,9 @@ fr.fileReference.checksum = '';
 fr.fileReference.checksumAlgorithm = '';
 lvl = levelV1(0, 'none', 'raw', 4, 'manifest');
 lvl.lightsheetZarrLevel.dtype = 'uint16';
+% a fresh run, so the carried fields read below are this batch's alone
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
 [out, rep] = runWithPass({p, fr, lvl});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, rep.store_carriers_seen, 1);
