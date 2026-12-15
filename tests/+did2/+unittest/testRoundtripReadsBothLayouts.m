@@ -10,8 +10,8 @@ function tests = testRoundtripReadsBothLayouts
 %   document in the shape NDI's writer gives it (copied from
 %   testRawV1RoundTripDaq, testRawV1RoundTripTreatment and
 %   testRawV1RoundTripTuning, which say where each shape comes from). It is
-%   migrated on a copy of the loaded set that keeps the configuration
-%   classes (did2.unittest.helpers.useConfigurationSchema), and its round
+%   migrated on the loaded set (until 2026-12-15, [configuration shape
+%   removed], on the configuration set, did-schema 8f79be1d), and its round
 %   trip (did2.convert.roundtrip.check) is taken on the documents as
 %   emitted. The tests check that
 %     - every fixture migrates and its round trip inspects something;
@@ -36,14 +36,7 @@ end
 
 function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 roundtrip read tests');
-% the configuration shape: this file's v1 rigs are fixtures whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-flat = did2.unittest.helpers.useConfigurationSchema(testCase);
+flat = did2.schema.cache.shared();
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 % the fixtures' migrations and round trips are one run for the session

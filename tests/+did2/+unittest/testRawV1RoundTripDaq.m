@@ -53,12 +53,6 @@ end
 function setupOnce(testCase)
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-% the configuration shape: on a schema that keeps the configuration classes
-% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
-% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
-% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
-% tests the stated shape)
-did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 % ===================== the switch ======================================
@@ -131,52 +125,6 @@ for k = 1:size(cases, 1)
     for p = cases{k, 2}
         verifyTrue(testCase, any(strcmp(p{1}, accounted)), ...
             sprintf('%s: %s is not accounted for', cases{k, 1}, p{1}));
-    end
-end
-end
-
-function testTheFilefindFoldRoundTrips(testCase)
-% pass 1 passes a filefind rule through; did2.convert.resolveClockAlignment
-% resolves its two system NAMES to the migrated acquisition systems and re-runs
-% the migrator: a configuration linking the two systems (from, to) and its
-% software. The rule is rebuilt from those and the two systems.
-for path = {'raw'}
-    [batch, rule] = filefindBatch();
-    out = runRaw(batch);
-    out = did2.convert.resolveClockAlignment(out, 'Validate', false, 'TargetVersion', 'did_v2');
-    verifyEqual(testCase, out.clock_alignment_fold.syncrule_configurations_folded, 1, path{1});
-    docs = foldDocs(out, rule.base.id);
-    verifyNotEmpty(testCase, docs, path{1});
-    r = did2.convert.roundtrip.check(rule, docs);
-    verifyFalse(testCase, r.carried, path{1});
-    verifyRoundTrip(testCase, r, ['the filefind fold, ' path{1}], {});
-    for p = {'syncrule.parameters.daqsystem1', 'syncrule.parameters.daqsystem2', ...
-            'syncrule.parameters.syncfilename', 'syncrule.parameters.number_fullpath_matches'}
-        verifyTrue(testCase, any(strcmp(p{1}, r.matched)), sprintf('%s: %s not matched', path{1}, p{1}));
-    end
-end
-end
-
-function testTheChannelRuleFoldRoundTrips(testCase)
-% a commonTriggersOverlappingEpochs rule: its systems are the from / to edges
-% (daqsystem1_name, daqsystem2_name), its trigger channels and errorOnFailure
-% method parameters; the v1 rule rebuilds exactly
-for path = {'raw'}
-    rule = channelRule();
-    batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
-    out = runRaw(batch);
-    out = did2.convert.resolveClockAlignment(out, 'Validate', false, 'TargetVersion', 'did_v2');
-    verifyEqual(testCase, out.clock_alignment_fold.syncrule_configurations_folded, 1, path{1});
-    docs = foldDocs(out, rule.base.id);
-    verifyNotEmpty(testCase, docs, path{1});
-    r = did2.convert.roundtrip.check(rule, docs);
-    verifyFalse(testCase, r.carried, path{1});
-    verifyRoundTrip(testCase, r, ['the channel rule fold, ' path{1}], {});
-    for p = {'syncrule.parameters.daqsystem1_name', 'syncrule.parameters.daqsystem2_name', ...
-            'syncrule.parameters.daqsystem_ch1', 'syncrule.parameters.daqsystem_ch2', ...
-            'syncrule.parameters.epochclocktype', 'syncrule.parameters.minEmbeddedFileOverlap', ...
-            'syncrule.parameters.errorOnFailure'}
-        verifyTrue(testCase, any(strcmp(p{1}, r.matched)), sprintf('%s: %s not matched', path{1}, p{1}));
     end
 end
 end
@@ -466,155 +414,6 @@ for k = 1:size(cases, 1)
 end
 end
 
-function testADroppedEdgeIsReportedLost(testCase)
-% a v1 metadata reader the acquisition_system no longer names
-v1 = writerDaqsystem('vhvis_spike2', {'mdr_1', 'mdr_2'});
-out = runRaw(v1);
-docs = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
-for k = 1:numel(docs)
-    if did2.convert.isAcquisitionConfiguration(docs{k}.document_class.class_name)
-        keep = ~strcmp({docs{k}.depends_on.document_id}, 'mdr_2');
-        docs{k}.depends_on = docs{k}.depends_on(keep);
-    end
-end
-r = did2.convert.roundtrip.check(v1, docs);
-verifyFalse(testCase, r.ok);
-verifyTrue(testCase, any(startsWith({r.lost.path}, 'depends_on(5)')), describeLost(r));
-end
-
-function testTheRigsDeviceRoundTripsAndIsChecked(testCase)
-% Jess Haley 2026-11-19 [acquisition system is a device entity], [migration
-% mints the device by name] (did-schema docs/plans/did_v2_standing_wiring_plan.md):
-% the daqsystem becomes the acquisition_system, its software and the rig's
-% device entity, named by the v1 rig name in `name` only, with no
-% local_identifier ([local identifier required only where looked up], Jess
-% Haley, 2026-11-19, did-schema did_v2_go_forward_class_audit.md). The
-% device holds nothing v1 does not, so the round trip rebuilds the daqsystem
-% exactly; a device renamed, holding more (a local_identifier included), or
-% missing is reported.
-v1 = writerDaqsystem('vhvis_spike2', {'mdr_1'});
-docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
-classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), docs, 'UniformOutput', false);
-verifyEqual(testCase, classes, rigClasses({did2.convert.acquisitionConfigurationClass(), 'software', 'device'}));
-dev = docs{strcmp(classes, 'device')};
-verifyEqual(testCase, char(did2.document.blockOf(dev, 'entity').name), 'vhvis_spike2');
-verifyTrue(testCase, ~isfield(did2.document.blockOf(dev, 'entity'), 'local_identifier') || isempty(did2.document.blockOf(dev, 'entity').local_identifier), ...
-    'the rig''s device writes name only');
-r = did2.convert.roundtrip.check(v1, docs);
-verifyRoundTrip(testCase, r, 'daqsystem with its device', {});
-verifyEmpty(testCase, r.unplaced);
-renamed = docs;
-ix = find(strcmp(classes, 'device'));   % either layout below (did2.unittest.helpers.withField)
-renamed{ix} = did2.unittest.helpers.withField(renamed{ix}, 'entity', 'name', 'another rig');
-r = did2.convert.roundtrip.check(v1, renamed);
-verifyFalse(testCase, r.ok);
-verifyTrue(testCase, any(contains(r.unplaced, 'not named by the rig name')), strjoin(r.unplaced, ' | '));
-more = docs;
-more{ix} = did2.unittest.helpers.withField(more{ix}, 'entity', 'notes', 'a note v1 never wrote');
-r = did2.convert.roundtrip.check(v1, more);
-verifyFalse(testCase, r.ok);
-verifyTrue(testCase, any(contains(r.unplaced, 'entity.notes')), strjoin(r.unplaced, ' | '));
-% the device's shape before [local identifier required only where looked up]:
-% a local_identifier, even the rig name, is more than the migration writes
-lid = docs;
-lid{ix} = did2.unittest.helpers.withField(lid{ix}, 'entity', 'local_identifier', 'vhvis_spike2');
-r = did2.convert.roundtrip.check(v1, lid);
-verifyFalse(testCase, r.ok);
-verifyTrue(testCase, any(contains(r.unplaced, 'entity.local_identifier')), strjoin(r.unplaced, ' | '));
-r = did2.convert.roundtrip.check(v1, docs(~strcmp(classes, 'device')));
-verifyFalse(testCase, r.ok);
-verifyTrue(testCase, any(contains(r.unplaced, 'was not emitted')), strjoin(r.unplaced, ' | '));
-end
-
-function testTheConfigurationRoundTripsUnderEitherClassName(testCase)
-% Decided by Jess Haley, 2026-11-19 [acquisition configuration renamed]
-% (did-schema docs/plans/did_v2_standing_wiring_plan.md): `acquisition_system`
-% is renamed `acquisition_configuration`. DID-matlab reads both names before
-% did-schema renames the class, so the daqsystem round trip, and the sync
-% rule's (which finds its rigs through rigSystem), rebuild v1 exactly from a
-% configuration under either name.
-% the two migrations below and the round trips are one run for the session
-% ledger (did2.convert.sessionLedger 'pass'): where membership is stated the
-% second v1_to_v2 call must not forget the sessions the first one noted
-asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
-names = did2.convert.acquisitionConfigurationNames();
-verifyEqual(testCase, names, {'acquisition_configuration', 'acquisition_system'});
-verifyTrue(testCase, all(cellfun(@did2.convert.isAcquisitionConfiguration, names)));
-verifyFalse(testCase, did2.convert.isAcquisitionConfiguration('acquisition_reader'));
-v1 = writerDaqsystem('vhvis_spike2', {'mdr_1'});
-docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
-rule = channelRule();
-batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
-out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-ruleDocs = cellfun(@toStructIf, foldDocs(out, rule.base.id), 'UniformOutput', false);
-assertNotEmpty(testCase, ruleDocs);
-for n = names
-    label = ['daqsystem as ' n{1}];
-    relabelled = cellfun(@(d) relabelConfiguration(d, n{1}), docs, 'UniformOutput', false);
-    verifyTrue(testCase, any(cellfun(@(d) strcmp(char(d.document_class.class_name), n{1}), ...
-        relabelled)), [label ': no configuration under that name']);
-    r = did2.convert.roundtrip.check(v1, relabelled);
-    verifyRoundTrip(testCase, r, label, {});
-    label = ['the channel rule, rigs as ' n{1}];
-    relabelled = cellfun(@(d) relabelConfiguration(d, n{1}), ruleDocs, 'UniformOutput', false);
-    r = did2.convert.roundtrip.check(rule, relabelled);
-    verifyRoundTrip(testCase, r, label, {});
-end
-end
-
-function testARenamedSchemaWritesAcquisitionConfiguration(testCase)
-% [acquisition configuration renamed] (Jess Haley, 2026-11-19): the migrator
-% writes the class the loaded schema holds. On a copy of the loaded schema
-% that renames the class (did2.unittest.helpers.acquisitionConfigurationSchema)
-% a daqsystem becomes an `acquisition_configuration` that validates, its
-% round trip rebuilds v1 exactly, and the clock fold finds the two rigs a
-% channel rule names under the new name.
-did2.unittest.helpers.acquisitionConfigurationSchema(testCase);
-v1 = writerDaqsystem('vhvis_spike2', {'mdr_1'});
-docs = cellfun(@(d) d.toStruct(), runRaw(v1).migrated, 'UniformOutput', false);
-classes = cellfun(@(d) char(did2.unittest.helpers.classKey(d)), docs, 'UniformOutput', false);
-verifyEqual(testCase, classes, rigClasses({'acquisition_configuration', 'software', 'device'}));
-cfg = docs{1};
-verifyEqual(testCase, char(did2.document.blockOf(cfg, 'acquisition_configuration').name), 'vhvis_spike2');
-verifyFalse(testCase, isfield(cfg, 'acquisition_system'));
-validated = did2.convert.v1_to_v2(v1, 'Validate', true, 'TargetVersion', 'did_v2');
-verifyEqual(testCase, validated.summary.quarantine_count, 0, 'quarantined under the renamed schema');
-r = did2.convert.roundtrip.check(v1, docs);
-verifyRoundTrip(testCase, r, 'daqsystem as acquisition_configuration', {});
-rule = channelRule();
-batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
-out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-[inEdge, outEdge] = did2.unittest.helpers.syncEdgeNames();
-c = docWithId(out, rule.base.id);
-assertNotEmpty(testCase, c, 'the rule did not fold');
-verifyNumElements(testCase, edgesOf(c, inEdge), 1, inEdge);
-verifyNumElements(testCase, edgesOf(c, outEdge), 1, outEdge);
-r = did2.convert.roundtrip.check(rule, foldDocs(out, rule.base.id));
-verifyRoundTrip(testCase, r, 'the channel rule, rigs as acquisition_configuration', {});
-end
-
-function d = toStructIf(d)
-if isa(d, 'did2.document')
-    d = d.toStruct();
-end
-end
-
-function d = relabelConfiguration(d, name)
-% D with its configuration class (either name) and its block under NAME
-if ~isstruct(d) || ~isfield(d, 'document_class')
-    return;
-end
-cls = char(d.document_class.class_name);
-if ~did2.convert.isAcquisitionConfiguration(cls) || strcmp(cls, name)
-    return;
-end
-d.document_class.class_name = name;
-if isfield(d, cls)
-    d.(name) = d.(cls);
-    d = rmfield(d, cls);
-end
-end
-
 function testAMissingOrExtraDocumentIsUnplaced(testCase)
 f = writerFixtures();
 for label = {'daqsystem, one metadata reader', 'syncgraph, two rules', 'probe_location, Dabrowska'}
@@ -745,29 +544,6 @@ try
 catch
     s = class(v);
 end
-end
-
-function m = edgeMap(b)
-% name -> id, whichever key holds it
-m = struct();
-if ~isfield(b, 'depends_on'); return; end
-d = b.depends_on;
-if isstruct(d); d = num2cell(d); end
-for k = 1:numel(d)
-    e = d{k};
-    v = '';
-    for key = {'document_id', 'value', 'id'}
-        if isfield(e, key{1}) && ~isempty(e.(key{1}))
-            v = char(e.(key{1}));
-            break;
-        end
-    end
-    m.(matlab.lang.makeValidName(char(e.name))) = v;
-end
-end
-
-function s = rmfieldIf(s, f)
-if isfield(s, f); s = rmfield(s, f); end
 end
 
 function s = setIn(s, path, value)
@@ -1004,21 +780,4 @@ v1 = withBase('probe_location', id, 'sess_0001', '');
 v1.depends_on.value = 'probe_1';
 v1.probe_location = struct('ontology_name', node, 'name', name);
 v1 = jsondecode(jsonencode(v1));
-end
-
-function [batch, rule] = filefindBatch()
-%FILEFINDBATCH The two acquisition systems a filefind rule names (each with
-%   its navigator and reader), and the rule, in one session.
-rule = writerSyncrule('rule_ff', 'ndi.time.syncrule.filefind', filefindParameters());
-batch = {writerDaqsystem('vhintan', {}), writerDaqsystem('vhvis_spike2', {'mdr_1'}), rule};
-end
-
-function c = rigClasses(c)
-% the classes a converted daqsystem emits: C, and, where the migration writes
-% it (did2.convert.writesParticipation), the rig device's "participates in"
-% relation to its session ([every rig states its session], Jess Haley,
-% 2026-12-11), which the round trip accounts for
-if did2.convert.writesParticipation()
-    c{end+1} = 'directed_relation';
-end
 end

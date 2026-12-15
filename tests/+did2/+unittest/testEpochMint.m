@@ -49,14 +49,6 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: this file's v1 rigs are fixtures whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
 % The migrators run inside did2.convert.v1_to_v2, which disarms the
 % TermRegistry strict mode for the call (T19: the check is for imports; a
 % migrator transcribes the source's own terms, which the registry need not
@@ -219,51 +211,6 @@ verifyEqual(testCase, depValueOf(refs{1}, 'origin_id'), char(did2.document.idOf(
     'a dev_local_time reading has the epoch as its origin');
 verifyEqual(testCase, v.start.seconds, 0);
 verifyEqual(testCase, v.end.seconds - v.start.seconds, 452.709856, 'AbsTol', 1e-9);
-end
-
-function testARigWhoseSystemNamesNoDeviceIsNotTheReferent(testCase)
-% Decided by Jess Haley, 2026-11-26 [unnamed rig is malformed] (did-schema
-% docs/plans/did_v2_standing_wiring_plan.md), unblocking [a rig's clock
-% belongs to its device] (2026-11-19): a tied extent's referent is the
-% rig's device, with no fallback to the acquisition_configuration. The batch
-% of testEpochGainsATimeReferencePerClock (the control: referent the
-% device), with the system's `device_id` removed before the mint, a
-% configuration no migration writes (+migrators_j/daqsystem.m gives every
-% rig its device, and carries a rig with no name as v1). No reference names
-% the configuration; the source is carried, counted.
-v1 = [{sessionBody('sess_doc_1', 'sess_1', 'ref'), ...
-    elementEpochBody('ee_1', 'sess_1', 't00001', 'elem_1')}, ...
-    rigBodies('sess_1', 't00001', {'elem_1'}, 'rig1')];
-[outC, repC] = mintFrom(v1);
-assertEqual(testCase, repC.epoch_extent_referent_device, 1, 'premise: the control is tied');
-assertEqual(testCase, repC.epoch_extent_refused_no_device, 0);
-refsC = ofClass(outC, refClass());
-assertNumElements(testCase, refsC, 1);
-assertEqual(testCase, referentOf(outC, refsC{1}), rigDeviceOf(outC, 'daq_rig1'));
-
-out = runJ(v1);
-removed = false;
-for k = 1:numel(out.migrated)
-    d = out.migrated{k}.toStruct();
-    if strcmp(char(did2.document.idOf(d)), 'daq_rig1')
-        keep = ~strcmp({d.depends_on.name}, 'device_id');
-        removed = any(~keep);
-        d.depends_on = d.depends_on(keep);
-        out.migrated{k} = did2.document(d);
-    end
-end
-assertTrue(testCase, removed, 'premise: the rig names its device');
-[out, rep] = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
-verifyEqual(testCase, rep.epoch_extent_sources_seen, 1, 'the DENOMINATOR');
-verifyEqual(testCase, rep.epoch_extent_refused_no_system, 0, 'the system is found');
-verifyEqual(testCase, rep.epoch_extent_refused_no_device, 1);
-verifyEqual(testCase, rep.epoch_extent_referent_device, 0);
-for r = ofClass(out, refClass())
-    verifyNotEqual(testCase, referentOf(out, r{1}), 'daq_rig1', ...
-        'a reference names the acquisition_configuration');
-end
-verifyTrue(testCase, any(strcmp(rep.epoch_extent_carried_source_ids, 'ee_1')), ...
-    'the source is carried');
 end
 
 function testTheInlineClocksBlockIsLeftInPlace(testCase)

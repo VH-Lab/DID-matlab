@@ -887,8 +887,8 @@ a(end+1) = struct('name', 'Rayo lab stimulus metadata reader', ...
 % daq system, reader, navigator and sync rule classes in code, so the v1
 % class names a stated rig's documents held, and the class a sync mapping
 % endpoint named, are not stored and the round trip rebuilds them empty: a
-% decided loss, not a failure. Accepted only while the loaded schema states
-% rigs (did2.convert.rigsAreStated). The navigator's probe-map class
+% decided loss, not a failure (rigs are always stated: the configuration
+% shape is gone, 2026-12-15 [configuration shape removed]). The navigator's probe-map class
 % (`epochprobemap_class`), the metadata reader's class and the NDR reader's
 % class are such names too: [DAQ setup is statements about the rig] (Jess
 % Haley, 2026-12-10) "stores no class name as data" and supersedes [probe map
@@ -903,7 +903,7 @@ a(end+1) = struct('name', 'class name not stored (T22)', ...
         'syncrule_mapping.epochnode_a.objectclass', 'syncrule_mapping.epochnode_b.objectclass', ...
         'filenavigator.epochprobemap_class', 'daqmetadatareader.ndi_daqmetadatareader_class', ...
         'daqreader_ndr.ndi_daqreader_ndr_class'}}, ...
-    'id', false, 'when', @rigsStated, 'listed', false, 'pathsOf', [], ...
+    'id', false, 'when', [], 'listed', false, 'pathsOf', [], ...
     'ignoreReferrers', {{}});
 % [one defined file pattern syntax] (Jess Haley, 2026-12-11): "v2 stores a
 % rig's file name patterns in one defined syntax, not v1's MATLAB-dialect
@@ -913,8 +913,8 @@ a(end+1) = struct('name', 'class name not stored (T22)', ...
 % epochs too. So a navigator's and a metadata reader's v1 pattern strings are
 % not kept, and the round trip rebuilds them empty: a decided loss, whose
 % proof is the corpus check (did2.unittest.helpers.rigFilePatternCheck, which
-% fails the corpus). Accepted only while the loaded schema states rigs and the
-% source's documents state a translated pattern (patternStated: its epoch
+% fails the corpus). Accepted only while the source's documents state a
+% translated pattern (patternStated: its epoch
 % file format assertion holds a "Regular expression", EDAM:data_1352,
 % condition).
 a(end+1) = struct('name', 'v1 file pattern spelling', ...
@@ -950,7 +950,7 @@ a(end+1) = struct('name', 'clock mapping rule of another device pair', ...
 a(end+1) = struct('name', 'edge to a released metadata reader', ...
     'decision', '[PRED rigs settled] (Jess Haley, 2026-12-11)', ...
     'classes', {{'daqsystem'}}, 'paths', {{}}, ...
-    'id', false, 'when', @rigsStated, 'listed', false, ...
+    'id', false, 'when', [], 'listed', false, ...
     'pathsOf', @releasedMetadataReaderEdges, 'ignoreReferrers', {{}});
 % [reader nickname spelling not kept] (Jess Haley, 2026-12-10): "which of a
 % reader's equivalent nicknames a v1 `daqreader_ndr.ndr_reader_string` used is
@@ -966,12 +966,9 @@ a(end+1) = struct('name', 'reader nickname spelling', ...
 end
 
 function tf = patternStated(~, docs, ~)
-% rigs are stated and one of DOCS is an epoch file format assertion holding a
-% translated pattern ("Regular expression", EDAM:data_1352, condition)
+% one of DOCS is an epoch file format assertion holding a translated pattern
+% ("Regular expression", EDAM:data_1352, condition)
 tf = false;
-if ~did2.convert.rigsAreStated()
-    return;
-end
 for k = 1:numel(docs)
     if strcmp(classNameOf(docs{k}), 'assertion')
         txt = '';
@@ -985,11 +982,6 @@ for k = 1:numel(docs)
         end
     end
 end
-end
-
-function tf = rigsStated(~, ~, ~)
-% the loaded schema states rigs (did2.convert.rigsAreStated)
-tf = did2.convert.rigsAreStated();
 end
 
 function tf = alignmentNamesDevices(~, docs, ~)

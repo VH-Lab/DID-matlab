@@ -44,14 +44,6 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: this file's v1 rigs are fixtures whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 end
@@ -450,17 +442,10 @@ sysIds = unique(sysIds, 'stable');
 for k = 1:numel(sysIds)
     sys = docWithId(out, sysIds{k});
     if isempty(sys); continue; end
-    if ~did2.convert.isAcquisitionConfiguration(char(did2.unittest.helpers.classKey(sys)))
-        % the referent is the rig's device entity ([a rig's clock belongs to
-        % its device], Jess Haley 2026-11-19): the system is the
-        % acquisition_system naming it by `device_id`
-        docs{end+1} = sys; %#ok<AGROW>
-        sys = [];
-        for c = ofClass(out, did2.convert.acquisitionConfigurationClass())
-            if any(strcmp(edgesOf(c{1}, 'device_id'), sysIds{k})); sys = c{1}; break; end
-        end
-        if isempty(sys); continue; end
-    end
+    % the referent is the rig's device entity ([a rig's clock belongs to its
+    % device], Jess Haley 2026-11-19), which is the rig ([DAQ setup is
+    % statements about the rig], 2026-12-10; the configuration that named it
+    % by `device_id` is gone, 2026-12-15 [configuration shape removed])
     docs{end+1} = sys; %#ok<AGROW>
     for sw = edgesOf(sys, 'software_id')
         s = docWithId(out, sw{1});

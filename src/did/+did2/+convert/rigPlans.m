@@ -2,9 +2,8 @@ function plans = rigPlans(batchResult)
 %RIGPLANS Every rig plan of a migrated batch (did2.convert.rigPlan, one per v1 daqsystem).
 %
 %   PLANS = did2.convert.rigPlans() is did2.convert.rigPlan of every v1
-%   `daqsystem` did2.convert.rigFileKinds holds now, in batch order, when the
-%   loaded schema states rigs (did2.convert.rigsAreStated); an empty struct
-%   array otherwise. did2.convert.v1_to_v2 takes it once per call, after it
+%   `daqsystem` did2.convert.rigFileKinds holds now, in batch order (an empty
+%   struct array when it holds none). did2.convert.v1_to_v2 takes it once per call, after it
 %   loads the batch's indexes, and hands it on as its result.rig_plans.
 %
 %   PLANS = did2.convert.rigPlans(BATCHRESULT) is BATCHRESULT.rig_plans: what a batch
@@ -19,17 +18,13 @@ function plans = rigPlans(batchResult)
 %   had; the device id is the v1 daqsystem's ([rig v1 ids go to their
 %   assertions]).
 %
-%   See also did2.convert.rigPlan, did2.convert.rigsAreStated.
+%   See also did2.convert.rigPlan.
 
 if nargin >= 1 && isstruct(batchResult) && isfield(batchResult, 'rig_plans')
     plans = batchResult.rig_plans;
     return;
 end
 plans = [];
-if ~did2.convert.rigsAreStated()
-    plans = emptyPlans();
-    return;
-end
 S = did2.convert.rigFileKinds('systems');
 for k = 1:numel(S)
     p = did2.convert.rigPlan(S(k).id);

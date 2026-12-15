@@ -34,14 +34,6 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: this file's v1 rigs are fixtures whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 % ===================== harness =========================================
@@ -1887,29 +1879,6 @@ verifyEmpty(testCase, bodiesOfClass(out, 'opaque_body'), ...
     'no body is made from the archive here');
 end
 
-function testARigWithNoDaqsystemGetsNoSystemAndIsCounted(testCase)
-% Jess Haley 2026-10-22 [rig minting with edges] (2a): a system is the one
-% migrated from the rig's v1 daqsystem, with reader_id and
-% epoch_file_pattern_id; a devicestring naming a rig with no daqsystem gets no
-% system (never a name-only one) and is counted once per (session, rig).
-subj = subjectBody('spec_n', 'sess_n', 'L');
-ing  = ingestedWithDeviceRows('ing_n', 'sess_n', 't0n', { ...
-    {'p', '', 'n-trode', 'ghostrig:ai1', 'L'}, {'q', '', 'n-trode', 'ghostrig:ai2', 'L'}});
-[out, rep] = decompose({sessionBody('sd_n', 'sess_n', 'ref'), subj, ing});
-verifyEqual(testCase, rep.device_strings_seen, 2, 'denominator');
-verifyEqual(testCase, rep.device_acqsystem_resolved, 0);
-verifyEqual(testCase, rep.device_acqsystem_unresolved, 2);
-verifyEqual(testCase, rep.rigs_without_daqsystem, 1);
-verifyEmpty(testCase, bodiesOfClass(out, did2.convert.acquisitionConfigurationClass()), 'no name-only system');
-% [probe wiring is a relation]: with no system there is no parent to wire the
-% channels to, so the rows have no v2 home for them and the v1 document is
-% carried whole, its devicestring intact
-verifyEqual(testCase, rep.rows_unwirable, 2);
-verifyEqual(testCase, rep.wiring_relations_minted, 0);
-verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
-verifyNotEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'));
-end
-
 function testADerivedReadModeIsNotAChannelTypeAndIsCounted(testCase)
 % Jess Haley 2026-10-22 [channel types]: NDI's eight derived read modes (dep,
 % den, dimp, dimn, aep, aen, aimp, aimn) are not channel types and get no term.
@@ -1975,51 +1944,6 @@ verifyEqual(testCase, char(ch(2).variable.node), 'EMPTY:0000372');   % di
 verifyEqual(testCase, double(ch(2).numeric(:))', [0 1 2]);
 % every row decomposed, so the source is renamed to the manifest
 verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
-end
-
-function testARigWhoseSystemNamesNoDeviceIsNotWiredToTheSystem(testCase)
-% Decided by Jess Haley, 2026-11-26 [unnamed rig is malformed] (did-schema
-% docs/plans/did_v2_standing_wiring_plan.md), unblocking [acquisition system
-% is a device entity] (2026-11-19): the wiring names the rig's device, with
-% no fallback to the acquisition_configuration. The batch is the one of
-% testDeviceStringResolvesAcqSystemAndParsesGroupedChannels (the control: it
-% is wired to the device there) with the system's `device_id` removed before
-% this pass, a configuration no migration writes (+migrators_j/daqsystem.m
-% gives every rig its device, and carries a rig with no name as v1). Its
-% rows are unwirable, as a rig with no system is: no relation names the
-% configuration, and the v1 document is carried whole.
-subj = subjectBody('spec_dn', 'sess_dn', 'L');
-el   = elementBody('el_dn', 'sess_dn', 'p', '1', 'n-trode', 1, 'spec_dn');
-daq  = daqsystemBody('acqsys_dn', 'sess_dn', 'intan1');
-ing  = ingestedWithDeviceRows('ing_dn', 'sess_dn', 't0dn', { ...
-    {'p', '1', 'n-trode', 'intan1:ai27-28,45;di0-2', 'L'}});
-v1 = {sessionBody('sd_dn', 'sess_dn', 'ref'), subj, el, daq, ing};
-
-% the control, the same batch with the device: wired to it
-[outC, repC] = decompose(v1);
-assertEqual(testCase, repC.wiring_relations_minted, 1, 'premise: the control is wired');
-assertEqual(testCase, repC.wiring_parent_device, 1);
-assertEqual(testCase, repC.rows_unwirable_rig_no_device, 0);
-obsC = bodiesNamed(outC, 'migrated_probemap_observation');
-assertNumElements(testCase, obsC, 1);
-wC = wiringOf(outC, obsC{1});
-assertEqual(testCase, depVal(wC, 'parent_id'), rigDeviceOf(outC, 'acqsys_dn'));
-
-[out, rep] = decompose(v1, 'acqsys_dn');
-verifyEqual(testCase, rep.device_strings_seen, 1, 'denominator');
-verifyEqual(testCase, rep.device_acqsystem_resolved, 1, 'the system is found by name');
-verifyEqual(testCase, rep.rig_devices_indexed, 0, 'the system names no device');
-verifyEqual(testCase, rep.wiring_relations_minted, 0);
-verifyEqual(testCase, rep.wiring_parent_device, 0);
-verifyEqual(testCase, rep.rows_unwirable, 1);
-verifyEqual(testCase, rep.rows_unwirable_rig_no_device, 1);
-for b = bodiesOfClass(out, 'directed_relation')
-    verifyNotEqual(testCase, depVal(b{1}, 'parent_id'), 'acqsys_dn', ...
-        'a relation names the acquisition_configuration as its parent');
-end
-verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
-verifyNotEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'), ...
-    'the v1 document is carried whole, its devicestring intact');
 end
 
 % ===================== the rename-thin guard (increment 3) =============

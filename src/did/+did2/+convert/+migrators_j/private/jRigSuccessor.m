@@ -1,8 +1,7 @@
 function bodies = jRigSuccessor(preBody, src, className)
 %JRIGSUCCESSOR The format assertion a v1 navigator, reader or metadata reader becomes.
 %
-%   BODIES = jRigSuccessor(PREBODY, SRC, CLASSNAME), on a schema that retires
-%   the configuration classes (did2.convert.rigsAreStated), is the one "epoch
+%   BODIES = jRigSuccessor(PREBODY, SRC, CLASSNAME) is the one "epoch
 %   file format" assertion about the rig's device that keeps the v1 id of
 %   PREBODY, a v1 `filenavigator`, `daqreader` or `daqmetadatareader`
 %   (CLASSNAME), as did2.convert.rigPlan places it:

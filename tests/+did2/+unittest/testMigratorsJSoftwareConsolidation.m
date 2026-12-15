@@ -42,83 +42,6 @@ end
 
 % ============ family 1: the sync cluster (was jSyncSoftware's own build) ====
 
-function testSyncruleSoftwareCarriesTheDedupHandle(testCase)
-% the configuration shape: this test's v1 rig is a fixture whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
-out = runJ(syncruleBody('ndi.time.syncrule.commonTriggersOverlappingEpochs'));
-verifyEmpty(testCase, out.quarantine);
-sw = firstOfClass(testCase, out, 'software');
-verifyEqual(testCase, sw.get('name'), ...
-    'ndi.time.syncrule.commonTriggersOverlappingEpochs');
-verifyEqual(testCase, sw.get('local_identifier'), ...
-    'ndi.time.syncrule.commonTriggersOverlappingEpochs');
-cfg = firstOfClass(testCase, out, 'clock_alignment_configuration');
-verifyEqual(testCase, depValue(cfg.toStruct(), 'software_id'), did2.document.idOf(sw));
-end
-
-
-function testSyncSoftwareVersionStaysEmptyAndTheHandleHasNoAtSign(testCase)
-% the configuration shape: this test's v1 rig is a fixture whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
-% UPDATED for #88: a version is a text_assertion about the software, so "no
-% version" is "no version assertion".
-out = runJ(syncruleBody('ndi.time.syncrule.commonTriggersOverlappingEpochs'));
-sw = firstOfClass(testCase, out, 'software');
-verifyFalse(testCase, any(strcmp(classNames(out), 'assertion+text')));
-verifyFalse(testCase, contains(sw.get('local_identifier'), '@'));
-end
-
-
-function testSyncSoftwareGlobalIdentifierStaysEmpty(testCase)
-% the configuration shape: this test's v1 rig is a fixture whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
-out = runJ(syncruleBody('ndi.time.syncrule.randomPulses'));
-sw = firstOfClass(testCase, out, 'software');
-e = did2.document.blockOf(sw, 'entity');
-f = did2.schema.renamedField('entity', 'global_identifier');
-verifyTrue(testCase, ~isfield(e, f) || isempty(e.(f)));
-end
-
-
-function testSyncruleWithNoImplementationClassMintsNoSoftware(testCase)
-% the configuration shape: this test's v1 rig is a fixture whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
-% No identity -> no entity AND no edge, rather than a `software` named '' with
-% an edge pointing at it. An empty edge is INVISIBLE, not absent
-% (+did2/+validate/references.m:90 skips empty edges), which is the mechanism
-% behind the whole invented-empty-edge census.
-out = runJ(syncruleBody(''));
-verifyEmpty(testCase, out.quarantine);
-names = classNames(out);
-verifyFalse(testCase, any(strcmp(names, 'software')));
-cfg = firstOfClass(testCase, out, 'clock_alignment_configuration');
-verifyEqual(testCase, depValue(cfg.toStruct(), 'software_id'), '');
-end
-
 % ====== family 2: method_parameters (was jMethodParameters.softwareEntity) ==
 
 function testSettingsSoftwareCarriesTheDedupHandleWithItsVersion(testCase)
@@ -241,23 +164,6 @@ function out = runJ(v1)
 %   PRODUCES. testMigratorsJFileNavSoftware.m owns the validating runs for the
 %   `software` shape and they are not duplicated here.
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
-end
-
-function v1 = syncruleBody(implClass)
-% UPDATED for did-schema #88: a FILE-BASED rule (no device pair). A channel-based
-% rule passes through on #88 (its DAQ system names cannot become an
-% acquisition_system_id inside one document), so the software it would mint is
-% exercised here on the rule shape that still folds. The implementation class
-% is whatever the test passes; the software is named by it either way.
-v1 = struct();
-v1.document_class = struct('class_name', 'syncrule', 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
-v1.depends_on = struct('name', {}, 'value', {});   % the template declares none
-v1.base = struct('id', 'sr_1', ...
-    'session_id', '0000000000000000_0000000000000000', ...
-    'name', '', 'datestamp', '2024-06-01T12:00:00.000Z');
-v1.syncrule = struct('ndi_syncrule_class', implClass, ...
-    'parameters', struct('number_fullpath_matches', 2));
 end
 
 

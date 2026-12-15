@@ -16,22 +16,18 @@ function tests = testFlatFieldRenames
 %   The tests check that
 %     - did2.schema.fieldRenames holds exactly those eight names (written out
 %       here, not read from the code under test), and not reader_string;
-%     - did2.schema.renamedField gives the old name on the configuration
-%       schema set (did2.unittest.helpers.useConfigurationSchema: did-schema
-%       at 8f79be1d, whose class files declare the old names) and on a copy
-%       of it, and the new name on a copy whose class files declare the new
-%       names (made here by renaming the declarations in a copy, as
-%       did-schema #414 did);
+%     - did2.schema.renamedField gives the new name on a copy whose class
+%       files declare the new names (made here by renaming the declarations
+%       in a copy, as did-schema #414 did);
 %     - did2.schema.renamedFieldOf reads whichever name a document carries;
-%     - the filenavigator migrator writes file_patterns, probe_map_patterns
-%       and probe_map_class on the renamed flat copy, and its inverse
-%       rebuilds the v1 document from them;
 %     - did2.convert.readerFormat maps a reader string to its file-format term
 %       and back, by node first, and finds nothing for a string with no term.
 %   The denominator (class files renamed in the copy) is printed first.
-%   Until 2026-12-12 the old names were read on that set NESTED; every v2
-%   document is flat now ([no nested v2; layout switch is temporary], Jess
-%   Haley, 2026-12-01), so it is read flat.
+%   Until 2026-12-15 the file also checked the old names on the configuration
+%   set (did-schema 8f79be1d) and the filenavigator migrator's
+%   `epoch_file_pattern`; that set and that shape are gone (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]).
 %
 %   Run with:  results = runtests('did2.unittest.testFlatFieldRenames');
 
@@ -42,11 +38,7 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping did2 flat field-rename tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-old = did2.unittest.helpers.useConfigurationSchema(testCase);
-testCase.TestData.oldNames = namesOn(old);
-testCase.TestData.old = old;   % stays the old-named set's cache after the switch below
 [~, flat] = did2.unittest.helpers.flatLayoutSchema(testCase, 'KindCells', true);
-testCase.TestData.flatCopyNames = namesOn(flat);
 % rename the declarations in the flat copy, as the switched schema names them
 edited = renameDeclarations(flat.schemaPath);
 did2.schema.cache.setSchemaPath(flat.schemaPath);   % re-read the edited files
@@ -76,35 +68,13 @@ end
 
 % ===================== the writer's name ======================================
 
-function testASchemaThatDeclaresTheOldNamesKeepsThem(testCase)
-n = testCase.TestData.oldNames;
-for k = 1:size(n, 1)
-    verifyEqual(testCase, n{k, 3}, n{k, 2}, sprintf('%s.%s', n{k, 1}, n{k, 2}));
-end
-end
-
-function testACopyThatDeclaresTheOldNamesKeepsThem(testCase)
-% copying the set does not rename a field the class files still declare
-% (did2.unittest.helpers.flatLayoutSchema copies the set and names the kind
-% cells, nothing else)
-n = testCase.TestData.flatCopyNames;
-for k = 1:size(n, 1)
-    verifyEqual(testCase, n{k, 3}, n{k, 2}, sprintf('%s.%s', n{k, 1}, n{k, 2}));
-end
-end
-
 function testASchemaThatDeclaresTheNewNamesUsesThem(testCase)
 verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifiers');
-verifyEqual(testCase, did2.schema.renamedField('epoch_file_pattern', 'file_pattern'), 'file_patterns');
-verifyEqual(testCase, did2.schema.renamedField('epoch_file_pattern', 'epoch_map_pattern'), 'probe_map_patterns');
-verifyEqual(testCase, did2.schema.renamedField('epoch_file_pattern', 'epoch_map_format'), 'probe_map_class');
 verifyEqual(testCase, did2.schema.renamedField('opaque_body', 'filename'), 'file_name');
 verifyEqual(testCase, did2.schema.renamedField('data_body', 'file_created'), 'file_creation_timestamp');
 verifyEqual(testCase, did2.schema.renamedField('data_body', 'file_modified'), 'file_modification_timestamp');
 % a name outside the table is returned as it is
 verifyEqual(testCase, did2.schema.renamedField('entity', 'name'), 'name');
-% the reader string keeps its name on the switched schema too
-verifyEqual(testCase, did2.schema.renamedField('acquisition_reader', 'reader_string'), 'reader_string');
 end
 
 % ===================== the reader's name ======================================
@@ -120,45 +90,18 @@ end
 
 % ===================== a migrator and its inverse =============================
 
-function testTheFileNavigatorWritesTheNewNamesAndRoundTrips(testCase)
-v1 = navBody('{ ''#\.rhd\>'', ''#\.tsv\>'' }', 'ndi.epoch.epochprobemap_daqsystem', ...
-    '{ ''(.*)epochprobemap.ndi'' }');
-out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
-verifyEmpty(testCase, out.quarantine);
-efp = [];
-for k = 1:numel(out.migrated)
-    if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'epoch_file_pattern')
-        efp = out.migrated{k};
-    end
-end
-assertNotEmpty(testCase, efp);
-s = efp.toStruct();
-verifyEqual(testCase, s.file_patterns, {'#\.rhd\>', '#\.tsv\>'});
-verifyEqual(testCase, s.probe_map_patterns, {'(.*)epochprobemap.ndi'});
-verifyEqual(testCase, s.probe_map_class, 'ndi.epoch.epochprobemap_daqsystem');
-for old = {'file_pattern', 'epoch_map_pattern', 'epoch_map_format'}
-    verifyFalse(testCase, isfield(s, old{1}), ['the old name ' old{1} ' is not written']);
-end
-% the inverse rebuilds the v1 fields from the new names
-bodies = cellfun(@(d) d.toStruct(), out.migrated, 'UniformOutput', false);
-[back, spec] = did2.convert.roundtrip.filenavigator(bodies);
-verifyEmpty(testCase, spec.unplaced);
-verifyEqual(testCase, back.filenavigator.epochprobemap_class, 'ndi.epoch.epochprobemap_daqsystem');
-verifyEqual(testCase, back.filenavigator.fileparameters, v1.filenavigator.fileparameters);
-verifyEqual(testCase, back.filenavigator.epochprobemap_fileparameters, ...
-    v1.filenavigator.epochprobemap_fileparameters);
-end
-
 function testTheMigrationsSchemaCacheChoosesTheNames(testCase)
 % a migrator is called with no cache: did2.schema.renamedField asks the
 % cache the migration was given (did2.schema.migrationCache), not the
-% shared one. Here the shared set declares the new names and the
-% migration's SchemaCache is the configuration set, which keeps the old ones.
-restore = did2.schema.migrationCache('use', testCase.TestData.old);
-verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifier');
+% shared one. Until 2026-12-15 the migration's SchemaCache here was the
+% configuration set (did-schema 8f79be1d), which kept the old names; that
+% set is gone (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+% 2026-12-15 [configuration shape removed]), so the registration is checked
+% with the shared cache.
+restore = did2.schema.migrationCache('use', did2.schema.cache.shared());
+verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifiers');
 clear restore
 verifyEmpty(testCase, did2.schema.migrationCache(), 'the registration ends with its scope');
-verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifiers');
 % v1_to_v2 registers its SchemaCache for the call and no longer (here the
 % shared one; did2.build's default cache is the registered one, so the
 % builder and the migrators use one schema)
@@ -206,23 +149,6 @@ end
 
 % ===================== helpers ================================================
 
-function n = namesOn(cache)
-% {class, old name, the name renamedField gives on CACHE}
-n = { ...
-    'entity', 'global_identifier'; ...
-    'epoch_file_pattern', 'file_pattern'; ...
-    'epoch_file_pattern', 'epoch_map_pattern'; ...
-    'epoch_file_pattern', 'epoch_map_format'; ...
-    'opaque_body', 'filename'; ...
-    'data_body', 'file_created'; ...
-    'data_body', 'file_modified'; ...
-    'epoch_parameter_reader', 'file_regex'; ...
-    'acquisition_reader', 'reader_string'};
-for k = 1:size(n, 1)
-    n{k, 3} = did2.schema.renamedField(n{k, 1}, n{k, 2}, cache);
-end
-end
-
 function edited = renameDeclarations(root)
 % rename the field declarations of the plain renames in the class files under
 % ROOT (a text edit at the fixed indentation of a class's own fields; each
@@ -230,9 +156,6 @@ function edited = renameDeclarations(root)
 % switched schema) is left as it is.
 plan = { ...
     'entity', {'global_identifier', 'global_identifiers'}; ...
-    'epoch_file_pattern', {'file_pattern', 'file_patterns'; ...
-                           'epoch_map_pattern', 'probe_map_patterns'; ...
-                           'epoch_map_format', 'probe_map_class'}; ...
     'data_body', {'filename', 'file_name'; ...
                   'file_created', 'file_creation_timestamp'; ...
                   'file_modified', 'file_modification_timestamp'}};

@@ -146,26 +146,20 @@ end
 % did-schema #88: `clock_alignment` < relation, polynomial, built through
 % did2.build: its two endpoints are `input_id` / `output_id`
 % (`from_reference` / `to_reference` before), each a relative_time_reference.
-if did2.convert.rigsAreStated()
-    % [clock alignment edge names] (1), [clock alignment terms] (3) (did-schema
-    % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): the alignment
-    % points at the "temporally aligned with" relation between its two devices
-    % by `device_alignment_id`, which replaces the configuration and policy
-    % edges; the policy (the v1 syncgraph) keeps no id ([rig v1 ids by own
-    % file; syncgraph rebuilt] (2)).
-    relId = deviceAlignmentOf(preBody, block, configId);
-    if isempty(relId)
-        did2.convert.reportNote('clock_alignment_no_device_relation', 'syncrule_mapping', ...
-            baseField(preBody, 'id', ''), ['no "temporally aligned with" relation joins ' ...
-            'the devices of its two epochs ([clock alignment edge names] (1))']);
-        return;
-    end
-    edges = struct('input_id', refA, 'output_id', refB, 'device_alignment_id', relId);
-else
-    edges = struct('input_id', refA, 'output_id', refB, ...
-        'clock_alignment_configuration_id', configId, ...
-        'clock_alignment_policy_id', policyId);
+% [clock alignment edge names] (1), [clock alignment terms] (3) (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): the alignment
+% points at the "temporally aligned with" relation between its two devices
+% by `device_alignment_id`, which replaces the configuration and policy
+% edges; the policy (the v1 syncgraph) keeps no id ([rig v1 ids by own
+% file; syncgraph rebuilt] (2)).
+relId = deviceAlignmentOf(preBody, block, configId);
+if isempty(relId)
+    did2.convert.reportNote('clock_alignment_no_device_relation', 'syncrule_mapping', ...
+        baseField(preBody, 'id', ''), ['no "temporally aligned with" relation joins ' ...
+        'the devices of its two epochs ([clock alignment edge names] (1))']);
+    return;
 end
+edges = struct('input_id', refA, 'output_id', refB, 'device_alignment_id', relId);
 value = polynomialValue(coeffs);
 if isempty(value)
     return;   % a polynomial of higher degree waits for a corpus with one
