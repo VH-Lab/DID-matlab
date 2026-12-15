@@ -91,20 +91,17 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %                       onto each level's sampled_body covariates, and checks
 %                       the z/y/x units. They become the store body's only
 %                       for an OME-Zarr source.
-%        the NGFF multiscales name and type, for the store body's
-%                       description: CARRIED FIELDS of the observation in the
-%                       run's migration report (`pyramid_name`, carry-208;
-%                       `pyramid_type`, carry-209), which the pass writes into
-%                       the description as 'NGFF multiscales name "..."' and
-%                       '; NGFF multiscales type "..."' and then removes from
-%                       the report ('placedField'). They rode after the label
-%                       in the observation's notes, behind a separator the
-%                       pass split at, until [notes are not storage] (Decided
-%                       by Jess Haley, 2026-12-11: "no code writes data into
-%                       `statement.notes` or parses it back"). The label
-%                       stays the observation's notes, and only the label.
-%      The edge and the carried fields are written whenever the pyramid names
-%      a source (each field only when it is non-empty).
+%      The edge is written whenever the pyramid names a source.
+%   THE NGFF MULTISCALES NAME AND TYPE, with or without a source, are CARRIED
+%      FIELDS of the observation in the run's migration report
+%      (`pyramid_name`, carry-208; `pyramid_type`, carry-209; each only when
+%      non-empty), and only there: they are copies of the store's own `.zattrs`
+%      multiscales[0].name / .type, which the store body points at by location
+%      ([notes are not storage covers every notes field], Decided by Jess
+%      Haley, 2026-12-15). They rode after the label in the observation's
+%      notes until [notes are not storage] (Jess Haley, 2026-12-11), and in
+%      the store body's notes until 2026-12-15. The label stays the
+%      observation's notes, and only the label.
 %      The dimensions reach the STORE BODY only when its dtype is an NGFF typestring -- the
 %      writer-grounded sign that the source IS an OME-Zarr store. A SmartSPIM
 %      pyramid's source is a folder of raw TIFF slices; point 4 (Jess
@@ -113,8 +110,9 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %      `redundant` false. The pass tells the two apart by the same NGFF rule,
 %      read off the observation's value.source_data_type.
 %      WITHOUT THE PASS (a bare v1_to_v2 call) the three stay on the
-%      observation: the source_file_id edge and the dimensions and covariates,
-%      and the report keeps the NGFF name and type as carried fields.
+%      observation: the source_file_id edge and the dimensions and covariates;
+%      the report keeps the NGFF name and type as carried fields, as it does
+%      with the pass.
 %      Every DID-side harness and ndi.migrate.local run the pass.
 %
 %   Returns {observation, storeBody?, software, versionAssertion?}; the store
@@ -143,12 +141,12 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %   * `label`, `pyramid_name`, `pyramid_type` -- DECIDED (Jess 2026-10-15):
 %     `label` is the observation's `notes`, permanently, with or without a
 %     source and with or without the pass. `pyramid_name` (the NGFF
-%     multiscales name) is the store body's `notes`, as
-%     'NGFF multiscales name "..."' (carried in the migration report, moved by the
-%     pass; a pyramid with no source has no store body, so it is not kept).
-%     `pyramid_type` is DROPPED: it repeats the levels' summary statistic,
-%     and the v1 docs say not to trust it (an earlier writer labelled mean
-%     pyramids `gaussian`). `byte_order` (always 'little', and repeated on
+%     multiscales name) was the store body's description; `pyramid_type` was
+%     DROPPED: it repeats the levels' summary statistic, and the v1 docs say
+%     not to trust it (an earlier writer labelled mean pyramids `gaussian`).
+%     SUPERSEDED: [pyramid type kept as text] (2026-10-25) kept the type, and
+%     [notes are not storage covers every notes field] (2026-12-15) keeps
+%     both in the migration report's carried fields only (header, item 3). `byte_order` (always 'little', and repeated on
 %     every level) is carried by the levels' sampled_bodies, not here.
 %   * METHOD -- DECIDED (Jess 2026-10-15): every migrated pyramid's
 %     observation carries `method` FBbi:00000369 'selective plane
@@ -188,8 +186,8 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %     depends_on source_file_id        the transient join (above)
 %     label                            notes
 %     pyramid_name, pyramid_type       carried fields in the migration report
-%                                      (the store body's description after
-%                                      the batch pass)
+%                                      (carry-208, carry-209), with or
+%                                      without the batch pass
 %     axes_order, shape_level0,        the full-resolution dimensions and
 %     voxel_size_level0, translation_  covariates (jLightsheetAxes)
 %     level0, axes_units,
@@ -236,9 +234,10 @@ elementId = depValue(preBody, 'element_id');
 sourceId  = depValue(preBody, 'source_file_id');
 
 % `pyramid_name` and `pyramid_type` are the source store's own NGFF
-% multiscales name and type, kept VERBATIM as free text in the store body's
-% description ([pyramid type kept as text], Jess Haley, 2026-10-25, "4d";
-% replaces the 2026-10-15 drop of pyramid_type). The type is descriptive only:
+% multiscales name and type, kept VERBATIM as text ([pyramid type kept as
+% text], Jess Haley, 2026-10-25, "4d"; replaces the 2026-10-15 drop of
+% pyramid_type) in the run's migration report's carried fields ([notes are
+% not storage covers every notes field], Jess Haley, 2026-12-15). The type is descriptive only:
 % NDI's lightsheetZarrPyramid.md says an earlier writer labelled mean pyramids
 % `gaussian`; the level documents' reduction_function is the reduction code
 % branches on. A pyramid with NO source file still gets its store body, one
@@ -310,39 +309,32 @@ if ~isempty(pipelineVersion)
 end
 
 % ---- the label, and what the store-record pass needs (header, item 3) ---
-% The label stays on the observation's notes for good (Jess 2026-10-15). With
-% a source, the NGFF multiscales name and type ([pyramid type kept as text],
-% above) are carried fields of the observation in the run's migration report
-% for the pass to write into the store body's description ([notes are not
-% storage], Jess Haley, 2026-12-11: they rode in the notes before).
+% The label stays on the observation's notes for good (Jess 2026-10-15). The
+% NGFF multiscales name and type ([pyramid type kept as text], above) are
+% carried fields of the observation in the run's migration report, with or
+% without a source, and are written into no document's notes ([notes are not
+% storage covers every notes field], Jess Haley, 2026-12-15: they are copies
+% of the store's own .zattrs multiscales[0].name / .type, which the store
+% body points at by location).
 carryStore = ~isempty(sourceId);
 notes = strtrim(char(field(blk, 'label', '')));
-% the description text of a pyramid with no source, whose file-less store
-% body this migrator writes itself (sourcelessStoreBody, below)
-tail = {};
-if ~isempty(pyramidName)
-    tail{end+1} = sprintf('NGFF multiscales name "%s"', pyramidName);
-end
-if ~isempty(pyramidType)
-    tail{end+1} = sprintf('NGFF multiscales type "%s"', pyramidType);
-end
 % the latest migration of an id is the one reported: drop what an earlier one
 % carried
 did2.convert.migrationReport('placedField', obsId, 'pyramid_name');
 did2.convert.migrationReport('placedField', obsId, 'pyramid_type');
-if carryStore && ~isempty(pyramidName)
+if ~isempty(pyramidName)
     % carry-register: carry-208
     did2.convert.migrationReport('carriedField', obsId, 'lightsheetZarrPyramid', ...
         'pyramid_name', pyramidName, '[carry-208]', ['the NGFF multiscales name, ' ...
-        'for the description of the store body the batch pass makes ' ...
-        '(did2.convert.foldGenericFiles), which then places it']);
+        'a copy of the store''s own .zattrs multiscales[0].name, which the ' ...
+        'store body points at by location']);
 end
-if carryStore && ~isempty(pyramidType)
+if ~isempty(pyramidType)
     % carry-register: carry-209
     did2.convert.migrationReport('carriedField', obsId, 'lightsheetZarrPyramid', ...
         'pyramid_type', pyramidType, '[carry-209]', ['the NGFF multiscales type, ' ...
-        'for the description of the store body the batch pass makes ' ...
-        '(did2.convert.foldGenericFiles), which then places it']);
+        'a copy of the store''s own .zattrs multiscales[0].type, which the ' ...
+        'store body points at by location']);
 end
 carried = {};
 if ~isempty(notes)
@@ -408,7 +400,7 @@ obs.depends_on(end+1) = edgeEntry(obs.depends_on, ...
     did2.convert.mintSessionDuring('marker'), obsId);
 bodies{end+1} = obs;
 if ~carryStore
-    bodies{end+1} = sourcelessStoreBody(obsId, rawDtype, tail, carried, ...
+    bodies{end+1} = sourcelessStoreBody(obsId, rawDtype, carried, ...
         sessionId, created);
 end
 bodies{end+1} = software;
@@ -419,17 +411,18 @@ end
 
 % ===================== helpers =============================================
 
-function body = sourcelessStoreBody(obsId, rawDtype, tail, carried, sessionId, created)
+function body = sourcelessStoreBody(obsId, rawDtype, carried, sessionId, created)
 %SOURCELESSSTOREBODY The store body of a pyramid that names no source file: an
 %   UNHELD opaque_body of the observation with NO file member, described as
 %   did2.convert.foldGenericFiles describes a folded one, plus that the
 %   source's location is not recorded ([no-source pyramid gets a file-less
 %   store body], Jess Haley, 2026-10-25). The format rule is the pass's
-%   isNgffSource rule, applied to the v1 dtype.
+%   isNgffSource rule, applied to the v1 dtype. Its notes are prose only: the
+%   NGFF name and type are carried fields of the observation ([notes are not
+%   storage covers every notes field], Jess Haley, 2026-12-15).
 arguments
     obsId {mustBeText}
     rawDtype {mustBeText}
-    tail cell
     carried cell
     sessionId {mustBeText}
     created {mustBeText}
@@ -446,7 +439,6 @@ else
     format = 'EDAM:format_3591';
     fields.redundant = false;
 end
-if ~isempty(tail); parts{end+1} = strjoin(tail, '; '); end
 parts{end+1} = 'its location is not recorded: the v1 pyramid names no source file';
 opts = {};
 if isOmeZarr

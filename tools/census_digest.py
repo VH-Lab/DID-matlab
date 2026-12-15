@@ -1063,7 +1063,7 @@ POST_PASSES = [
         ("store_records_left_passthrough", "file_reference named by no observation (passthrough)"),
         ("store_records_carried_as_v1", "file_reference carried as v1 in pass 1 (never folded)"),
         ("store_skipped_carried_as_v1", "  carriers naming one: link kept, not folded"),
-        ("store_checksums_to_description", "  .zattrs checksums put in description, not content_hash"),
+        ("store_checksums_to_report", "  .zattrs checksums carried in the migration report, not content_hash"),
         ("store_sizes_unrecorded", "  folded with file_size 0 (unrecorded: size_bytes left out)"),
         # Point 8: the pyramid's t unit and channel names onto its levels' keys.
         ("level_bodies_seen", "level sampled_bodies owned by a pyramid observation"),

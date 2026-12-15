@@ -301,13 +301,14 @@ function [result, report] = foldGenericFiles(result, options)
 %   on its observation and CARRIES three things there, all TRANSIENT: the v1
 %   `source_file_id` edge verbatim, the full-resolution array's axes in
 %   `data.dimensions` + `data.covariates` (OME-Zarr only; `keys` until
-%   data_body AMENDMENT 6), and the pyramid's NGFF multiscales name and type
-%   as CARRIED FIELDS of the observation in the run's migration report
+%   data_body AMENDMENT 6). The pyramid's NGFF multiscales name and type are
+%   CARRIED FIELDS of the observation in the run's migration report
 %   (`pyramid_name`, `pyramid_type`; [pyramid type kept as text], Jess Haley,
-%   2026-10-25), which this pass writes into the store body's description
-%   as 'NGFF multiscales name "..."; NGFF multiscales type "..."' and then
-%   removes from the report (migrationReport 'placedField'). The notes are
-%   not read for them ([notes are not storage], Jess Haley, 2026-12-11). The
+%   2026-10-25), and they STAY there: this pass neither reads them nor
+%   writes them into the store body ([notes are not storage covers every
+%   notes field], Jess Haley, 2026-12-15: they are copies of the store's own
+%   `.zattrs` multiscales[0].name / .type, which the body points at by
+%   location; until then this pass wrote them into the body's notes). The
 %   label STAYS on the observation's notes (Jess 2026-10-15). WHICH SOURCE it is (OME-Zarr store or SmartSPIM
 %   TIFF folder) is read here exactly as the migrator reads it, off the
 %   pyramid's dtype: the observation's `value.source_data_type` is an NGFF
@@ -356,23 +357,27 @@ function [result, report] = foldGenericFiles(result, options)
 %                       migrating machine's guess. 0 or NaN (makeSourceFile's
 %                       "could not read it") is unrecorded and left out.
 %       keys            moved from the observation, verbatim (OME-Zarr only)
-%       description     what the source is, the NGFF multiscales name and
-%                       type the report carried, and the checksum sentence
-%                       below
+%       notes           prose only: what the source is, that it is recorded
+%                       by location, and, when the record states a checksum,
+%                       why that checksum is not a content_hash
 %       content_hash    NEVER SET. Lightsheet L4 / L3(e): makeSourceFile
 %                       computes an OME-Zarr store's checksum over its
 %                       `.zattrs` file ONLY, so it is not a hash of the
 %                       payload, which is what content_hash promises. The
-%                       value and its algorithm are put in `notes`, with
-%                       that explanation; `hash_algorithm` stays empty because
-%                       it describes content_hash.
+%                       value and its algorithm are CARRIED FIELDS of the
+%                       body in the run's migration report (`checksum`,
+%                       carry-216; `checksumAlgorithm`, carry-217; [notes are
+%                       not storage covers every notes field], Jess Haley,
+%                       2026-12-15: they were in `notes` until then), listed
+%                       once the fold is accepted; `hash_algorithm` stays
+%                       empty because it describes content_hash.
 %   Both halves are re-validated through v1_to_v2 and accepted ONLY TOGETHER;
 %   on a quarantine the originals stay.
 %
 %   REFUSALS, each counted, and each still STRIPS the carrier (the edge is
 %   undeclared and the keys belong on bodies -- DID-schema point 2 -- so
 %   nothing transient survives this pass; the keys are then lost (the NGFF
-%   name and type stay carried in the report), the label stays, and `store_carriers_stripped` says how often):
+%   name and type stay carried in the report, as they do after a fold), the label stays, and `store_carriers_stripped` says how often):
 %     store_refused_not_in_batch          the named id is not in the batch
 %     store_refused_not_a_file_reference  it names a document of another class
 %     store_refused_shared                two carriers name one record (one
@@ -440,10 +445,6 @@ end
 % a batch pass of the migration whose output it is given: the sessions of
 % the documents it builds are noted (did2.convert.sessionLedger 'pass')
 closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
-% the NGFF text each pyramid observation carries in the run's migration report
-% ([notes are not storage]), read before this pass revalidates anything: a
-% v1_to_v2 call with no run writer begins a run of its own
-storeTexts = reportedStoreTexts(result);
 % Ids this pass mints are derived from their source document's id and role,
 % counted in one context for the run (did2.convert.mintId; practice (b) of
 % [migration reliability practices], Jess Haley, 2026-10-26).
@@ -513,7 +514,7 @@ report = struct( ...
     'store_records_left_passthrough', 0, ...
     'store_records_carried_as_v1',   0, ...
     'store_skipped_carried_as_v1',   0, ...
-    'store_checksums_to_description', 0, ...
+    'store_checksums_to_report',     0, ...
     'store_sizes_unrecorded',        0, ...
     'level_bodies_seen',             0, ...
     'level_bodies_completed',        0, ...
@@ -728,7 +729,7 @@ report.refused_total = report.refused_no_label ...
 
 if isempty(changedIdx)
     result = noteNoFormatCarries(result, noFormatIds);
-    [result, report] = foldStoreRecords(result, report, options, storeTexts);
+    [result, report] = foldStoreRecords(result, report, options);
     result.generic_file_fold = report;
     return;
 end
@@ -781,7 +782,7 @@ result.migrated = did2.convert.keepTimesOnce(result.migrated);   % the time mode
 result.summary = recountSummary(result);
 % recorded after this pass's v1_to_v2 call, which resets the note buffer
 result = noteNoFormatCarries(result, noFormatIds);
-[result, report] = foldStoreRecords(result, report, options, storeTexts);
+[result, report] = foldStoreRecords(result, report, options);
 result.generic_file_fold = report;
 end
 
@@ -813,7 +814,7 @@ end
 
 % ===================== the store records =================================
 
-function [result, report] = foldStoreRecords(result, report, options, storeTexts)
+function [result, report] = foldStoreRecords(result, report, options)
 %FOLDSTORERECORDS fileReference -> an UNHELD opaque_body of the observation
 %   whose transient `source_file_id` edge names it, and (point 8) the pyramid's
 %   per-axis units and channel names onto the keys of each of its levels'
@@ -823,7 +824,6 @@ arguments
     result (1,1) struct
     report (1,1) struct
     options (1,1) struct
-    storeTexts = containers.Map('KeyType', 'char', 'ValueType', 'any')
 end
 
 docs = result.migrated;
@@ -940,7 +940,8 @@ end
 
 % --- build the replacements -----------------------------------------------
 rebuilt = {};
-plan = struct('obsIdx', {}, 'recIdx', {}, 'obsId', {}, 'recId', {}, 'omeZarr', {});
+plan = struct('obsIdx', {}, 'recIdx', {}, 'obsId', {}, 'recId', {}, 'omeZarr', {}, ...
+    'carry', {});
 for c = 1:numel(strip)
     k = strip(c);
     obs = bodies{k};
@@ -949,14 +950,8 @@ for c = 1:numel(strip)
         && isCarriedRecord(idIdx(target));
     % a carrier naming a carried record keeps its edge
     [obsStripped, keys] = stripCarrier(obs, carriedTarget);
-    % [notes are not storage] (Jess Haley, 2026-12-11): the pyramid migrator
-    % carries the NGFF name and type as carried fields in the run's migration
-    % report; the observation's notes are not read for them
-    notes = '';
-    if isKey(storeTexts, docIds{k})
-        notes = storeTexts(docIds{k});
-    end
     recIdx = 0;
+    carry = {};   % the record's checksum fields, listed once the fold is accepted
     if isempty(target)
         % a key carrier only: nothing to fold, its transient axes go
     elseif ~isKey(idIdx, target)
@@ -980,13 +975,8 @@ for c = 1:numel(strip)
         else
             recIdx = idIdx(target);
             isOmeZarr = isNgffSource(obs);
-            [body, hadChecksum, sizeKnown] = makeStoreBody(rec, blk, location, ...
-                docIds{k}, keys, notes, isOmeZarr);
-            % the store body's description now holds them: placed
-            did2.convert.migrationReport('placedField', docIds{k}, 'pyramid_name');
-            did2.convert.migrationReport('placedField', docIds{k}, 'pyramid_type');
-            report.store_checksums_to_description = ...
-                report.store_checksums_to_description + double(hadChecksum);
+            [body, carry, sizeKnown] = makeStoreBody(rec, blk, location, ...
+                docIds{k}, keys, isOmeZarr);
             report.store_sizes_unrecorded = ...
                 report.store_sizes_unrecorded + double(~sizeKnown);
         end
@@ -999,7 +989,7 @@ for c = 1:numel(strip)
     end
     plan(end+1) = struct('obsIdx', k, 'recIdx', recIdx, ...
         'obsId', docIds{k}, 'recId', target, ...
-        'omeZarr', recIdx > 0 && isNgffSource(obs)); %#ok<AGROW>
+        'omeZarr', recIdx > 0 && isNgffSource(obs), 'carry', {carry}); %#ok<AGROW>
 end
 for k = setdiff(marked, strip)
     % a marked document that carries nothing else (the version assertion,
@@ -1007,7 +997,7 @@ for k = setdiff(marked, strip)
     % rebuilt like every other
     rebuilt{end+1} = bodies{k}; %#ok<AGROW>
     plan(end+1) = struct('obsIdx', k, 'recIdx', 0, 'obsId', docIds{k}, ...
-        'recId', '', 'omeZarr', false); %#ok<AGROW>
+        'recId', '', 'omeZarr', false, 'carry', {{}}); %#ok<AGROW>
 end
 refIds = cell(1, numel(sessionRefs));
 for r = 1:numel(sessionRefs)
@@ -1060,6 +1050,17 @@ for j = 1:numel(plan)
         % The body takes the record's id AND its slot: no duplicate id, ever.
         docs{p.recIdx} = produced(p.recId);
         report.stores_folded = report.stores_folded + 1;
+        % [notes are not storage covers every notes field] (Jess Haley,
+        % 2026-12-15): the record's checksum and its algorithm, which are not
+        % the body's content_hash, are carried fields of the body (it keeps
+        % the record's id) in the run's migration report
+        for c = 1:size(p.carry, 1)
+            % carry-register: carry-216 carry-217
+            did2.convert.migrationReport('carriedField', p.recId, p.carry{c, 1}, ...
+                p.carry{c, 2}, p.carry{c, 3}, p.carry{c, 4}, p.carry{c, 5});
+        end
+        report.store_checksums_to_report = report.store_checksums_to_report ...
+            + double(~isempty(p.carry));
         if p.omeZarr
             report.stores_folded_ome_zarr = report.stores_folded_ome_zarr + 1;
         else
@@ -1545,39 +1546,6 @@ function tf = isFlatBody(b)
 tf = isstruct(b) && isscalar(b) && ~isfield(b, 'base') && isfield(b, 'id');
 end
 
-function m = reportedStoreTexts(result)
-%REPORTEDSTORETEXTS obsId -> the store body's NGFF text the pyramid migrator
-%   carried for that observation in the run's migration report (fields
-%   `pyramid_name`, `pyramid_type`, carry-208 / carry-209):
-%   'NGFF multiscales name "..."; NGFF multiscales type "..."'. Only
-%   documents of RESULT.migrated with a carried one.
-m = containers.Map('KeyType', 'char', 'ValueType', 'any');
-if ~isfield(result, 'migrated')
-    return;
-end
-for k = 1:numel(result.migrated)
-    id = char(did2.document.idOf(result.migrated{k}));
-    if isempty(id)
-        continue;
-    end
-    f = did2.convert.migrationReport('carriedFields', id);
-    if isempty(f)
-        continue;
-    end
-    parts = {};
-    for nm = {'pyramid_name', 'name'; 'pyramid_type', 'type'}'
-        hit = find(strcmp({f.field}, nm{1}), 1);
-        if ~isempty(hit) && ~isempty(f(hit).value)
-            parts{end+1} = sprintf('NGFF multiscales %s "%s"', nm{2}, ...
-                char(string(f(hit).value))); %#ok<AGROW>
-        end
-    end
-    if ~isempty(parts)
-        m(id) = strjoin(parts, '; ');
-    end
-end
-end
-
 function blk = recordBlock(rec)
 arguments
     rec (1,1) struct
@@ -1589,18 +1557,22 @@ if isempty(fieldnames(blk))
 end
 end
 
-function [body, hadChecksum, sizeKnown] = makeStoreBody(rec, blk, location, ...
-    ownerId, keys, notes, isOmeZarr)
+function [body, carry, sizeKnown] = makeStoreBody(rec, blk, location, ...
+    ownerId, keys, isOmeZarr)
 %MAKESTOREBODY The UNHELD opaque_body, with the fileReference's own id.
 %   ISOMEZARR: an OME-Zarr store (dimensions + covariates, OME-Zarr format) or
 %   a SmartSPIM folder of raw TIFF slices (none, TIFF, `redundant` false).
+%   CARRY: the record's checksum and its algorithm, one row each
+%   {class, field, value, carry, reason}, for the run's migration report's
+%   carried fields ([notes are not storage covers every notes field], Jess
+%   Haley, 2026-12-15); {} when the record states no checksum. The notes are
+%   prose only.
 arguments
     rec (1,1) struct
     blk struct
     location {mustBeText}
     ownerId {mustBeText}
     keys % the pyramid's {dimensions, covariates}, or [] when the carrier held none
-    notes {mustBeText}
     isOmeZarr (1,1) logical
 end
 
@@ -1629,16 +1601,24 @@ else
     format = TIFF_FORMAT();
     fields.redundant = false;
 end
-if ~isempty(strtrim(notes)); parts{end+1} = strtrim(notes); end
 parts{end+1} = 'recorded by location, not ingested';
+carry = cell(0, 5);
 checksum = charField(blk, {'checksum'});
-hadChecksum = ~isempty(checksum);
-if hadChecksum
-    alg = charField(blk, {'checksum_algorithm', 'checksumAlgorithm'});
-    if isempty(alg); alg = 'unnamed algorithm'; end
-    parts{end+1} = sprintf(['the source record''s checksum %s (%s) is of the ' ...
-        'directory''s .zattrs file only (ndi.fun.doc.lightsheet.makeSourceFile), ' ...
-        'not of its contents, so it is not a content_hash'], checksum, alg);
+if ~isempty(checksum)
+    % the value and its algorithm go to the report, not the notes ([notes are
+    % not storage covers every notes field]); the notes keep only the why
+    parts{end+1} = ['the source record''s checksum is of the directory''s ' ...
+        '.zattrs file only (ndi.fun.doc.lightsheet.makeSourceFile), not of ' ...
+        'its contents, so it is not a content_hash'];
+    cls = classNameOf(rec);
+    why = ['not a content_hash: ndi.fun.doc.lightsheet.makeSourceFile computes ' ...
+        'a store''s checksum over its .zattrs file only'];
+    carry(end+1, :) = {cls, 'checksum', checksum, '[carry-216]', why};
+    [alg, algField] = charFieldNamed(blk, {'checksumAlgorithm', 'checksum_algorithm'});
+    if ~isempty(alg)
+        carry(end+1, :) = {cls, algField, alg, '[carry-217]', ...
+            ['the algorithm of the source record''s checksum, which is ' why]};
+    end
 end
 
 body = did2.build.opaqueBody(ownerId, format, ...
@@ -1889,6 +1869,24 @@ for i = 1:numel(names)
             c = char(raw);
             if ~isempty(c); v = c; return; end
         end
+    end
+end
+end
+
+function [v, name] = charFieldNamed(block, names)
+%CHARFIELDNAMED charField, and the spelling of NAMES it was found under (the
+%   first of NAMES when none is set).
+arguments
+    block
+    names cell
+end
+name = names{1};
+v = '';
+for k = 1:numel(names)
+    v = charField(block, names(k));
+    if ~isempty(v)
+        name = names{k};
+        return;
     end
 end
 end
