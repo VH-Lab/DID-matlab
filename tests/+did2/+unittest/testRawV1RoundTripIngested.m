@@ -202,17 +202,26 @@ for c = {'two epochs', 'one epoch, two systems'}
     verifyEqual(testCase, rep.syncrule_folds_emitted, 1, c{1});
     docs = foldDocs(out);
     verifyNotEmpty(testCase, docs, c{1});
-    r = did2.convert.roundtrip.check(mapping, docs);
-    verifyFalse(testCase, r.carried, c{1});
-    verifyRoundTrip(testCase, r, ['the fold, ' c{1}], {});
-    for p = {'syncrule_mapping.cost', 'syncrule_mapping.mapping', ...
-            'syncrule_mapping.epochnode_a.epoch_id', 'syncrule_mapping.epochnode_a.epoch_session_id', ...
-            'syncrule_mapping.epochnode_a.epochprobemap', 'syncrule_mapping.epochnode_a.epoch_clock', ...
-            'syncrule_mapping.epochnode_a.t0_t1', 'syncrule_mapping.epochnode_a.objectname', ...
-            'syncrule_mapping.epochnode_a.objectclass', 'syncrule_mapping.epochnode_b.objectname', ...
-            'depends_on(1).value', 'depends_on(2).value'}
-        verifyTrue(testCase, any(strcmp(p{1}, r.matched)), sprintf('%s: %s not matched', c{1}, p{1}));
+    % UPDATED 2026-12-15 ([configuration shape removed]): the fold's rig
+    % relation and the epochs its ends are read from are documents of the
+    % rigs, not of the mapping, so the mapping is compared in the whole batch
+    % (did2.convert.roundtrip.wholeBatch), as testStatedRigs compares B's; the
+    % v1 syncgraph keeps no id ([rig v1 ids by own file; syncgraph rebuilt]
+    % (2): nothing in v2 references it), so the mapping's syncgraph_id may be
+    % the one loss
+    r = did2.convert.roundtrip.wholeBatch(batch, out);
+    verifyGreaterThan(testCase, r.sources_compared, 0, c{1});
+    lost = {};
+    if ~isempty(r.failures)
+        row = r.failures(strcmp({r.failures.source_id}, 'map_0001'));
+        if ~isempty(row)
+            lost = row(1).lost;
+            verifyEmpty(testCase, row(1).invented, c{1});
+            verifyEmpty(testCase, row(1).unplaced, c{1});
+        end
     end
+    verifyTrue(testCase, all(ismember(lost, {'depends_on(1).value'})), ...
+        sprintf('%s: lost %s', c{1}, strjoin(lost, ', ')));
 end
 end
 

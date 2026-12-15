@@ -1881,6 +1881,30 @@ verifyEqual(testCase, rep.channels_unbindable_type, 1);
 verifyEqual(testCase, rep.channels_derived_read_mode, 1);
 end
 
+function testARigWithNoDaqsystemGetsNoSystemAndIsCounted(testCase)
+% Jess Haley 2026-10-22 [rig minting with edges] (2a): a devicestring naming
+% a rig with no daqsystem gets no system (never a name-only one) and is
+% counted once per (session, rig). UPDATED 2026-12-15 ([configuration shape
+% removed]): a rig is its stated `device` entity, so "no system" is no
+% device entity, where it was no acquisition configuration.
+subj = subjectBody('spec_n', 'sess_n', 'L');
+ing  = ingestedWithDeviceRows('ing_n', 'sess_n', 't0n', { ...
+    {'p', '', 'n-trode', 'ghostrig:ai1', 'L'}, {'q', '', 'n-trode', 'ghostrig:ai2', 'L'}});
+[out, rep] = decompose({sessionBody('sd_n', 'sess_n', 'ref'), subj, ing});
+verifyEqual(testCase, rep.device_strings_seen, 2, 'denominator');
+verifyEqual(testCase, rep.device_acqsystem_resolved, 0);
+verifyEqual(testCase, rep.device_acqsystem_unresolved, 2);
+verifyEqual(testCase, rep.rigs_without_daqsystem, 1);
+verifyEmpty(testCase, bodiesOfClass(out, 'device'), 'no name-only rig device');
+% [probe wiring is a relation]: with no rig there is no parent to wire the
+% channels to, so the rows have no v2 home for them and the v1 document is
+% carried whole, its devicestring intact
+verifyEqual(testCase, rep.rows_unwirable, 2);
+verifyEqual(testCase, rep.wiring_relations_minted, 0);
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
+verifyNotEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'));
+end
+
 function testDeviceStringResolvesAcqSystemAndParsesGroupedChannels(testCase)
 % Jess Haley 2026-11-01 [probe wiring is a relation], [wiring relation term]:
 % the observation names its system (acquisition_system_id) and the probe is

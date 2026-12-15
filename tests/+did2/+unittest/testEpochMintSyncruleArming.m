@@ -353,6 +353,22 @@ end
 
 % ===================== fixtures, from the WRITER =======================
 
+function testTheStampsDoNotPersistOntoTheAlignment(testCase)
+% The transient `epoch_id_1` / `epoch_id_2` this pass stamps must NOT survive
+% on the emitted clock_alignment: jClockAlignmentBodies builds depends_on BY
+% NAME and never copies the stamped body's edges. Moved from
+% testTheRestoredEdgesResolveAndTheStampsDoNotPersist, whose other half (the
+% policy and configuration edges) went with the configuration shape
+% ([configuration shape removed], Jess Haley, 2026-12-15).
+[out, ~] = mintFrom(batchWithBothEndpointEpochs());
+align = ofClass(out, 'clock_alignment');
+assertNotEmpty(testCase, align, 'premise: the mapping folds');
+verifyFalse(testCase, hasDep(align{1}, 'epoch_id_1'), ...
+    'the stamped epoch_id_1 must not persist onto the fold');
+verifyFalse(testCase, hasDep(align{1}, 'epoch_id_2'), ...
+    'the stamped epoch_id_2 must not persist onto the fold');
+end
+
 function v1 = batchWithBothEndpointEpochs()
 %BATCHWITHBOTHENDPOINTEPOCHS A session, the two manifests whose (session, string)
 %   pairs mint the mapping's endpoint epochs, and one did_v1 syncrule_mapping.

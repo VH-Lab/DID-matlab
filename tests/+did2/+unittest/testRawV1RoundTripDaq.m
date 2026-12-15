@@ -302,10 +302,14 @@ function f = knownFindings()
 % registry label of the same node ... is notation: no change, and the round
 % trip compares terms by node" (testATermNameComparesByNode).
 f = { ...
-    'daqreader with a base.name', 'base.name', ...
-        'V2 writes no base.name (#73 item 54); the writer leaves it '''' (as subject 4a)'; ...
-    'filenavigator, unbraced pattern', 'filenavigator.fileparameters', ...
-        'a pattern not written by cell2str is read as one pattern and written back braced'};
+    'syncrule, filefind', 'syncrule.parameters.syncfilename', ...
+        ['[rig clock alignment shape] (2) (Jess Haley, 2026-12-11): "the file name is not ' ...
+        'stored, since NDI finds the file among the child rig''s epoch files by its ' ...
+        'format term"; the whole-batch round trip does not list it as an accepted loss']};
+% (UPDATED 2026-12-15: the rows 'daqreader with a base.name' (base.name) and
+% 'filenavigator, unbraced pattern' (fileparameters) were findings of the
+% configuration shape's fold; stated, both shapes are carried in their rig,
+% testKnownFindingsAreReported)
 end
 
 function testKnownFindingsAreReported(testCase)
@@ -317,17 +321,22 @@ cases = {'daqreader with a base.name', setIn(writerDaqreader('ndi.daq.reader.mfd
 % testATermNameComparesByNode, INVERTED 2026-10-29: [term names compare by
 % node])
 % UPDATED 2026-12-15 ([configuration shape removed]): migrated beside the
-% rig (runRig), and compared in the whole batch
+% rig (runRig) and compared in the whole batch. Both findings were of the
+% configuration shape's fold. Stated, neither shape converts: the unbraced
+% pattern names no probe-map file, so the navigator's id has no place among
+% its rig's format assertions (carry-214, [rig v1 ids by own file; syncgraph
+% rebuilt] (1)); the reader with a base.name is carried in its rig (DID-matlab
+% quick run 49674152312), and it round trips as the v1 document it is
 for k = 1:size(cases, 1)
     [label, v1] = cases{k, :};
     v1 = jsondecode(jsonencode(v1));
     [out, batch] = runRig(v1);
     verifyEmpty(testCase, out.quarantine, label);
     id = char(v1.base.id);
-    verifyFalse(testCase, ~isempty(out.passthrough) && any(strcmp({out.passthrough.id}, id)), ...
-        [label ': converted, as today']);
+    verifyTrue(testCase, ~isempty(out.passthrough) && any(strcmp({out.passthrough.id}, id)), ...
+        [label ': carried']);
     r = did2.convert.roundtrip.wholeBatch(batch, out);
-    verifyBatchRoundTrip(testCase, r, id, label, findingsFor(label));
+    verifyBatchRoundTrip(testCase, r, id, label, {});
 end
 end
 

@@ -234,6 +234,25 @@ verifyTrue(testCase, any(strcmp({rows.class_name}, 'syncrule_mapping') ...
     & strcmp({rows.path}, 'depends_on(2).value')), 'it is counted as lost');
 end
 
+function testTheClockPassOverNothingReportsZero(testCase)
+% A pass over nothing reports that it ran with a zero denominator, not a
+% silent skip (did2.convert.resolveClockAlignment). Moved from
+% testClockAlignmentFold, whose other tests were of the configuration and
+% policy folds ([configuration shape removed], Jess Haley, 2026-12-15).
+result = struct('migrated', {{}}, 'summary', struct('total', 0));
+out = did2.convert.resolveClockAlignment(result, 'Validate', false);
+verifyTrue(testCase, out.clock_alignment_fold.ran);
+verifyEqual(testCase, out.clock_alignment_fold.syncgraphs_seen, 0);
+end
+
+function testTheClockPassRefusesAnotherTarget(testCase)
+% V_eta (did_v2) is the only migration target; another is an argument error
+% (moved from testClockAlignmentFold, as above)
+result = struct('migrated', {{}}, 'summary', struct('total', 0));
+verifyError(testCase, @() did2.convert.resolveClockAlignment(result, ...
+    'TargetVersion', 'V_none'), 'MATLAB:validators:mustBeMember');
+end
+
 % ===================== fixtures (the corpora's rigs, B/Dab/Soph) ============
 
 function testNDIsExampleSessionPatternsHaveTheirFormats(testCase)
