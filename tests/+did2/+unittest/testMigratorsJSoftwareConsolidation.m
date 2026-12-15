@@ -136,8 +136,11 @@ end
 function testCalculatorNamelessAppStillYieldsAnExecutionEnvironment(testCase)
 % An app block with no name still states the run's os and interpreter. UPDATED
 % for #88: the calculation names them as `software` entities by
-% operating_system_id / interpreter_id; the app software is named after the
-% calculator method. The fixture now carries a tuning curve: with no curve the
+% operating_system_id / interpreter_id. UPDATED 2026-12-15 ([calculation with
+% no app writes no software], Jess Haley; [software is the program at its
+% version]: "A code name is not stored"): the app names no software, so no
+% `software_id` is written (it was named after the calculator's code name,
+% 'ndi.calc.vis.oridir'), and the run notes it once. The fixture now carries a tuning curve: with no curve the
 % required result value is empty and the document passes through
 % (testCalculatorWithNoCurvePassesThrough).
 v1 = calcBody('', '');
@@ -152,7 +155,49 @@ leaf = out.migrated{find(strcmp(names, 'orientation_direction_tuning_calculation
 s = leaf.toStruct();
 verifyEqual(testCase, nameOf(out, depValue(s, 'operating_system_id')), 'Linux');
 verifyEqual(testCase, nameOf(out, depValue(s, 'interpreter_id')), 'MATLAB');
-verifyEqual(testCase, nameOf(out, depValue(s, 'software_id')), 'ndi.calc.vis.oridir');
+verifyEmpty(testCase, depValue(s, 'software_id'), 'no software is named after a code class');
+notes = out.summary.migration_notes;
+verifyEqual(testCase, notes.calculation_software_not_recorded.count, 1);
+verifyEqual(testCase, notes.calculation_software_not_recorded.by_class.oridirtuning_calc, 1);
+end
+
+function testCalculatorWithNoAppWritesNoSoftware(testCase)
+% [calculation with no app writes no software] (Decided by Jess Haley,
+% 2026-12-15; VH-Lab/DID-matlab#660): a v1 calculator document with no `app`
+% block writes no `software_id` and no software entity, migrates otherwise,
+% and leaves one 'calculation_software_not_recorded' note naming its id.
+v1 = calcBody('', '');
+v1 = rmfield(v1, 'app');
+v1.orientation_direction_tuning.tuning_curve = struct('direction', [0 90], 'mean', [3 4]);
+out = runJ(v1);
+verifyEmpty(testCase, out.quarantine);
+names = classNames(out);
+verifyEqual(testCase, sum(strcmp(names, 'orientation_direction_tuning_calculation')), 1, ...
+    sprintf('the calculation migrates (got: %s)', strjoin(names, ', ')));
+verifyFalse(testCase, any(strcmp(names, 'software')), ...
+    sprintf('no software entity is minted (got: %s)', strjoin(names, ', ')));
+leaf = out.migrated{find(strcmp(names, 'orientation_direction_tuning_calculation'), 1)};
+verifyEmpty(testCase, depValue(leaf.toStruct(), 'software_id'));
+notes = out.summary.migration_notes;
+verifyEqual(testCase, notes.calculation_software_not_recorded.count, 1);
+verifyEqual(testCase, notes.calculation_software_not_recorded.ids, {'oc_9'});
+verifyEqual(testCase, notes.calculation_software_not_recorded.details, ...
+    {'its v1 document has no app block, so no software_id is written'});
+end
+
+function testCalculatorWithAnAppStillNamesItsSoftware(testCase)
+% the with-`app` path is unchanged: the software comes from the app block and
+% no 'calculation_software_not_recorded' note is left
+v1 = calcBody('ndi.calc.vis.oridir_tuning', '1.2');
+v1.app.url = 'https://github.com/VH-Lab/NDIcalc-vis-matlab';
+v1.orientation_direction_tuning.tuning_curve = struct('direction', [0 90], 'mean', [3 4]);
+out = runJ(v1);
+verifyEmpty(testCase, out.quarantine);
+names = classNames(out);
+leaf = out.migrated{find(strcmp(names, 'orientation_direction_tuning_calculation'), 1)};
+verifyNotEmpty(testCase, depValue(leaf.toStruct(), 'software_id'));
+verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
+    && isfield(out.summary.migration_notes, 'calculation_software_not_recorded'));
 end
 
 

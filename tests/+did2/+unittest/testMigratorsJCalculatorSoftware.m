@@ -102,7 +102,12 @@ verifyEqual(testCase, entityName(out, depValue(leaf.toStruct(), 'operating_syste
 verifyFalse(testCase, isfield(leaf.toStruct(), 'app'));
 end
 
-function testCalculatorWithNoAppBlockFoldsWithItsMethodSoftware(testCase)
+function testCalculatorWithNoAppBlockFoldsWithNoSoftware(testCase)
+% UPDATED 2026-12-15 (was testCalculatorWithNoAppBlockFoldsWithItsMethodSoftware):
+% [calculation with no app writes no software] (Jess Haley, 2026-12-15) replaces
+% the software entity minted from the calculator's name: the document still
+% folds, and mints no software, no OS and no interpreter. (DID-matlab #663,
+% made in testMigratorsJFileNavSoftware, which this file's tests came from.)
 % INVERTED AGAIN 2026-10-21 (was testCalculatorWithNoAppBlockMintsNoSoftware,
 % itself an inversion of the pre-#88 behaviour). The reason it passed through
 % -- #88's calculation REQUIRED an operating_system_id only `app.os` can supply
@@ -128,8 +133,8 @@ verifyEmpty(testCase, out.quarantine);
 names = classNames(out);
 verifyFalse(testCase, any(strcmp(names, 'oridirtuning_calc')), ...
     'the document folds instead of passing through');
-verifyEqual(testCase, sum(strcmp(names, 'software')), 1, ...
-    'one software entity, minted from the calculator''s name; no OS, no interpreter');
+verifyEqual(testCase, sum(strcmp(names, 'software')), 0, ...
+    'no software entity: none named after the calculator, no OS, no interpreter');
 end
 
 

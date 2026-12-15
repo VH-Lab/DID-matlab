@@ -7460,8 +7460,11 @@ assertTrue(testCase, any(strcmp(names, 'contrast_tuning_calculation')), strjoin(
 leaf = out{find(strcmp(names, 'contrast_tuning_calculation'), 1)};
 verifyEqual(testCase, did2.document.idOf(leaf), 'ct_1', 'id preserved');
 verifyEmpty(testCase, depValue(leaf, 'operating_system_id'));
-verifyNotEmpty(testCase, depValue(leaf, 'software_id'), ...
-    'the calculator is still named, from its method name');
+% UPDATED 2026-12-15 ([calculation with no app writes no software], Jess
+% Haley): this body has no `app`, so no software is named either (it was named
+% from the calculator's method name, the fallback that decision replaces)
+verifyEmpty(testCase, depValue(leaf, 'software_id'), ...
+    'no software is named after a code class');
 end
 
 
