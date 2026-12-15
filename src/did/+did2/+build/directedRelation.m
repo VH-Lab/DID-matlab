@@ -18,6 +18,12 @@ function doc = directedRelation(childId, parentId, relation, options)
 %     'TimeReferenceIds'  cellstr: when it held (T15 `multiple`)
 %     'EpochId'           the epoch it is scoped to
 %     'ValueId'           a data_type document qualifying the relation
+%     'Endpoints'         the child and parent documents, where the caller
+%                         holds them (a cell of documents, or a
+%                         containers.Map id -> body): the relation is then
+%                         checked by did2.build.checkRelationEndpoints
+%                         (strictMode 'RelationEndpointTypes', armed by
+%                         default). An end not given is not checked
 %     'Fields', 'Edges', 'SessionId' (required), 'Id', 'CreationTimestamp',
 %     'Validate', 'SchemaCache' -- as did2.build.document.
 %
@@ -33,6 +39,7 @@ arguments
     options.TimeReferenceIds = {}
     options.EpochId = ''
     options.ValueId = ''
+    options.Endpoints = {}
     options.Fields (1,1) struct = struct()
     options.Edges = struct()
     options.SessionId (1,:) char = ''
@@ -61,4 +68,10 @@ edges = struct('child_id', childId, 'parent_id', parentId, ...
     'epoch_id', options.EpochId, 'value_id', options.ValueId);
 options.Files = {};
 doc = forward('directed_relation', fields, edges, options);
+% did-schema did_v2_go_forward_class_audit.md [relation endpoints checked on
+% build] (Jess Haley, 2026-12-15; VH-Lab/DID-matlab#642)
+if ~isempty(options.Endpoints)
+    did2.build.checkRelationEndpoints(doc, options.Endpoints, ...
+        'SchemaCache', options.SchemaCache);
+end
 end

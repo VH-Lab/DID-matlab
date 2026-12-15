@@ -2,7 +2,10 @@ function tests = testRelationEndpointTypes
 %TESTRELATIONENDPOINTTYPES A relation's endpoints have entity types its
 %   did-schema relation_bindings row allows (VH-Lab/DID-matlab#642):
 %   did2.build.checkRelationEndpoints (behind strictMode
-%   'RelationEndpointTypes', DISARMED by default), the shared check
+%   'RelationEndpointTypes', ARMED by default since did-schema
+%   did_v2_go_forward_class_audit.md [relation endpoints checked on build],
+%   Jess Haley, 2026-12-15), run by did2.build.directedRelation /
+%   undirectedRelation when handed 'Endpoints', the shared check
 %   did2.validate.relationEndpointTypes, and the REPORT-ONLY corpus census
 %   did2.validate.relationEndpoints. Built from constructed bodies against a
 %   stub registry, so it runs on any schema checkout.
@@ -22,24 +25,26 @@ end
 
 % ===================== the default ==========================================
 
-function testTheSwitchIsDISARMEDByDefault(testCase)
-% Arming it is the team's call after the corpus count; if someone flips the
-% default, this fails and says so. A typo must not arm it (envFlag).
+function testTheSwitchIsARMEDByDefault(testCase)
+% [relation endpoints checked on build] (Jess Haley, 2026-12-15) arms it by
+% default, as RequiredDependencies, NonVacuousFields and TermRegistry
+% (envFlagIsOff): unset and a typo leave it armed, only 0/false/no/off
+% disarms it. This replaces the test that it was DISARMED by default.
 prev = getenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES');
 testCase.addTeardown(@() setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', prev));
 testCase.addTeardown(@() did2.schema.cache.strictMode('-reset'));
 setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', '');
 did2.schema.cache.strictMode('-reset');
-verifyFalse(testCase, did2.schema.cache.strictMode('RelationEndpointTypes'), ...
-    'RelationEndpointTypes must be DISARMED after a reset');
+verifyTrue(testCase, did2.schema.cache.strictMode('RelationEndpointTypes'), ...
+    'RelationEndpointTypes must be ARMED after a reset');
 setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', 'onn');
 did2.schema.cache.strictMode('-reset');
-verifyFalse(testCase, did2.schema.cache.strictMode('RelationEndpointTypes'), ...
-    'a typo must leave it disarmed');
-setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', '1');
-did2.schema.cache.strictMode('-reset');
 verifyTrue(testCase, did2.schema.cache.strictMode('RelationEndpointTypes'), ...
-    'DID_ENFORCE_RELATION_ENDPOINT_TYPES=1 must arm it');
+    'a typo must leave it armed');
+setenv('DID_ENFORCE_RELATION_ENDPOINT_TYPES', '0');
+did2.schema.cache.strictMode('-reset');
+verifyFalse(testCase, did2.schema.cache.strictMode('RelationEndpointTypes'), ...
+    'DID_ENFORCE_RELATION_ENDPOINT_TYPES=0 must disarm it');
 end
 
 function testDisarmedARelationThatViolatesPasses(testCase)
@@ -47,6 +52,57 @@ did2.schema.cache.strictMode('RelationEndpointTypes', false);
 [rel, ends] = epochIsPartOfSession();
 did2.build.checkRelationEndpoints(rel, ends, 'SchemaCache', stubCache());
 verifyTrue(testCase, true, 'disarmed, nothing is refused');
+end
+
+% ===================== did2.build runs it when handed the endpoints ========
+
+function testBuilderRefusesAViolatingRelationWhenArmed(testCase)
+% [relation endpoints checked on build]: did2.build.directedRelation, handed
+% the endpoint documents, refuses a relation whose child type its row does
+% not allow. Read against the schema checked out (its `member of` row:
+% RO:0002350, parent types Group and software; a Data Set is not a child
+% type).
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+[child, grp, rel] = memberOfFixture('NCIT:C47824', 'Data Set');
+verifyError(testCase, @() did2.build.directedRelation('c1', 'g1', rel, ...
+    'SessionId', 's', 'Validate', false, 'Endpoints', {child, grp}), ...
+    'did2:validation:relationEndpointType');
+end
+
+function testBuilderAcceptsAConformingRelationWhenArmed(testCase)
+% a recording epoch `member of` a Group ([an epoch can be a group member])
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+[child, grp, rel] = memberOfFixture('EMPTY:0000383', 'recording epoch');
+doc = did2.build.directedRelation('c1', 'g1', rel, ...
+    'SessionId', 's', 'Validate', false, 'Endpoints', {child, grp});
+verifyNotEmpty(testCase, doc);
+end
+
+function testBuilderWithNoEndpointsChecksNothing(testCase)
+% ids only: nothing is at hand, so nothing is refused, armed or not
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+[~, ~, rel] = memberOfFixture('NCIT:C47824', 'Data Set');
+doc = did2.build.directedRelation('c1', 'g1', rel, 'SessionId', 's', 'Validate', false);
+verifyNotEmpty(testCase, doc);
+end
+
+function testBuilderDisarmedRefusesNothing(testCase)
+did2.schema.cache.strictMode('RelationEndpointTypes', false);
+[child, grp, rel] = memberOfFixture('NCIT:C47824', 'Data Set');
+doc = did2.build.directedRelation('c1', 'g1', rel, ...
+    'SessionId', 's', 'Validate', false, 'Endpoints', {child, grp});
+verifyNotEmpty(testCase, doc);
+end
+
+function testUndirectedBuilderRefusesAViolatingRelationWhenArmed(testCase)
+% owl:sameAs relates entities (the checked-out schema's row: relatum_types
+% ['entity']); a chemical is not one
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+x = ent('x', 'COB:0000022', 'organism');
+z = nonEntity('z', 'chemical');
+verifyError(testCase, @() did2.build.undirectedRelation({'x', 'z'}, ...
+    did2.build.term('owl:sameAs', 'sameAs'), 'SessionId', 's', 'Validate', false, ...
+    'Endpoints', {x, z}), 'did2:validation:relationEndpointType');
 end
 
 % ===================== refused, accepted, unconstrained =====================
@@ -182,6 +238,12 @@ verifyEqual(testCase, rep.relations_without_row, 1);
 end
 
 % ---- fixtures -------------------------------------------------------------
+
+function [child, grp, rel] = memberOfFixture(childNode, childName)
+child = ent('c1', childNode, childName);
+grp = ent('g1', 'NCIT:C43359', 'Group');
+rel = did2.build.term('RO:0002350', 'member of');
+end
 
 function c = stubCache()
 % rows copied from did-schema binding_registry_meta.json (relation_bindings

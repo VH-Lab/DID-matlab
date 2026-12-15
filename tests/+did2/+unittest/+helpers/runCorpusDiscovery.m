@@ -845,8 +845,10 @@ end
 % directed and undirected relation in the FINAL set, its child and parent (or
 % relata) looked up in the same set and checked against the did-schema
 % relation_bindings row (child_types / parent_types, relatum_types). REPORT
-% ONLY: strictMode 'RelationEndpointTypes' is disarmed by default and arming it
-% is the team's call from this count. Denominator first; best-effort.
+% ONLY: strictMode 'RelationEndpointTypes' (armed by default since [relation
+% endpoints checked on build], Jess Haley, 2026-12-15) refuses where
+% did2.build is handed the endpoints; this counts the whole final set.
+% Denominator first; best-effort.
 try
     result.relation_endpoints = did2.validate.relationEndpoints(result.migrated);
     re = result.relation_endpoints;

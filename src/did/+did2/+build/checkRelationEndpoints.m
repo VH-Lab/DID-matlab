@@ -10,16 +10,16 @@ function checkRelationEndpoints(relation, endpoints, opts)
 %   means any entity; [] is unconstrained). The message names the relation
 %   term and both endpoint types (VH-Lab/DID-matlab#642).
 %
-%   DISARMED BY DEFAULT: with the switch off this returns at once. Arming it
-%   is the team's call, after a corpus count of violations
-%   (did2.validate.relationEndpoints, printed by the corpus discovery run),
-%   and after the NDI-matlab and DID-matlab writers conform (siblings first).
-%   DID_ENFORCE_RELATION_ENDPOINT_TYPES=1 arms it for a process.
+%   ARMED BY DEFAULT (did-schema did_v2_go_forward_class_audit.md [relation
+%   endpoints checked on build], Jess Haley, 2026-12-15, after the
+%   2026-12-13 corpus census read 0 violating relations on every corpus);
+%   DID_ENFORCE_RELATION_ENDPOINT_TYPES=0/false/no/off disarms it for a
+%   process, and with the switch off this returns at once.
 %
-%   The rule needs the endpoint documents, which did2.build.directedRelation
-%   and undirectedRelation do not have (they take ids), so they do not run
-%   it; a caller that holds both (a writer, an import, a batch pass) calls
-%   this, as with did2.build.checkDoseIngredients. An endpoint not in
+%   The rule needs the endpoint documents. did2.build.directedRelation and
+%   undirectedRelation take ids, so they run it when the caller hands them
+%   the documents it holds ('Endpoints'); a caller may also call this
+%   directly, as with did2.build.checkDoseIngredients. An endpoint not in
 %   ENDPOINTS is not checked, and a relation whose term has no row refuses
 %   nothing.
 %

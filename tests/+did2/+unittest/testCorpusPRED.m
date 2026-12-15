@@ -282,10 +282,10 @@ end
 did2.unittest.helpers.printVariableTerms('PRED', result.migrated);
 
 % RELATION ENDPOINT TYPES (VH-Lab/DID-matlab#642), the census runCorpusDiscovery
-% prints for the other corpora, over PRED's FINAL documents: arming
-% strictMode 'RelationEndpointTypes' waits on every corpus reading 0, and PRED,
-% not going through runCorpusDiscovery, was not measured. REPORT ONLY: nothing
-% here gates PRED. Denominator first; writeCorpusReport stores it.
+% prints for the other corpora, over PRED's FINAL documents (PRED does not go
+% through runCorpusDiscovery). REPORT ONLY: nothing here gates PRED; strictMode
+% 'RelationEndpointTypes' refuses at build time where did2.build is handed the
+% endpoints. Denominator first; writeCorpusReport stores it.
 try
     result.relation_endpoints = did2.validate.relationEndpoints(result.migrated);
     re = result.relation_endpoints;

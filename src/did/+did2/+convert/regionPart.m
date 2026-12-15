@@ -57,8 +57,10 @@ if ~isempty(ids.laterality)
         did2.convert.registeredTerm('NCIT:C25185', 'Laterality'), ...
         asTerm(sideTerm), 'ValueKind', 'term', 'Id', ids.laterality, common{:});
 end
+% [relation endpoints checked on build]: the part is at hand (the parent is
+% an id here)
 bodies{end+1} = did2.build.directedRelation(ids.part, char(parentId), 'part_of', ...
-    'Id', ids.relation, common{:});
+    'Id', ids.relation, 'Endpoints', {ent}, common{:});
 end
 
 function t = asTerm(v)
