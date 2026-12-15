@@ -953,10 +953,15 @@ out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
 steps = pipelineSteps(testCase, out, 'vm_6m');
 assertNumElements(testCase, steps, 3);
+% [median filter is Wikidata's] (Jess Haley, 2026-12-15, did-schema #537):
+% the median filter is wikidata:Q304247, its width EMPTY:0000589 "filter
+% window width" (replacing the node-less "median filter window width")
+verifyEqual(testCase, char(did2.document.blockOf(steps{2}, 'method').term.node), 'wikidata:Q304247');
 verifyEqual(testCase, char(did2.document.blockOf(steps{2}, 'method').term.name), 'median filter');
 p = did2.document.blockOf(steps{2}, 'method').parameters;
 if iscell(p); p = p{1}; end
-verifyEqual(testCase, char(p(1).variable.name), 'median filter window width');
+verifyEqual(testCase, char(p(1).variable.node), 'EMPTY:0000589');
+verifyEqual(testCase, char(p(1).variable.name), 'filter window width');
 verifyEqual(testCase, p(1).count, 80);
 verifySavitzkyGolay(testCase, steps{3});
 rep = did2.validate.pipelineMembers(out.migrated);
