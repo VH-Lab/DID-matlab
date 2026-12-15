@@ -38,13 +38,13 @@ end
 
 % ===================== harness =========================================
 
-function [out, rep] = decompose(v1, stripDeviceOf)
+function [out, rep] = decompose(v1)
 %DECOMPOSE Pass 1, then the batch chain up to and including this pass. Validation
 %   is ON for this pass so the minted observations and
-%   anchors are checked against the real V_eta schema. STRIPDEVICEOF, when
-%   given, is the id of an acquisition system whose `device_id` edge is
-%   removed before this pass (a configuration no migration writes).
-if nargin < 2; stripDeviceOf = ''; end
+%   anchors are checked against the real V_eta schema. Each v1 rig gets the
+%   navigator and reader it names (did2.unittest.helpers.withStatedRigParts),
+%   so it is stated: its `device` entity keeps the daqsystem's id.
+v1 = did2.unittest.helpers.withStatedRigParts(v1);
 % the sorted units below are labelled single units by their sorting run:
 % [sorted units are cells or groups] (Jess Haley, 2026-10-26); an unlabelled
 % one is carried ([unlabelled units need a map])
@@ -53,19 +53,6 @@ labels = {'el_neuron', 'single', 'el_neuron_x', 'single', 'el_neuron_u', 'single
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2', ...
     'UnitQualityLabels', labels);
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
-if ~isempty(stripDeviceOf)
-    removed = false;
-    for k = 1:numel(out.migrated)
-        d = out.migrated{k}.toStruct();
-        if strcmp(char(did2.document.idOf(d)), stripDeviceOf)
-            keep = ~strcmp({d.depends_on.name}, 'device_id');
-            removed = any(~keep);
-            d.depends_on = d.depends_on(keep);
-            out.migrated{k} = did2.document(d);
-        end
-    end
-    assert(removed, 'premise: the system names its device');
-end
 [out, rep] = did2.convert.resolveEpochProbemap(out, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 end
@@ -1044,7 +1031,7 @@ for how = {'tied', 'untied'}
         [path, edit] = edits{e, :};
         changed = bodies;
         changed{k} = edit(bodies{k});
-        r = did2.convert.roundtrip.wholeBatch(changed, out);
+        r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(changed), out);
         label = sprintf('%s, %s', how{1}, path);
         verifyTrue(testCase, isfield(r.failures_by_class, 'element_epoch'), label);
         f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
@@ -1071,7 +1058,7 @@ for k = 1:numel(out.migrated)
 end
 assertEqual(testCase, sum(~keep), 1, 'one spike-train body removed');
 out.migrated = out.migrated(keep);
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
 assertNotEmpty(testCase, f, 'the element_epoch did not fail');
 verifyTrue(testCase, any(strcmp(f(1).lost, 'files.file_list')), strjoin(f(1).lost, ', '));
@@ -1108,7 +1095,7 @@ for how = {'tied', 'untied'}
     % 2026-12-03 over the six test corpora: no v1 epoch lists another
     % clock first, so no corpus epoch takes this path.)
     assertEqual(testCase, rep.acquisition_epoch_dissolved, 1, how{1});
-    r = did2.convert.roundtrip.wholeBatch(bodies, out);
+    r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
     assertTrue(testCase, failedSource(r, 'ee_rt'), [how{1} ': the reorder is not reported']);
     f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
     lost = f(1).lost;
@@ -1126,7 +1113,7 @@ function testTwoAgreeingUntiedTwoClockSourcesBothRoundTrip(testCase)
 % source's, so the second rebuilds whole too
 [bodies, out, rep] = dissolvedBatch('untied', TWO_CLOCKS(), TWO_CLOCK_T0T1(), 2);
 assertEqual(testCase, rep.acquisition_epoch_dissolved, 2, 'both element_epochs dissolve');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 for id = {'ee_rt', 'ee_rt2'}
     verifyFalse(testCase, failedSource(r, id{1}), [id{1} ': ' failureText(r, id{1})]);
 end
@@ -1141,7 +1128,7 @@ function testASecondTiedSourceRestatingTheFirstIsNotMatched(testCase)
 % rebuilds whole.
 [bodies, out, rep] = dissolvedBatch('tied', TWO_CLOCKS(), TWO_CLOCK_T0T1(), 2);
 assertEqual(testCase, rep.acquisition_epoch_dissolved, 2, 'both element_epochs dissolve');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 verifyFalse(testCase, failedSource(r, 'ee_rt'), failureText(r, 'ee_rt'));
 % THE TIME MODEL: an epoch's clock times are its device's, one per (epoch,
 % clock, device) ([every epoch clock time names its system's device], T7,
@@ -1159,7 +1146,7 @@ for how = {'tied', 'untied'}
     k = find(cellfun(@(b) strcmp(did2.document.idOf(b), 'ee_rt'), bodies));
     changed = bodies;
     changed{k}.element_epoch.t0_t1(2, 2) = changed{k}.element_epoch.t0_t1(2, 2) + 1;
-    r = did2.convert.roundtrip.wholeBatch(changed, out);
+    r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(changed), out);
     f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
     assertNotEmpty(testCase, f, [how{1} ': the element_epoch did not fail']);
     verifyEqual(testCase, f(1).lost(:)', {'element_epoch.t0_t1'}, how{1});
@@ -1221,7 +1208,7 @@ assertEqual(testCase, rep.spike_trains_emitted, 1);
 assertEmpty(testCase, sliceBodies(out));
 o = docById(out, id);
 assertNotEmpty(testCase, o, 'the observation keeps the element_epoch id');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 verifyFalse(testCase, failedSource(r, id), failureText(r, id));
 verifyFalse(testCase, isfield(r.failures_by_class, 'element_epoch'), failureText(r, id));
 verifyFalse(testCase, isfield(r.changed_by_class, 'element_epoch'));
@@ -2121,7 +2108,7 @@ end
 assertEqual(testCase, nManip, 0, 'no manipulation is written');
 assertEqual(testCase, numel(wiringsOfChild(out, 'stim_w')), 1, ...
     'the stimulator''s wiring relation is kept');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 verifyFalse(testCase, failedSource(r, 'ing_w'), failureText(r, 'ing_w'));
 verifyGreaterThan(testCase, r.sources_compared, 0);
 end
@@ -2176,7 +2163,7 @@ for withEntry = [true false]
         did2.convert.carryElementSubject('stim_c', 'spec_c', ...
             'no stimulus presentation, bath manipulation or Stimulator manipulation names it');
     end
-    r = did2.convert.roundtrip.wholeBatch(bodies, out);
+    r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
     verifyGreaterThan(testCase, r.sources_compared, 0, label);
     verifyFalse(testCase, failedSource(r, 'stim_c'), ...
         sprintf('%s: the stimulator: %s', label, failureText(r, 'stim_c')));
@@ -2196,7 +2183,7 @@ did2.convert.migrationReport('begin');
 cleanup = onCleanup(@() did2.convert.migrationReport('end'));
 [out, ~] = decompose(bodies);
 did2.convert.carryElementSubject('stim_c', 'subj_other', 'a wrong entry');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 verifyTrue(testCase, failedSource(r, 'stim_c'), ...
     'a carried subject other than v1''s did not fail the stimulator');
 clear cleanup
@@ -3081,7 +3068,7 @@ verifyFalse(testCase, isfield(tr, 'value') && isstruct(tr.value) ...
 [out2, ~] = decompose(v1);
 g2 = groupEntities(out2);
 verifyEqual(testCase, char(did2.document.idOf(g2{1})), char(did2.document.idOf(g{1})), 'a re-run gives the same group id');
-r = did2.convert.roundtrip.wholeBatch(v1, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(v1), out);
 for id = {'ing_w1', 'ing_w2'}
     verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
 end
@@ -3100,7 +3087,7 @@ w = rawWirings(out);
 assertNumElements(testCase, w, 2);
 verifyEqual(testCase, depVal(w{1}, 'time_reference_id'), depVal(w{2}, 'time_reference_id'), ...
     'both wirings name the group''s one time');
-r = did2.convert.roundtrip.wholeBatch(v1, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(v1), out);
 for id = {'ing_w1', 'ing_w2'}
     verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
 end
@@ -3415,11 +3402,16 @@ end
 
 
 function id = rigDeviceOf(result, sysId)
-% the device entity the acquisition_system SYSID names by `device_id` (the
-% rig's device, +migrators_j/daqsystem.m); '' when none
+% the rig's device entity for the v1 daqsystem SYSID: a stated rig keeps the
+% daqsystem's id on its `device` entity (+migrators_j/daqsystem.m; [DAQ setup
+% is statements about the rig], Jess Haley, 2026-12-10); '' when the result
+% holds no entity of that id. Until 2026-12-15 [configuration shape removed]
+% it was the `device_id` of the acquisition configuration SYSID.
 id = '';
 d = docById(result, sysId);
-if ~isempty(d); id = depVal(d, 'device_id'); end
+if ~isempty(d) && strcmp(did2.unittest.helpers.classKey(d), 'device')
+    id = sysId;
+end
 end
 
 function d = docById(result, id)

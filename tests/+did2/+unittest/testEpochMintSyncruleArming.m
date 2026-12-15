@@ -46,7 +46,7 @@ end
 % ===================== harness =========================================
 
 function out = runJ(v1)
-out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(v1), 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function [out, rep] = mintFrom(v1)
@@ -183,10 +183,10 @@ verifyEqual(testCase, char(did2.unittest.helpers.classKey(toRef)), ...
 % acquisition system the endpoint names -- each HELD by its endpoint's epoch.
 % Since [a rig's clock belongs to its device] (Jess Haley, 2026-11-19,
 % did-schema docs/plans/did_v2_standing_wiring_plan.md) the referent is the
-% rig's DEVICE entity, which the acquisition system names by `device_id`.
-devSync = depValueOf(docWithId(out, 'daq_sync'), 'device_id');
-devBpod = depValueOf(docWithId(out, 'daq_bpod'), 'device_id');
-verifyNotEmpty(testCase, devSync, 'the sync rig names no device');
+% rig's DEVICE entity, which a stated rig is: it keeps the v1 daqsystem's id
+% ([DAQ setup is statements about the rig], Jess Haley, 2026-12-10).
+devSync = 'daq_sync';
+devBpod = 'daq_bpod';
 verifyEqual(testCase, depValueOf(fromRef, 'referent_id'), devSync);
 verifyEqual(testCase, depValueOf(toRef, 'referent_id'), devBpod);
 verifyEqual(testCase, char(did2.unittest.helpers.classKey(docWithId(out, devSync))), 'device');
@@ -340,7 +340,7 @@ catch err
     assumeFail(testCase, ...
         ['DID_SCHEMA_PATH does not resolve clock_alignment (' err.message ').']);
 end
-out = did2.convert.v1_to_v2(batchWithBothEndpointEpochs(), ...
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(batchWithBothEndpointEpochs()), ...
     'Validate', false, 'TargetVersion', 'did_v2');
 [out, rep] = did2.convert.epochMint(out, ...
     'Validate', true, 'TargetVersion', 'did_v2');

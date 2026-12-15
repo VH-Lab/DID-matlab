@@ -60,7 +60,7 @@ end
 % ===================== harness =========================================
 
 function out = runJ(v1)
-out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(v1), 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function [out, rep] = mintFrom(v1)
@@ -445,7 +445,7 @@ verifyEqual(testCase, sort(owned), sort({rigDeviceOf(out, 'daq_rig1'), rigDevice
 verifyEqual(testCase, numel(unique(ends)), 2, 'the two differing readings are both kept');
 ids = cellfun(@(d) char(did2.document.idOf(d)), times, 'UniformOutput', false);
 verifyEqual(testCase, numel(unique(ids)), numel(ids), 'no two times share an id');
-r = did2.convert.roundtrip.wholeBatch(v1, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(v1), out);
 for id = {'ee_1', 'ee_2'}
     bad = ~isempty(r.failures) && any(arrayfun(@(f) strcmp(f.source_id, id{1}), r.failures));
     verifyFalse(testCase, bad, sprintf('%s does not round trip', id{1}));
@@ -505,7 +505,7 @@ for withRig = [true, false]
     end
     verifyEqual(testCase, numel(unique(readings)), numel(readings), ...
         [what ': two times state one reading on the epoch']);
-    r = did2.convert.roundtrip.wholeBatch(v1, out);
+    r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(v1), out);
     bad = ~isempty(r.failures) && any(arrayfun(@(f) strcmp(f.source_id, 'pv_1'), r.failures));
     verifyFalse(testCase, bad, [what ': the pyraview does not round trip']);
 end
@@ -1927,12 +1927,16 @@ end
 end
 
 function id = rigDeviceOf(out, sysId)
-% the device entity the acquisition_system SYSID names by `device_id` (the
-% rig's device, +migrators_j/daqsystem.m); '' when none
+% the rig's device entity for the v1 daqsystem SYSID: a stated rig keeps the
+% daqsystem's id on its `device` entity (+migrators_j/daqsystem.m; [DAQ setup
+% is statements about the rig], Jess Haley, 2026-12-10); '' when the result
+% holds no device of that id. Until 2026-12-15 [configuration shape removed]
+% it was the `device_id` of the acquisition configuration SYSID.
 id = '';
 for k = 1:numel(out.migrated)
-    if strcmp(char(did2.document.idOf(out.migrated{k})), sysId)
-        id = depValueOf(out.migrated{k}, 'device_id');
+    if strcmp(char(did2.document.idOf(out.migrated{k})), sysId) ...
+            && strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'device')
+        id = sysId;
         return;
     end
 end

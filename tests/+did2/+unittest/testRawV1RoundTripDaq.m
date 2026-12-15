@@ -516,7 +516,7 @@ c = {'daqsystem', 'filenavigator', 'daqreader', 'daqreader_ndr', ...
 end
 
 function out = runRaw(v1)
-out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(v1), 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function verifyRoundTrip(testCase, r, label, expectedLost)

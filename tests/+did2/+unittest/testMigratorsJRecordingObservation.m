@@ -221,8 +221,10 @@ for k = 1:numel(out.migrated)
     d = out.migrated{k};
     if strcmp(char(d.get('document_class.class_name')), 'directed_relation') ...
             && strcmp(depValue(d, 'child_id'), depValue(obs, 'instrument_id')) ...
-            && strcmp(depValue(d, 'parent_id'), depValue(docById(out, 'acqsys_09'), 'device_id'))
-        w = d;   % the rig's device ([acquisition system is a device entity], Jess Haley 2026-11-19)
+            && strcmp(depValue(d, 'parent_id'), 'acqsys_09')
+        % the rig's device ([acquisition system is a device entity], Jess
+        % Haley 2026-11-19), which a stated rig is: it keeps the daqsystem's id
+        w = d;
     end
 end
 verifyNotEmpty(testCase, w, 'the probe is wired to no system');
@@ -608,7 +610,7 @@ function testExtracellularRecordingValidatesAgainstVEta(testCase)
 % true) + its epoch anchor + the channel map + the opaque_body by location.
 % Nothing may quarantine; rule value_inline_or_body is satisfied by data_body.
 el = elementDoc('ctx_probe', 'n-trode', 'ndi.probe.timeseries.mfdaq', 1, 'specimen_1', '');
-pass1 = did2.convert.v1_to_v2(el, 'Validate', true, 'TargetVersion', 'did_v2');
+pass1 = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(el), 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEmpty(testCase, pass1.quarantine, 'pass 1 quarantined the element');
 out = runEpoch(el, {'/data/t00001/t00001.rhd'}, true);
 if ~isempty(out.quarantine)
@@ -802,7 +804,7 @@ daq.base = struct('id', 'acqsys_09', 'session_id', 'sess_09', ...
 daq.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
 daq.depends_on = struct('name', {'filenavigator_id', 'daqreader_id'}, ...
     'id', {'nav_acqsys_09', 'rdr_acqsys_09'});
-out = did2.convert.v1_to_v2({sess, subj, el, daq, ing}, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts({sess, subj, el, daq, ing}), 'Validate', false, 'TargetVersion', 'did_v2');
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
 [out, rep] = did2.convert.resolveEpochProbemap(out, 'Validate', validate, 'TargetVersion', 'did_v2');
 end
