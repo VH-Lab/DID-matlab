@@ -1543,7 +1543,7 @@ named = kind;
 if isempty(named)
     named = owner;
 end
-% NOT CLASSIFIED (did-schema#556, a question for the team): the builder's rules read its in-memory blocks (did2.build ruleView) beside the flat document; no stored nested v2 document is read
+% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): the builder's rules read its in-memory blocks (did2.build ruleView) beside the flat document; no stored nested v2 document is read
 flatDoc = ~isfield(doc, 'base') && isfield(doc, 'id');
 if flatDoc
     holders = {''};
