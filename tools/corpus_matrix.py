@@ -51,7 +51,11 @@ corpus is refused by name, not run: test-corpus.yml once kept its own list of
 six, so a bare dispatch (run 49097960983, 2026-12-13) ran Soph unsharded and
 its job was cancelled at the 6-hour limit, while the run before it
 (49033083131) had named the five by hand. Soph runs in test-soph-corpus.yml,
-whose whole-session shards fit the limit.
+whose whole-session shards fit the limit. Decided by Jess Haley, 2026-12-15
+(did-schema did_v2_go_forward_class_audit.md [combined corpus run refuses
+Soph]): test-corpus.yml naming Soph, `sample=true` included, keeps failing
+here and pointing to test-soph-corpus.yml; a sampled Soph run goes through
+test-soph-corpus.yml.
 """
 from __future__ import annotations
 
@@ -125,7 +129,8 @@ def select(names, raw, paused=PAUSED):
     if held:
         raise SystemExit("corpus_matrix: %s is PAUSED in test-corpus.yml "
                          "(tools/corpus_matrix.py PAUSED); run it with %s, "
-                         "whose whole-session shards fit the 6-hour job limit"
+                         "whose whole-session shards fit the 6-hour job limit "
+                         "([combined corpus run refuses Soph])"
                          % (" ".join(held), SOPH_WORKFLOW))
     picked = []
     for w in wanted:
