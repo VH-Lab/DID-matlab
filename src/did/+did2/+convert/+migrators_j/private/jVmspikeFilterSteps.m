@@ -31,7 +31,11 @@ function [steps, other, unplaced] = jVmspikeFilterSteps(other)
 %       "median filter", and its MedFilterWidth parameter is EMPTY:0000589
 %       "filter window width" (under EMPTY:0000080 parameter), replacing the
 %       node-less staged terms "median filter" and "median filter window
-%       width".
+%       width". UNTIL did-schema's term registry holds the new nodes (the
+%       did-schema PR that records the decision lands after this one), a
+%       schema whose registry lacks a node gets the staged term it still
+%       registers (decidedOrStaged below); that fallback goes once
+%       did-schema main holds both nodes.
 %
 %   THE WRITER. VH-Lab/vhlab-publishedstudies roy_et_al_2020/
 %   intracell_strf_binnedspikeratevm.m runs vlt.neuro.membrane.vmnospikes
@@ -95,7 +99,7 @@ switch lower(alg)
             if strcmp(rows(k).name, 'MedFilterWidth') && isempty(params) ...
                     && ~isempty(w) && w >= 1 && mod(w, 1) == 0
                 params{end+1} = did2.build.parameter( ...
-                    did2.convert.registeredTerm('EMPTY:0000589', 'filter window width'), ...
+                    decidedOrStaged('EMPTY:0000589', 'filter window width', 'median filter window width'), ...
                     'Count', w); %#ok<AGROW>
             else
                 unplaced{end+1} = sprintf(['[carry-186] filter_algorithm_parameters ' ...
@@ -103,7 +107,7 @@ switch lower(alg)
                     rows(k).name, showValue(rows(k).value)); %#ok<AGROW>
             end
         end
-        steps{end+1} = struct('term', did2.convert.registeredTerm('wikidata:Q304247', 'median filter'), ...
+        steps{end+1} = struct('term', decidedOrStaged('wikidata:Q304247', 'median filter', 'median filter'), ...
             'parameters', {params});
     otherwise
         unplaced{end+1} = sprintf(['[carry-186] filter_algorithm "%s" (only "0" and ' ...
@@ -132,6 +136,24 @@ end
 end
 
 % ===================== helpers =============================================
+
+function t = decidedOrStaged(node, name, stagedName)
+% The decided term {NODE, NAME} ([median filter is Wikidata's]); on a schema
+% whose term registry does not hold NODE yet, the node-less staged term
+% STAGEDNAME that registry still holds. A schema with no registry gets the
+% decided term.
+t = did2.convert.registeredTerm(node, name);
+try
+    ix = did2.schema.termIndex();
+catch
+    return;
+end
+if isstruct(ix) && isfield(ix, 'present') && ix.present ...
+        && ~isKey(ix.byNode, did2.schema.curieKey(node)) ...
+        && isKey(ix.byName, did2.schema.termNameKey(stagedName))
+    t = did2.convert.registeredTerm('', stagedName);
+end
+end
 
 function v = numOf(x)
 v = [];
