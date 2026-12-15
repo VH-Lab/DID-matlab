@@ -336,7 +336,17 @@ for r = 1:numel(refIds)
             [docs, seen] = addDoc(docs, seen, ref0);
         end
         [docs, seen] = addDoc(docs, seen, sys);
-        if isempty(sys); continue; end
+        if isempty(sys)
+            % a stated rig ([DAQ setup is statements about the rig], Jess
+            % Haley, 2026-12-10): the device is the system, and its
+            % navigator's id went to the format assertion of its probe-map
+            % file ([rig v1 ids by own file; syncgraph rebuilt] (1)), which a
+            % manifest not renamed still names by `filenavigator_id`. The
+            % configuration's `epoch_file_pattern_id`, read below, is gone
+            % with that shape (2026-12-15 [configuration shape removed]).
+            [docs, seen] = statedRigManifests(docs, seen, sysIds{s}, epochStrings, ctx);
+            continue;
+        end
         sw = edgeIds(sys, 'software_id');
         for w = 1:numel(sw)
             [docs, seen] = addDoc(docs, seen, ctxDoc(ctx, sw{w}));
@@ -351,6 +361,24 @@ for r = 1:numel(refIds)
                     [docs, seen] = addDoc(docs, seen, b);
                 end
             end
+        end
+    end
+end
+end
+
+function [docs, seen] = statedRigManifests(docs, seen, devId, epochStrings, ctx)
+% the v1 epochfiles_ingested of the epochs EPOCHSTRINGS that name, by
+% `filenavigator_id`, an assertion about the rig's device DEVID
+for a = ctxReferrers(ctx, devId)
+    asr = ctx.docs{a};
+    if ~strcmp(classNameOf(asr), 'assertion') || ~any(strcmp(edgeIds(asr, 'entity_id'), devId))
+        continue;
+    end
+    for k = ctxReferrers(ctx, char(did2.document.idOf(asr)))
+        b = ctx.docs{k};
+        if strcmp(classNameOf(b), 'epochfiles_ingested') ...
+                && any(strcmp(fieldText(getIn(b, 'epochfiles_ingested'), 'epoch_id'), epochStrings))
+            [docs, seen] = addDoc(docs, seen, b);
         end
     end
 end
