@@ -959,11 +959,11 @@ assertNumElements(testCase, steps, 3);
 % schema whose registry does not hold the nodes yet (did-schema main until
 % the decision's did-schema PR lands) still gets the staged terms.
 [mfNode, mfName, wNode, wName] = expectedMedianTerms();
-verifyEqual(testCase, char(did2.document.blockOf(steps{2}, 'method').term.node), mfNode);
+verifyEqual(testCase, char(getfieldOrDefault(did2.document.blockOf(steps{2}, 'method').term, 'node', '')), mfNode);
 verifyEqual(testCase, char(did2.document.blockOf(steps{2}, 'method').term.name), mfName);
 p = did2.document.blockOf(steps{2}, 'method').parameters;
 if iscell(p); p = p{1}; end
-verifyEqual(testCase, char(p(1).variable.node), wNode);
+verifyEqual(testCase, char(getfieldOrDefault(p(1).variable, 'node', '')), wNode);
 verifyEqual(testCase, char(p(1).variable.name), wName);
 verifyEqual(testCase, p(1).count, 80);
 verifySavitzkyGolay(testCase, steps{3});
