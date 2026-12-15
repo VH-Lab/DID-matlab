@@ -3351,32 +3351,17 @@ m = did2.build.document('ingestion_manifest', ...
 end
 
 function f = manifestFileFields(srcBody)
-%MANIFESTFILEFIELDS The manifest's file list field, as the schema in use names it.
+%MANIFESTFILEFIELDS The manifest's file list field.
 %   [manifest file list is file_paths] (Decided by Jess Haley, 2026-12-01,
 %   did-schema did_v2_go_forward_class_audit.md, #414): the file list is
 %   `file_paths`, the files' original paths at ingestion, and v1's leading
 %   'epochid://<epoch_id>' entry is dropped (it repeats `epoch_id`; NDI's
-%   reader, ndi.vintage.manifestFiles, restores it in memory). Until
-%   did-schema declares `file_paths`, the list is written as `files`, as v1
-%   held it (siblings first).
-files = ingestedFilesOf(srcBody);
-if manifestDeclaresFilePaths()
-    f = struct('file_paths', {manifestPaths(files)});
-else
-    f = struct('files', {files});
-end
-end
-
-function tf = manifestDeclaresFilePaths()
-% the schema in use declares ingestion_manifest.file_paths
-own = did2.schema.cache.shared().ownFields('ingestion_manifest');
-tf = false;
-for k = 1:numel(own)
-    if isstruct(own{k}) && isfield(own{k}, 'name') && strcmp(char(own{k}.name), 'file_paths')
-        tf = true;
-        return;
-    end
-end
+%   reader, ndi.vintage.manifestFiles, restores it in memory). The `files`
+%   form written while did-schema did not yet declare `file_paths` is gone:
+%   did-schema main and the configuration set (8f79be1d) both declare it,
+%   and the set is gone too (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-15 [configuration shape removed]).
+f = struct('file_paths', {manifestPaths(ingestedFilesOf(srcBody))});
 end
 
 function paths = manifestPaths(files)

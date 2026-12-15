@@ -164,13 +164,13 @@ value = polynomialValue(coeffs);
 if isempty(value)
     return;   % a polynomial of higher degree waits for a corpus with one
 end
+% [field meanings batch 2] (3) (Jess Haley, 2026-12-11): `cost` leaves
+% `clock_alignment` (every corpus v1 cost is 1; the v1 rebuild writes 1). It
+% was written while a schema still declared it; only the configuration set
+% (did-schema 8f79be1d) did, and that branch is gone with the set (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+% shape removed]).
 f = struct('value', value, 'relation', jLabel('temporally aligned with'));
-if declaresOwnField('clock_alignment', 'cost')
-    % [field meanings batch 2] (3) (Jess Haley, 2026-12-11): `cost` leaves
-    % `clock_alignment` (every corpus v1 cost is 1; the v1 rebuild writes 1).
-    % Written only while the schema still declares it.
-    f.cost = readCost(block);
-end
 o = {'SessionId', char(sessionId), 'CreationTimestamp', datestamp, ...
     'Validate', false, 'Edges', edges, 'Id', baseField(preBody, 'id', '')};
 align = did2.build.document('clock_alignment', f, o{:});
@@ -188,14 +188,11 @@ function v = polynomialValue(coeffs)
 %   registry's second, not UO:0000010. v1 stored the mapping highest power first
 %   (NDI ndi.time.timemapping), so COEFFS(1) is the slope and COEFFS(2) the
 %   intercept. "A polynomial of higher degree waits for a corpus that has one":
-%   a mapping of any other length gives [] once the entries are declared. On a
-%   schema whose `polynomial.coefficients` is still a matrix the coefficients
-%   are written as that matrix, as before.
+%   a mapping of any other length gives []. The matrix written on a schema
+%   whose `polynomial.coefficients` was still a matrix (only the configuration
+%   set, did-schema 8f79be1d) is gone with that set ([configuration shape
+%   removed], Jess Haley, 2026-12-15).
 v = [];
-if ~coefficientsAreEntries()
-    v = struct('coefficients', coeffs, 'degree', numel(coeffs) - 1);
-    return;
-end
 if numel(coeffs) ~= 2
     return;
 end
@@ -208,47 +205,6 @@ entries = struct( ...
     'unit', {noUnit, struct('node', 'om:second-Time', 'name', 'second')}, ...
     'power', {1, 0});
 v = struct('coefficients', entries, 'degree', 1);
-end
-
-function tf = coefficientsAreEntries()
-% does the loaded schema declare `polynomial.coefficients` as named entries
-% (a structure with `power`), rather than a matrix?
-tf = false;
-try
-    s = did2.schema.cache.shared().getClass('polynomial');
-catch
-    return;
-end
-if ~isfield(s, 'fields'); return; end
-cell1 = fieldDef(s.fields, 'polynomial');
-if isempty(cell1) || ~isfield(cell1, 'fields'); return; end
-c = fieldDef(cell1.fields, 'coefficients');
-tf = ~isempty(c) && strcmp(char(c.type), 'structure') && isfield(c, 'fields') ...
-    && ~isempty(fieldDef(c.fields, 'power'));
-end
-
-function tf = declaresOwnField(className, name)
-tf = false;
-try
-    s = did2.schema.cache.shared().getClass(className);
-catch
-    return;
-end
-if isfield(s, 'fields')
-    tf = ~isempty(fieldDef(s.fields, name));
-end
-end
-
-function d = fieldDef(defs, name)
-d = [];
-if isstruct(defs); defs = num2cell(reshape(defs, 1, [])); end
-if ~iscell(defs); return; end
-for k = 1:numel(defs)
-    if isstruct(defs{k}) && isfield(defs{k}, 'name') && strcmp(char(defs{k}.name), name)
-        d = defs{k};
-        return;
-    end
-end
 end
 
 function id = deviceAlignmentOf(preBody, block, ruleId)
@@ -305,14 +261,6 @@ if isstruct(block) && isfield(block, node) && isstruct(block.(node)) ...
 end
 end
 
-
-function v = readCost(block)
-v = 0;
-if isstruct(block) && isfield(block, 'cost') && isnumeric(block.cost) ...
-        && isscalar(block.cost) && isfinite(block.cost)
-    v = double(block.cost);
-end
-end
 
 function m = readMatrix(block, names)
 m = [];

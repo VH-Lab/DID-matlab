@@ -241,57 +241,44 @@ end
 % from daqsystem1's rig (child) to daqsystem2's rig (parent), its method the
 % synchronization file technique with number_fullpath_matches as a parameter,
 % and no file name; [clock alignment terms] (1) EMPTY:0000440, (2)
-% EMPTY:0000558. Once the batch pass has resolved the two systems
-% (resolved_acquisition_system_id, did2.convert.resolveClockAlignment), the
-% migrator writes it beside the configuration.
+% EMPTY:0000558. UPDATED 2026-12-15 ([configuration shape removed]): the two
+% rigs are stated rigs of the rule's batch (their `device` entities keep the
+% daqsystems' ids), found by name (did2.convert.rigAlignments); the
+% `resolved_acquisition_system_id` edges the configuration-era batch pass
+% stamped are not read.
 function testAResolvedFilefindRuleRelatesItsTwoRigs(testCase)
 v1 = syncruleFixture('filefind');
-v1.depends_on = struct('name', {'resolved_acquisition_system_id', 'resolved_acquisition_system_id'}, ...
-    'value', {'sys_a', 'sys_b'});
-bodies = did2.convert.migrators_j.syncrule(v1);
-rels = bodies(cellfun(@(b) strcmp(did2.unittest.helpers.classKey(b), 'directed_relation'), bodies));
+v1.base.session_id = 'sess_0001';
+out = runJ([rigPair('mydaq1', 'mydaq2'), {v1}]);
+rels = out.migrated(cellfun(@(b) strcmp(did2.unittest.helpers.classKey(b), 'directed_relation') ...
+    && contains(jsonencode(b.toStruct()), '"EMPTY:0000440"'), out.migrated));
 assertNumElements(testCase, rels, 1, 'one rig relation');
-t = jsonencode(rels{1});
-verifyTrue(testCase, contains(t, '"EMPTY:0000440"'));
+verifyEqual(testCase, char(did2.document.idOf(rels{1})), 'rule_filefind', 'the rule''s id is its relation''s');
+t = jsonencode(rels{1}.toStruct());
 verifyTrue(testCase, contains(t, '"EMPTY:0000558"'), 'the synchronization file technique');
 verifyTrue(testCase, contains(t, '"EMPTY:0000431"'), 'number_fullpath_matches as its setting');
 verifyFalse(testCase, contains(t, 'syncfile.txt'), 'the file name is not stored');
-deps = rels{1}.depends_on;
-child = edgeTarget(deps, 'child_id');
-parent = edgeTarget(deps, 'parent_id');
-verifyNotEmpty(testCase, child);
-verifyNotEqual(testCase, child, parent);
-% the stamped ends ARE the rigs' devices (resolveClockAlignment stamps each
-% acquisition_system's device_id), so the relation names them, not an id
-% minted from them, which no document holds
-verifyEqual(testCase, child, 'sys_a', 'daqsystem1''s rig is the child');
-verifyEqual(testCase, parent, 'sys_b', 'daqsystem2''s rig is the parent');
-% a filematch rule names no rigs and states no relation here (its direction
-% is a team question, did-schema #414)
+child = depVal(rels{1}, 'child_id');
+parent = depVal(rels{1}, 'parent_id');
+% the ends ARE the rigs' devices, which keep the daqsystems' ids
+verifyEqual(testCase, child, 'daq_mydaq1', 'daqsystem1''s rig is the child');
+verifyEqual(testCase, parent, 'daq_mydaq2', 'daqsystem2''s rig is the parent');
+% a rule whose session holds no rigs relates nothing: it is carried
 m = syncruleFixture('filematch');
-mb = did2.convert.migrators_j.syncrule(m);
-verifyFalse(testCase, any(cellfun(@(b) contains(jsonencode(b), '"EMPTY:0000440"'), mb)));
+mo = runJ(m);
+verifyFalse(testCase, any(cellfun(@(b) contains(jsonencode(b.toStruct()), '"EMPTY:0000440"'), mo.migrated)));
+verifyEqual(testCase, char(mo.migrated{1}.get('document_class.schema_version')), 'did_v1');
 end
 
 
 % ===================== syncgraph -> clock_alignment_policy =================
 
-function testGraphWithTheEmptySessionSentinelIsCarried(testCase)
-% INVERTED 2026-10-29 from testGraphWithTheEmptySessionSentinelPassesThrough.
-% Decided by Jess Haley, 2026-10-29 [one folder, final classes only] (did-schema
-% V_eta_go_forward_class_audit.md): a retire class's v2 file is deleted once no
-% v1 document passes through under it, so the guard now carries the document
-% whole as v1 with a `carried_as_v1` note ([passthrough stays v1]).
-% ndi.session.empty_id() is '0000000000000000_0000000000000000' -- "no specific
-% session". Pointing a REQUIRED edge at a document that by construction does not
-% exist is an orphan, not a fact, so the document is kept as v1 instead.
-out = runJ(syncgraphFixture({'rule_a'}, '0000000000000000_0000000000000000'));
-verifyEqual(testCase, numel(out.migrated), 1);
-verifyEqual(testCase, did2.unittest.helpers.classKey(out.migrated{1}), 'syncgraph');
-verifyEqual(testCase, char(out.migrated{1}.get('document_class.schema_version')), 'did_v1');
-verifyEqual(testCase, out.summary.unconverted_count, 1);
-verifyTrue(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), 'the carry is noted');
-end
+% testGraphWithTheEmptySessionSentinelIsCarried is gone (2026-12-15,
+% [configuration shape removed]): its subject was the clock_alignment_policy's
+% required session edge, which a syncgraph with no session could not fill. A
+% stated syncgraph keeps no id and is handed on, as v1, to the clock pass
+% ([rig v1 ids by own file; syncgraph rebuilt] (2);
+% testStatedRigs/testTheSyncgraphIsLeftForTheClockPass).
 
 function testPolicyNeverEmitsABlankRequiredSessionEdge(testCase)
 % The whole point of the guard. Whichever branch is taken, there is no
@@ -394,22 +381,30 @@ end
 % ===================== syncrule_mapping: the OPEN gate ====================
 
 function testMappingConvertsWhenBothEndpointsHaveAnEpochDocument(testCase)
-out = runJ(mappingFixture(true));
+out = runJ(alignmentBatch());
 % [device clocks on one epoch] (3): the alignment alone -- its ends are the
 % per-system references epochMint stamped; the migrator mints none
-verifyEqual(testCase, numel(out.migrated), 1);
 align = findClass(testCase, out, 'clock_alignment');
 verifyEqual(testCase, did2.document.idOf(align), 'map_0001');       % PRESERVED
+verifyEqual(testCase, countClass(out, 'clock_alignment'), 1);
 verifyEqual(testCase, countClass(out, 'relative_time_reference'), 0);
 end
 
 function testPolynomialKeepsTheSourceOrderAndChecksItsDegree(testCase)
-out = runJ(mappingFixture(true));
+% UPDATED 2026-12-15 ([configuration shape removed]): the coefficients are the
+% named entries every schema in use declares ([a coefficient entry names its
+% power], Jess Haley, 2026-12-11: slope, power 1; intercept, power 0), and no
+% `cost` is written ([field meanings batch 2] (3)); the matrix and the cost
+% were written only on the configuration set (did-schema 8f79be1d)
+out = runJ(alignmentBatch());
 align = findClass(testCase, out, 'clock_alignment');
 coeffs = did2.unittest.helpers.valueCell(align).coefficients;
-verifyEqual(testCase, coeffs, [1.0002 -0.5]);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(align).degree, numel(coeffs) - 1);
-verifyEqual(testCase, align.get('cost'), 1);
+if iscell(coeffs); coeffs = [coeffs{:}]; end
+assertNumElements(testCase, coeffs, 2);
+verifyEqual(testCase, [coeffs.numeric], [1.0002 -0.5], 'v1''s order: the slope, then the intercept');
+verifyEqual(testCase, [coeffs.power], [1 0]);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(align).degree, 1);
+verifyFalse(testCase, isfield(align.toStruct(), 'cost'), 'cost is not written');
 rel = align.get('relation');
 verifyEqual(testCase, rel.name, 'temporally aligned with');
 % The node is the one the LOADED schema's clock_alignment.relation binding
@@ -450,7 +445,7 @@ function testTheEndsAreThePerSystemReferencesEpochMintStamped(testCase)
 % clock_alignment between those two references" -- each system's reference on
 % its epoch (referent: the acquisition system), stamped by epochMint
 % (testEpochMintSyncruleArming checks objectname / objectclass / epochprobemap).
-out = runJ(mappingFixture(true));
+out = runJ(alignmentBatch());
 align = findClass(testCase, out, 'clock_alignment');
 verifyEqual(testCase, depVal(align, 'input_id'), 'tref_a');
 verifyEqual(testCase, depVal(align, 'output_id'), 'tref_b');
@@ -526,13 +521,15 @@ function testTheAlignmentFoldValidatesWhenTheGateIsOpen(testCase)
 % test from the one above: this fixture carries edges no did_v1 document has, so
 % a failure here means "#60's shape does not validate", not "the cluster is
 % broken today".
-out = did2.convert.v1_to_v2(mappingFixture(true), ...
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(alignmentBatch()), ...
     'Validate', true, 'TargetVersion', 'did_v2');
 if ~isempty(out.quarantine)
     verifyFail(testCase, sprintf('%s quarantined under validation: %s', ...
         out.quarantine(1).class_name, out.quarantine(1).reason));
 end
-verifyEqual(testCase, numel(out.migrated), 1);
+verifyEqual(testCase, countClass(out, 'clock_alignment'), 1, 'the fold is made and validates');
 % (2026-10-26: the fold is the clock_alignment alone; its fragment count is not
 % asserted.) RECORDED, NOT ASSERTED AS DESIRABLE: did2.validate.isFragment's signature is
 % STRUCTURAL -- every time_reference or relation subclass is "scaffolding" -- and
@@ -545,6 +542,33 @@ verifyEqual(testCase, numel(out.migrated), 1);
 end
 
 % ===================== helpers =============================================
+
+function c = rigPair(nameA, nameB)
+% two v1 rigs of session sess_0001, daq_<NAME>, each with the navigator and
+% reader it names (did2.unittest.helpers.withStatedRigParts), so each is stated
+c = {rigDaqsystem(nameA), rigDaqsystem(nameB)};
+end
+
+function v1 = rigDaqsystem(name)
+v1 = struct();
+v1.document_class = struct('class_name', 'daqsystem', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+v1.depends_on = struct('name', {'filenavigator_id', 'daqreader_id'}, ...
+    'value', {['nav_' name], ['rdr_' name]});
+v1.base = struct('id', ['daq_' name], 'session_id', 'sess_0001', 'name', name, ...
+    'datestamp', '2024-06-01T12:00:00.000Z');
+v1.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
+end
+
+function c = alignmentBatch()
+% mappingFixture(true) with what its fold now needs ([clock alignment edge
+% names] (1), Jess Haley, 2026-12-11): its two epochs' rigs (vhtaste_sync,
+% vhtaste_bpod), stated, and a filematch rule of their session, which relates
+% them by the "temporally aligned with" relation the alignment points at
+f = syncruleFixture('filematch');
+f.base.session_id = 'sess_0001';
+c = [rigPair('vhtaste_sync', 'vhtaste_bpod'), {f, mappingFixture(true)}];
+end
 
 function out = runJ(v1)
 out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(v1), 'Validate', false, 'TargetVersion', 'did_v2');

@@ -13,7 +13,14 @@ function tests = testRoundtripReadsBothLayouts
 %   migrated on the loaded set (until 2026-12-15, [configuration shape
 %   removed], on the configuration set, did-schema 8f79be1d), and its round
 %   trip (did2.convert.roundtrip.check) is taken on the documents as
-%   emitted. The tests check that
+%   emitted. A rig's documents are stated only beside the rig (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
+%   statements about the rig]: a daqsystem without its navigator, or a
+%   navigator, reader or metadata reader no daqsystem names, is carried), so
+%   each of those fixtures is migrated with its rig
+%   (did2.unittest.helpers.rigContextFor); a v1
+%   syncgraph keeps no id and is handed on as v1 to the clock pass ([rig v1
+%   ids by own file; syncgraph rebuilt] (2)). The tests check that
 %     - every fixture migrates and its round trip inspects something;
 %     - no document keeps a `base` block (a document stamped did_v1
 %       excepted: it stays nested), and the documents with no gap the run's
@@ -55,7 +62,8 @@ C.flat = cell(1, n);
 nDocs = 0;
 for k = 1:n
     try
-        out = did2.convert.v1_to_v2({fx{k, 2}}, 'Validate', false, 'TargetVersion', 'did_v2');
+        batch = did2.unittest.helpers.withStatedRigParts([{fx{k, 2}}, did2.unittest.helpers.rigContextFor(fx{k, 2})]);
+        out = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
         C.out{k} = out;
         C.docs{k} = cellfun(@structOf, out.migrated, 'UniformOutput', false);
         nDocs = nDocs + numel(C.docs{k});
@@ -264,7 +272,7 @@ fx = { ...
         struct('number_fullpath_matches', 2)), true; ...
     'syncrule, filefind', writerSyncrule('rule_ff', 'ndi.time.syncrule.filefind', ...
         filefindParameters()), false; ...
-    'syncgraph, two rules', writerSyncgraph({'rule_ff', 'rule_fm'}), true; ...
+    'syncgraph, two rules', writerSyncgraph({'rule_ff', 'rule_fm'}), false; ...
     'probe_location, Dabrowska', writerProbeLocation('pl_1', 'UBERON:0001880', ...
         'bed nucleus of stria terminalis (BNST)'), true; ...
     'treatment, vhlab grating hours', vhlabHours(), true; ...

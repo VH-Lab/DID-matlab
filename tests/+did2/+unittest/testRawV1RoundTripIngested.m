@@ -587,7 +587,13 @@ function [batch, mapping] = foldBatch(kind)
 %   manifests of their epochs (each read by its system's navigator, with the
 %   endpoint's own probe map), and the writer-shaped mapping. 'two epochs':
 %   t00001 / t00002 (identity); 'one epoch, two systems': both ends on t00001
-%   (Soph's shape, a drifting clock).
+%   (Soph's shape, a drifting clock). UPDATED 2026-12-15 ([configuration
+%   shape removed]): the two rigs are stated (each with the navigator and
+%   reader it names, did2.unittest.helpers.withStatedRigParts), and the
+%   session's filematch rule, which the mapping names, relates them by the
+%   "temporally aligned with" relation the folded alignment points at
+%   ([clock alignment edge names] (1), [every device pair aligned], Jess
+%   Haley, 2026-12-11), as in B and Dab.
 if strcmp(kind, 'two epochs')
     mapping = writerMapping('map_0001', identityNodes());
     e2 = 't00002';
@@ -595,9 +601,20 @@ else
     mapping = writerMapping('map_0001', driftNodes(), [1.00000241750492, -4.33176506573082]);
     e2 = 't00001';
 end
+mapping.depends_on(2).value = 'rule_fm';
+rule = struct();
+rule.document_class = struct('class_name', 'syncrule', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+rule.depends_on = struct('name', {}, 'value', {});
+rule.base = struct('id', 'rule_fm', 'session_id', 'sess_0001', 'name', '', ...
+    'datestamp', '2024-05-01T00:00:00.000Z');
+rule.syncrule = struct('ndi_syncrule_class', 'ndi.time.syncrule.filematch', ...
+    'parameters', struct('number_fullpath_matches', 2));
 batch = {sessionBody('sd_A', 'sess_0001', 'exp1'), daqsystemBody('sync'), daqsystemBody('bpod'), ...
+    jsondecode(jsonencode(rule)), ...
     writerManifest('efi_1', 't00001', 'nav_sync', probemap('a')), ...
-    writerManifest('efi_2', e2, 'nav_bpod', probemap('b')), mapping};
+    writerManifest('efi_2', e2, 'nav_bpod', probemap('b'))};
+batch = [did2.unittest.helpers.withStatedRigParts(batch), {mapping}];   % the mapping last
 end
 
 function v1 = daqsystemBody(rig)

@@ -1674,9 +1674,10 @@ end
 
 function testAConvertedManifestWritesItsFileListAsTheSchemaNamesIt(testCase)
 % [manifest file list is file_paths] (Jess Haley, 2026-12-01, did-schema
-% #414): once did-schema declares ingestion_manifest.file_paths, the list is
-% written there WITHOUT v1's leading 'epochid://<epoch_id>' entry; until
-% then it is written as `files`, as v1 held it (siblings first)
+% #414): the list is written as ingestion_manifest.file_paths WITHOUT v1's
+% leading 'epochid://<epoch_id>' entry. UPDATED 2026-12-15: the `files`
+% form, for a schema that did not yet declare file_paths, is gone (every
+% schema in use declares it; [configuration shape removed])
 subj = subjectBody('spec_fp', 'sess_fp', 'L');
 stim = elementBody('stim_fp', 'sess_fp', 'stim', '1', 'stimulator', 1, 'spec_fp');
 ing  = ingestedWithDeviceRows('ing_fp', 'sess_fp', 't0fp', {{'stim', '1', 'stimulator', '', 'L'}});
@@ -1688,19 +1689,9 @@ verifyEqual(testCase, [rep.manifest_entries_epochid, rep.manifest_entries_path, 
 ms = bodiesOfClass(out, 'ingestion_manifest');
 assertEqual(testCase, numel(ms), 1, 'premise: the epoch converts');
 m = did2.document.blockOf(ms{1}, 'ingestion_manifest');
-own = did2.schema.cache.shared().ownFields('ingestion_manifest');
-declared = false;
-for k = 1:numel(own)
-    declared = declared || (isstruct(own{k}) && strcmp(char(own{k}.name), 'file_paths'));
-end
-if declared
-    verifyEqual(testCase, reshape(cellstr(m.file_paths), 1, []), ...
-        {'/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'the epoch entry is dropped');
-    verifyFalse(testCase, isfield(m, 'files'));
-else
-    verifyEqual(testCase, reshape(cellstr(m.files), 1, []), ...
-        {'epochid://t0fp', '/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'written as v1 held it');
-end
+verifyEqual(testCase, reshape(cellstr(m.file_paths), 1, []), ...
+    {'/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'the epoch entry is dropped');
+verifyFalse(testCase, isfield(m, 'files'));
 end
 
 function testANonPathFileEntryKeepsTheEpochFileAndCitesCarry190(testCase)

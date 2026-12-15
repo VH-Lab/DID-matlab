@@ -91,12 +91,14 @@ end
 % ===================== a migrator and its inverse =============================
 
 function testTheMigrationsSchemaCacheChoosesTheNames(testCase)
-% a migrator is called with no cache: did2.schema.renamedField asks the
-% cache the migration was given (did2.schema.migrationCache), not the
-% shared one. Until 2026-12-15 the migration's SchemaCache here was the
-% configuration set (did-schema 8f79be1d), which kept the old names; that
-% set is gone (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
-% 2026-12-15 [configuration shape removed]), so the registration is checked
+% a migrator is called with no cache: the cache the migration was given is
+% registered (did2.schema.migrationCache) for the call, and did2.build's
+% default cache is the registered one. Until 2026-12-15 the migration's
+% SchemaCache here was the configuration set (did-schema 8f79be1d), which
+% kept the old names and which did2.schema.renamedField asked; that set and
+% that fallback are gone (did-schema did_v2_go_forward_class_audit.md, Jess
+% Haley, 2026-12-15 [configuration shape removed]), so renamedField gives the
+% new name whatever cache is registered, and the registration is checked
 % with the shared cache.
 restore = did2.schema.migrationCache('use', did2.schema.cache.shared());
 verifyEqual(testCase, did2.schema.renamedField('entity', 'global_identifier'), 'global_identifiers');

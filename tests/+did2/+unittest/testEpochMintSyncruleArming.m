@@ -367,9 +367,23 @@ efi1 = ingestedBody('efi_1', 'sess_0001', 't00001', 'nav_sync');
 efi1.epochfiles_ingested.epochprobemap = m.syncrule_mapping.epochnode_a.epochprobemap;
 efi2 = ingestedBody('efi_2', 'sess_0001', 't00002', 'nav_bpod');
 efi2.epochfiles_ingested.epochprobemap = m.syncrule_mapping.epochnode_b.epochprobemap;
+% UPDATED 2026-12-15 ([configuration shape removed]): the two rigs are stated
+% (runJ gives each the navigator and reader it names), and the session's
+% filematch rule relates them by the "temporally aligned with" relation the
+% folded alignment points at ([clock alignment edge names] (1), [every device
+% pair aligned], Jess Haley, 2026-12-11), as in B and Dab; the mapping still
+% names rule_ctoe, which the batch does not hold
+rule = struct();
+rule.document_class = struct('class_name', 'syncrule', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+rule.depends_on = struct('name', {}, 'value', {});
+rule.base = struct('id', 'rule_fm', 'session_id', 'sess_0001', 'name', '', ...
+    'datestamp', '2024-05-01T00:00:00.000Z');
+rule.syncrule = struct('ndi_syncrule_class', 'ndi.time.syncrule.filematch', ...
+    'parameters', struct('number_fullpath_matches', 2));
 v1 = { ...
     sessionBody('sd_A', 'sess_0001', 'exp1'), ...
-    daqsystemBody('sync'), daqsystemBody('bpod'), ...
+    daqsystemBody('sync'), daqsystemBody('bpod'), rule, ...
     efi1, efi2, m};
 end
 

@@ -41,6 +41,22 @@ function tests = testRawV1RoundTripDaq
 %   documents of the four corpus zips (20211116, Dab, JH, Soph; survey of the
 %   zips, 2026-10-27), with their values.
 %
+%   A RIG IS STATED (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+%   2026-12-10 [DAQ setup is statements about the rig], [clock alignment
+%   setup is statements about the rigs]): a daqsystem, navigator, reader or
+%   metadata reader is converted only beside its rig, and a sync rule only
+%   beside its session's rigs, so each writer shape is migrated with its rig
+%   (did2.unittest.helpers.rigContextFor and withStatedRigParts; runRig) and
+%   round trips through did2.convert.roundtrip.wholeBatch, which lists a
+%   class name and a v1 pattern spelling as accepted losses ([tenets T21 and
+%   T22], [one defined file pattern syntax]). A v1 syncgraph keeps no id and
+%   is handed on as v1 ([rig v1 ids by own file; syncgraph rebuilt] (2)).
+%   Until 2026-12-15 ([configuration shape removed]) each converted alone,
+%   to the configuration shape; the four tests of that shape's sync rule
+%   labels and edges (trigger channels, the two rig edges, the
+%   errorOnFailure label twice) are gone with it: a channel rule
+%   (commonTriggersOverlappingEpochs) has no stated home and is carried.
+%
 %   WHAT V2 DOES NOT KEEP is listed per fixture as KNOWN FINDINGS (knownFindings
 %   below): every writer-shaped fixture round trips with none (the Dabrowska
 %   probe location's label was one until [term names compare by node], Jess
@@ -72,27 +88,30 @@ end
 % ===================== every writer shape round trips =====================
 
 function testWriterShapesRoundTrip(testCase)
+% UPDATED 2026-12-15 ([configuration shape removed]): each shape is migrated
+% with its rig (runRig) and round trips through the whole batch
 f = writerFixtures();
 for k = 1:size(f, 1)
     [label, v1, outcome] = f{k, :};
-    out = runRaw(v1);
+    [out, batch] = runRig(v1);
     verifyEmpty(testCase, out.quarantine, label);
+    id = char(v1.base.id);
+    passed = ~isempty(out.passthrough) && any(strcmp({out.passthrough.id}, id));
+    mine = sourceDocs(out, id);
     switch outcome
         case 'converted'
-            verifyEmpty(testCase, out.passthrough, [label ': converted, not passed through']);
-            verifyGreaterThan(testCase, numel(out.migrated), 1, [label ': the document and its parts']);
+            verifyFalse(testCase, passed, [label ': converted, not passed through']);
+            verifyNotEmpty(testCase, mine, [label ': its documents']);
         case 'passthrough'
-            verifyEqual(testCase, numel(out.passthrough), 1, [label ': a pass-1 passthrough']);
-            verifyEqual(testCase, numel(out.migrated), 1, label);
-            % handed on to its batch pass exactly as v1 wrote it, stamped
-            % did_v1 ([handed-on are v1 as written], Jess Haley, 2026-11-03); INVERTED: it was a did_v2 passthrough
-            verifyEqual(testCase, char(out.migrated{1}.get('document_class.schema_version')), ...
+            verifyTrue(testCase, passed, [label ': a pass-1 passthrough']);
+            assertNumElements(testCase, mine, 1, label);
+            % handed on (or carried) exactly as v1 wrote it, stamped did_v1
+            % ([handed-on are v1 as written], Jess Haley, 2026-11-03)
+            verifyEqual(testCase, char(mine{1}.get('document_class.schema_version')), ...
                 'did_v1', [label ': handed on as v1']);
     end
-    r = did2.convert.roundtrip.check(v1, out.migrated);
-    % a handed-on document round trips as the v1 document it is
-    verifyEqual(testCase, r.carried, strcmp(outcome, 'passthrough'), label);
-    verifyRoundTrip(testCase, r, label, findingsFor(label));
+    r = did2.convert.roundtrip.wholeBatch(batch, out);
+    verifyBatchRoundTrip(testCase, r, id, label, findingsFor(label));
 end
 end
 
@@ -127,177 +146,6 @@ for k = 1:size(cases, 1)
             sprintf('%s: %s is not accounted for', cases{k, 1}, p{1}));
     end
 end
-end
-
-function testTheTriggerChannelsRoundTripUnderEitherLabel(testCase)
-% Decided by Jess Haley, 2026-10-30, did-schema V_eta_go_forward_class_audit.md
-% [trigger channels named by their link]: the migrator labels the channels
-% 'from trigger channel' (v1 daqsystem_ch1) and 'to trigger channel'
-% (daqsystem_ch2); a configuration migrated before holds them as 'daqsystem
-% ch1' / 'daqsystem ch2'. The round trip rebuilds the v1 rule from either; a
-% configuration holding one channel under both labels is reported.
-rule = channelRule();
-batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
-out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, did2.document.idOf(rule));
-assertNotEmpty(testCase, docs);
-bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
-names = parameterNames(bodies{1});
-% the registry's labels of EMPTY:0000433 / EMPTY:0000434 ([sync configuration
-% edges are input and output] renames them 'input trigger channel' / 'output
-% trigger channel')
-[~, ~, inLabel, outLabel] = did2.unittest.helpers.syncEdgeNames();
-verifyTrue(testCase, all(ismember({inLabel, outLabel}, names)), ...
-    strjoin(names, ', '));
-verifyFalse(testCase, any(ismember({'daqsystem ch1', 'daqsystem ch2'}, names)), ...
-    strjoin(names, ', '));
-% every label a configuration may hold: the v1 names (before [trigger channels
-% named by their link]), from / to (before [sync configuration edges are input
-% and output]) and input / output
-for lab = {{'daqsystem ch1', 'daqsystem ch2'}, {'from trigger channel', 'to trigger channel'}, ...
-        {'input trigger channel', 'output trigger channel'}}
-    old = bodies;
-    old{1} = relabelParameter(old{1}, inLabel, lab{1}{1});
-    old{1} = relabelParameter(old{1}, outLabel, lab{1}{2});
-    label = sprintf('the channel rule under "%s" / "%s"', lab{1}{:});
-    r = did2.convert.roundtrip.check(rule, old);
-    verifyFalse(testCase, r.carried, label);
-    verifyRoundTrip(testCase, r, label, {});
-    for p = {'syncrule.parameters.daqsystem_ch1', 'syncrule.parameters.daqsystem_ch2'}
-        verifyTrue(testCase, any(strcmp(p{1}, r.matched)), sprintf('%s: %s not matched', label, p{1}));
-    end
-end
-% one channel under both labels
-both = bodies;
-both{1} = duplicateParameter(both{1}, inLabel, 'daqsystem ch1');
-r = did2.convert.roundtrip.check(rule, both);
-verifyTrue(testCase, any(contains(r.unplaced, 'daqsystem_ch1 is stated twice')), ...
-    strjoin(r.unplaced, '; '));
-end
-
-function testTheRigsRoundTripUnderEitherEdgeName(testCase)
-% [sync configuration edges are input and output] (Decided by Jess Haley,
-% 2026-11-10): the migrator writes the edges the loaded schema declares --
-% from / to on did-schema main, input_id / output_id on a copy that renames
-% them (did2.unittest.helpers.syncEdgeSchema) -- and the round trip rebuilds
-% the v1 rule's two system names, in order, from either
-for renamed = [false true]
-    if renamed
-        did2.unittest.helpers.syncEdgeSchema(testCase);
-    end
-    [inEdge, outEdge] = did2.unittest.helpers.syncEdgeNames();
-    label = sprintf('the channel rule, edges %s / %s', inEdge, outEdge);
-    rule = channelRule();
-    batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
-    out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-    cfg = docWithId(out, rule.base.id);
-    assertNotEmpty(testCase, cfg, label);
-    verifyNumElements(testCase, edgesOf(cfg, inEdge), 1, label);
-    verifyNumElements(testCase, edgesOf(cfg, outEdge), 1, label);
-    other = setdiff({'input_id', 'output_id', 'from_acquisition_system_id', ...
-        'to_acquisition_system_id'}, {inEdge, outEdge});
-    for o = other
-        verifyEmpty(testCase, edgesOf(cfg, o{1}), sprintf('%s: also wrote %s', label, o{1}));
-    end
-    docs = foldDocs(out, rule.base.id);
-    r = did2.convert.roundtrip.check(rule, docs);
-    verifyFalse(testCase, r.carried, label);
-    verifyRoundTrip(testCase, r, label, {});
-    for p = {'syncrule.parameters.daqsystem1_name', 'syncrule.parameters.daqsystem2_name'}
-        verifyTrue(testCase, any(strcmp(p{1}, r.matched)), sprintf('%s: %s not matched', label, p{1}));
-    end
-end
-end
-
-function testErrorOnFailureRoundTripsUnderEitherLabel(testCase)
-% [sync rule terms] (Jess Haley, 2026-11-06): the migrator writes v1
-% errorOnFailure as EMPTY:0000435 'error on failure', its logical value kept;
-% a configuration migrated before holds it as 'errorOnFailure'. The round trip
-% rebuilds the v1 rule from either.
-rule = channelRule();
-batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
-out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, did2.document.idOf(rule));
-assertNotEmpty(testCase, docs);
-bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
-c = methodParameters(bodies{1});
-names = cellfun(@(e) char(e.variable.name), c, 'UniformOutput', false);
-ix = find(strcmp(names, 'error on failure'));
-assertNumElements(testCase, ix, 1, strjoin(names, ', '));
-verifyEqual(testCase, char(c{ix}.variable.node), 'EMPTY:0000435');
-verifyEqual(testCase, c{ix}.logical, true);
-verifyFalse(testCase, any(strcmp(names, 'errorOnFailure')), strjoin(names, ', '));
-old = bodies;
-old{1} = relabelParameter(old{1}, 'error on failure', 'errorOnFailure');
-r = did2.convert.roundtrip.check(rule, old);
-verifyFalse(testCase, r.carried);
-verifyRoundTrip(testCase, r, 'the channel rule under the v1 errorOnFailure label', {});
-verifyTrue(testCase, any(strcmp('syncrule.parameters.errorOnFailure', r.matched)), ...
-    'errorOnFailure not matched');
-end
-
-function testANumericErrorOnFailureRoundTrips(testCase)
-% [sync rule terms] (Jess Haley, 2026-11-06): a numeric v1 errorOnFailure is
-% written as EMPTY:0000435 'error on failure' with its number as a quantity;
-% the round trip rebuilds the number, not a logical.
-rule = channelRule();
-rule.syncrule.parameters.errorOnFailure = 1;
-batch = {writerDaqsystem('vhtaste_sync', {}), writerDaqsystem('vhtaste_bpod', {'mdr_1'}), rule};
-out = did2.convert.resolveClockAlignment(runRaw(batch), 'Validate', false, 'TargetVersion', 'did_v2');
-docs = foldDocs(out, did2.document.idOf(rule));
-assertNotEmpty(testCase, docs);
-bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
-c = methodParameters(bodies{1});
-names = cellfun(@(e) char(e.variable.name), c, 'UniformOutput', false);
-ix = find(strcmp(names, 'error on failure'));
-assertNumElements(testCase, ix, 1, strjoin(names, ', '));
-verifyEqual(testCase, char(c{ix}.variable.node), 'EMPTY:0000435');
-verifyEqual(testCase, c{ix}.numeric, 1);   % the new numeric shape
-r = did2.convert.roundtrip.check(rule, docs);
-verifyFalse(testCase, r.carried);
-verifyRoundTrip(testCase, r, 'the channel rule with a numeric errorOnFailure', {});
-verifyTrue(testCase, any(strcmp('syncrule.parameters.errorOnFailure', r.matched)), ...
-    'errorOnFailure not matched');
-end
-
-function c = methodParameters(body)
-c = did2.document.blockOf(body, 'clock_alignment_configuration').method.parameters;
-if isstruct(c); c = num2cell(reshape(c, 1, [])); end
-end
-
-function body = setMethodParameters(body, c)
-% either layout: the block (nested), or the top-level `method` (flat, did-schema #414)
-m = did2.document.blockOf(body, 'clock_alignment_configuration').method;
-m.parameters = c;
-body = did2.unittest.helpers.withField(body, 'clock_alignment_configuration', 'method', m);
-end
-
-function names = parameterNames(body)
-c = methodParameters(body);
-names = cellfun(@(e) char(e.variable.name), c, 'UniformOutput', false);
-end
-
-function body = relabelParameter(body, from, to)
-c = methodParameters(body);
-for k = 1:numel(c)
-    if strcmp(char(c{k}.variable.name), from)
-        c{k}.variable.name = to;
-    end
-end
-body = setMethodParameters(body, c);
-end
-
-function body = duplicateParameter(body, name, asName)
-c = methodParameters(body);
-for k = 1:numel(c)
-    if strcmp(char(c{k}.variable.name), name)
-        e = c{k};
-        e.variable.name = asName;
-        c{end+1} = e; %#ok<AGROW>
-        break;
-    end
-end
-body = setMethodParameters(body, c);
 end
 
 % ===================== the switch changes no outcome ======================
@@ -350,9 +198,9 @@ function testAnEmptyUnreadFieldIsNotACarry(testCase)
 v1 = writerDaqmetadatareader();
 v1.daqmetadatareader.metadata_names = '';
 v1 = jsondecode(jsonencode(v1));
-out = runRaw(v1);
-verifyEmpty(testCase, out.passthrough);
-verifyGreaterThan(testCase, numel(out.migrated), 1);
+out = runRig(v1);   % beside its rig (UPDATED 2026-12-15, [configuration shape removed])
+verifyFalse(testCase, ~isempty(out.passthrough) && any(strcmp({out.passthrough.id}, 'mdr_1')));
+verifyNotEmpty(testCase, sourceDocs(out, 'mdr_1'));
 end
 
 function testWhatTheRenamedPathDiscardedIsCarriedOnBothPaths(testCase)
@@ -415,16 +263,24 @@ end
 end
 
 function testAMissingOrExtraDocumentIsUnplaced(testCase)
+% UPDATED 2026-12-15 ([configuration shape removed]): the daqsystem is
+% migrated beside its rig, and its own documents (its device entity first)
+% are compared; the syncgraph, handed on as the one v1 document it is
+% ([rig v1 ids by own file; syncgraph rebuilt] (2)), has no part to be short
+% of, so it is not a case here
 f = writerFixtures();
-for label = {'daqsystem, one metadata reader', 'syncgraph, two rules', 'probe_location, Dabrowska'}
+for label = {'daqsystem, one metadata reader', 'probe_location, Dabrowska'}
     v1 = f{strcmp(f(:, 1), label{1}), 2};
-    docs = runRaw(v1).migrated;
-    % one document short (the software entity, or the session anchor)
-    r = did2.convert.roundtrip.check(v1, docs(1));
+    out = runRig(v1);
+    docs = sourceDocs(out, char(v1.base.id));
+    assertGreaterThan(testCase, numel(docs), 1, [label{1} ': premise: the document and its parts']);
+    % one document short (the device entity, or the session anchor)
+    r = did2.convert.roundtrip.check(v1, docs(2:end));
     verifyFalse(testCase, r.ok, label{1});
     verifyNotEmpty(testCase, r.unplaced, label{1});
     % a stray document
-    stray = runRaw(writerDaqmetadatareader()).migrated;
+    md = writerDaqmetadatareader();
+    stray = sourceDocs(runRig(md), 'mdr_1');
     r = did2.convert.roundtrip.check(v1, [docs, stray(1)]);
     verifyFalse(testCase, r.ok, label{1});
     verifyNotEmpty(testCase, r.unplaced, label{1});
@@ -460,14 +316,18 @@ cases = {'daqreader with a base.name', setIn(writerDaqreader('ndi.daq.reader.mfd
 % (the case 'probe_location, a label not the registry''s' moved to
 % testATermNameComparesByNode, INVERTED 2026-10-29: [term names compare by
 % node])
+% UPDATED 2026-12-15 ([configuration shape removed]): migrated beside the
+% rig (runRig), and compared in the whole batch
 for k = 1:size(cases, 1)
     [label, v1] = cases{k, :};
     v1 = jsondecode(jsonencode(v1));
-    out = runRaw(v1);
+    [out, batch] = runRig(v1);
     verifyEmpty(testCase, out.quarantine, label);
-    verifyEmpty(testCase, out.passthrough, [label ': converted, as today']);
-    r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyRoundTrip(testCase, r, label, findingsFor(label));
+    id = char(v1.base.id);
+    verifyFalse(testCase, ~isempty(out.passthrough) && any(strcmp({out.passthrough.id}, id)), ...
+        [label ': converted, as today']);
+    r = did2.convert.roundtrip.wholeBatch(batch, out);
+    verifyBatchRoundTrip(testCase, r, id, label, findingsFor(label));
 end
 end
 
@@ -516,7 +376,49 @@ c = {'daqsystem', 'filenavigator', 'daqreader', 'daqreader_ndr', ...
 end
 
 function out = runRaw(v1)
-out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(v1), 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+end
+
+function [out, batch] = runRig(v1)
+% V1 migrated beside its rig: did2.unittest.helpers.rigContextFor, and the
+% navigator and reader a daqsystem names (withStatedRigParts); V1 first
+batch = did2.unittest.helpers.withStatedRigParts([{v1}, did2.unittest.helpers.rigContextFor(v1)]);
+out = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+end
+
+function docs = sourceDocs(out, id)
+% the documents pass 1 made of the source ID, in output order
+docs = {};
+rows = out.source_outputs(strcmp({out.source_outputs.id}, id));
+if isempty(rows); return; end
+want = rows(1).output_ids;
+for k = 1:numel(out.migrated)
+    if any(strcmp(char(did2.document.idOf(out.migrated{k})), want))
+        docs{end+1} = out.migrated{k}; %#ok<AGROW>
+    end
+end
+end
+
+function verifyBatchRoundTrip(testCase, r, id, label, expectedLost)
+% the whole-batch round trip of the source ID: compared, and what it loses
+% (accepted losses aside) is exactly EXPECTEDLOST, nothing invented or unplaced
+verifyGreaterThan(testCase, r.sources_compared, 0, [label ': compared nothing']);
+verifyFalse(testCase, any(strcmp(r.ids_lost_ids, id)), [label ': its id is lost']);
+lost = {};
+invented = {};
+unplaced = {};
+if ~isempty(r.failures)
+    row = r.failures(strcmp({r.failures.source_id}, id));
+    if ~isempty(row)
+        lost = row(1).lost;
+        invented = row(1).invented;
+        unplaced = row(1).unplaced;
+    end
+end
+verifyEqual(testCase, reshape(sort(lost), 1, []), reshape(sort(expectedLost), 1, []), ...
+    sprintf('%s: lost paths are not the listed findings; lost: %s', label, strjoin(lost, ', ')));
+verifyEmpty(testCase, invented, sprintf('%s: invented: %s', label, strjoin(invented, ', ')));
+verifyEmpty(testCase, unplaced, sprintf('%s: unplaced: %s', label, strjoin(unplaced, '; ')));
 end
 
 function verifyRoundTrip(testCase, r, label, expectedLost)
@@ -595,42 +497,6 @@ for k = 1:numel(deps)
 end
 end
 
-function docs = foldDocs(out, ruleId)
-%FOLDDOCS The configuration the rule folded into, its software and the
-%   acquisition systems its from / to edges name.
-docs = {};
-cfg = docWithId(out, ruleId);
-if isempty(cfg) || ~strcmp(char(did2.unittest.helpers.classKey(cfg)), ...
-        'clock_alignment_configuration')
-    return;
-end
-docs = {cfg};
-for sw = edgesOf(cfg, 'software_id')
-    docs{end+1} = docWithId(out, sw{1}); %#ok<AGROW>
-end
-for role = {'input_id', 'output_id', 'from_acquisition_system_id', 'to_acquisition_system_id'}
-    for s = edgesOf(cfg, role{1})
-        d = docWithId(out, s{1});
-        docs{end+1} = d; %#ok<AGROW>
-        if isempty(d) || did2.convert.isAcquisitionConfiguration(char(did2.unittest.helpers.classKey(d)))
-            continue;
-        end
-        % the end names the rig's device entity ([a rig's clock belongs to its
-        % device], Jess Haley 2026-11-19): the system is the acquisition_system
-        % naming it by `device_id`
-        for k = 1:numel(out.migrated)
-            c = out.migrated{k};
-            if did2.convert.isAcquisitionConfiguration(char(did2.unittest.helpers.classKey(c))) ...
-                    && any(strcmp(edgesOf(c, 'device_id'), s{1}))
-                docs{end+1} = c; %#ok<AGROW>
-            end
-        end
-    end
-end
-end
-
-% ===================== fixtures, from the WRITERS =========================
-
 function tpl = loadTemplate(name)
 thisDir = fileparts(mfilename('fullpath'));
 f = fullfile(fileparts(thisDir), 'fixtures', 'ndi_templates', [name '.json']);
@@ -658,7 +524,12 @@ v1.base.datestamp = '2025-05-27T15:47:23.738Z';
 end
 
 function f = writerFixtures()
-% {label, v1, 'converted' | 'passthrough'}
+% {label, v1, 'converted' | 'passthrough'}. UPDATED 2026-12-15 ([configuration
+% shape removed]), beside its rig (runRig): a filefind rule converts in pass 1
+% to its rig relation ([rig clock alignment shape] (2)); a syncgraph is handed
+% on as v1 ([rig v1 ids by own file; syncgraph rebuilt] (2)); a navigator with
+% no file patterns states no kind its id can go to, so it is carried
+% (carry-214)
 f = { ...
     'daqsystem, one metadata reader', writerDaqsystem('vhvis_spike2', {'mdr_1'}), 'converted'; ...
     'daqsystem, no metadata reader', writerDaqsystem('vhintan', {}), 'converted'; ...
@@ -669,7 +540,7 @@ f = { ...
         '{ ''#\.mat\>'', ''#\.epochprobemap.txt\>'' }', 'ndi.epoch.epochprobemap_daqsystem', ...
         '{ ''(.*)epochprobemap.txt'' }'), 'converted'; ...
     'filenavigator, no parameters', writerFilenavigator('ndi.file.navigator', '', ...
-        'ndi.epoch.epochprobemap_daqsystem', ''), 'converted'; ...
+        'ndi.epoch.epochprobemap_daqsystem', ''), 'passthrough'; ...
     'daqreader, empty session', writerDaqreader('ndi.daq.reader.mfdaq.intan', emptySessionId()), 'converted'; ...
     'daqreader, corpus session', writerDaqreader('ndi.daq.reader.mfdaq.cedspike2', 'sess_0001'), 'converted'; ...
     'daqreader_ndr', writerDaqreaderNdr(), 'converted'; ...
@@ -677,9 +548,9 @@ f = { ...
     'syncrule, filematch', writerSyncrule('rule_fm', 'ndi.time.syncrule.filematch', ...
         struct('number_fullpath_matches', 2)), 'converted'; ...
     'syncrule, filefind', writerSyncrule('rule_ff', 'ndi.time.syncrule.filefind', ...
-        filefindParameters()), 'passthrough'; ...
+        filefindParameters()), 'converted'; ...
     'syncrule, commonTriggersOverlappingEpochs', channelRule(), 'passthrough'; ...
-    'syncgraph, two rules', writerSyncgraph({'rule_ff', 'rule_fm'}), 'converted'; ...
+    'syncgraph, two rules', writerSyncgraph({'rule_ff', 'rule_fm'}), 'passthrough'; ...
     'probe_location, Dabrowska', writerProbeLocation('pl_1', 'UBERON:0001880', ...
         'bed nucleus of stria terminalis (BNST)'), 'converted'; ...
     'probe_location, probeLocations4probes', writerProbeLocation('pl_2', 'UBERON:0002436', ...
