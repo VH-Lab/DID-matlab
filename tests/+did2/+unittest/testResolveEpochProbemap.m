@@ -1651,7 +1651,12 @@ if nargin < 1; typ = 'stimulator'; end
 subj = subjectBody('spec_v', 'sess_v', 'L');
 stim = elementBody('stim_v', 'sess_v', 'stim', '1', typ, 1, 'spec_v');
 ing  = ingestedWithDeviceRows('ing_v', 'sess_v', 't0v', {{'stim', '1', typ, '', 'L'}});
-[out, rep] = decompose({sessionBody('sd_v', 'sess_v', 'ref'), subj, stim, ing});
+% the rig that ingested the epoch (its navigator nav_1): a stated rig's epoch
+% file list points at its device ([rig v1 ids by own file; syncgraph rebuilt]
+% (1)); until 2026-12-15 [configuration shape removed] the manifest kept the
+% navigator's id whatever the batch held
+daq  = daqsystemOnNavigator('acqsys_v', 'sess_v', 'intan1', 'nav_1');
+[out, rep] = decompose({sessionBody('sd_v', 'sess_v', 'ref'), subj, stim, daq, ing});
 manips = bodiesNamed(out, 'migrated_probemap_manipulation');
 end
 
@@ -1682,7 +1687,10 @@ subj = subjectBody('spec_fp', 'sess_fp', 'L');
 stim = elementBody('stim_fp', 'sess_fp', 'stim', '1', 'stimulator', 1, 'spec_fp');
 ing  = ingestedWithDeviceRows('ing_fp', 'sess_fp', 't0fp', {{'stim', '1', 'stimulator', '', 'L'}});
 ing.epochfiles_ingested.files = {'epochid://t0fp', '/data/t0fp/a.rhd', '/data/t0fp/a.dat'};
-[out, rep] = decompose({sessionBody('sd_fp', 'sess_fp', 'ref'), subj, stim, ing});
+% the rig that ingested the epoch (its navigator nav_1), as in
+% stimConvertedDecompose
+daq  = daqsystemOnNavigator('acqsys_fp', 'sess_fp', 'intan1', 'nav_1');
+[out, rep] = decompose({sessionBody('sd_fp', 'sess_fp', 'ref'), subj, stim, daq, ing});
 verifyEqual(testCase, rep.rename_skipped_non_path_entry, 0);
 verifyEqual(testCase, [rep.manifest_entries_epochid, rep.manifest_entries_path, ...
     rep.manifest_entries_not_a_path], [1 2 0]);
@@ -1884,6 +1892,9 @@ el   = elementBody('el_d', 'sess_d', 'p', '1', 'n-trode', 1, 'spec_d');
 daq  = daqsystemBody('acqsys_d', 'sess_d', 'intan1');
 ing  = ingestedWithDeviceRows('ing_d', 'sess_d', 't0d', { ...
     {'p', '1', 'n-trode', 'intan1:ai27-28,45;di0-2', 'L'}});
+% the epoch was ingested by the rig's navigator: a stated rig's epoch file list
+% points at its device ([rig v1 ids by own file; syncgraph rebuilt] (1))
+ing.depends_on.value = 'nav_acqsys_d';
 [out, rep] = decompose({sessionBody('sd_d', 'sess_d', 'ref'), subj, el, daq, ing});
 verifyEqual(testCase, rep.device_strings_seen, 1);
 verifyEqual(testCase, rep.device_acqsystem_resolved, 1);
@@ -1939,6 +1950,9 @@ ing  = ingestedWithDeviceRows('ing_m', 'sess_m', 't0m', { ...
     {'p', '1', 'n-trode', 'intan1:ai2', 'L'}, ...
     {'p', '1', 'n-trode', 'intan1:ai1', 'L'}, ...
     {'p', '1', 'n-trode', 'intan1:di4', 'L'}});
+% the epoch was ingested by the rig's navigator: a stated rig's epoch file list
+% points at its device ([rig v1 ids by own file; syncgraph rebuilt] (1))
+ing.depends_on.value = 'nav_acqsys_m';
 [out, rep] = decompose({sessionBody('sd_m', 'sess_m', 'ref'), subj, el, daq, ing});
 verifyEqual(testCase, rep.probe_rows_total, 3, 'denominator');
 verifyEqual(testCase, rep.device_strings_seen, 3);
@@ -1976,6 +1990,9 @@ ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
     {'vis', '1', 'stimulator', 'vis:mk3', 'L'}, ...
     {'vis', '1', 'stimulator', 'vis:e1', 'L'}, ...
     {'vis', '1', 'stimulator', 'vis:md1', 'L'}});
+% the epoch was ingested by the rig's navigator: a stated rig's epoch file list
+% points at its device ([rig v1 ids by own file; syncgraph rebuilt] (1))
+ing.depends_on.value = 'nav_acqsys_k';
 [out, rep] = decompose({sessionBody('sd_k', 'sess_k', 'ref'), subj, stim, daq, ing});
 verifyEqual(testCase, rep.probe_rows_total, 5, 'denominator');
 verifyEqual(testCase, rep.wiring_several_rows_merged, 1);
@@ -3024,6 +3041,12 @@ v1.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
 % names both (its template requires them), so the fixture does too.
 v1.depends_on = struct('name', {'filenavigator_id', 'daqreader_id'}, ...
     'id', {['nav_' docId], ['rdr_' docId]});
+end
+
+function v1 = daqsystemOnNavigator(docId, sessionId, deviceName, navId)
+% daqsystemBody whose navigator is NAVID
+v1 = daqsystemBody(docId, sessionId, deviceName);
+v1.depends_on(1).id = navId;
 end
 
 function testIdenticalWiringsInTwoEpochsAreOneWiringOfAnEpochGroup(testCase)
