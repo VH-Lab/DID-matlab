@@ -10,9 +10,10 @@ function [result, report] = resolveDeferredBaths(result, options)
 %     - resolves subject_id by following stimulus_element_id to the migrated
 %       `element` document in the batch (up the underlying_element_id chain),
 %       and
-%     - attaches a session_relative_reference('during') time anchor -- the same
-%       ordinal fallback the treatment / ontology_table_row migrators use --
-%       rather than a precise epoch_bounded_reference.
+%     - names the session's one time (did2.convert.sessionTime: a
+%       `time_reference` framed by the session, "during the session") as the
+%       bath's time; did2.convert.epochMint later re-points it at the epoch's
+%       time on the bath's clock (resolveBathAnchors).
 %
 %   It then folds the assembled `bath` (+ anchor) back through v1_to_v2 at the
 %   same TargetVersion (they short-circuit as already-target -> pad + validate)
@@ -38,7 +39,7 @@ function [result, report] = resolveDeferredBaths(result, options)
 %   BATCH-PASS-READS: stimulus_bath, element, entity(element),
 %       directed_relation(element lineage), acquisition_epoch, element_epoch,
 %       result.passthrough, result.element_subjects
-%   BATCH-PASS-ADDS: relative_time_reference(bath anchor),
+%   BATCH-PASS-ADDS: time_reference(bath anchor),
 %       manipulation(bath), formulation, chemical, observation(bath),
 %       entity(pass-1 region part), assertion(pass-1 region part kind),
 %       directed_relation(pass-1 region part_of),
@@ -680,9 +681,9 @@ end
 
 function [bodies, anchorInfo] = makeBathVEta(v1Body, subjectId, stimulatorId, ...
     clockByElementEpoch)
-% did-schema #88, built through did2.build: a "during the session" anchor (a
-% relative_time_reference onto the session entity, whose base.id IS the
-% session id), one `chemical` per mixture row, the `formulation` naming them
+% did-schema #88, built through did2.build: a "during the session" anchor (the
+% session's one `time_reference`, framed by the session entity:
+% did2.convert.sessionTime), one `chemical` per mixture row, the `formulation` naming them
 % (its ingredient entries carry each row's amount as the source wrote it), the
 % `manipulation` (id preserved) whose value kind is `formulation` and whose
 % value is that formulation document, through `value_id` (a bath is not a dose:
