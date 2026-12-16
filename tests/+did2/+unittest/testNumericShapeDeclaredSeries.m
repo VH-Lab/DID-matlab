@@ -60,7 +60,56 @@ verifyTrue(testCase, field(defs, 'grams').mustBeScalar);
 verifyTrue(testCase, field(defs, 'source_numeric').series);
 end
 
+% ===================== count ================================================
+% [a series of counts is one block] (Decided by Jess Haley, 2026-12-16,
+% did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#593)
+
+function testACountCellHoldsASeriesInTheStatementsOwnValue(testCase)
+[defs, kind] = did2.schema.numericShapeFields(countCell(false), 'value');
+verifyEqual(testCase, kind, 'count');
+verifyTrue(testCase, field(defs, 'count').series);
+verifyFalse(testCase, field(defs, 'count').mustBeScalar);
+verifyTrue(testCase, field(defs, 'approximate').mustBeScalar, 'one approximate for the series');
+end
+
+function testACountKindCellSlotMarkCountsAsTheOwnValue(testCase)
+d = countCell(false);
+for k = 1:numel(d); d{k}.kind_cell_slot = true; end
+defs = did2.schema.numericShapeFields(d, 'count');
+verifyTrue(testCase, field(defs, 'count').series);
+end
+
+function testACountCellEmbeddedElsewhereIsOneCount(testCase)
+defs = did2.schema.numericShapeFields(countCell(true), 'count');
+verifyFalse(testCase, field(defs, 'count').series);
+verifyTrue(testCase, field(defs, 'count').mustBeScalar);
+end
+
+function testTheCountDeclarationAndTheInferenceAgree(testCase)
+declared = did2.schema.numericShapeFields(countCell(true), 'value');
+inferred = did2.schema.numericShapeFields(countCell(false), 'value');
+verifyEqual(testCase, field(declared, 'count').series, field(inferred, 'count').series);
+verifyEqual(testCase, field(declared, 'count').mustBeScalar, field(inferred, 'count').mustBeScalar);
+end
+
+function testAListWithMoreThanACountIsNotACountCell(testCase)
+% a time reference's repeat block {count, period, gap} is not a count cell
+d = {leaf('count', 'integer'), leaf('period', 'double'), leaf('gap', 'double')};
+[defs, kind] = did2.schema.numericShapeFields(d, 'value');
+verifyEqual(testCase, kind, '');
+verifyTrue(testCase, field(defs, 'count').mustBeScalar);
+end
+
 % ===================== helpers ==============================================
+
+function defs = countCell(withSeries)
+tol = leaf('tolerance', 'structure');
+tol.fields = {leaf('minus', 'double'), leaf('plus', 'double')};
+defs = {leaf('count', 'integer'), leaf('approximate', 'boolean'), tol};
+if withSeries
+    defs{1}.series = true;
+end
+end
 
 function defs = massCell(withSeries)
 defs = {leaf('grams', 'double'), termLeaf('source_unit'), leaf('source_numeric', 'double'), ...
