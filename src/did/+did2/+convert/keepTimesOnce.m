@@ -49,7 +49,7 @@ function c = timeContent(b)
 % what a time states: its time_reference block and its edges other than the
 % session's (the creation time may differ between the writers of one time)
 c = struct('time', [], 'edges', {{}});
-% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
+% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
 if isfield(b, 'time_reference')
     c.time = b.time_reference;
 elseif ~isfield(b, 'base') && isfield(b, 'id')
