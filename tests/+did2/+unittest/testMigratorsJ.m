@@ -4350,10 +4350,12 @@ m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000399');
 end
 
-function testALinkedSessionsMembershipKeepsItsOpenerAndPath(testCase)
-% A LINKED session: method EMPTY:0000400 "database linking", parameters its
-% opener class (EMPTY:0000401 "software class") and its path (NCIT:C47922
-% Pathname); an input restating the session id is dropped as a copy.
+function testALinkedSessionsMembershipKeepsItsPathNotItsOpener(testCase)
+% A LINKED session: method EMPTY:0000400 "database linking", parameter its
+% path (NCIT:C47922 Pathname); an input restating the session id is dropped
+% as a copy. No opener class: [session membership stores no software class]
+% (Jess Haley, 2026-12-16, did-schema did_v2_go_forward_class_audit.md)
+% replaced the "software class" (EMPTY:0000401) parameter this test read.
 v1 = sessionInADatasetDoc('member_sess_9');
 v1.session_in_a_dataset = struct('session_id', 'member_sess_9', 'is_linked', 1, ...
     'session_creator', 'ndi.session.dir', 'session_creator_input1', '', ...
@@ -4366,9 +4368,9 @@ verifyEqual(testCase, char(m.term.node), 'EMPTY:0000400');
 p = m.parameters;
 if iscell(p); p = [p{:}]; end
 nodes = arrayfun(@(x) char(x.variable.node), p, 'UniformOutput', false);
-verifyEqual(testCase, sort(nodes), sort({'EMPTY:0000401', 'NCIT:C47922'}));
+verifyEqual(testCase, nodes, {'NCIT:C47922'});
 texts = arrayfun(@(x) char(x.text), p, 'UniformOutput', false);
-verifyEqual(testCase, sort(texts), sort({'ndi.session.dir', '/data/exp_demo'}));
+verifyEqual(testCase, texts, {'/data/exp_demo'});
 end
 
 function testSessionMembershipOpenCasesAreCarried(testCase)
@@ -4479,11 +4481,13 @@ for linked = [0 1]
 end
 end
 
-function testAnIngestedSessionsEqualReferenceIsDroppedAndItsCreatorKept(testCase)
+function testAnIngestedSessionsEqualReferenceIsDroppedAndNoCreatorWritten(testCase)
 % [ingested session membership] (Jess Haley, 2026-10-26): for an INGESTED
 % session, `session_reference` equal to the session entity's local_identifier
-% is dropped, and the creator class is a "software class" (EMPTY:0000401)
-% parameter of the "database ingestion" (EMPTY:0000399) method.
+% is dropped. The "database ingestion" (EMPTY:0000399) method has no
+% parameter: [session membership stores no software class] (Jess Haley,
+% 2026-12-16, did-schema did_v2_go_forward_class_audit.md) replaced the
+% "software class" (EMPTY:0000401) parameter this test read.
 v1 = writerSessionInADatasetDoc('member_sess_9');
 out = runJ({v1sessionDoc('member_sess_9', 'exp_demo'), v1});
 verifyFalse(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), ...
@@ -4492,11 +4496,10 @@ rel = firstOfClassJ(out.migrated, 'directed_relation');
 assertNotEmpty(testCase, rel);
 m = did2.document.blockOf(rel, 'relation').method;
 verifyEqual(testCase, char(m.term.node), 'EMPTY:0000399');
-p = m.parameters;
+p = [];
+if isfield(m, 'parameters'); p = m.parameters; end
 if iscell(p); p = [p{:}]; end
-verifyEqual(testCase, numel(p), 1);
-verifyEqual(testCase, char(p(1).variable.node), 'EMPTY:0000401');
-verifyEqual(testCase, char(p(1).text), 'ndi.session.dir');
+verifyEmpty(testCase, p, 'no "software class" parameter is written');
 end
 
 function testAnIngestedSessionsDifferingReferenceIsCarried(testCase)

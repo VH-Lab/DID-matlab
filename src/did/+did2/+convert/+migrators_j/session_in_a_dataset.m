@@ -45,8 +45,11 @@ function v2Body = session_in_a_dataset(preBody)
 %     session_in_a_dataset.session_id   -> the relation's child
 %     .is_linked                    -> the method term (database linking /
 %                                      database ingestion)
-%     .session_creator              -> the "software class" parameter when
-%                                      `ndi.session.dir`; any other opener
+%     .session_creator              -> not written when `ndi.session.dir`
+%                                      ([session membership stores no
+%                                      software class], Jess Haley,
+%                                      2026-12-16; the round trip rebuilds
+%                                      it); any other opener
 %                                      carries the document ([session opener
 %                                      inputs], Jess Haley, 2026-10-27;
 %                                      carry-119), and so does an unstated one
