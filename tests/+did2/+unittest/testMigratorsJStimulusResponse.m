@@ -665,7 +665,9 @@ report = did2.validate.references(out.migrated, 'KnownIds', ...
 % ('sess_0001' is the session document: #88 gives every document a required
 % `session_id` edge, and the session migrates in its own right like the element.)
 % DENOMINATOR FIRST: an orphan count means nothing without the edges inspected.
-verifyGreaterThanOrEqual(testCase, report.edges_examined, 6);
+% 5, not 6, since [stimulus response with no app writes no software] (Jess
+% Haley, 2026-12-16): the response names no app, so it has no software_id edge.
+verifyGreaterThanOrEqual(testCase, report.edges_examined, 5);
 if report.orphan_count > 0
     verifyFail(testCase, sprintf('%d orphan edge(s), first: %s.%s -> %s', ...
         report.orphan_count, report.orphans(1).doc_class, ...
