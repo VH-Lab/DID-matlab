@@ -236,7 +236,7 @@ function testWithNoEpochStringTheFoldStillRunsOnTheSessionAnchor(testCase)
 % Refusing here would strand a document for a fact it does not have.
 out = runJ(responseFixture(''));
 verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, numel(out.migrated), 3);   % + the software entity (#88)
+verifyEqual(testCase, numel(out.migrated), 2);   % no app: no software entity ([stimulus response with no app writes no software], 2026-12-16)
 leaf = findHarmonicCalc(testCase, out);
 anchor = findClass(testCase, out, 'relative_time_reference');
 verifyEqual(testCase, depValue(leaf.toStruct(), 'time_reference_id'), ...
@@ -251,7 +251,7 @@ end
 function testAnEpochDocumentUnlocksTheFold(testCase)
 out = runJ(withEpochEdge(responseFixture('t00003'), 'epochdoc_aa11'));
 verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, numel(out.migrated), 3);   % + the software entity (#88)
+verifyEqual(testCase, numel(out.migrated), 2);   % no app: no software entity ([stimulus response with no app writes no software], 2026-12-16)
 leaf = findHarmonicCalc(testCase, out);
 verifyEqual(testCase, char(did2.document.idOf(leaf)), 'resp_412fa1');   % id preserved
 end

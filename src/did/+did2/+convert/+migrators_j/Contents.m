@@ -972,9 +972,9 @@
 %         the document intact.
 %     stimulus_response_scalar
 %         Brainstorm-J migrator: did_v1 stimulus_response_scalar -> a `calculation`
-%         whose value kind is `harmonic_component` (id PRESERVED), + its time anchor +
-%         the calculator's software entity. Routed from did2.convert.v1_to_v2 only
-%         when TargetVersion == 'V_eta'.
+%         whose value kind is `harmonic_component` (id PRESERVED), + its time anchor
+%         (+ the software entities of its v1 `app`, when it has one). Routed from
+%         did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %     stimulus_response_scalar_parameters_basic
 %         Brainstorm-J migrator: a guarded passthrough in pass 1. The batch pass
 %         did2.convert.resolveResponseParameters then replaces each document with ONE
