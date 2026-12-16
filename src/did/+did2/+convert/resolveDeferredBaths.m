@@ -306,7 +306,8 @@ q = result.quarantine;
 keep = true(1, numel(q));
 assembled = {};
 pendingAnchors = struct('bath_id', {}, 'anchor_id', {}, 'session_id', {}, ...
-    'epoch_string', {}, 'epoch_clock', {}, 'clock_source', {});
+    'epoch_string', {}, 'epoch_clock', {}, 'clock_source', {}, ...
+    'part_id', {}, 'part_document_ids', {});
 seenErrorIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 % THE TIME MODEL (did-schema #306): [a bath on an epoch names the epoch's time
 % on its clock] (Jess Haley, 2026-12-02, R4). epochMint, which mints the
@@ -528,6 +529,8 @@ for k = 1:numel(pendingAnchors)
     row.bath_id = a.bath_id;
     row.document_ids = d.ids;
     row.v1_body = d.v1;
+    row.part_id = a.part_id;
+    row.part_document_ids = a.part_document_ids;
     result.deferred_bath_anchors(end+1) = row;
 end
 report.bath_anchors_handed_over = numel(result.deferred_bath_anchors);
@@ -823,6 +826,7 @@ bodies{end+1} = f;
 loc = locationTerm(v1Body);
 located = (~isempty(loc.node) || ~isempty(loc.name)) && ~isGenericBath(loc);
 partBodies = {};
+partId = '';
 bathEntity = char(subjectId);
 if located && ~isempty(bathEntity)
     [~, isSide] = did2.convert.lateralityOf(loc);
@@ -831,6 +835,7 @@ if located && ~isempty(bathEntity)
             did2.convert.registeredTerm(loc.node, loc.name), [], ...
             'SessionId', char(sessionId), 'CreationTimestamp', char(datestamp));
         bathEntity = partIds.part;
+        partId = partIds.part;
     end
 end
 % [one bath shape]: the stimulator is the instrument, as NDI's vetaBath writes
@@ -845,9 +850,15 @@ if isfield(v1Body, 'epochid') && isstruct(v1Body.epochid) ...
     epochString = charOrEmpty(v1Body.epochid.epochid);
 end
 [epochClock, clockSource] = stimulatorClock(clockByElementEpoch, stimulatorId, epochString);
+% the bath's region part (its entity and the documents about it), handed on
+% so epochMint, carrying the bath, drops the part only when no document
+% that stays names it (VH-Lab/DID-matlab#682; [region parts]: shared)
+partDocumentIds = cellfun(@(b) char(did2.document.idOf(b)), partBodies, ...
+    'UniformOutput', false);
 anchorInfo = struct('bath_id', char(bathId), 'anchor_id', anchorId, ...
     'session_id', char(sessionId), 'epoch_string', epochString, ...
-    'epoch_clock', epochClock, 'clock_source', clockSource);
+    'epoch_clock', epochClock, 'clock_source', clockSource, ...
+    'part_id', partId, 'part_document_ids', {partDocumentIds});
 bodies = [{bath}, bodies];
 if ~isempty(partBodies)
     bodies = [bodies, partBodies];
@@ -909,7 +920,8 @@ function a = emptyBathAnchors()
 % the time model (did-schema #306): also the bath's id, its documents and its
 % v1 source, for epochMint's R4 re-pointing or carry
 a = struct('anchor_id', {}, 'session_id', {}, 'epoch_string', {}, 'epoch_clock', {}, ...
-    'bath_id', {}, 'document_ids', {}, 'v1_body', {});
+    'bath_id', {}, 'document_ids', {}, 'v1_body', {}, ...
+    'part_id', {}, 'part_document_ids', {});
 end
 
 function s = charOrEmpty(x)
