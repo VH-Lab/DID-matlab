@@ -1,7 +1,15 @@
 function bodies = daqreader(preBody)
-%DAQREADER Brainstorm-J migrator: did_v1 daqreader folds to an
-%   `acquisition_reader` + a `software` entity. 1 -> 2, base.id PRESERVED ON
-%   THE READER.
+%DAQREADER Brainstorm-J migrator: did_v1 daqreader -> its rig's recorded-data format assertion.
+%
+%   Its id goes to the "epoch file format" assertion about its rig's device
+%   of the recorded data (jRigSuccessor; [rig v1 ids by own file; syncgraph
+%   rebuilt] (1), Jess Haley, 2026-12-11), or it is carried as v1.
+%
+%   HISTORY. Below, this header records the configuration shape this
+%   migrator wrote while the schema kept the configuration classes. That
+%   shape, and the code that wrote it, are gone (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]).
 %
 %   Routed from did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %
@@ -135,56 +143,10 @@ if jRawCarry('daqreader', src, collision, unplaced, 'carry-100')
 end
 
 % [rig v1 ids by own file; syncgraph rebuilt] (1) (did-schema
-% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
-% retires `acquisition_reader` the reader's id goes to its rig's recorded-data
-% epoch file format assertion (jRigSuccessor); NDI chooses the reader class in
-% code from the format (T22, [reader lookup in NDI code]).
-if did2.convert.rigsAreStated()
-    bodies = jRigSuccessor(preBody, src, 'daqreader');
-    return;
-end
-
-blk = struct();
-if isfield(preBody, 'daqreader') && isstruct(preBody.daqreader) ...
-        && isscalar(preBody.daqreader)
-    blk = preBody.daqreader;
-end
-
-implClass    = jGetChar(blk, 'ndi_daqreader_class');
-readerString = jGetChar(blk, 'reader_string');
-
-% GUARD 2 IS GONE, and its removal is the point of this change. It read
-% `|| ~isempty(readerString)` and passed the document through because
-% `software` had nowhere to put a reader string. `acquisition_reader` now
-% does (did-schema b014e27), so the fact has a home and the guard would only
-% preserve the gap it documented. Guard 1 survives in the weaker form below:
-% a body with NEITHER a class name NOR a reader string says nothing at all,
-% and minting entities from it would be the hollow-document defect.
-if isempty(implClass) && isempty(readerString)
-    % [one folder, final classes only] (Jess Haley, 2026-10-29, did-schema
-    % V_eta_go_forward_class_audit.md): a retire class's v2 file is deleted once no
-    % v1 document passes through under it, so this document, left as v1 on purpose,
-    % is carried whole as v1 with a note ([passthrough stays v1], Jess Haley,
-    % 2026-10-24) instead of passing through silently. Register row carry-130 covers it.
-    % carry-register: carry-130
-    did2.convert.reportNote('carried_as_v1', 'daqreader', jCarryId(src), ...
-        '[carry-130] malformed: no reader class and no reader string, so nothing to declare ([passthrough stays v1])');
-    bodies = {src};
-    return;
-end
-
-sessionId = jSid(preBody);
-datestamp = jStamp(preBody);
-srcId = '';
-if isfield(preBody, 'base') && isstruct(preBody.base) && isscalar(preBody.base)
-    srcId = jGetChar(preBody.base, 'id');
-end
-[software, swId] = jSoftware(implClass, '', '', sessionId, datestamp);
-edges = struct();
-if ~isempty(swId); edges.software_id = swId; end
-f = struct();
-if ~isempty(readerString); f.reader_string = readerString; end
-o = jOpts(preBody, 'Edges', edges, 'Id', srcId);
-reader = did2.build.document('acquisition_reader', f, o{:});
-bodies = [{reader}, software];
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): the reader's id
+% goes to its rig's recorded-data epoch file format assertion (jRigSuccessor);
+% NDI chooses the reader class in code from the format (T22, [reader lookup in
+% NDI code]). The `acquisition_reader` it was written as before is gone
+% (2026-12-15 [configuration shape removed]).
+bodies = jRigSuccessor(preBody, src, 'daqreader');
 end

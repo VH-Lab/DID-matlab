@@ -78,14 +78,19 @@ end
 
 function testSessionIdIsAnsweredFromTheSessionIndex(testCase)
 % `base.session_id` compiles against the session index's rows for a carried
-% did_v1 document's own base.session_id (via 'base.session_id') and the
-% `session_id` edges; the documents table has no session_id column, which
-% held the field or the edge ([session membership is its own table], Jess
-% Haley, 2026-12-01) -- never against the body.
+% did_v1 document's own base.session_id (via 'base.session_id'); the
+% documents table has no session_id column, which held the field or the
+% edge ([session membership is its own table], Jess Haley, 2026-12-01) --
+% never against the body. UPDATED 2026-12-15: the `session_id` edges, which
+% only the configuration set (did-schema 8f79be1d) declared, are no longer
+% read (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+% [configuration shape removed]: "the edge half of the base.session_id
+% query").
 q = did2.query('base.session_id', 'exact_string', 'sid1');
 [sql, params] = did2.database.compileQuery(q, 'QueryablePaths', {'base.session_id'});
-verifyEqual(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?) UNION SELECT e.doc_id FROM depends_on e WHERE e.name = ''session_id'' AND (e.document_id = ?))');
-verifyEqual(testCase, params, {'sid1', 'sid1'});
+verifyEqual(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?))');
+verifyEqual(testCase, params, {'sid1'});
+verifyFalse(testCase, contains(sql, 'depends_on'), 'the session_id edge is not read');
 verifyFalse(testCase, contains(sql, 'json_extract'));
 verifyFalse(testCase, contains(sql, 'queryable_scalar_elem'), ...
     'a queryable base.session_id must still be answered from the session index');
@@ -102,7 +107,7 @@ sql = did2.database.compileQuery(did2.query('base.id', 'exact_string', 'x') & se
     'QueryablePaths', {'base.id'});
 verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
 sql = did2.database.compileQuery(did2.query('', 'isa', 'demoA') & sess);
-verifySubstring(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?) UNION SELECT e.doc_id FROM depends_on e WHERE e.name = ''session_id'' AND (e.document_id = ?))');
+verifySubstring(testCase, sql, 'documents.id IN (SELECT sm.document_id FROM session_membership sm WHERE sm.via = ''base.session_id'' AND (sm.session_id = ?))');
 verifyFalse(testCase, contains(sql, 'sm.document_id = documents.id AND (sm.session_id'));
 % (base.id is no such path any more: every document is flat, so it is
 % always the documents.id key)
@@ -119,34 +124,40 @@ function testSessionIdNegatedMatchesADocumentWithNone(testCase)
 q = did2.query('base.session_id', '~exact_string', 'sid1');
 [sql, params] = did2.database.compileQuery(q);
 verifyEqual(testCase, sql, ...
-    ['(NOT EXISTS (SELECT 1 FROM session_membership sm WHERE sm.via = ''base.session_id'' AND sm.document_id = documents.id AND (sm.session_id = ?)) AND ' ...
-     'NOT EXISTS (SELECT 1 FROM depends_on e WHERE e.name = ''session_id'' AND e.doc_id = documents.id AND (e.document_id = ?)))']);
-verifyEqual(testCase, params, {'sid1', 'sid1'});
+    'NOT EXISTS (SELECT 1 FROM session_membership sm WHERE sm.via = ''base.session_id'' AND sm.document_id = documents.id AND (sm.session_id = ?))');
+verifyEqual(testCase, params, {'sid1'});
 end
 
-function testSessionIdHasfieldIsTheFieldOrTheEdge(testCase)
+function testSessionIdHasfieldIsTheField(testCase)
+% UPDATED 2026-12-15: the field, a carried did_v1 document's own; the
+% `session_id` edge half went with the configuration set ([configuration
+% shape removed])
 [sql, params] = did2.database.compileQuery(did2.query('base.session_id', 'hasfield'));
 verifySubstring(testCase, sql, 'json_type(body, ''$.base.session_id'') IS NOT NULL');
-verifySubstring(testCase, sql, 'd.name = ?');
-verifySubstring(testCase, sql, ' OR ');
-verifyEqual(testCase, params, {'session_id'});
+verifyFalse(testCase, contains(sql, 'depends_on'), 'the session_id edge is not read');
+verifyEmpty(testCase, params);
 [sql, params] = did2.database.compileQuery(did2.query('base.session_id', '~hasfield'));
-verifySubstring(testCase, sql, 'NOT EXISTS');
-verifyEqual(testCase, params, {'session_id'});
+verifySubstring(testCase, sql, 'NOT (');
+verifyFalse(testCase, contains(sql, 'depends_on'), 'the session_id edge is not read');
+verifyEmpty(testCase, params);
 end
 
-function testSessionIdInMemoryReadsTheEdgeWhenTheFieldIsAbsent(testCase)
-% the recheck did2.database.sqlitedb runs over every SQL hit must agree
+function testSessionIdInMemoryReadsTheField(testCase)
+% the recheck did2.database.sqlitedb runs over every SQL hit must agree:
+% the field is read, and a `session_id` edge is not (UPDATED 2026-12-15,
+% [configuration shape removed]: the alias that read the edge served only
+% the configuration set, did-schema 8f79be1d)
 withEdge = struct('base', struct('id', 'd1'), ...
     'depends_on', struct('name', 'session_id', 'document_id', 'sid1'));
 withField = struct('base', struct('id', 'd2', 'session_id', 'sid1'), ...
     'depends_on', struct('name', {}, 'document_id', {}));
 q = did2.query('base.session_id', 'exact_string', 'sid1');
-verifyTrue(testCase, q.matches(withEdge));
+verifyFalse(testCase, q.matches(withEdge));
 verifyTrue(testCase, q.matches(withField));
-verifyFalse(testCase, did2.query('base.session_id', 'exact_string', 'sid2').matches(withEdge));
-verifyTrue(testCase, did2.query('base.session_id', 'hasfield').matches(withEdge));
-verifyFalse(testCase, did2.query('base.session_id', '~exact_string', 'sid1').matches(withEdge));
+verifyFalse(testCase, did2.query('base.session_id', 'exact_string', 'sid2').matches(withField));
+verifyFalse(testCase, did2.query('base.session_id', 'hasfield').matches(withEdge));
+verifyTrue(testCase, did2.query('base.session_id', 'hasfield').matches(withField));
+verifyFalse(testCase, did2.query('base.session_id', '~exact_string', 'sid1').matches(withField));
 % a document with neither has no session id
 neither = struct('base', struct('id', 'd3'), ...
     'depends_on', struct('name', 'other_id', 'document_id', 'sid1'));
@@ -307,7 +318,7 @@ big = did2.query('', 'isa', 'big');
 [sql, params] = did2.database.compileQuery(small & sess, opts{:});
 verifySubstring(testCase, sql, 'documents.id IN (SELECT sc.doc_id FROM superclasses sc WHERE sc.classname = ?)');
 verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
-verifyEqual(testCase, params, {'small', 'sid1', 'sid1'});   % the index's rows and the edges
+verifyEqual(testCase, params, {'small', 'sid1'});   % the index's rows
 sql = did2.database.compileQuery((small | small) & sess, opts{:});
 verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 2);
 verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
@@ -353,7 +364,7 @@ q = (((isa_('big1') | isa_('big2')) & isa_('small')) | isa_('ta')) & sess;
 verifyEqual(testCase, numel(strfind(sql, 'IN (SELECT sc.doc_id')), 2, sql);
 verifyEqual(testCase, numel(strfind(sql, 'EXISTS (SELECT 1 FROM superclasses sc')), 2, sql);
 verifySubstring(testCase, sql, 'sm.document_id = documents.id AND (sm.session_id = ?)');
-verifyEqual(testCase, params, {'big1', 'big2', 'small', 'ta', 'sid1', 'sid1'});
+verifyEqual(testCase, params, {'big1', 'big2', 'small', 'ta', 'sid1'});
 % an `or` alone in its branch is flattened by SQLite, and still leads
 q = ((isa_('a') | isa_('sa')) | isa_('ta')) & sess;
 sql = did2.database.compileQuery(q, opts{:});

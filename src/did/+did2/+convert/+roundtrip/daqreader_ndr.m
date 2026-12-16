@@ -20,6 +20,12 @@ function [v1, spec] = daqreader_ndr(bodies, ctx)
 %                                           (carry-017 otherwise; [restated
 %                                           values checked])
 %
+%   The configuration shape this file also inverted (the class the
+%   description above names) is gone, and its inverse with it (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]); what is inverted is the stated rig
+%   (private/statedRigInverse).
+%
 %   See also did2.convert.roundtrip.check,
 %            did2.convert.migrators_j.daqreader_ndr.
 
@@ -30,47 +36,18 @@ end
 
 spec = emptySpec();
 v1 = struct();
-% once rigs are stated (did2.convert.rigsAreStated) the reader became its
+% the reader became its
 % rig's recorded-data format assertion ([rig v1 ids by own file; syncgraph
 % rebuilt] (1), Jess Haley, 2026-12-11): the reader string is restored as the
 % canonical NDR nickname of that format ([reader nickname spelling not kept],
 % Jess Haley, 2026-12-10: "the round trip restores a canonical nickname")
-if ~any(cellfun(@(b) strcmp(classNameOf(b), 'acquisition_reader'), bodies)) ...
-        && did2.convert.rigsAreStated()
-    [v1, spec] = statedRigInverse('daqreader', bodies, ctx);
-    if isempty(fieldnames(v1))
-        return;
-    end
-    v1.document_class = struct('class_name', 'daqreader_ndr');
-    v1.daqreader_ndr = struct('ndr_reader_string', canonicalNickname(bodies), ...
-        'ndi_daqreader_ndr_class', '');
+[v1, spec] = statedRigInverse('daqreader', bodies, ctx);
+if isempty(fieldnames(v1))
     return;
 end
-[doc, ~, swName, spec] = daqParts(bodies, 'acquisition_reader', spec);
-if isempty(doc)
-    return;
-end
-blk = ownBlockOf(doc, 'acquisition_reader');
-spec.unplaced = [spec.unplaced, others(blk, {'reader_string', 'format'}, 'acquisition_reader')];
-% either field ([field renames for consistency], did-schema #414): the char
-% `reader_string` (what the migrator writes, on every schema), or, as a
-% fallback for a document that holds one, a `format` term, mapped back by
-% did2.convert.readerFormat (by node first)
-rs = fieldText(blk, 'reader_string');
-if isempty(rs) && isstruct(blk) && isscalar(blk) && isfield(blk, 'format') ...
-        && ~isempty(blk.format)
-    [rs, known] = did2.convert.readerFormat('toReaderString', blk.format);
-    if ~known
-        spec.unplaced{end+1} = 'acquisition_reader.format: a term with no NDR reader string';
-    end
-end
-base = rebuildBase(doc);
 v1.document_class = struct('class_name', 'daqreader_ndr');
-v1.base = struct('id', base.id, 'session_id', base.session_id, 'name', '', ...
-    'datestamp', base.datestamp);
-v1.daqreader = struct('ndi_daqreader_class', swName);
-v1.daqreader_ndr = struct('ndr_reader_string', rs, ...
-    'ndi_daqreader_ndr_class', swName);
+v1.daqreader_ndr = struct('ndr_reader_string', canonicalNickname(bodies), ...
+    'ndi_daqreader_ndr_class', '');
 end
 
 function n = canonicalNickname(bodies)

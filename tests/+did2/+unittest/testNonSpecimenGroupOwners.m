@@ -24,29 +24,22 @@ function tests = testNonSpecimenGroupOwners
 %   The batch: one epoch of rig intan1, a probe `p` on ai1-2 and a stimulator
 %   `vis` on ao1 and di1 (both of subject L), and the archive mfdaq.m wrote
 %   for it with channel_list.bin, two ai segments and one di, ax and ao
-%   segment each. The controls: the same batch with the rig's device edge
-%   removed before the pass (no entity to fall back to: the recording
-%   observations keep every group, as before the decision; and, with no
-%   fallback to the acquisition_configuration since [unnamed rig is
-%   malformed] (Jess Haley, 2026-11-26), no row is wired), and the round
-%   trip with a group owner's variable changed to a recording's (it is then
-%   read as a probe-map row, and the manifest fails).
+%   segment each; the rig is stated (did2.unittest.helpers.withStatedRigParts
+%   gives it the navigator and reader it names), so its `device` entity keeps
+%   the daqsystem's id. The control: the round trip with a group owner's
+%   variable changed to a recording's (it is then read as a probe-map row,
+%   and the manifest fails). A control that removed the rig's `device_id`
+%   from its acquisition configuration is gone with the configuration shape
+%   (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+%   [configuration shape removed]): a stated rig is its device.
 tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: this file's v1 rigs are fixtures whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 function testEachNonSpecimenGroupHasItsOwnOwner(testCase)
-[~, result, rep] = groupBatch(testCase, 'ns_a', 'c1', true);
+[~, result, rep] = groupBatch(testCase, 'ns_a', 'c1');
 % denominators first
 verifyEqual(testCase, rep.archive_series_seen, 5, 'channel_list, ai, di, ax, ao');
 verifyEqual(testCase, rep.archive_series_specimen, 1);
@@ -66,8 +59,11 @@ verifyEqual(testCase, rep.archive_docs_retired, 1, 'every file has a surviving o
 verifyEmpty(testCase, result.quarantine);
 
 sys = 'ns_a_daq';
-rig = depVal(docById(result, sys), 'device_id');
-assertNotEmpty(testCase, rig, 'premise: the rig has its device entity');
+% a stated rig is its device: the entity keeps the daqsystem's id ([DAQ setup
+% is statements about the rig], Jess Haley, 2026-12-10)
+assertEqual(testCase, did2.unittest.helpers.classKey(docById(result, sys)), 'device', ...
+    'premise: the rig has its device entity');
+rig = sys;
 rec = recordingOf(result, 'ns_a_probe');
 assertNotEmpty(testCase, rec, 'premise: the probe has its recording observation');
 anchors = depVals(rec, 'time_reference_id');
@@ -103,37 +99,14 @@ verifyEqual(testCase, depVal(ao, 'acquisition_system_id'), sys);
 verifyEqual(testCase, char(did2.document.blockOf(ao, 'statement').variable.node), 'EMPTY:0000371');
 end
 
-function testWithoutTheRigsDeviceTheRecordingKeepsEveryGroup(testCase)
-% the control: no device entity to stand for the acquisition system, so no
-% owner is minted and the recording observation owns every group, counted
-[~, result, rep] = groupBatch(testCase, 'ns_b', 'c2', false);
-% and no row is wired: the wiring's parent is the rig's device, with no
-% fallback to the configuration ([unnamed rig is malformed], Jess Haley,
-% 2026-11-26)
-verifyEqual(testCase, rep.wiring_relations_minted, 0);
-verifyEqual(testCase, rep.rows_unwirable_rig_no_device, 2, 'p and vis');
-verifyEqual(testCase, rep.channel_groups_non_specimen, 3);
-verifyEqual(testCase, rep.group_owner_kept_recording_no_device, 3);
-verifyEqual(testCase, rep.group_owners_digital + rep.group_owners_auxiliary ...
-    + rep.group_owners_analog_output_manipulations ...
-    + rep.group_owners_analog_output_observations, 0);
-rec = recordingOf(result, 'ns_b_probe');
-assertNotEmpty(testCase, rec);
-for slot = {'ai_group1_seg.nbf_#', 'di_group1_seg.nbf_#', 'ax_group1_seg.nbf_#', ...
-        'ao_group1_seg.nbf_#', 'channel_list.bin'}
-    verifyEqual(testCase, ownersOf(result, slot{1}), {char(did2.document.idOf(rec))}, slot{1});
-end
-verifyEqual(testCase, rep.archive_docs_retired, 1);
-end
-
 function testTheBatchWithGroupOwnersRoundTrips(testCase)
 % the archive is rebuilt from its bodies and their owners (every owner names
 % the same system, so the same reader, and the same epoch and clock), and the
 % manifest's probe map from its statements, the group owners not being rows
-[bodies, result, rep] = groupBatch(testCase, 'ns_c', 'c3', true);
+[bodies, result, rep] = groupBatch(testCase, 'ns_c', 'c3');
 assertEqual(testCase, rep.channel_groups_non_specimen - ...
     rep.group_owner_kept_recording_no_device, 3, 'premise: three group owners');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyGreaterThan(testCase, r.sources_compared, 0);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
@@ -145,15 +118,15 @@ function testAGroupOwnerReadAsARowBreaksTheManifest(testCase)
 % the control for NOT A ROW (+roundtrip/private/manifestProbemap): the same
 % batch with the digital group's owner given a recording's variable is read
 % as a probe-map row, and the manifest no longer round trips
-[bodies, result] = groupBatch(testCase, 'ns_d', 'c4', true);
-r0 = did2.convert.roundtrip.wholeBatch(bodies, result);
+[bodies, result] = groupBatch(testCase, 'ns_d', 'c4');
+r0 = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 assertEmpty(testCase, failureOf(r0, 'ns_d_efi'), ['premise: ' describe(r0)]);
 k = ownerIndex(testCase, result, 'di_group1_seg.nbf_#');
 d = result.migrated{k}.toStruct();
 d = did2.unittest.helpers.withField(d, 'statement', 'variable', ...
     struct('node', 'AFO:AFR_0001916', 'name', 'voltage'));   % either layout
 result.migrated{k} = did2.document(d);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyNotEmpty(testCase, failureOf(r, 'ns_d_efi'), describe(r));
 end
 
@@ -168,7 +141,7 @@ function testOnlyTheWiredChannelsAreRecorded(testCase)
 % beside numbers, at any depth) is one of the wired ones, and it is written
 % only on a `connected to` wiring relation. The control: the same batch with
 % an unwired auxiliary channel added to the auxiliary group's owner is caught.
-[~, result, rep] = groupBatch(testCase, 'ns_e', 'c5', true);
+[~, result, rep] = groupBatch(testCase, 'ns_e', 'c5');
 % denominators first
 assertGreaterThan(testCase, numel(result.migrated), 0, 'the batch migrated nothing');
 assertEqual(testCase, rep.channel_groups_non_specimen, 3, 'premise: di, ax and ao groups');
@@ -216,7 +189,7 @@ function testAWiringHeldForSeveralEpochsStillNamesItsDevice(testCase)
 % observation of the stimulator. Before the fix the ao owners fell back to
 % observations of the acquisition system's output with no instrument (Dab:
 % 1579 voltage manipulations lost, VH-Lab/NDI-matlab#1382).
-[~, result, rep] = groupBatch(testCase, 'ns_f', 'c6', true, {'t0001', 't0002'});
+[~, result, rep] = groupBatch(testCase, 'ns_f', 'c6', {'t0001', 't0002'});
 % denominators first
 assertGreaterThan(testCase, numel(result.migrated), 0, 'the batch migrated nothing');
 assertEqual(testCase, rep.channel_groups_non_specimen, 6, 'premise: di, ax and ao groups of two epochs');
@@ -307,13 +280,11 @@ end
 
 % ===================== the batch ========================================
 
-function [bodies, result, rep] = groupBatch(testCase, stem, tail, withDevice, epochs)
-% the batch of this file's header; WITHDEVICE false removes the rig's
-% `device_id` edge before resolveEpochProbemap runs; EPOCHS (default
-% {'t0001'}) the epochs, each with its manifest and archive (the first named
-% <stem>_efi and <stem>_arc, a later one <stem>_efi_<epoch> and
-% <stem>_arc_<epoch>)
-if nargin < 5; epochs = {'t0001'}; end
+function [bodies, result, rep] = groupBatch(testCase, stem, tail, epochs)
+% the batch of this file's header; EPOCHS (default {'t0001'}) the epochs,
+% each with its manifest and archive (the first named <stem>_efi and
+% <stem>_arc, a later one <stem>_efi_<epoch> and <stem>_arc_<epoch>)
+if nargin < 4; epochs = {'t0001'}; end
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 sid = ['41268b6f5c6a3d4e_00000000000000' tail];
@@ -331,19 +302,8 @@ for e = 1:numel(epochs)
         archiveV1([stem '_arc' sfx], sid, epochs{e}, ['rdr_' stem '_daq'])}]; %#ok<AGROW>
 end
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
-if ~withDevice
-    for k = 1:numel(result.migrated)
-        d = result.migrated{k}.toStruct();
-        if strcmp(char(did2.document.idOf(d)), [stem '_daq'])
-            keep = ~strcmp({d.depends_on.name}, 'device_id');
-            assert(any(~keep), 'premise: the system names its device');
-            d.depends_on = d.depends_on(keep);
-            result.migrated{k} = did2.document(d);
-        end
-    end
-end
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 end
