@@ -193,6 +193,72 @@ verifyTrue(testCase, any(strcmp('session_in_a_dataset.session_creator_input3', r
     'the id copy in input3 is restated');
 end
 
+function testAMembershipWithOrWithoutASoftwareClassRebuildsItsOpener(testCase)
+% [session membership stores no software class] (Jess Haley, 2026-12-16,
+% did-schema did_v2_go_forward_class_audit.md): the migrator writes no
+% "software class" (EMPTY:0000401) on the membership, and the round trip
+% rebuilds `session_creator` as ndi.session.dir, the one opener that converts
+% (carry-119 carries any other). A relation written before the line holds the
+% parameter; the round trip still reads it. Linked and ingested.
+cases = {1, '/data/2021-04-01'; 0, ''};
+for c = 1:size(cases, 1)
+    linked = cases{c, 1};
+    s = writerSession('sd_A', 'sess_A', '2021-04-01');
+    m = writerMembership('sid_M', 'ds_1', 'sess_A', '2021-04-01', linked, cases{c, 2});
+    out = runRaw({s, m});
+    docs = membershipDocs(out, 'sess_A');
+    bodies = cellfun(@(d) d.toStruct(), docs, 'UniformOutput', false);
+    isRel = cellfun(@(b) strcmp(char(b.document_class.class_name), 'directed_relation'), bodies);
+    assertEqual(testCase, nnz(isRel), 1);
+    rel = bodies{isRel};
+    [nested, mth] = relationMethod(rel);
+    names = cellfun(@(p) char(p.variable.node), asCellOf(mth.parameters), 'UniformOutput', false);
+    verifyFalse(testCase, any(strcmp(names, 'EMPTY:0000401')), ...
+        sprintf('is_linked %d: the migrator wrote a "software class"', linked));
+    v1 = did2.convert.roundtrip.session_in_a_dataset(bodies);
+    verifyEqual(testCase, v1.session_in_a_dataset.session_creator, 'ndi.session.dir', ...
+        sprintf('is_linked %d: written today', linked));
+    % the same relation as the migrator wrote it before the line
+    sc = did2.build.parameter(did2.convert.registeredTerm('EMPTY:0000401', 'software class'), ...
+        'Text', 'ndi.session.dir');
+    mth.parameters = [{sc}, asCellOf(mth.parameters)];
+    if nested
+        rel.relation.method = mth;
+    else
+        rel.method = mth;
+    end
+    bodies{isRel} = rel;
+    [v1old, spec] = did2.convert.roundtrip.session_in_a_dataset(bodies);
+    verifyEqual(testCase, v1old.session_in_a_dataset.session_creator, 'ndi.session.dir', ...
+        sprintf('is_linked %d: written before the line', linked));
+    verifyEqual(testCase, v1old.session_in_a_dataset.session_creator_input2, cases{c, 2});
+    verifyEmpty(testCase, spec.unplaced, strjoin(spec.unplaced, '; '));
+end
+end
+
+function [nested, mth] = relationMethod(rel)
+% the relation's method {term, parameters}, nested (`relation` block) or flat
+nested = isfield(rel, 'relation') && isstruct(rel.relation) && isfield(rel.relation, 'method');
+if nested
+    mth = rel.relation.method;
+else
+    mth = rel.method;
+end
+if ~isfield(mth, 'parameters')
+    mth.parameters = {};
+end
+end
+
+function c = asCellOf(v)
+if iscell(v)
+    c = reshape(v, 1, []);
+elseif isstruct(v)
+    c = num2cell(reshape(v, 1, []));
+else
+    c = {};
+end
+end
+
 function testMembershipsTheMigratorCannotPlaceAreCarried(testCase)
 % The 'linked (its reference has no home)' case is INVERTED 2026-10-29 into
 % testALinkedMembershipConvertsAndRoundTrips. A linked reference that differs

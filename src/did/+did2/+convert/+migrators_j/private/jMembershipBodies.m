@@ -15,14 +15,18 @@ function bodies = jMembershipBodies(preBody, entries)
 %   V_eta_go_forward_class_audit.md): the relation's `method.term` is EMPTY:0000399
 %   "database ingestion" or EMPTY:0000400 "database linking", by `is_linked`
 %   (NDI ndi.dataset add_ingested_session / add_linked_session). A LINKED
-%   session's method.parameters hold its opener class (`session_creator`;
-%   variable EMPTY:0000401 "software class") and its path
-%   (`session_creator_input2`; variable NCIT:C47922 Pathname). An input that
-%   only restates the session's reference or id is dropped as a copy.
+%   session's method.parameters hold its path (`session_creator_input2`;
+%   variable NCIT:C47922 Pathname). An input that only restates the session's
+%   reference or id is dropped as a copy.
 %   An INGESTED session ([ingested session membership], Jess Haley,
 %   2026-10-26): its `session_reference` is dropped when it equals the session
-%   entity's local_identifier (did2.convert.sessionReferences), and its opener
-%   class is a "software class" parameter of the "database ingestion" method.
+%   entity's local_identifier (did2.convert.sessionReferences).
+%   NO OPENER CLASS IS WRITTEN (Decided by Jess Haley, 2026-12-16, did-schema
+%   did_v2_go_forward_class_audit.md [session membership stores no software
+%   class], amending [session opener inputs]): the only `session_creator`
+%   that converts is `ndi.session.dir`, and NDI opens every session with it,
+%   so no "software class" (EMPTY:0000401) parameter is written, linked or
+%   ingested. Until then it was a parameter of either method.
 %   A LINKED session's reference follows the same rule ([linked session
 %   reference follows the ingested rule], Jess Haley, 2026-10-27): dropped when
 %   it equals the session entity's local_identifier, else carried (carry-074).
@@ -195,26 +199,17 @@ for n = 1:3
         return;
     end
 end
+% [session membership stores no software class] (Jess Haley, 2026-12-16):
+% `creator` is ndi.session.dir here (any other was carried above) and is not
+% written
 if linked
     method = did2.convert.registeredTerm('EMPTY:0000400', 'database linking');
-    p = {};
-    if ~isempty(creator)
-        p{end+1} = did2.build.parameter( ...
-            did2.convert.registeredTerm('EMPTY:0000401', 'software class'), 'Text', creator);
-    end
     if ~isempty(path)
-        p{end+1} = did2.build.parameter( ...
-            did2.convert.registeredTerm('NCIT:C47922', 'Pathname'), 'Text', path);
-    end
-    if ~isempty(p); params = did2.build.list(p{:}); end
-else
-    % [ingested session membership] (Jess Haley, 2026-10-26): the creator class
-    % is a parameter of the "database ingestion" method
-    method = did2.convert.registeredTerm('EMPTY:0000399', 'database ingestion');
-    if ~isempty(creator)
         params = did2.build.list(did2.build.parameter( ...
-            did2.convert.registeredTerm('EMPTY:0000401', 'software class'), 'Text', creator));
+            did2.convert.registeredTerm('NCIT:C47922', 'Pathname'), 'Text', path));
     end
+else
+    method = did2.convert.registeredTerm('EMPTY:0000399', 'database ingestion');
 end
 end
 
