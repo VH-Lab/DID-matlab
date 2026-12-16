@@ -348,6 +348,10 @@ POST_PASSES = [
         ("bath_anchors_on_epoch_time", "  re-pointed at the epoch's time on its clock"),
         ("bath_anchors_carried_no_epoch_time", "  CARRIED (carry-157): the epoch has no one time on its clock"),
         ("bath_anchors_refused_invalid", "  refused: re-pointed anchor did not validate"),
+        # VH-Lab/DID-matlab#682: a carried bath's region part, kept while a
+        # document that stays names it, else dropped with the bath
+        ("bath_region_parts_kept_named_elsewhere", "  carried baths' region parts kept: another document names them"),
+        ("bath_region_parts_dropped_with_carry", "  carried baths' region parts dropped with the bath"),
         ("skipped_synthetic", "refused: synthetic whole_session_ id"),
         ("skipped_no_session_id", "refused: no base.session_id"),
         ("skipped_no_session_document", "refused: no session document"),
