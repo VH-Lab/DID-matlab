@@ -4408,7 +4408,10 @@ verifyEqual(testCase, char(m.term.node), 'EMPTY:0000400');
 p = m.parameters;
 if iscell(p); p = [p{:}]; end
 texts = arrayfun(@(x) char(x.text), p, 'UniformOutput', false);
-verifyEqual(testCase, sort(texts), sort({'ndi.session.dir', '/data/exp_demo'}), ...
+% no "software class" beside the Pathname: [session membership stores no
+% software class] (Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md) replaced the 'ndi.session.dir' this read
+verifyEqual(testCase, texts, {'/data/exp_demo'}, ...
     'the reference is not a parameter: it is the session entity''s local_identifier');
 % differs: carried, carry-074
 out = runJ({v1sessionDoc('member_sess_9', 'another_name'), v1});
