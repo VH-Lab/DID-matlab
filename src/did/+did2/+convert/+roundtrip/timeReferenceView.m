@@ -59,9 +59,22 @@ function [bodies, viewed] = timeReferenceView(bodies, others)
 %   cannot place is returned as given. An entity's type and an interaction's
 %   inline `time_reference` are read through did2.document.blockOf.
 %
+%   INDEX = did2.convert.roundtrip.timeReferenceView('-index', OTHERS) indexes
+%   OTHERS once (each id's first document, and the times each frame holds);
+%   passing INDEX as OTHERS gives the same result as passing OTHERS, without
+%   indexing OTHERS again. The whole-batch round trip calls the view once per
+%   source with the whole batch as OTHERS, so indexing it per call was
+%   sources x documents (VH-Lab/DID-matlab#685: on a Soph shard of 4,178
+%   sources and 28,617 documents, 818 s of a 1,031 s round trip).
+%
 %   See also did2.convert.roundtrip.check, did2.convert.roundtrip.wholeBatch,
 %            did2.build.datetimeReading.
 
+if ischar(bodies) && strcmp(bodies, '-index')
+    bodies = indexOf(others);
+    viewed = 0;
+    return;
+end
 if nargin < 2 || isempty(others)
     others = {};
 end
@@ -89,47 +102,55 @@ end
 if ~any(isTime) && ~hasEpoch && ~hasInline
     return;
 end
-pool = [reshape(bodies, 1, []), reshape(others, 1, [])];
-byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
-for k = 1:numel(pool)
-    id = idOf(pool{k});
-    if ~isempty(id) && ~isKey(byId, id)
-        byId(id) = k;
-    end
+% WHERE AN ID IS: in BODIES first, then in OTHERS (each id's first document,
+% as one index over [BODIES, OTHERS] answered); OTHERS indexed once by the
+% caller when it passes an index ('-index' above)
+if isstruct(others) && isfield(others, 'is_time_reference_index')
+    otherIndex = others;
+else
+    otherIndex = indexOf(others);
 end
+look = struct('bodies', {reshape(bodies, 1, [])}, 'byId', idIndex(bodies), ...
+    'others', {otherIndex.docs}, 'othersById', otherIndex.byId);
 % THE TIME MODEL'S EPOCHS NAME NO TIME ([times are linked from the time, not
 % the epoch], Jess Haley, 2026-12-02): today an epoch holds its devices'
 % extents by `time_reference_id`; an epoch in BODIES that names none is given
 % back an edge to each time in the batch framed by it that has a reading and
 % a clock owner (did2.convert.epochTime's extents), as today's epochMint
 % wrote them
+% (the times BODIES frame, in order, then those OTHERS frame that BODIES do
+% not: the order one pass over [BODIES, OTHERS] gave)
 framedBy = containers.Map('KeyType', 'char', 'ValueType', 'any');
-for k = 1:numel(pool) * hasEpoch
-    if ~isNewTime(pool{k}); continue; end
-    f = edges(pool{k}, 'frame_id');
-    if ~isscalar(f) || isempty(edges(pool{k}, 'clock_owner_id')) || ~hasReading(pool{k})
-        continue;
-    end
-    id = idOf(pool{k});
-    if isKey(framedBy, f{1})
-        if ~any(strcmp(framedBy(f{1}), id)); framedBy(f{1}) = [framedBy(f{1}), {id}]; end
-    else
-        framedBy(f{1}) = {id};
-    end
+otherFramedBy = containers.Map('KeyType', 'char', 'ValueType', 'any');
+if hasEpoch
+    framedBy = framedIndex(bodies);
+    otherFramedBy = otherIndex.framedBy;
 end
 for k = 1:numel(bodies)
     b = bodies{k};
-    if ~isstruct(b) || isempty(did2.document.blockOf(b, 'entity')) || ~isKey(framedBy, idOf(b)) ...
+    if ~isstruct(b) || isempty(did2.document.blockOf(b, 'entity')) ...
             || ~isempty(edges(b, 'time_reference_id')) || ~strcmp(entityKind(b), 'epoch')
         continue;
     end
-    for t = framedBy(idOf(b))
+    id = idOf(b);
+    framed = {};
+    if isKey(framedBy, id)
+        framed = framedBy(id);
+    end
+    if isKey(otherFramedBy, id)
+        more = otherFramedBy(id);
+        framed = [framed, more(~ismember(more, framed))]; %#ok<AGROW>
+    end
+    if isempty(framed)
+        continue;
+    end
+    for t = framed
         b = addEdge(b, 'time_reference_id', t{1});
     end
     bodies{k} = b;
 end
 for k = find(isTime)
-    [v, ok] = viewOf(nestedTime(bodies{k}), pool, byId);
+    [v, ok] = viewOf(nestedTime(bodies{k}), look);
     if ok
         bodies{k} = v;
         viewed = viewed + 1;
@@ -221,7 +242,7 @@ tf = isstruct(b) && isscalar(b) && isfield(b, 'document_class') ...
     && strcmp(char(b.document_class.class_name), 'time_reference');
 end
 
-function [b, ok] = viewOf(b, pool, byId)
+function [b, ok] = viewOf(b, look)
 ok = false;
 value = struct();
 if isfield(b, 'time_reference') && isstruct(b.time_reference) && isscalar(b.time_reference) ...
@@ -266,10 +287,10 @@ elseif kindOf(s) == "seconds" && (isempty(e) || kindOf(e) == "seconds")
     if isempty(o) && isscalar(frames)
         o = frames;
     end
-    if ~isscalar(o) || ~isKey(byId, o{1})
+    if ~isscalar(o) || isempty(docOf(look, o{1}))
         return;
     end
-    switch entityKind(pool{byId(o{1})})
+    switch entityKind(docOf(look, o{1}))
         case 'epoch';  clock = 'dev_local_time';
         case 'device'; clock = 'dev_global_time';
         otherwise;     return;
@@ -282,7 +303,7 @@ elseif kindOf(s) == "seconds" && (isempty(e) || kindOf(e) == "seconds")
     end
     referent = o{1};
 elseif kindOf(s) == "datetime" && (isempty(e) || kindOf(e) == "datetime") ...
-        && (isempty(frames) || any(strcmp(frameKindOf(frames, pool, byId), {'session', 'dataset'})))
+        && (isempty(frames) || any(strcmp(frameKindOf(frames, look), {'session', 'dataset'})))
     % a date framed by the session (or by nothing): today's
     % absolute_time_reference (a treatment's onset and offset,
     % +migrators_j/private/jTreatmentAnchor.m): the text as v1 wrote it is
@@ -319,7 +340,7 @@ elseif kindOf(s) == "datetime" && (isempty(e) || kindOf(e) == "datetime")
 else
     return;
 end
-frameKind = frameKindOf(frames, pool, byId);
+frameKind = frameKindOf(frames, look);
 owner = edges(b, 'clock_owner_id');
 if ~(isempty(s) && isempty(e)) && strcmp(frameKind, 'epoch') && isscalar(owner)
     % a device's extent on the epoch (did2.convert.epochTime): today's
@@ -449,11 +470,62 @@ if isstruct(b) && isscalar(b) && ~isempty(did2.document.idOf(b))
 end
 end
 
-function k = frameKindOf(frames, pool, byId)
+function k = frameKindOf(frames, look)
 k = '';
-if isscalar(frames) && isKey(byId, frames{1})
-    k = entityKind(pool{byId(frames{1})});
+if isscalar(frames) && ~isempty(docOf(look, frames{1}))
+    k = entityKind(docOf(look, frames{1}));
 end
+end
+
+function d = docOf(look, id)
+% The first document with ID: in BODIES, else in OTHERS; [] when none.
+d = [];
+if isKey(look.byId, id)
+    d = look.bodies{look.byId(id)};
+elseif isKey(look.othersById, id)
+    d = look.others{look.othersById(id)};
+end
+end
+
+function m = idIndex(docs)
+% containers.Map id -> position of the first document with that id.
+m = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = 1:numel(docs)
+    id = idOf(docs{k});
+    if ~isempty(id) && ~isKey(m, id)
+        m(id) = k;
+    end
+end
+end
+
+function m = framedIndex(docs)
+% containers.Map frame id -> the ids of the times it frames that have a
+% reading and a clock owner, in DOCS order, each once.
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(docs)
+    if ~isNewTime(docs{k}); continue; end
+    f = edges(docs{k}, 'frame_id');
+    if ~isscalar(f) || isempty(edges(docs{k}, 'clock_owner_id')) || ~hasReading(docs{k})
+        continue;
+    end
+    id = idOf(docs{k});
+    if isKey(m, f{1})
+        if ~any(strcmp(m(f{1}), id)); m(f{1}) = [m(f{1}), {id}]; end
+    else
+        m(f{1}) = {id};
+    end
+end
+end
+
+function x = indexOf(others)
+% OTHERS indexed once: its documents, each id's first, and the times each
+% frame holds.
+if isempty(others)
+    others = {};
+end
+others = reshape(others, 1, []);
+x = struct('is_time_reference_index', true, 'docs', {others}, ...
+    'byId', idIndex(others), 'framedBy', framedIndex(others));
 end
 
 function c = absoluteCell(t)
