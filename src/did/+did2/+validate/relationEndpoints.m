@@ -7,8 +7,10 @@ function report = relationEndpoints(docs, opts)
 %   relations whose child, parent or relata have an entity type their
 %   did-schema relation_bindings row does not allow (VH-Lab/DID-matlab#642).
 %   It QUARANTINES NOTHING and raises nothing, whatever strictMode
-%   'RelationEndpointTypes' says: the switch is disarmed by default and
-%   arming it is the team's call, taken from this count.
+%   'RelationEndpointTypes' says. That switch is armed by default ([relation
+%   endpoints checked on build], Jess Haley, 2026-12-15, taken from this
+%   count) and refuses at build time, where did2.build is handed the
+%   endpoints; this census still counts the whole final set.
 %
 %   DOCS: did2.document objects or body structs (cell or array).
 %   Options:
