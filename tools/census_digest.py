@@ -1190,7 +1190,6 @@ POST_PASSES = [
         # and the per-class `_seen` rows BESIDE the folds. A name resolving to
         # zero or to several systems is a refusal, per rule and per name,
         # never a mint.
-        ("acquisition_systems_indexed", "acquisition_system documents indexed"),
         ("syncrules_seen", "syncrule documents left by pass 1"),
         ("syncrule_filefind_seen", "  of which filefind"),
         ("syncrule_channel_rule_seen", "  of which commonTriggers / randomPulses"),
