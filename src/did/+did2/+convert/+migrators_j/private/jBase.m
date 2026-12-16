@@ -30,11 +30,11 @@ function b = jBase(id, sessionId, datestamp)
 %   ---------------------------------------------------------------------
 %   WHAT THIS IS NOT
 %   ---------------------------------------------------------------------
-%   It is NOT the place the did_v1 -> V_eta field rename happens. `datestamp`
-%   is renamed on the way OUT, once, for every body including passthroughs --
-%   see did2.convert.v1_to_v2/renameOutboundBaseFields. Doing it here would
-%   cover only the bodies migrators construct, and would silently miss every
-%   document that passes through untouched.
+%   It is NOT where a converted document's creation time is written: each
+%   migrator writes its flat document's top-level `creation_timestamp`
+%   (jStamp). A v1 document a migrator returns unchanged keeps
+%   `base.datestamp`: it is handed on exactly as v1 wrote it (Decided by Jess
+%   Haley, 2026-12-16 [unchanged passthroughs are v1 as written]).
 %
 %   STATUS: NOT VERIFIED BY EXECUTION. There is no MATLAB in the authoring
 %   environment, so not one line below has been run.

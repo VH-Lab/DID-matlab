@@ -849,10 +849,26 @@ end
 isRecord = cellfun(@did2.convert.isFileReferenceClass, classes);   % both spellings
 report.store_records_seen = sum(isRecord);
 % [carried file references are not folded] (Jess Haley, 2026-10-27): a record
-% pass 1 carried as v1 is stamped 'did_v1'
+% pass 1 carried as v1 is not folded. Pass 1 hands an unchanged record on as
+% v1 as well, stamped did_v1 ([unchanged passthroughs are v1 as written], Jess
+% Haley, 2026-12-16), so the stamp cannot tell a carried record from one
+% handed on to this fold: pass 1's per-source record can
+% (result.source_outputs, `carried`), as for a generic_file above. A result
+% with no such record (one built by hand) is read by the stamp, as before.
 isCarriedRecord = false(1, n);
+hasSourceRecord = isfield(result, 'source_outputs') && isstruct(result.source_outputs) ...
+    && isfield(result.source_outputs, 'carried');
+carriedSourceIds = {};
+if hasSourceRecord
+    so = result.source_outputs;
+    carriedSourceIds = cellfun(@char, {so([so.carried]).id}, 'UniformOutput', false);
+end
 for k = find(isRecord)
-    isCarriedRecord(k) = did2.schema.isV1Stamp(bodies{k}, 'Explicit', true);
+    if hasSourceRecord
+        isCarriedRecord(k) = ~isempty(docIds{k}) && any(strcmp(docIds{k}, carriedSourceIds));
+    else
+        isCarriedRecord(k) = did2.schema.isV1Stamp(bodies{k}, 'Explicit', true);
+    end
 end
 report.store_records_carried_as_v1 = sum(isCarriedRecord);
 
@@ -1931,11 +1947,12 @@ end
 
 function ts = creationTime(body)
 %CREATIONTIME The document's creation time, EITHER VINTAGE.
-%   V_eta renamed `base.datestamp` -> `base.creation_timestamp` (did-schema,
-%   signed 2026-08-13) and the rename is applied OUTBOUND, inside
-%   did2.convert.v1_to_v2 (renameOutboundBaseFields, v1_to_v2.m:272). Every
-%   batch post-pass runs AFTER that, so the bodies reaching this file carry
-%   the NEW key while a pre-migration body carries the old one.
+%   A flat v2 document keeps it at its top level, `creation_timestamp`; a v1
+%   document (carried, or handed on unchanged as v1 wrote it) keeps it as
+%   `base.datestamp`. Pass 1 renames nothing in a v1 `base` any more (Decided
+%   by Jess Haley, 2026-12-16 [unchanged passthroughs are v1 as written];
+%   did-schema#569), so no body reaching this file has a
+%   `base.creation_timestamp`.
 %
 %   Reading only `datestamp` returned '' on every migrated document and the
 %   caller then substituted a default -- a WRONG timestamp on a valid-looking
@@ -1961,16 +1978,9 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
-% serves carried did_v1 documents (`base.datestamp`, did-schema#556); the
-% `base.creation_timestamp` read is an in-memory working shape (did-schema
-% [no nested v2 governs stored documents], Jess Haley, 2026-12-15;
-% flat rewrite: did-schema#569): an emitted body's renamed `base` still
-% reaches it (CI run 49087106465)
-for name = {'creation_timestamp', 'datestamp'}
-    f = name{1};
-    if isfield(body.base, f) && ~isempty(body.base.(f))
-        ts = body.base.(f);
-        return;
-    end
+% a did_v1 document: carried, or handed on unchanged ([unchanged
+% passthroughs are v1 as written])
+if isfield(body.base, 'datestamp') && ~isempty(body.base.datestamp)
+    ts = body.base.datestamp;
 end
 end

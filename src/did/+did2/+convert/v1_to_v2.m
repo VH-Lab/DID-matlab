@@ -30,7 +30,13 @@ function result = v1_to_v2(v1Bodies, options)
 %        way, exactly as v1 wrote them, stamped did_v1 (Decided by Jess
 %        Haley, 2026-11-03 [handed-on are v1 as written]); what the batch
 %        passes leave unconverted is carried at the end of the batch
-%        ([handed-on classes carried at the end] (1), 2026-11-02).
+%        ([handed-on classes carried at the end] (1), 2026-11-02). So is
+%        EVERY v1 document a migrator returns unchanged, whatever its class
+%        (`ontologyLabel`, `fileReference`, `imageStack`, ...): its
+%        `datestamp` is not renamed, its `session_id` is not dropped and it
+%        is not stamped did_v2 (Decided by Jess Haley, 2026-12-16
+%        [unchanged passthroughs are v1 as written], did-schema
+%        did_v2_go_forward_class_audit.md).
 %     4. a section-only class standing alone (did2.convert.sectionOnlyClasses:
 %        `app`, `calculator`, `epochid`, `ngrid`, `geneExpression`,
 %        `imageStack_parameters`, ...; checked before every other route):
@@ -360,16 +366,12 @@ batchRigPlans = did2.convert.rigPlans();
 did2.convert.deferredElementTypes('reset');
 did2.convert.deferredElementTypes('load', bodies);
 
-% Asked ONCE per call, of the schema the documents validate against: does
-% `base` declare `session_id` as an edge (did-schema
-% V_eta_relation_inheritance_plan.md, 2026-10-20) or as the field it always
-% was? See renameOutboundBaseFields.
-sessionEdge = outboundSchemaCache(options.SchemaCache).sessionIdIsEdge();
 % [session membership is stated, not stored] (Decided by Jess Haley,
 % 2026-11-30): on a flat schema whose root declares no `session_id`
 % (did2.schema.cache/sessionIsStated) a v2 body carries no session id; a
-% document carried whole as v1 keeps its `base.session_id`, which the session
-% index reads. See renameOutboundBaseFields.
+% document carried or handed on whole as v1 keeps its `base.session_id`,
+% which the session index reads. Asked ONCE per call. See
+% dropOutboundSessionId.
 sessionStated = outboundSchemaCache(options.SchemaCache).sessionIsStated();
 % THE TIME MODEL'S SHARED TIMES (did-schema #306, step 3): on a schema that
 % declares the time model (did2.convert.timeModel), a time several sources
@@ -434,6 +436,11 @@ handOnNames = {};
 handOnValues = [];
 handOnTargetNames = {};
 handOnTargetValues = [];
+% the other v1 documents a migrator returned unchanged, handed on as v1 as
+% written ([unchanged passthroughs are v1 as written], Jess Haley,
+% 2026-12-16), by class
+unchangedNames = {};
+unchangedValues = [];
 % THE v1 NAME CHECK, MEASURED ([v1 name goes to the class's own name field],
 % Jess Haley, 2026-10-27): of the converted sources the check below reads (the
 % denominator), how many hold a non-empty v1 name, how many of those were
@@ -862,6 +869,21 @@ for k = 1:numel(bodies)
                     laterStep = true;
                     [handOnNames, handOnValues] = bumpClassCounter( ...
                         handOnNames, handOnValues, className);
+                elseif passedThrough && ~carried && ~laterStep
+                    % ANY OTHER v1 DOCUMENT ITS MIGRATOR RETURNED UNCHANGED
+                    % (`ontologyLabel`, `fileReference`, `imageStack`, ...):
+                    % handed on exactly as v1 wrote it too, stamped did_v1,
+                    % not validated against v2, recorded as a passthrough
+                    % (Decided by Jess Haley, 2026-12-16 [unchanged
+                    % passthroughs are v1 as written]: "pass 1 hands every
+                    % unchanged v1 document on exactly as v1 wrote it, as
+                    % [handed-on are v1 as written] does"). Its `datestamp`
+                    % and `session_id` stay where v1 wrote them, and NDI's
+                    % last step (ndi.migrate.internal.carryUnchangedAsV1)
+                    % finds it unchanged and stores its v1 source, as before.
+                    laterStep = true;
+                    [unchangedNames, unchangedValues] = bumpClassCounter( ...
+                        unchangedNames, unchangedValues, className);
                 end
             elseif did2.validate.isFragment(v2Bodies, 'SchemaCache', options.SchemaCache)
                 % PHASE 1 REPORT-ONLY: the FRAGMENT mode. See countFragments.
@@ -884,9 +906,11 @@ for k = 1:numel(bodies)
             % ingested-epoch clock lift, reached only by test fixtures that add
             % an `epoch_id` edge) hands that source on as the v1 document it is,
             % stamped did_v1 and never validated against v2, exactly as when it
-            % is returned alone; the added documents are v2.
+            % is returned alone; the added documents are v2. Any other class's
+            % migrator that does the same hands its source on the same way
+            % ([unchanged passthroughs are v1 as written], Jess Haley,
+            % 2026-12-16: "every unchanged v1 document").
             sourceKept = ~carried && ~laterStep && numel(v2Bodies) > 1 ...
-                && any(strcmp(className, HAND_ON_CLASSES)) ...
                 && isequaln(v2Bodies{bi}, preBody);
             if carried || laterStep || sourceKept
                 % A CARRIED DOCUMENT IS v1 END TO END ([generic stage is
@@ -906,7 +930,9 @@ for k = 1:numel(bodies)
                 % V_eta ([ensemble and generic_file checked as v1]); so is a
                 % document handed on to a batch pass (HAND_ON_CLASSES; its
                 % migrator checked it against the template, jRawAccount)
-                % ([handed-on are v1 as written]).
+                % ([handed-on are v1 as written]), and so is every other v1
+                % document a migrator returned unchanged ([unchanged
+                % passthroughs are v1 as written]).
                 outBody = v2Bodies{bi};
                 if isfield(outBody, 'document_class') && isstruct(outBody.document_class)
                     outBody.document_class.schema_version = 'did_v1';
@@ -918,7 +944,7 @@ for k = 1:numel(bodies)
                 % the end] (2)): each migrator emits its complete document, and
                 % one that does not fails validation below.
                 outBody = v2Bodies{bi};
-                outBody = renameOutboundBaseFields(outBody, options.TargetVersion, sessionEdge, sessionStated);
+                outBody = dropOutboundSessionId(outBody, options.TargetVersion, sessionStated);
                 if isfield(outBody, 'document_class') ...
                         && isstruct(outBody.document_class)
                     % the STAMP, not the set name TargetVersion (Jess Haley,
@@ -1171,7 +1197,9 @@ result.summary = struct( ...
     'handed_on_as_v1', struct('bodies_handed_on', sum(handOnValues), ...
         'by_class', buildByClassTable(handOnNames, handOnValues), ...
         'already_target_handed_on', sum(handOnTargetValues), ...
-        'already_target_by_class', buildByClassTable(handOnTargetNames, handOnTargetValues)), ...
+        'already_target_by_class', buildByClassTable(handOnTargetNames, handOnTargetValues), ...
+        'unchanged_handed_on', sum(unchangedValues), ...
+        'unchanged_by_class', buildByClassTable(unchangedNames, unchangedValues)), ...
     'v1_name', struct('sources_inspected', v1NameInspected, ...
         'with_v1_name', v1NameWithName, ...
         'statement_carried', v1NameStatementCarried, ...
@@ -1648,60 +1676,31 @@ if isempty(cache)
 end
 end
 
-function body = renameOutboundBaseFields(body, targetVersion, sessionEdge, sessionStated)
-%RENAMEOUTBOUNDBASEFIELDS did_v1 `base` field names -> their V_eta spellings.
+function body = dropOutboundSessionId(body, targetVersion, sessionStated)
+%DROPOUTBOUNDSESSIONID A v2 body leaves pass 1 with no stored session id.
 %
-%   ONE PLACE, ON THE WAY OUT, FOR EVERY BODY. This runs on each emitted body
-%   immediately before validation, which is the only point in the pipeline that ALL documents pass through -- the ones a
-%   migrator constructed, the ones a 1->N split produced, and the passthroughs
-%   that no migrator touched at all.
-%
-%   ---------------------------------------------------------------------
-%   WHY NOT AT THE 65 CONSTRUCTION SITES, AND WHY NOT INBOUND
-%   ---------------------------------------------------------------------
-%   The obvious version of this change is to rename the field wherever a
-%   `base` block is built. That is 65+ sites, and it MISSES EVERY PASSTHROUGH:
-%   a document with no migrator still carries a `base` block, still validates
-%   against a V_eta tombstone, and would still be carrying the old field name.
-%
-%   The other obvious version was the inbound rename pass (universalRenames,
-%   deleted with [migrators read raw v1]) -- but that ran before the migrators. Renaming
-%   there would break every migrator that reads `baseField(preBody,
-%   'datestamp')`, and it would break them SILENTLY: the read returns empty,
-%   the caller falls back to the sentinel, and the document validates carrying
-%   a fabricated creation time. Nothing counts that. Doing it outbound means
-%   migrators keep reading and writing did_v1 spelling internally and NOT ONE
-%   of them needed to change.
-%
-%   THE FAILURE MODE IS LOUD BY CONSTRUCTION. If this function ever fails to
-%   reach a body, that body keeps `base.datestamp` -- an undeclared field
-%   under V_eta -- and quarantines. The dangerous direction (a silently
-%   wrong timestamp) is not reachable from here.
-%
-%   STATUS: NOT VERIFIED BY EXECUTION -- no MATLAB in the authoring
-%   environment.
-%
-%   `session_id` -> THE `session_id` EDGE, when SESSIONEDGE (the loaded `base`
-%   declares the edge: did-schema V_eta_relation_inheritance_plan.md,
-%   2026-10-20). The same argument as `datestamp`: every body, constructed or
-%   passed through, carries the v1 field until here, and every migrator keeps
-%   reading and writing it. The edge's target is the session (or dataset)
-%   entity, whose base.id IS the session id (migrators_j.session re-ids the
-%   session document to make that true), so the value moves unchanged. A body
-%   with no field (already moved, or built on the edge shape) is left as it is,
-%   so a batch pass may send its bodies back through here.
+%   ONE PLACE, ON THE WAY OUT, FOR EVERY CONVERTED BODY (every body that is
+%   not carried or handed on as v1), immediately before validation.
 %
 %   `session_id` -> NOTHING, when SESSIONSTATED (a flat schema whose root
 %   declares no `session_id`: did2.schema.cache/sessionIsStated; Decided by
-%   Jess Haley, 2026-11-30 [session membership is stated, not stored]): the
-%   v1 field and any `session_id` edge are removed, and the document's
-%   sessions come from its stated links (did2.database.deriveSessionMembership).
-%   The id it had is noted in did2.convert.sessionLedger under the body's
-%   id, for the batch passes (did2.convert.sessionOf); never in the body.
+%   Jess Haley, 2026-11-30 [session membership is stated, not stored]): any
+%   `session_id` edge is removed, and the document's sessions come from its
+%   stated links (did2.database.deriveSessionMembership). The id it had is
+%   noted in did2.convert.sessionLedger under the body's id, for the batch
+%   passes (did2.convert.sessionOf); never in the body.
+%
+%   NO NESTED `base` IS READ OR WRITTEN HERE. This step used to rename a
+%   `base` block's `datestamp` to `creation_timestamp` and move or drop its
+%   `session_id`. The bodies that still reached it with a v1 `base` were the
+%   v1 documents a migrator returned unchanged; they are now handed on
+%   exactly as v1 wrote it, stamped did_v1, and never come here (Decided by
+%   Jess Haley, 2026-12-16 [unchanged passthroughs are v1 as written];
+%   did-schema#569, [no nested v2 governs stored documents]). A converted
+%   body is flat: its creation time is a top-level field its migrator wrote.
 arguments
     body
     targetVersion (1,:) char
-    sessionEdge (1,1) logical = false
     sessionStated (1,1) logical = false
 end
 if ~did2.convert.isV2Set(targetVersion)
@@ -1712,38 +1711,15 @@ if sessionStated
     % passes that group by session (did2.convert.sessionOf)
     did2.convert.sessionLedger('record', did2.document.idOf(body), ...
         did2.schema.cache.sessionIdOf(body));
-    body = dropSessionId(body);
-end
-if ~isfield(body, 'base') || ~isstruct(body.base) || ~isscalar(body.base)
-    return;
-end
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
-if sessionEdge && isfield(body.base, 'session_id')
-    body = moveSessionIdToEdge(body);
-end
-% `datestamp` -> `creation_timestamp`. `<noun>_<kind>` is the measured house
-% style (13 `_name`, 11 `_time`, 10 `_type`, 5 `_id`; 0 bare participles in
-% 472 field names), and the kind word is `_timestamp` rather than `_time`
-% because all 22 existing `_time`/`_times` fields are NUMERIC -- offsets and
-% durations in seconds, never wall-clock instants.
-if isfield(body.base, 'datestamp')
-    if ~isfield(body.base, 'creation_timestamp')
-        body.base.creation_timestamp = body.base.datestamp;
-    end
-    body.base = rmfield(body.base, 'datestamp');
+    body = dropSessionIdEdge(body);
 end
 end
 
-function body = dropSessionId(body)
-%DROPSESSIONID A v2 body with no session id: no `base.session_id` (a body
-%   a migrator wrote with a v1 `base` block) and no `session_id` edge.
-%   [session membership is stated, not stored]. A top-level field is left
+function body = dropSessionIdEdge(body)
+%DROPSESSIONIDEDGE A v2 body with no `session_id` edge
+%   ([session membership is stated, not stored]). A top-level field is left
 %   alone: a flat class may declare a field of that name, and an undeclared
 %   one fails validation.
-if isfield(body, 'base') && isstruct(body.base) && isscalar(body.base) ...
-        && isfield(body.base, 'session_id')
-    body.base = rmfield(body.base, 'session_id');
-end
 if ~isfield(body, 'depends_on') || isempty(body.depends_on)
     return;
 end
@@ -1758,74 +1734,6 @@ if iscell(deps)
 elseif isstruct(deps) && isfield(deps, 'name')
     body.depends_on = deps(~arrayfun(@(d) strcmp(char(d.name), 'session_id'), deps));
 end
-end
-
-function body = moveSessionIdToEdge(body)
-%MOVESESSIONIDTOEDGE `base.session_id` -> the `session_id` depends_on edge.
-%   The field is the authority: a `session_id` edge already on the body is
-%   replaced by it, not kept beside it (base declares the edge once, and an
-%   epoch minted by did2.convert.epochMint carries one naming the session
-%   document, which on this shape is the same id). An empty field is removed
-%   and writes no edge -- the validator then reports the required edge as
-%   missing, which is the honest outcome for a document with no session.
-%
-%   The other edges are left exactly as they are, in order and with their key
-%   spelling; the new entry goes LAST and takes the spelling of the entries
-%   beside it (`value` on a raw
-%   migrator body, `document_id` on one the builder wrote), so a struct array
-%   stays one struct array.
-sid = char(body.base.session_id);
-body.base = rmfield(body.base, 'session_id');
-if ~isfield(body, 'depends_on') || isempty(body.depends_on)
-    deps = struct('name', {}, 'document_id', {});
-else
-    deps = body.depends_on;
-end
-if iscell(deps)
-    keep = true(1, numel(deps));
-    for k = 1:numel(deps)
-        keep(k) = ~(isstruct(deps{k}) && isfield(deps{k}, 'name') ...
-            && strcmp(char(deps{k}.name), 'session_id'));
-    end
-    deps = deps(keep);
-    if ~isempty(sid)
-        deps = [reshape(deps, 1, []), {struct('name', 'session_id', 'document_id', sid)}];
-    end
-    body.depends_on = deps;
-    return;
-end
-if isempty(deps)
-    if ~isempty(sid)
-        body.depends_on = struct('name', 'session_id', 'document_id', sid);
-    else
-        body.depends_on = struct('name', {}, 'document_id', {});
-    end
-    return;
-end
-names = fieldnames(deps);
-key = 'document_id';
-for candidate = {'document_id', 'value', 'id'}
-    if any(strcmp(names, candidate{1}))
-        key = candidate{1};
-        break;
-    end
-end
-for f = {'name', key}
-    if ~any(strcmp(names, f{1}))
-        [deps.(f{1})] = deal('');   % a shape with no such key gains it, empty
-        names{end+1} = f{1}; %#ok<AGROW>
-    end
-end
-deps = deps(~arrayfun(@(d) strcmp(char(d.name), 'session_id'), deps));
-if isempty(sid)
-    body.depends_on = deps;
-    return;
-end
-entry = cell2struct(repmat({''}, numel(names), 1), names, 1);
-entry = orderfields(entry, deps);
-entry.name = 'session_id';
-entry.(key) = sid;
-body.depends_on = [reshape(deps, 1, []), entry];
 end
 
 function ts = currentUTCTimestamp()

@@ -70,20 +70,30 @@ verifyEqual(testCase, did2.schema.cache.sessionIdOf(struct('base', struct('id', 
 verifyEqual(testCase, did2.schema.cache.sessionIdOf(did2.document(edgeOnly)), 'e1');
 end
 
-% ---- did2.convert.v1_to_v2: the field moves onto the edge on the way out ---------
+% ---- did2.convert.v1_to_v2: no nested `base` is read on the way out -----------
 
-function testOnTheEdgeShapeTheFieldBecomesTheEdge(testCase)
+% CHANGED 2026-12-16. Three tests here pinned pass 1's outbound move of a
+% nested `base.session_id` onto the `session_id` edge (the field became the
+% edge, a stale edge was replaced, a moved body passed through again). The only
+% bodies that still reached that move with a v1 `base` were v1 documents a
+% migrator returned unchanged, and those are now handed on exactly as v1 wrote
+% them, stamped did_v1 (Decided by Jess Haley, 2026-12-16 [unchanged
+% passthroughs are v1 as written], did-schema did_v2_go_forward_class_audit.md;
+% the in-memory nested shape goes under [no nested v2 governs stored
+% documents], did-schema#569). The move is deleted with them, so the test pins
+% that the outbound step leaves a nested `base` alone.
+
+function testTheOutboundStepReadsNoNestedBase(testCase)
 useShape(testCase, 'edge');
 out = runJ(passthroughV1('sess_A', struct('name', 'thing_id', 'value', 't1')));
 assertEqual(testCase, numel(out.migrated), 1, 'nothing emitted');
 s = out.migrated{1}.toStruct();
-verifyFalse(testCase, isfield(s.base, 'session_id'), ...
-    'base.session_id survived beside the session_id edge');
-verifyEqual(testCase, edgeTargets(s, 'session_id'), {'sess_A'});
+verifyEqual(testCase, s.base.session_id, 'sess_A', ...
+    'the outbound step moved a nested base.session_id');
+verifyEmpty(testCase, edgeTargets(s, 'session_id'), ...
+    'the outbound step wrote a session_id edge from a nested base');
 verifyEqual(testCase, edgeTargets(s, 'thing_id'), {'t1'}, ...
     'the document''s other edges must be carried unchanged');
-verifyEqual(testCase, out.migrated{1}.get('base.session_id'), 'sess_A', ...
-    'did2.document.get answers base.session_id from the edge');
 end
 
 function testOnTheFieldShapeNothingMoves(testCase)
@@ -93,27 +103,6 @@ assertEqual(testCase, numel(out.migrated), 1, 'nothing emitted');
 s = out.migrated{1}.toStruct();
 verifyEqual(testCase, s.base.session_id, 'sess_A');
 verifyEmpty(testCase, edgeTargets(s, 'session_id'));
-end
-
-function testAStaleSessionEdgeIsReplacedNotDoubled(testCase)
-% an epoch minted by did2.convert.epochMint carries a session_id edge naming the
-% session document; the field is the authority and there is one edge after
-useShape(testCase, 'edge');
-out = runJ(passthroughV1('sess_A', struct('name', 'session_id', 'value', 'stale')));
-s = out.migrated{1}.toStruct();
-verifyEqual(testCase, edgeTargets(s, 'session_id'), {'sess_A'});
-end
-
-function testAMovedDocumentPassesThroughAgainUnchanged(testCase)
-% the batch passes send their bodies back through v1_to_v2: a body already on
-% the edge shape must come out as it went in
-useShape(testCase, 'edge');
-first = runJ(passthroughV1('sess_A', struct('name', 'thing_id', 'value', 't1')));
-again = runJ(first.migrated{1}.toStruct());
-assertEqual(testCase, numel(again.migrated), 1, 'nothing emitted on the second pass');
-s = again.migrated{1}.toStruct();
-verifyFalse(testCase, isfield(s.base, 'session_id'));
-verifyEqual(testCase, edgeTargets(s, 'session_id'), {'sess_A'});
 end
 
 % ---- the session entity takes its session id as its id ------------------------
