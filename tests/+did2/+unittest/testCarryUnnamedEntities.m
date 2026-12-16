@@ -120,8 +120,10 @@ function testASubjectOrRigThatStatesItsSessionIsNotCarried(testCase)
 % states its session] (Jess Haley, 2026-12-11): an organism or a rig's device
 % that is the child of a "participates in" (RO:0000056) relation has a
 % stated session and is not carried, though no interaction names it; the
-% rest of the batch is decided as before. Both layouts.
-for flat = [false, true]
+% rest of the batch is decided as before. The flat layout (UPDATED
+% 2026-12-16: both layouts until [no nested v2 governs stored documents],
+% Jess Haley, 2026-12-15, replaced the nested v2 one; did-schema#569).
+for flat = true
     [result, v1, sessionOf, sessions] = fixture(flat);
     result.migrated = [result.migrated, { ...
         doc('ent_6', {'entity'}, {}, 'organism', flat), ...
@@ -149,9 +151,13 @@ end
 % ===================== the fixture =============================================
 
 function [result, v1, sessionOf, sessions] = fixture(flat)
-% FLAT true builds the v2 documents in the flat shape (see doc)
+% FLAT true builds the v2 documents in the flat shape (see doc), the
+% default (UPDATED 2026-12-16: the default was the nested v2 shape, which
+% [no nested v2 governs stored documents] (Jess Haley, 2026-12-15, did-schema
+% did_v2_go_forward_class_audit.md) replaced; did2.document.entityTypeOf reads
+% a flat entity only, did-schema#569)
 if nargin < 1
-    flat = false;
+    flat = true;
 end
 ent = {'entity'};
 obs = {'observation', 'interaction', 'statement'};
@@ -188,9 +194,10 @@ end
 function d = doc(id, chain, edgePairs, typeName, flat)
 % FLAT: the switch's shape (did-schema #414): top-level id and
 % document_creation_timestamp, the entity's type as top-level entity_type, no
-% base or entity block, no session stored. Otherwise the nested shape.
+% base or entity block, no session stored, the default (UPDATED 2026-12-16,
+% as fixture above). Otherwise the nested shape.
 if nargin < 5
-    flat = false;
+    flat = true;
 end
 b = struct();
 supers = struct('class_name', chain(2:end), 'class_version', '1.0.0');

@@ -50,7 +50,7 @@ cloud = ent('o2', 'organization', '', '');
 % renames for consistency]); UPDATED 2026-12-15: the stub cache here used to
 % make did2.schema.renamedField fall back to the old name, a fallback that
 % served only did-schema 8f79be1d and is gone ([configuration shape removed])
-cloud.entity.global_identifiers = {'ndicloud:649b1b1bea20f31db68d4f9f'};
+cloud.global_identifiers = {'ndicloud:649b1b1bea20f31db68d4f9f'};
 neither = ent('o3', 'organization', '', '');
 rep = did2.validate.entityRequires({named, cloud, neither}, 'SchemaCache', c);
 r = row(rep, 'organization', 'name|global_identifiers');
@@ -75,20 +75,26 @@ c = struct('bindingRegistry', struct('entity_type_bindings', ...
 end
 
 function b = ent(id, typ, lid, nm)
+% a FLAT entity, as every v2 document is (UPDATED 2026-12-16: this fixture
+% was a nested v2 body, `base` and `entity` blocks, a shape [no nested v2
+% governs stored documents] (Jess Haley, 2026-12-15, did-schema
+% did_v2_go_forward_class_audit.md) replaced; did-schema#569)
 b = struct();
 b.document_class = struct('class_name', 'entity', 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+    'superclasses', struct('class_name', 'document', 'class_version', '1.0.0'));
 b.depends_on = struct('name', {}, 'value', {});
-b.base = struct('id', id, 'session_id', 's', 'datestamp', '2024-01-01T00:00:00.000Z');
-b.entity = struct('type', struct('node', '', 'name', typ), 'name', nm, ...
-    'local_identifier', lid);
+b.id = id;
+b.document_creation_timestamp = '2024-01-01T00:00:00.000Z';
+b.entity_type = struct('node', '', 'name', typ);
+b.name = nm;
+b.local_identifier = lid;
 end
 
 function b = nonEntity(id)
 b = struct();
 b.document_class = struct('class_name', 'chemical', 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
-b.base = struct('id', id);
+    'superclasses', struct('class_name', 'document', 'class_version', '1.0.0'));
+b.id = id;
 end
 
 function r = row(rep, t, f)

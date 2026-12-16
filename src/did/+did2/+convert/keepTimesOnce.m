@@ -46,15 +46,15 @@ end
 end
 
 function c = timeContent(b)
-% what a time states: its time_reference block and its edges other than the
-% session's (the creation time may differ between the writers of one time)
+% what a time states: its fields and its edges other than the session's (the
+% creation time may differ between the writers of one time). A time is a
+% FLAT v2 document (did-schema #414): its time_reference fields are its top
+% level, beside the envelope and the root's id and creation time, which are
+% set aside. A body with class blocks states no time here: a v2 document is
+% flat ([no nested v2 governs stored documents], Jess Haley, 2026-12-15;
+% did-schema#569)
 c = struct('time', [], 'edges', {{}});
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
-if isfield(b, 'time_reference')
-    c.time = b.time_reference;
-elseif ~isfield(b, 'base') && isfield(b, 'id')
-    % a FLAT time (did-schema #414): its time_reference fields are its top
-    % level, beside the envelope, which is set aside as `base` is above
+if ~isfield(b, 'base') && isfield(b, 'id')
     c.time = rmfield(b, intersect(fieldnames(b), ...
         {'id', 'creation_timestamp', 'document_creation_timestamp', 'document_class', ...
         'depends_on', 'files', 'file'}));

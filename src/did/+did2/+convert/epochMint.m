@@ -4204,30 +4204,27 @@ end
 end
 
 function v = baseField(b, name)
+% the root's field NAME of a body: its id in either layout (did2.document.idOf:
+% `id` flat, `base.id` on a did_v1 body), and, on a FLAT v2 body, the creation
+% timestamp at its top level; '' otherwise. A flat document has no other root
+% field ('session_id', 'datestamp', 'name' are not root fields there), and a
+% v2 body is flat ([no nested v2 governs stored documents], Jess Haley,
+% 2026-12-15; did-schema#569)
 if strcmp(name, 'id') && ~isempty(did2.document.idOf(b))
-    v = did2.document.idOf(b);   % either layout: `id` flat, `base.id` nested
+    v = did2.document.idOf(b);
     return;
 end
 v = '';
-if isFlatBody(b)
-    % a flat document keeps base's `creation_timestamp` at its top level; any
-    % other name ('session_id', 'datestamp', 'name') is not a base field there
+if isFlatBody(b) && strcmp(name, 'creation_timestamp')
     % both names: [document_creation_timestamp] renames it (siblings first)
-    if strcmp(name, 'creation_timestamp')
-        for f = {'creation_timestamp', 'document_creation_timestamp'}
-            if isfield(b, f{1}) && ~isempty(b.(f{1}))
-                x = b.(f{1});
-                if ischar(x) || isstring(x); v = char(x); end
-                break;
-            end
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(b, f{1}) && ~isempty(b.(f{1}))
+            x = b.(f{1});
+            if ischar(x) || isstring(x); v = char(x); end
+            break;
         end
     end
-    return;
 end
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
-if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
-x = b.base.(name);
-if ischar(x) || isstring(x); v = char(x); end
 end
 
 function tf = isFlatBody(b)
