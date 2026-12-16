@@ -849,26 +849,23 @@ end
 isRecord = cellfun(@did2.convert.isFileReferenceClass, classes);   % both spellings
 report.store_records_seen = sum(isRecord);
 % [carried file references are not folded] (Jess Haley, 2026-10-27): a record
-% pass 1 carried as v1 is not folded. Pass 1 hands an unchanged record on as
-% v1 as well, stamped did_v1 ([unchanged passthroughs are v1 as written], Jess
-% Haley, 2026-12-16), so the stamp cannot tell a carried record from one
-% handed on to this fold: pass 1's per-source record can
-% (result.source_outputs, `carried`), as for a generic_file above. A result
-% with no such record (one built by hand) is read by the stamp, as before.
-isCarriedRecord = false(1, n);
-hasSourceRecord = isfield(result, 'source_outputs') && isstruct(result.source_outputs) ...
-    && isfield(result.source_outputs, 'carried');
-carriedSourceIds = {};
-if hasSourceRecord
+% pass 1 carried as v1 (stamped 'did_v1') is not folded. Pass 1 hands an
+% unchanged record on as v1 too, stamped did_v1 ([unchanged passthroughs are
+% v1 as written], Jess Haley, 2026-12-16), and that one IS folded here: a
+% did_v1 record pass 1's per-source record (result.source_outputs) lists as a
+% source it did not carry is a handed-on record, not a carried one. A record
+% no source_outputs row names (one from another pass-1 call joined into this
+% batch, or a result built by hand) is read by its stamp, as before.
+handedOnIds = {};
+if isfield(result, 'source_outputs') && isstruct(result.source_outputs) ...
+        && isfield(result.source_outputs, 'carried') && isfield(result.source_outputs, 'id')
     so = result.source_outputs;
-    carriedSourceIds = cellfun(@char, {so([so.carried]).id}, 'UniformOutput', false);
+    handedOnIds = cellfun(@char, {so(~[so.carried]).id}, 'UniformOutput', false);
 end
+isCarriedRecord = false(1, n);
 for k = find(isRecord)
-    if hasSourceRecord
-        isCarriedRecord(k) = ~isempty(docIds{k}) && any(strcmp(docIds{k}, carriedSourceIds));
-    else
-        isCarriedRecord(k) = did2.schema.isV1Stamp(bodies{k}, 'Explicit', true);
-    end
+    isCarriedRecord(k) = did2.schema.isV1Stamp(bodies{k}, 'Explicit', true) ...
+        && ~(~isempty(docIds{k}) && any(strcmp(docIds{k}, handedOnIds)));
 end
 report.store_records_carried_as_v1 = sum(isCarriedRecord);
 

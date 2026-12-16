@@ -101,9 +101,14 @@ v1 = did2.unittest.helpers.setDependency(writerImage(), 'ontologyTableRow_id', '
 v1 = did2.unittest.helpers.setDependency(v1, 'subject_id', '41268b6f5c6a3d4e_af00000000000002');
 [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
 verifyEmpty(testCase, out.quarantine);
-verifyFalse(testCase, carried);
+% CHANGED 2026-12-16: a passthrough leaves pass 1 as its v1 source, stamped
+% did_v1 (Decided by Jess Haley, 2026-12-16 [unchanged passthroughs are v1 as
+% written]), which carryNote's first output reports; it is still no carry:
+% no carry note, and pass 1 records it as a source it did not carry
+verifyTrue(testCase, carried);
 verifyEqual(testCase, notes, '');
 verifyEqual(testCase, numel(out.passthrough), 1);
+verifyFalse(testCase, logical(out.source_outputs(1).carried));
 end
 
 function testTheLegacyVintageConverts(testCase)
