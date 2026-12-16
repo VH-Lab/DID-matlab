@@ -60,9 +60,17 @@ function [result, report] = resolveValidIntervals(result, options)
 %   BATCH-PASS-READS: valid_interval, entity(epoch),
 %       directed_relation(element lineage)
 %   BATCH-PASS-ADDS: observation(validity),
-%       relative_reference(validity interval)
+%       relative_time_reference(validity interval)
 %   BATCH-PASS-CHANGES: NONE -- it appends; dormant by default (Decompose
-%       false), these are what its guarded branch writes
+%       false), these are what its guarded branch writes. That branch is
+%       unreachable: Decompose=true stops at
+%       did2:convert:validIntervalTargetRetired before any body is built, so
+%       makeReference's retired `relative_time_reference` (the time model
+%       has one `time_reference` class) is never written; tools/
+%       test_batch_pass_wiring.py (test_the_valid_interval_decomposition_is_
+%       unreachable) pins that, and that no production caller passes
+%       Decompose. Re-shaping the builders is part of the valid_interval
+%       build ([valid interval waits for a dataset], did-schema #286).
 %   BATCH-PASS-REMOVES: valid_interval
 %
 %   THAT `nothing` IS LOAD-BEARING AND MUST NOT BE "FIXED" INTO AN EMISSION.

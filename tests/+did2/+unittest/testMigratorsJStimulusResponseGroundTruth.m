@@ -408,8 +408,11 @@ verifyEmpty(testCase, out.quarantine);
 % time ([shared times have content-derived ids], Jess Haley, 2026-12-02:
 % every writer writes the same document and the batch holds it once), so
 % 6 in, TEN out: three calculations, one time, three software, three
-% parameters
-verifyEqual(testCase, numel(out.migrated), 10);
+% parameters. UPDATED 2026-12-16: the responses name no app, so no software
+% entity is written ([stimulus response with no app writes no software],
+% Decided by Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md): 6 in, SEVEN out.
+verifyEqual(testCase, numel(out.migrated), 7);
 
 counts = classCounts(out);
 nCalc = 0;
@@ -420,7 +423,7 @@ verifyEqual(testCase, nCalc, 3);
 verifyEqual(testCase, counts('calculation'), 3);
 verifyEqual(testCase, counts('time_reference'), 1, 'one shared epoch time');
 verifyFalse(testCase, counts.isKey('relative_time_reference'), 'a retired time class was written');
-verifyEqual(testCase, counts('entity'), 3);
+verifyFalse(testCase, counts.isKey('entity'), 'no software entity without an app');
 verifyEqual(testCase, counts('stimulus_response_scalar_parameters_basic'), 3);
 % the parameters documents are UNCONVERTED, and that count is the standing
 % signal that the resolver is still owed
@@ -592,9 +595,10 @@ if ~isempty(out.quarantine)
     verifyFail(testCase, sprintf('%s quarantined under validation: %s', ...
         out.quarantine(1).class_name, out.quarantine(1).reason));
 end
-% calculation + epoch anchor + software entity + the passed-through parameters
-% document (#88)
-verifyEqual(testCase, numel(out.migrated), 4);
+% calculation + epoch anchor + the passed-through parameters document (#88);
+% no app, so no software entity ([stimulus response with no app writes no
+% software])
+verifyEqual(testCase, numel(out.migrated), 3);
 leaf = findHarmonicCalc(testCase, out);
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 3);
 verifyEqual(testCase, findClass(testCase, out, ...

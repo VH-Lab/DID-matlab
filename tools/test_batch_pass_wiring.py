@@ -1256,6 +1256,76 @@ def test_no_pass_is_left_without_a_report():
         "pass(es) with no `result.<key> = report;`: %s" % ", ".join(without))
 
 
+def test_the_valid_interval_decomposition_is_unreachable():
+    """`resolveValidIntervals`'s body builders are dead code on every path.
+
+    The pass is dormant by decision (census only), and `Decompose=true` stops
+    at `did2:convert:validIntervalTargetRetired` before the loop that calls
+    `makeReference` / `makeLogicalObservation`. `makeReference` still writes
+    `class_name 'relative_time_reference'`, a class the time model retired
+    ([one time reference class]); that is safe only while nothing reaches it.
+    This pins the three facts that keep it so: the dormant branch returns,
+    the Decompose branch errors before the first builder call, and no
+    production call site passes `Decompose` (the test file that arms it on
+    purpose is the one exception; NDI-matlab's `ndi.migrate.local` is read
+    when $NDI_MATLAB names a checkout, and reported NOT CHECKED otherwise).
+    """
+    path = os.path.join(CONVERT_DIR, "resolveValidIntervals.m")
+    code = _strip_matlab_comments(_read(path))
+    m = re.search(r"^function\s.*?(?=^function\s)", code, re.S | re.M)
+    main = m.group(0) if m else ""
+    dormant = re.search(r"if\s+~options\.Decompose\b.*?\breturn\s*;", main, re.S)
+    refuse = main.find("error('did2:convert:validIntervalTargetRetired'")
+    first_builder = min([i for i in (main.find("makeReference("),
+                                     main.find("makeLogicalObservation("))
+                         if i >= 0] or [-1])
+    print("\n--- resolveValidIntervals: main body %d chars, dormant return:%s, "
+          "refusal at %d, first builder call at %d ---"
+          % (len(main), "yes" if dormant else "NO", refuse, first_builder))
+    problems = []
+    if not main:
+        problems.append("could not read the main function -- 'did not look'")
+    if not dormant:
+        problems.append("the dormant `if ~options.Decompose ... return;` branch is gone")
+    if refuse < 0:
+        problems.append("the Decompose branch no longer refuses with "
+                        "did2:convert:validIntervalTargetRetired")
+    if first_builder < 0:
+        problems.append("no builder call found -- 'did not look', not 'none'")
+    elif refuse < 0 or first_builder < refuse or (dormant and first_builder < dormant.start()):
+        problems.append("a body builder is reachable before the refusal")
+
+    # every caller in this repository except the test that arms it on purpose
+    roots = [os.path.join(REPO, "src"), os.path.join(REPO, "tests")]
+    allowed = {os.path.join(UNITTEST_DIR, "testValidIntervalDecompose.m")}
+    files = []
+    for root in roots:
+        for dirpath, _dirs, names in os.walk(root):
+            files += [os.path.join(dirpath, n) for n in names if n.endswith(".m")]
+    ndi = os.environ.get("NDI_MATLAB", "")
+    ndi_local = os.path.join(ndi, "src", "ndi", "+ndi", "+migrate", "local.m")
+    if ndi and os.path.isfile(ndi_local):
+        files.append(ndi_local)
+        print("  NDI-matlab ndi.migrate.local: read (%s)" % ndi_local)
+    else:
+        print("  NDI-matlab ndi.migrate.local: NOT CHECKED (no $NDI_MATLAB checkout)")
+    call = re.compile(r"resolveValidIntervals\s*\((.*?)\)\s*;", re.S)
+    callers = 0
+    for f in sorted(files):
+        if os.path.abspath(f) == os.path.abspath(path):
+            continue
+        body = _strip_matlab_comments(_read(f))
+        for args in call.findall(body):
+            callers += 1
+            if "Decompose" in args and f not in allowed:
+                problems.append("%s passes Decompose to resolveValidIntervals"
+                                % os.path.relpath(f, REPO))
+    print("  %d .m file(s) read, %d call(s) of resolveValidIntervals" % (len(files), callers))
+    if not callers:
+        problems.append("no call of resolveValidIntervals found -- 'did not look'")
+    assert not problems, "\n  ".join(["valid_interval decomposition:"] + problems)
+
+
 if __name__ == "__main__":
     import sys
 

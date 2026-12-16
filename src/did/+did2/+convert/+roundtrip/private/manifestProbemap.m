@@ -103,11 +103,10 @@ if isempty(ctx)
     why{end+1} = 'the probe map is read from the batch, and no batch was given';
     return;
 end
-nav = firstEdge(manifest, 'epoch_file_pattern_id');
 rigDevice = firstEdge(manifest, 'acquisition_system_id');
 epochId = firstEdge(manifest, 'epoch_id');
-if (isempty(nav) && isempty(rigDevice)) || isempty(epochId)
-    why{end+1} = 'the manifest names no epoch_file_pattern_id (or acquisition_system_id) or no epoch_id';
+if isempty(rigDevice) || isempty(epochId)
+    why{end+1} = 'the manifest names no acquisition_system_id or no epoch_id';
     return;
 end
 epoch = ctxDoc(ctx, epochId);

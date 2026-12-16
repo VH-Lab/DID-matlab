@@ -3454,7 +3454,9 @@ classdef cache < handle
                              'cell), got %d.'], subPath, typeName, numel(v));
                     end
                 end
-                if strict && strcmp(shapeKind, 'cell')
+                if strict && any(strcmp(shapeKind, {'cell', 'count'}))
+                    % a count's series too ([a series of counts is one
+                    % block], Jess Haley, 2026-12-16)
                     obj.seriesShape(el, subs, elPath, typeName, numel(elems));
                 end
             end
