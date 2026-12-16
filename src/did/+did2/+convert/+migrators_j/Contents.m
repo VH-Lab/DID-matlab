@@ -499,7 +499,9 @@
 %   stops being copied onto the migrated document.
 %
 %   CONSOLIDATED 2026-08-10 (#25). There were THREE builders and only ONE wrote
-%   the dedup key: private/jSyncSoftware.m (syncrule/syncgraph) and a local
+%   the dedup key: private/jSyncSoftware.m (syncrule/syncgraph; deleted
+%   2026-12-16, its callers gone with the clock configuration classes under
+%   [clock alignment setup is statements about the rigs]) and a local
 %   softwareEntity() inside private/jMethodParameters.m both built their own
 %   struct and both omitted `software.local_identifier`. Both now delegate --
 %   jSoftwareFromApp is the one READER of an `app` block, jSoftware the one

@@ -61,9 +61,13 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %                        with one 'calculation_software_not_recorded' note
 %     operating_system_id / interpreter_id   from the same `app` block
 %                        (jRunEntities; REQUIRED / optional)
-%     method             {term: METHODNAME, parameters: v1 input_parameters};
-%                        the fitted families' and 'csf' term is OBI:0200072
-%                        ([method terms are general], Jess Haley, 2026-10-26)
+%     method             {term: the calculator's technique (jTechniqueTerm),
+%                        parameters: v1 input_parameters}; never METHODNAME
+%                        ([calculator provenance is software and technique],
+%                        Jess Haley, 2026-12-11: no code class name is
+%                        stored); the fitted families' and 'csf' term is
+%                        OBI:0200072 ([method terms are general], Jess Haley,
+%                        2026-10-26)
 %     value, dimensions, covariates   the result (jTuningCurve /
 %                        jContrastSensitivityValue; `keys` until data_body
 %                        AMENDMENT 6)

@@ -271,6 +271,36 @@ verifyEqual(testCase, char(mo.migrated{1}.get('document_class.schema_version')),
 end
 
 
+% [clock alignment setup is statements about the rigs] (Decided by Jess Haley,
+% 2026-12-10, did-schema did_v2_go_forward_class_audit.md): the class-string
+% software entities retire, and NDI chooses its sync classes in code. No
+% migrated sync rule or graph names a software entity after an NDI sync class
+% (ndi.time.syncrule.*, ndi.time.syncgraph), and the helper that minted them,
+% private/jSyncSoftware.m, is gone (did-schema #535, the #534 item "software
+% entities standing in for a class to construct").
+function testNoSoftwareIsNamedForASyncClass(testCase)
+rule = syncruleFixture('filefind');
+rule.base.session_id = 'sess_0001';
+batches = {[rigPair('mydaq1', 'mydaq2'), {rule}], ...
+    {syncruleFixture('filematch')}, {syncruleFixture('randomPulses')}, ...
+    {syncgraphFixture({'rule_a'}, 'sess_0001')}};
+for b = 1:numel(batches)
+    out = runJ(batches{b});
+    for k = 1:numel(out.migrated)
+        if strcmp(did2.unittest.helpers.classKey(out.migrated{k}), 'software')
+            t = jsonencode(out.migrated{k}.toStruct());
+            verifyFalse(testCase, contains(t, 'ndi.time.') || contains(t, 'ndi_syncgraph'), ...
+                sprintf('batch %d: a software entity names an NDI sync class: %s', b, t));
+        end
+    end
+end
+privateDir = fullfile(fileparts(which('did2.convert.v1_to_v2')), '+migrators_j', 'private');
+verifyTrue(testCase, isfolder(privateDir), privateDir);
+verifyFalse(testCase, isfile(fullfile(privateDir, 'jSyncSoftware.m')), ...
+    'the class-string software helper is deleted');
+end
+
+
 % ===================== syncgraph -> clock_alignment_policy =================
 
 % testGraphWithTheEmptySessionSentinelIsCarried is gone (2026-12-15,
