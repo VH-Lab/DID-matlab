@@ -163,11 +163,12 @@ function [out, began] = migrationReport(action, varargin)
 %       a field carried for DOCID found its v2 home after all, later in the
 %       run (a batch pass placed it): its entry is removed, so the report no
 %       longer lists it. Nothing happens when none is listed or no run is
-%       held. First use: a lightsheet pyramid's NGFF multiscales name and
-%       type, carried by its migrator and written into its store body's
-%       description by did2.convert.foldGenericFiles ([notes are not
-%       storage], Jess Haley, 2026-12-11: they rode in the observation's
-%       notes before).
+%       held. A migrator also calls it before it carries a field, so the
+%       latest migration of an id is the one reported. (Its first use, a
+%       lightsheet pyramid's NGFF multiscales name and type placed in its
+%       store body's notes by did2.convert.foldGenericFiles, ended with
+%       [notes are not storage covers every notes field], Jess Haley,
+%       2026-12-15: they stay carried.)
 %   did2.convert.migrationReport('carried', DOCID, CLASSNAME, CARRY, REASON)
 %       a document carried whole as v1: CARRY the carry register row(s) it
 %       cites ('carry-064', '' when none), REASON what could not be placed.
