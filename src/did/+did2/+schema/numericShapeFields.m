@@ -5,7 +5,8 @@ function [defs, kind] = numericShapeFields(defs, parentName, canonicalNames)
 %   schema `fields` list (a cell of field definitions, or a struct array) and
 %   returns it, as a cell, with the fields of the new numeric shape added
 %   where the list is one of the three shapes that decision changes. KIND
-%   says which it was: 'item', 'fit', 'cell' or '' (none; DEFS unchanged).
+%   says which it was: 'item', 'fit', 'cell', 'count' (see THE COUNT CELL
+%   below) or '' (none; DEFS unchanged).
 %
 %   WHY. Decided by Jess Haley, 2026-11-17, did-schema
 %   docs/plans/did_v2_numeric_shape_plan.md [one shape for measured numbers].
@@ -93,6 +94,19 @@ function [defs, kind] = numericShapeFields(defs, parentName, canonicalNames)
 %   from a class) names a value class's canonical fields. Omitted or empty,
 %   the cell and its series are recognised from DEFS alone, as above.
 %
+%   THE COUNT CELL ('count'). [a series of counts is one block] (Decided by
+%   Jess Haley, 2026-12-16, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+%   Waltham-Data-Science/did-schema#593): "a series of counts is one block
+%   whose `count` is an array, as for every other kind". A count's cell
+%   declares {count, approximate, tolerance} and no `source_unit`, so it is
+%   none of the shapes above. Where it is a statement's own value (PARENTNAME
+%   'value', or slots marked `kind_cell_slot`), its `count` is marked
+%   `series` (not scalar): from the schema's `series: true` once count.json
+%   declares it, inferred until then, so both schema states read the same.
+%   A count series is read in either shape: ONE block whose `count` is an
+%   array, or the old array of blocks of one count each, never a mix
+%   (callers enforce that, as for a numeric cell).
+%
 %   A definition this function adds carries `numeric_shape: true`, so a
 %   caller can tell it from one the schema declares.
 %
@@ -144,7 +158,31 @@ elseif ~has('variable') && has('source_unit') ...
     isSeries = strcmp(char(parentName), 'value') ...
         || any(cellfun(@(d) isstruct(d) && isfield(d, 'kind_cell_slot'), defs));
     defs = cellFields(defs, names, isSeries, canonicalNames);
+elseif isCountCell(defs, names)
+    % [a series of counts is one block] (see THE COUNT CELL above)
+    kind = 'count';
+    isSeries = strcmp(char(parentName), 'value') ...
+        || any(cellfun(@(d) isstruct(d) && isfield(d, 'kind_cell_slot'), defs));
+    j = find(strcmp(names, 'count'), 1);
+    declared = isfield(defs{j}, 'series') && ~isfield(defs{j}, 'numeric_shape');
+    if isSeries && (~declared || isequal(defs{j}.series, true))
+        defs{j}.series = true;
+        defs{j}.mustBeScalar = false;
+    else
+        defs{j}.series = false;
+    end
 end
+end
+
+function tf = isCountCell(defs, names)
+% a count's value cell: a numeric `count` beside at most `approximate` and
+% `tolerance`, no `variable` and no `source_unit` (did-schema value/count.json)
+tf = false;
+j = find(strcmp(names, 'count'), 1);
+if isempty(j) || ~all(ismember(names, {'count', 'approximate', 'tolerance'}))
+    return;
+end
+tf = any(strcmp(typeOf(defs{j}), {'integer', 'double'}));
 end
 
 function tf = numericDecl(defs, names, n)

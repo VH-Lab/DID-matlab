@@ -8,7 +8,7 @@ function cells = valueCell(typeName, canonical, options)
 %   case). The cell's fields are read from TYPENAME's schema, e.g.
 %
 %       voltage        {volts, source_unit, source_numeric, approximate, tolerance}
-%       count          {count, approximate}
+%       count          {count, approximate, tolerance}
 %       score          {score, scale, scale_min, scale_max, source_unit, source_numeric, approximate}
 %       date           {instant, precision, source_value, approximate}
 %       concentration  {molar, grams_per_liter, ..., source_unit, source_numeric, approximate}
@@ -58,8 +58,14 @@ function cells = valueCell(typeName, canonical, options)
 %                    'SourceValue' as `source_numeric` (plan sections 2 and 8,
 %                    answer 4); 'SourceUnit', 'Approximate', 'Tolerance' and
 %                    'Fields' are then one for the series (did2:build:sizeMismatch
-%                    when they differ per reading). Other types (count, date,
-%                    ...) are written as before in either shape. For `logical`
+%                    when they differ per reading). For `count`, 'new' writes
+%                    ONE block whose `count` is an array of all the readings,
+%                    with one 'Approximate' and one 'Tolerance' for the
+%                    series ([a series of counts is one block], Jess Haley,
+%                    2026-12-16, did-schema did_v2_go_forward_class_audit.md;
+%                    Waltham-Data-Science/did-schema#593); 'old' writes one
+%                    block per reading. Other types (date, ...) are written
+%                    as before in either shape. For `logical`
 %                    'new' writes the block {logical: CANONICAL} (plan section
 %                    3), one block for the series; the old shape has no cell
 %                    for it (notACell). Once did-schema removes the old shape
@@ -156,6 +162,8 @@ end
 [shapedDefs, cellKind] = did2.schema.numericShapeFields(subDefs, 'value', ...
     did2.schema.classCanonical(typeName, cache));
 isCell = strcmp(cellKind, 'cell');
+% a count's series is one block too ([a series of counts is one block])
+isCount = strcmp(cellKind, 'count');
 shapedNames = cellfun(@(d) char(d.name), shapedDefs, 'UniformOutput', false);
 if isCell && ~isNew && ~any(strcmp('source_value', names))
     % did-schema has removed the old value-cell shape (section 9 step 4,
@@ -197,7 +205,7 @@ if ~isempty(tol)
     end
 end
 
-if isNew && isCell
+if isNew && (isCell || isCount)
     cells = fillField(def, seriesCell(canonName, canon, source, unit, approx, tol, extra), ...
         [typeName '.value']);
     return;
