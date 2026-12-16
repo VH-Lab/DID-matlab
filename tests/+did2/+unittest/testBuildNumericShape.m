@@ -418,6 +418,55 @@ verifyError(testCase, @() did2.build.statement('observation', did.ido.unique_id(
     oldOrNew('did2:build:ruleViolated', 'did2:build:typeMismatch'));
 end
 
+% ===================== count ================================================
+
+function testACountSeriesInBothShapes(testCase)
+% [a series of counts is one block] (Decided by Jess Haley, 2026-12-16,
+% did-schema did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#593):
+% "a series of counts is one block whose `count` is an array, as for every
+% other kind". The new shape writes it; the old one (one block per count) is
+% still read; a mix is refused.
+cache = did2.schema.cache.shared();
+new = did2.build.valueCell('count', [0 2 1], 'Shape', 'new');
+verifyEqual(testCase, size(new), [1 1], 'one block');
+verifyEqual(testCase, new.count, [0 2 1]);
+verifyEqual(testCase, did2.build.valueCell('count', [0 2 1]), new, 'the new shape is the default');
+old = did2.build.valueCell('count', [0 2 1], 'Shape', 'old');
+verifyEqual(testCase, size(old), [1 3], 'one block per count');
+verifyEqual(testCase, [old.count], [0 2 1]);
+% a single count is the length-1 case, the same in both shapes
+verifyEqual(testCase, did2.build.valueCell('count', 4, 'Shape', 'new').count, 4);
+% one tolerance and one approximate for the series
+t = did2.build.valueCell('count', [3 4], 'Tolerance', [1 1], 'Shape', 'new');
+verifyEqual(testCase, t.tolerance, struct('minus', 1, 'plus', 1));
+verifyTrue(testCase, t.approximate);
+verifyError(testCase, @() did2.build.valueCell('count', [3 4], 'Tolerance', [1 1; 2 2], ...
+    'Shape', 'new'), 'did2:build:sizeMismatch');
+verifyError(testCase, @() did2.build.valueCell('count', [1 2.5]), 'did2:build:typeMismatch');
+% a missing count is NaN in either shape ([missing integers])
+verifyTrue(testCase, isnan(did2.build.valueCell('count', [1 NaN 1]).count(2)));
+% both as statements validate
+statementOf = @(v) did2.build.statement('observation', did.ido.unique_id(), reg('Ordinal Position'), v, ...
+    'Dimensions', did2.build.dimension(reg('time'), 3), ...
+    'Covariates', did2.build.covariate(reg('time'), 0, 'Origin', 0, 'Spacing', 1, 'Unit', 'second'), ...
+    'TimeReferenceIds', {did.ido.unique_id()}, 'SessionId', testCase.TestData.sid, ...
+    'ValueKind', 'count');
+doc = statementOf(new);
+cache.validateDocument(doc);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(doc).count, [0 2 1]);
+oldDoc = statementOf(old);
+cache.validateDocument(oldDoc);
+% the new shape survives JSON: a row stays a row
+back = did2.document.fromJSON(did2.document(doc).toJSON('SchemaCache', cache), ...
+    'SchemaCache', cache);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(back).count, [0 2 1]);
+% a mix of the two shapes is refused, by the validator and by the builder
+bad = withCell(doc, 'count', struct('count', {[0 2], 1}));
+verifyError(testCase, @() cache.validateDocument(bad), 'did2:validation:quantityShape');
+verifyError(testCase, @() did2.build.composite('count', 'value', ...
+    struct('count', {[0 2], 1})), 'did2:build:notScalar');
+end
+
 % ===================== logical ==============================================
 
 function testLogicalValueInBothShapes(testCase)
