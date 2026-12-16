@@ -3402,9 +3402,10 @@ classdef sqlitedb < handle
             %   fault, and naming only one spelling would send the next reader
             %   looking for the wrong field.
             % serves carried did_v1 documents (`base.datestamp`,
-            % did-schema#556); `base.creation_timestamp` is NOT CLASSIFIED (a
-            % question for the team): stored bodies still carry it (CI run
-            % 49087106465)
+            % did-schema#556); `base.creation_timestamp` is an in-memory working
+            % shape (did-schema [no nested v2 governs stored documents],
+            % Jess Haley, 2026-12-15; flat rewrite: did-schema#569): stored bodies
+            % still carry it (CI run 49087106465)
             for name = {'creation_timestamp', 'datestamp'}
                 f = name{1};
                 if isfield(s, 'base') && isstruct(s.base) ...
