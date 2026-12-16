@@ -1834,6 +1834,73 @@ verifyEqual(testCase, v.documents, numel(docs), 'DENOMINATOR: the index check re
 verifyTrue(testCase, v.same, 'the index add keeps is the one a full rebuild writes');
 end
 
+function testStoredBaseBlockCensusOnTheFixtureCorpus(testCase)
+% REPORT ONLY (Waltham-Data-Science/did-schema#580): which classes' converted
+% documents carry a nested `base` block, and which keys it holds. A stored
+% body is the converted document as it is (did2.document/toJSON encodes
+% documentProperties unchanged), so this lists what a database would store.
+% A did_v1 document carried whole keeps `base` by rule; a did_v2 one should
+% not ([no nested v2 governs stored documents], Jess Haley, 2026-12-15).
+% Printed, denominator first; the only assertions are on the denominator.
+if isempty(getenv('DID_SCHEMA_PATH'))
+    assumeFail(testCase, ...
+        'DID_SCHEMA_PATH not set; run under test-fixtures.yml (assembled V_eta schema).');
+end
+result = fixturePipeline(v1Fixtures(), true);
+n = numel(result.migrated);
+fprintf('\n--- BASE CENSUS: %d migrated documents (DENOMINATOR) ---\n', n);
+rowKeys = {};
+rows = struct('stamp', {}, 'class', {}, 'documents', {}, 'with_base', {}, 'keys', {});
+nBaseV2 = 0;
+nBaseOther = 0;
+for k = 1:n
+    s = result.migrated{k}.toStruct();
+    stamp = char(did2.schema.stampOf(s));
+    cls = '';
+    if isfield(s, 'document_class') && isstruct(s.document_class) ...
+            && isfield(s.document_class, 'class_name')
+        cls = char(s.document_class.class_name);
+    end
+    key = [stamp '|' cls];
+    r = find(strcmp(rowKeys, key), 1);
+    if isempty(r)
+        rowKeys{end+1} = key; %#ok<AGROW>
+        rows(end+1) = struct('stamp', stamp, 'class', cls, 'documents', 0, ...
+            'with_base', 0, 'keys', {{}}); %#ok<AGROW>
+        r = numel(rows);
+    end
+    rows(r).documents = rows(r).documents + 1;
+    if isfield(s, 'base')
+        rows(r).with_base = rows(r).with_base + 1;
+        if isstruct(s.base)
+            rows(r).keys = union(rows(r).keys, fieldnames(s.base)');
+        else
+            rows(r).keys = union(rows(r).keys, {'(base is not a struct)'});
+        end
+        if did2.schema.isV2Stamp(stamp)
+            nBaseV2 = nBaseV2 + 1;
+        else
+            nBaseOther = nBaseOther + 1;
+        end
+    end
+end
+fprintf('BASE CENSUS: %d of %d carry `base`: %d stamped did_v2, %d with another stamp; %d (stamp, class) rows\n', ...
+    nBaseV2 + nBaseOther, n, nBaseV2, nBaseOther, numel(rows));
+[~, order] = sort(rowKeys);
+for r = reshape(order, 1, [])
+    if rows(r).with_base == 0
+        continue;
+    end
+    fprintf('BASE CENSUS ROW: stamp=%s class=%s documents=%d with_base=%d base_keys=%s\n', ...
+        rows(r).stamp, rows(r).class, rows(r).documents, rows(r).with_base, ...
+        strjoin(reshape(rows(r).keys, 1, []), ','));
+end
+fprintf('BASE CENSUS: classes with no `base` on any document: %d rows, %d documents\n', ...
+    sum([rows.with_base] == 0), sum([rows([rows.with_base] == 0).documents]));
+verifyGreaterThan(testCase, n, 0, 'DENOMINATOR: the census read no document');
+verifyEqual(testCase, sum([rows.documents]), n, 'DENOMINATOR: every migrated document is counted');
+end
+
 function closeAndDelete(db, file)
 try
     db.close();
