@@ -425,8 +425,11 @@ d = struct();
 d.document_class = struct('class_name', 'entity', 'class_version', '1.0.0', ...
     'schema_version', 'did_v2');
 d.depends_on = struct('name', {'session_id'}, 'document_id', {sessionId});
-d.base = struct('id', id, 'datestamp', '2024-06-01T12:00:00.000Z');
-d.entity = struct('type', struct('node', did2.build.vocabulary('entity_type', kind), 'name', kind));
+% flat (UPDATED 2026-12-16: a nested v2 body until [no nested v2 governs
+% stored documents], Jess Haley, 2026-12-15; did-schema#569)
+d.id = id;
+d.document_creation_timestamp = '2024-06-01T12:00:00.000Z';
+d.entity_type = struct('node', did2.build.vocabulary('entity_type', kind), 'name', kind);
 end
 
 function d = includedIn(id, sessionId, datasetId)

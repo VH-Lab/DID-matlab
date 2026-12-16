@@ -59,29 +59,51 @@ end
 % ---- a document --------------------------------------------------------------------
 
 function testADocumentsValueCellsAndEntriesAreRead(testCase)
+% a FLAT document (UPDATED 2026-12-16: this fixture was a nested v2 body,
+% `statement`, `time` and `data` blocks, a shape [no nested v2 governs stored
+% documents] (Jess Haley, 2026-12-15, did-schema
+% did_v2_go_forward_class_audit.md) replaced; unitBindingProblems reads a flat
+% document only, did-schema#569). Its paths are the flat fields'.
 doc = struct();
 doc.document_class = struct('class_name', 'observation');
-doc.base = struct('id', 'x');
-doc.statement = struct('variable', timeTerm(), 'conditions', ...
-    struct('variable', timeTerm(), 'source_unit', unit('om:hour', 'hour'), ...
-    'quantity', struct('value', 3600, 'source_value', 1)));
-doc.time = struct('value', struct('seconds', {1, 2}, 'source_value', {1, 2}, ...
-    'source_unit', {unit('om:second-Time', 'second'), unit('EMPTY:0000260', 'frame')}));
-doc.data = struct('covariates', struct('variable', timeTerm(), ...
-    'source_unit', unit('EMPTY:0000260', 'frame')));
+doc.id = 'x';
+doc.variable = timeTerm();
+doc.conditions = struct('variable', timeTerm(), 'source_unit', unit('om:hour', 'hour'), ...
+    'quantity', struct('value', 3600, 'source_value', 1));
+cellName = cellNameOf(doc);
+doc.(cellName) = struct('seconds', {1, 2}, 'source_value', {1, 2}, ...
+    'source_unit', {unit('om:second-Time', 'second'), unit('EMPTY:0000260', 'frame')});
+doc.covariates = struct('variable', timeTerm(), ...
+    'source_unit', unit('EMPTY:0000260', 'frame'));
 p = did2.schema.unitBindingProblems(doc, registry());
 verifyEqual(testCase, numel(p), 3, strjoin(p, ' | '));
-verifyTrue(testCase, any(contains(p, 'statement.conditions')), 'hour is not on the hand-made list');
-verifyTrue(testCase, any(contains(p, 'time.value(2)')), 'the second value cell, in frames');
-verifyTrue(testCase, any(contains(p, 'data.covariates')));
-verifyFalse(testCase, any(contains(p, 'time.value(1)')), 'seconds are admitted');
+verifyTrue(testCase, any(startsWith(p, 'conditions')), 'hour is not on the hand-made list');
+verifyTrue(testCase, any(startsWith(p, [cellName '(2)'])), 'the second value cell, in frames');
+verifyTrue(testCase, any(startsWith(p, 'covariates')));
+verifyFalse(testCase, any(startsWith(p, [cellName '(1)'])), 'seconds are admitted');
 end
 
 function testADocumentWithNoBoundVariableHasNoProblems(testCase)
+% flat (UPDATED 2026-12-16, as above)
 doc = struct();
-doc.statement = struct('variable', struct('node', 'NCIT:C25150', 'name', 'Age'));
-doc.time = struct('value', struct('seconds', 86400, 'source_value', 1, ...
-    'source_unit', unit('om:day', 'day')));
+doc.document_class = struct('class_name', 'observation');
+doc.id = 'y';
+doc.variable = struct('node', 'NCIT:C25150', 'name', 'Age');
+cellName = cellNameOf(doc);
+doc.(cellName) = struct('seconds', 86400, 'source_value', 1, ...
+    'source_unit', unit('om:day', 'day'));
+verifyEmpty(testCase, did2.schema.unitBindingProblems(doc, registry()));
+end
+
+function testADocumentWithClassBlocksIsNotRead(testCase)
+% a body with class blocks is no v2 document ([no nested v2 governs stored
+% documents]): it is not read, so it has no problems to report
+doc = struct();
+doc.document_class = struct('class_name', 'observation');
+doc.base = struct('id', 'z');
+doc.statement = struct('variable', timeTerm(), 'conditions', ...
+    struct('variable', timeTerm(), 'source_unit', unit('om:hour', 'hour'), ...
+    'quantity', struct('value', 3600, 'source_value', 1)));
 verifyEmpty(testCase, did2.schema.unitBindingProblems(doc, registry()));
 end
 
@@ -125,6 +147,19 @@ end
 end
 
 % ---- fixture ------------------------------------------------------------------------
+
+function n = cellNameOf(doc)
+% the value cell's name unitBindingProblems reads for DOC: the loaded
+% schema's (did2.schema.cache/valueCellIn), else `value`
+n = 'value';
+try
+    [~, ~, c] = did2.schema.cache.shared().valueCellIn(doc);
+    if ~isempty(c)
+        n = c;
+    end
+catch
+end
+end
 
 function t = timeTerm()
 t = struct('node', 'om:Time', 'name', 'time');
