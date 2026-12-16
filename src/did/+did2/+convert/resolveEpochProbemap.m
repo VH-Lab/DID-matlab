@@ -65,15 +65,15 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       calculation(spike sorter), calculation(spike times),
 %       calculation(spike waveforms), observation(session-scoped recording),
 %       observation(pyraview),
-%       relative_time_reference(session anchor of a recording observation),
-%       relative_time_reference(epoch anchor), result.epoch_mint,
+%       time_reference(session anchor of a recording observation),
+%       time_reference(epoch anchor), result.epoch_mint,
 %       manipulation(stimulus presentation), result.deferred_element_types,
 %       result.element_type_carries
 %   BATCH-PASS-ADDS: observation(recording per epoch),
 %       opaque_body(stimulus log), manipulation(stimulus log owner),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
 %       opaque_body(spike train), opaque_body(ingested archive),
-%       relative_time_reference(epoch anchor), relative_reference(epoch anchor),
+%       time_reference(epoch anchor),
 %       ingestion_manifest, directed_relation(wiring),
 %       observation(channel group owner), manipulation(channel group owner)
 %   BATCH-PASS-CHANGES: sampled_body(pyraview level), calculation(spike sorter),

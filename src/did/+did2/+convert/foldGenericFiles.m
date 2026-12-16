@@ -60,7 +60,7 @@ function [result, report] = foldGenericFiles(result, options)
 %   BATCH-PASS-ADDS: observation(generic file),
 %       opaque_body(directory store by location),
 %       opaque_body(generic file content),
-%       relative_time_reference(generic file)
+%       time_reference(generic file)
 %   BATCH-PASS-CHANGES: observation(file carrier),
 %       sampled_body(lightsheet pyramid level)
 %   BATCH-PASS-REMOVES: generic_file, fileReference, file_reference

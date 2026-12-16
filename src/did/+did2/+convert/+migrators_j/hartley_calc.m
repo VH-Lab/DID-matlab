@@ -1,17 +1,23 @@
 function bodies = hartley_calc(preBody)
 %HARTLEY_CALC Brainstorm-J migrator: the ndi.calc.vis.hartley reverse-correlation
-%   OUTPUT document -> the named calculator class `receptive_field_calculation`
-%   + the `receptive_field` result composite, id- and depends_on-PRESERVED, plus
-%   the response volume in TWO `sampled_body` documents (one per plane) and the
-%   windowed spike train as a THIRD, input-side body.
+%   OUTPUT document -> the named calculator class `receptive_field_calculation`,
+%   id- and depends_on-PRESERVED, plus the response volume in TWO `sampled_body`
+%   documents (one per plane) and the windowed spike train as a THIRD,
+%   input-side body. (The `receptive_field` value kind this once paired with
+%   is retired into `receptive_field_calculation`: [receptive field value
+%   retires], Jess Haley, 2026-12-11, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md.)
 %
 %   Routed from did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %
-%   STATUS: WRITTEN 2026-08-17 IN A CONTAINER WITH NEITHER MATLAB NOR OCTAVE
-%   (`command -v matlab octave` exits 1). NOT ONE LINE BELOW HAS BEEN EXECUTED.
-%   test-migrators-quick.yml is the first thing with an opinion. Said in the
-%   header rather than in a commit message because a header is what the next
-%   reader sees.
+%   STATUS: written 2026-08-17 in a container with neither MATLAB nor Octave;
+%   it has been executed by CI since. What runs it: the did2.unittest suite
+%   (test-code.yml, test-migrators-quick.yml), in particular
+%   tests/+did2/+unittest/testMigratorsJHartleyCalc.m (45 tests, all passed in
+%   DID-matlab run 49735395129 on V2 930add40) and the hartley cases in
+%   testMigratorsJ.m; and the corpus 20211116 run (test-corpus.yml), which
+%   folds its 210 `hartley_calc` documents (run 49746835059 on 930add40: 420
+%   `sampled_body` documents carrying `hartley_results.ngrid`, two per source).
 %
 %   ---------------------------------------------------------------------
 %   THE SIGNED MODEL
@@ -314,8 +320,9 @@ end
 function bodies = fold(preBody)
 %FOLD The fold itself, on the identity-normalised raw body (jRawBody).
 
-% `receptive_field.value` declares no sub-fields (the volume is on the plane
-% bodies, #73 audit 2 D11). Until 2026-10-21 it was also REQUIRED, so no
+% `receptive_field.value` declared no sub-fields (the volume is on the plane
+% bodies, #73 audit 2 D11; the `receptive_field` value kind has since retired
+% into `receptive_field_calculation`, [receptive field value retires]). Until 2026-10-21 it was also REQUIRED, so no
 % document could satisfy it and this fold passed through (corpus run
 % 39550766416 quarantined all 210 of 20211116's documents before that guard).
 % did-schema data_body AMENDMENT 5 (rule `value_inline_or_body`, Jess Haley,
