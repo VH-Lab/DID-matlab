@@ -264,7 +264,8 @@ for k = 1:numel(bodies)
         case 'epochfiles_ingested'
             if strcmp(fieldText(getIn(b, 'epochfiles_ingested'), 'epoch_id'), node.epoch_id) ...
                     && strcmp(char(did2.convert.sessionOf(b)), char(sessionId)) ...
-                    && any(strcmp(edgeIds(b, 'filenavigator_id'), navIds{1}))
+                    && (any(strcmp(edgeIds(b, 'filenavigator_id'), navIds{1})) ...
+                        || namesStatedNavigator(b, navIds{1}, bodies, ctx))
                 node.epochprobemap = fieldText(b.epochfiles_ingested, 'epochprobemap');
                 used(k) = true;
                 break;
@@ -336,14 +337,16 @@ for r = 1:numel(refIds)
             [docs, seen] = addDoc(docs, seen, ref0);
         end
         [docs, seen] = addDoc(docs, seen, sys);
-        if isempty(sys)
+        if isempty(sys); continue; end
+        if isEntityOfType(sys, 'device')
             % a stated rig ([DAQ setup is statements about the rig], Jess
-            % Haley, 2026-12-10): the device is the system, and its
-            % navigator's id went to the format assertion of its probe-map
-            % file ([rig v1 ids by own file; syncgraph rebuilt] (1)), which a
-            % manifest not renamed still names by `filenavigator_id`. The
-            % configuration's `epoch_file_pattern_id`, read below, is gone
-            % with that shape (2026-12-15 [configuration shape removed]).
+            % Haley, 2026-12-10): the device is the system (rigSystem), and
+            % its navigator's id went to the format assertion of its
+            % probe-map file ([rig v1 ids by own file; syncgraph rebuilt]
+            % (1)), which a manifest not renamed still names by
+            % `filenavigator_id`. The configuration's
+            % `epoch_file_pattern_id`, read below, is gone with that shape
+            % (2026-12-15 [configuration shape removed]).
             [docs, seen] = statedRigManifests(docs, seen, sysIds{s}, epochStrings, ctx);
             continue;
         end
@@ -362,6 +365,24 @@ for r = 1:numel(refIds)
                 end
             end
         end
+    end
+end
+end
+
+function tf = namesStatedNavigator(b, devId, bodies, ctx)
+% the v1 epochfiles_ingested B names, by `filenavigator_id`, the format
+% assertion about the stated rig's device DEVID that its navigator's id went
+% to ([rig v1 ids by own file; syncgraph rebuilt] (1)); looked for in BODIES,
+% then in CTX
+tf = false;
+for nav = edgeIds(b, 'filenavigator_id')
+    a = withId(bodies, nav{1});
+    if isempty(a) && isstruct(ctx) && ~isempty(ctx)
+        a = ctxDoc(ctx, nav{1});
+    end
+    if ~isempty(a) && strcmp(classNameOf(a), 'assertion') && any(strcmp(edgeIds(a, 'entity_id'), devId))
+        tf = true;
+        return;
     end
 end
 end
