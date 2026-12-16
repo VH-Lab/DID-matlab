@@ -3383,19 +3383,6 @@ for k = 1:numel(docs)
     end
 end
 deviceOfReader = containers.Map('KeyType', 'char', 'ValueType', 'char');
-configs = did2.convert.acquisitionConfigurationNames();
-for k = 1:numel(bodies)
-    b = bodies{k};
-    if ~isstruct(b) || ~any(strcmp(classNameOf(b), configs)); continue; end
-    r = depValueOf(b, 'reader_id');
-    d = depValueOf(b, 'device_id');
-    if isempty(r) || isempty(d); continue; end
-    if isKey(deviceOfReader, r) && ~strcmp(deviceOfReader(r), d)
-        deviceOfReader(r) = '';   % two devices read by one reader: no owner chosen
-    else
-        deviceOfReader(r) = d;
-    end
-end
 % once rigs are stated (did2.convert.statedRigRows; did-schema
 % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
 % statements about the rig]) no configuration names a reader's device: the
@@ -3638,9 +3625,7 @@ if numel(ids) ~= 1; why = 'objectname names more than one acquisition system'; r
 sysId = ids{1};
 if ~isempty(objClass)
     cls = '';
-    if isKey(sysIdx.softwareOf, sysId) && isKey(sysIdx.lidOf, sysIdx.softwareOf(sysId))
-        cls = regexprep(sysIdx.lidOf(sysIdx.softwareOf(sysId)), '@.*$', '');
-    elseif isfield(sysIdx, 'classOf') && isKey(sysIdx.classOf, sysId)
+    if isfield(sysIdx, 'classOf') && isKey(sysIdx.classOf, sysId)
         % a stated rig keeps no software entity (T22): its v1 daqsystem's
         % class, held by the migration and never written
         cls = sysIdx.classOf(sysId);
@@ -4442,7 +4427,6 @@ idx.systems = containers.Map('KeyType', 'char', 'ValueType', 'any');
 idx.lidOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.parentOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.probemap = containers.Map('KeyType', 'char', 'ValueType', 'any');
-idx.softwareOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.navOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.manifests = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.deviceOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -4459,29 +4443,6 @@ for k = 1:n
     id = rows(k).doc_id;
     sid = rows(k).session_id;
     switch cn
-        case {'acquisition_configuration', 'acquisition_system'}
-            % either class name ([acquisition configuration renamed], Jess
-            % Haley 2026-11-19; did2.convert.acquisitionConfigurationNames);
-            % the block is named after the class
-            nm = '';
-            cb = did2.document.blockOf(b, cn);   % either layout (did-schema #414)
-            if isstruct(cb)
-                nm = charField(cb, {'name'});
-            end
-            if isempty(nm); nm = baseField(b, 'name'); end
-            if isempty(nm) || isempty(id); continue; end
-            sw = depValueOf(b, 'software_id');
-            if ~isempty(sw); idx.softwareOf(id) = sw; end
-            nav = depValueOf(b, 'epoch_file_pattern_id');
-            if ~isempty(nav); idx.navOf(id) = nav; end
-            dev = depValueOf(b, 'device_id');
-            if ~isempty(dev); idx.deviceOf(id) = dev; end
-            key = pairKey(sid, nm);
-            if isKey(idx.systems, key)
-                idx.systems(key) = [idx.systems(key), {id}];
-            else
-                idx.systems(key) = {id};
-            end
         case 'entity'
             e = did2.document.blockOf(b, 'entity');   % either layout
             if ~isempty(e) && ~isempty(id)

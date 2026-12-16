@@ -207,11 +207,10 @@ else
     node.epoch_session_id = char(did2.convert.sessionOf(epoch));
 end
 
-% the acquisition system the reference is on, and its software. The referent
-% is the rig's device entity (Jess Haley 2026-11-19 [a rig's clock belongs to
-% its device], did-schema docs/plans/did_v2_standing_wiring_plan.md), the
-% acquisition_system naming it by `device_id`; or, in a batch migrated before,
-% the acquisition_system itself (rigSystem reads both)
+% the acquisition system the reference is on. The referent is the rig's
+% device entity (Jess Haley 2026-11-19 [a rig's clock belongs to its device],
+% did-schema docs/plans/did_v2_standing_wiring_plan.md), which is the system
+% (rigSystem)
 sysIds = edgeIds(ref, 'referent_id');
 sys = [];
 i = 0;
@@ -229,7 +228,7 @@ if isempty(sys) || i == 0
     end
 end
 if isempty(sys) || i == 0
-    why = 'its referent acquisition_system is not among the documents';
+    why = 'its referent rig device is not among the documents';
     return;
 end
 used(i) = true;
@@ -329,11 +328,10 @@ for r = 1:numel(refIds)
     % today's referent, or the time model's clock owner (the rig's device)
     sysIds = [edgeIds(ref, 'referent_id'), edgeIds(ref, 'clock_owner_id')];
     for s = 1:numel(sysIds)
-        % the rig's device and the acquisition_system naming it, or the
-        % system itself (a batch migrated before the device; rigSystem)
+        % the rig's device, which is the system (rigSystem)
         ref0 = ctxDoc(ctx, sysIds{s});
         sys = rigSystem(sysIds{s}, {}, ctx);
-        if ~isempty(ref0) && ~did2.convert.isAcquisitionConfiguration(classNameOf(ref0))
+        if ~isempty(ref0)
             [docs, seen] = addDoc(docs, seen, ref0);
         end
         [docs, seen] = addDoc(docs, seen, sys);
