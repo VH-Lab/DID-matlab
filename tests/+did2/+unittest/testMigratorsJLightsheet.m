@@ -158,8 +158,10 @@ end
 function testTheStoreRecordBecomesTheObservationsUnheldBody(testCase)
 % The pyramid, its fileReference and a level, through v1_to_v2 and the batch
 % pass: ONE store body, the fileReference's id, owned by the observation,
-% recorded by location and not ingested, no content_hash, the checksum in
-% `notes`; nothing transient left on the observation; no orphans.
+% recorded by location and not ingested, no content_hash, the checksum and
+% its algorithm carried in the run's migration report (carry-216, carry-217;
+% [notes are not storage covers every notes field], Jess Haley, 2026-12-15),
+% the notes prose only; nothing transient left on the observation; no orphans.
 assumeCompositionSchema(testCase);
 assumeV1Template(testCase, {'fileReference'});
 p = pyramidV1();
@@ -176,7 +178,7 @@ verifyEqual(testCase, rep.store_carriers_seen, 1);
 verifyEqual(testCase, rep.stores_folded, 1);
 verifyEqual(testCase, rep.store_refused_total, 0);
 verifyEqual(testCase, rep.store_records_left_passthrough, 0);
-verifyEqual(testCase, rep.store_checksums_to_description, 1);
+verifyEqual(testCase, rep.store_checksums_to_report, 1);
 verifyEqual(testCase, rep.store_sizes_unrecorded, 1, ...
     'makeSourceFile writes file_size 0 for a directory store');
 
@@ -199,12 +201,34 @@ verifyEqual(testCase, did2.document.blockOf(b, 'data_body').(did2.schema.renamed
 verifyEqual(testCase, did2.document.blockOf(b, 'data_body').(did2.schema.renamedField('data_body', 'file_modified')), '2024-01-03T03:04:05.000');
 verifyFalse(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'content_hash') && ~isempty(did2.document.blockOf(b, 'data_body').content_hash), ...
     'the .zattrs MD5 is not a payload hash (L3(e) / L4)');
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), '0123456789abcdef0123456789abcdef'));
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), '.zattrs'));
-% Jess 2026-10-15: the NGFF multiscales name goes to the description; the
-% label stays on the observation. (pyramidV1 states no pyramid_type; the
-% writer's type is kept as text: testAPyramidsTypeIsKeptAsTextInTheDescription.)
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'NGFF multiscales name "mean"'));
+% [notes are not storage covers every notes field] (Jess Haley, 2026-12-15):
+% the checksum and its algorithm are carried fields of the body (it keeps the
+% record's id), not notes; the notes may still say, in prose, why the
+% checksum is not a content_hash. INVERTED: the value was in the notes.
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), '0123456789abcdef0123456789abcdef'), ...
+    'the checksum value is not in the notes');
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'MD5'), 'nor its algorithm');
+verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), '.zattrs'), 'the prose why stays');
+cf = did2.convert.migrationReport('carriedFields', 'fref_store_1');
+assertNotEmpty(testCase, cf, 'the checksum is carried in the report');
+hit = find(strcmp({cf.field}, 'checksum'), 1);
+assertNotEmpty(testCase, hit);
+verifyEqual(testCase, cf(hit).value, '0123456789abcdef0123456789abcdef');
+verifyEqual(testCase, cf(hit).carry, 'carry-216');
+hit = find(strcmp({cf.field}, 'checksumAlgorithm'), 1);
+assertNotEmpty(testCase, hit);
+verifyEqual(testCase, cf(hit).value, 'MD5');
+verifyEqual(testCase, cf(hit).carry, 'carry-217');
+r = did2.convert.migrationReport('collect', out.migrated);
+verifyEqual(testCase, sort({r.carried_fields(strcmp({r.carried_fields.document_id}, ...
+    'fref_store_1')).field}), {'checksum', 'checksumAlgorithm'}, ...
+    'the report the run writes lists both, by the body''s id');
+% Jess 2026-10-15: the label stays on the observation. [notes are not
+% storage covers every notes field]: the NGFF multiscales name and type are
+% not copied into the store body's notes (they stay carried fields of the
+% observation: testTheNgffNameAndTypeStayCarriedAfterThePass). INVERTED: the
+% name was in the notes.
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'NGFF'), did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')));
 verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'brain 7 cleared'), ...
     'the label is the observation''s, not the store body''s');
 verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'multiscales type'), ...
@@ -274,7 +298,7 @@ verifyEqual(testCase, rep.store_carriers_seen, 1);
 verifyEqual(testCase, rep.stores_folded, 1);
 verifyEqual(testCase, rep.stores_folded_tiff_folder, 1);
 verifyEqual(testCase, rep.stores_folded_ome_zarr, 0);
-verifyEqual(testCase, rep.store_checksums_to_description, 0);
+verifyEqual(testCase, rep.store_checksums_to_report, 0);
 verifyEqual(testCase, numel(pickByClass(out, 'file_reference')) ...
     + numel(pickByClass(out, 'fileReference')), 0);
 bodies = pickByClass(out, 'opaque_body');
@@ -288,7 +312,11 @@ verifyTrue(testCase, isfield(did2.document.blockOf(b, 'data_body'), 'redundant')
 verifyTrue(testCase, ~isfield(did2.document.blockOf(b, 'data'), 'dimensions') || isempty(did2.document.blockOf(b, 'data').dimensions), ...
     'a TIFF folder body carries no dimensions');
 verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'folder of raw TIFF slices'));
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'NGFF multiscales name "mean"'));
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'NGFF'), ...
+    '[notes are not storage covers every notes field]: no NGFF text in the notes');
+% the record states no checksum, so nothing is carried for the body: counted
+% above (store_checksums_to_report 0); the report is not read here, because an
+% earlier test's run can still list carries for this record id
 info = b.files.file_info;
 if iscell(info); info = info{1}; end
 loc = info(1).locations;
@@ -372,7 +400,9 @@ verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.block
 end
 
 function testAnEmptyLabelLeavesNoNotesAfterThePass(testCase)
-% The label part is empty: once the pass moves the name out, `notes` goes.
+% The label part is empty: the observation has no `notes`, before or after
+% the pass, and the store body's notes hold no NGFF text ([notes are not
+% storage covers every notes field], Jess Haley, 2026-12-15).
 assumeCompositionSchema(testCase);
 assumeV1Template(testCase, {'fileReference'});
 p = pyramidV1();
@@ -383,7 +413,7 @@ verifyEqual(testCase, rep.stores_folded, 1);
 obs = pickById(out, 'pyr_ls_1');
 verifyTrue(testCase, isempty(blockField(obs, 'notes')));
 b = pickByClass(out, 'opaque_body');
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b{1}, 'data_body')), 'NGFF multiscales name "mean"'));
+verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b{1}, 'data_body')), 'NGFF'));
 end
 
 % ===================== point 8: the pyramid completes its levels ==========
@@ -1388,19 +1418,21 @@ end
 
 function v1 = pyramidV1()
 %PYRAMIDV1 writerPyramidV1 with `pyramid_type` empty, so the tests of the
-%   fold keep their exact notes and descriptions; the writer's own type is kept
+%   fold keep their exact carried fields; the writer's own type is kept
 %   as text ([pyramid type kept as text], Jess Haley, 2026-10-25,
-%   testAPyramidsTypeIsKeptAsTextInTheDescription).
+%   testAPyramidsTypeIsKeptAsTextInTheReport).
 v1 = writerPyramidV1();
 v1.lightsheetZarrPyramid.pyramid_type = '';
 end
 
-function testAPyramidsTypeIsKeptAsTextInTheDescription(testCase)
+function testAPyramidsTypeIsKeptAsTextInTheReport(testCase)
 % [pyramid type kept as text] (Jess Haley, 2026-10-25, "4d"; replaces the
 % 2026-10-15 drop): the writer's NGFF multiscales type is carried beside the
-% name (carried fields in the migration report since [notes are not storage],
-% 2026-12-11; the notes tail before) and the pass moves both into the store
-% body's notes, verbatim. INVERTS testAPyramidStatingItsTypeIsCarriedWholeAsV1.
+% name, verbatim, as carried fields in the migration report ([notes are not
+% storage], 2026-12-11; the notes tail before). [notes are not storage covers
+% every notes field] (Jess Haley, 2026-12-15): they STAY there after the
+% pass. INVERTED: the pass moved both into the store body's notes and removed
+% them from the report. INVERTS testAPyramidStatingItsTypeIsCarriedWholeAsV1.
 assumeCompositionSchema(testCase);
 out = runJ(writerPyramidV1());
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
@@ -1411,14 +1443,47 @@ verifyEqual(testCase, sort({f.field}), {'pyramid_name', 'pyramid_type'}, ...
     'name and type are carried fields until the pass places them ([notes are not storage])');
 % the store body is built from the fileReference record, so the batch needs it
 assumeV1Template(testCase, {'fileReference'});
+% a run writer's run, as fromV1Database and ndi.migrate.local hold one: the
+% pass's own revalidation does not begin a run of its own inside it
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
 [out, ~] = runWithPass({writerPyramidV1(), fileReferenceV1('fref_store_1')});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 bodies = pickByClass(out, 'opaque_body');
 assertEqual(testCase, numel(bodies), 1, reasonsOf(out));
-verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body')), ...
-    'NGFF multiscales name "mean"; NGFF multiscales type "mean"'), did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body')));
-verifyEmpty(testCase, did2.convert.migrationReport('carriedFields', 'pyr_ls_1'), ...
-    'placed in the store body: no longer carried');
+d = did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body'));
+verifyFalse(testCase, contains(d, 'NGFF'), d);
+f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
+verifyEqual(testCase, sort({f.field}), {'pyramid_name', 'pyramid_type'}, ...
+    'still carried after the pass');
+verifyEqual(testCase, f(strcmp({f.field}, 'pyramid_type')).value, 'mean');
+r = did2.convert.migrationReport('collect', out.migrated);
+verifyEqual(testCase, sort({r.carried_fields(strcmp({r.carried_fields.document_id}, ...
+    'pyr_ls_1')).field}), {'pyramid_name', 'pyramid_type'}, ...
+    'the report the run writes lists both');
+end
+
+function testTheNgffNameAndTypeStayCarriedAfterThePass(testCase)
+% [notes are not storage covers every notes field] (Jess Haley, 2026-12-15):
+% with the source record folded into the store body, the NGFF multiscales
+% name (pyramidV1 states no type) stays a carried field of the observation
+% (carry-208) in the run's report, and no document's notes hold it.
+assumeCompositionSchema(testCase);
+assumeV1Template(testCase, {'fileReference'});
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
+[out, rep] = runWithPass({pyramidV1(), fileReferenceV1('fref_store_1')});
+verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
+verifyEqual(testCase, rep.stores_folded, 1);
+f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
+hit = find(strcmp({f.field}, 'pyramid_name'), 1);
+assertNotEmpty(testCase, hit, 'the name is still carried after the fold');
+verifyEqual(testCase, f(hit).value, 'mean');
+verifyEqual(testCase, f(hit).carry, 'carry-208');
+for k = 1:numel(out.migrated)
+    verifyFalse(testCase, contains(jsonencode(out.migrated{k}.toStruct()), 'NGFF multiscales'), ...
+        sprintf('document %d', k));
+end
 end
 
 function testANoSourcePyramidGetsAFileLessStoreBody(testCase)
@@ -1426,17 +1491,27 @@ function testANoSourcePyramidGetsAFileLessStoreBody(testCase)
 % replaces [no-source pyramid carried as v1], which INVERTED this test): with no
 % source file the migrator itself mints the store body, an opaque_body of the
 % observation with no file member, its format from the dtype ('<u2' is an NGFF
-% typestring: OME-Zarr), holding the NGFF name and type and saying the source's
-% location is not recorded. It validates, and the pass leaves it alone.
+% typestring: OME-Zarr), saying the source's location is not recorded. It
+% validates, and the pass leaves it alone. [notes are not storage covers every
+% notes field] (Jess Haley, 2026-12-15): the NGFF name and type are carried
+% fields of the observation, as for a pyramid with a source, and are in no
+% document's notes. INVERTED: the body's notes held them.
 assumeCompositionSchema(testCase);
 v1 = writerPyramidV1();
 v1.depends_on = v1.depends_on(~strcmp({v1.depends_on.name}, 'source_file_id'));
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
 for pass = [false true]
     if pass
         [out, ~] = runWithPass({v1});
     else
         out = runJ(v1);
     end
+    f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
+    verifyEqual(testCase, sort({f.field}), {'pyramid_name', 'pyramid_type'}, ...
+        sprintf('pass %d: carried with no source too', pass));
+    verifyEqual(testCase, f(strcmp({f.field}, 'pyramid_name')).carry, 'carry-208');
+    verifyEqual(testCase, f(strcmp({f.field}, 'pyramid_type')).carry, 'carry-209');
     verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
     verifyEqual(testCase, numel(out.passthrough), 0, 'nothing is carried as v1');
     bodies = pickByClass(out, 'opaque_body');
@@ -1447,10 +1522,10 @@ for pass = [false true]
     verifyTrue(testCase, ~isfield(b, 'files') || isempty(b.files) ...
         || ~isfield(b.files, 'file_list') || isempty(b.files.file_list), 'no file member');
     d = did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body'));
-    verifyTrue(testCase, contains(d, 'NGFF multiscales name "mean"; NGFF multiscales type "mean"'), d);
+    verifyFalse(testCase, contains(d, 'NGFF'), d);
     verifyTrue(testCase, contains(d, 'location is not recorded'), d);
     obs = pickById(out, 'pyr_ls_1');
-    verifyFalse(testCase, contains(jsonencode(obs), 'NGFF'), 'the NGFF text is on the body only');
+    verifyFalse(testCase, contains(jsonencode(obs), 'NGFF'), 'no NGFF text on the observation');
 end
 end
 

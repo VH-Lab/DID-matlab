@@ -17,9 +17,11 @@ function [v1, spec] = lightsheetZarrPyramid(bodies)
 %     depends_on source_file_id          its transient source_file_id edge
 %     label                              its notes, whole
 %     pyramid_name, pyramid_type         the run's migration report's carried
-%                                        fields (carry-208, carry-209), or
-%                                        'NGFF multiscales name "..."' / 'type'
-%                                        in the file-less store body's notes
+%                                        fields (carry-208, carry-209), with
+%                                        or without a source; no notes are
+%                                        read ([notes are not storage covers
+%                                        every notes field], Jess Haley,
+%                                        2026-12-15)
 %     axes_order, shape_level0,          its full-resolution dimensions and
 %     voxel_size_level0,                 covariates (private/lightsheetFrame;
 %     translation_level0, axes_units,    the channel axis's voxel size 1 and
@@ -83,28 +85,21 @@ else
     end
 end
 
-% ---- the label (the notes), then the store body's text ---------------------
+% ---- the label (the notes), then the NGFF name and type ---------------------
 label = textOf(findField(obs, 'notes'));
-tail = '';
-% [notes are not storage] (Jess Haley, 2026-12-11): the NGFF name and type
-% the migrator carried in the run's migration report (fields pyramid_name and
-% pyramid_type), when no batch pass placed them in a store body; the notes
-% are the label alone and are not read for them
+% [notes are not storage] (Jess Haley, 2026-12-11) and [notes are not storage
+% covers every notes field] (Jess Haley, 2026-12-15): the NGFF name and type
+% are the carried fields the migrator listed in the run's migration report
+% (pyramid_name, pyramid_type), with or without a source; no notes are read
 cf = did2.convert.migrationReport('carriedFields', obsId);
-for nm = {'pyramid_name', 'name'; 'pyramid_type', 'type'}'
-    if isempty(cf); break; end
-    hit = find(strcmp({cf.field}, nm{1}), 1);
-    if ~isempty(hit) && ~isempty(cf(hit).value)
-        tail = [tail '; ' sprintf('NGFF multiscales %s "%s"', nm{2}, ...
-            char(string(cf(hit).value)))]; %#ok<AGROW>
-    end
-end
-% a pyramid with no source file: its own file-less store body carries the text
+pyramidName = carriedText(cf, 'pyramid_name');
+pyramidType = carriedText(cf, 'pyramid_type');
+% a pyramid with no source file: its own file-less store body has a role (its
+% notes are prose, not read)
 for k = 1:n
     if ~used(k) && strcmp(classNameOf(bodies{k}), 'opaque_body') ...
             && isequal(edgeIds(bodies{k}, 'owner_id'), {obsId})
         used(k) = true;
-        tail = [tail '; ' textOf(findField(bodies{k}, 'notes'))]; %#ok<AGROW>
     end
 end
 
@@ -114,8 +109,8 @@ spec.unplaced = [spec.unplaced, f.bad];
 
 blk = struct();
 blk.label = label;
-blk.pyramid_name = quoted(tail, 'NGFF multiscales name');
-blk.pyramid_type = quoted(tail, 'NGFF multiscales type');
+blk.pyramid_name = pyramidName;
+blk.pyramid_type = pyramidType;
 blk.axes_order = f.axes_order;
 blk.axes_units = strjoin(f.units, ',');
 blk.channel_names = f.channel_names;
@@ -186,10 +181,12 @@ elseif isstruct(x)
 end
 end
 
-function s = quoted(text, label)
+function s = carriedText(cf, name)
+% the value of the carried field NAME, as text; '' when it is not listed
 s = '';
-tok = regexp(text, [regexptranslate('escape', label) ' "([^"]*)"'], 'tokens', 'once');
-if ~isempty(tok)
-    s = tok{1};
+if isempty(cf); return; end
+hit = find(strcmp({cf.field}, name), 1);
+if ~isempty(hit) && ~isempty(cf(hit).value)
+    s = char(string(cf(hit).value));
 end
 end
