@@ -46,7 +46,7 @@ function [result, report] = epochMint(result, options)
 %   BATCH-PASS-EMITS: pyraview -> nothing: SAME REASON (did-schema #88). The
 %       fourth armed loop stamps `epoch_id` onto the passed-through pyraview
 %       and re-runs +migrators_j/pyraview, which mints the voltage observation,
-%       its bodies and the epoch-scoped relative_time_reference.
+%       its bodies and the epoch's `time_reference`.
 %   BATCH-PASS-EMITS: spikewaves -> nothing: SAME REASON ([spike waveforms
 %       built now], Jess Haley, 2026-11-10, D3). resolveDeferredSpikewaves
 %       stamps `epoch_id` onto the deferred spikewaves and re-runs
@@ -61,7 +61,7 @@ function [result, report] = epochMint(result, options)
 %   BATCH-PASS-EMITS: syncrule_mapping -> nothing: SAME REASON, the third time.
 %       The third armed loop stamps `epoch_id_1` / `epoch_id_2` onto the
 %       passed-through mapping and re-runs +migrators_j/syncrule_mapping; the
-%       `clock_alignment` and its two `relative_reference` endpoints are minted
+%       `clock_alignment` between its two `time_reference` endpoints is minted
 %       THERE, in +migrators_j, and credited to that migrator. Declaring them
 %       here would count one emission twice.
 %
@@ -76,24 +76,38 @@ function [result, report] = epochMint(result, options)
 %       acquisition_configuration,
 %       entity(element), directed_relation(element lineage),
 %       result.deferred_bath_anchors
-%   BATCH-PASS-ADDS: entity(epoch), relative_time_reference(epoch anchor),
-%       relative_reference(clock alignment endpoint),
+%   BATCH-PASS-ADDS: entity(epoch), time_reference(epoch anchor),
+%       time_reference(clock alignment endpoint),
 %       calculation(harmonic_component),
 %       entity(software minted by a batch pass), observation(pyraview),
 %       sampled_body(pyraview level), method(pyraview), clock_alignment,
 %       calculation(spike times), calculation(spike waveforms),
 %       sampled_body(spike times), sampled_body(spike waveforms),
 %       result.epoch_mint, result.batch_pass_outputs
-%   BATCH-PASS-CHANGES: relative_time_reference(bath anchor),
-%       daqmetadatareader_epochdata_ingested(epoch_id edge stamped)
+%   BATCH-PASS-CHANGES: manipulation(bath), observation(bath), formulation,
+%       chemical, daqmetadatareader_epochdata_ingested(epoch_id edge stamped)
 %   BATCH-PASS-REMOVES: stimulus_response_scalar, syncrule_mapping, pyraview,
 %       spikewaves, spike_extraction_parameters_modification,
 %       vmspikefilteringparameters
 %
+%   THE BATH ITEMS (resolveBathAnchors / bathOnEpochTimes). On the time model
+%   (did-schema #306) the bath's anchor is the session's shared time, and this
+%   pass does not edit it: it re-points the `time_reference_id` of the bath's
+%   own documents (manipulation(bath), observation(bath)) at the epoch's time,
+%   or, when the epoch holds no one time on the bath's clock, drops every
+%   document resolveDeferredBaths assembled for that bath and carries the
+%   stimulus_bath whole as v1 (carry-157). Those dropped documents include the
+%   bath's region part (entity(pass-1 region part), assertion(pass-1 region
+%   part kind), directed_relation(pass-1 region part_of)), which CHANGES does
+%   NOT list: declaring them makes tools/batch_pass_order.py report R1 against
+%   resolveRegionParts, which runs earlier and merges the copies of a part
+%   under one id. That is an open finding (2026-12-16), not a settled order.
+%
 %   `acquisition_epoch` ADDED 2026-08-17, and it was a REAL OMISSION, not a
 %   tidy-up. The #60 OPTION A loop below reads `acquisition_epoch` bodies (see
 %   `if ~strcmp(rows(k).class_name, 'acquisition_epoch')`) and mints one
-%   `relative_reference` per distinct clock onto `epoch.time_reference_#`. That
+%   `relative_reference` (today a `time_reference`) per distinct clock onto
+%   `epoch.time_reference_#`. That
 %   is a consumption and an emission the declaration did not state, so
 %   DID-schema's completion ladder could not credit it: `element_epoch` read
 %   stage 1 and `epochclocktimes` read rung 3 = `no` while the work was
