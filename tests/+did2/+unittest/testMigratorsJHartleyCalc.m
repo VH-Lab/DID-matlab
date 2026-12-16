@@ -1130,7 +1130,8 @@ leaves = ofClass(out, 'receptive_field_calculation');
 sid = char(did2.document.idOf(leaves{1}));
 for k = 1:numel(out)
     b = rfStruct(out{k});
-    if strcmp(char(b.document_class.class_name), 'sampled_body') && ownedBy(b, sid)
+    if strcmp(char(b.document_class.class_name), 'sampled_body') && ownedBy(b, sid) ...
+            && isfield(b, 'dimensions') && numel(b.dimensions) == 3
         d = b.dimensions;
         if iscell(d); d = [d{:}]; end
         d([1 2]) = d([2 1]);

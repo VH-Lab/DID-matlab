@@ -10,14 +10,16 @@ function checkReceptiveFieldPlanes(statement, bodies)
 %     * keeps its value in data bodies (`external` true, or `data_body` true
 %       on a document written before [data_body flag is external]).
 %
-%   did2.build.checkReceptiveFieldPlanes(STATEMENT, BODIES) also checks each
-%   `sampled_body` of BODIES (a cell of documents) whose `owner_id` names
-%   STATEMENT: its `dimensions` are, in array order, NCIT:C44478
-%   "Y-Coordinate" (the stimulus grid rows), NCIT:C44477 "X-Coordinate" (the
-%   columns) and AFO:AFR_0001625 "delay" ([term picks batch 1] (3) and batch 2,
-%   Jess Haley, 2026-11-03), and STATEMENT owns exactly one such body. Bodies
-%   owned by another document (the hartley numbers, the spike times) are not
-%   checked here.
+%   did2.build.checkReceptiveFieldPlanes(STATEMENT, BODIES) also checks the
+%   `sampled_body` documents of BODIES (a cell of documents) whose `owner_id`
+%   names STATEMENT. Its plane is the one among them whose `dimensions` are,
+%   in array order, NCIT:C44478 "Y-Coordinate" (the stimulus grid rows),
+%   NCIT:C44477 "X-Coordinate" (the columns) and AFO:AFR_0001625 "delay"
+%   ([term picks batch 1] (3) and batch 2, Jess Haley, 2026-11-03): exactly
+%   one such body, and no owned body with any of those three axes in another
+%   arrangement. The other bodies the spike-triggered average owns (the
+%   per-frame hartley numbers along `frame`, the windowed spike times) use
+%   none of the three axes and are not its plane.
 %
 %   This is the did-schema rule `receptive_field_planes` on
 %   receptive_field_calculation (Decided by Jess Haley, 2026-12-16 [receptive
@@ -64,7 +66,7 @@ if ~iscell(bodies)
     bodies = num2cell(bodies);
 end
 want = AXES();
-owned = 0;
+planes = 0;
 for k = 1:numel(bodies)
     b = asStruct(bodies{k});
     if ~isstruct(b) || ~isfield(b, 'document_class') ...
@@ -72,8 +74,6 @@ for k = 1:numel(bodies)
             || ~any(strcmp(edgeIds(b, 'owner_id'), sid))
         continue;
     end
-    owned = owned + 1;
-    bw = sprintf('%s, sampled_body %s', where, char(did2.document.idOf(b)));
     dims = [];
     if isfield(b, 'dimensions')
         dims = b.dimensions;
@@ -81,20 +81,31 @@ for k = 1:numel(bodies)
     if iscell(dims)
         dims = [dims{:}];
     end
-    if ~isstruct(dims) || numel(dims) ~= numel(want) || ~isfield(dims, 'term')
-        violated(bw, sprintf('its dimensions must be, in array order, %s; it has %d.', ...
-            listed(want), numel(dims)));
+    if ~isstruct(dims) || isempty(dims) || ~isfield(dims, 'term')
+        continue;
     end
-    for j = 1:numel(want)
-        if ~matchesAny(dims(j).term, want(j))
-            violated(bw, sprintf('dimension %d is "%s"; it must be %s (in array order: %s).', ...
-                j - 1, termKey(dims(j).term), listed(want(j)), listed(want)));
-        end
+    usesPlaneAxis = false;
+    for j = 1:numel(dims)
+        usesPlaneAxis = usesPlaneAxis || matchesAny(dims(j).term, want);
+    end
+    if ~usesPlaneAxis
+        continue;   % not a plane (the hartley numbers, the spike times)
+    end
+    planes = planes + 1;
+    bw = sprintf('%s, sampled_body %s', where, char(did2.document.idOf(b)));
+    got = arrayfun(@(d) termKey(d.term), dims, 'UniformOutput', false);
+    ok = numel(dims) == numel(want);
+    for j = 1:min(numel(dims), numel(want))
+        ok = ok && matchesAny(dims(j).term, want(j));
+    end
+    if ~ok
+        violated(bw, sprintf('its dimensions are %s; a plane''s are, in array order, %s.', ...
+            strjoin(strcat('"', got, '"'), ', '), listed(want)));
     end
 end
-if owned ~= 1
+if planes ~= 1
     violated(where, sprintf( ...
-        'it owns %d sampled_body document(s) among those given; its plane is exactly one.', owned));
+        'it owns %d plane body(ies) among the documents given; it states exactly one plane.', planes));
 end
 end
 

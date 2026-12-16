@@ -895,11 +895,11 @@ classdef cache < handle
                     end
                 end
                 byCalculator = [];
-                if isempty(byKind) && isempty(byRole) && endsWith(c, '_calculation') ...
+                calcName = obj.calculatorName(c);
+                if isempty(byKind) && isempty(byRole) && ~isempty(calcName) ...
                         && obj.takesValueDirectly(c)
                     % a named calculator taking `value` directly: its cell
                     % is named for the calculator (see the header)
-                    calcName = c(1:end - numel('_calculation'));
                     for j = 1:numel(own)
                         if isstruct(own{j}) && isfield(own{j}, 'name') ...
                                 && strcmp(char(own{j}.name), calcName)
@@ -916,12 +916,26 @@ classdef cache < handle
                     def = byRole;
                     owner = c;
                 elseif ~isempty(byCalculator)
-                    name = c(1:end - numel('_calculation'));
+                    name = calcName;
                     def = byCalculator;
                     owner = c;
                 end
             end
             obj.cellFieldMemo(key) = {name, def, owner};
+        end
+
+        function name = calculatorName(obj, className) %#ok<INUSL>
+            % calculatorName - '<name>' for a class named
+            %   '<name>_calculation', '' otherwise. See valueCellField.
+            arguments
+                obj
+                className (1,:) char
+            end
+            name = '';
+            suffix = '_calculation';
+            if numel(className) > numel(suffix) && endsWith(className, suffix)
+                name = className(1:end - numel(suffix));
+            end
         end
 
         function tf = takesValueDirectly(obj, className)
