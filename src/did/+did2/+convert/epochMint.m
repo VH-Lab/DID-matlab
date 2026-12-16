@@ -4226,6 +4226,7 @@ if isFlatBody(b)
 end
 % in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
 if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
+did2.convert.probe569(['epochMint.baseField:' name], b);
 x = b.base.(name);
 if ischar(x) || isstring(x); v = char(x); end
 end
@@ -4659,6 +4660,7 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
+if isfield(body.base, 'creation_timestamp'); did2.convert.probe569('epochMint.creationTime', body); end
 % serves carried did_v1 documents (`base.datestamp`, did-schema#556); the
 % `base.creation_timestamp` read is an in-memory working shape (did-schema
 % [no nested v2 governs stored documents], Jess Haley, 2026-12-15;

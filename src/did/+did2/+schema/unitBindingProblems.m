@@ -65,6 +65,7 @@ if ~isfield(s, 'base') && isfield(s, 'id')
     return;
 end
 % in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
+did2.convert.probe569('unitBindingProblems', s);
 skip = {'document_class', 'depends_on', 'base', 'file', 'files'};
 blocks = fieldnames(s);
 for k = 1:numel(blocks)

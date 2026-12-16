@@ -424,6 +424,7 @@ classdef document < handle
             if ~isstruct(e) || ~isscalar(e)
                 return;
             end
+            if isfield(doc, 'base') || ~isfield(doc, 'id'); did2.convert.probe569('entityTypeOf', doc); end
             if isfield(e, 'entity_type')
                 t = e.entity_type;
             elseif isfield(e, 'type')

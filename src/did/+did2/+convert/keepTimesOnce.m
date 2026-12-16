@@ -51,6 +51,7 @@ function c = timeContent(b)
 c = struct('time', [], 'edges', {{}});
 % in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
 if isfield(b, 'time_reference')
+    if isfield(b, 'base') || ~isfield(b, 'id'); did2.convert.probe569('keepTimesOnce', b); end
     c.time = b.time_reference;
 elseif ~isfield(b, 'base') && isfield(b, 'id')
     % a FLAT time (did-schema #414): its time_reference fields are its top

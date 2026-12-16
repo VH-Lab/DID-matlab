@@ -1460,6 +1460,7 @@ for k = 1:numel(bodies)
     % emitted body is a did_v1 document handed on to a later step (whose
     % class block keeps its name) or a nested v2 one; which one reaches
     % here is not measured
+    did2.convert.probe569('v1NameIsKept', b);
     fns = fieldnames(b);
     for j = 1:numel(fns)
         if any(strcmp(fns{j}, skip)) || ~isstruct(b.(fns{j})) || ~isscalar(b.(fns{j}))
@@ -1714,6 +1715,7 @@ end
 if ~isfield(body, 'base') || ~isstruct(body.base) || ~isscalar(body.base)
     return;
 end
+did2.convert.probe569('renameOutbound', body);
 % in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
 if sessionEdge && isfield(body.base, 'session_id')
     body = moveSessionIdToEdge(body);

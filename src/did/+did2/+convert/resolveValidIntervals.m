@@ -1421,6 +1421,7 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
+if isfield(body.base, 'creation_timestamp'); did2.convert.probe569('resolveValidIntervals.creationTime', body); end
 % serves carried did_v1 documents (`base.datestamp`, did-schema#556); the
 % `base.creation_timestamp` read is an in-memory working shape (did-schema
 % [no nested v2 governs stored documents], Jess Haley, 2026-12-15;
