@@ -7,7 +7,7 @@ function report = oneClassQueries(root, options)
 %   it names its class. REPORT.Violations lists the calls that do not.
 %
 %   THE RULE. did-schema docs/plans/did_v2_go_forward_class_audit.md,
-%   Decided by Jess Haley, 2026-12-02 [a one-class query names its class]:
+%   Jess Haley, 2026-12-02 [a one-class query names its class]:
 %   "a query that means one class keeps its `isa <class>` filter (it states
 %   intent, stays correct if another class later gains the field name, and
 %   uses the class index); a query leaves `isa` out only when it is meant to
