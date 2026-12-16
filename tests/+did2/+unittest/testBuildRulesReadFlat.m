@@ -64,14 +64,16 @@ function testAStandaloneMethodsRepeatedSettingIsRefused(testCase)
 % parameter_variable_once on a standalone `method`: its `parameters` are read
 % because its chain holds `method`
 sid = testCase.TestData.sid;
+% 'Validate', false: the subject is the rule check, and the hand-named
+% settings have no registered node
 ok = did2.build.method('x', did2.build.list( ...
     did2.build.parameter('gain', 'Value', 1), did2.build.parameter('offset', 'Value', 2)), ...
-    'SessionId', sid);
+    'SessionId', sid, 'Validate', false);
 verifyFalse(testCase, isfield(ok, 'method'), 'a flat method document has no `method` block');
 verifyTrue(testCase, isfield(ok, 'parameters'), 'a flat method document holds `parameters`');
 err = refused(@() did2.build.method('x', did2.build.list( ...
     did2.build.parameter('gain', 'Value', 1), did2.build.parameter('gain', 'Value', 2)), ...
-    'SessionId', sid));
+    'SessionId', sid, 'Validate', false));
 verifyEqual(testCase, err.identifier, 'did2:build:ruleViolated', err.message);
 verifyTrue(testCase, contains(err.message, 'parameter_variable_once'), err.message);
 end
