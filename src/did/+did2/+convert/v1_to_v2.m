@@ -1444,7 +1444,8 @@ for k = 1:numel(bodies)
         end
         continue;
     end
-    % NOT CLASSIFIED (did-schema#556, a question for the team): a nested
+    % in-memory working shape (did-schema [no nested v2 governs stored documents],
+    % Jess Haley, 2026-12-15; flat rewrite: did-schema#569): a nested
     % emitted body is a did_v1 document handed on to a later step (whose
     % class block keeps its name) or a nested v2 one; which one reaches
     % here is not measured
@@ -1702,7 +1703,7 @@ end
 if ~isfield(body, 'base') || ~isstruct(body.base) || ~isscalar(body.base)
     return;
 end
-% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
+% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
 if sessionEdge && isfield(body.base, 'session_id')
     body = moveSessionIdToEdge(body);
 end

@@ -64,7 +64,7 @@ if ~isfield(s, 'base') && isfield(s, 'id')
     problems = flatProblems(s, registry, cellName);
     return;
 end
-% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
+% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
 skip = {'document_class', 'depends_on', 'base', 'file', 'files'};
 blocks = fieldnames(s);
 for k = 1:numel(blocks)

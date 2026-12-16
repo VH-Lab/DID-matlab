@@ -414,7 +414,8 @@ classdef document < handle
                 doc = doc.documentProperties;
             end
             t = [];
-            % NOT CLASSIFIED (did-schema#556, a question for the team): a
+            % in-memory working shape (did-schema [no nested v2 governs stored
+            % documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): a
             % nested `entity.type` is no did_v1 shape, but the validators and
             % the conversion passes still hand this nested bodies (their
             % tests and in-pipeline bodies); removing it failed CI run
