@@ -1219,6 +1219,69 @@ for c = {{'no time on the clock', {}}, {'two times on the clock', {'stim_1', 'st
 end
 end
 
+function testACarriedBathLeavesARegionPartAnotherDocumentNames(testCase)
+% VH-Lab/DID-matlab#682. A bath at an anatomical location is about that
+% location's region part ([region parts], Jess Haley, 2026-10-21: "one per
+% subject and region, shared"), its ids computed from (subject, region, side)
+% ([region part ids computed], 2026-11-19), so a treatment_drug on the same
+% subject and region writes the same part, and did2.convert.resolveRegionParts
+% keeps one copy per id ([duplicate parts merged in DID], 2026-11-17). When
+% epochMint then carries the bath whole as v1 (carry-157: its epoch holds no
+% one time on its clock, [a bath on an epoch names the epoch's time on its
+% clock], 2026-12-02) it drops the documents it assembled for the bath; the
+% one shared copy of the part must stay while the treatment still names it,
+% and goes with the bath when nothing else does.
+asPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+did2.unittest.helpers.timeModelSchema(testCase);
+assembleWithTheCheckOff(testCase);
+v1 = marderBath();
+loc = v1.stimulus_bath.location;
+ids = did2.convert.regionPartIds('subj_1', ...
+    struct('node', loc.ontologyNode, 'name', ''), []);
+partIds = {ids.part, ids.kind, ids.relation};
+for c = {{'shared with a treatment_drug', true}, {'the bath''s alone', false}}
+    [label, shared] = c{1}{:};
+    batch = [fixtureBatch(), {v1}];
+    if shared
+        batch{end+1} = drugOnTheBathsRegion(loc); %#ok<AGROW>
+    end
+    out = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+    out = resolved(out);
+    verifyEmpty(testCase, quarantinedBaths(out), [label ': left quarantined']);
+    out = did2.convert.resolveRegionParts(out, 'Validate', false, 'TargetVersion', 'did_v2');
+    for j = 1:numel(partIds)
+        assertEqual(testCase, countOf(out.migrated, partIds{j}), 1, ...
+            sprintf('%s: premise: one copy of %s after the merge', label, partIds{j}));
+    end
+    % the bath's epoch, holding no time on its clock: the bath is carried
+    out.migrated{end+1} = did2.document(epochEntity(v1));
+    out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
+    assertEqual(testCase, out.epoch_mint.bath_anchors_carried_no_epoch_time, 1, ...
+        [label ': premise: the bath is carried']);
+    b = docById(out.migrated, v1.base.id);
+    assertNotEmpty(testCase, b, [label ': the carried bath is gone']);
+    verifyEqual(testCase, b.document_class.schema_version, 'did_v1', [label ': not carried as v1']);
+    if shared
+        t = docById(out.migrated, 'td_on_bath_region');
+        assertNotEmpty(testCase, t, [label ': the treatment is gone']);
+        verifyEqual(testCase, edgeOf(t, 'entity_id'), {ids.part}, ...
+            [label ': premise: the treatment is about the shared part']);
+        for j = 1:numel(partIds)
+            verifyEqual(testCase, countOf(out.migrated, partIds{j}), 1, ...
+                sprintf('%s: %s is dropped while the treatment names it', label, partIds{j}));
+        end
+    else
+        for j = 1:numel(partIds)
+            verifyEqual(testCase, countOf(out.migrated, partIds{j}), 0, ...
+                sprintf('%s: %s stays though only the carried bath was about it', label, partIds{j}));
+        end
+    end
+    % no v2 document names a part document that is not in the batch
+    bad = danglingEdges(out.migrated, partIds);
+    verifyEmpty(testCase, bad, sprintf('%s: orphaned: %s', label, strjoin(bad, '; ')));
+end
+end
+
 function testABrokenAssemblyIsReportedLost(testCase)
 % a concentration changed
 assembleWithTheCheckOff(testCase);
@@ -1532,4 +1595,45 @@ function g = gapNamed(doc, path)
 if isa(doc, 'did2.document'); doc = doc.toStruct(); end
 [~, kind] = did2.convert.statementKind(doc);
 g = did2.build.gapPath(path, char(doc.document_class.class_name), 'ValueKind', kind);
+end
+
+function v1 = drugOnTheBathsRegion(loc)
+% NDI's writer shape for treatment_drug (+setup/+NDIMaker/treatmentMaker.m
+% create_treatment_drug_doc, as testRegionParts drugAt): the bath's subject,
+% session and anatomical location
+v1 = struct();
+v1.document_class = struct('class_name', 'treatment_drug', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+v1.depends_on = struct('name', {'subject_id'}, 'value', {'subj_1'});
+v1.base = struct('id', 'td_on_bath_region', 'session_id', '4126945ae90c6c73_40de7029ad63f253', ...
+    'name', '', 'datestamp', '2025-09-24T18:22:09.689Z');
+v1.treatment_drug = struct('mixture_table', ...
+    sprintf('ontologyName,name,value,ontologyUnit,unitName\nNCIT:C227,alprazolam,0.25,SNOMED:396163008,mg/kg'), ...
+    'location_ontologyNode', loc.ontologyNode, 'location_name', loc.name);
+end
+
+function n = countOf(docs, id)
+n = sum(cellfun(@(d) strcmp(char(did2.document.idOf(d)), id), docs));
+end
+
+function bad = danglingEdges(docs, ids)
+% '<document id> -> <edge name> = <id>' for each depends_on edge of a v2
+% document in DOCS naming one of IDS when no document in DOCS holds it (a v1
+% document carried whole keeps its edges, [carried documents may point at
+% converted ones], so only v2 documents are read)
+have = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
+bad = {};
+for k = 1:numel(docs)
+    b = docs{k}.toStruct();
+    if isfield(b.document_class, 'schema_version') && strcmp(b.document_class.schema_version, 'did_v1')
+        continue;
+    end
+    deps = did2.convert.v1read.readDependsOn(b);
+    for j = 1:numel(deps)
+        id = char(deps(j).document_id);
+        if ~any(strcmp(ids, id)) || any(strcmp(have, id)); continue; end
+        bad{end+1} = sprintf('%s -> %s = %s', char(did2.document.idOf(b)), ...
+            char(deps(j).name), id); %#ok<AGROW>
+    end
+end
 end
