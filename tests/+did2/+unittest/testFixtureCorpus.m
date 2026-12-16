@@ -1805,11 +1805,12 @@ end
 if isempty(which('mksqlite'))
     assumeFail(testCase, 'mksqlite is not on the MATLAB path.');
 end
-result = fixturePipeline(v1Fixtures(), true);
-docs = cell(1, numel(result.migrated));
-for k = 1:numel(result.migrated)
+bodies = v1Fixtures();
+stored = storedBatch(fixturePipeline(bodies, true), bodies);
+docs = cell(1, numel(stored));
+for k = 1:numel(stored)
     % membership reads no file; the fixtures' file locations are not on disk
-    s = result.migrated{k}.toStruct();
+    s = stored{k}.toStruct();
     if isfield(s, 'files'); s = rmfield(s, 'files'); end
     docs{k} = did2.document(s);
 end
@@ -1832,6 +1833,98 @@ end
 v = db.verifySessionMembership();
 verifyEqual(testCase, v.documents, numel(docs), 'DENOMINATOR: the index check reads every document');
 verifyTrue(testCase, v.same, 'the index add keeps is the one a full rebuild writes');
+end
+
+function testStoredBaseBlockCensusOnTheFixtureCorpus(testCase)
+% NO STORED did_v2 DOCUMENT CARRIES A NESTED `base` (Waltham-Data-Science/
+% did-schema#580; [no nested v2 governs stored documents], Jess Haley,
+% 2026-12-15). The fixture corpus is migrated and made into the batch a
+% database stores (storedBatch: an unchanged passthrough becomes its v1
+% source, stamped did_v1, [passthrough stays v1: how]); a stored body is the
+% document as it is (did2.document/toJSON encodes documentProperties
+% unchanged). A did_v1 document carried whole keeps `base` by rule; a did_v2
+% one must not. The census of which (stamp, class) rows carry `base`, and
+% which keys, is printed, denominator first. Before the carry step was
+% applied, 3 did_v2 `ontologyLabel` documents (carry-096, handed on to NDI's
+% second pass) carried `base` keys creation_timestamp,id,name (Fixture corpus
+% run 49745765451).
+if isempty(getenv('DID_SCHEMA_PATH'))
+    assumeFail(testCase, ...
+        'DID_SCHEMA_PATH not set; run under test-fixtures.yml (assembled V_eta schema).');
+end
+bodies = v1Fixtures();
+stored = storedBatch(fixturePipeline(bodies, true), bodies);
+n = numel(stored);
+fprintf('\n--- BASE CENSUS: %d stored documents (DENOMINATOR) ---\n', n);
+rowKeys = {};
+rows = struct('stamp', {}, 'class', {}, 'documents', {}, 'with_base', {}, 'keys', {});
+nBaseV2 = 0;
+nBaseOther = 0;
+v2WithBase = {};
+for k = 1:n
+    s = stored{k}.toStruct();
+    stamp = char(did2.schema.stampOf(s));
+    cls = '';
+    if isfield(s, 'document_class') && isstruct(s.document_class) ...
+            && isfield(s.document_class, 'class_name')
+        cls = char(s.document_class.class_name);
+    end
+    key = [stamp '|' cls];
+    r = find(strcmp(rowKeys, key), 1);
+    if isempty(r)
+        rowKeys{end+1} = key; %#ok<AGROW>
+        rows(end+1) = struct('stamp', stamp, 'class', cls, 'documents', 0, ...
+            'with_base', 0, 'keys', {{}}); %#ok<AGROW>
+        r = numel(rows);
+    end
+    rows(r).documents = rows(r).documents + 1;
+    if isfield(s, 'base')
+        rows(r).with_base = rows(r).with_base + 1;
+        if isstruct(s.base)
+            rows(r).keys = union(rows(r).keys, fieldnames(s.base)');
+        else
+            rows(r).keys = union(rows(r).keys, {'(base is not a struct)'});
+        end
+        if did2.schema.isV2Stamp(stamp)
+            nBaseV2 = nBaseV2 + 1;
+            v2WithBase{end+1} = sprintf('%s (%s)', char(did2.document.idOf(s)), cls); %#ok<AGROW>
+        else
+            nBaseOther = nBaseOther + 1;
+        end
+    end
+end
+fprintf('BASE CENSUS: %d of %d carry `base`: %d stamped did_v2, %d with another stamp; %d (stamp, class) rows\n', ...
+    nBaseV2 + nBaseOther, n, nBaseV2, nBaseOther, numel(rows));
+[~, order] = sort(rowKeys);
+for r = reshape(order, 1, [])
+    if rows(r).with_base == 0
+        continue;
+    end
+    fprintf('BASE CENSUS ROW: stamp=%s class=%s documents=%d with_base=%d base_keys=%s\n', ...
+        rows(r).stamp, rows(r).class, rows(r).documents, rows(r).with_base, ...
+        strjoin(reshape(rows(r).keys, 1, []), ','));
+end
+fprintf('BASE CENSUS: classes with no `base` on any document: %d rows, %d documents\n', ...
+    sum([rows.with_base] == 0), sum([rows([rows.with_base] == 0).documents]));
+verifyGreaterThan(testCase, n, 0, 'DENOMINATOR: the census read no document');
+verifyEqual(testCase, sum([rows.documents]), n, 'DENOMINATOR: every stored document is counted');
+verifyEqual(testCase, nBaseV2, 0, sprintf( ...
+    'stored did_v2 document(s) carry a nested `base`: %s', strjoin(v2WithBase, ', ')));
+end
+
+function stored = storedBatch(result, bodies)
+%STOREDBATCH The documents a database stores for RESULT, the fixture pipeline
+%   run on BODIES: each document pass 1 passed through unchanged is replaced by
+%   its v1 source, stamped did_v1 (did2.convert.carryUnchangedAsV1, the step
+%   ndi.migrate.local and did2.convert.fromV1Database run before storing).
+stored = reshape(result.migrated, 1, []);
+if isfield(result, 'passthrough')
+    [stored, report] = did2.convert.carryUnchangedAsV1(stored, result.passthrough, bodies);
+    fprintf(['stored batch: %d documents; %d passed through pass 1, %d carried as v1, ' ...
+        '%d changed later, %d absent at the end\n'], report.documents_inspected, ...
+        report.passed_through_pass_one, report.carried_as_v1, ...
+        report.changed_after_pass_one, report.absent_at_end);
+end
 end
 
 function closeAndDelete(db, file)
