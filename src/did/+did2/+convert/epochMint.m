@@ -88,7 +88,10 @@ function [result, report] = epochMint(result, options)
 %       chemical, daqmetadatareader_epochdata_ingested(epoch_id edge stamped)
 %   BATCH-PASS-REMOVES: stimulus_response_scalar, syncrule_mapping, pyraview,
 %       spikewaves, spike_extraction_parameters_modification,
-%       vmspikefilteringparameters
+%       vmspikefilteringparameters, entity(pass-1 region part),
+%       assertion(pass-1 region part kind),
+%       assertion(pass-1 region part laterality),
+%       directed_relation(pass-1 region part_of)
 %
 %   THE BATH ITEMS (resolveBathAnchors / bathOnEpochTimes). On the time model
 %   (did-schema #306) the bath's anchor is the session's shared time, and this
@@ -96,12 +99,19 @@ function [result, report] = epochMint(result, options)
 %   own documents (manipulation(bath), observation(bath)) at the epoch's time,
 %   or, when the epoch holds no one time on the bath's clock, drops every
 %   document resolveDeferredBaths assembled for that bath and carries the
-%   stimulus_bath whole as v1 (carry-157). Those dropped documents include the
-%   bath's region part (entity(pass-1 region part), assertion(pass-1 region
-%   part kind), directed_relation(pass-1 region part_of)), which CHANGES does
-%   NOT list: declaring them makes tools/batch_pass_order.py report R1 against
-%   resolveRegionParts, which runs earlier and merges the copies of a part
-%   under one id. That is an open finding (2026-12-16), not a settled order.
+%   stimulus_bath whole as v1 (carry-157). THE BATH'S REGION PART
+%   (VH-Lab/DID-matlab#682): a part is shared ([region parts]) and
+%   resolveRegionParts, which runs earlier, keeps one copy per id, so the
+%   copy the bath's ids name may be the one another document is about. It is
+%   dropped with the bath (REMOVES: entity(pass-1 region part), its kind and
+%   laterality assertions, its part_of relation) only when no document that
+%   stays names it; a part some document still names is left as it is
+%   (keepNamedRegionParts; counted in bath_region_parts_kept_named_elsewhere
+%   / bath_region_parts_dropped_with_carry). So the parts are REMOVED, not
+%   CHANGED: what goes is what no later pass is meant to read, and a part
+%   that stays is not edited. That declaration makes tools/batch_pass_order.py
+%   require resolveRegionParts before this pass (R2), which the drop needs:
+%   one copy per id, so dropping an id leaves no stray copy behind.
 %
 %   `acquisition_epoch` ADDED 2026-08-17, and it was a REAL OMISSION, not a
 %   tidy-up. The #60 OPTION A loop below reads `acquisition_epoch` bodies (see
@@ -661,6 +671,12 @@ report = struct( ...
     'bath_anchors_on_epoch_time',          0, ...
     'bath_anchors_carried_no_epoch_time',  0, ...
     'bath_anchors_refused_invalid',        0, ...
+    ... % of the carried baths' region parts (VH-Lab/DID-matlab#682): kept
+    ... % because a document that stays names the part ([region parts]: one
+    ... % per subject and region, shared), or dropped with the bath because
+    ... % none does. Each part is counted once.
+    'bath_region_parts_kept_named_elsewhere', 0, ...
+    'bath_region_parts_dropped_with_carry',   0, ...
     'syncrule_already_folded',             0, ...
     'syncrule_edges_stamped',              0, ...
     'syncrule_folds_emitted',              0, ...
@@ -2880,6 +2896,7 @@ changedAt = [];
 carry = false(1, numel(result.migrated));
 carriedV1 = {};
 carriedNotes = {};
+carriedParts = struct('part_id', {}, 'ids', {});
 for k = 1:numel(anchors)
     a = anchors(k);
     if ~isfield(a, 'bath_id') || isempty(a.document_ids); continue; end
@@ -2909,6 +2926,10 @@ for k = 1:numel(anchors)
     for j = 1:numel(a.document_ids)
         if isKey(docIdx, a.document_ids{j}); carry(docIdx(a.document_ids{j})) = true; end
     end
+    if isfield(a, 'part_id') && ~isempty(a.part_id)
+        carriedParts(end+1) = struct('part_id', char(a.part_id), ...
+            'ids', {cellstr(a.part_document_ids)}); %#ok<AGROW>
+    end
     v1 = a.v1_body;
     if isfield(v1, 'document_class') && isstruct(v1.document_class)
         v1.document_class.schema_version = 'did_v1';
@@ -2919,6 +2940,16 @@ for k = 1:numel(anchors)
         a.epoch_string, char(a.epoch_clock)); %#ok<AGROW>
     report.bath_anchors_carried_no_epoch_time = report.bath_anchors_carried_no_epoch_time + 1;
 end
+% THE CARRIED BATH'S REGION PART (VH-Lab/DID-matlab#682). A region part is
+% "one per subject and region, shared" ([region parts], Jess Haley,
+% 2026-10-21), its ids computed from (subject, region, side) ([region part
+% ids computed], 2026-11-19), and resolveRegionParts, which runs earlier,
+% keeps one copy per id ([duplicate parts merged in DID], 2026-11-17). So the
+% copy a carried bath's ids name may be the one a treatment, or a bath that
+% stays, is about. It goes with the bath only when no document that stays
+% names it; otherwise the part, its kind and laterality assertions and its
+% part_of relation stay, unchanged.
+[carry, report] = keepNamedRegionParts(result.migrated, carry, carriedParts, docIdx, report);
 if ~isempty(changed)
     out = did2.convert.v1_to_v2(changed, 'Validate', options.Validate, ...
         'SchemaCache', options.SchemaCache, 'TargetVersion', options.TargetVersion);
@@ -2961,6 +2992,54 @@ if any(carry) || ~isempty(carriedV1)
         old = result.summary.migration_notes;
     end
     result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
+end
+end
+
+function [carry, report] = keepNamedRegionParts(docs, carry, parts, docIdx, report)
+%KEEPNAMEDREGIONPARTS Of the region parts of carried baths (PARTS, each
+%   {part_id, ids}: the part entity and the documents about it), unmark in
+%   CARRY the documents of each part that a document not in CARRY names by
+%   any depends_on edge. Each part is counted once, kept or dropped.
+if isempty(parts)
+    return;
+end
+want = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for g = 1:numel(parts)
+    want(parts(g).part_id) = true;
+end
+named = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for k = find(~carry)
+    try
+        deps = did2.convert.v1read.readDependsOn(docs{k}.toStruct());
+    catch
+        continue;
+    end
+    for j = 1:numel(deps)
+        id = char(deps(j).document_id);
+        if ~isempty(id) && isKey(want, id)
+            named(id) = true;
+        end
+    end
+end
+done = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for g = 1:numel(parts)
+    pid = parts(g).part_id;
+    if isKey(done, pid); continue; end
+    done(pid) = true;
+    if ~isKey(named, pid)
+        report.bath_region_parts_dropped_with_carry = ...
+            report.bath_region_parts_dropped_with_carry + 1;
+        continue;
+    end
+    % every carried bath that names this part: the ids are the same
+    % (computed from the key), so the first bath's list is the part's
+    for j = 1:numel(parts(g).ids)
+        if isKey(docIdx, parts(g).ids{j})
+            carry(docIdx(parts(g).ids{j})) = false;
+        end
+    end
+    report.bath_region_parts_kept_named_elsewhere = ...
+        report.bath_region_parts_kept_named_elsewhere + 1;
 end
 end
 
