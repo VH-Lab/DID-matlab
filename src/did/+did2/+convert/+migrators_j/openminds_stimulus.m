@@ -126,14 +126,52 @@ end
 % NDI's second pass still reads it (sliceTetanus, from the v1 input and by
 % class name from the migrated set); v1_to_v2 hands it on like
 % stimulus_presentation, so a document whose edge names it is not carried.
+%
+% SETTLED BY THE DAB MAP (Decided by Jess Haley, 2026-12-15 [a class only a
+% dataset map can settle is settled by the map], did-schema
+% did_v2_go_forward_class_audit.md): Dab's before/after optogenetic tetanus
+% labels (EMPTY:0000220 / EMPTY:0000221; 635 documents) have their settled v2
+% home in Dab's dataset map ([tetanus labels are not stored], [sliceTetanus to
+% Dab map]), and the run reports them by id as "awaiting the Dab map"
+% (migrationReport's `why`, read from this note). A label is Dab's by the
+% test sliceTetanus itself applies (node, else the name's ending). Proposed
+% (not decided): any other approach label (no corpus holds one) cites the
+% same row as needing a dataset map, deferred under [corpora first].
 b = did2.convert.v1read.readBase(preBody);
 id = b.id;
 if ~ischar(id); id = ''; end
+if isDabTetanusLabel(preBody)
+    note = ['[carry-165] needs_mapping: awaiting the Dab map, its settled v2 home ' ...
+        '([a class only a dataset map can settle is settled by the map]; ' ...
+        '[tetanus labels are not stored])'];
+else
+    note = ['[carry-165] needs_mapping: an approach label only its dataset''s map ' ...
+        'can place; no corpus but Dab holds one ([corpora first])'];
+end
 % carry-register: carry-165
-did2.convert.reportNote('carried_as_v1', 'openminds_stimulus', id, ...
-    ['[carry-165] awaiting_home: read by the NDI second pass toward ' ...
-    'interaction_purpose ([v1 passthroughs accepted])']);
+did2.convert.reportNote('carried_as_v1', 'openminds_stimulus', id, note);
 bodies = {preBody};
+end
+
+function tf = isDabTetanusLabel(preBody)
+% Dab's before/after optogenetic tetanus label, by the test NDI's
+% ndi.setup.conv.dabrowska.sliceTetanus applies: its node, else its name
+tf = false;
+if ~isfield(preBody, 'openminds') || ~isstruct(preBody.openminds) ...
+        || ~isfield(preBody.openminds, 'fields') || ~isstruct(preBody.openminds.fields)
+    return;
+end
+f = preBody.openminds.fields;
+node = ''; name = '';
+if isfield(f, 'preferredOntologyIdentifier') && ischar(f.preferredOntologyIdentifier)
+    node = f.preferredOntologyIdentifier;
+end
+if isfield(f, 'name') && ischar(f.name)
+    name = f.name;
+end
+tf = any(strcmp(node, {'EMPTY:0000220', 'EMPTY:0000221'})) ...
+    || endsWith(name, 'before optogenetic tetanus') ...
+    || endsWith(name, 'after optogenetic tetanus');
 end
 
 % ===================== small helpers =======================================
