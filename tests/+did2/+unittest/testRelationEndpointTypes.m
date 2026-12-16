@@ -274,21 +274,27 @@ ends = {e1, s1};
 end
 
 function b = ent(id, node, name)
+% a FLAT entity, as every v2 document is (UPDATED 2026-12-16: this fixture
+% was a nested v2 body, `base` and `entity` blocks, a shape [no nested v2
+% governs stored documents] (Jess Haley, 2026-12-15, did-schema
+% did_v2_go_forward_class_audit.md) replaced; did-schema#569)
 b = struct();
 b.document_class = struct('class_name', 'entity', 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+    'superclasses', struct('class_name', 'document', 'class_version', '1.0.0'));
 b.depends_on = struct('name', {}, 'value', {});
-b.base = struct('id', id, 'session_id', 's');
-b.entity = struct('type', struct('node', node, 'name', name), 'name', '', ...
-    'local_identifier', '');
+b.id = id;
+b.entity_type = struct('node', node, 'name', name);
+b.name = '';
+b.local_identifier = '';
 end
 
 function b = nonEntity(id, cls)
+% a FLAT document of class CLS (UPDATED 2026-12-16, as ent above)
 b = struct();
 b.document_class = struct('class_name', cls, 'class_version', '1.0.0', ...
-    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+    'superclasses', struct('class_name', 'document', 'class_version', '1.0.0'));
 b.depends_on = struct('name', {}, 'value', {});
-b.base = struct('id', id, 'session_id', 's');
+b.id = id;
 end
 
 function b = directed(id, child, parent, node, name)
@@ -316,6 +322,11 @@ end
 
 function f = flatten(b, block)
 % the flat shape: id at the top, the class block's fields at the top, no base
+% (a body already flat, as ent's, is returned as it is)
+if ~isfield(b, 'base')
+    f = b;
+    return;
+end
 f = struct('id', b.base.id, 'session_id', b.base.session_id, ...
     'document_class', b.document_class, 'depends_on', b.depends_on);
 blk = b.(block);

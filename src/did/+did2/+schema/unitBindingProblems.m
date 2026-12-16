@@ -18,10 +18,12 @@ function problems = unitBindingProblems(s, registry)
 %     - a VALUE CELL (a struct with `source_unit` and no `variable`) under a
 %       block's `value` (the value kind's block, e.g. time.value): the
 %       statement's variable (statement.variable).
-%   document_class, depends_on, base, file and files are not read. A FLAT
-%   document (top-level `id`, no `base` block) is read the same way, its
-%   top-level fields standing for the blocks and its own `variable` for
-%   statement.variable.
+%   S is a FLAT v2 document (top-level `id`, no `base` block): its top-level
+%   fields are read, and its own `variable` stands for the statement's.
+%   document_class, depends_on, file and files are not read. Any other S
+%   (a document with class blocks) gives {}: a v2 document is flat
+%   ([no nested v2 governs stored documents], Jess Haley, 2026-12-15;
+%   did-schema#569), and the validator, the one caller, reads v2 documents.
 %
 %   See also did2.schema.unitInSet, did2.schema.cache/validateDocument.
 
@@ -42,10 +44,8 @@ if ~isstruct(s) || ~isscalar(s) || ~isstruct(registry) ...
         || ~isfield(registry, 'unit_bindings') || isempty(registry.unit_bindings)
     return;
 end
-stmtVar = [];
-st = did2.document.blockOf(s, 'statement');   % either layout (did-schema #414)
-if isstruct(st) && isscalar(st) && isfield(st, 'variable')
-    stmtVar = st.variable;
+if isfield(s, 'base') || ~isfield(s, 'id')
+    return;   % not a flat document
 end
 % the value cell's name: `value`, or the kind's own name where the schema
 % names the cell for its kind ([a quantity cell is named for its kind],
@@ -58,26 +58,9 @@ try
     end
 catch
 end
-if ~isfield(s, 'base') && isfield(s, 'id')
-    % a FLAT document (did2.document.idOf): its fields are its top level,
-    % so the statement's `variable` and the value kind's cell are too
-    problems = flatProblems(s, registry, cellName);
-    return;
-end
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
-skip = {'document_class', 'depends_on', 'base', 'file', 'files'};
-blocks = fieldnames(s);
-for k = 1:numel(blocks)
-    b = blocks{k};
-    if any(strcmp(b, skip))
-        continue;
-    end
-    problems = [problems, entries(s.(b), b, registry)]; %#ok<AGROW>
-    if ~strcmp(b, 'statement') && ~isempty(stmtVar) && isstruct(s.(b)) ...
-            && isscalar(s.(b)) && isfield(s.(b), cellName)
-        problems = [problems, valueCells(s.(b).(cellName), [b '.' cellName], stmtVar, registry)]; %#ok<AGROW>
-    end
-end
+% its fields are its top level, so the statement's `variable` and the value
+% kind's cell are too
+problems = flatProblems(s, registry, cellName);
 end
 
 % ===================== walkers =============================================
@@ -135,7 +118,7 @@ end
 end
 
 function p = valueCells(v, path, variable, registry)
-% value cells (a `source_unit`, no `variable`) under a block's `value`
+% value cells (a `source_unit`, no `variable`) under the value kind's cell
 p = {};
 if iscell(v)
     for e = 1:numel(v)

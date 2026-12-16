@@ -156,9 +156,11 @@ epochType = did2.convert.registeredTerm(did2.build.vocabulary('entity_type', 'ep
     'recording epoch');
 missing = setdiff(unique(frames), have);
 for i = 1:numel(missing)
+    % flat (UPDATED 2026-12-16: a nested v2 stub until [no nested v2 governs
+    % stored documents], Jess Haley, 2026-12-15; did-schema#569)
     stubs{end+1} = struct('document_class', struct('class_name', 'entity'), ...
-        'base', struct('id', missing{i}), 'depends_on', struct('name', {}, 'value', {}), ...
-        'entity', struct('type', epochType, 'local_identifier', missing{i})); %#ok<AGROW>
+        'id', missing{i}, 'depends_on', struct('name', {}, 'value', {}), ...
+        'entity_type', epochType, 'local_identifier', missing{i}); %#ok<AGROW>
 end
 end
 

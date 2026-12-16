@@ -1455,11 +1455,14 @@ for k = 1:numel(bodies)
         end
         continue;
     end
-    % in-memory working shape (did-schema [no nested v2 governs stored documents],
-    % Jess Haley, 2026-12-15; flat rewrite: did-schema#569): a nested
-    % emitted body is a did_v1 document handed on to a later step (whose
-    % class block keeps its name) or a nested v2 one; which one reaches
-    % here is not measured
+    % serves carried did_v1 documents (did-schema#556, #569): a body with
+    % class blocks here is a did_v1 document handed on to a later step, whose
+    % class block keeps its name. Measured (did-schema#569, DID-matlab probe
+    % branch claude/probe-nested-569 at 751cdd93, Quick migrator job
+    % 153254419449, 3056 tests): 13 of 13 bodies reaching this scan were v1
+    % daqreader_epochdata_ingested / daqreader_image_epochdata_ingested
+    % documents (HAND_ON_CLASSES), 0 nested v2; 0 reached it in the Fixture
+    % corpus job 153254419497
     fns = fieldnames(b);
     for j = 1:numel(fns)
         if any(strcmp(fns{j}, skip)) || ~isstruct(b.(fns{j})) || ~isscalar(b.(fns{j}))
