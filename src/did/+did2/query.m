@@ -909,25 +909,13 @@ classdef query
                 values = {s};
                 return;
             end
-            if strcmp(fieldPath, 'base.session_id') ...
-                    && ~(isfield(s, 'base') && isstruct(s.base) ...
-                         && isscalar(s.base) && isfield(s.base, 'session_id'))
-                % THE ONE ALIAS. did-schema V_eta_relation_inheritance_plan.md
-                % (2026-10-20) moved `base.session_id` onto a required
-                % `session_id` depends_on edge; the edge's target, the
-                % session entity, has the session id as its base.id. A
-                % document without the field answers this path from the
-                % edge, so a query written against the field (NDI's
-                % `ndi.query('base.session_id', ...)`) finds both shapes.
-                % did2.database.compileQuery answers it the same way in SQL.
-                sid = did2.schema.cache.sessionIdOf(s);
-                if isempty(sid)
-                    values = {};
-                else
-                    values = {sid};
-                end
-                return;
-            end
+            % `base.session_id` is read as the field it is: a carried did_v1
+            % document's own. The alias that answered it from a `session_id`
+            % edge on a document without the field served only the schema
+            % set that declared that edge (did-schema 8f79be1d); it is gone
+            % with that set (did-schema did_v2_go_forward_class_audit.md,
+            % Jess Haley, 2026-12-15 [configuration shape removed]), as is
+            % the edge half of did2.database.compileQuery's base.session_id.
             parts = did2.query.splitPath(fieldPath);
             current = {s};
             for k = 1:numel(parts)

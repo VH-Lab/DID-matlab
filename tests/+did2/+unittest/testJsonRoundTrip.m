@@ -186,9 +186,11 @@ function testRehydrateSurvivesAClassWhoseBlockDeclaresNoFields(testCase)
 %   pattern and the third did not copy it -- which is why this asserts the
 %   BEHAVIOUR rather than trusting the reading.
 cache = localCache(testCase);
-% the rig's configuration under the name this schema holds ([acquisition
-% configuration renamed], Jess Haley 2026-11-19)
-cls = did2.convert.acquisitionConfigurationClass(cache);
+% a class that declares no field of its own (`observation`); until 2026-12-15
+% this asked for the rig's configuration class, which is gone (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+% shape removed])
+cls = 'observation';
 if ~cache.hasClass(cls)
     assumeFail(testCase, ...
         [cls ' is not in this schema set; nothing to check.']);

@@ -1,9 +1,16 @@
 function bodies = syncgraph(preBody)
-%SYNCGRAPH Brainstorm-J migrator: did_v1 `syncgraph` -> `clock_alignment_policy`.
+%SYNCGRAPH Brainstorm-J migrator: did_v1 `syncgraph` is left for the clock pass.
 %
-%   Routed from did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
-%   1 -> 1 or 2:  the policy, plus (when the source names an implementation) one
-%   `software` entity.
+%   [rig v1 ids by own file; syncgraph rebuilt] (2) (Jess Haley, 2026-12-11):
+%   a v1 syncgraph keeps no id; its rule list is rebuilt as the session's rig
+%   relations. Pass 1 returns it unchanged; did2.convert.resolveClockAlignment
+%   lists it as not migrated.
+%
+%   HISTORY. Below, this header records the configuration shape this
+%   migrator wrote while the schema kept the configuration classes. That
+%   shape, and the code that wrote it, are gone (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]).
 %
 %   TEAM-SIGN-OFF [sync configuration], jess@walthamdatascience.com / 2026-08-08:
 %     "... syncgraph -> `clock_alignment_policy`, earning its existence on
@@ -157,119 +164,11 @@ if jRawCarry('syncgraph', src, collision, unplaced, 'carry-100')
 end
 
 % [rig v1 ids by own file; syncgraph rebuilt] (2) (did-schema
-% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
-% retires `clock_alignment_policy` (did2.convert.rigsAreStated) "a v1
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): "a v1
 % `syncgraph` keeps no id under [a rebuilt document may lose its id]: its rule
 % list is rebuilt as the session's rig relations, its class name is not stored
 % (T22)". Pass 1 leaves it as it is; did2.convert.resolveClockAlignment lists
-% it as not migrated, once the batch is whole.
-if did2.convert.rigsAreStated()
-    bodies = {src};
-    return;
-end
-
-block = struct();
-if isfield(preBody, 'syncgraph') && isstruct(preBody.syncgraph)
-    block = preBody.syncgraph;
-end
-
-sessionId = '';
-if isfield(preBody, 'base') && isstruct(preBody.base) ...
-        && isfield(preBody.base, 'session_id')
-    sessionId = char(preBody.base.session_id);
-end
-if isempty(sessionId) || isEmptySessionSentinel(sessionId)
-    % [one folder, final classes only] (Jess Haley, 2026-10-29, did-schema
-    % V_eta_go_forward_class_audit.md): a retire class's v2 file is deleted once no
-    % v1 document passes through under it, so this document, left as v1 on purpose,
-    % is carried whole as v1 with a note ([passthrough stays v1], Jess Haley,
-    % 2026-10-24) instead of passing through silently. Register row carry-135 covers it.
-    % carry-register: carry-135
-    did2.convert.reportNote('carried_as_v1', 'syncgraph', jCarryId(src), ...
-        '[carry-135] malformed: no session id, so no policy can be anchored ([passthrough stays v1])');
-    bodies = {src};          % THE GUARD -- see the header
-    return;
-end
-
-% THE SESSION-DOCUMENT GATE. `session_id` must name a session DOCUMENT's
-% `base.id`, and `preBody.base.session_id` is a DIFFERENT id space (see the
-% header: ndi.document.m:57 vs ndi.session.m:215). A single-document migrator
-% cannot map one to the other -- that is a corpus-wide lookup over the migrated
-% body set, which is precisely what did2.convert.epochMint already builds.
-%
-% So every real document passes through here, and that is deliberate rather
-% than defeatist: measured, corpus run 31438980133 turned the previous
-% behaviour into 1 orphan of 1 syncgraph, and the corpus gate is 0 orphans.
-% A passthrough is non-gating and loses nothing -- syncgraph is NOT phase-8
-% deleted so the document has a schema, and base.id is preserved either way, so
-% syncrule_mapping's `syncgraph_id` edge and the live NDI query on it still
-% resolve.
-%
-% jSessionDocId is the seam, and it answers '' by construction in pass 1 --
-% the same shape as jEpochDocId. When the fold moves into the batch phase this
-% is the ONE line that changes, and testSyncgraphFoldsWhenTheSessionResolves
-% already drives that branch.
-% did-schema #88: the policy's own `session_id` edge is base's, to the session
-% entity whose base.id IS the session id -- so the session-document lookup
-% resolveClockAlignment supplied on the pre-#73 shape is not needed: the fold
-% happens here, in pass 1.
-implClass = jGetCharAny(block, {'ndi_syncgraph_class', 'ndiSyncgraphClass'});
-[software, swId] = jSyncSoftware(preBody, implClass);
-edges = struct();
-if ~isempty(swId); edges.software_id = swId; end
-ruleIds = syncruleIds(preBody);
-if ~isempty(ruleIds); edges.clock_alignment_configuration_id = ruleIds; end
-o = jOpts(preBody, 'Edges', edges, 'Id', carryId(preBody));
-policy = did2.build.document('clock_alignment_policy', struct(), o{:});
-bodies = [{policy}, software];
-end
-
-function id = carryId(preBody)
-id = '';
-if ~isempty(did2.document.idOf(preBody))
-    id = char(did2.document.idOf(preBody));
-end
-end
-
-function ids = syncruleIds(preBody)
-%SYNCRULEIDS Every populated `syncrule_id` / `syncrule_id_<n>` target, in order.
-%   Numbered entries are sorted by their index so the migrated family follows the
-%   source's order; a bare `syncrule_id` (what the schema literally declares) is
-%   accepted too and sorts first.
-ids = {};
-if ~isfield(preBody, 'depends_on') || ~isstruct(preBody.depends_on)
-    return;
-end
-deps = preBody.depends_on;
-idx = [];
-vals = {};
-for k = 1:numel(deps)
-    d = deps(k);
-    if ~isfield(d, 'name'); continue; end
-    nm = char(d.name);
-    if strcmp(nm, 'syncrule_id')
-        n = 0;
-    elseif startsWith(nm, 'syncrule_id_') ...
-            && ~isempty(nm(13:end)) && all(isstrprop(nm(13:end), 'digit'))
-        n = str2double(nm(13:end));
-    else
-        continue;
-    end
-    v = jSyncDependency(preBody, nm);
-    if isempty(v); continue; end   % never carry a blank edge forward
-    idx(end+1) = n; %#ok<AGROW>
-    vals{end+1} = v; %#ok<AGROW>
-end
-if isempty(idx); return; end
-[~, order] = sort(idx);
-ids = vals(order);
-end
-
-function tf = isEmptySessionSentinel(sessionId)
-%ISEMPTYSESSIONSENTINEL ndi.session.empty_id(): every character a '0' except '_'.
-%   +ndi/+session/empty_id.m builds it by overwriting a fresh id's characters, so
-%   it is matched by shape rather than by a hard-coded literal.
-tf = false;
-if isempty(sessionId); return; end
-tf = all(sessionId == '0' | sessionId == '_');
+% it as not migrated, once the batch is whole. The `clock_alignment_policy` it
+% was written as before is gone (2026-12-15 [configuration shape removed]).
+bodies = {src};
 end

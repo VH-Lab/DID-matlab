@@ -20,6 +20,12 @@ function [v1, spec] = filenavigator(bodies, ctx)
 %   Or the pass-1 passthrough (a navigator with nothing to declare), its
 %   outbound renames undone.
 %
+%   The configuration shape this file also inverted (the class the
+%   description above names) is gone, and its inverse with it (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]); what is inverted is the stated rig
+%   (private/statedRigInverse).
+%
 %   See also did2.convert.roundtrip.check,
 %            did2.convert.migrators_j.filenavigator.
 
@@ -35,28 +41,8 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), CLASS)
     v1 = undoOutbound(bodies{1});
     return;
 end
-% once rigs are stated (did2.convert.rigsAreStated) the filenavigator became
+% the filenavigator became
 % the epoch file format assertion that keeps its id ([DAQ setup is statements about the rig], [rig v1 ids by own
 % file; syncgraph rebuilt], Jess Haley, 2026-12-10/11; private/statedRigInverse)
-if ~any(cellfun(@(b) strcmp(classNameOf(b), 'epoch_file_pattern'), bodies)) && did2.convert.rigsAreStated()
-    [v1, spec] = statedRigInverse('filenavigator', bodies, ctx);
-    return;
-end
-[doc, ~, swName, spec] = daqParts(bodies, 'epoch_file_pattern', spec);
-if isempty(doc)
-    return;
-end
-blk = ownBlockOf(doc, 'epoch_file_pattern');
-spec.unplaced = [spec.unplaced, others(blk, ...
-    {'file_pattern', 'epoch_map_pattern', 'epoch_map_format', ...
-     'file_patterns', 'probe_map_patterns', 'probe_map_class'}, 'epoch_file_pattern')];
-base = rebuildBase(doc);
-v1.document_class = struct('class_name', CLASS);
-v1.base = struct('id', base.id, 'session_id', base.session_id, 'name', '', ...
-    'datestamp', base.datestamp);
-v1.filenavigator = struct( ...
-    'ndi_filenavigator_class', swName, ...
-    'fileparameters', cell2strOf(getRenamed(did2.document.blockOf(doc, 'epoch_file_pattern'), 'file_pattern')), ...
-    'epochprobemap_class', fieldText(blk, did2.schema.renamedFieldOf(blk, 'epoch_map_format')), ...
-    'epochprobemap_fileparameters', cell2strOf(getRenamed(did2.document.blockOf(doc, 'epoch_file_pattern'), 'epoch_map_pattern')));
+[v1, spec] = statedRigInverse('filenavigator', bodies, ctx);
 end

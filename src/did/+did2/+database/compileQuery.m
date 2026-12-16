@@ -1272,22 +1272,23 @@ p = 'base.session_id';
 end
 
 function [sql, params] = compileSessionIdScalar(op, target, isNeg, correlated)
-% A predicate on `base.session_id`: the document's own field or its
-% `session_id` edge, as did2.query reads it (and as `hasfield` compiles it).
-% Neither is read from the body. The field is answered from the session
-% index (session_membership): the rows it records from each carried did_v1
-% document's own `base.session_id` (via 'base.session_id',
-% did2.database.deriveSessionMembership). The edge is answered from the
-% depends_on table (a v2 document on a schema whose root still declares the
-% edge). The documents table has no session_id column, which held the field
-% or the edge ([session membership is its own table], Jess Haley,
-% 2026-12-01: "documents.session_id is dropped with the switch"). A flat v2
-% document of a schema that states membership has neither, so no match.
-% CORRELATED false: the uncorrelated IN of both, which SQLite can start from
-% through each table's index (session_id first; name, document_id); true:
-% EXISTS on this document's rows (sessionScopeFollows). Negated, a document
-% with no session id matches, as for any absent path: NOT EXISTS of the
-% exact form, else the conservative 1=1.
+% A predicate on `base.session_id`: a carried did_v1 document's own field,
+% not read from the body but from the session index (session_membership):
+% the rows it records from each carried did_v1 document's own
+% `base.session_id` (via 'base.session_id',
+% did2.database.deriveSessionMembership). The documents table has no
+% session_id column, which held the field ([session membership is its own
+% table], Jess Haley, 2026-12-01: "documents.session_id is dropped with the
+% switch"). A flat v2 document of a schema that states membership has no such
+% field, so no match. The `session_id` edge a v2 document had on a schema
+% whose root declared it (did-schema 8f79be1d and before), answered from the
+% depends_on table, is no longer read: that set is gone (did-schema
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+% shape removed]). CORRELATED false: the uncorrelated IN, which SQLite can
+% start from through the index (session_id first); true: EXISTS on this
+% document's rows (sessionScopeFollows). Negated, a document with no session
+% id matches, as for any absent path: NOT EXISTS of the exact form, else the
+% conservative 1=1.
 arguments
     op {mustBeText}
     target
@@ -1296,31 +1297,24 @@ arguments
 end
 
 rows = 'FROM session_membership sm WHERE sm.via = ''base.session_id'' AND ';
-edges = 'FROM depends_on e WHERE e.name = ''session_id'' AND ';
 if ~isNeg
-    [pred, p1] = scalarPredicate(op, 'sm.session_id', target);
-    [predE, p2] = scalarPredicate(op, 'e.document_id', target);
-    params = [p1, p2];
+    [pred, params] = scalarPredicate(op, 'sm.session_id', target);
     if correlated
-        sql = ['(EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' pred ')) OR ' ...
-            'EXISTS (SELECT 1 ' edges 'e.doc_id = documents.id AND (' predE ')))'];
+        sql = ['EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' pred '))'];
     else
-        sql = ['documents.id IN (SELECT sm.document_id ' rows '(' pred ') ' ...
-            'UNION SELECT e.doc_id ' edges '(' predE '))'];
+        sql = ['documents.id IN (SELECT sm.document_id ' rows '(' pred '))'];
     end
     return;
 end
-% the index and the edges hold text; an inexact negation is 1=1
+% the index holds text; an inexact negation is 1=1
 [~, ~, exactPred, exactParams] = scalarPredicate(op, 'sm.session_id', target, 'TEXTCOL');
-[~, ~, exactPredE, exactParamsE] = scalarPredicate(op, 'e.document_id', target, 'TEXTCOL');
-if isempty(exactPred) || isempty(exactPredE)
+if isempty(exactPred)
     sql = '1=1';
     params = {};
     return;
 end
-sql = ['(NOT EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' exactPred ')) AND ' ...
-    'NOT EXISTS (SELECT 1 ' edges 'e.doc_id = documents.id AND (' exactPredE ')))'];
-params = [exactParams, exactParamsE];
+sql = ['NOT EXISTS (SELECT 1 ' rows 'sm.document_id = documents.id AND (' exactPred '))'];
+params = exactParams;
 end
 
 function [sql, params] = compileMemberOfSession(sessions, isNeg, correlated)
@@ -1395,23 +1389,24 @@ end
 end
 
 function [sql, params] = compileSessionIdHasField(isNeg)
-% `hasfield base.session_id`: the field is present, or the edge that replaced
-% it is (see compileSessionIdScalar). Presence of the FIELD keeps its old
-% meaning (a field present but blank is present), so it is read from the body
-% as compileHasField reads it; the edge is read from the depends_on sidecar.
+% `hasfield base.session_id`: the field is present (see
+% compileSessionIdScalar). Presence of the FIELD keeps its old meaning (a
+% field present but blank is present), so it is read from the body as
+% compileHasField reads it. The `session_id` edge that replaced it on a
+% schema whose root declared it (did-schema 8f79be1d and before) is no longer
+% read: that set is gone (did-schema did_v2_go_forward_class_audit.md, Jess
+% Haley, 2026-12-15 [configuration shape removed]).
 arguments
     isNeg (1,1) logical
 end
 
 hasField = sprintf('json_type(body, ''%s'') IS NOT NULL', jsonPath(sessionIdPath()));
-hasEdge = ['EXISTS (SELECT 1 FROM depends_on d ' ...
-    'WHERE d.doc_id = documents.id AND d.name = ?)'];
 if isNeg
-    sql = sprintf('(NOT (%s) AND NOT %s)', hasField, hasEdge);
+    sql = sprintf('NOT (%s)', hasField);
 else
-    sql = sprintf('((%s) OR %s)', hasField, hasEdge);
+    sql = sprintf('(%s)', hasField);
 end
-params = {'session_id'};
+params = {};
 end
 
 % -----------------------------------------------------------------------

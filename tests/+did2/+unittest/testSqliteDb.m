@@ -472,25 +472,27 @@ end
 % fixture classes (asV1), each in its session; until 2026-12-12 they stored
 % flat fixture documents and read the dropped column.
 
-function testSessionIdQueryFindsTheFieldAndTheEdge(testCase)
-% base.session_id is a document's own field (a carried did_v1 document's,
-% read from the session index) or its `session_id` edge, as did2.query
-% reads it. The documents.session_id column that held either is gone
-% ([session membership is its own table], Jess Haley, 2026-12-01); the
-% query still finds both.
+function testSessionIdQueryFindsTheFieldNotTheEdge(testCase)
+% base.session_id is a carried did_v1 document's own field, read from the
+% session index. The documents.session_id column that held it is gone
+% ([session membership is its own table], Jess Haley, 2026-12-01). The
+% `session_id` edge a v2 document had on a schema whose root declared it
+% (did-schema 8f79be1d and before) is no longer read by the SQL: that set is
+% gone (did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15
+% [configuration shape removed]). Until then this test found both.
 db = testCase.TestData.db;
 db.add(asV1(makeDemoA('field', 'f'), 'session-field'), 'Validate', false);
 db.add(withSessionEdge(makeDemoA('edge', 'e')), 'Validate', false);
 nameOf = @(d) nameOfDoc(d);
-hits = db.search(did2.query('base.session_id', 'exact_string', 'session-edge'));
-verifyEqual(testCase, numel(hits), 1, 'the edge-shaped document was not found by base.session_id');
-verifyEqual(testCase, nameOf(hits{1}), 'edge');
 hits = db.search(did2.query('base.session_id', 'exact_string', 'session-field'));
 verifyEqual(testCase, numel(hits), 1, 'the field-shaped document was not found by base.session_id');
 verifyEqual(testCase, nameOf(hits{1}), 'field');
+hits = db.search(did2.query('base.session_id', 'exact_string', 'session-edge'));
+verifyEmpty(testCase, hits, 'a session_id edge answered base.session_id');
 hits = db.search(did2.query('base.session_id', '~exact_string', 'session-edge'));
-verifyEqual(testCase, cellfun(nameOf, hits, 'UniformOutput', false), {'field'});
-verifyEqual(testCase, numel(db.search(did2.query('base.session_id', 'hasfield'))), 2);
+verifyTrue(testCase, any(strcmp(cellfun(nameOf, hits, 'UniformOutput', false), 'field')), ...
+    'the field-shaped document is not in the negation');
+verifyEqual(testCase, numel(db.search(did2.query('base.session_id', 'hasfield'))), 1);
 end
 
 function n = nameOfDoc(d)

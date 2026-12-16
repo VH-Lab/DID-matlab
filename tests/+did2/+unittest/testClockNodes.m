@@ -26,12 +26,6 @@ function setupOnce(testCase)
 did2.unittest.helpers.installSchemaPath(testCase, 'skipping clock node tests');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
-% the configuration shape: on a schema that keeps the configuration classes
-% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
-% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
-% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
-% tests the stated shape)
-did2.unittest.helpers.useConfigurationSchema(testCase);
 testCase.TestData.schemaPath = did2.schema.cache.shared().schemaPath;
 testCase.TestData.sid = did.ido.unique_id();
 end
@@ -86,18 +80,6 @@ verifyFalse(testCase, did2.build.isVocabulary( ...
 end
 
 % ===================== writers, on today's schema ==========================
-
-function testAClockAlignmentConfigurationWritesTheNode(testCase)
-c = did2.schema.cache.shared();
-if ~c.hasClass('clock_alignment_configuration')
-    assumeFail(testCase, 'the loaded schema has no clock_alignment_configuration');
-end
-cfg = did2.build.document('clock_alignment_configuration', ...
-    struct('clock', 'exp_global_time'), 'SessionId', testCase.TestData.sid, 'Validate', false);
-verifyEqual(testCase, did2.document.blockOf(cfg, 'clock_alignment_configuration').clock.node, 'EMPTY:0000405');
-verifyEqual(testCase, did2.build.vocabularyHandle('clock', did2.document.blockOf(cfg, 'clock_alignment_configuration').clock), ...
-    'exp_global_time');
-end
 
 % ===================== the census: one clock, two shapes ===================
 

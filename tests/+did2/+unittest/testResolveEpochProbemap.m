@@ -34,25 +34,17 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: this file's v1 rigs are fixtures whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 % ===================== harness =========================================
 
-function [out, rep] = decompose(v1, stripDeviceOf)
+function [out, rep] = decompose(v1)
 %DECOMPOSE Pass 1, then the batch chain up to and including this pass. Validation
 %   is ON for this pass so the minted observations and
-%   anchors are checked against the real V_eta schema. STRIPDEVICEOF, when
-%   given, is the id of an acquisition system whose `device_id` edge is
-%   removed before this pass (a configuration no migration writes).
-if nargin < 2; stripDeviceOf = ''; end
+%   anchors are checked against the real V_eta schema. Each v1 rig gets the
+%   navigator and reader it names (did2.unittest.helpers.withStatedRigParts),
+%   so it is stated: its `device` entity keeps the daqsystem's id.
+v1 = did2.unittest.helpers.withStatedRigParts(v1);
 % the sorted units below are labelled single units by their sorting run:
 % [sorted units are cells or groups] (Jess Haley, 2026-10-26); an unlabelled
 % one is carried ([unlabelled units need a map])
@@ -61,19 +53,6 @@ labels = {'el_neuron', 'single', 'el_neuron_x', 'single', 'el_neuron_u', 'single
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2', ...
     'UnitQualityLabels', labels);
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
-if ~isempty(stripDeviceOf)
-    removed = false;
-    for k = 1:numel(out.migrated)
-        d = out.migrated{k}.toStruct();
-        if strcmp(char(did2.document.idOf(d)), stripDeviceOf)
-            keep = ~strcmp({d.depends_on.name}, 'device_id');
-            removed = any(~keep);
-            d.depends_on = d.depends_on(keep);
-            out.migrated{k} = did2.document(d);
-        end
-    end
-    assert(removed, 'premise: the system names its device');
-end
 [out, rep] = did2.convert.resolveEpochProbemap(out, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 end
@@ -1052,7 +1031,7 @@ for how = {'tied', 'untied'}
         [path, edit] = edits{e, :};
         changed = bodies;
         changed{k} = edit(bodies{k});
-        r = did2.convert.roundtrip.wholeBatch(changed, out);
+        r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(changed), out);
         label = sprintf('%s, %s', how{1}, path);
         verifyTrue(testCase, isfield(r.failures_by_class, 'element_epoch'), label);
         f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
@@ -1079,7 +1058,7 @@ for k = 1:numel(out.migrated)
 end
 assertEqual(testCase, sum(~keep), 1, 'one spike-train body removed');
 out.migrated = out.migrated(keep);
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
 assertNotEmpty(testCase, f, 'the element_epoch did not fail');
 verifyTrue(testCase, any(strcmp(f(1).lost, 'files.file_list')), strjoin(f(1).lost, ', '));
@@ -1116,7 +1095,7 @@ for how = {'tied', 'untied'}
     % 2026-12-03 over the six test corpora: no v1 epoch lists another
     % clock first, so no corpus epoch takes this path.)
     assertEqual(testCase, rep.acquisition_epoch_dissolved, 1, how{1});
-    r = did2.convert.roundtrip.wholeBatch(bodies, out);
+    r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
     assertTrue(testCase, failedSource(r, 'ee_rt'), [how{1} ': the reorder is not reported']);
     f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
     lost = f(1).lost;
@@ -1134,7 +1113,7 @@ function testTwoAgreeingUntiedTwoClockSourcesBothRoundTrip(testCase)
 % source's, so the second rebuilds whole too
 [bodies, out, rep] = dissolvedBatch('untied', TWO_CLOCKS(), TWO_CLOCK_T0T1(), 2);
 assertEqual(testCase, rep.acquisition_epoch_dissolved, 2, 'both element_epochs dissolve');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 for id = {'ee_rt', 'ee_rt2'}
     verifyFalse(testCase, failedSource(r, id{1}), [id{1} ': ' failureText(r, id{1})]);
 end
@@ -1149,7 +1128,7 @@ function testASecondTiedSourceRestatingTheFirstIsNotMatched(testCase)
 % rebuilds whole.
 [bodies, out, rep] = dissolvedBatch('tied', TWO_CLOCKS(), TWO_CLOCK_T0T1(), 2);
 assertEqual(testCase, rep.acquisition_epoch_dissolved, 2, 'both element_epochs dissolve');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 verifyFalse(testCase, failedSource(r, 'ee_rt'), failureText(r, 'ee_rt'));
 % THE TIME MODEL: an epoch's clock times are its device's, one per (epoch,
 % clock, device) ([every epoch clock time names its system's device], T7,
@@ -1167,7 +1146,7 @@ for how = {'tied', 'untied'}
     k = find(cellfun(@(b) strcmp(did2.document.idOf(b), 'ee_rt'), bodies));
     changed = bodies;
     changed{k}.element_epoch.t0_t1(2, 2) = changed{k}.element_epoch.t0_t1(2, 2) + 1;
-    r = did2.convert.roundtrip.wholeBatch(changed, out);
+    r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(changed), out);
     f = r.failures(arrayfun(@(x) strcmp(x.source_id, 'ee_rt'), r.failures));
     assertNotEmpty(testCase, f, [how{1} ': the element_epoch did not fail']);
     verifyEqual(testCase, f(1).lost(:)', {'element_epoch.t0_t1'}, how{1});
@@ -1229,7 +1208,7 @@ assertEqual(testCase, rep.spike_trains_emitted, 1);
 assertEmpty(testCase, sliceBodies(out));
 o = docById(out, id);
 assertNotEmpty(testCase, o, 'the observation keeps the element_epoch id');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 verifyFalse(testCase, failedSource(r, id), failureText(r, id));
 verifyFalse(testCase, isfield(r.failures_by_class, 'element_epoch'), failureText(r, id));
 verifyFalse(testCase, isfield(r.changed_by_class, 'element_epoch'));
@@ -1672,7 +1651,12 @@ if nargin < 1; typ = 'stimulator'; end
 subj = subjectBody('spec_v', 'sess_v', 'L');
 stim = elementBody('stim_v', 'sess_v', 'stim', '1', typ, 1, 'spec_v');
 ing  = ingestedWithDeviceRows('ing_v', 'sess_v', 't0v', {{'stim', '1', typ, '', 'L'}});
-[out, rep] = decompose({sessionBody('sd_v', 'sess_v', 'ref'), subj, stim, ing});
+% the rig that ingested the epoch (its navigator nav_1): a stated rig's epoch
+% file list points at its device ([rig v1 ids by own file; syncgraph rebuilt]
+% (1)); until 2026-12-15 [configuration shape removed] the manifest kept the
+% navigator's id whatever the batch held
+daq  = daqsystemOnNavigator('acqsys_v', 'sess_v', 'intan1', 'nav_1');
+[out, rep] = decompose({sessionBody('sd_v', 'sess_v', 'ref'), subj, stim, daq, ing});
 manips = bodiesNamed(out, 'migrated_probemap_manipulation');
 end
 
@@ -1695,33 +1679,27 @@ end
 
 function testAConvertedManifestWritesItsFileListAsTheSchemaNamesIt(testCase)
 % [manifest file list is file_paths] (Jess Haley, 2026-12-01, did-schema
-% #414): once did-schema declares ingestion_manifest.file_paths, the list is
-% written there WITHOUT v1's leading 'epochid://<epoch_id>' entry; until
-% then it is written as `files`, as v1 held it (siblings first)
+% #414): the list is written as ingestion_manifest.file_paths WITHOUT v1's
+% leading 'epochid://<epoch_id>' entry. UPDATED 2026-12-15: the `files`
+% form, for a schema that did not yet declare file_paths, is gone (every
+% schema in use declares it; [configuration shape removed])
 subj = subjectBody('spec_fp', 'sess_fp', 'L');
 stim = elementBody('stim_fp', 'sess_fp', 'stim', '1', 'stimulator', 1, 'spec_fp');
 ing  = ingestedWithDeviceRows('ing_fp', 'sess_fp', 't0fp', {{'stim', '1', 'stimulator', '', 'L'}});
 ing.epochfiles_ingested.files = {'epochid://t0fp', '/data/t0fp/a.rhd', '/data/t0fp/a.dat'};
-[out, rep] = decompose({sessionBody('sd_fp', 'sess_fp', 'ref'), subj, stim, ing});
+% the rig that ingested the epoch (its navigator nav_1), as in
+% stimConvertedDecompose
+daq  = daqsystemOnNavigator('acqsys_fp', 'sess_fp', 'intan1', 'nav_1');
+[out, rep] = decompose({sessionBody('sd_fp', 'sess_fp', 'ref'), subj, stim, daq, ing});
 verifyEqual(testCase, rep.rename_skipped_non_path_entry, 0);
 verifyEqual(testCase, [rep.manifest_entries_epochid, rep.manifest_entries_path, ...
     rep.manifest_entries_not_a_path], [1 2 0]);
 ms = bodiesOfClass(out, 'ingestion_manifest');
 assertEqual(testCase, numel(ms), 1, 'premise: the epoch converts');
 m = did2.document.blockOf(ms{1}, 'ingestion_manifest');
-own = did2.schema.cache.shared().ownFields('ingestion_manifest');
-declared = false;
-for k = 1:numel(own)
-    declared = declared || (isstruct(own{k}) && strcmp(char(own{k}.name), 'file_paths'));
-end
-if declared
-    verifyEqual(testCase, reshape(cellstr(m.file_paths), 1, []), ...
-        {'/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'the epoch entry is dropped');
-    verifyFalse(testCase, isfield(m, 'files'));
-else
-    verifyEqual(testCase, reshape(cellstr(m.files), 1, []), ...
-        {'epochid://t0fp', '/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'written as v1 held it');
-end
+verifyEqual(testCase, reshape(cellstr(m.file_paths), 1, []), ...
+    {'/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'the epoch entry is dropped');
+verifyFalse(testCase, isfield(m, 'files'));
 end
 
 function testANonPathFileEntryKeepsTheEpochFileAndCitesCarry190(testCase)
@@ -1887,29 +1865,6 @@ verifyEmpty(testCase, bodiesOfClass(out, 'opaque_body'), ...
     'no body is made from the archive here');
 end
 
-function testARigWithNoDaqsystemGetsNoSystemAndIsCounted(testCase)
-% Jess Haley 2026-10-22 [rig minting with edges] (2a): a system is the one
-% migrated from the rig's v1 daqsystem, with reader_id and
-% epoch_file_pattern_id; a devicestring naming a rig with no daqsystem gets no
-% system (never a name-only one) and is counted once per (session, rig).
-subj = subjectBody('spec_n', 'sess_n', 'L');
-ing  = ingestedWithDeviceRows('ing_n', 'sess_n', 't0n', { ...
-    {'p', '', 'n-trode', 'ghostrig:ai1', 'L'}, {'q', '', 'n-trode', 'ghostrig:ai2', 'L'}});
-[out, rep] = decompose({sessionBody('sd_n', 'sess_n', 'ref'), subj, ing});
-verifyEqual(testCase, rep.device_strings_seen, 2, 'denominator');
-verifyEqual(testCase, rep.device_acqsystem_resolved, 0);
-verifyEqual(testCase, rep.device_acqsystem_unresolved, 2);
-verifyEqual(testCase, rep.rigs_without_daqsystem, 1);
-verifyEmpty(testCase, bodiesOfClass(out, did2.convert.acquisitionConfigurationClass()), 'no name-only system');
-% [probe wiring is a relation]: with no system there is no parent to wire the
-% channels to, so the rows have no v2 home for them and the v1 document is
-% carried whole, its devicestring intact
-verifyEqual(testCase, rep.rows_unwirable, 2);
-verifyEqual(testCase, rep.wiring_relations_minted, 0);
-verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
-verifyNotEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'));
-end
-
 function testADerivedReadModeIsNotAChannelTypeAndIsCounted(testCase)
 % Jess Haley 2026-10-22 [channel types]: NDI's eight derived read modes (dep,
 % den, dimp, dimn, aep, aen, aimp, aimn) are not channel types and get no term.
@@ -1926,6 +1881,30 @@ verifyEqual(testCase, rep.channels_unbindable_type, 1);
 verifyEqual(testCase, rep.channels_derived_read_mode, 1);
 end
 
+function testARigWithNoDaqsystemGetsNoSystemAndIsCounted(testCase)
+% Jess Haley 2026-10-22 [rig minting with edges] (2a): a devicestring naming
+% a rig with no daqsystem gets no system (never a name-only one) and is
+% counted once per (session, rig). UPDATED 2026-12-15 ([configuration shape
+% removed]): a rig is its stated `device` entity, so "no system" is no
+% device entity, where it was no acquisition configuration.
+subj = subjectBody('spec_n', 'sess_n', 'L');
+ing  = ingestedWithDeviceRows('ing_n', 'sess_n', 't0n', { ...
+    {'p', '', 'n-trode', 'ghostrig:ai1', 'L'}, {'q', '', 'n-trode', 'ghostrig:ai2', 'L'}});
+[out, rep] = decompose({sessionBody('sd_n', 'sess_n', 'ref'), subj, ing});
+verifyEqual(testCase, rep.device_strings_seen, 2, 'denominator');
+verifyEqual(testCase, rep.device_acqsystem_resolved, 0);
+verifyEqual(testCase, rep.device_acqsystem_unresolved, 2);
+verifyEqual(testCase, rep.rigs_without_daqsystem, 1);
+verifyEmpty(testCase, bodiesOfClass(out, 'device'), 'no name-only rig device');
+% [probe wiring is a relation]: with no rig there is no parent to wire the
+% channels to, so the rows have no v2 home for them and the v1 document is
+% carried whole, its devicestring intact
+verifyEqual(testCase, rep.rows_unwirable, 2);
+verifyEqual(testCase, rep.wiring_relations_minted, 0);
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
+verifyNotEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'));
+end
+
 function testDeviceStringResolvesAcqSystemAndParsesGroupedChannels(testCase)
 % Jess Haley 2026-11-01 [probe wiring is a relation], [wiring relation term]:
 % the observation names its system (acquisition_system_id) and the probe is
@@ -1937,6 +1916,9 @@ el   = elementBody('el_d', 'sess_d', 'p', '1', 'n-trode', 1, 'spec_d');
 daq  = daqsystemBody('acqsys_d', 'sess_d', 'intan1');
 ing  = ingestedWithDeviceRows('ing_d', 'sess_d', 't0d', { ...
     {'p', '1', 'n-trode', 'intan1:ai27-28,45;di0-2', 'L'}});
+% the epoch was ingested by the rig's navigator: a stated rig's epoch file list
+% points at its device ([rig v1 ids by own file; syncgraph rebuilt] (1))
+ing.depends_on.value = 'nav_acqsys_d';
 [out, rep] = decompose({sessionBody('sd_d', 'sess_d', 'ref'), subj, el, daq, ing});
 verifyEqual(testCase, rep.device_strings_seen, 1);
 verifyEqual(testCase, rep.device_acqsystem_resolved, 1);
@@ -1977,51 +1959,6 @@ verifyEqual(testCase, double(ch(2).numeric(:))', [0 1 2]);
 verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
 end
 
-function testARigWhoseSystemNamesNoDeviceIsNotWiredToTheSystem(testCase)
-% Decided by Jess Haley, 2026-11-26 [unnamed rig is malformed] (did-schema
-% docs/plans/did_v2_standing_wiring_plan.md), unblocking [acquisition system
-% is a device entity] (2026-11-19): the wiring names the rig's device, with
-% no fallback to the acquisition_configuration. The batch is the one of
-% testDeviceStringResolvesAcqSystemAndParsesGroupedChannels (the control: it
-% is wired to the device there) with the system's `device_id` removed before
-% this pass, a configuration no migration writes (+migrators_j/daqsystem.m
-% gives every rig its device, and carries a rig with no name as v1). Its
-% rows are unwirable, as a rig with no system is: no relation names the
-% configuration, and the v1 document is carried whole.
-subj = subjectBody('spec_dn', 'sess_dn', 'L');
-el   = elementBody('el_dn', 'sess_dn', 'p', '1', 'n-trode', 1, 'spec_dn');
-daq  = daqsystemBody('acqsys_dn', 'sess_dn', 'intan1');
-ing  = ingestedWithDeviceRows('ing_dn', 'sess_dn', 't0dn', { ...
-    {'p', '1', 'n-trode', 'intan1:ai27-28,45;di0-2', 'L'}});
-v1 = {sessionBody('sd_dn', 'sess_dn', 'ref'), subj, el, daq, ing};
-
-% the control, the same batch with the device: wired to it
-[outC, repC] = decompose(v1);
-assertEqual(testCase, repC.wiring_relations_minted, 1, 'premise: the control is wired');
-assertEqual(testCase, repC.wiring_parent_device, 1);
-assertEqual(testCase, repC.rows_unwirable_rig_no_device, 0);
-obsC = bodiesNamed(outC, 'migrated_probemap_observation');
-assertNumElements(testCase, obsC, 1);
-wC = wiringOf(outC, obsC{1});
-assertEqual(testCase, depVal(wC, 'parent_id'), rigDeviceOf(outC, 'acqsys_dn'));
-
-[out, rep] = decompose(v1, 'acqsys_dn');
-verifyEqual(testCase, rep.device_strings_seen, 1, 'denominator');
-verifyEqual(testCase, rep.device_acqsystem_resolved, 1, 'the system is found by name');
-verifyEqual(testCase, rep.rig_devices_indexed, 0, 'the system names no device');
-verifyEqual(testCase, rep.wiring_relations_minted, 0);
-verifyEqual(testCase, rep.wiring_parent_device, 0);
-verifyEqual(testCase, rep.rows_unwirable, 1);
-verifyEqual(testCase, rep.rows_unwirable_rig_no_device, 1);
-for b = bodiesOfClass(out, 'directed_relation')
-    verifyNotEqual(testCase, depVal(b{1}, 'parent_id'), 'acqsys_dn', ...
-        'a relation names the acquisition_configuration as its parent');
-end
-verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
-verifyNotEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'), ...
-    'the v1 document is carried whole, its devicestring intact');
-end
-
 % ===================== the rename-thin guard (increment 3) =============
 
 function testAProbeInSeveralRowsIsOneWiringInRowOrder(testCase)
@@ -2037,6 +1974,9 @@ ing  = ingestedWithDeviceRows('ing_m', 'sess_m', 't0m', { ...
     {'p', '1', 'n-trode', 'intan1:ai2', 'L'}, ...
     {'p', '1', 'n-trode', 'intan1:ai1', 'L'}, ...
     {'p', '1', 'n-trode', 'intan1:di4', 'L'}});
+% the epoch was ingested by the rig's navigator: a stated rig's epoch file list
+% points at its device ([rig v1 ids by own file; syncgraph rebuilt] (1))
+ing.depends_on.value = 'nav_acqsys_m';
 [out, rep] = decompose({sessionBody('sd_m', 'sess_m', 'ref'), subj, el, daq, ing});
 verifyEqual(testCase, rep.probe_rows_total, 3, 'denominator');
 verifyEqual(testCase, rep.device_strings_seen, 3);
@@ -2074,6 +2014,9 @@ ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
     {'vis', '1', 'stimulator', 'vis:mk3', 'L'}, ...
     {'vis', '1', 'stimulator', 'vis:e1', 'L'}, ...
     {'vis', '1', 'stimulator', 'vis:md1', 'L'}});
+% the epoch was ingested by the rig's navigator: a stated rig's epoch file list
+% points at its device ([rig v1 ids by own file; syncgraph rebuilt] (1))
+ing.depends_on.value = 'nav_acqsys_k';
 [out, rep] = decompose({sessionBody('sd_k', 'sess_k', 'ref'), subj, stim, daq, ing});
 verifyEqual(testCase, rep.probe_rows_total, 5, 'denominator');
 verifyEqual(testCase, rep.wiring_several_rows_merged, 1);
@@ -2197,7 +2140,7 @@ end
 assertEqual(testCase, nManip, 0, 'no manipulation is written');
 assertEqual(testCase, numel(wiringsOfChild(out, 'stim_w')), 1, ...
     'the stimulator''s wiring relation is kept');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 verifyFalse(testCase, failedSource(r, 'ing_w'), failureText(r, 'ing_w'));
 verifyGreaterThan(testCase, r.sources_compared, 0);
 end
@@ -2252,7 +2195,7 @@ for withEntry = [true false]
         did2.convert.carryElementSubject('stim_c', 'spec_c', ...
             'no stimulus presentation, bath manipulation or Stimulator manipulation names it');
     end
-    r = did2.convert.roundtrip.wholeBatch(bodies, out);
+    r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
     verifyGreaterThan(testCase, r.sources_compared, 0, label);
     verifyFalse(testCase, failedSource(r, 'stim_c'), ...
         sprintf('%s: the stimulator: %s', label, failureText(r, 'stim_c')));
@@ -2272,7 +2215,7 @@ did2.convert.migrationReport('begin');
 cleanup = onCleanup(@() did2.convert.migrationReport('end'));
 [out, ~] = decompose(bodies);
 did2.convert.carryElementSubject('stim_c', 'subj_other', 'a wrong entry');
-r = did2.convert.roundtrip.wholeBatch(bodies, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), out);
 verifyTrue(testCase, failedSource(r, 'stim_c'), ...
     'a carried subject other than v1''s did not fail the stimulator');
 clear cleanup
@@ -3124,6 +3067,12 @@ v1.depends_on = struct('name', {'filenavigator_id', 'daqreader_id'}, ...
     'id', {['nav_' docId], ['rdr_' docId]});
 end
 
+function v1 = daqsystemOnNavigator(docId, sessionId, deviceName, navId)
+% daqsystemBody whose navigator is NAVID
+v1 = daqsystemBody(docId, sessionId, deviceName);
+v1.depends_on(1).id = navId;
+end
+
 function testIdenticalWiringsInTwoEpochsAreOneWiringOfAnEpochGroup(testCase)
 % DID-matlab #484 W1, W2 (Decided by Jess Haley, 2026-12-02, did-schema
 % did_v2_go_forward_class_audit.md): [a wiring names its epoch group through
@@ -3157,7 +3106,7 @@ verifyFalse(testCase, isfield(tr, 'value') && isstruct(tr.value) ...
 [out2, ~] = decompose(v1);
 g2 = groupEntities(out2);
 verifyEqual(testCase, char(did2.document.idOf(g2{1})), char(did2.document.idOf(g{1})), 'a re-run gives the same group id');
-r = did2.convert.roundtrip.wholeBatch(v1, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(v1), out);
 for id = {'ing_w1', 'ing_w2'}
     verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
 end
@@ -3176,7 +3125,7 @@ w = rawWirings(out);
 assertNumElements(testCase, w, 2);
 verifyEqual(testCase, depVal(w{1}, 'time_reference_id'), depVal(w{2}, 'time_reference_id'), ...
     'both wirings name the group''s one time');
-r = did2.convert.roundtrip.wholeBatch(v1, out);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(v1), out);
 for id = {'ing_w1', 'ing_w2'}
     verifyFalse(testCase, failedSource(r, id{1}), failureText(r, id{1}));
 end
@@ -3491,11 +3440,16 @@ end
 
 
 function id = rigDeviceOf(result, sysId)
-% the device entity the acquisition_system SYSID names by `device_id` (the
-% rig's device, +migrators_j/daqsystem.m); '' when none
+% the rig's device entity for the v1 daqsystem SYSID: a stated rig keeps the
+% daqsystem's id on its `device` entity (+migrators_j/daqsystem.m; [DAQ setup
+% is statements about the rig], Jess Haley, 2026-12-10); '' when the result
+% holds no entity of that id. Until 2026-12-15 [configuration shape removed]
+% it was the `device_id` of the acquisition configuration SYSID.
 id = '';
 d = docById(result, sysId);
-if ~isempty(d); id = depVal(d, 'device_id'); end
+if ~isempty(d) && strcmp(did2.unittest.helpers.classKey(d), 'device')
+    id = sysId;
+end
 end
 
 function d = docById(result, id)

@@ -407,25 +407,6 @@ rows = did2.database.deriveSessionMembership(docs, passes(), [], false);
 verifyFalse(testCase, any(strcmp(rows.document_id, 'DV')));
 end
 
-function testADocumentsOwnSessionEdgePlacesIt(testCase)
-% a document that carries a `session_id` edge (a schema whose root still
-% declares it: did-schema 8f79be1d and before) is in that session (VIA
-% session_id), stated or not; documents.session_id held it until did-schema
-% #414 dropped the column ([session membership is its own table], Jess
-% Haley, 2026-12-01). A document with no such edge gets no row from it.
-docs = [fact('C1', {'acquisition_configuration', 'base'}, {'session_id', 'S7'}), ...
-    fact('C2', {'acquisition_configuration', 'base'}, {'software_id', 'SW'}), ...
-    fact('C3', {'acquisition_configuration', 'base'}, {'session_id', ''})];
-for stated = [true, false]
-    [rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], stated);
-    got = keysOf(rows);
-    verifyEqual(testCase, report.documents, numel(docs), 'the denominator');
-    verifyTrue(testCase, any(strcmp(got, 'C1|S7|session_id')), 'the edge places the document');
-    verifyFalse(testCase, any(startsWith(got, 'C2|')), 'no edge, no row from it');
-    verifyFalse(testCase, any(startsWith(got, 'C3|')), 'an empty edge places nothing');
-end
-end
-
 function testABodyOwnedByACarriedV1DocumentIsInItsSession(testCase)
 % a data body takes its owner's sessions (VIA owner); a document carried
 % whole as v1 is in its own base.session_id. A stimulus log is a body of its

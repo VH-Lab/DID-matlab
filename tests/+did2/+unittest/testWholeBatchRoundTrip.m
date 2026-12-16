@@ -15,19 +15,11 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: this file's v1 rigs are fixtures whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 function testACleanBatchRoundTripsWholeWithItsDenominators(testCase)
 [bodies, result] = cleanBatch();
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_inspected, 3);
 verifyEqual(testCase, r.final_documents, numel(result.migrated));
 verifyEqual(testCase, r.sources_quarantined, 0);
@@ -49,7 +41,7 @@ function testEverySourceNotComparedIsCountedUnderOneReason(testCase)
 % sources_unaccounted closes the sum. Each case breaks the batch ON PURPOSE.
 % CONTROL: a clean batch compares every source and leaves no reason counted.
 [bodies, result] = cleanBatch();
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_compared, 3, describe(r));
 verifyEqual(testCase, r.sources_not_migrated_by_decision, 0);
 verifyEqual(testCase, r.sources_became_nothing, 0);
@@ -60,7 +52,7 @@ verifyEqual(testCase, r.sources_unaccounted, 0);
 [bodies, result] = cleanBatch();
 k = find(strcmp({result.source_outputs.id}, 'wb_subj_3'));
 result.source_outputs(k).output_ids = {};
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_compared, 2, describe(r));
 verifyEqual(testCase, r.sources_became_nothing, 1);
 verifyEqual(testCase, r.sources_unaccounted, 0);
@@ -68,7 +60,7 @@ verifyEqual(testCase, r.sources_unaccounted, 0);
 [bodies, result] = cleanBatch();
 k = find(strcmp({result.source_outputs.id}, 'wb_subj_2'));
 result.source_outputs(k) = [];
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_compared, 2, describe(r));
 verifyEqual(testCase, r.sources_without_row, 1);
 verifyEqual(testCase, r.source_rows_out_of_range, 0);
@@ -78,7 +70,7 @@ verifyEqual(testCase, r.sources_unaccounted, 0);
 [bodies, result] = cleanBatch();
 k = find(strcmp({result.source_outputs.id}, 'wb_subj_1'));
 result.source_outputs(k).input_index = numel(bodies) + 1;
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_compared, 2, describe(r));
 verifyEqual(testCase, r.source_rows_out_of_range, 1);
 verifyEqual(testCase, r.sources_without_row, 1);
@@ -96,7 +88,7 @@ function testAnUncarriedSourceFailsTheRunAndNamesItsClass(testCase)
 % case breaks the batch ON PURPOSE.
 % CONTROL: a clean batch, all three 0, passes, and no class is listed.
 [bodies, result] = cleanBatch();
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_still_quarantined, 0);
 verifyEqual(testCase, r.sources_became_nothing, 0);
 verifyEqual(testCase, r.sources_without_row, 0);
@@ -117,7 +109,7 @@ for j = 1:numel(result.migrated)
     keep(j) = ~strcmp(char(did2.document.idOf(result.migrated{j})), 'wb_subj_1');
 end
 result.migrated = result.migrated(keep);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_still_quarantined, 1);
 verifyEqual(testCase, r.still_quarantined_by_class, struct('subject', 1), ...
     'its class is read from the v1 body');
@@ -134,7 +126,7 @@ verifyFalse(testCase, contains(msg, 'sources_without_row'), msg);
 [bodies, result] = cleanBatch();
 k = find(strcmp({result.source_outputs.id}, 'wb_subj_3'));
 result.source_outputs(k).output_ids = {};
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_became_nothing, 1);
 verifyEqual(testCase, r.became_nothing_by_class, struct('subject', 1));
 verifyEqual(testCase, r.became_nothing_ids_by_class, struct('subject', {{'wb_subj_3'}}));
@@ -148,7 +140,7 @@ verifyFalse(testCase, contains(msg, 'sources_still_quarantined'), msg);
 [bodies, result] = cleanBatch();
 k = find(strcmp({result.source_outputs.id}, 'wb_subj_2'));
 result.source_outputs(k) = [];
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_without_row, 1);
 verifyEqual(testCase, r.without_row_by_class, struct('subject', 1));
 verifyEqual(testCase, r.without_row_ids_by_class, struct('subject', {{'wb_subj_2'}}));
@@ -159,12 +151,12 @@ verifySubstring(testCase, msg, 'sources_without_row (no source row) 1');
 verifySubstring(testCase, msg, 'subject 1 (e.g. wb_subj_2)');
 % a source with no v1 id is named by its input position
 bodies{2}.base.id = '';
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.without_row_ids_by_class, struct('subject', {{'<input 2>'}}));
 verifySubstring(testCase, notCarriedMessage(r), 'subject 1 (e.g. <input 2>)');
 % MORE THAN 5 of a class: 5 ids named, the rest counted
 [bodies, result] = cleanBatch();
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 r.sources_became_nothing = 7;
 r.became_nothing_by_class = struct('subject', 7);
 r.became_nothing_ids_by_class = struct('subject', {{'a', 'b', 'c', 'd', 'e'}});
@@ -208,7 +200,7 @@ for k = 1:numel(result.migrated)
         result.migrated{k} = did2.document(s);
     end
 end
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.failures_total, 1);
 verifyEqual(testCase, r.failures(1).source_id, 'wb_subj_1');
 verifyTrue(testCase, any(strcmp(r.failures(1).lost, 'subject.local_identifier')), describe(r));
@@ -224,7 +216,7 @@ for k = 1:numel(result.migrated)
     keep(k) = ~strcmp(char(did2.document.idOf(result.migrated{k})), 'wb_subj_2');
 end
 result.migrated = result.migrated(keep);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.ids_lost, 1);
 verifyEqual(testCase, r.ids_lost_ids, {'wb_subj_2'});
 verifyEqual(testCase, r.sources_changed_by_batch_pass, 1);
@@ -245,7 +237,7 @@ result.source_outputs(k).done = false;
 result.source_outputs(k).id = '';
 result.source_outputs(k).class_name = '';
 result.source_outputs(k).output_ids = {};
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_quarantined, 1);
 verifyEqual(testCase, r.sources_resolved_by_batch_pass, 1);
 verifyEqual(testCase, r.sources_still_quarantined, 0);
@@ -260,7 +252,7 @@ for j = 1:numel(result.migrated)
     keep(j) = ~strcmp(char(did2.document.idOf(result.migrated{j})), 'wb_subj_1');
 end
 result.migrated = result.migrated(keep);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_still_quarantined, 1);
 verifyEqual(testCase, r.sources_resolved_by_batch_pass, 0);
 verifyEqual(testCase, r.ids_kept, 2);
@@ -286,7 +278,7 @@ for j = 1:numel(result.migrated)
         [{'wb_subj_2'}, gone]));
 end
 result.migrated = result.migrated(keep);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.ids_released, 1);
 verifyTrue(testCase, isfield(r.ids_released_by_class, 'daqreader_mfdaq_epochdata_ingested'));
 verifyEqual(testCase, r.ids_lost, 0);
@@ -296,7 +288,7 @@ verifyFalse(testCase, r.ok);
 s1 = result.migrated{1}.toStruct();
 s1.depends_on = struct('name', 'archive_id', 'value', 'wb_subj_2');
 result.migrated{1} = did2.document(s1);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.ids_released, 0);
 verifyEqual(testCase, r.ids_lost, 1);
 end
@@ -306,14 +298,14 @@ function testADocumentNoSourceBecameIsCountedUnattributed(testCase)
 extra = result.migrated{1}.toStruct();
 extra.base.id = 'wb_minted_by_a_pass';
 result.migrated{end+1} = did2.document(extra);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.unattributed_documents, 1);
 end
 
 function testAResultWithoutSourceOutputsIsRefused(testCase)
 [bodies, result] = cleanBatch();
 result = rmfield(result, 'source_outputs');
-verifyError(testCase, @() did2.convert.roundtrip.wholeBatch(bodies, result), ...
+verifyError(testCase, @() did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result), ...
     'did2:convert:roundtrip:noSourceOutputs');
 end
 
@@ -324,10 +316,10 @@ function testAPassthroughStillUnchangedIsStoredAsItsV1Source(testCase)
 % (ndi.migrate.internal.carryUnchangedAsV1), which is what is compared
 [bodies, result] = cleanBatch();
 bodies{end+1} = tableRow('wb_row_1');
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 verifyTrue(testCase, any(strcmp({result.passthrough.id}, 'wb_row_1')), ...
     'pass 1 records the row as passed through');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.sources_compared, 4);
 verifyEqual(testCase, r.sources_ok, 4, describe(r));
 verifyGreaterThanOrEqual(testCase, r.sources_stored_as_v1, 1);
@@ -353,7 +345,7 @@ function testAPassthroughALaterStepChangedIsNotStoredAsV1(testCase)
 % and nothing is counted without an inverse.
 [bodies, result] = cleanBatch();
 bodies{end+1} = tableRow('wb_row_1');
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 for k = 1:numel(result.migrated)
     s = result.migrated{k}.toStruct();
     if strcmp(char(did2.document.idOf(s)), 'wb_row_1')
@@ -361,7 +353,7 @@ for k = 1:numel(result.migrated)
         result.migrated{k} = did2.document(s);
     end
 end
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 % the class as v1 writes it: the row reads raw v1 since 2026-10-30
 verifyFalse(testCase, isfield(r.stored_as_v1_by_class, 'ontologyTableRow'));
 verifyEqual(testCase, r.sources_no_inverse, 0);
@@ -386,7 +378,7 @@ for k = 1:numel(result.migrated)
         result.migrated{k} = did2.document(s);
     end
 end
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyNotEmpty(testCase, r.failures(1).lost_values);
 verifyTrue(testCase, any(contains(r.failures(1).lost_values, 'someone else')), ...
     strjoin(r.failures(1).lost_values, ' | '));
@@ -406,12 +398,12 @@ bodies = {sessionV1('wb_sess_doc', sid), subjectV1('wb_spec', sid, 'L'), ...
         sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
         'p\t1\tn-trode\tintan1:ai27-28,45;di0-2\tL\n']))};
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 verifyEqual(testCase, rep.manifests_renamed, 1, 'the manifest is renamed');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyFalse(testCase, isfield(r.changed_by_class, 'epochfiles_ingested'), describe(r));
 verifyFalse(testCase, isfield(r.no_inverse_by_class, 'epochfiles_ingested'), describe(r));
 verifyFalse(testCase, isfield(r.failures_by_class, 'epochfiles_ingested'), describe(r));
@@ -423,7 +415,7 @@ function testASessionDocumentIdIsAnAcceptedLoss(testCase)
 % session id). After the check that nothing points at it, the round trip
 % lists it as an accepted loss, named and counted, not a failure.
 [bodies, result] = sessionBatch(testCase, 'wb_sdoc', 'c1', '');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.accepted_id_check.documents_scanned, numel(bodies), 'denominator');
 verifyEqual(testCase, r.accepted_id_check.ids_checked, 1);
 verifyEqual(testCase, double(r.accepted_id_check.ids_referenced), 0);
@@ -440,7 +432,7 @@ function testASessionDocumentIdAnotherDocumentNamesIsLost(testCase)
 % the check first: a v1 document that names the session document's id (here
 % in a text field) is reported with the field, and the id is NOT accepted
 [bodies, result] = sessionBatch(testCase, 'wb_sref', 'c2', 'wb_sref_sess');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, double(r.accepted_id_check.ids_referenced), 1);
 hit = r.accepted_id_check.referenced(1);
 verifyEqual(testCase, hit.id, 'wb_sref_sess');
@@ -470,7 +462,7 @@ for k = 3:4
         'value', {'', 'wb_m_spec'});
 end
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
@@ -479,7 +471,7 @@ assertEqual(testCase, rep.mode_statements_dropped_unrecorded, 1, 'premise');
 % probe's statement is dropped too; its type rebuilds from its kind plus its
 % recording observation's mode (current clamp), so it is no accepted loss
 assertEqual(testCase, rep.mode_statements_dropped_recorded, 1, 'premise');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEqual(testCase, r.accepted_losses_by_name.modeOfAProbeThatNeverRecorded, 1, describe(r));
 isMode = strcmp({r.accepted_losses.name}, 'mode of a probe that never recorded');
 hits = r.accepted_losses(strcmp({r.accepted_losses.source_id}, 'wb_m_idle') & isMode);
@@ -528,14 +520,14 @@ for k = 3:4
         'value', {'', 'wb_i_spec'});
 end
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 assertEqual(testCase, result.element_type_carries.not_ingested, 0, 'premise');
 assertEqual(testCase, result.element_type_carries.not_rebuilt, 0, 'premise: not carried');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 assertEqual(testCase, rep.mode_statements_dropped_recorded, 1, 'premise: the microscope recorded');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 for id = {'wb_i_cam', 'wb_i_nt'}
     verifyEmpty(testCase, r.accepted_losses(strcmp({r.accepted_losses.source_id}, id{1})), ...
         [id{1} ': taken as an accepted loss']);
@@ -577,7 +569,7 @@ for k = 3:4
         'value', {'', 'wb_u_spec'});
 end
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
@@ -587,7 +579,7 @@ ix = find(cellfun(@(b) strcmp(char(did2.document.idOf(b)), 'wb_u_idle'), finalBo
 assertNotEmpty(testCase, ix, 'premise: the stimulator''s entity is in the batch');
 verifyEqual(testCase, did2.unittest.helpers.classKey(finalBodies{ix}), 'device', ...
     'the unlinked stimulator keeps its device entity');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyTrue(testCase, isfield(r.accepted_losses_by_name, 'deviceWithNoLinksIsNotAnElement'), describe(r));
 if isfield(r.accepted_losses_by_name, 'deviceWithNoLinksIsNotAnElement')
     verifyEqual(testCase, r.accepted_losses_by_name.deviceWithNoLinksIsNotAnElement, 1, describe(r));
@@ -641,7 +633,7 @@ for k = 3:5
         'value', {'', 'wb_n_spec'});
 end
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
@@ -653,7 +645,7 @@ for id = {'wb_n_syr', 'wb_n_idle'}
     assertNotEmpty(testCase, ix, ['premise: the entity of ' id{1} ' is in the batch']);
     verifyEqual(testCase, did2.unittest.helpers.classKey(finalBodies{ix}), 'device', id{1});
 end
-r0 = did2.convert.roundtrip.wholeBatch(bodies, result);
+r0 = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 unlinked0 = r0.accepted_losses(strcmp({r0.accepted_losses.name}, ...
     'device with no links is not an element'));
 verifyEqual(testCase, sort({unlinked0.source_id}), {'wb_n_idle', 'wb_n_syr'}, ...
@@ -670,7 +662,7 @@ m = did2.build.statement('manipulation', 'wb_n_spec', 'bath solution', [], ...
     'InstrumentId', 'wb_n_syr', 'SessionId', sid, 'Validate', false);
 result.migrated{end+1} = did2.document(during);
 result.migrated{end+1} = did2.document(m);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 unlinked = r.accepted_losses(strcmp({r.accepted_losses.name}, ...
     'device with no links is not an element'));
 verifyEqual(testCase, {unlinked.source_id}, {'wb_n_idle'}, ...
@@ -713,12 +705,12 @@ for k = 3:5
         'value', {'', 'wb_c_spec'});
 end
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 % premise: with nothing naming them, both stimulators are the accepted loss
-r0 = did2.convert.roundtrip.wholeBatch(bodies, result);
+r0 = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 unlinked0 = r0.accepted_losses(strcmp({r0.accepted_losses.name}, ...
     'device with no links is not an element'));
 verifyEqual(testCase, sort({unlinked0.source_id}), {'wb_c_idle', 'wb_c_vis'}, ...
@@ -731,7 +723,7 @@ pres = struct('document_class', struct('class_name', 'stimulus_presentation', ..
     'depends_on', struct('name', 'stimulus_element_id', 'value', 'wb_c_vis'), ...
     'stimulus_presentation', struct('presentation_order', 1));
 result.migrated{end+1} = did2.document(pres);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 unlinked = r.accepted_losses(strcmp({r.accepted_losses.name}, ...
     'device with no links is not an element'));
 verifyEqual(testCase, {unlinked.source_id}, {'wb_c_idle'}, ...
@@ -751,7 +743,7 @@ sid = ['41268b6f5c6a3d4e_00000000000000' tail];
 bodies = {sessionV1([stem '_sess'], sid), subjectV1([stem '_spec'], sid, 'L')};
 bodies{2}.subject.description = description;
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function testAProbeInSeveralRowsRoundTripsAsItsMergedRow(testCase)
@@ -761,7 +753,7 @@ function testAProbeInSeveralRowsRoundTripsAsItsMergedRow(testCase)
 % ('vis:mk1-3;e1;md1'), the probe and channels NDI reads, and the comparison
 % accepts it as the same probe with the same ordered channel list
 [bodies, result] = severalRowsBatch(testCase, 'wb_sev', 'b4');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyFalse(testCase, isfield(r.changed_by_class, 'epochfiles_ingested'), describe(r));
 verifyFalse(testCase, isfield(r.failures_by_class, 'epochfiles_ingested'), describe(r));
 end
@@ -774,7 +766,7 @@ k = find(cellfun(@(b) strcmp(b.document_class.class_name, 'epochfiles_ingested')
 pm = bodies{k}.epochfiles_ingested.epochprobemap;
 bodies{k}.epochfiles_ingested.epochprobemap = strrep(strrep(strrep(pm, ...
     'vis:mk1', 'vis:TMP'), 'vis:mk2', 'vis:mk1'), 'vis:TMP', 'vis:mk2');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyTrue(testCase, isfield(r.failures_by_class, 'epochfiles_ingested'), describe(r));
 end
 
@@ -793,7 +785,7 @@ bodies = {sessionV1([stem '_sess'], sid), subjectV1([stem '_spec'], sid, 'L'), .
         'vis\t1\tstimulator\tvis:e1\tL\n' ...
         'vis\t1\tstimulator\tvis:md1\tL\n']))};
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
@@ -817,7 +809,7 @@ function testARetiredIngestedArchiveIsComparedOnTheBodiesItBecame(testCase)
 % at the DID stage.
 [bodies, result, rep] = archiveBatch(testCase, 'wb_arc', 'b6');
 assertEqual(testCase, rep.archive_docs_retired, 1, 'premise: the archive retired');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 verifyFalse(testCase, isfield(r.changed_by_class, cls), describe(r));
 verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
@@ -868,7 +860,7 @@ bodies = {sessionV1([stem '_sess'], sid), subjectV1([stem '_spec'], sid, 'L'), .
         'q\t1\tn-trode\tintan2:ai1-2\tL\n'])), ...
     arc1, arc2};
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
@@ -889,7 +881,7 @@ assertGreaterThanOrEqual(testCase, numel(unique(owners)), 2, ...
     'premise: the epoch''s device-clock time is held once per device');
 assertFalse(testCase, any(cellfun(@(b) strcmp(did2.unittest.helpers.creationTimestampOf(b), stamps{1}), times)), ...
     'premise: no epoch time carries the first archive''s own stamp');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
 for a = {[stem '_arc1'], [stem '_arc2']}
@@ -923,7 +915,7 @@ assertFalse(testCase, isequal(bodies{k}.files.file_list, tmpl), ...
     'premise: the v1 list is not in the template order');
 assertEqual(testCase, sort(bodies{k}.files.file_list), sort(tmpl), ...
     'premise: the v1 list holds the template names');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEmpty(testCase, archiveFailure(r, 'wb_arco_arc'), describe(r));
 verifyArchiveSegmentsDeferred(testCase, r, 1, 1);
 end
@@ -943,7 +935,7 @@ cases = { ...
 for c = 1:size(cases, 1)
     bodies = bodies0;
     bodies{k}.files.file_list = cases{c, 2};
-    r = did2.convert.roundtrip.wholeBatch(bodies, result);
+    r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
     f = archiveFailure(r, 'wb_arcm_arc');
     assertNotEmpty(testCase, f, [cases{c, 1} ': ' describe(r)]);
     verifyEqual(testCase, f.lost, {'files.file_list'}, [cases{c, 1} ': ' describe(r)]);
@@ -959,7 +951,7 @@ function testAnArchiveFieldOtherThanTheSegmentLengthsIsStillLost(testCase)
 k = archiveIndex(bodies);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 bodies{k}.(cls).parameters.sample_other_segment = 5;
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 f = archiveFailure(r, 'wb_arcp_arc');
 assertNotEmpty(testCase, f, describe(r));
 verifyEqual(testCase, f.lost, {[cls '.parameters.sample_other_segment']}, describe(r));
@@ -985,14 +977,14 @@ k = archiveIndex(bodies);
 assertEqual(testCase, bodies{k}.(cls).parameters.sample_digital_segment, 1e7, 'premise');
 assertFalse(testCase, any(startsWith({bodies{k}.files.file_info.name}, {'di_', 'do_'})), ...
     'premise: no digital segment file');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEmpty(testCase, archiveFailure(r, 'wb_arnd_arc'), describe(r));
 d = r.deferred_to_second_pass;
 verifyEqual(testCase, {d.fields.path}, {[cls '.parameters.sample_analog_segment']}, describe(r));
 
 other = bodies;
 other{k}.(cls).parameters.sample_digital_segment = 1e6;
-r2 = did2.convert.roundtrip.wholeBatch(other, result);
+r2 = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(other), result);
 f = archiveFailure(r2, 'wb_arnd_arc');
 assertNotEmpty(testCase, f, describe(r2));
 verifyEqual(testCase, f.lost, {[cls '.parameters.sample_digital_segment']}, describe(r2));
@@ -1008,7 +1000,7 @@ assertEqual(testCase, rep.archive_docs_retired, 1, 'premise: the archive retired
 k = archiveIndex(bodies);
 assertTrue(testCase, any(startsWith({bodies{k}.files.file_info.name}, 'di_')), ...
     'premise: a digital segment file');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 f = archiveFailure(r, 'wb_ardi_arc');
 if ~isempty(f)
     verifyFalse(testCase, any(strcmp(f.lost, [cls '.parameters.sample_digital_segment'])), ...
@@ -1065,7 +1057,7 @@ end
 verifyEqual(testCase, sort(cellfun(@(b) char(did2.document.blockOf(b, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), logs, ...
     'UniformOutput', false)), {'channel_list.bin', 'evmktx_group1_seg.nbf_#'});
 verifyEmpty(testCase, result.quarantine);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
 verifyEmpty(testCase, archiveFailure(r, 'wb_sl_arc'), ...
@@ -1107,7 +1099,7 @@ verifyFalse(testCase, any(cellfun(@(d) strcmp(char(d.document_class.class_name),
     && strcmp(char(did2.document.blockOf(d, 'statement').variable.node), 'NCIT:C25499'), docs)), ...
     'no Event observation of the rig is written for the log');
 verifyEmpty(testCase, result.quarantine);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEmpty(testCase, archiveFailure(r, 'wb_sf_arc'), describe(r));
 end
 
@@ -1185,7 +1177,7 @@ verifyEqual(testCase, edgeValue(man, 'instrument_id'), [stem '_stim']);
 ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
 verifyFalse(testCase, any(strcmp(ids, [stem '_arc'])), 'the archive goes');
 verifyEmpty(testCase, stimLogCarryNotes(result, [stem '_arc']), 'no carry note');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEmpty(testCase, archiveFailure(r, [stem '_arc']), describe(r));
 end
 
@@ -1324,7 +1316,7 @@ did2.unittest.helpers.timeModelSchema(testCase);
 [bodies, result, rep] = stimLogBatch(testCase, 'wb_slr', 'd2', 1, 'L', true);
 assertEqual(testCase, rep.stimulus_log_to_presentation, 1, 'premise: the log moves to its presentation');
 assertEqual(testCase, rep.archive_docs_retired, 2, 'premise: both archives retired');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
 for a = {'wb_slr_arc', 'wb_slr_rarc'}
@@ -1388,7 +1380,7 @@ if withRecording
 end
 bodies = [bodies, reshape(extra, 1, [])];
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
@@ -1502,7 +1494,7 @@ k = find(cellfun(@(b) strcmp(b.document_class.class_name, ...
     'daqreader_mfdaq_epochdata_ingested'), bodies));
 bodies{k}.epochid.epochid = 't9999';
 bodies{k}.files.file_info(3).locations.location = 'ndic://ds/elsewhere';
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 f = archiveFailure(r, 'wb_arcx_arc');
 assertNotEmpty(testCase, f, describe(r));
 verifyTrue(testCase, any(strcmp(f.lost, 'epochid.epochid')), describe(r));
@@ -1526,7 +1518,7 @@ function testAnArchiveAfterTheSecondPassIsRebuiltByName(testCase)
 % and counted, and nothing is lost
 [bodies, result] = archiveBatch(testCase, 'wb_arc2', 'bb');
 result2 = secondPassOf(result, false);
-r = did2.convert.roundtrip.wholeBatch(bodies, result2);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result2);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
 % clean at the DID stage: nothing lost, invented or unplaced, only the two
@@ -1567,7 +1559,7 @@ assertNotEmpty(testCase, find(cellfun(@(d) strcmp(slotOf(asStruct(d)), 'channel_
 k = find(cellfun(@(b) strcmp(b.document_class.class_name, ...
     'daqreader_mfdaq_epochdata_ingested'), bodies));
 bodies{k}.files.file_info(1).locations.location = 'ndic://ds/elsewhere';
-r = did2.convert.roundtrip.wholeBatch(bodies, result2);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result2);
 f = archiveFailure(r, 'wb_arc5_arc');
 assertNotEmpty(testCase, f, describe(r));
 verifyTrue(testCase, any(strcmp(f.lost, 'files.file_info(1).locations.location')), describe(r));
@@ -1591,7 +1583,7 @@ assertNotEmpty(testCase, find(cellfun(@(d) strcmp(slotOf(asStruct(d)), 'ti_group
 k = find(cellfun(@(b) strcmp(b.document_class.class_name, ...
     'daqreader_mfdaq_epochdata_ingested'), bodies));
 bodies{k}.files.file_info(4).locations.location = 'ndic://ds/elsewhere';
-r = did2.convert.roundtrip.wholeBatch(bodies, result2);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result2);
 f = archiveFailure(r, 'wb_arc6_arc');
 assertNotEmpty(testCase, f, describe(r));
 verifyTrue(testCase, any(strcmp(f.lost, 'files.file_info(4).locations.location')), describe(r));
@@ -1612,8 +1604,8 @@ function testAnArchiveWhoseGroupHasItsOwnOwnerIsRebuiltTheSame(testCase)
 % segment locations are an accepted loss]), so the epoch (epochid), the
 % clock and the reader (depends_on) are matched in both
 [bodies, result] = archiveBatch(testCase, 'wb_arc3', 'bc');
-r0 = did2.convert.roundtrip.wholeBatch(bodies, secondPassOf(result, false));
-r1 = did2.convert.roundtrip.wholeBatch(bodies, secondPassOf(result, true));
+r0 = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), secondPassOf(result, false));
+r1 = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), secondPassOf(result, true));
 cls = 'daqreader_mfdaq_epochdata_ingested';
 for r = {r0, r1}
     verifyTrue(testCase, isfield(r{1}.compared_after_batch_pass_by_class, cls), describe(r{1}));
@@ -1645,7 +1637,7 @@ for k = 1:numel(result2.migrated)
         result2.migrated{k} = b;
     end
 end
-r = did2.convert.roundtrip.wholeBatch(bodies, result2);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result2);
 f = archiveFailure(r, 'wb_arc4_arc');
 assertNotEmpty(testCase, f, describe(r));
 verifyNotEmpty(testCase, f.unplaced, describe(r));
@@ -1785,7 +1777,7 @@ if ~isempty(editArchive)
     bodies{end} = editArchive(bodies{end});
 end
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
@@ -1814,13 +1806,13 @@ bodies = {sessionV1('wb_sess_doc_o', sid), subjectV1('wb_spec_o', sid, 'L'), ...
 bodies{3}.depends_on = struct('name', {'underlying_element_id', 'subject_id'}, ...
     'value', {'', 'wb_spec_o'});
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
 assertEqual(testCase, rep.observes_retired, 0, ...
     'premise: pass 1 wrote no observes relation, so none was retired');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyFalse(testCase, isfield(r.changed_by_class, 'element'), describe(r));
 verifyFalse(testCase, isfield(r.compared_after_batch_pass_by_class, 'element'), describe(r));
 verifyFalse(testCase, any(strcmp({r.deferred_to_second_pass.fields.class_name}, 'element')), ...
@@ -1861,7 +1853,7 @@ bodies = {sessionV1('wb_sess_doc_u', sid), subjectV1('wb_spec_u', sid, 'L'), ...
         'p\t1\tn-trode\tintan1:ai27-28,45;di0-2\tL\n']))};
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
 % [sorted units are cells or groups]: a unit its sorting run labels single
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2', ...
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2', ...
     'UnitQualityLabels', {'wb_unit_u', 'single'});
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
@@ -1870,7 +1862,7 @@ assertEqual(testCase, rep.observes_retired, 0, ...
     'premise: pass 1 wrote no observes relation, so none was retired');
 assertEqual(testCase, rep.spike_trains_emitted, 1, ...
     'premise: the unit has a spike train whose instrument is the probe');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyGreaterThan(testCase, r.sources_compared, 0, describe(r));
 verifyFalse(testCase, any(strcmp({r.deferred_to_second_pass.fields.class_name}, 'element')), ...
     'the probe''s subject was deferred though its recording names it');
@@ -1985,12 +1977,12 @@ sid = '41268b6f5c6a3d4e_00000000000000c3';
 bodies = {subjectV1('wb_spec_ix', sid, 'L'), ...
     elementV1('wb_probe_ix', sid, 'p', 1, 'n-trode', 'wb_spec_ix')};
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 did2.convert.v1_to_v2({subject('wb_other_ix', 'x')}, 'Validate', false, ...
     'TargetVersion', 'did_v2');   % what a batch pass does
 [~, found] = did2.convert.elementSubjects('get', 'wb_probe_ix');
 verifyFalse(testCase, found, 'premise: the sub-batch call re-indexed the batch');
-did2.convert.roundtrip.wholeBatch(bodies, result);
+did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 [subjectId, found] = did2.convert.elementSubjects('get', 'wb_probe_ix');
 verifyTrue(testCase, found, 'the report indexes the whole batch again');
 verifyEqual(testCase, subjectId, 'wb_spec_ix');
@@ -2013,7 +2005,7 @@ testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 pv = pyraviewV1('high');
 sid = pv.base.session_id;
 bodies = {jsondecode(jsonencode(sessionV1('wb_pv_sess', sid))), pv};
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 assertEqual(testCase, numel(result.quarantine), 1, 'pass 1 defers the pyraview');
 verifyEqual(testCase, result.quarantine(1).identifier, 'did2:convert:needsEpochContext');
 [result, rep] = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
@@ -2025,13 +2017,13 @@ rec = result.batch_pass_outputs(k);
 verifyGreaterThan(testCase, numel(rec.output_ids), 1, 'more than the observation');
 verifyTrue(testCase, any(strcmp(rec.output_ids, did2.document.idOf(pv))), 'the observation keeps the v1 id');
 verifyNumElements(testCase, rec.context_ids, 1, 'the epoch its anchor names');
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyTrue(testCase, isfield(r.resolved_by_batch_pass_by_class, 'pyraview'), describe(r));
 verifyFalse(testCase, isfield(r.changed_by_class, 'pyraview'), describe(r));
 verifyFalse(testCase, isfield(r.failures_by_class, 'pyraview'), describe(r));
 verifyEqual(testCase, r.sources_still_quarantined, 0);
 % without the record: the reading of run 43169466173 (the check can fail)
-r = did2.convert.roundtrip.wholeBatch(bodies, rmfield(result, 'batch_pass_outputs'));
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), rmfield(result, 'batch_pass_outputs'));
 assertTrue(testCase, isfield(r.failures_by_class, 'pyraview'), describe(r));
 f = r.failures(strcmp({r.failures.class_name}, 'pyraview'));
 verifyTrue(testCase, any(strcmp(f(1).unplaced, 'no level body was emitted')), describe(r));
@@ -2051,7 +2043,7 @@ for j = 1:numel(result.migrated)
     keep(j) = ~strcmp(char(did2.document.idOf(result.migrated{j})), lv);
 end
 result.migrated = result.migrated(keep);
-r = did2.convert.roundtrip.wholeBatch(bodies, result);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyTrue(testCase, isfield(r.changed_by_class, 'pyraview'), describe(r));
 verifyFalse(testCase, isfield(r.failures_by_class, 'pyraview'), describe(r));
 end
@@ -2094,7 +2086,7 @@ function [bodies, result] = cleanBatch()
 % no local identifier is carried whole as v1 (carry-033)
 bodies = {subject('wb_subj_1', 'mouse_1'), subject('wb_subj_2', 'mouse_2'), ...
     subject('wb_subj_3', '')};
-result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function v1 = subject(id, localId)

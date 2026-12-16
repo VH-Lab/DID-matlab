@@ -57,12 +57,6 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: on a schema that keeps the configuration classes
-% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
-% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
-% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
-% tests the stated shape)
-did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 % ===================== fixtures (from the WRITER) ==========================
@@ -177,27 +171,6 @@ end
 
 % ===================== syncrule -> clock_alignment_configuration ===========
 
-function testSyncruleFansOutToConfigurationChannelsAndSoftware(testCase)
-% INVERTED for did-schema #88. A CHANNEL-BASED rule (two named DAQ systems with
-% channels) used to fan out to a configuration + two acquisition_channels +
-% software. On #88 `acquisition_channels` names the system its channels are on
-% only by an `acquisition_system_id` EDGE, while the v1 rule names its systems by
-% NAME; resolving a name to the system's id needs the batch, and the pre-#73
-% shape carried the name on base.name, which V_eta no longer writes. Folding
-% here would drop which device each channel group is on, so the rule passes
-% through unchanged (Jess's rule: pass through and list, never invent) and the
-% resolution is an NDI second-pass need, listed in the port report.
-out = runJ(syncruleFixture('ctoe'));
-verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, numel(out.migrated), 1);
-doc = out.migrated{1};
-verifyEqual(testCase, did2.unittest.helpers.classKey(doc), 'syncrule');
-verifyEqual(testCase, did2.document.idOf(doc), 'rule_ctoe');
-verifyEqual(testCase, out.summary.unconverted_by_class.syncrule, 1);
-verifyEqual(testCase, countClass(out, 'acquisition_channels'), 0);
-verifyEqual(testCase, countClass(out, 'clock_alignment_configuration'), 0);
-end
-
 
 function testConfigurationCarriesExactlyTwoAcquisitionChannelEdges(testCase)
 % UPDATED for #88 (channel-based rules pass through, see above): the passthrough
@@ -231,67 +204,6 @@ for k = 1:numel(out.migrated)
     deps = depsOf(out.migrated{k});
     verifyFalse(testCase, any(strcmp({deps.name}, 'acquisition_system_id')));
 end
-end
-
-
-function testDeclaredParametersReplaceTheBag(testCase)
-% A FILE-BASED rule folds, and its settings are the configuration's inline
-% method.parameters (did-schema #88 V_eta_method_plan.md: one method shape);
-% the v1 parameter bag is not carried. UPDATED for #88 (was asserted on the
-% channel rule, which now passes through).
-out = runJ(syncruleFixture('filematch'));
-cfg = findClass(testCase, out, 'clock_alignment_configuration');
-block = did2.document.blockOf(cfg, 'clock_alignment_configuration');
-verifyFalse(testCase, isfield(block, 'parameters'));
-verifyFalse(testCase, isfield(block, 'errorOnFailure'));
-p = block.method.parameters;
-verifyEqual(testCase, numel(p), 1);
-verifyEqual(testCase, p(1).variable.name, 'minimum matching file paths');
-verifyEqual(testCase, p(1).variable.node, 'EMPTY:0000431');   % [sync rule terms]
-verifyEqual(testCase, p(1).count, 2);
-end
-
-
-function testAnUnreadParameterBecomesAMethodParameter(testCase)
-% [small unread settings] (3) (Jess Haley, 2026-10-26): a configuration-arm
-% parameter the migrator does not read becomes one more method parameter
-% instead of being dropped. errorOnFailure is now read: [sync rule terms]
-% (Jess Haley, 2026-11-06) writes it as EMPTY:0000435 'error on failure', its
-% logical value kept, and a numeric one as the same term with a quantity.
-v1 = syncruleFixture('filematch');
-v1.syncrule.parameters.errorOnFailure = true;
-out = runJ(v1);
-cfg = findClass(testCase, out, 'clock_alignment_configuration');
-block = did2.document.blockOf(cfg, 'clock_alignment_configuration');
-p = block.method.parameters;
-names = arrayfun(@(e) char(e.variable.name), p, 'UniformOutput', false);
-verifyEqual(testCase, numel(p), 2, strjoin(names, ', '));
-ix = find(strcmp(names, 'error on failure'));
-verifyNumElements(testCase, ix, 1, strjoin(names, ', '));
-if isscalar(ix)
-    verifyEqual(testCase, p(ix).variable.node, 'EMPTY:0000435');
-    verifyEqual(testCase, p(ix).logical, true);
-end
-verifyFalse(testCase, any(strcmp(names, 'errorOnFailure')), strjoin(names, ', '));
-% a numeric errorOnFailure is the same term with its number as a quantity
-% (not its v1 name: the registry finds 'errorOnFailure' as 'error on failure',
-% did2.schema.termNameKey, so the own-name path resolved to the term once
-% EMPTY:0000435 was registered, and to 'errorOnFailure' before). The value
-% form (quantity, not logical) is what lets the round trip rebuild the number.
-v1.syncrule.parameters.errorOnFailure = 1;
-out = runJ(v1);
-cfg = findClass(testCase, out, 'clock_alignment_configuration');
-p = did2.document.blockOf(cfg, 'clock_alignment_configuration').method.parameters;
-names = arrayfun(@(e) char(e.variable.name), p, 'UniformOutput', false);
-verifyEqual(testCase, numel(p), 2, strjoin(names, ', '));
-ix = find(strcmp(names, 'error on failure'));
-verifyNumElements(testCase, ix, 1, strjoin(names, ', '));
-if isscalar(ix)
-    verifyEqual(testCase, p(ix).variable.node, 'EMPTY:0000435');
-    verifyEqual(testCase, p(ix).numeric, 1);   % the new numeric shape
-    verifyFalse(testCase, isfield(p(ix), 'logical') && ~isempty(p(ix).logical));
-end
-verifyFalse(testCase, any(strcmp(names, 'errorOnFailure')), strjoin(names, ', '));
 end
 
 function testAnUnreadParameterThatCannotBeWrittenCarriesTheRuleAsV1(testCase)
@@ -329,134 +241,44 @@ end
 % from daqsystem1's rig (child) to daqsystem2's rig (parent), its method the
 % synchronization file technique with number_fullpath_matches as a parameter,
 % and no file name; [clock alignment terms] (1) EMPTY:0000440, (2)
-% EMPTY:0000558. Once the batch pass has resolved the two systems
-% (resolved_acquisition_system_id, did2.convert.resolveClockAlignment), the
-% migrator writes it beside the configuration.
+% EMPTY:0000558. UPDATED 2026-12-15 ([configuration shape removed]): the two
+% rigs are stated rigs of the rule's batch (their `device` entities keep the
+% daqsystems' ids), found by name (did2.convert.rigAlignments); the
+% `resolved_acquisition_system_id` edges the configuration-era batch pass
+% stamped are not read.
 function testAResolvedFilefindRuleRelatesItsTwoRigs(testCase)
 v1 = syncruleFixture('filefind');
-v1.depends_on = struct('name', {'resolved_acquisition_system_id', 'resolved_acquisition_system_id'}, ...
-    'value', {'sys_a', 'sys_b'});
-bodies = did2.convert.migrators_j.syncrule(v1);
-rels = bodies(cellfun(@(b) strcmp(did2.unittest.helpers.classKey(b), 'directed_relation'), bodies));
+v1.base.session_id = 'sess_0001';
+out = runJ([rigPair('mydaq1', 'mydaq2'), {v1}]);
+rels = out.migrated(cellfun(@(b) strcmp(did2.unittest.helpers.classKey(b), 'directed_relation') ...
+    && contains(jsonencode(b.toStruct()), '"EMPTY:0000440"'), out.migrated));
 assertNumElements(testCase, rels, 1, 'one rig relation');
-t = jsonencode(rels{1});
-verifyTrue(testCase, contains(t, '"EMPTY:0000440"'));
+verifyEqual(testCase, char(did2.document.idOf(rels{1})), 'rule_filefind', 'the rule''s id is its relation''s');
+t = jsonencode(rels{1}.toStruct());
 verifyTrue(testCase, contains(t, '"EMPTY:0000558"'), 'the synchronization file technique');
 verifyTrue(testCase, contains(t, '"EMPTY:0000431"'), 'number_fullpath_matches as its setting');
 verifyFalse(testCase, contains(t, 'syncfile.txt'), 'the file name is not stored');
-deps = rels{1}.depends_on;
-child = edgeTarget(deps, 'child_id');
-parent = edgeTarget(deps, 'parent_id');
-verifyNotEmpty(testCase, child);
-verifyNotEqual(testCase, child, parent);
-% the stamped ends ARE the rigs' devices (resolveClockAlignment stamps each
-% acquisition_system's device_id), so the relation names them, not an id
-% minted from them, which no document holds
-verifyEqual(testCase, child, 'sys_a', 'daqsystem1''s rig is the child');
-verifyEqual(testCase, parent, 'sys_b', 'daqsystem2''s rig is the parent');
-% a filematch rule names no rigs and states no relation here (its direction
-% is a team question, did-schema #414)
+child = depVal(rels{1}, 'child_id');
+parent = depVal(rels{1}, 'parent_id');
+% the ends ARE the rigs' devices, which keep the daqsystems' ids
+verifyEqual(testCase, child, 'daq_mydaq1', 'daqsystem1''s rig is the child');
+verifyEqual(testCase, parent, 'daq_mydaq2', 'daqsystem2''s rig is the parent');
+% a rule whose session holds no rigs relates nothing: it is carried
 m = syncruleFixture('filematch');
-mb = did2.convert.migrators_j.syncrule(m);
-verifyFalse(testCase, any(cellfun(@(b) contains(jsonencode(b), '"EMPTY:0000440"'), mb)));
-end
-
-function testFilematchBecomesAChannellessConfiguration(testCase)
-% A filematch rule (no devices, a file criterion) folds to a channel-less
-% configuration + its software entity. UPDATED for #88: the criterion is a
-% method.parameters entry.
-out = runJ(syncruleFixture('filematch'));
-cfg = findClass(testCase, out, 'clock_alignment_configuration');
-verifyEqual(testCase, did2.document.idOf(cfg), 'rule_filematch');
-verifyEqual(testCase, countClass(out, 'acquisition_channels'), 0);
-verifyEmpty(testCase, depVal(cfg, 'acquisition_channels_id'));
-p = cfg.get('method').parameters;
-verifyEqual(testCase, p(1).count, 2);
-verifyEqual(testCase, countClass(out, 'software'), 1);
-verifyNotEmpty(testCase, depVal(cfg, 'software_id'));
-verifyEqual(testCase, out.summary.unconverted_count, 0);
-verifyEqual(testCase, countClass(out, 'syncrule'), 0);
-end
-
-
-function testSoftwareCarriesTheImplementationClass(testCase)
-% The configuration's software entity is named by the rule's implementation
-% class. UPDATED for #88: shown on the folding (file-based) rule.
-out = runJ(syncruleFixture('filematch'));
-sw = findClass(testCase, out, 'software');
-verifyEqual(testCase, sw.get('name'), 'ndi.time.syncrule.filematch');
-cfg = findClass(testCase, out, 'clock_alignment_configuration');
-verifyEqual(testCase, depVal(cfg, 'software_id'), did2.document.idOf(sw));
+mo = runJ(m);
+verifyFalse(testCase, any(cellfun(@(b) contains(jsonencode(b.toStruct()), '"EMPTY:0000440"'), mo.migrated)));
+verifyEqual(testCase, char(mo.migrated{1}.get('document_class.schema_version')), 'did_v1');
 end
 
 
 % ===================== syncgraph -> clock_alignment_policy =================
 
-function testSyncgraphPassesThroughUntilTheSessionDocumentResolves(testCase)
-% INVERTED for did-schema #88. The policy's session edge named the session
-% DOCUMENT, which pass 1 could not resolve, so a graph passed through until the
-% batch pass stamped it. On #88 the session entity's id IS the session id and
-% `session_id` is base.session_id as an edge (V_eta_relation_inheritance_plan),
-% so pass 1 has everything it needs and the graph folds immediately, id
-% preserved.
-out = runJ(syncgraphFixture({'rule_a', 'rule_b', 'rule_c'}));
-policy = findClass(testCase, out, 'clock_alignment_policy');
-verifyEqual(testCase, did2.document.idOf(policy), 'graph_0001', ...
-    'base.id must survive, or syncrule_mapping.syncgraph_id and the live NDI query break');
-verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), 'sess_0001');
-end
-
-
-function testSyncgraphFoldsWhenTheSessionResolves(testCase)
-% UPDATED for #88: the rules are the repeated `clock_alignment_configuration_id`
-% edge (one per rule, in order), not a numbered family.
-v1 = syncgraphFixture({'rule_a', 'rule_b', 'rule_c'});
-v1.depends_on(end+1) = struct('name', 'session_document_id', 'value', 'sessdoc_1');
-out = runJ(v1);
-policy = findClass(testCase, out, 'clock_alignment_policy');
-verifyEqual(testCase, did2.document.idOf(policy), 'graph_0001');
-verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), ...
-    did2.unittest.helpers.sessionDocumentId('sessdoc_1', 'sess_0001'), ...
-    'the edge must name the session DOCUMENT, never base.session_id');
-verifyEqual(testCase, depVals(policy, 'clock_alignment_configuration_id'), ...
-    {'rule_a', 'rule_b', 'rule_c'});
-verifyEmpty(testCase, depVal(policy, 'syncrule_id_1'));
-end
-
-
-function testRuleLessGraphEmitsNoConfigurationEdgeAtAll(testCase)
-% Repair 3: syncrule_id_# was never invented -- V_eta TIGHTENED NDI's
-% "mustbenotempty": 0 into a requirement. A rule-less graph is LEGAL, so the
-% family is min_count 0 and the migrator emits ZERO edges, not one blank one.
-%
-% Driven through the resolved branch (see above) because that is the only
-% branch that emits a policy at all.
-v1 = syncgraphFixture({});
-v1.depends_on(end+1) = struct('name', 'session_document_id', 'value', 'sessdoc_1');
-out = runJ(v1);
-policy = findClass(testCase, out, 'clock_alignment_policy');
-deps = depsOf(policy);
-verifyFalse(testCase, any(startsWith({deps.name}, 'clock_alignment_configuration_')));
-verifyEqual(testCase, did2.unittest.helpers.sessionRead(policy, depVal(policy, 'session_id')), ...
-    did2.unittest.helpers.sessionDocumentId('sessdoc_1', 'sess_0001'));
-end
-
-function testGraphWithTheEmptySessionSentinelIsCarried(testCase)
-% INVERTED 2026-10-29 from testGraphWithTheEmptySessionSentinelPassesThrough.
-% Decided by Jess Haley, 2026-10-29 [one folder, final classes only] (did-schema
-% V_eta_go_forward_class_audit.md): a retire class's v2 file is deleted once no
-% v1 document passes through under it, so the guard now carries the document
-% whole as v1 with a `carried_as_v1` note ([passthrough stays v1]).
-% ndi.session.empty_id() is '0000000000000000_0000000000000000' -- "no specific
-% session". Pointing a REQUIRED edge at a document that by construction does not
-% exist is an orphan, not a fact, so the document is kept as v1 instead.
-out = runJ(syncgraphFixture({'rule_a'}, '0000000000000000_0000000000000000'));
-verifyEqual(testCase, numel(out.migrated), 1);
-verifyEqual(testCase, did2.unittest.helpers.classKey(out.migrated{1}), 'syncgraph');
-verifyEqual(testCase, char(out.migrated{1}.get('document_class.schema_version')), 'did_v1');
-verifyEqual(testCase, out.summary.unconverted_count, 1);
-verifyTrue(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), 'the carry is noted');
-end
+% testGraphWithTheEmptySessionSentinelIsCarried is gone (2026-12-15,
+% [configuration shape removed]): its subject was the clock_alignment_policy's
+% required session edge, which a syncgraph with no session could not fill. A
+% stated syncgraph keeps no id and is handed on, as v1, to the clock pass
+% ([rig v1 ids by own file; syncgraph rebuilt] (2);
+% testStatedRigs/testTheSyncgraphIsLeftForTheClockPass).
 
 function testPolicyNeverEmitsABlankRequiredSessionEdge(testCase)
 % The whole point of the guard. Whichever branch is taken, there is no
@@ -556,45 +378,33 @@ verifyEqual(testCase, doc.get('syncrule_mapping.epochnode_a.epoch_session_id'), 
     'sess_0001');
 end
 
-function testTheSyncgraphEdgeStillResolvesAfterTheGraphConverts(testCase)
-% The half of the live query that is NOT a field read. The syncgraph document
-% becomes a clock_alignment_policy, but base.id is preserved, and must_refer is
-% DECLARATIVE (existence-only), so the passed-through mapping's syncgraph_id
-% still lands on the migrated document.
-% The graph is driven through the RESOLVED branch: without a
-% `session_document_id` stamp it passes through as `syncgraph` and there is no
-% policy to find. The assertion below is about base.id surviving the FOLD, so
-% the fold is the branch worth exercising -- and base.id is preserved on the
-% passthrough branch too, which testSyncgraphPassesThroughUntilTheSession...
-% pins separately.
-graph = syncgraphFixture({'rule_ctoe'});
-graph.depends_on(end+1) = struct('name', 'session_document_id', 'value', 'sessdoc_1');
-out = did2.convert.v1_to_v2({graph, mappingFixture(false)}, ...
-    'Validate', false, 'TargetVersion', 'did_v2');
-policy = findClass(testCase, out, 'clock_alignment_policy');
-mapping = findClass(testCase, out, 'syncrule_mapping');
-verifyEqual(testCase, depVal(mapping, 'syncgraph_id'), did2.document.idOf(policy));
-end
-
 % ===================== syncrule_mapping: the OPEN gate ====================
 
 function testMappingConvertsWhenBothEndpointsHaveAnEpochDocument(testCase)
-out = runJ(mappingFixture(true));
+out = runJ(alignmentBatch());
 % [device clocks on one epoch] (3): the alignment alone -- its ends are the
 % per-system references epochMint stamped; the migrator mints none
-verifyEqual(testCase, numel(out.migrated), 1);
 align = findClass(testCase, out, 'clock_alignment');
 verifyEqual(testCase, did2.document.idOf(align), 'map_0001');       % PRESERVED
+verifyEqual(testCase, countClass(out, 'clock_alignment'), 1);
 verifyEqual(testCase, countClass(out, 'relative_time_reference'), 0);
 end
 
 function testPolynomialKeepsTheSourceOrderAndChecksItsDegree(testCase)
-out = runJ(mappingFixture(true));
+% UPDATED 2026-12-15 ([configuration shape removed]): the coefficients are the
+% named entries every schema in use declares ([a coefficient entry names its
+% power], Jess Haley, 2026-12-11: slope, power 1; intercept, power 0), and no
+% `cost` is written ([field meanings batch 2] (3)); the matrix and the cost
+% were written only on the configuration set (did-schema 8f79be1d)
+out = runJ(alignmentBatch());
 align = findClass(testCase, out, 'clock_alignment');
 coeffs = did2.unittest.helpers.valueCell(align).coefficients;
-verifyEqual(testCase, coeffs, [1.0002 -0.5]);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(align).degree, numel(coeffs) - 1);
-verifyEqual(testCase, align.get('cost'), 1);
+if iscell(coeffs); coeffs = [coeffs{:}]; end
+assertNumElements(testCase, coeffs, 2);
+verifyEqual(testCase, [coeffs.numeric], [1.0002 -0.5], 'v1''s order: the slope, then the intercept');
+verifyEqual(testCase, [coeffs.power], [1 0]);
+verifyEqual(testCase, did2.unittest.helpers.valueCell(align).degree, 1);
+verifyFalse(testCase, isfield(align.toStruct(), 'cost'), 'cost is not written');
 rel = align.get('relation');
 verifyEqual(testCase, rel.name, 'temporally aligned with');
 % The node is the one the LOADED schema's clock_alignment.relation binding
@@ -628,20 +438,6 @@ if ~isempty(row) && isfield(row{1}, 'node'); node = char(row{1}.node); end
 end
 
 
-function testAllFourRequiredEdgesAreFilled(testCase)
-% UPDATED for #88: the endpoints are input_id / output_id.
-out = runJ(mappingFixture(true));
-align = findClass(testCase, out, 'clock_alignment');
-for name = {'input_id', 'output_id', ...
-        'clock_alignment_configuration_id', 'clock_alignment_policy_id'}
-    verifyNotEmpty(testCase, depVal(align, name{1}), ...
-        sprintf('required edge %s is empty', name{1}));
-end
-verifyEqual(testCase, depVal(align, 'clock_alignment_policy_id'), 'graph_0001');
-verifyEqual(testCase, depVal(align, 'clock_alignment_configuration_id'), 'rule_ctoe');
-end
-
-
 function testTheEndsAreThePerSystemReferencesEpochMintStamped(testCase)
 % INVERTS testEndpointsBecomeDirectedReferencesThatKeepObjectname, which had the
 % migrator mint two references anchored at the epochs. Decided by Jess Haley,
@@ -649,7 +445,7 @@ function testTheEndsAreThePerSystemReferencesEpochMintStamped(testCase)
 % clock_alignment between those two references" -- each system's reference on
 % its epoch (referent: the acquisition system), stamped by epochMint
 % (testEpochMintSyncruleArming checks objectname / objectclass / epochprobemap).
-out = runJ(mappingFixture(true));
+out = runJ(alignmentBatch());
 align = findClass(testCase, out, 'clock_alignment');
 verifyEqual(testCase, depVal(align, 'input_id'), 'tref_a');
 verifyEqual(testCase, depVal(align, 'output_id'), 'tref_b');
@@ -719,48 +515,21 @@ end
 
 % ===================== validation ==========================================
 
-function testConfigurationAndPolicyValidateAgainstTheRealVEtaSchema(testCase)
-% The migrators and the schema agree under validation. UPDATED for #88: the
-% channel rule passes through (1 body), the filematch rule folds (config +
-% software), the graph folds (policy + software), the mapping passes through:
-% 6 documents, 0 quarantined.
-graph = syncgraphFixture({'rule_ctoe'});
-graph.depends_on(end+1) = struct('name', 'session_document_id', 'value', 'sessdoc_1');
-out = did2.convert.v1_to_v2( ...
-    {syncruleFixture('ctoe'), syncruleFixture('filematch'), ...
-     graph, mappingFixture(false)}, ...
-    'Validate', true, 'TargetVersion', 'did_v2');
-if ~isempty(out.quarantine)
-    verifyFail(testCase, sprintf('%s quarantined under validation: %s', ...
-        out.quarantine(1).class_name, out.quarantine(1).reason));
-end
-verifyEqual(testCase, numel(out.migrated), 6);
-verifyEqual(testCase, countClass(out, 'clock_alignment_configuration'), 1);
-verifyEqual(testCase, countClass(out, 'clock_alignment_policy'), 1);
-verifyEqual(testCase, countClass(out, 'syncrule'), 1);
-verifyEqual(testCase, countClass(out, 'syncrule_mapping'), 1);
-if isfield(out, 'silent_loss') && isfield(out.silent_loss, 'total_docs')
-    verifyEqual(testCase, out.silent_loss.total_docs, 6);
-    verifyEqual(testCase, out.silent_loss.skipped_docs, 0);
-    verifyEqual(testCase, out.silent_loss.empty_dependency_count, 0);
-    verifyEqual(testCase, out.silent_loss.vacuous_field_count, 0);
-    verifyEqual(testCase, out.silent_loss.family_violation_count, 0);
-end
-end
-
 
 function testTheAlignmentFoldValidatesWhenTheGateIsOpen(testCase)
 % The conversion branch, against the real schema. It is deliberately a SEPARATE
 % test from the one above: this fixture carries edges no did_v1 document has, so
 % a failure here means "#60's shape does not validate", not "the cluster is
 % broken today".
-out = did2.convert.v1_to_v2(mappingFixture(true), ...
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(alignmentBatch()), ...
     'Validate', true, 'TargetVersion', 'did_v2');
 if ~isempty(out.quarantine)
     verifyFail(testCase, sprintf('%s quarantined under validation: %s', ...
         out.quarantine(1).class_name, out.quarantine(1).reason));
 end
-verifyEqual(testCase, numel(out.migrated), 1);
+verifyEqual(testCase, countClass(out, 'clock_alignment'), 1, 'the fold is made and validates');
 % (2026-10-26: the fold is the clock_alignment alone; its fragment count is not
 % asserted.) RECORDED, NOT ASSERTED AS DESIRABLE: did2.validate.isFragment's signature is
 % STRUCTURAL -- every time_reference or relation subclass is "scaffolding" -- and
@@ -774,8 +543,35 @@ end
 
 % ===================== helpers =============================================
 
+function c = rigPair(nameA, nameB)
+% two v1 rigs of session sess_0001, daq_<NAME>, each with the navigator and
+% reader it names (did2.unittest.helpers.withStatedRigParts), so each is stated
+c = {rigDaqsystem(nameA), rigDaqsystem(nameB)};
+end
+
+function v1 = rigDaqsystem(name)
+v1 = struct();
+v1.document_class = struct('class_name', 'daqsystem', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+v1.depends_on = struct('name', {'filenavigator_id', 'daqreader_id'}, ...
+    'value', {['nav_' name], ['rdr_' name]});
+v1.base = struct('id', ['daq_' name], 'session_id', 'sess_0001', 'name', name, ...
+    'datestamp', '2024-06-01T12:00:00.000Z');
+v1.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
+end
+
+function c = alignmentBatch()
+% mappingFixture(true) with what its fold now needs ([clock alignment edge
+% names] (1), Jess Haley, 2026-12-11): its two epochs' rigs (vhtaste_sync,
+% vhtaste_bpod), stated, and a filematch rule of their session, which relates
+% them by the "temporally aligned with" relation the alignment points at
+f = syncruleFixture('filematch');
+f.base.session_id = 'sess_0001';
+c = [rigPair('vhtaste_sync', 'vhtaste_bpod'), {f, mappingFixture(true)}];
+end
+
 function out = runJ(v1)
-out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(v1), 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function deps = depsOf(doc)
@@ -825,15 +621,6 @@ for k = 1:numel(out.migrated)
 end
 end
 
-function ids = emittedIds(out, className)
-ids = {};
-for k = 1:numel(out.migrated)
-    if strcmp(out.migrated{k}.get('document_class.class_name'), className)
-        ids{end+1} = did2.document.idOf(out.migrated{k}); %#ok<AGROW>
-    end
-end
-end
-
 function doc = findClass(testCase, out, className)
 doc = [];
 names = cell(1, numel(out.migrated));
@@ -848,44 +635,6 @@ if isempty(doc)
     % and the caller would then dereference an empty doc and report a MATLAB
     % error instead of the real one.
     assertFail(testCase, sprintf('no "%s" among {%s}', className, strjoin(names, ', ')));
-end
-end
-
-function doc = channelsNamed(testCase, out, deviceName)
-%CHANNELSNAMED The acquisition_channels document for one device name.
-doc = [];
-seen = {};
-for k = 1:numel(out.migrated)
-    d = out.migrated{k};
-    if ~strcmp(d.get('document_class.class_name'), 'acquisition_channels'); continue; end
-    seen{end+1} = d.get('base.name'); %#ok<AGROW>
-    if strcmp(seen{end}, deviceName) && isempty(doc)
-        doc = d;
-    end
-end
-if isempty(doc)
-    assertFail(testCase, sprintf('no acquisition_channels named "%s" among {%s}', ...
-        deviceName, strjoin(seen, ', ')));
-end
-end
-
-function doc = docWithId(testCase, out, id)
-doc = [];
-for k = 1:numel(out.migrated)
-    if strcmp(did2.document.idOf(out.migrated{k}), id)
-        doc = out.migrated{k};
-        return;
-    end
-end
-assertFail(testCase, sprintf('no migrated document with base.id "%s"', id));
-end
-
-function v = depVals(doc, name)
-% every value of a repeated edge, in order
-v = {};
-deps = depsOf(doc);
-for k = 1:numel(deps)
-    if strcmp(deps(k).name, name); v{end+1} = deps(k).value; end %#ok<AGROW>
 end
 end
 

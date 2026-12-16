@@ -41,18 +41,12 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: on a schema that keeps the configuration classes
-% (did2.unittest.helpers.useConfigurationSchema; [DAQ setup is statements about
-% the rig], [clock alignment setup is statements about the rigs], Jess Haley,
-% 2026-12-10, retire them on the flat-switch schema, where testStatedRigs
-% tests the stated shape)
-did2.unittest.helpers.useConfigurationSchema(testCase);
 end
 
 % ===================== harness =========================================
 
 function out = runJ(v1)
-out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(v1), 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function [out, rep] = mintFrom(v1)
@@ -189,10 +183,10 @@ verifyEqual(testCase, char(did2.unittest.helpers.classKey(toRef)), ...
 % acquisition system the endpoint names -- each HELD by its endpoint's epoch.
 % Since [a rig's clock belongs to its device] (Jess Haley, 2026-11-19,
 % did-schema docs/plans/did_v2_standing_wiring_plan.md) the referent is the
-% rig's DEVICE entity, which the acquisition system names by `device_id`.
-devSync = depValueOf(docWithId(out, 'daq_sync'), 'device_id');
-devBpod = depValueOf(docWithId(out, 'daq_bpod'), 'device_id');
-verifyNotEmpty(testCase, devSync, 'the sync rig names no device');
+% rig's DEVICE entity, which a stated rig is: it keeps the v1 daqsystem's id
+% ([DAQ setup is statements about the rig], Jess Haley, 2026-12-10).
+devSync = 'daq_sync';
+devBpod = 'daq_bpod';
 verifyEqual(testCase, depValueOf(fromRef, 'referent_id'), devSync);
 verifyEqual(testCase, depValueOf(toRef, 'referent_id'), devBpod);
 verifyEqual(testCase, char(did2.unittest.helpers.classKey(docWithId(out, devSync))), 'device');
@@ -202,26 +196,6 @@ verifyTrue(testCase, any(strcmp(depValuesOf(eA, 'time_reference_id'), fromId)), 
     'epoch t00001 holds the endpoint-A reference');
 verifyTrue(testCase, any(strcmp(depValuesOf(eB, 'time_reference_id'), toId)), ...
     'epoch t00002 holds the endpoint-B reference');
-end
-
-function testTheRestoredEdgesResolveAndTheStampsDoNotPersist(testCase)
-% syncgraph_id -> clock_alignment_policy_id and syncrule_id ->
-% clock_alignment_configuration_id are the two edges v1 already writes; branch 1
-% restores them. And the transient `epoch_id_1` / `epoch_id_2` this pass stamped
-% must NOT survive on the emitted clock_alignment -- jClockAlignmentBodies builds
-% depends_on BY NAME and never copies the stamped body's edges, so the stamp
-% cannot leak (which is why armingIsSafe's undeclared_edge refusal cannot fire on
-% the fold).
-[out, ~] = mintFrom(batchWithBothEndpointEpochs());
-align = ofClass(out, 'clock_alignment');
-verifyEqual(testCase, depValueOf(align{1}, 'clock_alignment_policy_id'), ...
-    'graph_0001', 'syncgraph_id must be restored as the policy edge');
-verifyEqual(testCase, depValueOf(align{1}, 'clock_alignment_configuration_id'), ...
-    'rule_ctoe', 'syncrule_id must be restored as the configuration edge');
-verifyFalse(testCase, hasDep(align{1}, 'epoch_id_1'), ...
-    'the stamped epoch_id_1 must not persist onto the fold');
-verifyFalse(testCase, hasDep(align{1}, 'epoch_id_2'), ...
-    'the stamped epoch_id_2 must not persist onto the fold');
 end
 
 % ===================== refusal, not invention ==========================
@@ -366,7 +340,7 @@ catch err
     assumeFail(testCase, ...
         ['DID_SCHEMA_PATH does not resolve clock_alignment (' err.message ').']);
 end
-out = did2.convert.v1_to_v2(batchWithBothEndpointEpochs(), ...
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(batchWithBothEndpointEpochs()), ...
     'Validate', false, 'TargetVersion', 'did_v2');
 [out, rep] = did2.convert.epochMint(out, ...
     'Validate', true, 'TargetVersion', 'did_v2');
@@ -378,6 +352,22 @@ verifyNumElements(testCase, ofClass(out, 'clock_alignment'), 1);
 end
 
 % ===================== fixtures, from the WRITER =======================
+
+function testTheStampsDoNotPersistOntoTheAlignment(testCase)
+% The transient `epoch_id_1` / `epoch_id_2` this pass stamps must NOT survive
+% on the emitted clock_alignment: jClockAlignmentBodies builds depends_on BY
+% NAME and never copies the stamped body's edges. Moved from
+% testTheRestoredEdgesResolveAndTheStampsDoNotPersist, whose other half (the
+% policy and configuration edges) went with the configuration shape
+% ([configuration shape removed], Jess Haley, 2026-12-15).
+[out, ~] = mintFrom(batchWithBothEndpointEpochs());
+align = ofClass(out, 'clock_alignment');
+assertNotEmpty(testCase, align, 'premise: the mapping folds');
+verifyFalse(testCase, hasDep(align{1}, 'epoch_id_1'), ...
+    'the stamped epoch_id_1 must not persist onto the fold');
+verifyFalse(testCase, hasDep(align{1}, 'epoch_id_2'), ...
+    'the stamped epoch_id_2 must not persist onto the fold');
+end
 
 function v1 = batchWithBothEndpointEpochs()
 %BATCHWITHBOTHENDPOINTEPOCHS A session, the two manifests whose (session, string)
@@ -393,9 +383,23 @@ efi1 = ingestedBody('efi_1', 'sess_0001', 't00001', 'nav_sync');
 efi1.epochfiles_ingested.epochprobemap = m.syncrule_mapping.epochnode_a.epochprobemap;
 efi2 = ingestedBody('efi_2', 'sess_0001', 't00002', 'nav_bpod');
 efi2.epochfiles_ingested.epochprobemap = m.syncrule_mapping.epochnode_b.epochprobemap;
+% UPDATED 2026-12-15 ([configuration shape removed]): the two rigs are stated
+% (runJ gives each the navigator and reader it names), and the session's
+% filematch rule relates them by the "temporally aligned with" relation the
+% folded alignment points at ([clock alignment edge names] (1), [every device
+% pair aligned], Jess Haley, 2026-12-11), as in B and Dab; the mapping still
+% names rule_ctoe, which the batch does not hold
+rule = struct();
+rule.document_class = struct('class_name', 'syncrule', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+rule.depends_on = struct('name', {}, 'value', {});
+rule.base = struct('id', 'rule_fm', 'session_id', 'sess_0001', 'name', '', ...
+    'datestamp', '2024-05-01T00:00:00.000Z');
+rule.syncrule = struct('ndi_syncrule_class', 'ndi.time.syncrule.filematch', ...
+    'parameters', struct('number_fullpath_matches', 2));
 v1 = { ...
     sessionBody('sd_A', 'sess_0001', 'exp1'), ...
-    daqsystemBody('sync'), daqsystemBody('bpod'), ...
+    daqsystemBody('sync'), daqsystemBody('bpod'), rule, ...
     efi1, efi2, m};
 end
 

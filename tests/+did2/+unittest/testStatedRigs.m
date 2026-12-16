@@ -1,5 +1,5 @@
 function tests = testStatedRigs
-%TESTSTATEDRIGS A v1 rig and its sync rules, on a schema that retires the configuration classes.
+%TESTSTATEDRIGS A v1 rig and its sync rules, stated.
 %
 %   did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10/11:
 %   [DAQ setup is statements about the rig], [clock alignment setup is
@@ -9,17 +9,14 @@ function tests = testStatedRigs
 %   names], [a coefficient entry names its power], [field meanings batch 2]
 %   (3), [PRED rigs settled] (1).
 %
-%   These tests read the schema in use (did2.convert.rigsAreStated): they run
-%   where it retires `acquisition_configuration` (did-schema's flat-switch
-%   branch, which the quick migrator tests and the builder tests load) and
-%   are filtered, never passed, where it keeps it (did-schema main); there the
-%   configuration shape is tested (did2.unittest.helpers.useConfigurationSchema).
+%   Until 2026-12-15 these were filtered on a schema that kept the
+%   configuration classes, which was tested in the configuration shape; that
+%   shape is gone (2026-12-15 [configuration shape removed]), and these run
+%   on every schema.
 tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-testCase.assumeTrue(did2.convert.rigsAreStated(), ...
-    'the loaded schema keeps the configuration classes (did-schema main)');
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 end
@@ -235,6 +232,25 @@ verifyFalse(testCase, any(strcmp({acc.source_id}, 'map_1') & strcmp({acc.path}, 
 rows = r.lost_by_class_path;
 verifyTrue(testCase, any(strcmp({rows.class_name}, 'syncrule_mapping') ...
     & strcmp({rows.path}, 'depends_on(2).value')), 'it is counted as lost');
+end
+
+function testTheClockPassOverNothingReportsZero(testCase)
+% A pass over nothing reports that it ran with a zero denominator, not a
+% silent skip (did2.convert.resolveClockAlignment). Moved from
+% testClockAlignmentFold, whose other tests were of the configuration and
+% policy folds ([configuration shape removed], Jess Haley, 2026-12-15).
+result = struct('migrated', {{}}, 'summary', struct('total', 0));
+out = did2.convert.resolveClockAlignment(result, 'Validate', false);
+verifyTrue(testCase, out.clock_alignment_fold.ran);
+verifyEqual(testCase, out.clock_alignment_fold.syncgraphs_seen, 0);
+end
+
+function testTheClockPassRefusesAnotherTarget(testCase)
+% V_eta (did_v2) is the only migration target; another is an argument error
+% (moved from testClockAlignmentFold, as above)
+result = struct('migrated', {{}}, 'summary', struct('total', 0));
+verifyError(testCase, @() did2.convert.resolveClockAlignment(result, ...
+    'TargetVersion', 'V_none'), 'MATLAB:validators:mustBeMember');
 end
 
 % ===================== fixtures (the corpora's rigs, B/Dab/Soph) ============

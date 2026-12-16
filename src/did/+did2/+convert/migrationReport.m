@@ -761,6 +761,12 @@ function [nm, c] = notMigratedOf(carried, c)
 %                             or import can convert it (an ontologyTableRow,
 %                             [table rows need a dataset map]; a class waiting
 %                             for a dataset that holds it)
+%     'awaiting the <X> map'  a needs_mapping carry whose note begins
+%                             'awaiting the <X> map': a class a decision line
+%                             settles by naming that dataset map as its home
+%                             ([a class only a dataset map can settle is
+%                             settled by the map], Jess Haley, 2026-12-15;
+%                             Dab's openminds_stimulus, carry-165)
 %     'waits for its v2 home' an awaiting_home carry: the class has no settled
 %                             v2 home yet ([corpora first]: deferred until a
 %                             dataset needs it)
@@ -783,6 +789,11 @@ for k = 1:numel(carried)
         switch kind{1}
             case 'needs_mapping'
                 why = 'needs a dataset map';
+                map = regexp(e.reason, ['\[carry-\d{3}\]\s+needs_mapping\s*:\s*' ...
+                    '(awaiting the [\w-]+ map)'], 'tokens', 'once');
+                if ~isempty(map)
+                    why = map{1};
+                end
             case 'awaiting_home'
                 why = 'waits for its v2 home';
             case 'not_modelled'
