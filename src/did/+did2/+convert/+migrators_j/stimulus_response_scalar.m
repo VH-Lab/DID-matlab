@@ -88,10 +88,15 @@ function bodies = stimulus_response_scalar(preBody)
 %   did-schema V_eta_go_forward_class_audit.md): a response is not a fit; the
 %   app (RESPONSE_METHOD) is the software, not the method term.
 %
-%   SOFTWARE. The class has no `app` block, so, as jCalculation does, the
-%   calculator is a software entity named RESPONSE_METHOD
-%   (resolveSoftwareDedup merges the copies); no operating_system_id (optional
-%   on #88, Jess Haley 2026-10-21 [calculation-os-optional]).
+%   SOFTWARE. The class has no `app` block (none of the 10,124
+%   stimulus_response_scalar documents of 20211116 and Soph names an app), so
+%   the calculator is a software entity named RESPONSE_METHOD, with no
+%   version (resolveSoftwareDedup merges the copies); no operating_system_id
+%   (optional on #88, Jess Haley 2026-10-21 [calculation-os-optional]).
+%   jCalculation no longer does the same for a calculator document with no
+%   `app` ([calculation with no app writes no software], Jess Haley,
+%   2026-12-15); whether that line also covers this class is not decided
+%   (Waltham-Data-Science/did-schema#535), so this fallback is unchanged.
 %
 %   THE GUARDS, each returning the document UNCHANGED (1, 2, 3 and 5 carried,
 %   kind malformed, carry-100; 1b carry-050; 4 handed on):
