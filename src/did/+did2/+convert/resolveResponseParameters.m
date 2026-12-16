@@ -23,7 +23,7 @@ function [result, report] = resolveResponseParameters(result, options)
 %   2026-10-26). Read from this file's code, class by class.
 %   BATCH-PASS-READS: stimulus_response_scalar_parameters_basic,
 %       calculation(harmonic_component), observation(recording per epoch),
-%       relative_time_reference(epoch anchor)
+%       time_reference(epoch anchor)
 %   BATCH-PASS-ADDS: method(response parameters)
 %   BATCH-PASS-CHANGES: calculation(harmonic_component)
 %   BATCH-PASS-REMOVES: stimulus_response_scalar_parameters_basic

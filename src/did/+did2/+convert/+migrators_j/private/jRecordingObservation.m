@@ -70,7 +70,9 @@ function [bodies, retireObserves, unresolvedLabel] = jRecordingObservation(preBo
 %                                variable      = the modality, from the element
 %                                                type via jRecordingModality
 %                                storage_mode  = 'reference'
-%       session_relative_reference  the 'during' anchor (see TIMING below)
+%       session_relative_reference  the 'during' anchor (see TIMING below; a
+%                                   class retired since: the session's one
+%                                   `time_reference` is that anchor today)
 %
 %   NO `sampled_body` IS EMITTED, AND THAT IS THE POINT -- CHANGED 2026-08-14,
 %   team decision "a body means bytes" (V_eta_data_body_model_plan.md, the
