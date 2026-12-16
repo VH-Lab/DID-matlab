@@ -2,14 +2,18 @@ function report = relationTerms(docs, opts)
 %RELATIONTERMS REPORT-ONLY census of relation terms outside the bound set.
 %
 %   REPORT = did2.validate.relationTerms(DOCS) reads the `relation` term of
-%   every directed_relation and undirected_relation in DOCS and counts the
+%   every directed_relation, undirected_relation and clock_alignment in DOCS
+%   and counts the
 %   ones a `required` binding on that field would refuse: a term outside the
 %   value set did-schema generates from the `relation_bindings` rows of
 %   binding_registry_meta.json for that class, or no term at all. It is the
 %   count did-schema did_v2_go_forward_class_audit.md [relation binding
 %   required] (Jess Haley, 2026-12-11) waits on: "the `relation` field's
 %   binding becomes required once a corpus count shows nothing would be
-%   refused". It QUARANTINES NOTHING and raises nothing.
+%   refused". It QUARANTINES NOTHING and raises nothing. clock_alignment is
+%   counted too (its `relation` is bound to the `clock_alignment` rows, did-schema
+%   time_reference/clock_alignment.json): the same decision covers it, and its
+%   binding switches only on a count of its own.
 %
 %   MEMBERSHIP is the rule did2.schema.cache's checkBinding applies to a
 %   required binding with `values`: a term is in the set when its node equals
@@ -30,6 +34,10 @@ function report = relationTerms(docs, opts)
 %   relations_inspected):
 %     docs_inspected, docs_unreadable   every document handed in
 %     relations_inspected               directed and undirected relations
+%                                       and clock alignments
+%     inspected_by_class                the same, per carrier class
+%                                       (directed_relation,
+%                                       undirected_relation, clock_alignment)
 %     relations_conforming              term in its class's set
 %     relations_outside_set             term present, not in the set
 %     relations_missing                 no term (absent, or node and name
@@ -38,7 +46,8 @@ function report = relationTerms(docs, opts)
 %     relations_not_measured            the registry gives no set for the
 %                                       relation's class (NOT MEASURED: not
 %                                       a pass, not a fail)
-%     set_size_directed, set_size_undirected   members of each set
+%     set_size_directed, set_size_undirected, set_size_clock_alignment
+%                                       members of each set
 %     outside_by_term                   the relations_outside_set, one row
 %                                       per {class, relation_node,
 %                                       relation_name, count, example_ids
@@ -65,6 +74,10 @@ report = struct( ...
     'relations_not_measured',      0, ...
     'set_size_directed',           0, ...
     'set_size_undirected',         0, ...
+    'set_size_clock_alignment',    0, ...
+    'inspected_by_class',          struct('directed_relation', 0, ...
+                                          'undirected_relation', 0, ...
+                                          'clock_alignment', 0), ...
     'outside_by_term',             struct('class', {}, 'relation_node', {}, ...
                                           'relation_name', {}, 'count', {}, ...
                                           'example_ids', {}), ...
@@ -78,6 +91,7 @@ report.docs_unreadable = unreadable;
 [sets, curieIndex, report.registry_unavailable] = valueSets(opts.SchemaCache);
 report.set_size_directed = numel(sets.directed_relation.nodes);
 report.set_size_undirected = numel(sets.undirected_relation.nodes);
+report.set_size_clock_alignment = numel(sets.clock_alignment.nodes);
 
 termIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(bodies)
@@ -87,10 +101,13 @@ for k = 1:numel(bodies)
         cls = 'directed_relation';
     elseif any(strcmp(chain, 'undirected_relation'))
         cls = 'undirected_relation';
+    elseif any(strcmp(chain, 'clock_alignment'))
+        cls = 'clock_alignment';
     else
         continue;
     end
     report.relations_inspected = report.relations_inspected + 1;
+    report.inspected_by_class.(cls) = report.inspected_by_class.(cls) + 1;
     vs = sets.(cls);
     if report.registry_unavailable || isempty(vs.nodes)
         report.relations_not_measured = report.relations_not_measured + 1;
@@ -215,7 +232,8 @@ function [sets, ix, unavailable] = valueSets(cache)
 % `values` from them. Node and name kept as written (the validator compares
 % them exactly, the node also by curieKey).
 empty = struct('nodes', {{}}, 'names', {{}}, 'keys', {{}});
-sets = struct('directed_relation', empty, 'undirected_relation', empty);
+sets = struct('directed_relation', empty, 'undirected_relation', empty, ...
+    'clock_alignment', empty);
 ix = [];
 unavailable = false;
 reg = [];
@@ -247,7 +265,7 @@ for k = 1:numel(rb)
     end
     cls = strtrim(char(r.class));
     if ~isfield(sets, cls)
-        continue;   % clock_alignment rows: another carrier class
+        continue;   % a row for a class this census does not read
     end
     n = textOf(r.relation, 'node');
     sets.(cls).nodes{end+1} = n;
