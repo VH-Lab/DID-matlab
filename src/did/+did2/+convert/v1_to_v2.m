@@ -1107,13 +1107,15 @@ end
 % [dependents of a carried document carry] (Jess Haley, 2026-10-26, did-schema
 % V_eta_go_forward_class_audit.md): a document whose edge names a document
 % carried as v1 is carried too, down the chain (carry-064).
-carriedBeforeDependents = srcCarried;
-[migrated, passthrough, classCountNames, classCountValues, srcCarried] = carryDependents( ...
+% Its note cites carry-064 and then the rows that carry the document its edge
+% names (srcCarryRows), so the run's report says which decision holds the chain
+% (reportNote .class_rows); srcCarryRows comes back with those rows for each
+% document it carried.
+[migrated, passthrough, classCountNames, classCountValues, srcCarried, ...
+    srcCarryRows] = carryDependents( ...
     bodies, migrated, passthrough, classCountNames, classCountValues, ...
     srcDone, srcCarried, srcTarget, srcClass, srcId, srcDepNames, ...
-    srcDepIds, srcOut);
-% what carryDependents carried cites its row (its note: carry-064)
-srcCarryRows(srcCarried & ~carriedBeforeDependents) = {{'carry-064'}};
+    srcDepIds, srcOut, srcCarryRows);
 
 % [global-clock oneepoch carried with its element] (Jess Haley, 2026-10-30,
 % did-schema V_eta_go_forward_class_audit.md): a global-clock oneepoch is
@@ -1935,9 +1937,9 @@ end
 migrated = migrated(kept);
 end
 
-function [migrated, passthrough, names, counts, carried] = carryDependents(bodies, ...
+function [migrated, passthrough, names, counts, carried, carryRows] = carryDependents(bodies, ...
         migrated, passthrough, names, counts, done, carried, target, ...
-        cls, ids, depNames, depIds, outs)
+        cls, ids, depNames, depIds, outs, carryRows)
 %CARRYDEPENDENTS [dependents of a carried document carry] (Jess Haley,
 %   2026-10-26, did-schema V_eta_go_forward_class_audit.md): "a document whose
 %   edge points at a document carried as v1 (e.g. an element_epoch,
@@ -1953,6 +1955,13 @@ function [migrated, passthrough, names, counts, carried] = carryDependents(bodie
 %   `carried_as_v1` citing carry-064. Repeated until nothing changes, so a
 %   chain carries to its end. A carried document outside this batch is not
 %   seen. The notes the source's conversion left stay in the report.
+%
+%   THE ROOT CARRY. The note names, after carry-064, the rows that carry the
+%   document the edge names (CARRYROWS of that document, carry-064 left out;
+%   down a chain, the rows at its root): "... which is carried as v1 (carried
+%   by [carry-062])". A document carried here gets carry-064 and those rows in
+%   CARRYROWS. The note's first row stays carry-064, which is what NDI's
+%   carryUnchangedAsV1 attributes it to.
 %
 %   NOT A v1 END STATE, so not followed: a document pass 1 carries only to hand
 %   it to NDI's second pass, which converts it -- `stimulus_presentation`
@@ -2004,10 +2013,22 @@ while changed
         passthrough([passthrough.input_index] == k) = [];
         passthrough(end+1) = struct('input_index', k, 'id', ids{k}, ...
             'class_name', cls{k}, 'body', body); %#ok<AGROW>
-        % carry-register: carry-064
-        did2.convert.reportNote('carried_as_v1', cls{k}, ids{k}, sprintf( ...
-            '[carry-064] needs_mapping: its %s edge names %s, which is carried as v1', ...
-            depNames{k}{j}, depIds{k}{j}));
+        % the rows that carry the document its edge names (its root carry)
+        p = find(strcmp(ids, depIds{k}{j}), 1);
+        roots = {};
+        if ~isempty(p)
+            roots = carryRows{p};
+            roots = roots(~strcmp(roots, 'carry-064'));
+        end
+        why = sprintf('[carry-064] needs_mapping: its %s edge names %s, which is carried as v1', ...
+            depNames{k}{j}, depIds{k}{j});
+        if ~isempty(roots)
+            why = sprintf('%s (carried by %s)', why, strjoin(cellfun(@(r) ['[' r ']'], ...
+                roots, 'UniformOutput', false), ' '));
+        end
+        % carry-register: carry-064 (and, forwarded, the rows of the document its edge names)
+        did2.convert.reportNote('carried_as_v1', cls{k}, ids{k}, why);
+        carryRows{k} = unique([{'carry-064'}, reshape(roots, 1, [])]);
         carried(k) = true;
         if ~isempty(ids{k})
             carriedIds{end+1} = ids{k}; %#ok<AGROW>
