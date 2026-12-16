@@ -856,8 +856,10 @@ end
 
 function testNoMigratorCarryTableHoldsTheNineClasses(testCase)
 % The 7 classes of the 9 Jess answered for that have no conversion anywhere,
-% and the NDIcalc-vis-matlab bootstrap calculation ([bootstrap classes carried
-% for now], Jess Haley, 2026-12-09, carry-204). `ensemble` (NDI's
+% the NDIcalc-vis-matlab bootstrap calculation ([bootstrap classes carried
+% for now], Jess Haley, 2026-12-09, carry-204), and NDI main's imageROI and
+% imageFieldRegistration ([imageROI and imageFieldRegistration carry as v1],
+% Jess Haley, 2026-12-15, carry-218 and carry-219). `ensemble` (NDI's
 % second pass) and `generic_file` (foldGenericFiles) keep their conversions
 % and are not listed ([ensemble and generic_file keep their conversions]).
 % hartley_reverse_correlation, reverse_correlation and speed_tuning_bootstrap
@@ -868,10 +870,14 @@ function testNoMigratorCarryTableHoldsTheNineClasses(testCase)
 verifyEqual(testCase, sort(names), sort({'animalsubject', 'demoNDISeries', ...
     'demoNDISeriesMixed', 'imageCollection', 'projectvar', ...
     'stimulus_parameter_table', 'valid_interval', ...
-    'speedtuning_bootstrap_calc'}));
+    'speedtuning_bootstrap_calc', 'imageROI', 'imageFieldRegistration'}));
 verifyEqual(testCase, numel(unique(rows)), numel(rows), 'one row per class');
-verifyEqual(testCase, numel(rows), 8);
+verifyEqual(testCase, numel(rows), 10);
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('speedtuning_bootstrap_calc'), '[carry-204]');
+% [imageROI and imageFieldRegistration carry as v1] (Jess Haley, 2026-12-15,
+% did-schema #548): each its own awaiting_home row
+verifyEqual(testCase, did2.convert.noMigratorCarryRows('imageROI'), '[carry-218]');
+verifyEqual(testCase, did2.convert.noMigratorCarryRows('imageFieldRegistration'), '[carry-219]');
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('projectvar'), '[carry-162]');
 for c = {'hartley_reverse_correlation', 'reverse_correlation', 'speed_tuning_bootstrap'}
     verifyEqual(testCase, did2.convert.noMigratorCarryRows(c{1}), '', c{1});

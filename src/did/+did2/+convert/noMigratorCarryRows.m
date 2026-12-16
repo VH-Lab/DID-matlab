@@ -43,6 +43,16 @@ function [names, rows] = noMigratorCarryRows(v1Name)
 %   report lists it by id, why 'waits for its v2 home' (the v1_to_v2 note is
 %   '[carry-204] awaiting_home: ...').
 %
+%   AND the two NDI main templates added at 16989342 (VH-Lab/NDI-matlab#1370),
+%   imageROI and imageFieldRegistration (written by
+%   ndi.setup.conv.vhlab.twophoton.importStackROIs and importStackRegistration):
+%   Decided by Jess Haley, 2026-12-15 [imageROI and imageFieldRegistration
+%   carry as v1], "Yes to all three" (did-schema #548): each is carried whole
+%   as v1 with its own awaiting_home row (carry-218, carry-219), as
+%   animalsubject is (carry-158), instead of being quarantined; under
+%   [corpora first] the migration report lists each by id, why 'waits for its
+%   v2 home'. No corpus holds either.
+%
 %   NOT LISTED since 2026-12-11: hartley_reverse_correlation,
 %   reverse_correlation and speed_tuning_bootstrap, which this table carried
 %   with rows of their own ([last rename-pass classes], [bootstrap classes
@@ -65,7 +75,9 @@ table = { ...
     'projectvar',               '[carry-162]'; ...
     'stimulus_parameter_table', '[carry-163]'; ...
     'valid_interval',           '[carry-164]'; ...
-    'speedtuning_bootstrap_calc', '[carry-204]'};
+    'speedtuning_bootstrap_calc', '[carry-204]'; ...
+    'imageROI',                 '[carry-218]'; ...
+    'imageFieldRegistration',   '[carry-219]'};
 
 if nargin > 0
     i = find(strcmp(table(:, 1), char(v1Name)), 1);

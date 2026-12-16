@@ -654,6 +654,42 @@ verifyEqual(testCase, {rep.not_migrated.document_id}, {v1.base.id});
 verifyEqual(testCase, {rep.not_migrated.why}, {'waits for its v2 home'});
 end
 
+function testImageROIAndImageFieldRegistrationAreCarriedAndReportedById(testCase)
+% [imageROI and imageFieldRegistration carry as v1] (Jess Haley, 2026-12-15,
+% "Yes to all three"; did-schema #548): the two NDI main templates added at
+% 16989342 (VH-Lab/NDI-matlab#1370) have no migrator. Each is carried whole as
+% its untouched v1 source with its own awaiting_home row (carry-218,
+% carry-219), not quarantined (did2:convert:noMigrator); under [corpora first]
+% the migration report lists it by id, why 'waits for its v2 home', with the
+% documents it read as the denominator.
+classes = {'imageROI', '[carry-218]', 'aabb1122ccdd3344_00000000000000d1'; ...
+    'imageFieldRegistration', '[carry-219]', 'aabb1122ccdd3344_00000000000000d2'};
+for k = 1:size(classes, 1)
+    c = classes{k, 1};
+    v1 = makeV1Skeleton(c);
+    v1.base.id = classes{k, 3};
+    v1.(c) = struct('foo', 'bar');
+    v1 = jsondecode(jsonencode(v1));
+    result = did2.convert.v1_to_v2(v1, 'Validate', true);
+    verifyEmpty(testCase, result.quarantine, c);
+    verifyTrue(testCase, result.source_outputs(1).carried, c);
+    emitted = result.migrated{1}.toStruct();
+    emitted.document_class = rmfield(emitted.document_class, 'schema_version');
+    verifyTrue(testCase, isequaln(emitted, v1), [c ': the carry is not the v1 source']);
+    verifyEqual(testCase, result.summary.legacy_ndi_document.bodies_carried_no_migrator, 1, c);
+    verifyEqual(testCase, result.summary.legacy_ndi_document.bodies_no_migrator_quarantined, 0, c);
+    [carried, notes, out] = did2.unittest.helpers.carryNote({v1});
+    verifyEmpty(testCase, out.quarantine, c);
+    verifyTrue(testCase, carried, [c ': not carried as the untouched v1 source']);
+    verifyTrue(testCase, contains(notes, [classes{k, 2} ' awaiting_home: ']), notes);
+    rep = did2.convert.migrationReport('collect', out.migrated);
+    verifyEqual(testCase, rep.counts.documents, 1, [c ': the denominator']);
+    verifyEqual(testCase, rep.counts.not_migrated, 1, c);
+    verifyEqual(testCase, {rep.not_migrated.document_id}, {v1.base.id}, c);
+    verifyEqual(testCase, {rep.not_migrated.why}, {'waits for its v2 home'}, c);
+end
+end
+
 function restore = setTemplates(testCase)
 prev = getenv('DID_NDI_TEMPLATE_PATH');
 testCase.addTeardown(@() setenv('DID_NDI_TEMPLATE_PATH', prev));

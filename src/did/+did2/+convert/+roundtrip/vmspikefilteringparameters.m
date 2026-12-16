@@ -173,7 +173,7 @@ for k = 1:numel(steps.after)
     [node, name] = termParts(getIn(did2.document.blockOf(steps.after{k}, 'method'), 'term'));
     if strcmpi(node, 'wikidata:Q1228952')
         sgolay{end+1} = steps.after{k}; %#ok<AGROW>
-    elseif strcmpi(name, 'median filter')
+    elseif strcmpi(node, 'wikidata:Q304247') || (isempty(node) && strcmpi(name, 'median filter'))
         medianSteps{end+1} = steps.after{k}; %#ok<AGROW>
     else
         bad{end+1} = sprintf('a pipeline step "%s" (%s) with no v1 place', name, node); %#ok<AGROW>
@@ -188,9 +188,16 @@ if isempty(medianSteps)
 else
     f.filter_algorithm = 'medfilt1';
     for e = asCell(getIn(did2.document.blockOf(medianSteps{1}, 'method'), 'parameters'))
-        [~, vname] = termParts(getIn(e{1}, 'variable'));
+        [vnode, vname] = termParts(getIn(e{1}, 'variable'));
         c = getIn(e{1}, 'count');
-        if strcmpi(vname, 'median filter window width') && isnumeric(c) && isscalar(c)
+        % [median filter is Wikidata's] (Jess Haley, 2026-12-15): the median
+        % filter is wikidata:Q304247 and its width EMPTY:0000589 "filter
+        % window width"; compared by node, by name only when there is none
+        % (the staged name too, which a schema whose registry does not hold
+        % EMPTY:0000589 yet still gets; jVmspikeFilterSteps decidedOrStaged)
+        if (strcmpi(vnode, 'EMPTY:0000589') || (isempty(vnode) ...
+                && any(strcmpi(vname, {'filter window width', 'median filter window width'})))) ...
+                && isnumeric(c) && isscalar(c)
             f.filter_algorithm_parameters = struct( ...
                 'filter_algorithm_parameter_name', 'MedFilterWidth', ...
                 'filter_algorithm_parameter_value', double(c));
