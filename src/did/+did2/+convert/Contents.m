@@ -59,6 +59,10 @@
 %                          did2.database.sqlitedb and the quarantine to
 %                          <dst>.quarantine.json, with the run's
 %                          migration record.
+%     carryUnchangedAsV1 - before a DID-side caller stores a batch: each
+%                          document pass 1 passed through unchanged becomes
+%                          its v1 source, stamped did_v1 (as NDI-matlab's
+%                          ndi.migrate.internal.carryUnchangedAsV1 does).
 %     migrationReport    - the run's report: every gap (a required field
 %                          the source never stated) and carry, by document;
 %                          the validator reads the gaps there.
