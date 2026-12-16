@@ -53,9 +53,10 @@ end
 function b = epochEntity(docId, sessionId, epochString)
 % did-schema #88: the shape did2.convert.epochMint mints (entity, type
 % EMPTY:0000383 "recording epoch", string in entity.local_identifier).
-b = baseOnly('entity', docId, sessionId);
-b.entity = struct('type', struct('node', 'EMPTY:0000383', 'name', 'recording epoch'), ...
-    'local_identifier', epochString);
+% flat (UPDATED 2026-12-16: a nested v2 body until [no nested v2 governs
+% stored documents], Jess Haley, 2026-12-15; did-schema#569)
+b = did2.unittest.helpers.flatEntityBody(docId, ...
+    struct('node', 'EMPTY:0000383', 'name', 'recording epoch'), epochString, sessionId);
 end
 
 function b = baseOnly(className, docId, sessionId)
@@ -275,9 +276,8 @@ function testAnEntityOfAnotherTypeIsNotAnEpoch(tc)
 % session entity (NCIT:C67447) spelling the same string retains nothing.
 v1 = baseOnly('element_epoch', 'doc1', 'sess1');
 v1.epochid = struct('epochid', 't00003');
-se = baseOnly('entity', 'sessdoc1', 'sess1');
-se.entity = struct('type', struct('node', 'NCIT:C67447', 'name', 'Session'), ...
-    'local_identifier', 't00003');
+se = did2.unittest.helpers.flatEntityBody('sessdoc1', ...
+    struct('node', 'NCIT:C67447', 'name', 'Session'), 't00003', 'sess1');
 r = did2.validate.epochStringRetention({v1}, {se});
 tc.verifyEqual(r.epoch_documents_seen, 0);
 tc.verifyEqual(r.retained_as_epoch_document, 0);

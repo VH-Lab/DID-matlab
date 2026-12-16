@@ -955,16 +955,13 @@ steps = pipelineSteps(testCase, out, 'vm_6m');
 assertNumElements(testCase, steps, 3);
 % [median filter is Wikidata's] (Jess Haley, 2026-12-15, did-schema #537):
 % the median filter is wikidata:Q304247, its width EMPTY:0000589 "filter
-% window width" (replacing the node-less "median filter window width"). A
-% schema whose registry does not hold the nodes yet (did-schema main until
-% the decision's did-schema PR lands) still gets the staged terms.
-[mfNode, mfName, wNode, wName] = expectedMedianTerms();
-verifyEqual(testCase, char(getfieldOrDefault(did2.document.blockOf(steps{2}, 'method').term, 'node', '')), mfNode);
-verifyEqual(testCase, char(did2.document.blockOf(steps{2}, 'method').term.name), mfName);
+% window width" (replacing the node-less "median filter window width")
+verifyEqual(testCase, char(did2.document.blockOf(steps{2}, 'method').term.node), 'wikidata:Q304247');
+verifyEqual(testCase, char(did2.document.blockOf(steps{2}, 'method').term.name), 'median filter');
 p = did2.document.blockOf(steps{2}, 'method').parameters;
 if iscell(p); p = p{1}; end
-verifyEqual(testCase, char(getfieldOrDefault(p(1).variable, 'node', '')), wNode);
-verifyEqual(testCase, char(p(1).variable.name), wName);
+verifyEqual(testCase, char(p(1).variable.node), 'EMPTY:0000589');
+verifyEqual(testCase, char(p(1).variable.name), 'filter window width');
 verifyEqual(testCase, p(1).count, 80);
 verifySavitzkyGolay(testCase, steps{3});
 rep = did2.validate.pipelineMembers(out.migrated);
@@ -1128,25 +1125,5 @@ function v = getfieldOrDefault(s, name, default)
 v = default;
 if isstruct(s) && isfield(s, name)
     v = s.(name);
-end
-end
-
-function [mfNode, mfName, wNode, wName] = expectedMedianTerms()
-% [median filter is Wikidata's] (Jess Haley, 2026-12-15): wikidata:Q304247
-% "median filter" and EMPTY:0000589 "filter window width"; on a schema whose
-% term registry does not hold EMPTY:0000589 yet, the staged node-less terms.
-mfNode = 'wikidata:Q304247';
-mfName = 'median filter';
-wNode = 'EMPTY:0000589';
-wName = 'filter window width';
-ix = did2.schema.termIndex();
-if isstruct(ix) && isfield(ix, 'present') && ix.present
-    if ~isKey(ix.byNode, did2.schema.curieKey(wNode))
-        wNode = '';
-        wName = 'median filter window width';
-    end
-    if ~isKey(ix.byNode, did2.schema.curieKey(mfNode))
-        mfNode = '';
-    end
 end
 end

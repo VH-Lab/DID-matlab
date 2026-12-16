@@ -17,11 +17,12 @@ function doc = document(className, fields, options)
 %   docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley,
 %   2026-11-30 [flat document layout is the target]; 2026-12-01 [no nested
 %   v2; layout switch is temporary], [one meaning per name, per-class
-%   constraints]. The blocks above are filled class by class, the builder's
-%   rules (checkRules) are checked on them, and they are then merged into
+%   constraints]. The blocks above are filled class by class and merged into
 %   the top level; a name two classes of the document declare is one field
 %   there, given once and checked against each declaration (two different
-%   values for it are refused). Read a built document's id with
+%   values for it are refused). The builder's rules (checkRules) are checked
+%   on the flat document (did-schema#569; [no nested v2 governs stored
+%   documents], Jess Haley, 2026-12-15). Read a built document's id with
 %   did2.document.idOf.
 %
 %   Everything is read from the schema that did2.schema.cache has loaded
@@ -195,7 +196,7 @@ chain = cache.documentChain(className, kind);
 root = rootOf(cache, chain);   % the root class (`base` today): id, timestamp, session id
 % the value cell under the name the schema gives it: `value` today, the
 % kind's name once did-schema names the cell for its kind
-[fields, cellName, cellOwner] = kindCell(cache, className, kind, chain, fields);
+[fields, cellName] = kindCell(cache, className, kind, chain, fields);
 % an entity's type under the name the schema gives it: `type` today,
 % `entity_type` once did-schema renames it
 fields = entityTypeField(cache, className, chain, fields);
@@ -240,10 +241,9 @@ if ~isempty(options.Files)
 end
 
 clear clearScope
-% the builder's rules read the blocks as filled; the document is then those
-% blocks merged into its top level
-blocks = doc;
-doc = flattenBlocks(blocks, info.blocksContributed);
+% the document is the blocks merged into its top level; the builder's rules
+% read that flat document
+doc = flattenBlocks(doc, info.blocksContributed);
 % [gap accepted when the report lists it]: the gaps go in the run's migration
 % report, under this document's id; a gap for a field the document gives says
 % something false
@@ -256,7 +256,7 @@ if ~isempty(problems)
     error('did2:build:badGap', '%s.', strjoin(problems, '; '));
 end
 
-checkRules(cache, className, ruleView(blocks, cellOwner, cellName), chain, blocks, doc);
+checkRules(cache, className, ruleView(doc, cellName), chain, doc);
 if options.Validate
     cache.validateDocument(doc);
 end
@@ -273,9 +273,9 @@ end
 
 % =============================================================================
 
-function [fields, name, owner] = kindCell(cache, className, kind, chain, fields)
+function [fields, name] = kindCell(cache, className, kind, chain, fields)
 % FIELDS with the value cell and its data-body flag under the names the
-% schema gives them, and the cell's name and declaring class. did-schema
+% schema gives them, and the cell's name. did-schema
 % docs/plans/did_v2_go_forward_class_audit.md, Decided by Jess Haley:
 % 2026-12-02 [a quantity cell is named for its kind] (the cell is a field
 % named for the statement's value kind, `mass`, `ph`, not the role field
@@ -286,7 +286,7 @@ function [fields, name, owner] = kindCell(cache, className, kind, chain, fields)
 % names the cell so and no class of the chain declares `value`, and
 % FIELDS.data_body as `external` when the chain declares `external` and not
 % `data_body`. On a schema with today's `value` and `data_body` nothing moves.
-[name, ~, owner] = cache.valueCellField(className, kind);
+name = cache.valueCellField(className, kind);
 if ~isempty(name) && ~strcmp(name, 'value') && isfield(fields, 'value') ...
         && ~chainDeclares(cache, chain, 'value')
     if isfield(fields, name) && ~isAbsent(fields.(name))
@@ -356,30 +356,20 @@ for k = 1:numel(chain)
 end
 end
 
-function v = ruleView(doc, owner, name)
-% The blocks as the builder's rules (checkRules) read them: the value cell
-% as `value` in its block, and the data-body flag `external` as `data_body`
-% in the block that holds it. On a schema with today's names DOC is returned
-% as it is.
+function v = ruleView(doc, name)
+% The flat document as the builder's rules (checkRules) read it: the value
+% cell NAME as `value`, and the data-body flag `external` as `data_body`. On
+% a schema with today's names DOC is returned as it is.
 v = doc;
-blocks = setdiff(fieldnames(v), {'document_class', 'depends_on', 'file', 'files'}, 'stable');
-for k = 1:numel(blocks)
-    b = v.(blocks{k});
-    if isstruct(b) && isscalar(b) && isfield(b, 'external') && ~isfield(b, 'data_body')
-        b.data_body = b.external;
-        b = rmfield(b, 'external');
-        v.(blocks{k}) = b;
-    end
+if isfield(v, 'external') && ~isfield(v, 'data_body')
+    v.data_body = v.external;
+    v = rmfield(v, 'external');
 end
-if isempty(name) || strcmp(name, 'value') || isempty(owner) || ~isfield(v, owner) ...
-        || ~isstruct(v.(owner)) || ~isfield(v.(owner), name)
+if isempty(name) || strcmp(name, 'value') || ~isfield(v, name) || isfield(v, 'value')
     return;
 end
-b = v.(owner);
-c = b.(name);
-b = rmfield(b, name);
-b.value = c;
-v.(owner) = b;
+v.value = v.(name);
+v = rmfield(v, name);
 end
 
 function givenByBlock = routeFields(info, fields, className, root)
