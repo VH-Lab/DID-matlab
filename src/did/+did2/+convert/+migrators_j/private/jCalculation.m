@@ -18,8 +18,10 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %               (jContrastSensitivityValue).
 %   SOURCEBLOCK the v1 block holding the result.
 %   VARIABLENAME the statement's variable (a label) when the source does
-%               not say what was measured; METHODNAME the calculator, the
-%               inline `method.term` (a label).
+%               not say what was measured; METHODNAME the calculator's
+%               code name, which is no longer written: the software comes
+%               from `app`, and none is written without it ([calculation
+%               with no app writes no software], 2026-12-15).
 %   OPTS.VariableTerm  a {node, name} term (did2.convert.registeredTerm):
 %               the variable, in place of jLabel(VARIABLENAME), when the
 %               decided variable has a node (the hartley planes, [hartley
@@ -53,8 +55,10 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %                        stimulus_presentation_id (Jess Haley 2026-10-23
 %                        [contrast sensitivity lossless]) -- `derived_from_1`
 %                        (the first only) before
-%     software_id        the calculator, from the v1 `app` block (or a
-%                        software entity named METHODNAME when it has none)
+%     software_id        the calculator, from the v1 `app` block; none when
+%                        the v1 document has no `app` ([calculation with no
+%                        app writes no software], Jess Haley, 2026-12-15),
+%                        with one 'calculation_software_not_recorded' note
 %     operating_system_id / interpreter_id   from the same `app` block
 %                        (jRunEntities; REQUIRED / optional)
 %     method             {term: METHODNAME, parameters: v1 input_parameters};
@@ -144,8 +148,9 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %     [tuning fits use curve fitting now]  a fitted family's ('oridir',
 %         'contrast', 'sf', 'tf', 'speed') `method.term` is OBI:0200072
 %         "curve fitting data transformation" (building [method terms are
-%         general]). METHODNAME stays the calculator: the `software`
-%         entity. (Until 2026-10-29 the fitted function was also the method
+%         general]). The calculator is the `software` entity, from `app`
+%         (none without it, [calculation with no app writes no software]).
+%         (Until 2026-10-29 the fitted function was also the method
 %         parameter {variable 'function', text <model>} when all fits were
 %         of one model; see [fit model stated once] below.)
 %     [one calculation per named calculator output] (2026-10-28; amends the
@@ -509,7 +514,18 @@ end
 
 anchor = jSessionAnchor(preBody, 'during');
 if isempty(swId)
-    [software, swId] = jSoftware(methodName, '', '', jSid(preBody), jStamp(preBody));
+    % [calculation with no app writes no software] (Decided by Jess Haley,
+    % 2026-12-15, did-schema did_v2_go_forward_class_audit.md;
+    % VH-Lab/DID-matlab#660): a v1 calculator document with no `app` block
+    % records no software, so its calculation writes no `software_id`
+    % ([calculation-software-optional decided], 2026-10-22,
+    % did_v2_spatial_transcriptomics_plan.md; interaction.json's
+    % `software_id`). No software is named after a code class. One note per
+    % such document keeps the count visible.
+    software = {};
+    did2.convert.reportNote('calculation_software_not_recorded', ...
+        char(preBody.document_class.class_name), char(did2.document.idOf(preBody)), ...
+        noSoftwareDetail(preBody));
 end
 
 inputs = [inputIds(preBody), csfInputs, reshape(opts.ExtraInputs, 1, []), sourceInputs];
@@ -534,8 +550,8 @@ elseif strcmp(family, 'csf')
     % Naka-Rushton fits (jContrastSensitivityValue: one model_fit entry per
     % RB / RBN / RBNS variant and spatial frequency, [tuning fit coefficients
     % named by symbol]), so its term is OBI:0200072 "curve fitting
-    % data transformation"; the calculator (METHODNAME) is the `software`
-    % entity on software_id. The parameters are the v1 settings, as before.
+    % data transformation"; the calculator is the `software` entity on
+    % software_id, from `app`. The parameters are the v1 settings, as before.
     f.method = jMethod(jTechniqueTerm(family, did2.convert.registeredTerm('OBI:0200072', ...
         'curve fitting data transformation')), params);
 else
@@ -543,8 +559,8 @@ else
     % did-schema V_eta_go_forward_class_audit.md; docs/V2_PLAN.md G29): a
     % calculation that is not a fit (a tuning curve with no fit, hartley_calc)
     % takes EDAM:operation_2945 "Data analysis", per [method terms are
-    % general]; the calculator (METHODNAME) stays the `software` entity on
-    % software_id. The parameters are the v1 settings, as before.
+    % general]; the calculator is the `software` entity on software_id, from
+    % `app`. The parameters are the v1 settings, as before.
     f.method = jMethod(jTechniqueTerm(family, DATA_ANALYSIS()), params);
 end
 % [interpolated values are a list] (Decided by Jess Haley, 2026-10-30, did-schema
@@ -1613,5 +1629,14 @@ if isempty(ix)
     v2 = strrep(name, '_', ' ');
 else
     v2 = names{ix, 2};
+end
+end
+
+function d = noSoftwareDetail(preBody)
+% the note's DETAIL: whether the v1 `app` block is absent or names no software
+if isfield(preBody, 'app') && isstruct(preBody.app) && ~isempty(preBody.app)
+    d = 'its v1 app block names no software, so no software_id is written';
+else
+    d = 'its v1 document has no app block, so no software_id is written';
 end
 end
