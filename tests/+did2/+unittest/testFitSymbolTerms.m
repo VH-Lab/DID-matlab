@@ -424,7 +424,7 @@ for list = {'coefficients', 'constraints', 'independent_variables', 'dependent_v
     else
         tf = tf && did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'model_fit', list{1}, 'symbol'});
     end
-    tf = tf && did2.unittest.helpers.schemaDeclares('contrast_sensitivity', {'value', 'model_fit', list{1}, 'symbol'});
+    tf = tf && did2.unittest.helpers.schemaDeclares('contrast_sensitivity_calculation', {'value', 'model_fit', list{1}, 'symbol'});   % the cell, on the kind or the calculation ([contrast sensitivity is its calculator's shape])
 end
 if ~tf
     assumeFail(testCase, ['the loaded schema does not declare `symbol` on the fit lists ' ...

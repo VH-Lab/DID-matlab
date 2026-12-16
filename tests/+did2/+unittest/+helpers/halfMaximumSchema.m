@@ -22,13 +22,17 @@ tmp = tempname;
 mkdir(tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 did2.schema.cache.copySchemaSet(src, tmp);
-f = fullfile(tmp, 'contrast_sensitivity.json');
-assertTrue(testCase, isfile(f), 'contrast_sensitivity.json is not in the schema in use');
+% the class declaring the cell: the kind, or the calculation once the kind
+% retires into it ([contrast sensitivity is its calculator's shape], Jess
+% Haley, 2026-12-16; contrastSensitivityCellClass)
+cls = did2.unittest.helpers.contrastSensitivityCellClass();
+f = fullfile(tmp, [cls '.json']);
+assertTrue(testCase, isfile(f), [cls '.json is not in the schema in use']);
 txt = fileread(f);
 n = numel(regexp(txt, '"name"\s*:\s*"c50"'));
 assertTrue(testCase, n == 2 || (n == 0 && ...
     numel(regexp(txt, '"name"\s*:\s*"half_maximum_below"')) == 2), ...
-    sprintf('contrast_sensitivity.json declares %d `c50` fields; expected 2 (or none, renamed)', n));
+    sprintf('%s.json declares %d `c50` fields; expected 2 (or none, renamed)', cls, n));
 txt = regexprep(txt, '"name"\s*:\s*"c50"', '"name": "half_maximum_below"');
 fid = fopen(f, 'w', 'n', 'UTF-8');
 fwrite(fid, txt, 'char');
@@ -37,7 +41,7 @@ did2.schema.cache.setSchemaPath(tmp);
 % (added after the rmdir, so it runs before it)
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
 for b = {'interpolated_values', 'model_fit'}
-    assertTrue(testCase, did2.unittest.helpers.schemaDeclares('contrast_sensitivity', ...
+    assertTrue(testCase, did2.unittest.helpers.schemaDeclares('contrast_sensitivity_calculation', ...
         {'value', b{1}, 'half_maximum_below'}), ...
         ['the copy does not declare value.' b{1} '.half_maximum_below']);
 end

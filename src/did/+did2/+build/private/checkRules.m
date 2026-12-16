@@ -240,6 +240,17 @@ function checkRules(cache, className, doc, chain, written)
 %                                 finished mixture's osmolarity (the
 %                                 `osmolar` slot)")
 %
+%   receptive_field_planes (Decided by Jess Haley, 2026-12-16 [receptive
+%   field result declared], did-schema did_v2_go_forward_class_audit.md,
+%   did-schema#591; the rule NAME is the builder's): a
+%   receptive_field_calculation states one of its two result planes
+%   (`variable` the spike-triggered average or the null cumulative
+%   probability) with its value in bodies; each plane's sampled_body has the
+%   dimensions Y-Coordinate, X-Coordinate, delay. The statement half is
+%   checked here; the body half is did2.build.checkReceptiveFieldPlanes(
+%   statement, bodies), run by the caller holding both. It lands here before
+%   did-schema declares it on receptive_field_calculation (siblings first).
+%
 %   clock_owner_with_inline_time (the rule NAME is Proposed (not decided)):
 %   an interaction's `clock_owner_id` is "for an inline `time_reference`
 %   only" (did-schema interaction.json, [frame lives on the time]: an inline
@@ -485,6 +496,15 @@ for c = 1:numel(chain)
                 % [a quantity cell is named for its kind] (Jess Haley,
                 % 2026-12-02): see the header
                 oneKindCell(cache, className, written, ruleName);
+            case 'receptive_field_planes'
+                % [receptive field result declared] (Decided by Jess Haley,
+                % 2026-12-16, did-schema did_v2_go_forward_class_audit.md;
+                % did-schema#591; the rule NAME is the builder's): the
+                % statement half, its variable one of the two planes and its
+                % value in bodies. The bodies' axes need the bodies: a caller
+                % holding them runs did2.build.checkReceptiveFieldPlanes(
+                % statement, bodies) (hartley_calc does)
+                did2.build.checkReceptiveFieldPlanes(written);
             case 'relative_reading_owner'
                 % [time combinations refused by rule], [time readings have no
                 % clock term]: whether the origin is an epoch or a device is a

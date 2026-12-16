@@ -10,7 +10,7 @@ function tf = jSchemaHasPath(className, steps)
 %   declared, or the schema cannot be read. A first step 'value' names the
 %   class's value cell, under whatever name the schema gives it ('value' on
 %   did-schema main; the kind's own name, e.g. 'tuning_curve', once the cell
-%   is named for its kind).
+%   is named for its kind), wherever in CLASSNAME's chain it is declared.
 %
 %   "The schema in use" is the one the migration registered
 %   (did2.schema.migrationCache: v1_to_v2's `SchemaCache`), else
@@ -34,14 +34,28 @@ if ~isempty(steps) && strcmp(steps{1}, 'value')
     % schema that names the cell for its kind ([a quantity cell is named for
     % its kind], Jess Haley, 2026-12-02; did-schema #414) declares it under
     % that name, so the first step is the name the schema gives the cell,
-    % as did2.build.gapPath reads it
+    % as did2.build.gapPath reads it, looked up in the class that declares
+    % the cell (a value kind in CLASSNAME's chain, or CLASSNAME itself): so
+    % jSchemaHasPath('contrast_sensitivity_calculation', {'value', ...}) asks
+    % the `contrast_sensitivity` kind on a schema where the calculation
+    % takes it, and the calculation once the kind retires into it (Decided
+    % by Jess Haley, 2026-12-16 [contrast sensitivity is its calculator's
+    % shape], did-schema#591)
     try
-        cellName = cache.valueCellField(className);
+        [cellName, ~, owner] = cache.valueCellField(className);
     catch
         cellName = '';
+        owner = '';
     end
     if ~isempty(cellName)
         steps{1} = cellName;
+        if ~isempty(owner) && ~strcmp(owner, className)
+            try
+                fields = fieldsOf(cache.getClass(owner));
+            catch
+                return;
+            end
+        end
     end
 end
 for k = 1:numel(steps)

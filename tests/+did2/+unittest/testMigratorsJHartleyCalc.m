@@ -1085,6 +1085,120 @@ v1.stimulus_presentation = struct('presentation_order', 1, ...
         'background', 0.5, 'backdrop', 0.5, 'reps', 1, 'fps', 10)));
 end
 
+% ===================== the declared planes ================================
+%
+% [receptive field result declared] (Decided by Jess Haley, 2026-12-16,
+% did-schema docs/plans/did_v2_go_forward_class_audit.md; did-schema#591):
+% receptive_field_calculation declares its two result planes and their axes
+% (rule `receptive_field_planes`, did2.build.checkReceptiveFieldPlanes). What
+% this fold writes passes it; a plane or an axis other than the declared ones
+% is refused.
+
+function testTheHartleyPlanesPassTheDeclaration(testCase)
+out = hartleyOut();
+leaves = ofClass(out, 'receptive_field_calculation');
+verifyNumElements(testCase, leaves, 2);
+for k = 1:numel(leaves)
+    did2.build.checkReceptiveFieldPlanes(leaves{k});
+    did2.build.checkReceptiveFieldPlanes(leaves{k}, out);
+end
+end
+
+function testAnotherVariableIsRefused(testCase)
+out = hartleyOut();
+leaves = ofClass(out, 'receptive_field_calculation');
+bad = leaves{1};
+bad.variable = struct('node', 'NCIT:C25390', 'name', 'Index');
+verifyError(testCase, @() did2.build.checkReceptiveFieldPlanes(bad), 'did2:build:ruleViolated');
+end
+
+function testAnInlineValueIsRefused(testCase)
+out = hartleyOut();
+leaves = ofClass(out, 'receptive_field_calculation');
+bad = leaves{1};
+for f = {'external', 'data_body'}
+    if isfield(bad, f{1})
+        bad.(f{1}) = false;
+    end
+end
+verifyError(testCase, @() did2.build.checkReceptiveFieldPlanes(bad), 'did2:build:ruleViolated');
+end
+
+function testSwappedAxesAreRefused(testCase)
+out = hartleyOut();
+leaves = ofClass(out, 'receptive_field_calculation');
+sid = char(did2.document.idOf(leaves{1}));
+for k = 1:numel(out)
+    b = rfStruct(out{k});
+    if strcmp(char(b.document_class.class_name), 'sampled_body') && ownedBy(b, sid)
+        d = b.dimensions;
+        if iscell(d); d = [d{:}]; end
+        d([1 2]) = d([2 1]);
+        b.dimensions = d;
+        out{k} = b;
+    end
+end
+verifyError(testCase, @() did2.build.checkReceptiveFieldPlanes(leaves{1}, out), ...
+    'did2:build:ruleViolated');
+end
+
+function testAMissingPlaneBodyIsRefused(testCase)
+out = hartleyOut();
+leaves = ofClass(out, 'receptive_field_calculation');
+sid = char(did2.document.idOf(leaves{1}));
+keep = true(1, numel(out));
+for k = 1:numel(out)
+    b = rfStruct(out{k});
+    if strcmp(char(b.document_class.class_name), 'sampled_body') && ownedBy(b, sid) ...
+            && isfield(b, 'dimensions') && numel(b.dimensions) == 3
+        keep(k) = false;
+    end
+end
+verifyError(testCase, @() did2.build.checkReceptiveFieldPlanes(leaves{1}, out(keep)), ...
+    'did2:build:ruleViolated');
+end
+
+
+function out = hartleyOut()
+out = did2.convert.migrators_j.hartley_calc(hartleyCalcV1());
+for k = 1:numel(out)
+    out{k} = rfStruct(out{k});
+end
+end
+
+function c = ofClass(out, cls)
+c = {};
+for k = 1:numel(out)
+    s = rfStruct(out{k});
+    if strcmp(char(s.document_class.class_name), cls)
+        c{end+1} = s; %#ok<AGROW>
+    end
+end
+end
+
+function tf = ownedBy(b, sid)
+tf = false;
+if ~isfield(b, 'depends_on') || isempty(b.depends_on); return; end
+deps = b.depends_on;
+if ~iscell(deps); deps = num2cell(deps); end
+for k = 1:numel(deps)
+    d = deps{k};
+    if strcmp(char(d.name), 'owner_id')
+        v = '';
+        if isfield(d, 'document_id'); v = char(d.document_id); elseif isfield(d, 'value'); v = char(d.value); end
+        tf = tf || strcmp(v, sid);
+    end
+end
+end
+
+function s = rfStruct(d)
+if isa(d, 'did2.document')
+    s = d.documentProperties;
+else
+    s = d;
+end
+end
+
 % ===================== small readers =======================================
 
 function verifyCarriedAsV1(testCase, v1, detailPart)

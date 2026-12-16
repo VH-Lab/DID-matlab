@@ -7773,7 +7773,7 @@ function name = halfMaximumNameJ(block)
 % contrast_sensitivity.value.<BLOCK>'s half-maximum field as the loaded schema
 % spells it ([one spelling for the half-maximum point], Jess Haley, 2026-11-10)
 name = 'c50';
-if did2.unittest.helpers.schemaDeclares('contrast_sensitivity', {'value', block, 'half_maximum_below'})
+if did2.unittest.helpers.schemaDeclares('contrast_sensitivity_calculation', {'value', block, 'half_maximum_below'})
     name = 'half_maximum_below';
 end
 end
