@@ -72,6 +72,17 @@ function out = reportNote(action, arg2, arg3, arg4)
 %       .notes_citing_a_row     notes whose DETAIL cites at least one row
 %       .notes_citing_no_row    notes whose DETAIL cites none (count minus
 %                               the line above: the denominator is .count)
+%       .class_rows             a struct array {class, row, count}: how many
+%                               notes of each v1 class cite each row (EXACT,
+%                               counted as each note is recorded, so a class's
+%                               rows are known without reading DETAILs, which
+%                               name no class). A carry-064 note that also
+%                               cites the rows of the document its edge names
+%                               (carryDependents) counts under those rows, not
+%                               under carry-064; a note citing no row counts
+%                               under ''. did-schema tools/bar2_gap.py reads
+%                               it to say, per corpus and class, which rows
+%                               (and so which decisions) hold its carries.
 %
 %   WHY A SAMPLE (2026-10-22). Every note used to be kept, appended one struct
 %   at a time (`notes(end+1)`) and copied again into ids/details by 'collect'.
@@ -280,6 +291,7 @@ switch action
                 out.(K.name).register_row_counts = rowCounts;
                 out.(K.name).notes_citing_a_row = nCiting;
                 out.(K.name).notes_citing_no_row = K.count - nCiting;
+                out.(K.name).class_rows = classRowsOut(K.crClass, K.crRow, K.crCount);
             end
         end
     otherwise
@@ -349,7 +361,9 @@ for p = 1:st.nPending
             'classIndex', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
             'ids', {{}}, 'details', {{}}, 'nSample', 0, ...
             'detailValues', {{}}, 'detailCounts', [], ...
-            'detailIndex', containers.Map('KeyType', 'char', 'ValueType', 'double'));
+            'detailIndex', containers.Map('KeyType', 'char', 'ValueType', 'double'), ...
+            'crClass', {{}}, 'crRow', {{}}, 'crCount', [], ...
+            'crIndex', containers.Map('KeyType', 'char', 'ValueType', 'double'));
         kindIndex = st.kindIndex;
         kindIndex(f) = ki; %#ok<NASGU> handle: updates st.kindIndex
     end
@@ -375,6 +389,9 @@ for p = 1:st.nPending
         st.kinds{ki}.details{m} = st.pDetail{p};
     end
     d = st.pDetail{p};
+    if strcmp(f, 'carried_as_v1')
+        st = tallyClassRows(st, ki, st.pClass{p}, d);
+    end
     if ~isempty(d)
         detailIndex = st.kinds{ki}.detailIndex;
         if isKey(detailIndex, d)
@@ -441,6 +458,18 @@ for i = 1:numel(kinds)
         A.notes_citing_a_row = nCiting;
         A.notes_citing_no_row = A.count - nCiting;
     end
+    if isfield(B, 'class_rows')
+        if ~isfield(A, 'class_rows'); A.class_rows = classRowsOut({}, {}, []); end
+        for j = 1:numel(B.class_rows)
+            hit = find(strcmp({A.class_rows.class}, B.class_rows(j).class) ...
+                & strcmp({A.class_rows.row}, B.class_rows(j).row), 1);
+            if isempty(hit)
+                A.class_rows(end+1) = B.class_rows(j);
+            else
+                A.class_rows(hit).count = A.class_rows(hit).count + B.class_rows(j).count;
+            end
+        end
+    end
     a.(f) = A;
 end
 end
@@ -472,4 +501,43 @@ for j = 1:numel(details)
 end
 [rows, order] = sort(rows);
 rowCounts = rowCounts(order);
+end
+
+function st = tallyClassRows(st, ki, className, detail)
+%TALLYCLASSROWS Count one `carried_as_v1` note under each carry register row
+%   it cites, per v1 class (.class_rows in the header). A note citing carry-064
+%   ([dependents of a carried document carry]) together with other rows counts
+%   under those others only: carryDependents cites, after its own row, the rows
+%   that carry the document its edge names (the "root" carry), so the class of
+%   an element_epoch carried with its unlabelled unit counts under carry-062,
+%   the row whose decision says why the chain is carried. A note citing no row
+%   counts under ''.
+toks = regexp(char(detail), '\[(carry-\d{3})\]', 'tokens');
+rows = unique(cellfun(@(t) t{1}, toks, 'UniformOutput', false));
+if any(strcmp(rows, 'carry-064')) && numel(rows) > 1
+    rows = rows(~strcmp(rows, 'carry-064'));
+end
+if isempty(rows); rows = {''}; end
+crIndex = st.kinds{ki}.crIndex;
+for r = 1:numel(rows)
+    key = [char(className) '|' rows{r}];
+    if isKey(crIndex, key)
+        i = crIndex(key);
+        st.kinds{ki}.crCount(i) = st.kinds{ki}.crCount(i) + 1;
+    else
+        i = numel(st.kinds{ki}.crClass) + 1;
+        st.kinds{ki}.crClass{i} = char(className);
+        st.kinds{ki}.crRow{i} = rows{r};
+        st.kinds{ki}.crCount(i) = 1;
+        crIndex(key) = i; %#ok<NASGU> handle: updates st.kinds{ki}.crIndex
+    end
+end
+end
+
+function cr = classRowsOut(classes, rows, counts)
+%CLASSROWSOUT The class x row tally as a struct array {class, row, count}.
+cr = struct('class', {}, 'row', {}, 'count', {});
+for i = 1:numel(classes)
+    cr(end+1) = struct('class', classes{i}, 'row', rows{i}, 'count', counts(i)); %#ok<AGROW>
+end
 end

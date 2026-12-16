@@ -82,6 +82,16 @@ verifyTrue(testCase, any(strcmp(ids, 'ee_unit')), 'its epoch is not carried');
 n = out.summary.migration_notes.carried_as_v1;
 d = n.details{strcmp(n.ids, 'ee_unit')};
 verifyTrue(testCase, startsWith(d, '[carry-064] '), d);
+% the note names the row that carries the unit (the root of the chain), and
+% the class x row tally counts the epoch under it, not under carry-064
+verifyTrue(testCase, contains(d, '(carried by [carry-062])'), d);
+cr = n.class_rows;
+hit = strcmp({cr.class}, 'element_epoch') & strcmp({cr.row}, 'carry-062');
+verifyEqual(testCase, sum([cr(hit).count]), 1, 'the epoch is not counted under carry-062');
+verifyFalse(testCase, any(strcmp({cr.class}, 'element_epoch') & strcmp({cr.row}, 'carry-064')), ...
+    'the epoch is still counted under carry-064');
+hit = strcmp({cr.class}, 'element') & strcmp({cr.row}, 'carry-062');
+verifyEqual(testCase, sum([cr(hit).count]), 1, 'the unit is not counted under carry-062');
 for k = 1:numel(out.migrated)
     verifyNotEqual(testCase, out.migrated{k}.className(), 'acquisition_epoch');
 end
