@@ -7,17 +7,16 @@ function t = timeReading(doc)
 %   combinations refused by rule]; 2026-12-01 [time fields are value start
 %   and end], [a date reading is an ISO date-time, zone only when known]).
 %   A time is
-%     SHARED  the document's own: a block holding `value` with a `start` or
-%             an `end` (a `time_reference` document; the `time_reference`
-%             block is read first), or
-%     INLINE  a block's `time_reference` struct (an interaction's own
+%     SHARED  the document's own: its `value` holds a `start` or an `end`
+%             (a `time_reference` document), or
+%     INLINE  its `time_reference` struct (an interaction's own
 %             moment), whose own `value` holds `start` / `end`.
 %   Its reading is `value.start` / `value.end`, each a cell holding
 %   `seconds` (a relative reading) or `datetime` (a date reading: ISO 8601,
 %   with an optional named `zone`).
 %   T is a struct:
-%     shared      a block of DOC holds `value` with `start` or `end`
-%     inline      a block of DOC holds a filled `time_reference` struct
+%     shared      DOC's `value` holds `start` or `end`
+%     inline      DOC holds a filled `time_reference` struct
 %     value       the time's value struct ({start, end}), [] when none
 %     hasReading  `value.start` or `value.end` is filled
 %     cells       {'start', cell; 'end', cell} for each filled end
@@ -28,6 +27,11 @@ function t = timeReading(doc)
 %   time with a relative reading; no class of today's shape declares a
 %   time-model rule, so nothing it builds is checked differently. This file
 %   is where the time model's field names are read.
+%
+%   DOC is a FLAT v2 document (did-schema #414): its fields are its top
+%   level, so the document is the one block read. The builder hands its
+%   rules the flat document it writes ([no nested v2 governs stored
+%   documents], Jess Haley, 2026-12-15; did-schema#569).
 
 if isa(doc, 'did2.document')
     doc = doc.documentProperties;
@@ -37,20 +41,7 @@ t = struct('shared', false, 'inline', false, 'value', [], ...
 if ~isstruct(doc) || ~isscalar(doc)
     return;
 end
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): the builder's rules read its in-memory blocks (did2.build ruleView) beside the flat document; no stored nested v2 document is read
-if isFlatDoc(doc)
-    % a flat document (did-schema #414): its fields are its top level, so
-    % the document is the one block read below
-    views = {doc};
-else
-    blocks = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
-    blocks = reshape(blocks, 1, []);
-    % the time_reference block first: on the new class it holds the reading
-    if any(strcmp(blocks, 'time_reference'))
-        blocks = [{'time_reference'}, setdiff(blocks, {'time_reference'}, 'stable')];
-    end
-    views = cellfun(@(b) doc.(b), blocks, 'UniformOutput', false);
-end
+views = {doc};
 inlineTime = [];
 for b = 1:numel(views)
     block = views{b};

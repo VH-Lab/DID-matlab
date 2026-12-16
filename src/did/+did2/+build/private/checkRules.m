@@ -1,23 +1,26 @@
-function checkRules(cache, className, doc, chain, raw, written)
+function checkRules(cache, className, doc, chain, written)
 %CHECKRULES The cross-field checks a per-field check cannot make.
 %
 %   checkRules(CACHE, CLASSNAME, DOC, CHAIN) raises did2:build:ruleViolated when DOC
 %   breaks one of them. Two kinds, both listed here so a reader has one place
 %   to look:
 %
-%   checkRules(CACHE, CLASSNAME, DOC, CHAIN, RAW) also gives the document as
-%   built, before did2.build.document's ruleView renamed its value cell to
-%   `value` (and `external` to `data_body`) for the rules below; RAW is DOC
-%   when not given. Only one_kind_cell reads it: it is about the cell's own
-%   name.
+%   DOC is FLAT: the document as did2.build.document writes it (did-schema
+%   #414; [flat document layout is the target], Jess Haley, 2026-11-30), its
+%   fields at the top level beside the envelope, read through
+%   did2.build.document's ruleView, which names the value cell `value` (and
+%   `external` `data_body`) for the rules below. The rules read the flat
+%   document, not the builder's per-class blocks (did-schema#569; [no nested
+%   v2 governs stored documents], Jess Haley, 2026-12-15). A field a rule
+%   reads only on some classes (a `data` or `acquisition_epoch` document's
+%   `dimensions` and `covariates`, a standalone `method`'s `parameters`) is
+%   read when CHAIN holds that class.
 %
-%   checkRules(CACHE, CLASSNAME, DOC, CHAIN, RAW, WRITTEN) also gives the
-%   document as it is written (flattened on a flat schema), WRITTEN being DOC
-%   when not given. The migration report's gaps are read from it: they are
-%   filed under the written document's id and in its field paths
-%   (did2.build.gapPath), and on a flat schema DOC is a view of blocks whose
-%   root block is `document`, not `base`, so did2.document.idOf finds no id
-%   in it and every reported gap would read as absent.
+%   checkRules(CACHE, CLASSNAME, DOC, CHAIN, WRITTEN) also gives the document
+%   as it is written, before ruleView renamed its cells; WRITTEN is DOC when
+%   not given. one_kind_cell reads it (it is about the cell's own name), and
+%   the migration report's gaps are read from it: they are filed under the
+%   written document's id and in its field paths (did2.build.gapPath).
 %
 %   1. THE SCHEMA'S OWN `rules`, read from every class in the chain. Each rule
 %      the builder can check is implemented below BY NAME. A rule name the
@@ -140,8 +143,7 @@ function checkRules(cache, className, doc, chain, raw, written)
 %                                     cell of its value kind (the kind its
 %                                     superclasses list, or the kind its own
 %                                     chain holds: did2.schema.cache/
-%                                     valueCellField), in that kind's block
-%                                     on a nested document: no field named
+%                                     valueCellField): no field named
 %                                     for another value kind, and no second
 %                                     cell. A cell that is absent because
 %                                     the value is in data bodies (`external`
@@ -260,20 +262,20 @@ arguments
     className {mustBeText}
     doc (1,1) struct
     chain = {}
-    raw = []
     written = []
 end
 
 if isempty(chain)
     chain = cache.classChain(className);
 end
-if isempty(raw)
-    raw = doc;
-end
+chain = cellstr(chain);
 if isempty(written)
     written = doc;
 end
-blocks = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
+% the fields `dimensions` / `covariates` of AMENDMENT 6 are read on a document
+% whose chain holds `data` (and every value class under it) or
+% `acquisition_epoch`; coordinate_system has its own, unrelated list of axes
+a6 = any(ismember(chain, {'data', 'acquisition_epoch'}));
 edgeNames = {};
 if isfield(doc, 'depends_on') && ~isempty(doc.depends_on)
     edgeNames = {doc.depends_on.name};
@@ -311,16 +313,16 @@ for c = 1:numel(chain)
                 % inline value given as a bare numeric or text array, which
                 % no declared cell is.
                 f = strrep(ruleName, '_when_bytes', '');
-                v = findField(doc, blocks, 'value');
+                v = fieldOf(doc, 'value');
                 if (isnumeric(v) || ischar(v) || isstring(v)) && ~isAbsent(v) ...
-                        && isAbsent(findField(doc, blocks, f))
+                        && isAbsent(fieldOf(doc, f))
                     violated(ruleName, className, ...
                         sprintf('`value` is a bare array the schema does not type, so `%s` must be given.', f));
                 end
             case 'clock_with_start'
                 % an offset -- a start or an end -- means nothing until its
                 % clock is named
-                v = findField(doc, blocks, 'value');
+                v = fieldOf(doc, 'value');
                 hasOffset = isstruct(v) && ((isfield(v, 'start') && ~isAbsent(v.start)) ...
                     || (isfield(v, 'end') && ~isAbsent(v.end)));
                 if hasOffset && (~isfield(v, 'clock') || isAbsent(v.clock))
@@ -328,7 +330,7 @@ for c = 1:numel(chain)
                         '`value.start` or `value.end` is given, so `value.clock` must be too.');
                 end
             case 'end_consistent'
-                endConsistent(findField(doc, blocks, 'value'), ruleName, className);
+                endConsistent(fieldOf(doc, 'value'), ruleName, className);
             case 'value_inline_or_body'
                 % did-schema data_body AMENDMENT 5 (Jess Haley, 2026-10-21;
                 % decided, not signed): a value is inline (`value` filled) or
@@ -347,8 +349,8 @@ for c = 1:numel(chain)
                 % (<block>.value...), as a gap ([gap accepted when the report
                 % lists it], 2026-11-01): a fact the source never stated, such
                 % as a formulation in which no ingredient states an amount.
-                if ~isTrue(findField(doc, blocks, 'data_body')) ...
-                        && isBlankValue(findField(doc, blocks, 'value')) ...
+                if ~isTrue(fieldOf(doc, 'data_body')) ...
+                        && isBlankValue(fieldOf(doc, 'value')) ...
                         && ~hasEdge(doc, 'value_id') ...
                         && ~did2.schema.reportedGapNamesValue(written)
                     violated(ruleName, className, ...
@@ -367,7 +369,7 @@ for c = 1:numel(chain)
                 if hasEdge(doc, 'value_id')
                     continue;
                 end
-                v = findField(doc, blocks, 'value');
+                v = fieldOf(doc, 'value');
                 hasIngredients = isstruct(v) && isfield(v, 'ingredients') && ~isAbsent(v.ingredients);
                 if ~hasIngredients && ~any(strcmp(edgeNames, 'product_id'))
                     violated(ruleName, className, ...
@@ -377,7 +379,7 @@ for c = 1:numel(chain)
                 % did-schema dose.json (Jess Haley, 2026-10-21 [dose per
                 % ingredient]): `value.ingredients` has exactly one entry per
                 % `ingredient_id` edge, in the same order. Checkable here.
-                v = findField(doc, blocks, 'value');
+                v = fieldOf(doc, 'value');
                 nIng = 0;
                 if isstruct(v) && isfield(v, 'ingredients') && ~isAbsent(v.ingredients)
                     nIng = numel(v.ingredients);
@@ -411,18 +413,13 @@ for c = 1:numel(chain)
                 % needs the shared method document, which did2.build never has
                 % at hand; a caller holding both runs
                 % did2.build.checkMethodSharedAndOwn(statement, method).
-                if hasEdge(doc, 'method_id') || hasEdge(doc, 'method_parameters_id')
-                    for b = 1:numel(blocks)
-                        block = doc.(blocks{b});
-                        if isstruct(block) && isscalar(block) && isfield(block, 'method') ...
-                                && isstruct(block.method) && isscalar(block.method) ...
-                                && isfield(block.method, 'term') && ~isBlankValue(block.method.term)
-                            violated(ruleName, className, sprintf( ...
-                                ['a `method_id` names the shared method, so the inline ' ...
-                                 '`method` only adds settings: its `term` must be empty ' ...
-                                 '(got "%s").'], termKey(block.method.term)));
-                        end
-                    end
+                if (hasEdge(doc, 'method_id') || hasEdge(doc, 'method_parameters_id')) ...
+                        && isfield(doc, 'method') && isstruct(doc.method) && isscalar(doc.method) ...
+                        && isfield(doc.method, 'term') && ~isBlankValue(doc.method.term)
+                    violated(ruleName, className, sprintf( ...
+                        ['a `method_id` names the shared method, so the inline ' ...
+                         '`method` only adds settings: its `term` must be empty ' ...
+                         '(got "%s").'], termKey(doc.method.term)));
                 end
             case 'assertion_no_time_dimension'
                 % did-schema assertion.json (Jess Haley 2026-10-22 [rules and
@@ -435,8 +432,7 @@ for c = 1:numel(chain)
                 % onset time, EMPTY:0000369 offset time, EMPTY:0000140
                 % encounter onset time) or, for a term with no node, by those
                 % labels -- writers name the time axis {name: 'time'}.
-                a6 = blocks(ismember(blocks, {'data', 'acquisition_epoch'}));
-                tDims = findField(doc, a6, 'dimensions');
+                tDims = a6Field(doc, a6, 'dimensions');
                 if isstruct(tDims) && isfield(tDims, 'term')
                     for k = 1:numel(tDims)
                         if isTimeTerm(tDims(k).term)
@@ -446,7 +442,7 @@ for c = 1:numel(chain)
                         end
                     end
                 end
-                tCovs = findField(doc, a6, 'covariates');
+                tCovs = a6Field(doc, a6, 'covariates');
                 if isstruct(tCovs) && isfield(tCovs, 'variable')
                     for k = 1:numel(tCovs)
                         if isTimeTerm(tCovs(k).variable)
@@ -465,18 +461,18 @@ for c = 1:numel(chain)
                 % none.
                 continue;
             case 'fit_metric_unit'
-                fitMetricUnit(doc, blocks, ruleName, className);
+                fitMetricUnit(doc, a6, ruleName, className);
             case 'one_canonical_slot'
                 % [one shape for measured numbers]: see the header
-                oneCanonicalSlot(cache, findField(doc, blocks, 'value'), ruleName, className);
+                oneCanonicalSlot(cache, fieldOf(doc, 'value'), ruleName, className);
             case 'osmolarity_osmolar_slot'
                 % did-schema formulation.json `osmolarity`: see the header
-                osmolaritySlot(cache, findField(doc, blocks, 'value'), ruleName, className);
+                osmolaritySlot(cache, fieldOf(doc, 'value'), ruleName, className);
             case 'fit_symbols_named'
                 % [a fit with an equation names every symbol] (Decided by
                 % Jess Haley, 2026-12-03; the rule name is Proposed (not
                 % decided)): see did2.build.checkFitSymbolsNamed
-                fitSymbolsNamed(doc, blocks, className);
+                fitSymbolsNamed(doc, className);
             case {'absolute_reading_no_origin', 'reading_one_epoch_frame', ...
                     'reading_end_not_before_start', 'origin_acyclic', ...
                     'time_shared_or_inline', 'assertion_no_time', ...
@@ -484,11 +480,11 @@ for c = 1:numel(chain)
                     'clock_owner_with_inline_time'}
                 % Jess Haley 2026-11-30 [time combinations refused by rule]:
                 % the per-document halves (see the header and timeRule)
-                timeRule(doc, ruleName, className, written);
+                timeRule(doc, ruleName, className);
             case 'one_kind_cell'
                 % [a quantity cell is named for its kind] (Jess Haley,
                 % 2026-12-02): see the header
-                oneKindCell(cache, className, raw, ruleName);
+                oneKindCell(cache, className, written, ruleName);
             case 'relative_reading_owner'
                 % [time combinations refused by rule], [time readings have no
                 % clock term]: whether the origin is an epoch or a device is a
@@ -507,21 +503,19 @@ for c = 1:numel(chain)
 end
 
 % ---- 2. builder checks ----------------------------------------------------
-% Only the blocks that declare AMENDMENT 6's pair: `data` (and every value
-% class under it) and `acquisition_epoch`. coordinate_system has its own,
-% unrelated list of axes ({axis, positive_direction, spacing}; `axes` since
-% Jess Haley 2026-10-22 [coordinate system names], `dimensions` before).
-a6Blocks = blocks(ismember(blocks, {'data', 'acquisition_epoch'}));
-dims = findField(doc, a6Blocks, 'dimensions');
-covs = findField(doc, a6Blocks, 'covariates');
-conditions = findField(doc, blocks, 'conditions');
+% AMENDMENT 6's pair is read only on a document whose chain holds `data` (and
+% every value class under it) or `acquisition_epoch` (a6, above).
+% coordinate_system has its own, unrelated list of axes ({axis,
+% positive_direction, spacing}; `axes` since Jess Haley 2026-10-22
+% [coordinate system names], `dimensions` before).
+dims = a6Field(doc, a6, 'dimensions');
+covs = a6Field(doc, a6, 'covariates');
+conditions = fieldOf(doc, 'conditions');
 [seen, covIdent] = checkDimensionsCovariates(dims, covs, any(strcmp(chain, 'sampled_body')), className);
 % [covariate details] 5.3a (Jess Haley 2026-10-22): an acquisition_epoch's
-% dimensions carry no `chunk`. Checked on that block by name, so a document
-% carrying both blocks cannot hide it behind the first one findField reads.
-if isfield(doc, 'acquisition_epoch') && isstruct(doc.acquisition_epoch) ...
-        && isscalar(doc.acquisition_epoch) && isfield(doc.acquisition_epoch, 'dimensions')
-    eDims = doc.acquisition_epoch.dimensions;
+% dimensions carry no `chunk`.
+if any(strcmp(chain, 'acquisition_epoch')) && isfield(doc, 'dimensions')
+    eDims = doc.dimensions;
     if iscell(eDims); eDims = [eDims{:}]; end
     if isstruct(eDims) && isfield(eDims, 'chunk')
         for k = 1:numel(eDims)
@@ -593,21 +587,14 @@ hasMethodEdge = any(ismember(edgeNames, {'method_id', 'method_parameters_id'}));
 % which replaces it: then an inline block beside `method_id` is allowed and
 % part 1 checks its term is empty.
 sharedPlusOwn = chainDeclaresRule(cache, chain, 'method_shared_and_own');
-for b = 1:numel(blocks)
-    block = doc.(blocks{b});
-    if ~isstruct(block) || ~isscalar(block)
-        continue;
-    end
-    [params, inline] = parametersOf(blocks{b}, block);
-    if inline && hasMethodEdge && ~sharedPlusOwn
-        violated('parameters_not_both', className, ...
-            ['an inline `method` (its term or parameters) and a `method_id` edge ' ...
-             'were both given (`method_parameters` / `method_parameters_id` before ' ...
-             'did-schema #88).']);
-    end
-    if isAbsent(params) || ~isstruct(params)
-        continue;
-    end
+[params, inline] = parametersOf(chain, doc);
+if inline && hasMethodEdge && ~sharedPlusOwn
+    violated('parameters_not_both', className, ...
+        ['an inline `method` (its term or parameters) and a `method_id` edge ' ...
+         'were both given (`method_parameters` / `method_parameters_id` before ' ...
+         'did-schema #88).']);
+end
+if ~isAbsent(params) && isstruct(params)
     pseen = cell(1, numel(params));
     for k = 1:numel(params)
         given = valueForms(params(k));
@@ -641,7 +628,7 @@ end
 if any(strcmp(chain, 'sampled_body'))
     nBodyDims = 0;
     if isstruct(dims); nBodyDims = numel(dims); end
-    datumOrder = findField(doc, blocks, 'datum_order');
+    datumOrder = fieldOf(doc, 'datum_order');
     if nBodyDims > 1 && isAbsent(datumOrder)
         violated('datum_order_multidimensional', className, sprintf( ...
             'the body has %d dimensions, so `datum_order` (''C'' or ''F'') must be given.', nBodyDims));
@@ -665,7 +652,7 @@ for c = 1:numel(chain)
         if any(strcmp(edgeNames, name))
             continue;
         end
-        v = findField(doc, blocks, name);
+        v = fieldOf(doc, name);
         if isAbsent(v)
             violated('require_inherited', className, sprintf( ...
                 'class "%s" requires the inherited `%s`, which was not given.', chain{c}, name));
@@ -673,26 +660,21 @@ for c = 1:numel(chain)
     end
 end
 
-valueInClosedSet(cache, doc, blocks, className);
+valueInClosedSet(cache, doc, className);
 end
 
-function valueInClosedSet(cache, doc, blocks, className)
+function valueInClosedSet(cache, doc, className)
 % value_in_set: a statement whose variable's binding row lists `values` (a
 % CLOSED list; DID-schema binding_registry_meta.json, Jess Haley
 % 2026-10-21) takes its term value from that list. Armed with the term
 % registry check (strictMode 'TermRegistry'); a migration disarms both.
-variable = findField(doc, blocks, 'variable');
+variable = fieldOf(doc, 'variable');
 if ~isstruct(variable) || ~did2.schema.cache.strictMode('TermRegistry')
     return;
 end
 value = [];
-for b = 1:numel(blocks)
-    block = doc.(blocks{b});
-    if isstruct(block) && isscalar(block) && isfield(block, 'value') ...
-            && isstruct(block.value) && isfield(block.value, 'node')
-        value = block.value;
-        break;
-    end
+if isfield(doc, 'value') && isstruct(doc.value) && isfield(doc.value, 'node')
+    value = doc.value;
 end
 if isempty(value)
     return;
@@ -761,14 +743,20 @@ elseif isfield(cell, 'utc') && ~isAbsent(cell.utc)
 end
 end
 
-function v = findField(doc, blocks, name)
+function v = fieldOf(doc, name)
+% the flat document's field NAME, [] when it has none
 v = [];
-for b = 1:numel(blocks)
-    block = doc.(blocks{b});
-    if isstruct(block) && isscalar(block) && isfield(block, name)
-        v = block.(name);
-        return;
-    end
+if isfield(doc, name)
+    v = doc.(name);
+end
+end
+
+function v = a6Field(doc, a6, name)
+% AMENDMENT 6's `dimensions` / `covariates`: read only when the chain holds
+% `data` or `acquisition_epoch` (A6)
+v = [];
+if a6
+    v = fieldOf(doc, name);
 end
 end
 
@@ -1014,8 +1002,8 @@ if numel(ext) > 1 && ~isvector(v)
 end
 end
 
-function [params, inline] = parametersOf(blockName, block)
-%PARAMETERSOF A block's method settings, and whether they sit inline.
+function [params, inline] = parametersOf(chain, block)
+%PARAMETERSOF The flat document's method settings, and whether they sit inline.
 %   On the did-schema #88 shape (DID-schema V_eta_method_plan.md) a
 %   statement, relation or clock_alignment_configuration carries
 %   `method: {term, parameters}` inline and the standalone `method` document
@@ -1023,7 +1011,8 @@ function [params, inline] = parametersOf(blockName, block)
 %   `method_parameters`, inline on an interaction and on the standalone
 %   `method_parameters` document. INLINE is true when the block carries an
 %   inline method (on #88 its term alone counts: the block OR the edge, never
-%   both) -- the standalone document's own list is not inline.
+%   both) -- the standalone document's own list is not inline. Which
+%   document is the standalone one is read from its class CHAIN.
 params = [];
 inline = false;
 if isfield(block, 'method') && isstruct(block.method) && isscalar(block.method) ...
@@ -1032,11 +1021,11 @@ if isfield(block, 'method') && isstruct(block.method) && isscalar(block.method) 
     if isfield(block.method, 'parameters')
         params = block.method.parameters;
     end
-elseif strcmp(blockName, 'method') && isfield(block, 'parameters')
+elseif any(strcmp(chain, 'method')) && isfield(block, 'parameters')
     params = block.parameters;
 elseif isfield(block, 'method_parameters') && ~isAbsent(block.method_parameters)
     params = block.method_parameters;
-    inline = ~strcmp(blockName, 'method_parameters');
+    inline = ~any(strcmp(chain, 'method_parameters'));
 end
 end
 
@@ -1221,7 +1210,7 @@ if isfield(term, 'name') && ~isAbsent(term.name)
 end
 end
 
-function fitMetricUnit(doc, blocks, ruleName, className)
+function fitMetricUnit(doc, a6, ruleName, className)
 %FITMETRICUNIT did-schema tuning_curve.json rule `fit_metric_unit` (Jess Haley
 %   2026-10-22 [calculator units]): a fit metric with no fixed unit
 %   (preferred_value, half_maximum_below, half_maximum_above, bandwidth) is in
@@ -1233,26 +1222,19 @@ function fitMetricUnit(doc, blocks, ruleName, className)
 %   variable). The fixed units (degrees, cycles per degree, hertz) have no
 %   field to check.
 metricNames = {'preferred_value', 'half_maximum_below', 'half_maximum_above', 'bandwidth'};
-a6 = blocks(ismember(blocks, {'data', 'acquisition_epoch'}));
-covs = findField(doc, a6, 'covariates');
+covs = a6Field(doc, a6, 'covariates');
 if ~isstruct(covs) || ~isfield(covs, 'variable')
     return;
 end
 % the fit lists: a tuning value's (`value.model_fit`), or, [one real class per
 % calculator] (Decided by Jess Haley, 2026-12-11), a named calculator's own
-% result field holding `model_fit` in its class block
+% result field holding `model_fit`, at the flat document's top level
 lists = {};
-for b = 1:numel(blocks)
-    block = doc.(blocks{b});
-    if ~isstruct(block) || ~isscalar(block)
-        continue;
-    end
-    fns = fieldnames(block);
-    for j = 1:numel(fns)
-        r = block.(fns{j});
-        if isstruct(r) && isscalar(r) && isfield(r, 'model_fit')
-            lists{end+1} = r.model_fit; %#ok<AGROW>
-        end
+fns = fieldnames(doc);
+for j = 1:numel(fns)
+    r = doc.(fns{j});
+    if isstruct(r) && isscalar(r) && isfield(r, 'model_fit')
+        lists{end+1} = r.model_fit; %#ok<AGROW>
     end
 end
 for b = 1:numel(lists)
@@ -1301,41 +1283,25 @@ for b = 1:numel(lists)
 end
 end
 
-function fitSymbolsNamed(doc, blocks, className)
-% fit_symbols_named (see the header): the fits of DOC's value cell, in either
-% layout. The value cell (renamed `value` by did2.build.document's ruleView)
-% is itself one fit on a model_fit document, and holds the fit list
-% `model_fit` on a tuning curve or a contrast sensitivity.
+function fitSymbolsNamed(doc, className)
+% fit_symbols_named (see the header): the fits of the flat DOC's value cell.
+% The value cell (renamed `value` by did2.build.document's ruleView) is itself
+% one fit on a model_fit document, and holds the fit list `model_fit` on a
+% tuning curve or a contrast sensitivity.
 values = {};
 if isfield(doc, 'value')
-    values{end+1} = doc.value;   % a flat document
-end
-for b = 1:numel(blocks)
-    block = doc.(blocks{b});
-    if isstruct(block) && isscalar(block) && isfield(block, 'value')
-        values{end+1} = block.value; %#ok<AGROW>
-    end
+    values{end+1} = doc.value;
 end
 % [one real class per calculator] (Decided by Jess Haley, 2026-12-11,
 % did-schema did_v2_go_forward_class_audit.md): a named tuning calculator's
 % fits are in its own result field (orientation_direction_tuning, ...), a
-% struct holding `model_fit` in the class's block (flat: at the top level)
-holders = {doc};
-for b = 1:numel(blocks)
-    holders{end+1} = doc.(blocks{b}); %#ok<AGROW>
-end
-for h = 1:numel(holders)
-    hb = holders{h};
-    if ~isstruct(hb) || ~isscalar(hb)
-        continue;
-    end
-    fns = fieldnames(hb);
-    for j = 1:numel(fns)
-        r = hb.(fns{j});
-        if ~strcmp(fns{j}, 'value') && isstruct(r) && isscalar(r) && isfield(r, 'model_fit') ...
-                && ~isfield(r, 'mean')
-            did2.build.checkFitSymbolsNamed(r.model_fit, [className ' ' fns{j} '.model_fit']);
-        end
+% struct holding `model_fit` at the flat document's top level
+fns = fieldnames(doc);
+for j = 1:numel(fns)
+    r = doc.(fns{j});
+    if ~strcmp(fns{j}, 'value') && isstruct(r) && isscalar(r) && isfield(r, 'model_fit') ...
+            && ~isfield(r, 'mean')
+        did2.build.checkFitSymbolsNamed(r.model_fit, [className ' ' fns{j} '.model_fit']);
     end
 end
 for k = 1:numel(values)
@@ -1351,15 +1317,12 @@ for k = 1:numel(values)
 end
 end
 
-function timeRule(doc, ruleName, className, written)
+function timeRule(doc, ruleName, className)
 %TIMERULE The per-document halves of the time-model rules (Decided by Jess
 %   Haley, 2026-11-30 [time combinations refused by rule], did-schema
 %   did_v2_go_forward_class_audit.md; #306). The time and its reading are
-%   read by private/timeReading; the edges are DOC's own. The halves that need
-%   another document are did2.build.checkTimeOrigins. The document's own id
-%   is read from WRITTEN (the document as written): on a flat schema DOC is a
-%   view of blocks whose root block is `document`, where
-%   did2.document.idOf finds no id.
+%   read by private/timeReading; the edges and the id are the flat DOC's own.
+%   The halves that need another document are did2.build.checkTimeOrigins.
 t = timeReading(doc);
 switch ruleName
     case 'absolute_reading_no_origin'
@@ -1386,7 +1349,7 @@ switch ruleName
         readingEndNotBeforeStart(t, ruleName, className);
     case 'origin_acyclic'
         % the one loop one document shows: an origin that is itself
-        me = did2.document.idOf(written);
+        me = did2.document.idOf(doc);
         if ~isempty(me) && any(strcmp(edgeIdsOf(doc, 'origin_id'), me))
             violated(ruleName, className, sprintf( ...
                 'the time''s `origin_id` names the document itself (%s); a time does not count from itself.', me));
@@ -1457,27 +1420,13 @@ end
 end
 
 function tf = hasOriginRelation(doc)
-% an `origin_relation` term on the time: a block of the document that
-% declares it (the `time_reference` block of a shared time; only a time
-% declares the field), or a block's inline `time_reference` struct
-tf = false;
-blocks = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
-for b = 1:numel(blocks)
-    block = doc.(blocks{b});
-    if ~isstruct(block) || ~isscalar(block)
-        continue;
-    end
-    if isfield(block, 'origin_relation') && ~isBlankValue(block.origin_relation)
-        tf = true;
-        return;
-    end
-    if isfield(block, 'time_reference') && isstruct(block.time_reference) ...
-            && isscalar(block.time_reference) && isfield(block.time_reference, 'origin_relation') ...
-            && ~isBlankValue(block.time_reference.origin_relation)
-        tf = true;
-        return;
-    end
-end
+% an `origin_relation` term on the time: the flat document's own (a shared
+% time; only a time declares the field), or its inline `time_reference`
+% struct's
+tf = (isfield(doc, 'origin_relation') && ~isBlankValue(doc.origin_relation)) ...
+    || (isfield(doc, 'time_reference') && isstruct(doc.time_reference) ...
+        && isscalar(doc.time_reference) && isfield(doc.time_reference, 'origin_relation') ...
+        && ~isBlankValue(doc.time_reference.origin_relation));
 end
 
 function readingEndNotBeforeStart(t, ruleName, className)
@@ -1526,12 +1475,11 @@ end
 end
 
 function oneKindCell(cache, className, doc, ruleName)
-% one_kind_cell (see the header): the value cells DOC holds, in either
-% layout, are at most one, and that one is the cell the schema declares for
-% the document's value kind. A cell is a field named `value` or named for a
-% value kind (a class descending from `value`), at the top level of a flat
-% document or directly in a block of a nested one; a cell embedded in
-% another (a dose's ingredient `mass`) is part of that cell, not a second.
+% one_kind_cell (see the header): the value cells the flat DOC holds are at
+% most one, and that one is the cell the schema declares for the document's
+% value kind. A cell is a top-level field named `value` or named for a value
+% kind (a class descending from `value`); a cell embedded in another (a
+% dose's ingredient `mass`) is part of that cell, not a second.
 kind = '';
 if isfield(doc, 'document_class') && isstruct(doc.document_class) ...
         && isfield(doc.document_class, 'superclasses')
@@ -1543,38 +1491,14 @@ named = kind;
 if isempty(named)
     named = owner;
 end
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): the builder's rules read its in-memory blocks (did2.build ruleView) beside the flat document; no stored nested v2 document is read
-flatDoc = ~isfield(doc, 'base') && isfield(doc, 'id');
-if flatDoc
-    holders = {''};
-else
-    holders = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
-end
 found = {};
-for h = 1:numel(holders)
-    if flatDoc
-        b = doc;
-    else
-        b = doc.(holders{h});
-        if ~isstruct(b) || ~isscalar(b)
-            continue;
-        end
-    end
-    names = fieldnames(b);
-    for k = 1:numel(names)
-        if strcmp(names{k}, 'value') || isValueKindName(cache, names{k})
-            if flatDoc
-                found{end+1} = names{k}; %#ok<AGROW>
-            else
-                found{end+1} = [holders{h} '.' names{k}]; %#ok<AGROW>
-            end
-        end
+names = setdiff(fieldnames(doc), {'document_class', 'depends_on', 'files', 'file'}, 'stable');
+for k = 1:numel(names)
+    if strcmp(names{k}, 'value') || isValueKindName(cache, names{k})
+        found{end+1} = names{k}; %#ok<AGROW>
     end
 end
 expected = want;
-if ~flatDoc && ~isempty(owner)
-    expected = [owner '.' want];
-end
 if isempty(want)
     % no value kind in the chain declares a cell: nothing to match (a class
     % that declares the rule but takes no value kind is the schema's error,
