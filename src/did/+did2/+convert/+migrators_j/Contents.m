@@ -737,10 +737,13 @@
 %         opaque_body. 1 -> 3.
 %     hartley_calc
 %         Brainstorm-J migrator: the ndi.calc.vis.hartley reverse-correlation OUTPUT
-%         document -> the named calculator class `receptive_field_calculation` + the
-%         `receptive_field` result composite, id- and depends_on-PRESERVED, plus the
-%         response volume in TWO `sampled_body` documents (one per plane) and the
-%         windowed spike train as a THIRD, input-side body.
+%         document -> the named calculator class `receptive_field_calculation`, id-
+%         and depends_on-PRESERVED, plus the response volume in TWO `sampled_body`
+%         documents (one per plane) and the windowed spike train as a THIRD,
+%         input-side body. (The `receptive_field` value kind this once paired with is
+%         retired into `receptive_field_calculation`: [receptive field value retires],
+%         Jess Haley, 2026-12-11, did-schema
+%         docs/plans/did_v2_go_forward_class_audit.md.)
 %     image
 %         Brainstorm-J migrator: did_v1 `image` -> through image_stack: a body-backed
 %         `observation` with value kind `intensity` (a mask: a `calculation` with
