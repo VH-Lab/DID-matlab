@@ -1926,9 +1926,9 @@ classdef cache < handle
             %   (any case) DISARM one, and anything else, including unset
             %   and a typo, leaves it armed (envFlagIsOff: a default-on
             %   switch stays on through a typo).
-            %   RelationEndpointTypes (VH-Lab/DID-matlab#642) is the
-            %   exception: DISARMED by default, armed only by
-            %   DID_ENFORCE_RELATION_ENDPOINT_TYPES=1/true/yes/on (envFlag).
+            %   RelationEndpointTypes (VH-Lab/DID-matlab#642) is ARMED by
+            %   default too, the same envFlagIsOff shape:
+            %   DID_ENFORCE_RELATION_ENDPOINT_TYPES=0/false/no/off disarms it.
             %
             %     BindingConformance   #32 (T8). A `constraints.binding`
             %                          that states BOTH strength:required
@@ -2108,16 +2108,22 @@ classdef cache < handle
                     ... VH-Lab/DID-matlab#642: a relation's child and parent
                     ... (or relata) have entity types its did-schema
                     ... relation_bindings row allows (child_types /
-                    ... parent_types, relatum_types). DISARMED BY DEFAULT, the
-                    ... envFlag shape (only 1/true/yes/on arms it; unset or a
-                    ... typo leaves it off): the cost is counted first by the
-                    ... corpus census did2.validate.relationEndpoints, the
-                    ... writers conform first (siblings first), and arming it
-                    ... is the team's call. Read only by
+                    ... parent_types, relatum_types). ARMED BY DEFAULT:
+                    ... Decided by Jess Haley, 2026-12-15 [relation endpoints
+                    ... checked on build] (did-schema
+                    ... did_v2_go_forward_class_audit.md), on a measured cost
+                    ... of 0 (2026-12-13 corpus census
+                    ... did2.validate.relationEndpoints: 0 violating on every
+                    ... corpus, DID-matlab runs 49097960983 and 49097963062).
+                    ... The envFlagIsOff shape, as RequiredDependencies,
+                    ... NonVacuousFields and TermRegistry: only an explicit
+                    ... 0/false/no/off disarms it, a typo leaves it armed.
+                    ... did2.convert leaves it as the caller set it, as it
+                    ... leaves TermRegistry. Read only by
                     ... did2.build.checkRelationEndpoints.
-                    ... DID_ENFORCE_RELATION_ENDPOINT_TYPES=1 arms it.
+                    ... DID_ENFORCE_RELATION_ENDPOINT_TYPES=0 turns it off.
                     'RelationEndpointTypes', ...
-                        did2.schema.cache.envFlag('DID_ENFORCE_RELATION_ENDPOINT_TYPES'));
+                        ~did2.schema.cache.envFlagIsOff('DID_ENFORCE_RELATION_ENDPOINT_TYPES'));
                 if nargin == 1 && isequal(varargin{1}, '-reset')
                     out = state;
                     return;

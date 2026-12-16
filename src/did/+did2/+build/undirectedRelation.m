@@ -20,6 +20,11 @@ function doc = undirectedRelation(relatumIds, relation, options)
 %     'MethodParameters'  its settings (did2.build.parameter / list);
 %                did-schema #88 only, where `method` is {term, parameters}
 %     'ValueId'  a data_type document qualifying the relation
+%     'Endpoints'  the relata documents, where the caller holds them (a cell
+%                of documents, or a containers.Map id -> body): the relation
+%                is then checked by did2.build.checkRelationEndpoints
+%                (strictMode 'RelationEndpointTypes', armed by default). An
+%                end not given is not checked
 %     'Fields', 'Edges', 'SessionId' (required), 'Id', 'CreationTimestamp',
 %     'Validate', 'SchemaCache' -- as did2.build.document.
 %
@@ -31,6 +36,7 @@ arguments
     options.Method = []
     options.MethodParameters = []
     options.ValueId = ''
+    options.Endpoints = {}
     options.Fields (1,1) struct = struct()
     options.Edges = struct()
     options.SessionId (1,:) char = ''
@@ -45,4 +51,10 @@ fields = methodFields(fields, options.Method, options.MethodParameters, options.
 edges = struct('relatum_id', {cellstr(relatumIds)}, 'value_id', options.ValueId);
 options.Files = {};
 doc = forward('undirected_relation', fields, edges, options);
+% did-schema did_v2_go_forward_class_audit.md [relation endpoints checked on
+% build] (Jess Haley, 2026-12-15; VH-Lab/DID-matlab#642)
+if ~isempty(options.Endpoints)
+    did2.build.checkRelationEndpoints(doc, options.Endpoints, ...
+        'SchemaCache', options.SchemaCache);
+end
 end
