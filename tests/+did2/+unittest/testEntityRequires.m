@@ -46,10 +46,14 @@ c = struct('bindingRegistry', struct('entity_type_bindings', ...
     struct('type', {'organization'}, 'requires', {{'name'}})));
 named = ent('o1', 'organization', '', 'Analytical Society');
 cloud = ent('o2', 'organization', '', '');
-cloud.entity.global_identifier = {'ndicloud:649b1b1bea20f31db68d4f9f'};
+% the identifier field as the schema names it, `global_identifiers` ([field
+% renames for consistency]); UPDATED 2026-12-15: the stub cache here used to
+% make did2.schema.renamedField fall back to the old name, a fallback that
+% served only did-schema 8f79be1d and is gone ([configuration shape removed])
+cloud.entity.global_identifiers = {'ndicloud:649b1b1bea20f31db68d4f9f'};
 neither = ent('o3', 'organization', '', '');
 rep = did2.validate.entityRequires({named, cloud, neither}, 'SchemaCache', c);
-r = row(rep, 'organization', 'name|global_identifier');
+r = row(rep, 'organization', 'name|global_identifiers');
 verifyEqual(testCase, [r.inspected r.missing], [3 1]);
 verifyEqual(testCase, r.missing_ids, {'o3'});
 % a registry row may state the alternatives itself

@@ -264,7 +264,8 @@ for k = 1:numel(bodies)
         case 'epochfiles_ingested'
             if strcmp(fieldText(getIn(b, 'epochfiles_ingested'), 'epoch_id'), node.epoch_id) ...
                     && strcmp(char(did2.convert.sessionOf(b)), char(sessionId)) ...
-                    && any(strcmp(edgeIds(b, 'filenavigator_id'), navIds{1}))
+                    && (any(strcmp(edgeIds(b, 'filenavigator_id'), navIds{1})) ...
+                        || namesStatedNavigator(b, navIds{1}, bodies, ctx))
                 node.epochprobemap = fieldText(b.epochfiles_ingested, 'epochprobemap');
                 used(k) = true;
                 break;
@@ -337,6 +338,18 @@ for r = 1:numel(refIds)
         end
         [docs, seen] = addDoc(docs, seen, sys);
         if isempty(sys); continue; end
+        if isEntityOfType(sys, 'device')
+            % a stated rig ([DAQ setup is statements about the rig], Jess
+            % Haley, 2026-12-10): the device is the system (rigSystem), and
+            % its navigator's id went to the format assertion of its
+            % probe-map file ([rig v1 ids by own file; syncgraph rebuilt]
+            % (1)), which a manifest not renamed still names by
+            % `filenavigator_id`. The configuration's
+            % `epoch_file_pattern_id`, read below, is gone with that shape
+            % (2026-12-15 [configuration shape removed]).
+            [docs, seen] = statedRigManifests(docs, seen, sysIds{s}, epochStrings, ctx);
+            continue;
+        end
         sw = edgeIds(sys, 'software_id');
         for w = 1:numel(sw)
             [docs, seen] = addDoc(docs, seen, ctxDoc(ctx, sw{w}));
@@ -351,6 +364,42 @@ for r = 1:numel(refIds)
                     [docs, seen] = addDoc(docs, seen, b);
                 end
             end
+        end
+    end
+end
+end
+
+function tf = namesStatedNavigator(b, devId, bodies, ctx)
+% the v1 epochfiles_ingested B names, by `filenavigator_id`, the format
+% assertion about the stated rig's device DEVID that its navigator's id went
+% to ([rig v1 ids by own file; syncgraph rebuilt] (1)); looked for in BODIES,
+% then in CTX
+tf = false;
+for nav = edgeIds(b, 'filenavigator_id')
+    a = withId(bodies, nav{1});
+    if isempty(a) && isstruct(ctx) && ~isempty(ctx)
+        a = ctxDoc(ctx, nav{1});
+    end
+    if ~isempty(a) && strcmp(classNameOf(a), 'assertion') && any(strcmp(edgeIds(a, 'entity_id'), devId))
+        tf = true;
+        return;
+    end
+end
+end
+
+function [docs, seen] = statedRigManifests(docs, seen, devId, epochStrings, ctx)
+% the v1 epochfiles_ingested of the epochs EPOCHSTRINGS that name, by
+% `filenavigator_id`, an assertion about the rig's device DEVID
+for a = ctxReferrers(ctx, devId)
+    asr = ctx.docs{a};
+    if ~strcmp(classNameOf(asr), 'assertion') || ~any(strcmp(edgeIds(asr, 'entity_id'), devId))
+        continue;
+    end
+    for k = ctxReferrers(ctx, char(did2.document.idOf(asr)))
+        b = ctx.docs{k};
+        if strcmp(classNameOf(b), 'epochfiles_ingested') ...
+                && any(strcmp(fieldText(getIn(b, 'epochfiles_ingested'), 'epoch_id'), epochStrings))
+            [docs, seen] = addDoc(docs, seen, b);
         end
     end
 end

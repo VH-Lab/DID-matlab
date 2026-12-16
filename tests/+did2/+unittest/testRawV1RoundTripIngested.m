@@ -44,14 +44,6 @@ tests = functiontests(localfunctions);
 end
 
 function setupOnce(testCase)
-% the configuration shape: this file's v1 rigs are fixtures whose file kinds
-% have no decided format term, so on a schema that retires the
-% configuration classes ([DAQ setup is statements about the rig], [clock
-% alignment setup is statements about the rigs], Jess Haley, 2026-12-10)
-% they are not stated; it is tested on a schema that keeps them
-% (did2.unittest.helpers.useConfigurationSchema), as testStatedRigs tests
-% the stated shape
-did2.unittest.helpers.useConfigurationSchema(testCase);
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 end
@@ -210,17 +202,26 @@ for c = {'two epochs', 'one epoch, two systems'}
     verifyEqual(testCase, rep.syncrule_folds_emitted, 1, c{1});
     docs = foldDocs(out);
     verifyNotEmpty(testCase, docs, c{1});
-    r = did2.convert.roundtrip.check(mapping, docs);
-    verifyFalse(testCase, r.carried, c{1});
-    verifyRoundTrip(testCase, r, ['the fold, ' c{1}], {});
-    for p = {'syncrule_mapping.cost', 'syncrule_mapping.mapping', ...
-            'syncrule_mapping.epochnode_a.epoch_id', 'syncrule_mapping.epochnode_a.epoch_session_id', ...
-            'syncrule_mapping.epochnode_a.epochprobemap', 'syncrule_mapping.epochnode_a.epoch_clock', ...
-            'syncrule_mapping.epochnode_a.t0_t1', 'syncrule_mapping.epochnode_a.objectname', ...
-            'syncrule_mapping.epochnode_a.objectclass', 'syncrule_mapping.epochnode_b.objectname', ...
-            'depends_on(1).value', 'depends_on(2).value'}
-        verifyTrue(testCase, any(strcmp(p{1}, r.matched)), sprintf('%s: %s not matched', c{1}, p{1}));
+    % UPDATED 2026-12-15 ([configuration shape removed]): the fold's rig
+    % relation and the epochs its ends are read from are documents of the
+    % rigs, not of the mapping, so the mapping is compared in the whole batch
+    % (did2.convert.roundtrip.wholeBatch), as testStatedRigs compares B's; the
+    % v1 syncgraph keeps no id ([rig v1 ids by own file; syncgraph rebuilt]
+    % (2): nothing in v2 references it), so the mapping's syncgraph_id may be
+    % the one loss
+    r = did2.convert.roundtrip.wholeBatch(batch, out);
+    verifyGreaterThan(testCase, r.sources_compared, 0, c{1});
+    lost = {};
+    if ~isempty(r.failures)
+        row = r.failures(strcmp({r.failures.source_id}, 'map_0001'));
+        if ~isempty(row)
+            lost = row(1).lost;
+            verifyEmpty(testCase, row(1).invented, c{1});
+            verifyEmpty(testCase, row(1).unplaced, c{1});
+        end
     end
+    verifyTrue(testCase, all(ismember(lost, {'depends_on(1).value'})), ...
+        sprintf('%s: lost %s', c{1}, strjoin(lost, ', ')));
 end
 end
 
@@ -334,7 +335,7 @@ end
 % ===================== helpers =========================================
 
 function out = runRaw(v1)
-out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(v1), 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function verifyRoundTrip(testCase, r, label, expectedLost)
@@ -450,17 +451,10 @@ sysIds = unique(sysIds, 'stable');
 for k = 1:numel(sysIds)
     sys = docWithId(out, sysIds{k});
     if isempty(sys); continue; end
-    if ~did2.convert.isAcquisitionConfiguration(char(did2.unittest.helpers.classKey(sys)))
-        % the referent is the rig's device entity ([a rig's clock belongs to
-        % its device], Jess Haley 2026-11-19): the system is the
-        % acquisition_system naming it by `device_id`
-        docs{end+1} = sys; %#ok<AGROW>
-        sys = [];
-        for c = ofClass(out, did2.convert.acquisitionConfigurationClass())
-            if any(strcmp(edgesOf(c{1}, 'device_id'), sysIds{k})); sys = c{1}; break; end
-        end
-        if isempty(sys); continue; end
-    end
+    % the referent is the rig's device entity ([a rig's clock belongs to its
+    % device], Jess Haley 2026-11-19), which is the rig ([DAQ setup is
+    % statements about the rig], 2026-12-10; the configuration that named it
+    % by `device_id` is gone, 2026-12-15 [configuration shape removed])
     docs{end+1} = sys; %#ok<AGROW>
     for sw = edgesOf(sys, 'software_id')
         s = docWithId(out, sw{1});
@@ -602,7 +596,13 @@ function [batch, mapping] = foldBatch(kind)
 %   manifests of their epochs (each read by its system's navigator, with the
 %   endpoint's own probe map), and the writer-shaped mapping. 'two epochs':
 %   t00001 / t00002 (identity); 'one epoch, two systems': both ends on t00001
-%   (Soph's shape, a drifting clock).
+%   (Soph's shape, a drifting clock). UPDATED 2026-12-15 ([configuration
+%   shape removed]): the two rigs are stated (each with the navigator and
+%   reader it names, did2.unittest.helpers.withStatedRigParts), and the
+%   session's filematch rule, which the mapping names, relates them by the
+%   "temporally aligned with" relation the folded alignment points at
+%   ([clock alignment edge names] (1), [every device pair aligned], Jess
+%   Haley, 2026-12-11), as in B and Dab.
 if strcmp(kind, 'two epochs')
     mapping = writerMapping('map_0001', identityNodes());
     e2 = 't00002';
@@ -610,9 +610,20 @@ else
     mapping = writerMapping('map_0001', driftNodes(), [1.00000241750492, -4.33176506573082]);
     e2 = 't00001';
 end
+mapping.depends_on(2).value = 'rule_fm';
+rule = struct();
+rule.document_class = struct('class_name', 'syncrule', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+rule.depends_on = struct('name', {}, 'value', {});
+rule.base = struct('id', 'rule_fm', 'session_id', 'sess_0001', 'name', '', ...
+    'datestamp', '2024-05-01T00:00:00.000Z');
+rule.syncrule = struct('ndi_syncrule_class', 'ndi.time.syncrule.filematch', ...
+    'parameters', struct('number_fullpath_matches', 2));
 batch = {sessionBody('sd_A', 'sess_0001', 'exp1'), daqsystemBody('sync'), daqsystemBody('bpod'), ...
+    jsondecode(jsonencode(rule)), ...
     writerManifest('efi_1', 't00001', 'nav_sync', probemap('a')), ...
-    writerManifest('efi_2', e2, 'nav_bpod', probemap('b')), mapping};
+    writerManifest('efi_2', e2, 'nav_bpod', probemap('b'))};
+batch = [did2.unittest.helpers.withStatedRigParts(batch), {mapping}];   % the mapping last
 end
 
 function v1 = daqsystemBody(rig)

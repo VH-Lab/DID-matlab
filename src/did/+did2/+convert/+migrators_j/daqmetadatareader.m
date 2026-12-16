@@ -1,7 +1,15 @@
 function bodies = daqmetadatareader(preBody)
-%DAQMETADATAREADER Brainstorm-J migrator: did_v1 daqmetadatareader ->
-%   `acquisition_metadata_reader` (+ the `software` entity for the
-%   implementation class). 1 -> 2, or 1 -> 1, or a guarded passthrough.
+%DAQMETADATAREADER Brainstorm-J migrator: did_v1 daqmetadatareader -> the format assertion of the file it reads.
+%
+%   Its id goes to the "epoch file format" assertion about its rig's device
+%   of the file it reads (jRigSuccessor; [rig v1 ids go to their
+%   assertions], Jess Haley, 2026-12-11), or it is carried as v1.
+%
+%   HISTORY. Below, this header records the configuration shape this
+%   migrator wrote while the schema kept the configuration classes. That
+%   shape, and the code that wrote it, are gone (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]).
 %
 %   Routed from did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %
@@ -127,61 +135,10 @@ if jRawCarry('daqmetadatareader', src, collision, unplaced, 'carry-100')
 end
 
 % [rig v1 ids go to their assertions] (did-schema
-% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
-% retires `epoch_parameter_reader` the metadata reader's id goes to the format
-% assertion of the file it reads (jRigSuccessor); [PRED rigs settled] (1): a
-% RayoLabStims reader keeps no id.
-if did2.convert.rigsAreStated()
-    bodies = jRigSuccessor(preBody, src, 'daqmetadatareader');
-    return;
-end
-
-blk = struct();
-if isfield(preBody, 'daqmetadatareader') && isstruct(preBody.daqmetadatareader) ...
-        && isscalar(preBody.daqmetadatareader)
-    blk = preBody.daqmetadatareader;
-end
-
-implClass   = jGetChar(blk, 'ndi_daqmetadatareader_class');
-filePattern = jGetChar(blk, 'tab_separated_file_parameter');
-
-if isempty(implClass) && isempty(filePattern)
-    % [one folder, final classes only] (Jess Haley, 2026-10-29, did-schema
-    % V_eta_go_forward_class_audit.md): a retire class's v2 file is deleted once no
-    % v1 document passes through under it, so this document, left as v1 on purpose,
-    % is carried whole as v1 with a note ([passthrough stays v1], Jess Haley,
-    % 2026-10-24) instead of passing through silently. Register row carry-129 covers it.
-    % carry-register: carry-129
-    did2.convert.reportNote('carried_as_v1', 'daqmetadatareader', jCarryId(src), ...
-        '[carry-129] malformed: no reader class and no file parameter, so nothing to declare ([passthrough stays v1])');
-    bodies = {src};         % see THE GUARD above
-    return;
-end
-
-sessionId = jSid(preBody);
-datestamp = jStamp(preBody);
-software = {};
-swId     = '';
-if ~isempty(implClass)
-    [software, swId] = jSoftware(implClass, '', '', sessionId, datestamp);
-end
-% did-schema #88: `acquisition_metadata_reader` is `epoch_parameter_reader`;
-% the tab-separated file parameter is its `file_regex`.
-edges = struct();
-if ~isempty(swId); edges.software_id = swId; end
-% [field renames for consistency] (Jess Haley, 2026-12-01, did-schema #414):
-% on a flat schema that declares it, `file_patterns`, a one-entry list
-% (did2.schema.renamedField); `file_regex`, the char, otherwise.
-f = struct();
-if ~isempty(filePattern)
-    name = did2.schema.renamedField('epoch_parameter_reader', 'file_regex');
-    if strcmp(name, 'file_regex')
-        f.file_regex = filePattern;
-    else
-        f.(name) = {filePattern};
-    end
-end
-o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
-reader = did2.build.document('epoch_parameter_reader', f, o{:});
-bodies = [{reader}, software];
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): the metadata
+% reader's id goes to the format assertion of the file it reads
+% (jRigSuccessor); [PRED rigs settled] (1): a RayoLabStims reader keeps no
+% id. The `epoch_parameter_reader` it was written as before is gone
+% (2026-12-15 [configuration shape removed]).
+bodies = jRigSuccessor(preBody, src, 'daqmetadatareader');
 end
