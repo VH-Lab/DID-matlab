@@ -453,13 +453,17 @@ statementOf = @(v) did2.build.statement('observation', did.ido.unique_id(), reg(
     'ValueKind', 'count');
 doc = statementOf(new);
 cache.validateDocument(doc);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(doc).count, [0 2 1]);
+stored = did2.unittest.helpers.valueCell(doc);
+verifyEqual(testCase, numel(stored), 1, 'one block in the document');
+verifyEqual(testCase, reshape(stored.count, 1, []), [0 2 1]);
 oldDoc = statementOf(old);
 cache.validateDocument(oldDoc);
-% the new shape survives JSON: a row stays a row
+% the new shape survives JSON: one block, the counts in order
 back = did2.document.fromJSON(did2.document(doc).toJSON('SchemaCache', cache), ...
     'SchemaCache', cache);
-verifyEqual(testCase, did2.unittest.helpers.valueCell(back).count, [0 2 1]);
+stored = did2.unittest.helpers.valueCell(back);
+verifyEqual(testCase, numel(stored), 1);
+verifyEqual(testCase, reshape(stored.count, 1, []), [0 2 1]);
 % a mix of the two shapes is refused, by the validator and by the builder
 bad = withCell(doc, 'count', struct('count', {[0 2], 1}));
 verifyError(testCase, @() cache.validateDocument(bad), 'did2:validation:quantityShape');
