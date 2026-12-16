@@ -150,7 +150,7 @@ function [docs, refs] = epochWithClocks(clockNames)
 %   ontology_term.
 refs = {};
 epochBody = epochEntity('ep_1');
-deps = struct('name', {}, 'value', {});
+deps = epochBody.depends_on;   % its session edge, then the times
 for k = 1:numel(clockNames)
     refId = sprintf('ref_%d', k);
     r = bodyOf('relative_time_reference', refId);
@@ -173,9 +173,10 @@ end
 
 function b = epochEntity(id)
 %EPOCHENTITY An epoch on #88: the one `entity` class, kind 'epoch'.
-b = bodyOf('entity', id);
-b.entity = struct('type', struct('node', '', 'name', 'epoch'), ...
-    'local_identifier', id);
+% flat (UPDATED 2026-12-16: a nested v2 body until [no nested v2 governs
+% stored documents], Jess Haley, 2026-12-15; did-schema#569)
+b = did2.unittest.helpers.flatEntityBody(id, struct('node', '', 'name', 'epoch'), ...
+    id, 'sess_1');
 end
 
 function b = bodyOf(className, id)

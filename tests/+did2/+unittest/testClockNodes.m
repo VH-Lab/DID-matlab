@@ -96,9 +96,11 @@ function docs = epochWithClocks(clocks)
 % an epoch entity and one relative_time_reference per clock term, wired as
 % repeated `time_reference_id` edges (the shape testFamilyUniqueness uses)
 refs = {};
-epochBody = bodyOf('entity', 'ep_1');
-epochBody.entity = struct('type', struct('node', '', 'name', 'epoch'), 'local_identifier', 'ep_1');
-deps = struct('name', {}, 'value', {});
+% a flat epoch entity (UPDATED 2026-12-16: a nested v2 body until [no nested
+% v2 governs stored documents], Jess Haley, 2026-12-15; did-schema#569)
+epochBody = did2.unittest.helpers.flatEntityBody('ep_1', ...
+    struct('node', '', 'name', 'epoch'), 'ep_1', 'sess_1');
+deps = epochBody.depends_on;   % its session edge, then the times
 for k = 1:numel(clocks)
     refId = sprintf('ref_%d', k);
     r = bodyOf('relative_time_reference', refId);
