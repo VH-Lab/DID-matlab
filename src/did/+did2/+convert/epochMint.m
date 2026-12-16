@@ -4224,7 +4224,7 @@ if isFlatBody(b)
     end
     return;
 end
-% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
+% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
 if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
 x = b.base.(name);
 if ischar(x) || isstring(x); v = char(x); end
@@ -4660,8 +4660,10 @@ if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
 % serves carried did_v1 documents (`base.datestamp`, did-schema#556); the
-% `base.creation_timestamp` read is NOT CLASSIFIED (a question for the
-% team): an emitted body's renamed `base` still reaches it (CI run 49087106465)
+% `base.creation_timestamp` read is an in-memory working shape (did-schema
+% [no nested v2 governs stored documents], Jess Haley, 2026-12-15;
+% flat rewrite: did-schema#569): an emitted body's renamed `base` still
+% reaches it (CI run 49087106465)
 for name = {'creation_timestamp', 'datestamp'}
     f = name{1};
     if isfield(body.base, f) && ~isempty(body.base.(f))

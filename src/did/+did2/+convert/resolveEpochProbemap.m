@@ -639,9 +639,10 @@ for k = 1:n
         end
     end
 end
-% Once rigs are stated (did2.convert.rigsAreStated; did-schema
-% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
-% statements about the rig]) no configuration is written: a rig is its device
+% A rig is stated (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+% 2026-12-10 [DAQ setup is statements about the rig]; the configuration shape
+% is gone, 2026-12-15 [configuration shape removed]), so no configuration is
+% written: a rig is its device
 % entity, whose id is the v1 daqsystem's ([rig v1 ids go to their
 % assertions]), so the "system" and its device are one document. Each v1 rig
 % the batch converted (did2.convert.rigPlans) stands in for its configuration
@@ -1484,7 +1485,7 @@ for k = 1:n
             ['epoch "%s" lists a file entry that is not a path: %s ' ...
             '(rename_skipped_non_path_entry)'], es, ...
             strjoin(manifestNonPathEntries(b), ', ')));
-    elseif did2.convert.rigsAreStated() && ~isKey(systemIdByNavId, fnId)
+    elseif ~isKey(systemIdByNavId, fnId)
         % [clock alignment edge names] (2) (Jess Haley, 2026-12-11): the
         % manifest points at its rig's device; a navigator no converted rig
         % names leaves the epoch's files with no device to point at
@@ -1493,10 +1494,8 @@ for k = 1:n
             ['epoch "%s": no converted rig names its filenavigator %s, so no ' ...
             'device is its acquisition system (rename_skipped_no_rig_device)'], es, fnId));
     else
-        rigId = '';
-        if isKey(systemIdByNavId, fnId); rigId = systemIdByNavId(fnId); end
         renameBodyBySrcId(docIds{k}) = ...
-            mkIngestionManifest(b, fnId, epochDocId, sid, datestamp, rigId);
+            mkIngestionManifest(b, epochDocId, sid, datestamp, systemIdByNavId(fnId));
     end
 end
 did2.convert.mintId('-popto', mintDepth + 1);   % back to the run's context
@@ -3329,13 +3328,10 @@ if isempty(key)
 end
 end
 
-function m = mkIngestionManifest(srcBody, filenavigatorId, epochDocId, ...
-        sessionId, datestamp, rigDeviceId)
-% did-schema #88: ingestion_manifest {files} with the epoch_file_pattern_id
-% edge (v1 filenavigator_id, the epoch_file_pattern keeps its id) and the
-% epoch_id edge. No serialized epochprobemap (#73 review item 39): the caller
-% only renames when every row has decomposed. Once rigs are stated
-% (did2.convert.rigsAreStated) the edge is `acquisition_system_id`, the rig's
+function m = mkIngestionManifest(srcBody, epochDocId, sessionId, datestamp, rigDeviceId)
+% did-schema #88: ingestion_manifest {files} with the epoch_id edge. No
+% serialized epochprobemap (#73 review item 39): the caller only renames when
+% every row has decomposed. Its rig edge is `acquisition_system_id`, the rig's
 % device RIGDEVICEID (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
 % 2026-12-11 [clock alignment edge names] (2), [rig v1 ids by own file;
 % syncgraph rebuilt] (1): "each migrated epoch file list
@@ -3347,10 +3343,9 @@ if isempty(srcId)
     % when v1 states none], Jess Haley, 2026-11-12)
     srcId = did2.convert.contentId('ingestion_manifest', srcBody);
 end
-edges = struct('epoch_file_pattern_id', char(filenavigatorId), 'epoch_id', char(epochDocId));
-if did2.convert.rigsAreStated()
-    edges = struct('acquisition_system_id', char(rigDeviceId), 'epoch_id', char(epochDocId));
-end
+% The `epoch_file_pattern_id` edge it had while the schema kept the
+% configuration classes is gone (2026-12-15 [configuration shape removed]).
+edges = struct('acquisition_system_id', char(rigDeviceId), 'epoch_id', char(epochDocId));
 m = did2.build.document('ingestion_manifest', ...
     manifestFileFields(srcBody), ...
     'Edges', edges, ...
@@ -3359,32 +3354,17 @@ m = did2.build.document('ingestion_manifest', ...
 end
 
 function f = manifestFileFields(srcBody)
-%MANIFESTFILEFIELDS The manifest's file list field, as the schema in use names it.
+%MANIFESTFILEFIELDS The manifest's file list field.
 %   [manifest file list is file_paths] (Decided by Jess Haley, 2026-12-01,
 %   did-schema did_v2_go_forward_class_audit.md, #414): the file list is
 %   `file_paths`, the files' original paths at ingestion, and v1's leading
 %   'epochid://<epoch_id>' entry is dropped (it repeats `epoch_id`; NDI's
-%   reader, ndi.vintage.manifestFiles, restores it in memory). Until
-%   did-schema declares `file_paths`, the list is written as `files`, as v1
-%   held it (siblings first).
-files = ingestedFilesOf(srcBody);
-if manifestDeclaresFilePaths()
-    f = struct('file_paths', {manifestPaths(files)});
-else
-    f = struct('files', {files});
-end
-end
-
-function tf = manifestDeclaresFilePaths()
-% the schema in use declares ingestion_manifest.file_paths
-own = did2.schema.cache.shared().ownFields('ingestion_manifest');
-tf = false;
-for k = 1:numel(own)
-    if isstruct(own{k}) && isfield(own{k}, 'name') && strcmp(char(own{k}.name), 'file_paths')
-        tf = true;
-        return;
-    end
-end
+%   reader, ndi.vintage.manifestFiles, restores it in memory). The `files`
+%   form written while did-schema did not yet declare `file_paths` is gone:
+%   did-schema main and the configuration set (8f79be1d) both declare it,
+%   and the set is gone too (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-15 [configuration shape removed]).
+f = struct('file_paths', {manifestPaths(ingestedFilesOf(srcBody))});
 end
 
 function paths = manifestPaths(files)

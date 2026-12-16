@@ -617,9 +617,8 @@
 %         the presentation (T10). Drops the v1 `app` mixin (software model, R1) and
 %         the `ids` container word (T13).
 %     daqmetadatareader
-%         Brainstorm-J migrator: did_v1 daqmetadatareader ->
-%         `acquisition_metadata_reader` (+ the `software` entity for the
-%         implementation class). 1 -> 2, or 1 -> 1, or a guarded passthrough.
+%         Brainstorm-J migrator: did_v1 daqmetadatareader -> the format assertion of
+%         the file it reads.
 %     daqmetadatareader_epochdata_ingested
 %         Brainstorm-J migrator: the per-epoch metadata archive. On did-schema #88
 %         this PASSES THROUGH: #73 review item 61 retired `acquisition_metadata_file`,
@@ -627,8 +626,8 @@
 %         manipulation, is built by the batch pass did2.convert.resolveEpochProbemap
 %         (mkMetadataArchiveBodies).
 %     daqreader
-%         Brainstorm-J migrator: did_v1 daqreader folds to an `acquisition_reader` + a
-%         `software` entity. 1 -> 2, base.id PRESERVED ON THE READER.
+%         Brainstorm-J migrator: did_v1 daqreader -> its rig's recorded-data format
+%         assertion.
 %     daqreader_epochdata_ingested
 %         Brainstorm-J migrator: lift the epoch's clock extents out of `epochtable`
 %         into `relative_time_reference` documents.
@@ -649,14 +648,8 @@
 %         it from this line. The daqreader migrator it hands on to writes the
 %         acquisition_reader document.
 %     daqsystem
-%         Brainstorm-J migrator: did_v1 daqsystem -> `acquisition_configuration`
-%         (`acquisition_system` until [acquisition configuration renamed], Jess Haley
-%         2026-11-19; written as the class the loaded schema holds) (configuration off
-%         `base`) + a `software` entity for its own implementation class + the rig's
-%         `device` entity. 1 -> 3 (1 -> 2 when there is no class name). base.id AND
-%         base.name PRESERVED on the acquisition_system. A rig with no name is
-%         malformed and is carried unchanged as v1 (see "A RIG WITH NO NAME" in the
-%         body).
+%         Brainstorm-J migrator: did_v1 daqsystem -> the rig's device entity and its
+%         facts.
 %     dataset_remote
 %         Brainstorm-J migrator: did_v1 dataset_remote -> the remote copy as a
 %         first-class relation. A dataset_remote records that a local dataset is
@@ -720,8 +713,8 @@
 %         (pointing at the document this file is a reference to) carries through
 %         as-is. base.id is preserved.
 %     filenavigator
-%         Brainstorm-J migrator: did_v1 filenavigator -> epoch_file_pattern (+ the
-%         `software` entity for the implementation class). 1 -> 1 or 1 -> 2.
+%         Brainstorm-J migrator: did_v1 filenavigator -> the format assertion of its
+%         probe-map file.
 %     fitcurve
 %         Brainstorm-J migrator: did_v1 fitcurve -> carried whole as v1 and counted
 %         (private/jModelFit): carry-199 until a table of [free-text fits by a table
@@ -1002,9 +995,10 @@
 %         whole as v1 with a note naming why. Routed from did2.convert.v1_to_v2 only
 %         when TargetVersion == 'V_eta'.
 %     syncgraph
-%         Brainstorm-J migrator: did_v1 `syncgraph` -> `clock_alignment_policy`.
+%         Brainstorm-J migrator: did_v1 `syncgraph` is left for the clock pass.
 %     syncrule
-%         Brainstorm-J migrator: did_v1 `syncrule` -> `clock_alignment_configuration`.
+%         Brainstorm-J migrator: did_v1 `syncrule` -> "temporally aligned with"
+%         relations between rig devices.
 %     syncrule_mapping
 %         Brainstorm-J migrator: did_v1 `syncrule_mapping` -> `clock_alignment`.
 %     temporal_frequency_tuning

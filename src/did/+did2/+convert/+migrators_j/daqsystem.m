@@ -1,21 +1,19 @@
 function bodies = daqsystem(preBody)
-%DAQSYSTEM Brainstorm-J migrator: did_v1 daqsystem -> `acquisition_configuration`
-%   (`acquisition_system` until [acquisition configuration renamed], Jess
-%   Haley 2026-11-19; written as the class the loaded schema holds)
-%   (configuration off `base`) + a `software` entity for its own
-%   implementation class + the rig's `device` entity. 1 -> 3 (1 -> 2 when
-%   there is no class name). base.id AND base.name PRESERVED on the
-%   acquisition_system. A rig with no name is malformed and is carried
-%   unchanged as v1 (see "A RIG WITH NO NAME" in the body).
+%DAQSYSTEM Brainstorm-J migrator: did_v1 daqsystem -> the rig's device entity and its facts.
 %
-%   ON A SCHEMA THAT RETIRES THE CONFIGURATION CLASSES (did2.convert.
-%   rigsAreStated; did-schema did_v2_go_forward_class_audit.md, Jess Haley,
-%   2026-12-10 [DAQ setup is statements about the rig], 2026-12-11 [rig v1
-%   ids go to their assertions], [rig v1 ids by own file; syncgraph
-%   rebuilt]) the daqsystem becomes its rig's device entity, keeping the
-%   daqsystem's id, with its "participates in" relation and the "epoch file
-%   format" assertions no other v1 document's id goes to (statedRig, below).
-%   The shape described next is the one written on a schema that keeps them.
+%   did-schema did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ
+%   setup is statements about the rig], 2026-12-11 [rig v1 ids go to their
+%   assertions], [rig v1 ids by own file; syncgraph rebuilt]: the daqsystem
+%   becomes its rig's device entity, keeping the daqsystem's id, with its
+%   "participates in" relation and the "epoch file format" assertions no
+%   other v1 document's id goes to (statedRig, below). A rig with no name is
+%   malformed and is carried unchanged as v1 (see "A RIG WITH NO NAME" in
+%   the body).
+%
+%   HISTORY. The rest of this header records the configuration shape this
+%   migrator wrote while the schema kept `acquisition_configuration`
+%   (`acquisition_system` before) and its parts. That shape, and the code
+%   that wrote it, are gone (2026-12-15 [configuration shape removed]).
 %
 %   CURRENT SHAPE (did-schema #88; the signed 2026-08-08 text further down
 %   says `<- entity`; Jess Haley 2026-10-22 [audit mechanical
@@ -340,143 +338,13 @@ if isempty(srcName)
     return;
 end
 
-if did2.convert.rigsAreStated()
-    bodies = statedRig(preBody, src, srcName);
-    return;
-end
-
-blk = struct();
-if isfield(preBody, 'daqsystem') && isstruct(preBody.daqsystem) ...
-        && isscalar(preBody.daqsystem)
-    blk = preBody.daqsystem;
-end
-
-implClass = jGetChar(blk, 'ndi_daqsystem_class');
-
-navId    = jSyncDependency(preBody, 'filenavigator_id');
-readerId = jSyncDependency(preBody, 'daqreader_id');
-mdIds    = dependencyFamily(preBody, 'daqmetadatareader_id');
-
-if isempty(implClass) && isempty(navId) && isempty(readerId) && isempty(mdIds)
-    % Nothing to declare. An acquisition_system with no edges and no fields is a
-    % hollow document.
-    %
-    % THE NEXT CLAUSE USED TO READ "the source at least still carries its base
-    % identity", AND THAT IS FALSE. Measured on this branch's first execution of
-    % it (CI, 2026-08-12): the body passed through here QUARANTINES. The
-    % `daqsystem` tombstone requires `filenavigator_id` and `daqreader_id`
-    % non-empty and the `ndi_daqsystem_class` FIELD non-empty -- the same three
-    % facts whose absence is the condition for arriving here. So the only body
-    % that reaches this branch is the only body the tombstone rejects, and with
-    % #37 RequiredDependencies and #38 NonVacuousFields armed it is dropped, not
-    % preserved. The passthrough rescues nothing.
-    %
-    % IT IS LEFT AS IT IS, DELIBERATELY, and pinned by
-    % testTheResidualPassthroughIsAQuarantinePathByConstruction (since 2026-10-29
-    % testTheResidualDaqsystemIsCarriedWholeAsV1). NDI sets
-    % `ndi_daqsystem_class` on every document it writes and gives every real rig
-    % a filenavigator and a daqreader, so this branch is unreachable for real
-    % data; relaxing the tombstone to admit a hollow document would trade a live
-    % guard for a case that cannot occur. Whether the branch should be deleted or
-    % made to refuse LOUDLY is a team call, recorded rather than taken here.
-    %
-    % `implClass` JOINED THIS TEST WHEN THE GUARD WAS DELETED. Before 2026-08-12
-    % a class name meant "pass through" (it had no home); now it is the one fact
-    % that can carry a document on its own, via the software_id edge, so it has
-    % to be counted as something-to-declare or a class-name-only daqsystem would
-    % fall into a passthrough that is no longer warranted.
-    %
-    % CARRIED, NOT PASSED THROUGH, since 2026-10-29: the quarantine described
-    % above came from validating the passthrough against the `daqsystem`
-    % tombstone; a carried document is v1 and is not read against v2.
-    % [one folder, final classes only] (Jess Haley, 2026-10-29, did-schema
-    % V_eta_go_forward_class_audit.md): a retire class's v2 file is deleted once no
-    % v1 document passes through under it, so this document, left as v1 on purpose,
-    % is carried whole as v1 with a note ([passthrough stays v1], Jess Haley,
-    % 2026-10-24) instead of passing through silently. Register row carry-131 covers it.
-    % carry-register: carry-131
-    did2.convert.reportNote('carried_as_v1', 'daqsystem', jCarryId(src), ...
-        '[carry-131] malformed: no daqsystem class, navigator, reader or metadata reader, so nothing to declare ([passthrough stays v1])');
-    bodies = {src};
-    return;
-end
-
-sessionId = jSid(preBody);
-datestamp = jStamp(preBody);
-software = {};
-swId     = '';
-if ~isempty(implClass)
-    [software, swId] = jSoftware(implClass, '', '', sessionId, datestamp);
-end
-
-% did-schema #88: `acquisition_system` is configuration off `base` (sec. 8),
-% with a required `name` -- the v1 daqsystem's base.name, the string NDI's
-% getprobes matches devices by -- and edges to its reader, its file pattern
-% and its epoch parameter readers (the v1 daqmetadatareaders, renamed
-% `epoch_parameter_reader` on #88; one multiple edge, not a numbered family).
-edges = struct();
-if ~isempty(swId);     edges.software_id = swId;              end
-if ~isempty(readerId); edges.reader_id = readerId;            end
-if ~isempty(navId);    edges.epoch_file_pattern_id = navId;   end
-if ~isempty(mdIds);    edges.epoch_parameter_reader_id = mdIds; end
-f = struct();
-f.name = srcName;   % never empty here: a rig with no name was carried above
-% THE RIG'S DEVICE. Decided by Jess Haley, 2026-11-19, did-schema
-% docs/plans/did_v2_standing_wiring_plan.md: [acquisition system is a device
-% entity] (the digitizer is an `entity` of type device; this document is the
-% configuration that points at it by `device_id`), [migration mints the
-% device by name] (named by the v1 rig name, `daqsystem` base.name, only)
-% and [one device per session] (one device per rig per session: a rig of one
-% name in two sessions is two devices, T18). One v1 daqsystem document is one
-% rig of one session, so it mints one device. The `device` entity type
-% requires `name`, not `local_identifier` ([local identifier required only
-% where looked up], Jess Haley, 2026-11-19, did-schema
-% docs/plans/did_v2_go_forward_class_audit.md: "a rig's device, minted once
-% per session, writes `name` only"), so the device writes the v1 rig name
-% in `name` and leaves `local_identifier` empty. The rig name is the only
-% identifier v1 records for the rig, and what NDI joins a rig by
-% (+ndi/+daq/system.m getprobes, `strcmpi(devicename, obj.name)`); NDI-matlab's
-% V2 readers reach the device by id through the acquisition_system's
-% `device_id` (ndi.vintage.rigSystems) and read the system's name, not the
-% device's local_identifier. Two sessions that each have a rig of one name
-% hold two devices of one name, as two sessions' probes of one name do. Its
-% id is derived from this v1
-% daqsystem (did2.convert.mintId role 'rig device', [migration reliability
-% practices] (b)). A rig with no name never reaches here: it is malformed and
-% was carried as v1 above ([unnamed rig is malformed], Jess Haley,
-% 2026-11-26), so every configuration this migrator writes has its
-% `device_id`.
-device = {jEntity(preBody, 'device', ...
-    struct('name', srcName), ...
-    'Id', did2.convert.mintId('rig device'))};
-edges.device_id = did2.document.idOf(device{1});
-o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
-% THE CLASS. Decided by Jess Haley, 2026-11-19 [acquisition configuration
-% renamed] (did-schema docs/plans/did_v2_standing_wiring_plan.md):
-% `acquisition_system` is renamed `acquisition_configuration`, how a device's
-% recordings are read. Written as the class the loaded schema holds
-% (did2.convert.acquisitionConfigurationClass), so it is the new name once
-% did-schema renames the class and the old one until then.
-if strcmp(did2.convert.acquisitionConfigurationClass(), 'acquisition_configuration')
-    out = did2.build.document('acquisition_configuration', f, o{:});
-else
-    out = did2.build.document('acquisition_system', f, o{:});
-end
-% [every rig states its session] (Decided by Jess Haley, 2026-12-11,
-% did-schema docs/plans/did_v2_go_forward_class_audit.md): where membership
-% is stated, the rig's device "participates in" (RO:0000056) the session this
-% v1 daqsystem's base.session_id names (private/jParticipatesIn); nothing on
-% a schema that stores the session.
-rels = jParticipatesIn(preBody, edges.device_id, 'daqsystem');
-formats = rigFileFormatAssertions(preBody, edges.device_id, navId, readerId);
-bodies = [{out}, software, device, rels, formats];
+bodies = statedRig(preBody, src, srcName);
 end
 
 function bodies = statedRig(preBody, src, srcName)
 %STATEDRIG The rig as its device entity and the facts stated about it.
 %
-%   On a schema that retires the configuration classes
-%   (did2.convert.rigsAreStated), did-schema did_v2_go_forward_class_audit.md:
+%   did-schema did_v2_go_forward_class_audit.md:
 %   [DAQ setup is statements about the rig] (Jess Haley, 2026-12-10): "a rig's
 %   acquisition setup is stated as facts about the rig's `device` entity ...
 %   The four configuration classes and the class-string software entities
@@ -528,57 +396,6 @@ K = did2.convert.rigFileKinds('get', {P.navigator_id, P.reader_id});
 bodies = [device, rels, formats, stimulusMarkerAssertion(preBody, deviceId, K)];
 end
 
-function docs = rigFileFormatAssertions(preBody, deviceId, navId, readerId)
-%RIGFILEFORMATASSERTIONS The rig device's epoch file format assertions.
-%
-%   One assertion per kind of file the rig's epochs hold (one per v1
-%   navigator pattern), about the rig's device: `variable` "epoch file
-%   format" (EMPTY:0000548), `term` the files' format
-%   (did2.convert.rigFileFormat), and one condition, variable "Regular
-%   expression" (EDAM:data_1352), holding the v1 pattern translated to a rig
-%   file pattern (did2.convert.rigfiles.translate).
-%   did-schema did_v2_go_forward_class_audit.md, Decided by Jess Haley,
-%   2026-12-11: [rig output file format assertions] ("one assertion per kind
-%   of file it writes ... `term` the file's format, and one `conditions`
-%   entry holding the file name pattern"), [epoch file format variable],
-%   [terms owed by today's decisions] (1), [file patterns are I-Regexp],
-%   [epochs are equal stems].
-%
-%   The assertions take new ids, and the v1 configuration documents are
-%   still written beside them: where the `filenavigator`, `daqreader` and
-%   `daqmetadatareader` ids go ([rig v1 ids go to their assertions]) waits on
-%   the team's answer to the id collision of the navigator and reader ids
-%   (did-schema #414), and the configuration classes retire with it.
-%   A kind with no translation or no decided format term is not stated; the
-%   run reports it (`rig_file_kind_not_stated`), and the rig's other kinds
-%   are still stated.
-docs = {};
-K = did2.convert.rigFileKinds('get', {navId, readerId});
-if isempty(K)
-    return;
-end
-variable = did2.convert.registeredTerm('EMPTY:0000548', 'epoch file format');
-regex = did2.convert.registeredTerm('EDAM:data_1352', 'Regular expression');
-for k = 1:numel(K.patterns)
-    [pattern, ok, why] = did2.convert.rigfiles.translate(K.patterns{k}, K.navigator_class);
-    [format, found] = did2.convert.rigFileFormat(K.patterns{k}, K.ndr_reader);
-    if ~ok || ~found
-        if ok
-            why = 'no decided format term';
-        end
-        did2.convert.reportNote('rig_file_kind_not_stated', 'daqsystem', ...
-            char(did2.document.idOf(preBody)), sprintf('%s: %s', K.patterns{k}, why));
-        continue;
-    end
-    o = jOpts(preBody, 'ValueKind', 'term', ...
-        'Conditions', did2.build.condition(regex, 'Text', pattern), ...
-        'Id', did2.convert.mintId('rig file format'));
-    docs{end+1} = did2.build.statement('assertion', deviceId, variable, ...
-        did2.convert.registeredTerm(format.node, format.name), o{:}); %#ok<AGROW>
-end
-docs = [docs, stimulusMarkerAssertion(preBody, deviceId, K)];
-end
-
 function docs = stimulusMarkerAssertion(preBody, deviceId, K)
 %STIMULUSMARKERASSERTION The stimulus marker wiring of a rig read as Rayo lab stimuli.
 %
@@ -604,64 +421,4 @@ o = jOpts(preBody, 'ValueKind', 'term', ...
 docs = {did2.build.statement('assertion', deviceId, ...
     did2.convert.registeredTerm('EMPTY:0000586', 'stimulus marker signal'), ...
     did2.convert.registeredTerm('EMPTY:0000587', 'active-low pulse'), o{:})};
-end
-
-function ids = dependencyFamily(bodyStruct, baseName)
-%DEPENDENCYFAMILY The populated members of a NUMBERED depends_on family, in order.
-%   Reads '<baseName>' and '<baseName>_<n>' and returns their non-empty target
-%   ids as a 1xN cellstr ordered by n (the bare, unsuffixed entry first).
-%
-%   The bare entry is included because NDI's TEMPLATE ships it -- with an empty
-%   value -- and add_dependency_value_n appends '_1', '_2', ... beside it
-%   (+ndi/+document.m:119-120) rather than filling it. So on a real document the
-%   bare entry contributes nothing and the suffixed ones carry the family; a
-%   document written by another route could populate the bare one, and dropping
-%   it on that assumption is the kind of shape-guess that produced the ~2,078
-%   distance_metadata quarantines.
-ids = {};
-if ~isfield(bodyStruct, 'depends_on') || isempty(bodyStruct.depends_on) ...
-        || ~isstruct(bodyStruct.depends_on)
-    return;
-end
-deps = bodyStruct.depends_on;
-order  = [];
-values = {};
-for k = 1:numel(deps)
-    d = deps(k);
-    if ~isfield(d, 'name')
-        continue;
-    end
-    nm = char(d.name);
-    if strcmp(nm, baseName)
-        idx = 0;
-    else
-        prefix = [baseName '_'];
-        if numel(nm) <= numel(prefix) || ~strncmp(nm, prefix, numel(prefix))
-            continue;
-        end
-        suffix = nm(numel(prefix)+1:end);
-        if any(~ismember(suffix, '0123456789'))
-            continue;   % '<baseName>_something_else' is a different edge
-        end
-        idx = str2double(suffix);
-    end
-    v = '';
-    for key = {'document_id', 'value', 'id'}
-        f = key{1};
-        if isfield(d, f) && ~isempty(d.(f))
-            v = char(d.(f));
-            break;
-        end
-    end
-    if isempty(v)
-        continue;
-    end
-    order(end+1)  = idx; %#ok<AGROW>
-    values{end+1} = v;   %#ok<AGROW>
-end
-if isempty(order)
-    return;
-end
-[~, sortIdx] = sort(order);
-ids = values(sortIdx);
 end

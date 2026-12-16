@@ -217,10 +217,21 @@ SECTION_ONLY_CLASSES = did2.convert.sectionOnlyClasses();
 % `element_epoch` (epochMint, resolveEpochProbemap: one element's slice of an
 % epoch, dissolved into its observation) likewise: its migrator renamed it to
 % the retired `acquisition_epoch` until the same decision.
+% `syncgraph` and `daqmetadatareader` (resolveClockAlignment) likewise: a v1
+% syncgraph keeps no id and its migrator hands it on unchanged for the clock
+% pass, which lists it as not migrated ([rig v1 ids by own file; syncgraph
+% rebuilt] (2), Jess Haley, 2026-12-11), as it does a released metadata reader
+% ([PRED rigs settled] (1)). While the configuration shape was written they
+% were converted (to a clock_alignment_policy, an epoch_parameter_reader); with
+% it gone (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
+% 2026-12-15 [configuration shape removed]) the stated path's unchanged
+% return was stamped did_v2 with its v1 `base`, which [handed-on are v1 as
+% written] does not allow.
 HAND_ON_CLASSES = {'syncrule', 'epochfiles_ingested', 'stimulus_response_scalar', ...
     'stimulus_response_scalar_parameters_basic', 'openminds', ...
     'daqreader_epochdata_ingested', 'daqreader_image_epochdata_ingested', ...
-    'daqreader_mfdaq_epochdata_ingested', 'element_epoch'};
+    'daqreader_mfdaq_epochdata_ingested', 'element_epoch', 'syncgraph', ...
+    'daqmetadatareader'};
 
 % The T19 TermRegistry check is left as the caller set it (armed by default),
 % so a term a migrator builds that the registry does not hold is an error,
@@ -1444,7 +1455,8 @@ for k = 1:numel(bodies)
         end
         continue;
     end
-    % NOT CLASSIFIED (did-schema#556, a question for the team): a nested
+    % in-memory working shape (did-schema [no nested v2 governs stored documents],
+    % Jess Haley, 2026-12-15; flat rewrite: did-schema#569): a nested
     % emitted body is a did_v1 document handed on to a later step (whose
     % class block keeps its name) or a nested v2 one; which one reaches
     % here is not measured
@@ -1702,7 +1714,7 @@ end
 if ~isfield(body, 'base') || ~isstruct(body.base) || ~isscalar(body.base)
     return;
 end
-% NOT CLASSIFIED (did-schema#556, a question for the team): reads a nested v2 shape, but removing it failed CI run 49086113894 (nested bodies still reach it)
+% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
 if sessionEdge && isfield(body.base, 'session_id')
     body = moveSessionIdToEdge(body);
 end

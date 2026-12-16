@@ -665,6 +665,35 @@ verifyEqual(testCase, doc.epochid.epochid, 't00001', 'the epoch survives for the
 verifyCarried(testCase, v1, '[carry-165]');
 end
 
+function testADabTetanusLabelIsReportedAsAwaitingTheDabMap(testCase)
+% Decided by Jess Haley, 2026-12-15 [a class only a dataset map can settle is
+% settled by the map] (did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% Dab's before/after optogenetic tetanus labels have their settled v2 home in
+% Dab's dataset map, and the generic run reports them by id as "awaiting the
+% Dab map". One label by node (EMPTY:0000221, "after"), one by name only
+% ("before"), the test NDI's sliceTetanus applies; a vhlab approach label is
+% not Dab's and is reported as needing a dataset map.
+after = dabLabel('41268b6f5c6a3d4e_0e00000000000034', 'EMPTY:0000221', ...
+    'Approach: after optogenetic tetanus');
+before = dabLabel('41268b6f5c6a3d4e_0e00000000000035', '', ...
+    'Approach: before optogenetic tetanus');
+other = approachLabel('41268b6f5c6a3d4e_0e00000000000036');
+verifyCarried(testCase, after, '[carry-165] needs_mapping: awaiting the Dab map');
+verifyCarried(testCase, before, '[carry-165] needs_mapping: awaiting the Dab map');
+out = runRaw({after, before, other});
+verifyEmpty(testCase, out.quarantine);
+rep = did2.convert.migrationReport('collect', out.migrated);
+verifyEqual(testCase, rep.counts.documents, 3, 'the denominator');
+verifyEqual(testCase, rep.counts.not_migrated, 3);
+ids = {rep.not_migrated.document_id};
+whys = {rep.not_migrated.why};
+verifyEqual(testCase, whys(strcmp(ids, after.base.id)), {'awaiting the Dab map'});
+verifyEqual(testCase, whys(strcmp(ids, before.base.id)), {'awaiting the Dab map'});
+verifyEqual(testCase, whys(strcmp(ids, other.base.id)), {'needs a dataset map'});
+verifyEqual(testCase, rep.counts.not_migrated_by_why, ...
+    struct('why', {'awaiting the Dab map', 'needs a dataset map'}, 'count', {2, 1}));
+end
+
 function testTheInventedStimulusEdgeStillQuarantines(testCase)
 v1 = approachLabel('41268b6f5c6a3d4e_0e00000000000032');
 v1.depends_on(1).name = 'stimulus_id';
@@ -844,6 +873,15 @@ v1.epochid.epochid = 't00001';
 v1 = did2.unittest.helpers.setDependency(v1, 'stimulus_element_id', '41268b6f5c6a3d4e_0e000000000000c1');
 v1.depends_on(2) = struct('name', 'openminds', 'value', '');
 v1 = jsondecode(jsonencode(v1));
+end
+
+function v1 = dabLabel(id, node, name)
+% Dab's before/after optogenetic tetanus label: an approach label as
+% approachLabel writes it, its term the Dab node (EMPTY:0000220/0000221) and name
+v1 = approachLabel(id);
+v1.openminds.fields.preferredOntologyIdentifier = node;
+v1.openminds.fields.name = name;
+v1.openminds.fields.description = '';
 end
 
 function v1 = termDocument(cls, id, type, name, node, definition, synonym)

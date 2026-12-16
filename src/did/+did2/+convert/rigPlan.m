@@ -46,7 +46,7 @@ function P = rigPlan(systemId)
 %   An unplaced id has no successor: the migrators that own it carry their
 %   document whole as v1 and report it (rig_v1_id_not_placed).
 %
-%   See also did2.convert.rigsAreStated, did2.convert.rigFileKinds,
+%   See also did2.convert.rigFileKinds,
 %   did2.convert.rigFileFormat, did2.convert.rigfiles.translate.
 
 arguments

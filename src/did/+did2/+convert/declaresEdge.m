@@ -15,7 +15,7 @@ function tf = declaresEdge(className, edgeName, cache)
 %   interaction", so a writer of a calculation writes them only while the
 %   schema still declares them there.
 %
-%   See also did2.convert.rigsAreStated.
+%   See also did2.schema.cache.
 
 if nargin < 3 || isempty(cache)
     try

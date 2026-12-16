@@ -1,6 +1,15 @@
 function bodies = filenavigator(preBody)
-%FILENAVIGATOR Brainstorm-J migrator: did_v1 filenavigator -> epoch_file_pattern
-%   (+ the `software` entity for the implementation class). 1 -> 1 or 1 -> 2.
+%FILENAVIGATOR Brainstorm-J migrator: did_v1 filenavigator -> the format assertion of its probe-map file.
+%
+%   Its id goes to the "epoch file format" assertion about its rig's device
+%   of its probe-map file (jRigSuccessor; [rig v1 ids by own file; syncgraph
+%   rebuilt] (1), Jess Haley, 2026-12-11), or it is carried as v1.
+%
+%   HISTORY. Below, this header records the configuration shape this
+%   migrator wrote while the schema kept the configuration classes. That
+%   shape, and the code that wrote it, are gone (did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-15 [configuration
+%   shape removed]).
 %
 %   Routed from did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %
@@ -151,69 +160,9 @@ if jRawCarry('filenavigator', src, collision, unplaced, 'carry-100')
 end
 
 % [rig v1 ids by own file; syncgraph rebuilt] (1) (did-schema
-% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): on a schema that
-% retires `epoch_file_pattern` the navigator's id goes to the format assertion
-% of its probe-map file, about its rig's device (jRigSuccessor).
-if did2.convert.rigsAreStated()
-    bodies = jRigSuccessor(preBody, src, 'filenavigator');
-    return;
-end
-
-blk = struct();
-if isfield(preBody, 'filenavigator') && isstruct(preBody.filenavigator) ...
-        && isscalar(preBody.filenavigator)
-    blk = preBody.filenavigator;
-end
-
-implClass  = jGetChar(blk, 'ndi_filenavigator_class');
-mapFormat  = jGetChar(blk, 'epochprobemap_class');
-dataList   = jFileMatchList(rawField(blk, 'fileparameters'));
-mapList    = jFileMatchList(rawField(blk, 'epochprobemap_fileparameters'));
-
-if isempty(implClass) && isempty(mapFormat) && isempty(dataList) && isempty(mapList)
-    % [one folder, final classes only] (Jess Haley, 2026-10-29, did-schema
-    % V_eta_go_forward_class_audit.md): a retire class's v2 file is deleted once no
-    % v1 document passes through under it, so this document, left as v1 on purpose,
-    % is carried whole as v1 with a note ([passthrough stays v1], Jess Haley,
-    % 2026-10-24) instead of passing through silently. Register row carry-132 covers it.
-    % carry-register: carry-132
-    did2.convert.reportNote('carried_as_v1', 'filenavigator', jCarryId(src), ...
-        '[carry-132] malformed: no navigator class, file patterns or epoch map, so nothing to declare ([passthrough stays v1])');
-    bodies = {src};         % nothing to declare -- see THE GUARD above
-    return;
-end
-
-sessionId = jSid(preBody);
-datestamp = jStamp(preBody);
-[software, swId] = jSoftware(implClass, '', '', sessionId, datestamp);
-% did-schema #88: `epoch_file_pattern` {file_pattern, epoch_map_pattern,
-% epoch_map_format}; the data-file pattern list is `file_pattern`.
-edges = struct();
-if ~isempty(swId); edges.software_id = swId; end
-% [field renames for consistency] (Jess Haley, 2026-12-01, did-schema #414):
-% on a flat schema that declares them, file_patterns, probe_map_patterns and
-% probe_map_class (did2.schema.renamedField); the old names otherwise.
-efp = struct();
-if ~isempty(dataList)
-    efp.(did2.schema.renamedField('epoch_file_pattern', 'file_pattern')) = dataList;
-end
-if ~isempty(mapList)
-    efp.(did2.schema.renamedField('epoch_file_pattern', 'epoch_map_pattern')) = mapList;
-end
-if ~isempty(mapFormat)
-    efp.(did2.schema.renamedField('epoch_file_pattern', 'epoch_map_format')) = mapFormat;
-end
-o = jOpts(preBody, 'Edges', edges, 'Id', char(did2.document.idOf(preBody)));
-pattern = did2.build.document('epoch_file_pattern', efp, o{:});
-bodies = [{pattern}, software];
-end
-
-% ===================== helpers =============================================
-
-function v = rawField(block, name)
-%RAWFIELD The field value untouched (jGetChar would coerce a cell away).
-v = [];
-if isstruct(block) && isfield(block, name)
-    v = block.(name);
-end
+% did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-11): the navigator's
+% id goes to the format assertion of its probe-map file, about its rig's
+% device (jRigSuccessor). The `epoch_file_pattern` it was written as before is
+% gone (2026-12-15 [configuration shape removed]).
+bodies = jRigSuccessor(preBody, src, 'filenavigator');
 end

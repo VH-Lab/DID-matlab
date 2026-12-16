@@ -18,11 +18,6 @@ if isempty(blk) || isfield(doc, 'base') || ~isfield(doc, 'id')
     return;   % nested, or not in the chain
 end
 cache = did2.schema.cache.shared();
-if ~cache.hasClass(className) && did2.convert.isAcquisitionConfiguration(className)
-    % the configuration under its other name ([acquisition configuration
-    % renamed]): its own fields are those of the class the schema holds
-    className = did2.convert.acquisitionConfigurationClass();
-end
 if ~cache.hasClass(className)
     return;   % a class the schema does not hold: the document as given
 end

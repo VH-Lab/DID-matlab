@@ -3,8 +3,7 @@ function [v1, spec] = statedRigInverse(className, bodies, ctx)
 %
 %   [V1, SPEC] = statedRigInverse(CLASSNAME, BODIES, CTX) rebuilds the v1
 %   `daqsystem`, `filenavigator`, `daqreader` or `daqmetadatareader`
-%   (CLASSNAME) whose documents, once rigs are stated
-%   (did2.convert.rigsAreStated), are BODIES: for a daqsystem its device
+%   (CLASSNAME) whose documents, a rig being stated, are BODIES: for a daqsystem its device
 %   entity (which keeps the v1 id), its "participates in" relation and the
 %   "epoch file format" assertions no other v1 document's id went to; for the
 %   others, the one format assertion that keeps their id
