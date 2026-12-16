@@ -22,7 +22,15 @@ function [v1, spec] = session_in_a_dataset(bodies, ctx)
 %     .session_id                   the relation's child
 %     .is_linked                    1 for "database linking" (EMPTY:0000400),
 %                                   0 for "database ingestion" (EMPTY:0000399)
-%     .session_creator              the "software class" parameter (EMPTY:0000401)
+%     .session_creator              'ndi.session.dir': the migrator converts
+%                                   no other opener (carry-119) and writes no
+%                                   "software class" ([session membership
+%                                   stores no software class], Jess Haley,
+%                                   2026-12-16, did-schema
+%                                   did_v2_go_forward_class_audit.md); a
+%                                   relation written before that line holds it
+%                                   as the parameter EMPTY:0000401, which is
+%                                   read when present
 %     .session_creator_input2       the "Pathname" parameter (NCIT:C47922) of a
 %                                   linked session, else ''
 %     .session_reference            the session entity's local_identifier
@@ -108,7 +116,10 @@ elseif sameCurie(mnode, 'EMPTY:0000399')
 else
     spec.unplaced{end+1} = sprintf('the relation''s method "%s" is neither ingestion nor linking', mnode);
 end
-creator = '';
+% [session membership stores no software class] (Jess Haley, 2026-12-16): no
+% parameter names the opener, and the one opener that converts is
+% ndi.session.dir; a parameter written before the line is read below
+creator = 'ndi.session.dir';
 path = '';
 params = asCell(params);
 for k = 1:numel(params)
