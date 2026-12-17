@@ -62,6 +62,11 @@ on:
         required: false
         default: '6'
         type: string
+      profile:
+        description: 'Run under the MATLAB profiler and print the slowest functions (slower; for finding a slow step)'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -107,6 +112,7 @@ jobs:
     env:
       DID_SCHEMA_REF: ${{ inputs.did_schema_ref || 'main' }}
       DID_RUN_SOPH_TEST: '1'
+      DID_CORPUS_PROFILE: ${{ inputs.profile && '1' || '0' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
