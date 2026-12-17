@@ -5739,6 +5739,11 @@ ORPHAN_BLOCK_ROWS = [
     ("total_docs", "document(s) inspected  <- DENOMINATOR"),
     ("edges_examined", "NON-EMPTY depends_on edge(s) examined  <- DENOMINATOR"),
     ("orphan_count", "ORPHAN(S): edge names a document not in the batch"),
+    # a sharded run's session context (DID-matlab tools/shard_corpus.py): an
+    # edge to a session ANOTHER shard holds. Not an orphan, and not hidden in
+    # the resolved edges either; a report older than the field prints absent.
+    ("context_resolved_count",
+     "  edge(s) RESOLVED IN ANOTHER SHARD (session context; not orphans)"),
 ]
 
 
@@ -5940,6 +5945,7 @@ def rollup_reference_integrity(reports, out):
     totals = {"total_docs": 0, "edges_examined": 0, ORPHAN_MARKER_FIELD: 0}
     rows = {}
     edge_addends, orphan_addends = [], []
+    ctx_addends = []
     for i, r in enumerate(reports):
         name = str((r or {}).get("corpus") or "report #%d" % (i + 1))
         m = orphan_block(r)
@@ -5952,6 +5958,7 @@ def rollup_reference_integrity(reports, out):
                 totals[key] += int(m["block"].get(key) or 0)
             except (TypeError, ValueError):
                 pass
+        ctx_addends.append(_int_or_none(m["block"].get("context_resolved_count")))
         edge_addends.append(
             (name, _int_or_none(m["block"].get("edges_examined")) or 0))
         orphan_addends.append((name, m["orphans"]))
@@ -5975,6 +5982,10 @@ def rollup_reference_integrity(reports, out):
         p("      *** the totals below are sums over %d corpora, not %d -- do"
           % (len(measured), len(reports)))
         p("      *** not quote them as a whole-corpus figure.")
+    # resolved in another shard: summed only when every measured report
+    # carries it, else printed absent (an absent count is never a 0)
+    if ctx_addends and all(v is not None for v in ctx_addends):
+        totals["context_resolved_count"] = sum(ctx_addends)
     _ea_rows(totals, ORPHAN_BLOCK_ROWS, out, indent="        ")
     # THE ADDENDS, NAMED, and the counter they came from NAMED with them --
     # the rule the silent-loss rollup exists to enforce. That total was once

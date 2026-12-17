@@ -29,8 +29,24 @@ the cut does not depend on file order. An unreadable document goes to shard 0
 WHAT A SHARD DOES NOT SEE: other sessions. A batch pass that joins ACROSS
 sessions without a depends_on edge (resolveDatasetEntities' dataset dedup,
 for one) sees only its shard's share, so its counts are per shard and do not
-simply add up to a full run's. The per-document migration does not depend on
-other sessions.
+simply add up to a full run's.
+
+ONE EXCEPTION, THE SESSION CONTEXT. The per-document migration reads one thing
+from other sessions: a `session_in_a_dataset` names its member session by
+`session_in_a_dataset.session_id`, not by a depends_on edge, and is migrated
+by comparing its `session_reference` with that session's reference
+(DID-matlab jMembershipBodies, did2.convert.sessionReferences; [ingested
+session membership], Jess Haley, 2026-10-26). The membership lives in the
+dataset's session, the member `session` document in its own, so a shard cut
+them apart and carried the membership under carry-069 ("the session is not in
+the batch") where the full run compares it: run 49746838708 carried 29 of
+Soph's 32, all 32 of which equal their session's reference. Joining the
+sessions instead would put Soph's 32 sessions in one group. So every shard
+also gets, in `<out>/<corpus>.session_context/`, a copy of each v1 `session`
+document held by ANOTHER shard; the driver hands them to v1_to_v2 as
+'SessionContext', which indexes their references and migrates nothing from
+them. They are not in the shard's documents, its counts or its manifest's
+`kept_files`; the manifest says how many there are (`session_context_docs`).
 
 DENOMINATORS FIRST: the corpus, its sessions and groups, every shard's load,
 then what shard K holds.
@@ -40,6 +56,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -111,6 +128,9 @@ def build_manifest(corpus, index, n_shards, k):
     kept = set(kept_sessions)
     kept_files = sorted([f for f, rec in docs.items() if rec[2] in kept]
                         + (list(unreadable) if k == 0 else []))
+    # every v1 `session` document another shard holds (SESSION CONTEXT above)
+    context_files = sorted(f for f, rec in docs.items()
+                           if rec[1] == "session" and rec[2] not in kept)
     by_class, holders = {}, {}
     for f, (_, c, s, _) in docs.items():
         row = by_class.setdefault(c, {"class_name": c, "docs_in_corpus": 0,
@@ -149,9 +169,24 @@ def build_manifest(corpus, index, n_shards, k):
         # In OTHER shards, not lost: the union of the shards is the corpus.
         "classes_in_other_shards_only": sorted(set(classes) - set(covered)),
         "kept_files_sha256": digest,
+        "session_context_docs": len(context_files),
         "by_class": [by_class[c] for c in sorted(by_class)],
         "kept_files": kept_files,
+        "session_context_files": context_files,
     }
+
+
+def write_session_context(src, out_root, corpus, files):
+    """Copy FILES (v1 `session` documents of other shards) to
+    <out_root>/<corpus>.session_context/; the folder is always written, empty
+    when there are none, so the driver can tell "none" from "not cut"."""
+    dest = os.path.join(out_root, corpus + ".session_context")
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    os.makedirs(dest)
+    for f in files:
+        shutil.copyfile(os.path.join(src, f), os.path.join(dest, f))
+    return dest
 
 
 def render(m):
@@ -168,6 +203,8 @@ def render(m):
       % (m["shard_index"], m["docs_kept"], m["docs_in_corpus"], m["sessions_kept"],
          m["sessions_in_corpus"], m["classes_covered"], m["classes_in_corpus"]))
     p("kept-files sha256: %s" % m["kept_files_sha256"])
+    p("SESSION CONTEXT: %d v1 session document(s) of other shards, indexed for "
+      "their references only (not migrated, not counted)" % m["session_context_docs"])
     p("sessions: %s" % ", ".join(s or "(no session_id)" for s in m["sessions"]))
     return "\n".join(out)
 
@@ -204,8 +241,11 @@ def main(argv=None):
         print("ERROR: shard %d holds 0 documents (%d group(s) for %d shard(s))"
               % (a.index, m["session_groups"], a.shards), file=sys.stderr)
         return 2
+    context = m.pop("session_context_files")
     dest = write_sample(a.src, a.out, a.corpus, m)
     print("wrote %d doc(s) to %s" % (len(m["kept_files"]), dest))
+    cdir = write_session_context(a.src, a.out, a.corpus, context)
+    print("wrote %d session context doc(s) to %s" % (len(context), cdir))
     return 0
 
 

@@ -1,4 +1,4 @@
-function r = layoutRewriteIntegrity(migrated, cache)
+function r = layoutRewriteIntegrity(migrated, cache, contextIds)
 %LAYOUTREWRITEINTEGRITY Integrity of the nested-to-flat rewrite over a
 %   migrated document set. REPORT-ONLY: it never throws on what it finds and
 %   fails nothing.
@@ -25,7 +25,11 @@ function r = layoutRewriteIntegrity(migrated, cache)
 %
 %   EDGES. Every depends_on entry with a non-empty target (its `value`, or
 %   `document_id`) resolves when the target is the id of a document in
-%   MIGRATED (v2 or carried v1).
+%   MIGRATED (v2 or carried v1). R = ...(MIGRATED, CACHE, CONTEXTIDS) also
+%   names ids held by ANOTHER SHARD of a sharded corpus run (the session
+%   context; did2.convert.v1_to_v2 result.session_context.session_ids): an
+%   edge to one is counted `context_resolved`, neither resolved nor
+%   unresolved. 0 when none is given.
 %
 %   R's fields, denominators first: documents_inspected, unreadable,
 %   carried_v1, v2_documents, layout, then rewrite (struct, or a
@@ -38,6 +42,9 @@ function r = layoutRewriteIntegrity(migrated, cache)
 %   See also did2.unittest.helpers.flatDocument, did2.validate.references.
 if nargin < 2 || isempty(cache)
     cache = did2.schema.cache.shared();
+end
+if nargin < 3
+    contextIds = {};
 end
 if ~iscell(migrated)
     migrated = num2cell(migrated);
@@ -90,7 +97,11 @@ r.class_counts = cc;
 
 % ---- every edge resolves ----------------------------------------------------
 e = struct();
-e.after = edgeCensus(flatV2, idSet);
+ctxSet = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for k = 1:numel(contextIds)
+    if ~isempty(contextIds{k}); ctxSet(char(contextIds{k})) = true; end
+end
+e.after = edgeCensus(flatV2, idSet, ctxSet);
 r.edges = e;
 end
 
@@ -118,9 +129,10 @@ counts = accumarray(j(:), 1, [numel(u) 1]);
 c = struct('class_name', reshape(u, 1, []), 'count', reshape(num2cell(counts), 1, []));
 end
 
-function e = edgeCensus(docs, idSet)
+function e = edgeCensus(docs, idSet, ctxSet)
 e = struct('documents', numel(docs), 'edges', 0, 'empty_targets', 0, ...
-    'resolved', 0, 'unresolved', 0, 'unreadable', 0, 'sample', {{}});
+    'resolved', 0, 'context_resolved', 0, 'unresolved', 0, 'unreadable', 0, ...
+    'sample', {{}});
 for k = 1:numel(docs)
     d = docs{k};
     deps = fieldOr(d, 'depends_on');
@@ -144,6 +156,8 @@ for k = 1:numel(docs)
             e.empty_targets = e.empty_targets + 1;
         elseif isKey(idSet, t)
             e.resolved = e.resolved + 1;
+        elseif isKey(ctxSet, t)
+            e.context_resolved = e.context_resolved + 1;   % another shard holds it
         else
             e.unresolved = e.unresolved + 1;
             e.sample = addSample(e.sample, d, sprintf('%s -> %s', char(fieldOr(x, 'name')), t));
