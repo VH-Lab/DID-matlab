@@ -12,6 +12,11 @@ function v2Body = treatment(preBody)
 %       a term that states its number's kind (termNumberKind; e.g.
 %           EMPTY:0000199, a duration in hours) -> a manipulation of that
 %           value kind, valued by the number;
+%       an eye-opening term (did2.convert.eyeOpeningTerm; [eye opening is
+%           timed], Jess Haley, 2026-12-16) -> natural: a term `observation`
+%           of the subject; premature: a term `manipulation` of it; a number
+%           and a `manipulation_id` link held in the migration report as
+%           carried fields (carry-220, carry-221);
 %       a ChEBI substance node -> routed by its recorded location
 %           (jTreatmentRoute, [treatment routes by location]); a v1 treatment
 %           records none, so it is carried (needs_mapping, carry-023,
@@ -90,7 +95,15 @@ block = preBody.treatment;
 % typed in its `group` column, and only the link to the group's first row is
 % stored). The register row is carry-108.
 groupLink = did2.convert.v1read.readDependsOn(preBody, 'Name', '^manipulation_id$');
+groupId = '';
 if ~isempty(groupLink) && ~isempty(groupLink(1).document_id)
+    groupId = char(groupLink(1).document_id);
+end
+% [eye opening is timed] (Decided by Jess Haley, 2026-12-16): an eye-opening
+% treatment migrates, its group link included (eyeOpening, below)
+[eyeNode, eyeKind] = did2.convert.eyeOpeningTerm( ...
+    jGetCharAny(block, {'ontologyName', 'ontology_name'}));
+if ~isempty(groupId) && isempty(eyeKind)
     % carry-register: carry-108
     v2Body = carryAsV1(preBody, sprintf(['[carry-108] needs_mapping: its manipulation_id ' ...
         'links it to treatment group %s; the dataset''s import decides what the ' ...
@@ -149,6 +162,18 @@ if ~isempty(anchorWhy)
     did2.convert.reportNote('carried_as_v1', char(preBody.document_class.class_name), ...
         char(did2.document.idOf(preBody)), regexprep(anchorWhy, '^\[time model\]', '[carry-193]'));
     v2Body = {preBody};
+    return;
+end
+
+% --- an eye opening ([eye opening is timed], Jess Haley, 2026-12-16) ------
+if ~isempty(eyeKind)
+    if curieValue
+        % carry-register: carry-176
+        v2Body = carryAsV1(preBody, curieCarryWhy(strValue));
+        return;
+    end
+    v2Body = eyeOpening(preBody, eyeNode, eyeKind, label, numValue, notesText, ...
+        groupId, anchor);
     return;
 end
 
@@ -249,6 +274,54 @@ function [docs, unplaced] = makeSubstanceManipulation(preBody, variable, notesTe
 chem = struct('substance', variable, 'source_value', [], 'source_unit', '');
 [docs, ~, unplaced] = jTreatmentBodies(preBody, variable, chem, [], anchorId, ...
     'Notes', notesText, 'Conditions', numberCondition);
+end
+
+function docs = eyeOpening(preBody, eyeNode, eyeKind, label, numValue, notesText, groupId, anchor)
+% [eye opening is timed] (Decided by Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md): "a natural eye opening is a timed
+% observation of the animal; a premature eye opening is a timed manipulation
+% of the animal; a premature eye opening's unexplained number is carried as
+% needs_mapping for a dataset import to name, and the document itself
+% migrates; the four terms are registered and the old ids read as their new
+% ones" (did2.convert.eyeOpeningTerm). The statement is about the treatment's
+% subject, on the treatment's anchor (jTreatmentAnchor: the recorded onset,
+% else the session), and keeps the v1 id. Its term is both the variable and
+% the term value, as a stimulator manipulation's is (resolveEpochProbemap
+% mkManipulation).
+%
+% A number (a finite numeric_value; the premature ones' 25, which the document
+% does not explain) is not written into the statement: the treatment's
+% `numeric_value` is held in the run's migration report as a carried field
+% (carry-220). A `manipulation_id` group link (table2treatment's group,
+% [treatment groups are a dataset decision]) is held there too (carry-221):
+% what the lab's group means stays the dataset's to say.
+docId = char(did2.document.idOf(preBody));
+term = jOntologyTerm(eyeNode, label);
+direction = 'observation';
+if strcmp(eyeKind, 'premature')
+    direction = 'manipulation';
+end
+docs = {jStatement(preBody, direction, jSubjectOf(preBody), term, term, ...
+    'TimeReferenceIds', {did2.document.idOf(anchor)}, 'Notes', notesText, ...
+    'Id', docId, 'ValueKind', 'term'), anchor};
+did2.convert.migrationReport('placedField', docId, 'treatment.numeric_value');
+did2.convert.migrationReport('placedField', docId, 'depends_on manipulation_id');
+if ~isempty(numValue) && isnumeric(numValue) && isfinite(double(numValue(1)))
+    % carry-register: carry-220
+    did2.convert.migrationReport('carriedField', docId, 'treatment', ...
+        'treatment.numeric_value', double(numValue(1)), '[carry-220]', ...
+        sprintf(['needs_mapping: the %s eye opening states the number %s, which ' ...
+        'the document does not explain; a dataset import names it ([eye opening ' ...
+        'is timed])'], eyeKind, num2str(double(numValue(1)), 17)));
+end
+if ~isempty(groupId)
+    % carry-register: carry-221
+    did2.convert.migrationReport('carriedField', docId, 'treatment', ...
+        'depends_on manipulation_id', groupId, '[carry-221]', ...
+        ['needs_mapping: its manipulation_id links it to treatment group ' groupId ...
+        '; the dataset''s import decides what the group means ([treatment ' ...
+        'groups are a dataset decision])']);
+end
 end
 
 function why = curieCarryWhy(strValue)

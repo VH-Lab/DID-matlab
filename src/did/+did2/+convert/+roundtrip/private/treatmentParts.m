@@ -6,7 +6,9 @@ function p = treatmentParts(bodies)
 %   (did2.convert.migrators_j: jTreatmentBodies, jDoseBodies,
 %   jTreatmentAnchor). Roles, each found by the edge that names it:
 %
-%     manip       the `manipulation` (the first one; it keeps the v1 id)
+%     manip       the `manipulation` (the first one; it keeps the v1 id), or,
+%                 when none was emitted, a natural eye opening's `observation`
+%                 ([eye opening is timed]; did2.convert.eyeOpeningTerm)
 %     kind        its value kind (did2.convert.statementKind): 'dose',
 %                 'formulation' (an immersion), 'term', 'time', ...
 %     anchor      the time reference its first `time_reference_id` names
@@ -50,6 +52,22 @@ for k = 1:n
         p.manip = bodies{k};
         used(k) = true;
         break;
+    end
+end
+if isempty(p.manip)
+    % a natural eye opening is an `observation` ([eye opening is timed], Jess
+    % Haley, 2026-12-16): the observation whose variable is an eye-opening
+    % term plays the manipulation's role
+    for k = 1:n
+        if strcmp(classNameOf(bodies{k}), 'observation')
+            [node, ~] = termParts(getIn(did2.document.blockOf(bodies{k}, 'statement'), 'variable'));
+            [~, eyeKind] = did2.convert.eyeOpeningTerm(node);
+            if ~isempty(eyeKind)
+                p.manip = bodies{k};
+                used(k) = true;
+                break;
+            end
+        end
     end
 end
 if isempty(p.manip)
