@@ -112,6 +112,35 @@ class ShardCorpus(unittest.TestCase):
             self.assertEqual(run(["--corpus", "X", "--src", src, "--out", out,
                                   "--shards", "2", "--index", "0"])[0], 2)
 
+    def test_each_shard_gets_the_session_documents_of_the_others(self):
+        # a membership in the dataset's session D names its member session by
+        # session_in_a_dataset.session_id (no depends_on): each shard gets a
+        # copy of the v1 `session` documents the other shards hold, so the
+        # membership is compared with its session's reference as in a full run
+        docs = ([doc("s%d" % k, "session", "M%d" % k) for k in range(3)]
+                + [doc("x%d" % k, "c1", "M%d" % k) for k in range(3)]
+                + [doc("sd", "session", "D")]
+                + [doc("m%d" % k, "session_in_a_dataset", "D") for k in range(3)])
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as out:
+            corpus(src, docs)
+            sessions_everywhere = {"s0.json", "s1.json", "s2.json", "sd.json"}
+            for k in range(3):
+                o = os.path.join(out, str(k))
+                rc, text = run(["--corpus", "X", "--src", src, "--out", o,
+                                "--shards", "3", "--index", str(k)])
+                self.assertEqual(rc, 0, text)
+                kept = set(os.listdir(os.path.join(o, "X")))
+                ctx = set(os.listdir(os.path.join(o, "X.session_context")))
+                with open(os.path.join(o, "X.sample.json")) as fh:
+                    m = json.load(fh)
+                # context: exactly the session documents this shard does not hold
+                self.assertEqual(ctx, sessions_everywhere - kept)
+                self.assertFalse(ctx & kept)
+                self.assertEqual(m["session_context_docs"], len(ctx))
+                self.assertNotIn("session_context_files", m)
+                self.assertEqual(m["docs_kept"], len(kept))   # not counted
+                self.assertIn("SESSION CONTEXT: %d" % len(ctx), text)
+
 
 if __name__ == "__main__":
     unittest.main()

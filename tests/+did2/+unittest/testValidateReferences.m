@@ -89,6 +89,43 @@ report = did2.validate.references({doc}, 'KnownIds', {ghostId});
 verifyEqual(testCase, report.orphan_count, 0);
 end
 
+% ---- ContextIds: ids another shard holds (a sharded run's session context) ----
+
+function testNoContextReportsZeroContext(testCase)
+doc = makeDemoA('child');
+doc = setDependsOn(doc, 'ghost_id', 'deadbeefdeadbeef_0000111122223333');
+report = did2.validate.references({doc});
+verifyEqual(testCase, report.context_ids, 0);
+verifyEqual(testCase, report.context_resolved_count, 0);
+verifyEqual(testCase, report.orphan_count, 1, 'without context it is an orphan');
+end
+
+function testContextIdIsCountedApartNotAsAnOrphan(testCase)
+parent = makeDemoA('parent');
+child = makeDemoA('child');
+ctxId = 'deadbeefdeadbeef_0000111122223333';
+child = setDependsOn(child, {'parent_id', 'session_id', 'missing_id'}, ...
+    {did2.document.idOf(parent), ctxId, 'ccccccccccccccccc_0000111122223333'});
+report = did2.validate.references({parent, child}, 'ContextIds', {ctxId});
+verifyEqual(testCase, report.edges_examined, 3);
+verifyEqual(testCase, report.context_ids, 1);
+verifyEqual(testCase, report.context_resolved_count, 1);
+verifyEqual(testCase, report.context_resolved(1).edge_name, 'session_id');
+verifyEqual(testCase, report.context_resolved(1).edge_document_id, ctxId);
+verifyEqual(testCase, report.orphan_count, 1, 'an id in no shard is still an orphan');
+verifyEqual(testCase, report.orphans(1).edge_name, 'missing_id');
+end
+
+function testABatchIdIsResolvedBeforeContext(testCase)
+parent = makeDemoA('parent');
+child = makeDemoA('child');
+pid = did2.document.idOf(parent);
+child = setDependsOn(child, 'parent_id', pid);
+report = did2.validate.references({parent, child}, 'ContextIds', {pid});
+verifyEqual(testCase, report.context_resolved_count, 0);
+verifyEqual(testCase, report.orphan_count, 0);
+end
+
 % ---- database lookup ----
 
 function testDatabaseResolvesOrphanFromPriorBatch(testCase)

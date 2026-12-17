@@ -3883,6 +3883,27 @@ class TestReferenceIntegrity(DigestCase):
         self.assertLess(edges, orphans)
         self.assertIn("2  x.subject_id", text)
 
+    def test_edges_resolved_in_another_shard_print_their_own_count(self):
+        # a sharded run's session context: an edge to a session another shard
+        # holds is not an orphan and is not hidden either; an older report
+        # without the field prints absent, never 0
+        self.write("Shard", self.with_block("Shard", {
+            "total_docs": 12, "edges_examined": 40, "orphan_count": 0,
+            "context_resolved_count": 29, "context_ids": 30, "orphans": []}))
+        self.write("Old", self.with_block("Old", {
+            "total_docs": 5, "edges_examined": 9, "orphan_count": 0,
+            "orphans": []}))
+        text, failed = self.run_digest()
+        self.assertEqual(failed, [])
+        label = "edge(s) RESOLVED IN ANOTHER SHARD (session context; not orphans)"
+        self.assertRegex(text, r"\s29\s+" + re.escape(label))
+        self.assertRegex(text, r"\(absent\)\s+" + re.escape(label))
+        # the rollup does not sum a count one report lacks
+        rollup = text[text.index("THE SECOND HALF OF THE '0 quarantine + 0"):]
+        rollup = rollup[:rollup.index("addends -- `edges_examined`")]
+        self.assertRegex(rollup, r"\(absent\)\s+" + re.escape(label))
+        self.assertNotRegex(rollup, r"\s29\s+" + re.escape(label))
+
     def test_the_block_is_found_BY_SHAPE_whatever_the_key_is_called(self):
         # Nothing is persisted yet, so no key name is settled. Guessing one
         # and reporting ABSENT when the guess missed is the demo_ndi failure:

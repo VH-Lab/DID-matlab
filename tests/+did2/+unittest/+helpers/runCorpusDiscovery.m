@@ -151,9 +151,34 @@ restoreCollect = onCleanup(@() did2.build.unregisteredTerms('-collect', prevColl
 did2.convert.migrationReport('begin');
 endReport = onCleanup(@() did2.convert.migrationReport('end')); %#ok<NASGU>
 
+% THE SESSION CONTEXT of a sharded run (tools/shard_corpus.py): the v1
+% `session` documents the other shards hold, indexed for their references
+% only, so a session_in_a_dataset is compared with its member session as in
+% the full run instead of carried under carry-069 because the shard cut the
+% two apart. Printed first, 0 included; none for a full or sampled run.
+sessionContext = {};
+sampleRoot = getenv('DID_CORPUS_SAMPLE_DIR');
+if isempty(options.CorpusDir) && ~isempty(strtrim(sampleRoot))
+    ctxDir = fullfile(sampleRoot, [innerDir '.session_context']);
+    if isfolder(ctxDir)
+        ctxFiles = dir(fullfile(ctxDir, '*.json'));
+        sessionContext = cell(1, numel(ctxFiles));
+        for k = 1:numel(ctxFiles)
+            sessionContext{k} = fileread(fullfile(ctxFiles(k).folder, ctxFiles(k).name));
+        end
+        fprintf(['  %s session context: %d v1 session document(s) of other shards ' ...
+                 '(references only; not migrated, not counted)\n'], corpusName, ...
+            numel(sessionContext));
+    end
+end
+
 did2.unittest.helpers.progressLine('%s: %d v1 document(s) read; did2.convert.v1_to_v2: start', corpusName, numel(bodies));
 result = did2.convert.v1_to_v2(bodies, 'Validate', true, ...
-    'TargetVersion', options.TargetVersion);
+    'TargetVersion', options.TargetVersion, 'SessionContext', sessionContext);
+% the ids of the context's sessions (none in a full or sampled run), read
+% here before any batch pass rebuilds `result`: the reference sweep below
+% counts an edge to one as resolved in another shard, never as an orphan
+contextSessionIds = result.session_context.session_ids;
 
 % The probe-map census v1_to_v2 indexed (did2.convert.probemapSubjects), read
 % before any later pass resets it: how many v1 elements the batch holds, how
@@ -759,7 +784,8 @@ did2.unittest.helpers.progressLine('did2.validate.references: start');
 refRep = [];
 refErrMsg = '';
 try
-    refRep = did2.validate.references(result.migrated);
+    refRep = did2.validate.references(result.migrated, ...
+        'ContextIds', contextSessionIds);
 catch refReportErr
     refErrMsg = refReportErr.message;
     fprintf('reference report skipped: %s\n', refErrMsg);
@@ -781,7 +807,8 @@ result.reference_integrity = ...
 did2.unittest.helpers.progressLine('layout rewrite integrity: start');
 try
     result.layout_rewrite_integrity = ...
-        did2.unittest.helpers.layoutRewriteIntegrity(result.migrated);
+        did2.unittest.helpers.layoutRewriteIntegrity(result.migrated, [], ...
+        contextSessionIds);
     li = result.layout_rewrite_integrity;
     fprintf(['layout rewrite integrity (REPORT-ONLY): %d doc(s) inspected, %d v2, ' ...
         '%d carried v1, loaded layout %s\n'], li.documents_inspected, li.v2_documents, ...
@@ -799,9 +826,10 @@ try
     else
         fprintf('  rewrite: NOT MEASURED (%s)\n', li.rewrite.not_measured);
     end
-    fprintf('  edges after: %d, %d resolved, %d unresolved, %d empty\n', ...
-        li.edges.after.edges, li.edges.after.resolved, li.edges.after.unresolved, ...
-        li.edges.after.empty_targets);
+    fprintf(['  edges after: %d, %d resolved, %d resolved in another shard ' ...
+        '(session context), %d unresolved, %d empty\n'], ...
+        li.edges.after.edges, li.edges.after.resolved, li.edges.after.context_resolved, ...
+        li.edges.after.unresolved, li.edges.after.empty_targets);
 catch liErr
     result.layout_rewrite_integrity = struct('audit_failed', liErr.message);
     fprintf('layout rewrite integrity NOT MEASURED: %s\n', liErr.message);
@@ -1114,6 +1142,16 @@ end
 if ~isempty(refRep)
     fprintf('\n--- reference integrity (%s): %d orphan(s) of %d edges ---\n', ...
         corpusName, refRep.orphan_count, refRep.edges_examined);
+    % edges to a session another shard holds (the session context): their
+    % own line, 0 included, so a sharded run never hides them in "resolved"
+    fprintf(['  %d edge(s) resolved in ANOTHER SHARD (session context: %d ' ...
+        'session id(s) not in this shard); not orphans\n'], ...
+        refRep.context_resolved_count, refRep.context_ids);
+    [ctxNames, ctxCounts] = ...
+        did2.unittest.helpers.aggregateOrphans(refRep.context_resolved);
+    for i = 1:numel(ctxNames)
+        fprintf('  %6d  %s (resolved in another shard)\n', ctxCounts(i), ctxNames{i});
+    end
     [orphNames, orphCounts] = ...
         did2.unittest.helpers.aggregateOrphans(refRep.orphans);
     for i = 1:numel(orphNames)
