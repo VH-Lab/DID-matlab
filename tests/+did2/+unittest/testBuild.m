@@ -1786,3 +1786,33 @@ function t = reg(name)
 % did_v2_go_forward_class_audit.md)
 t = did2.unittest.helpers.registeredTerm(name);
 end
+
+function testAStatementTakesAnOptionalDisplayName(testCase)
+% did-schema [statements have a display name] (Jess Haley, 2026-12-16,
+% did-schema#597): every statement may carry `name`, a display name for
+% people with entity.name's meaning. 'Name' writes it where the schema in use
+% declares it; on a schema from before the decision it is written as the
+% notes, and refused beside 'Notes'. Without 'Name' there is no `name`.
+mk = @(varargin) did2.build.statement('observation', newId(), reg('voltage'), ...
+    did2.build.valueCell('voltage', 0.01), 'TimeReferenceIds', {newId()}, ...
+    'SessionId', testCase.TestData.sid, 'ValueKind', 'voltage', varargin{:});
+own = did2.schema.cache.shared().ownFields('statement');
+if iscell(own)
+    names = cellfun(@(f) char(f.name), own, 'UniformOutput', false);
+else
+    names = arrayfun(@(f) char(f.name), own, 'UniformOutput', false);
+end
+st = did2.document.blockOf(mk(), 'statement');
+verifyFalse(testCase, isfield(st, 'name') && ~isempty(st.name), 'no Name: no name');
+st = did2.document.blockOf(mk('Name', 'brain 7 cleared'), 'statement');
+if any(strcmp(names, 'name'))
+    verifyEqual(testCase, char(st.name), 'brain 7 cleared');
+    verifyTrue(testCase, ~isfield(st, 'notes') || isempty(st.notes));
+    st = did2.document.blockOf(mk('Name', 'n', 'Notes', 'why'), 'statement');
+    verifyEqual(testCase, {char(st.name), char(st.notes)}, {'n', 'why'});
+else
+    verifyEqual(testCase, char(st.notes), 'brain 7 cleared', ...
+        'a schema with no statement name: the notes');
+    verifyError(testCase, @() mk('Name', 'n', 'Notes', 'why'), 'did2:build:unknownField');
+end
+end

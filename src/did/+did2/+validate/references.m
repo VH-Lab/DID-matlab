@@ -20,6 +20,16 @@ function report = references(docs, opts)
 %   that should be treated as resolvable (e.g., IDs from a prior
 %   batch that has not yet been committed).
 %
+%   REPORT = did2.validate.references(..., 'ContextIds', IDS) names ids
+%   held OUTSIDE this batch that the batch was migrated against: the session
+%   entities of a sharded corpus run's other shards (the v1 `session`
+%   documents did2.convert.v1_to_v2 was given as 'SessionContext'; it reports
+%   their ids as result.session_context.session_ids). An edge to one of them
+%   resolves in another shard: it is NOT an orphan and NOT silently resolved
+%   either; it is counted on its own (context_resolved_count) and listed.
+%   An id that is also in the batch (or KnownIds, or the Database) resolves
+%   there first and is not counted as context.
+%
 %   REPORT is a struct with fields:
 %       total_docs       - number of documents inspected
 %       edges_examined   - number of non-empty depends_on edges
@@ -30,6 +40,13 @@ function report = references(docs, opts)
 %                              edge_name       - depends_on[i].name
 %                              edge_document_id - the unresolved id string
 %       orphan_count     - numel(orphans)
+%       context_ids      - number of distinct ContextIds given (0 = none)
+%       context_resolved - struct array, the same fields as `orphans`, one
+%                          per edge that names a ContextIds id and nothing
+%                          in the batch
+%       context_resolved_count - numel(context_resolved). Every examined
+%                          edge is exactly one of: resolved in the batch (or
+%                          KnownIds / Database), context_resolved, orphan.
 %
 %   The function does not throw on orphan edges — it returns a
 %   report so callers can decide how to react (quarantine the batch,
@@ -51,6 +68,7 @@ arguments
     docs
     opts.Database = []
     opts.KnownIds (1,:) cell = {}
+    opts.ContextIds cell = {}
 end
 
 list = normaliseDocList(docs);
@@ -77,8 +95,17 @@ if useDb
     end
 end
 
+contextIds = struct();
+for k = 1:numel(opts.ContextIds)
+    extra = char(opts.ContextIds{k});
+    if ~isempty(extra)
+        contextIds.(idKey(extra)) = true;
+    end
+end
+
 orphans = struct('doc_id', {}, 'doc_class', {}, ...
     'edge_name', {}, 'edge_document_id', {});
+contextResolved = orphans;
 edgesExamined = 0;
 for k = 1:numel(list)
     doc = list{k};
@@ -111,11 +138,17 @@ for k = 1:numel(list)
         if isfield(knownIds, idKey(documentId))
             continue;
         end
-        orphans(end+1) = struct( ...
+        row = struct( ...
             'doc_id',           sourceId, ...
             'doc_class',        sourceClass, ...
             'edge_name',        char(deps{j}.name), ...
-            'edge_document_id', documentId); %#ok<AGROW>
+            'edge_document_id', documentId);
+        if isfield(contextIds, idKey(documentId))
+            % held by another shard (ContextIds): its own count, not an orphan
+            contextResolved(end+1) = row; %#ok<AGROW>
+        else
+            orphans(end+1) = row; %#ok<AGROW>
+        end
     end
 end
 
@@ -123,7 +156,10 @@ report = struct( ...
     'total_docs',     numel(list), ...
     'edges_examined', edgesExamined, ...
     'orphans',        orphans, ...
-    'orphan_count',   numel(orphans));
+    'orphan_count',   numel(orphans), ...
+    'context_ids',    numel(fieldnames(contextIds)), ...
+    'context_resolved', contextResolved, ...
+    'context_resolved_count', numel(contextResolved));
 end
 
 function list = normaliseDocList(docOrList)

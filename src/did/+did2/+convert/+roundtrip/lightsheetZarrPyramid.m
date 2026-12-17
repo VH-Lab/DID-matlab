@@ -15,7 +15,7 @@ function [v1, spec] = lightsheetZarrPyramid(bodies)
 %     depends_on subject_id              the observation's entity_id
 %     depends_on element_id              its instrument_id
 %     depends_on source_file_id          its transient source_file_id edge
-%     label                              its notes, whole
+%     label                              its name, whole (its notes before did-schema#597)
 %     pyramid_name, pyramid_type         the run's migration report's carried
 %                                        fields (carry-208, carry-209), with
 %                                        or without a source; no notes are
@@ -85,8 +85,20 @@ else
     end
 end
 
-% ---- the label (the notes), then the NGFF name and type ---------------------
-label = textOf(findField(obs, 'notes'));
+% ---- the label (the name), then the NGFF name and type ----------------------
+% [statements have a display name] (Jess Haley, 2026-12-16, did-schema#597):
+% the label is the observation's `name`; read its notes when it has no name
+% (migrated on a schema from before the decision)
+% (the statement's own field: a depth-first search would find the variable's
+% term name)
+st = did2.document.blockOf(obs, 'statement');
+label = '';
+if isstruct(st) && isfield(st, 'name')
+    label = textOf(st.name);
+end
+if isempty(label)
+    label = textOf(findField(obs, 'notes'));
+end
 % [notes are not storage] (Jess Haley, 2026-12-11) and [notes are not storage
 % covers every notes field] (Jess Haley, 2026-12-15): the NGFF name and type
 % are the carried fields the migrator listed in the run's migration report
