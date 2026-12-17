@@ -38,6 +38,14 @@ function doc = statement(leafClass, subjectId, variable, value, options)
 %                         did2.build.datumType)
 %     'SourceDatumType'   the source's own type name
 %     'DataBody'          logical: the value is stored in a body
+%     'Name'              char: the statement's display name, for people
+%                         (did-schema [statements have a display name], Jess
+%                         Haley, 2026-12-16: same meaning as `entity.name`;
+%                         need not be unique, not an identifier). On a schema
+%                         from before that decision, which declares no
+%                         statement `name`, it is written as `notes` when no
+%                         'Notes' is given (the shape writers used until then),
+%                         and refused beside 'Notes'
 %     'Notes'             char
 %     'ValueKind'         with LEAFCLASS a DIRECTION ('observation', 'assertion',
 %                         'manipulation', 'calculation'): the value-kind mixin
@@ -98,6 +106,7 @@ arguments
     options.DatumType = ''
     options.SourceDatumType = ''
     options.DataBody = []
+    options.Name = ''
     options.Notes = ''
     options.Fields (1,1) struct = struct()
     options.TimeReferenceIds = {}
@@ -136,6 +145,20 @@ fields.(dataTypeField) = options.DatumType;
 fields.(['source_' dataTypeField]) = options.SourceDatumType;
 fields.data_body = options.DataBody;
 fields.notes = options.Notes;
+if ~isAbsent(options.Name)
+    if statementHasName(options.SchemaCache)
+        fields.name = options.Name;
+    elseif isAbsent(options.Notes)
+        % a schema from before [statements have a display name] (did-schema
+        % #597): the name rides in notes, as it did until then
+        fields.notes = options.Name;
+    else
+        error('did2:build:unknownField', ...
+            ['The schema in use declares no statement `name` (did-schema ' ...
+             '[statements have a display name]); ''Name'' cannot be ' ...
+             'written beside ''Notes''.']);
+    end
+end
 fields = dropAbsent(fields);
 
 shape = methodShape(options.SchemaCache);
