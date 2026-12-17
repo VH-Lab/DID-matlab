@@ -120,6 +120,19 @@ function result = v1_to_v2(v1Bodies, options)
 %                      (did2.convert.unitQualityLabels; [sorted units are
 %                      cells or groups], Jess Haley, 2026-10-26). The batch's
 %                      own neuron_extracellular documents are read anyway.
+%     SessionContext   (cell, default {}) - v1 `session` documents (structs
+%                      or JSON text) of sessions NOT in this batch, indexed by
+%                      did2.convert.sessionReferences beside the batch's own,
+%                      so a session_in_a_dataset naming one is compared with
+%                      its reference as in a run that holds it ([ingested
+%                      session membership], Jess Haley, 2026-10-26). Nothing
+%                      else reads them; they are not migrated or counted. A
+%                      sharded corpus run passes the other shards' sessions
+%                      (tools/shard_corpus.py, SESSION CONTEXT).
+%                      result.session_context reports them: `documents`
+%                      (how many were passed) and `session_ids` (the ids
+%                      of those sessions not in the batch; an edge to one
+%                      is resolved in another shard, not an orphan).
 %     Audits           (1,1 logical, default true) - run the report-only
 %                      census instruments over the batch (silentLoss,
 %                      fileList, timeReferenceFamilies) into
@@ -172,6 +185,7 @@ arguments
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
     options.Audits (1,1) logical = true
     options.UnitQualityLabels cell = {}
+    options.SessionContext cell = {}
     options.V1FileReader = []
 end
 
@@ -299,6 +313,17 @@ did2.convert.tuningBatchIndex('load', bodies);
 % membership], Jess Haley, 2026-10-26).
 did2.convert.sessionReferences('reset');
 did2.convert.sessionReferences('load', bodies);
+% sessions of other shards (SessionContext above): their references only
+did2.convert.sessionReferences('load', options.SessionContext);
+% ...and their ids, minus the batch's own sessions: a membership converted
+% through the context names a session entity only another shard holds, and
+% the reference sweep counts that edge as resolved in another shard, by its
+% own count, not as an orphan (result.session_context; did2.validate.references
+% 'ContextIds'). Empty for a whole-dataset run (NDI's ndi.migrate.local
+% passes no context).
+contextSessionIds = setdiff(did2.convert.sessionReferences('ids', options.SessionContext), ...
+    did2.convert.sessionReferences('ids', bodies), 'stable');
+contextSessionIds = reshape(contextSessionIds, 1, []);
 % The single/multi label each sorted unit's sorting run gives it (the
 % `quality_label` of the neuron_extracellular naming it), read by
 % migrators_j.element ([sorted units are cells or groups], Jess Haley,
@@ -1152,6 +1177,10 @@ result = struct();
 result.migrated = migrated;
 result.quarantine = quarantine;
 result.passthrough = passthrough;
+% THE SESSION CONTEXT (option SessionContext): always present, 0 included,
+% so a run with none and a run that never reported one read differently
+result.session_context = struct('documents', numel(options.SessionContext), ...
+    'session_ids', {contextSessionIds});
 % [whole-batch round trip] (Decided by Jess Haley, 2026-10-27, did-schema
 % V_eta_go_forward_class_audit.md): what each source became, by id, so
 % did2.convert.roundtrip.batch can take the FINAL batch (after every batch
@@ -1311,9 +1340,10 @@ end
 if options.CheckReferences
     if ~isempty(options.ReferenceDatabase)
         result.references = did2.validate.references(migrated, ...
-            'Database', options.ReferenceDatabase);
+            'Database', options.ReferenceDatabase, 'ContextIds', contextSessionIds);
     else
-        result.references = did2.validate.references(migrated);
+        result.references = did2.validate.references(migrated, ...
+            'ContextIds', contextSessionIds);
     end
 end
 

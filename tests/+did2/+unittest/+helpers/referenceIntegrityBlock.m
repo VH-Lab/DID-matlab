@@ -81,4 +81,19 @@ block.orphan_rows = rows;
 block.orphans_shown = shown;
 block.orphan_sample_cap = sampleCap;
 block.orphans = refRep.orphans(1:shown);
+% EDGES RESOLVED IN ANOTHER SHARD (did2.validate.references 'ContextIds'; a
+% sharded corpus run's session context, tools/shard_corpus.py): not orphans,
+% and not folded into "resolved" either. Their own count and their complete
+% class.edge aggregate, written for every run, 0 included; absent only from a
+% report whose sweep predates the field, which the digest prints as absent.
+if isfield(refRep, 'context_resolved_count')
+    block.context_ids = refRep.context_ids;
+    block.context_resolved_count = refRep.context_resolved_count;
+    [cNames, cCounts] = did2.unittest.helpers.aggregateOrphans(refRep.context_resolved);
+    cRows = struct('key', {}, 'count', {});
+    for k = 1:numel(cNames)
+        cRows(end+1) = struct('key', cNames{k}, 'count', cCounts(k)); %#ok<AGROW>
+    end
+    block.context_resolved_rows = cRows;
+end
 end
