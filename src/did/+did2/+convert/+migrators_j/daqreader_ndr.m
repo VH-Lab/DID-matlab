@@ -167,7 +167,7 @@ end
 end
 
 function tf = isCarried(out)
-%ISCARRIED True unless OUT holds the acquisition_reader daqreader.m builds.
+%ISCARRIED True unless OUT holds the format assertion daqreader.m builds.
 if ~iscell(out); out = {out}; end
 tf = true;
 for k = 1:numel(out)
@@ -179,9 +179,10 @@ for k = 1:numel(out)
             && isfield(b.document_class, 'class_name')
         cn = char(b.document_class.class_name);
     end
-    % a converted reader: its `acquisition_reader`, or, once rigs are
-    % stated, the format assertion that keeps its id (jRigSuccessor)
-    if any(strcmp(cn, {'acquisition_reader', 'assertion'}))
+    % a converted reader: the format assertion that keeps its id
+    % (jRigSuccessor); the `acquisition_reader` it once became is gone
+    % ([configuration shape removed], Jess Haley, 2026-12-15)
+    if strcmp(cn, 'assertion')
         tf = false;
         return;
     end

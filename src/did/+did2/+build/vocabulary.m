@@ -5,8 +5,8 @@ function [node, handles] = vocabulary(kind, handle)
 %   handle HANDLE names in vocabulary KIND, read FIRST from the loaded
 %   schema's bound row whose name is the handle, then from the table below -- 'relation' (directed and
 %   undirected relation names), 'entity_type' (entity.type), 'clock'
-%   (relative_time_reference value.clock and clock_alignment_configuration
-%   clock, the did_clocktype value set) -- or '' when
+%   (relative_time_reference value.clock, the did_clocktype value set) --
+%   or '' when
 %   the handle names no node (a relation with no published term; a row the
 %   loaded schema binds with an empty node) or is not a handle of KIND. HANDLE is the snake_case handle code has always
 %   written ('member_of', 'dataset') or the label ('member of'); case,
@@ -183,8 +183,7 @@ try
                 'clock_alignment', 'relation'};
         case 'clock'
             % a dotted path walks sub-`fields` (value.clock)
-            spec = {'relative_time_reference', 'value.clock'; ...
-                'clock_alignment_configuration', 'clock'};
+            spec = {'relative_time_reference', 'value.clock'};
         otherwise
             % `entity_type` once did-schema renames the entity's `type`
             % ([timestamps, entity_type and text_kind], Jess Haley,

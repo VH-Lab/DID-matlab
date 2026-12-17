@@ -1208,7 +1208,7 @@ POST_PASSES = [
         ("syncrule_names_no_device", "  names matching a system that names no device"),
         ("syncrule_refused_migrator_declined", "device-pair refused: migrator declined after the stamp"),
         ("syncrule_refused_total", "  device-pair refused TOTAL"),
-        ("syncrule_configurations_folded", "clock_alignment_configuration FOLDED (device pair)"),
+        ("syncrule_configurations_folded", "syncrule configuration FOLDED (device pair)"),
         # [a rig's clock belongs to its device] (Jess Haley 2026-11-19): each
         # resolved end names the rig's device entity (no fallback to the
         # system, [unnamed rig is malformed], Jess Haley 2026-11-26)

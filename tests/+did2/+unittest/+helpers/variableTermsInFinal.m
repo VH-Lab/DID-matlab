@@ -3,7 +3,7 @@ function rep = variableTermsInFinal(docs, ix)
 %
 %   REP = did2.unittest.helpers.variableTermsInFinal(DOCS, IX) walks DOCS, a
 %   run's FINAL documents (did2.document, struct or cell of either), and reads
-%   every variable term at every BOUND `variable` slot of V_eta. The eleven
+%   every variable term at every BOUND `variable` slot of V_eta. The ten
 %   slots are the `variable` fields of did-schema `schemas/did_v2/` that carry
 %   a `binding` (read from the class files, 2026-11-30):
 %     statement.variable
@@ -16,7 +16,9 @@ function rep = variableTermsInFinal(docs, ix)
 %     interaction.method.parameters[].variable
 %     migration.method.parameters[].variable
 %     relation.method.parameters[].variable
-%     clock_alignment_configuration.method.parameters[].variable
+%   (an eleventh, `clock_alignment_configuration.method.parameters[].variable`,
+%   went with that class: did-schema [configuration shape removed], Jess
+%   Haley, 2026-12-15; a document still carrying it gets a row of its own)
 %   A `<...>method.parameters[].variable` at any other path is read too (it is
 %   the same entry shape) and gets a row of its own. The fit-model variables
 %   (`model_fit` independent_variables / dependent_variable / coefficients /
@@ -57,7 +59,7 @@ function rep = variableTermsInFinal(docs, ix)
 %     offenders         struct array {name, node, kind, count}, one per
 %                       distinct (name, node) that is empty-node or
 %                       unregistered; kind is 'empty node' or 'unregistered'
-%     slots             struct array, one row per slot, the eleven declared
+%     slots             struct array, one row per slot, the ten declared
 %                       slots first and always present (a slot nothing carries
 %                       reads 0 entries: NOT MEASURED, not "0 unregistered"):
 %                         slot          the slot, as listed above
@@ -294,7 +296,7 @@ end
 end
 
 function d = declaredSlots()
-% {path as collect joins it, slot label, class block} for the eleven bound
+% {path as collect joins it, slot label, class block} for the ten bound
 % `variable` fields of did-schema schemas/did_v2/ ([every variable slot
 % measured before required]).
 d = { ...
@@ -307,9 +309,7 @@ d = { ...
     'method.parameters.variable',              'method.parameters[].variable',              'method'; ...
     'interaction.method.parameters.variable',  'interaction.method.parameters[].variable',  'interaction'; ...
     'migration.method.parameters.variable',    'migration.method.parameters[].variable',    'migration'; ...
-    'relation.method.parameters.variable',     'relation.method.parameters[].variable',     'relation'; ...
-    'clock_alignment_configuration.method.parameters.variable', ...
-        'clock_alignment_configuration.method.parameters[].variable', 'clock_alignment_configuration'};
+    'relation.method.parameters.variable',     'relation.method.parameters[].variable',     'relation'};
 end
 
 function r = newSlot(label)

@@ -85,8 +85,7 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), CLASS)
     v1 = undoOutbound(bodies{1});
     return;
 end
-% the systems the from / to edges name are claimed first; daqParts places
-% the configuration and its software, and finds no role for anything else
+% the stated rule: the device relations it became (statedRule)
 [v1, spec] = statedRule(bodies, ctx);
 end
 
