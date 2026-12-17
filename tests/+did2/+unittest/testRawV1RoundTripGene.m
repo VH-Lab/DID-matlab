@@ -66,7 +66,11 @@ for k = 1:size(f, 1)
     verifyEqual(testCase, char(out.migrated{1}.get('document_class.class_name')), f{k, 3}, ...
         [label ': the raw passthrough keeps the v1 class name']);
     r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyFalse(testCase, r.carried, label);
+    % CHANGED 2026-12-16: pass 1 hands an unchanged v1 document on exactly as
+    % v1 wrote it, stamped did_v1 (Decided by Jess Haley, 2026-12-16 [unchanged
+    % passthroughs are v1 as written]), so the round trip reads it as the v1
+    % source it is (roundtrip.check `carried`), not through the class's inverse.
+    verifyTrue(testCase, r.carried, label);
     did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {});
 end
 end

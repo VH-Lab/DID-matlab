@@ -246,7 +246,11 @@ verifyEqual(testCase, emitted.imageStack_parameters, v1.imageStack_parameters, .
     'the passthrough is the raw v1 source');
 verifyEqual(testCase, emitted.image, v1.image);
 r = did2.convert.roundtrip.check(v1, out.migrated);
-verifyFalse(testCase, r.carried);
+% CHANGED 2026-12-16: pass 1 hands an unchanged v1 document on exactly as
+% v1 wrote it, stamped did_v1 (Decided by Jess Haley, 2026-12-16 [unchanged
+% passthroughs are v1 as written]), so the round trip reads it as the v1
+% source it is (roundtrip.check `carried`), not through the class's inverse.
+verifyTrue(testCase, r.carried);
 verifyRoundTrip(testCase, r, 'subject-less image', {});
 end
 
@@ -329,7 +333,11 @@ for kind = {'image', 'mask', 'closest patch'}
     verifyEqual(testCase, emitted.imageStack_parameters, v1.imageStack_parameters, ...
         [label ': the passthrough is the raw v1 source']);
     r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyFalse(testCase, r.carried, label);
+    % CHANGED 2026-12-16: pass 1 hands an unchanged v1 document on exactly as
+    % v1 wrote it, stamped did_v1 (Decided by Jess Haley, 2026-12-16 [unchanged
+    % passthroughs are v1 as written]), so the round trip reads it as the v1
+    % source it is (roundtrip.check `carried`), not through the class's inverse.
+    verifyTrue(testCase, r.carried, label);
     verifyRoundTrip(testCase, r, label, {});
 end
 end

@@ -84,7 +84,11 @@ for k = 1:numel(f)
     verifyEqual(testCase, char(out.migrated{1}.get('document_class.class_name')), ...
         'fileReference', [label ': the raw passthrough keeps the v1 class name']);
     r = did2.convert.roundtrip.check(v1, out.migrated);
-    verifyFalse(testCase, r.carried, label);
+    % CHANGED 2026-12-16: pass 1 hands an unchanged v1 document on exactly as
+    % v1 wrote it, stamped did_v1 (Decided by Jess Haley, 2026-12-16 [unchanged
+    % passthroughs are v1 as written]), so the round trip reads it as the v1
+    % source it is (roundtrip.check `carried`), not through the class's inverse.
+    verifyTrue(testCase, r.carried, label);
     did2.unittest.helpers.verifyRoundTrip(testCase, r, label, {});
 end
 end
@@ -183,6 +187,11 @@ second = did2.convert.v1_to_v2({rec, f{2}}, 'Validate', true, 'TargetVersion', '
 out = first;
 out.migrated = [first.migrated, second.migrated];
 out.quarantine = [first.quarantine, second.quarantine];
+% the joined batch joins pass 1's per-source records too: since pass 1 hands
+% an unchanged record on stamped did_v1 ([unchanged passthroughs are v1 as
+% written], Jess Haley, 2026-12-16), the stamp alone no longer tells a carried
+% record from a handed-on one, and the fold reads source_outputs
+out.source_outputs = [first.source_outputs, second.source_outputs];
 [out, rep] = did2.convert.foldGenericFiles(out, 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEmpty(testCase, out.quarantine);
 verifyEqual(testCase, rep.store_records_seen, 2);

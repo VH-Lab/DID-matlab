@@ -13,9 +13,12 @@ function [docs, report] = carryUnchangedAsV1(docs, passthrough, sourceBodies)
 %   stays v1: how] (did-schema did_v2_go_forward_class_audit.md): a v1 document
 %   the migration carries through unchanged is stored as a v1 document, stamped
 %   'did_v1' ([document stamps], 2026-10-25); "unchanged" is judged after the
-%   whole pipeline, so pass 1 still emits such a document stamped did_v2 with
-%   its base fields renamed, an in-memory working shape the later steps read
-%   ([no nested v2 governs stored documents], 2026-12-15). NDI-matlab's
+%   whole pipeline. Since Decided by Jess Haley, 2026-12-16 [unchanged
+%   passthroughs are v1 as written], pass 1 already emits such a document
+%   exactly as v1 wrote it, stamped did_v1 (before, it was stamped did_v2 with
+%   its base fields renamed), so for one still unchanged here the replacement
+%   below is the body it already is; what this step still decides is which
+%   recorded documents a later step changed. NDI-matlab's
 %   ndi.migrate.internal.carryUnchangedAsV1 does this at the end of
 %   ndi.migrate.local; this is the same step for a pipeline that ends on the
 %   DID side (did2.convert.fromV1Database, and tests that store the fixture

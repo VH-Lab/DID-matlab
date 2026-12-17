@@ -135,8 +135,9 @@ for k = 1:numel(bodies)
         userIdx(end+1) = k; %#ok<AGROW>
     end
 end
+bodyIds = baseIds(bodies);   % read once: hasSpikeInput looks inputs up by id
 for k = userIdx
-    [spiking(end+1), obsAt] = hasSpikeInput(bodies{k}, bodies, ctx); %#ok<AGROW>
+    [spiking(end+1), obsAt] = hasSpikeInput(bodies{k}, bodies, ctx, bodyIds); %#ok<AGROW>
     used(obsAt) = true;   % the spike-times observation read for it
 end
 % ... and, in the whole batch, the responses of other sources (CTX)
@@ -149,7 +150,7 @@ for k = ctxReferrers(ctx, base.id)
         if ~isempty(h)
             harmonics(end+1) = h; %#ok<AGROW>
         end
-        spiking(end+1) = hasSpikeInput(b, {}, ctx); %#ok<AGROW>
+        spiking(end+1) = hasSpikeInput(b, {}, ctx, {}); %#ok<AGROW>
     end
 end
 for k = find(~used)
@@ -232,27 +233,25 @@ end
 
 % ===================== helpers =========================================
 
-function [tf, at] = hasSpikeInput(calc, bodies, ctx)
+function [tf, at] = hasSpikeInput(calc, bodies, ctx, bodyIds)
 %HASSPIKEINPUT Does the response CALC list a spike-times observation
 %   (did2.convert.isSpikeTimesObservation) as an input? AT are the positions
 %   in BODIES of the ones found there (read from CTX otherwise).
 %   A spike-times observation is a unit's train: its subject is a sorted
 %   unit, read from BODIES or CTX ([spike times share one variable, the
 %   subject decides], Jess Haley, 2026-11-30).
+%   BODYIDS are the base ids of BODIES (baseIds), read once by the caller:
+%   reading them here, per input of each response, was responses x inputs x
+%   bodies (VH-Lab/DID-matlab#685).
 tf = false;
 at = [];
-subjectOf = @(sid) subjectDocIn(bodies, ctx, sid);
+subjectOf = @(sid) subjectDocIn(bodies, ctx, sid, bodyIds);
 for id = edgeIds(calc, 'input_id')
-    found = false;
-    for k = 1:numel(bodies)
-        if strcmp(fieldText(did2.document.blockOf(bodies{k}, 'base'), 'id'), id{1})
-            found = true;
-            if did2.convert.isSpikeTimesObservation(bodies{k}, subjectOf)
-                tf = true;
-                at(end+1) = k; %#ok<AGROW>
-            end
-            break;
-        end
+    k = find(strcmp(bodyIds, id{1}), 1);
+    found = ~isempty(k);
+    if found && did2.convert.isSpikeTimesObservation(bodies{k}, subjectOf)
+        tf = true;
+        at(end+1) = k; %#ok<AGROW>
     end
     if ~found && did2.convert.isSpikeTimesObservation(ctxDoc(ctx, id{1}), subjectOf)
         tf = true;
@@ -260,16 +259,23 @@ for id = edgeIds(calc, 'input_id')
 end
 end
 
-function b = subjectDocIn(bodies, ctx, id)
-% the document of base.id ID in BODIES, else in the batch index CTX; []
-b = [];
-for k = 1:numel(bodies)
-    if strcmp(fieldText(did2.document.blockOf(bodies{k}, 'base'), 'id'), id)
-        b = bodies{k};
-        return;
-    end
+function b = subjectDocIn(bodies, ctx, id, bodyIds)
+% the document of base.id ID in BODIES (whose ids are BODYIDS), else in the
+% batch index CTX; []
+k = find(strcmp(bodyIds, id), 1);
+if ~isempty(k)
+    b = bodies{k};
+    return;
 end
 b = ctxDoc(ctx, id);
+end
+
+function ids = baseIds(bodies)
+% the base id of each of BODIES, as hasSpikeInput compared them
+ids = cell(1, numel(bodies));
+for k = 1:numel(bodies)
+    ids{k} = fieldText(did2.document.blockOf(bodies{k}, 'base'), 'id');
+end
 end
 
 function v1 = passedThrough(body)

@@ -1,6 +1,8 @@
 function tf = jFitSymbolsDeclared(className)
 %JFITSYMBOLSDECLARED Does the schema in use declare `symbol` on CLASSNAME's fit
-%   entries (`tuning_curve` or `contrast_sensitivity`: value.model_fit's
+%   entries (`tuning_curve`, or `contrast_sensitivity_calculation`, whose cell
+%   is on the `contrast_sensitivity` kind until the kind retires into it:
+%   value.model_fit's
 %   coefficients, constraints, independent_variables and dependent_variable)?
 %
 %   did-schema adds the field first (Decided by Jess Haley, 2026-12-03,

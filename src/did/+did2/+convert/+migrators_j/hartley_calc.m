@@ -517,6 +517,47 @@ spikeBody = spikeTimesBody(preBody, hrc, leaf);
 if ~isempty(spikeBody)
     bodies{end+1} = spikeBody;
 end
+
+% [receptive field result declared] (Decided by Jess Haley, 2026-12-16,
+% did-schema did_v2_go_forward_class_audit.md; did-schema#591): the class
+% declares its two result planes and their axes (rule
+% `receptive_field_planes`). did2.build checks each statement's half when it
+% builds it; the bodies' half needs the bodies, which only this fold holds, so
+% it is checked here, once the schema in use declares the rule (siblings
+% first). A plane that is not the declared one is refused, never written.
+if schemaDeclaresRule('receptive_field_calculation', 'receptive_field_planes')
+    did2.build.checkReceptiveFieldPlanes(leaf, bodies);
+    did2.build.checkReceptiveFieldPlanes(pValue, bodies);
+end
+end
+
+function tf = schemaDeclaresRule(className, ruleName)
+%SCHEMADECLARESRULE Does the schema in use declare rule RULENAME on CLASSNAME?
+%   The schema the migration registered (did2.schema.migrationCache), else the
+%   shared cache, as jSchemaHasPath asks. False when it cannot be read.
+tf = false;
+try
+    cache = did2.schema.migrationCache();
+    if isempty(cache)
+        cache = did2.schema.cache.shared();
+    end
+    s = cache.getClass(className);
+catch
+    return;
+end
+if ~isstruct(s) || ~isfield(s, 'rules') || isempty(s.rules)
+    return;
+end
+rules = s.rules;
+if isstruct(rules)
+    rules = num2cell(rules);
+end
+for k = 1:numel(rules)
+    if isstruct(rules{k}) && isfield(rules{k}, 'name') && strcmp(char(rules{k}.name), ruleName)
+        tf = true;
+        return;
+    end
+end
 end
 
 function t = planeVariables()

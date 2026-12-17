@@ -202,7 +202,84 @@ verifyEqual(testCase, n, 0);
 verifyEqual(testCase, out, in);
 end
 
+function testAnIndexOfTheBatchReadsAsTheBatch(testCase)
+% VH-Lab/DID-matlab#685: the whole-batch round trip indexes the batch once
+% ('-index') and passes the index for OTHERS; each view reads as it did with
+% the batch itself, including an epoch given back the times framed by it in
+% BODIES and in OTHERS (in that order, each once)
+ep = entity(testCase, 'epoch');
+dev = entity(testCase, 'device');
+dev2 = entity(testCase, 'device');
+ses = entity(testCase, 'session');
+epId = did2.document.idOf(ep);
+tDev = newTime(testCase, struct('start', secs(0), 'end', secs(930.34795)), ...
+    {'frame_id', epId; 'origin_id', epId; 'clock_owner_id', did2.document.idOf(dev)});
+tDev2 = newTime(testCase, struct('start', secs(1), 'end', secs(2)), ...
+    {'frame_id', epId; 'origin_id', epId; 'clock_owner_id', did2.document.idOf(dev2)});
+tSes = newTime(testCase, [], {'frame_id', did2.document.idOf(ses)});
+d0 = 739289.668060123;
+tDate = newTime(testCase, struct('start', dateCell(isoOf(d0))), {'frame_id', epId});
+batch = {ep, dev, dev2, ses, tDev, tDev2, tSes, tDate};
+index = did2.convert.roundtrip.timeReferenceView('-index', batch);
+cases = {{tDev}, {tDate}, {tSes}, {ep, tDev2}, {ep}, {ses, tDev}, {}};
+for c = 1:numel(cases)
+    [a, na] = did2.convert.roundtrip.timeReferenceView(cases{c}, batch);
+    [b, nb] = did2.convert.roundtrip.timeReferenceView(cases{c}, index);
+    verifyEqual(testCase, nb, na, sprintf('case %d: viewed', c));
+    verifyEqual(testCase, b, a, sprintf('case %d: the documents', c));
+end
+% the epoch is given back both device times: its own body's first, then the
+% batch's other one
+[v, ~] = did2.convert.roundtrip.timeReferenceView({ep, tDev2}, index);
+verifyEqual(testCase, edge(v{1}, 'time_reference_id'), ...
+    {did2.document.idOf(tDev2), did2.document.idOf(tDev)});
+end
+
+function testTheViewAgainstAnIndexDoesNotReadTheWholeBatch(testCase)
+% VH-Lab/DID-matlab#685: the round trip views each source's documents against
+% the whole batch; with the batch indexed once, a view's time does not grow
+% with the batch (it grew as sources x documents: 818 s of a 1,031 s round
+% trip on a Soph shard of 28,617 documents). 100 views against an index of
+% 2,000 and of 20,000 documents: the larger may take at most 3x the smaller
+% (plus 0.25 s); re-reading the batch per view takes about 10x.
+ep = entity(testCase, 'epoch');
+dev = entity(testCase, 'device');
+epId = did2.document.idOf(ep);
+t = newTime(testCase, struct('start', secs(0), 'end', secs(1)), ...
+    {'frame_id', epId; 'origin_id', epId; 'clock_owner_id', did2.document.idOf(dev)});
+filler = entity(testCase, 'device');
+times = zeros(1, 2);
+sizes = [2000, 20000];
+for s = 1:2
+    batch = cell(1, sizes(s));
+    for k = 1:sizes(s)
+        batch{k} = withId(filler, sprintf('aaaa%012x_bbbb%012x', k, k));
+    end
+    batch = [batch, {ep, dev, t}]; %#ok<AGROW>
+    index = did2.convert.roundtrip.timeReferenceView('-index', batch);
+    did2.convert.roundtrip.timeReferenceView({t}, index);   % warm up
+    tic;
+    for r = 1:100
+        [~, n] = did2.convert.roundtrip.timeReferenceView({t}, index);
+    end
+    times(s) = toc;
+    verifyEqual(testCase, n, 1, 'the time is viewed');
+end
+verifyLessThan(testCase, times(2), 3 * times(1) + 0.25, sprintf(['100 views took ' ...
+    '%.2f s against %d documents and %.2f s against %d'], times(1), sizes(1), ...
+    times(2), sizes(2)));
+end
+
 % ===================== helpers ==============================================
+
+function d = withId(d, id)
+% D with its id replaced, in either layout
+if isfield(d, 'base') && isstruct(d.base)
+    d.base.id = id;
+else
+    d.id = id;
+end
+end
 
 function c = secs(s)
 c = struct('seconds', s);

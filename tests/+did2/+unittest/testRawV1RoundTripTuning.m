@@ -218,7 +218,7 @@ for renamed = [false true]
     label = sprintf('contrast sensitivity, half_maximum_below declared = %d', renamed);
     want = 'c50';
     other = 'half_maximum_below';
-    if did2.unittest.helpers.schemaDeclares('contrast_sensitivity', ...
+    if did2.unittest.helpers.schemaDeclares('contrast_sensitivity_calculation', ...
             {'value', 'interpolated_values', 'half_maximum_below'})
         [want, other] = deal(other, want);
     end

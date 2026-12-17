@@ -106,7 +106,7 @@ if ischar(rt) && ~isempty(rt)
     % as a tuning curve, a 'mean+F1' one writes no response type; MEANPLUSF1
     % tells jCalculation to name the mean+F1 calculation instead
     [t, h, fromSource] = jResponseType(rt, ...
-        jSchemaHasPath('contrast_sensitivity', {'value', 'harmonic'}), true);
+        jSchemaHasPath(CELL_CLASS(), {'value', 'harmonic'}), true);
     if fromSource
         meanPlusF1 = true;
     else
@@ -157,7 +157,7 @@ function name = halfMaximumName(block)
 % half-maximum point ([one spelling for the half-maximum point]):
 % `half_maximum_below` once did-schema renames it, else `c50`
 name = 'c50';
-if jSchemaHasPath('contrast_sensitivity', {'value', block, 'half_maximum_below'})
+if jSchemaHasPath(CELL_CLASS(), {'value', block, 'half_maximum_below'})
     name = 'half_maximum_below';
 end
 end
@@ -171,13 +171,13 @@ dropped = {};
 fitC50 = halfMaximumName('model_fit');
 % [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03): see
 % NAMED BY TERM in the header
-named = jFitSymbolsDeclared('contrast_sensitivity');
+named = jFitSymbolsDeclared(CELL_CLASS());
 % [contrast fits name their frequency] (Decided by Jess Haley, 2026-12-11,
 % did-schema docs/plans/did_v2_go_forward_class_audit.md): each fit names the
 % spatial frequency it was made at as a `conditions` entry, once the schema in
 % use declares it (siblings first); before, a fit is paired with its frequency
 % by its position in the list only
-nameFrequency = jSchemaHasPath('contrast_sensitivity', {'value', 'model_fit', 'conditions'});
+nameFrequency = jSchemaHasPath(CELL_CLASS(), {'value', 'model_fit', 'conditions'});
 [~, contrast] = did2.convert.tuningFitModels('contrast');
 response = jResponseVariable([]);   % as jCalculation states the variable
 variants = {'RB', 'RBN', 'RBNS'};
@@ -321,4 +321,15 @@ if strcmp(did2.build.numericShape(), 'new')
 else
     c.value = x;
 end
+end
+
+function c = CELL_CLASS()
+% the class whose value cell the schema questions above ask about: the
+% calculation, whose chain holds the cell wherever the schema declares it (on
+% the `contrast_sensitivity` kind the calculation took until Decided by Jess
+% Haley, 2026-12-16 [contrast sensitivity is its calculator's shape], on the
+% calculation itself once the kind retires into it, did-schema#591);
+% jSchemaHasPath reads the cell in the class that declares it, so both
+% schemas answer the same
+c = 'contrast_sensitivity_calculation';
 end

@@ -1399,11 +1399,12 @@ end
 
 function ts = creationTime(body)
 %CREATIONTIME The document's creation time, EITHER VINTAGE.
-%   V_eta renamed `base.datestamp` -> `base.creation_timestamp` (did-schema,
-%   signed 2026-08-13) and the rename is applied OUTBOUND, inside
-%   did2.convert.v1_to_v2 (renameOutboundBaseFields, v1_to_v2.m:272). Every
-%   batch post-pass runs AFTER that, so the bodies reaching this file carry
-%   the NEW key while a pre-migration body carries the old one.
+%   A flat v2 document keeps it at its top level, `creation_timestamp`; a v1
+%   document (carried, or handed on unchanged as v1 wrote it) keeps it as
+%   `base.datestamp`. Pass 1 renames nothing in a v1 `base` any more (Decided
+%   by Jess Haley, 2026-12-16 [unchanged passthroughs are v1 as written];
+%   did-schema#569), so no body reaching this file has a
+%   `base.creation_timestamp`.
 %
 %   Reading only `datestamp` returned '' on every migrated document and the
 %   caller then substituted a default -- a WRONG timestamp on a valid-looking
@@ -1429,16 +1430,9 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
-% serves carried did_v1 documents (`base.datestamp`, did-schema#556); the
-% `base.creation_timestamp` read is an in-memory working shape (did-schema
-% [no nested v2 governs stored documents], Jess Haley, 2026-12-15;
-% flat rewrite: did-schema#569): an emitted body's renamed `base` still
-% reaches it (CI run 49087106465)
-for name = {'creation_timestamp', 'datestamp'}
-    f = name{1};
-    if isfield(body.base, f) && ~isempty(body.base.(f))
-        ts = body.base.(f);
-        return;
-    end
+% a did_v1 document: carried, or handed on unchanged ([unchanged
+% passthroughs are v1 as written])
+if isfield(body.base, 'datestamp') && ~isempty(body.base.datestamp)
+    ts = body.base.datestamp;
 end
 end

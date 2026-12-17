@@ -846,6 +846,21 @@ classdef cache < handle
             %   `mass`, `ph`, `voltage`, ...), else its own field `value`
             %   (today's role field, did-schema `main`). The most derived
             %   kind in the chain wins.
+            %
+            %   A NAMED CALCULATOR THAT TAKES `value` DIRECTLY (a class
+            %   `<name>_calculation` listing `value` among its own
+            %   superclasses) declares its cell under the calculator's name,
+            %   `<name>`, as [one real class per calculator] (Jess Haley,
+            %   2026-12-11) names a calculator's result field: Decided by
+            %   Jess Haley, 2026-12-16 [contrast sensitivity is its
+            %   calculator's shape] moves the retired `contrast_sensitivity`
+            %   kind's field into `contrast_sensitivity_calculation`, which
+            %   takes `value` directly, so stored documents keep their
+            %   `contrast_sensitivity` cell (Waltham-Data-Science/did-schema
+            %   #591). A field named for the class itself, or `value`, is
+            %   still read first. On a schema where the class takes the kind
+            %   (did-schema `main` before #591) the kind's own field is found
+            %   as before, so the same documents read on both.
             arguments
                 obj
                 className (1,:) char
@@ -879,6 +894,19 @@ classdef cache < handle
                         byRole = own{j};
                     end
                 end
+                byCalculator = [];
+                calcName = obj.calculatorName(c);
+                if isempty(byKind) && isempty(byRole) && ~isempty(calcName) ...
+                        && obj.takesValueDirectly(c)
+                    % a named calculator taking `value` directly: its cell
+                    % is named for the calculator (see the header)
+                    for j = 1:numel(own)
+                        if isstruct(own{j}) && isfield(own{j}, 'name') ...
+                                && strcmp(char(own{j}.name), calcName)
+                            byCalculator = own{j};
+                        end
+                    end
+                end
                 if ~isempty(byKind)
                     name = c;
                     def = byKind;
@@ -887,9 +915,47 @@ classdef cache < handle
                     name = 'value';
                     def = byRole;
                     owner = c;
+                elseif ~isempty(byCalculator)
+                    name = calcName;
+                    def = byCalculator;
+                    owner = c;
                 end
             end
             obj.cellFieldMemo(key) = {name, def, owner};
+        end
+
+        function name = calculatorName(obj, className) %#ok<INUSL>
+            % calculatorName - '<name>' for a class named
+            %   '<name>_calculation', '' otherwise. See valueCellField.
+            arguments
+                obj
+                className (1,:) char
+            end
+            name = '';
+            suffix = '_calculation';
+            if numel(className) > numel(suffix) && endsWith(className, suffix)
+                name = className(1:end - numel(suffix));
+            end
+        end
+
+        function tf = takesValueDirectly(obj, className)
+            % takesValueDirectly - true when CLASSNAME lists `value` among
+            %   its OWN superclasses (not only through a value kind it
+            %   descends from). See valueCellField.
+            arguments
+                obj
+                className (1,:) char
+            end
+            tf = false;
+            try
+                s = obj.getClass(className);
+            catch
+                return;
+            end
+            if isstruct(s) && isfield(s, 'document_class') ...
+                    && isfield(s.document_class, 'superclasses')
+                tf = any(strcmp(obj.superclassClassNames(s.document_class.superclasses), 'value'));
+            end
         end
 
         function [v, external, name] = valueCellIn(obj, s)
