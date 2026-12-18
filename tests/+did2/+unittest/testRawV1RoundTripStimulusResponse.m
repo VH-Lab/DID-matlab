@@ -158,7 +158,8 @@ v1 = convertibleResponse('resp_c1', 'F1', '');
 out = runRaw(v1);
 verifyEmpty(testCase, out.quarantine);
 verifyEmpty(testCase, out.passthrough, 'converted, not carried');
-verifyEqual(testCase, numel(out.migrated), 3, 'calculation, anchor, software');
+verifyEqual(testCase, numel(out.migrated), 2, ...
+    'calculation, anchor; no app, no software ([stimulus response with no app writes no software])');
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyFalse(testCase, r.carried);
 verifyRoundTrip(testCase, r, 'converted response, session anchor', {});

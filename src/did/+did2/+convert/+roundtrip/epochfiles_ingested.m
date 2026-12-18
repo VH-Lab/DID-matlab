@@ -57,9 +57,10 @@ end
 if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
     m = bodies{1};
     base = rebuildBase(m);
-    nav = edgeIds(m, 'epoch_file_pattern_id');
-    if isempty(nav) && ~isempty(edgeIds(m, 'acquisition_system_id'))
-        % once rigs are stated the manifest names its rig's device
+    nav = {};
+    if ~isempty(edgeIds(m, 'acquisition_system_id'))
+        % the manifest names its rig's device (no configuration file pattern
+        % names it, [configuration shape removed], 2026-12-15)
         % ([clock alignment edge names] (2)); the v1 navigator's id is its
         % probe-map format assertion's ([rig v1 ids by own file; syncgraph
         % rebuilt] (1)), the device's assertion in a probe list or stimulus

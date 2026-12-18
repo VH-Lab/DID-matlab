@@ -51,6 +51,18 @@ verifyGreaterThan(testCase, r.edges.after.resolved, 0, 'no edge was read: nothin
 verifyEqual(testCase, r.edges.after.sample{1}.id, 'tr_dangling');
 end
 
+function testAnEdgeToAnotherShardIsCountedOnItsOwn(testCase)
+% a sharded corpus run's session context (did2.convert.v1_to_v2
+% result.session_context.session_ids): an edge to an id another shard holds is
+% context_resolved, neither resolved nor unresolved; 0 when none is given
+r = did2.unittest.helpers.layoutRewriteIntegrity(docs());
+verifyEqual(testCase, r.edges.after.context_resolved, 0);
+r = did2.unittest.helpers.layoutRewriteIntegrity(docs(), [], {'nothing_has_this_id'});
+verifyEqual(testCase, r.edges.after.context_resolved, 1);
+verifyEqual(testCase, r.edges.after.unresolved, 0);
+verifyEmpty(testCase, r.edges.after.sample);
+end
+
 function testTheRewriteIsNotMeasured(testCase)
 r = did2.unittest.helpers.layoutRewriteIntegrity(docs());
 verifyEqual(testCase, r.layout, 'flat');

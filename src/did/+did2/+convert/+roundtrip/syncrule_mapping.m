@@ -22,15 +22,16 @@ function [v1, spec] = syncrule_mapping(bodies, ctx)
 %                                      start + duration] in seconds
 %       objectname                     the acquisition_system the reference
 %                                      is on (its referent): its name
-%       objectclass                    that system's software entity: its
-%                                      local_identifier before any '@'
+%       objectclass                    not rebuilt: a stated rig names no
+%                                      software entity (T22)
 %       epoch_id, epoch_session_id     the epoch entity whose time_reference_id
 %                                      names the reference: its
 %                                      local_identifier and its session
 %       epochprobemap                  the epoch's manifest: the v1
 %                                      epochfiles_ingested of that session and
-%                                      epoch read by the system's file navigator
-%                                      (its epoch_file_pattern_id); a probe
+%                                      epoch read by the rig's navigator (its
+%                                      format assertion), or the
+%                                      ingestion_manifest naming the rig; a probe
 %                                      listed in several rows is compared as
 %                                      its merged row (spec.same,
 %                                      private/sameProbemapSeveralRows)
@@ -141,10 +142,7 @@ v1.document_class = struct('class_name', 'syncrule_mapping');
 % is its v1 rule's for a filefind rule and a filematch rule's first pair
 % (did2.convert.rigAlignments); the v1 syncgraph keeps no id ([rig v1 ids by
 % own file; syncgraph rebuilt] (2)), so syncgraph_id is not rebuilt.
-ruleId = firstId(ca, 'clock_alignment_configuration_id');
-if isempty(ruleId)
-    ruleId = firstId(ca, 'device_alignment_id');
-end
+ruleId = firstId(ca, 'device_alignment_id');
 v1.depends_on = struct('name', {'syncgraph_id', 'syncrule_id'}, ...
     'value', {firstId(ca, 'clock_alignment_policy_id'), ruleId});
 v1.base = struct('id', base.id, 'session_id', base.session_id, ...
@@ -207,11 +205,10 @@ else
     node.epoch_session_id = char(did2.convert.sessionOf(epoch));
 end
 
-% the acquisition system the reference is on, and its software. The referent
-% is the rig's device entity (Jess Haley 2026-11-19 [a rig's clock belongs to
-% its device], did-schema docs/plans/did_v2_standing_wiring_plan.md), the
-% acquisition_system naming it by `device_id`; or, in a batch migrated before,
-% the acquisition_system itself (rigSystem reads both)
+% the acquisition system the reference is on. The referent is the rig's
+% device entity (Jess Haley 2026-11-19 [a rig's clock belongs to its device],
+% did-schema docs/plans/did_v2_standing_wiring_plan.md), which is the system
+% (rigSystem)
 sysIds = edgeIds(ref, 'referent_id');
 sys = [];
 i = 0;
@@ -229,7 +226,7 @@ if isempty(sys) || i == 0
     end
 end
 if isempty(sys) || i == 0
-    why = 'its referent acquisition_system is not among the documents';
+    why = 'its referent rig device is not among the documents';
     return;
 end
 used(i) = true;
@@ -238,25 +235,14 @@ node.objectname = fieldText(did2.document.blockOf(sys, classNameOf(sys)), 'name'
 if isempty(node.objectname)
     node.objectname = fieldText(baseBlockOf(sys), 'name');
 end
-swIds = edgeIds(sys, 'software_id');
-if ~isempty(swIds)
-    [sw, i] = withId(bodies, swIds{1});
-    if ~isempty(sw)
-        used(i) = true;
-        node.objectclass = regexprep(fieldText(did2.document.blockOf(sw, 'entity'), 'local_identifier'), '@.*$', '');
-    end
-end
+% (a stated rig keeps no software entity, T22: no software_id edge names
+% one, [configuration shape removed], 2026-12-15)
 
-% the epoch's manifest, read by the system's file navigator: the v1
-% epochfiles_ingested, or the ingestion_manifest the batch pass renamed it to
-navIds = edgeIds(sys, 'epoch_file_pattern_id');
-manifestEdge = 'epoch_file_pattern_id';
-if isempty(navIds) && strcmp(classNameOf(sys), 'entity')
-    % once rigs are stated a manifest names the rig's device
-    % (`acquisition_system_id`, [clock alignment edge names] (2))
-    navIds = {char(did2.document.idOf(sys))};
-    manifestEdge = 'acquisition_system_id';
-end
+% the epoch's manifest: the v1 epochfiles_ingested, or the
+% ingestion_manifest the batch pass renamed it to, which names the rig's
+% device (`acquisition_system_id`, [clock alignment edge names] (2))
+navIds = {char(did2.document.idOf(sys))};
+manifestEdge = 'acquisition_system_id';
 for k = 1:numel(bodies)
     b = bodies{k};
     if isempty(navIds); break; end
@@ -329,42 +315,22 @@ for r = 1:numel(refIds)
     % today's referent, or the time model's clock owner (the rig's device)
     sysIds = [edgeIds(ref, 'referent_id'), edgeIds(ref, 'clock_owner_id')];
     for s = 1:numel(sysIds)
-        % the rig's device and the acquisition_system naming it, or the
-        % system itself (a batch migrated before the device; rigSystem)
+        % the rig's device, which is the system (rigSystem)
         ref0 = ctxDoc(ctx, sysIds{s});
         sys = rigSystem(sysIds{s}, {}, ctx);
-        if ~isempty(ref0) && ~did2.convert.isAcquisitionConfiguration(classNameOf(ref0))
+        if ~isempty(ref0)
             [docs, seen] = addDoc(docs, seen, ref0);
         end
         [docs, seen] = addDoc(docs, seen, sys);
         if isempty(sys); continue; end
-        if isEntityOfType(sys, 'device')
-            % a stated rig ([DAQ setup is statements about the rig], Jess
-            % Haley, 2026-12-10): the device is the system (rigSystem), and
-            % its navigator's id went to the format assertion of its
-            % probe-map file ([rig v1 ids by own file; syncgraph rebuilt]
-            % (1)), which a manifest not renamed still names by
-            % `filenavigator_id`. The configuration's
-            % `epoch_file_pattern_id`, read below, is gone with that shape
-            % (2026-12-15 [configuration shape removed]).
-            [docs, seen] = statedRigManifests(docs, seen, sysIds{s}, epochStrings, ctx);
-            continue;
-        end
-        sw = edgeIds(sys, 'software_id');
-        for w = 1:numel(sw)
-            [docs, seen] = addDoc(docs, seen, ctxDoc(ctx, sw{w}));
-        end
-        % a manifest not renamed names its epoch by string only
-        navs = edgeIds(sys, 'epoch_file_pattern_id');
-        for n = 1:numel(navs)
-            for k = ctxReferrers(ctx, navs{n})
-                b = ctx.docs{k};
-                if strcmp(classNameOf(b), 'epochfiles_ingested') ...
-                        && any(strcmp(fieldText(getIn(b, 'epochfiles_ingested'), 'epoch_id'), epochStrings))
-                    [docs, seen] = addDoc(docs, seen, b);
-                end
-            end
-        end
+        % a stated rig ([DAQ setup is statements about the rig], Jess
+        % Haley, 2026-12-10): the device is the system (rigSystem), and its
+        % navigator's id went to the format assertion of its probe-map file
+        % ([rig v1 ids by own file; syncgraph rebuilt] (1)), which a manifest
+        % not renamed still names by `filenavigator_id` (no configuration
+        % names a file pattern or software, [configuration shape removed],
+        % 2026-12-15)
+        [docs, seen] = statedRigManifests(docs, seen, sysIds{s}, epochStrings, ctx);
     end
 end
 end

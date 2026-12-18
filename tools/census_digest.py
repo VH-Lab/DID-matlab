@@ -348,6 +348,10 @@ POST_PASSES = [
         ("bath_anchors_on_epoch_time", "  re-pointed at the epoch's time on its clock"),
         ("bath_anchors_carried_no_epoch_time", "  CARRIED (carry-157): the epoch has no one time on its clock"),
         ("bath_anchors_refused_invalid", "  refused: re-pointed anchor did not validate"),
+        # VH-Lab/DID-matlab#682: a carried bath's region part, kept while a
+        # document that stays names it, else dropped with the bath
+        ("bath_region_parts_kept_named_elsewhere", "  carried baths' region parts kept: another document names them"),
+        ("bath_region_parts_dropped_with_carry", "  carried baths' region parts dropped with the bath"),
         ("skipped_synthetic", "refused: synthetic whole_session_ id"),
         ("skipped_no_session_id", "refused: no base.session_id"),
         ("skipped_no_session_document", "refused: no session document"),
@@ -1190,7 +1194,6 @@ POST_PASSES = [
         # and the per-class `_seen` rows BESIDE the folds. A name resolving to
         # zero or to several systems is a refusal, per rule and per name,
         # never a mint.
-        ("acquisition_systems_indexed", "acquisition_system documents indexed"),
         ("syncrules_seen", "syncrule documents left by pass 1"),
         ("syncrule_filefind_seen", "  of which filefind"),
         ("syncrule_channel_rule_seen", "  of which commonTriggers / randomPulses"),
@@ -1205,7 +1208,7 @@ POST_PASSES = [
         ("syncrule_names_no_device", "  names matching a system that names no device"),
         ("syncrule_refused_migrator_declined", "device-pair refused: migrator declined after the stamp"),
         ("syncrule_refused_total", "  device-pair refused TOTAL"),
-        ("syncrule_configurations_folded", "clock_alignment_configuration FOLDED (device pair)"),
+        ("syncrule_configurations_folded", "syncrule configuration FOLDED (device pair)"),
         # [a rig's clock belongs to its device] (Jess Haley 2026-11-19): each
         # resolved end names the rig's device entity (no fallback to the
         # system, [unnamed rig is malformed], Jess Haley 2026-11-26)
@@ -5736,6 +5739,11 @@ ORPHAN_BLOCK_ROWS = [
     ("total_docs", "document(s) inspected  <- DENOMINATOR"),
     ("edges_examined", "NON-EMPTY depends_on edge(s) examined  <- DENOMINATOR"),
     ("orphan_count", "ORPHAN(S): edge names a document not in the batch"),
+    # a sharded run's session context (DID-matlab tools/shard_corpus.py): an
+    # edge to a session ANOTHER shard holds. Not an orphan, and not hidden in
+    # the resolved edges either; a report older than the field prints absent.
+    ("context_resolved_count",
+     "  edge(s) RESOLVED IN ANOTHER SHARD (session context; not orphans)"),
 ]
 
 
@@ -5937,6 +5945,7 @@ def rollup_reference_integrity(reports, out):
     totals = {"total_docs": 0, "edges_examined": 0, ORPHAN_MARKER_FIELD: 0}
     rows = {}
     edge_addends, orphan_addends = [], []
+    ctx_addends = []
     for i, r in enumerate(reports):
         name = str((r or {}).get("corpus") or "report #%d" % (i + 1))
         m = orphan_block(r)
@@ -5949,6 +5958,7 @@ def rollup_reference_integrity(reports, out):
                 totals[key] += int(m["block"].get(key) or 0)
             except (TypeError, ValueError):
                 pass
+        ctx_addends.append(_int_or_none(m["block"].get("context_resolved_count")))
         edge_addends.append(
             (name, _int_or_none(m["block"].get("edges_examined")) or 0))
         orphan_addends.append((name, m["orphans"]))
@@ -5972,6 +5982,10 @@ def rollup_reference_integrity(reports, out):
         p("      *** the totals below are sums over %d corpora, not %d -- do"
           % (len(measured), len(reports)))
         p("      *** not quote them as a whole-corpus figure.")
+    # resolved in another shard: summed only when every measured report
+    # carries it, else printed absent (an absent count is never a 0)
+    if ctx_addends and all(v is not None for v in ctx_addends):
+        totals["context_resolved_count"] = sum(ctx_addends)
     _ea_rows(totals, ORPHAN_BLOCK_ROWS, out, indent="        ")
     # THE ADDENDS, NAMED, and the counter they came from NAMED with them --
     # the rule the silent-loss rollup exists to enforce. That total was once

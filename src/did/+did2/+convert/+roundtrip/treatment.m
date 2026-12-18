@@ -15,7 +15,9 @@ function [v1, spec] = treatment(bodies)
 %     treatment.ontologyName     statement.variable's node
 %     treatment.name             statement.variable's name, compared by
 %                                its node ([term names compare by node])
-%     treatment.numeric_value    a manipulation of the kind its term states
+%     treatment.numeric_value    an eye opening ([eye opening is timed]):
+%                                the run's carried field (carry-220);
+%                                a manipulation of the kind its term states
 %                                (termNumberKind): the value's source_value;
 %                                a dose / immersion: the `numeric value`
 %                                condition (an unlabelled number)
@@ -48,8 +50,14 @@ end
 [base, ~] = rebuildBase(p.manip);
 [node, name] = termParts(getIn(did2.document.blockOf(p.manip, 'statement'), 'variable'));
 
+[~, eyeKind] = did2.convert.eyeOpeningTerm(node);
+carried = did2.convert.migrationReport('carriedFields', char(base.id));
 numeric = [];
-if any(strcmp(p.kind, {'dose', 'formulation'}))
+if ~isempty(eyeKind)
+    % [eye opening is timed] (Jess Haley, 2026-12-16): the number is the
+    % carried field (carry-220), when the treatment stated one
+    numeric = carriedValue(carried, 'treatment.numeric_value', []);
+elseif any(strcmp(p.kind, {'dose', 'formulation'}))
     numeric = conditionNumber(getIn(did2.document.blockOf(p.manip, 'statement'), 'conditions'));
 elseif ~isempty(p.kind)
     numeric = numberOf(cellSource(kindCellOf(p.manip, p.kind)));
@@ -67,6 +75,11 @@ end
 
 v1.document_class = struct('class_name', 'treatment');
 v1.depends_on = struct('name', 'subject_id', 'value', p.subject);
+groupId = carriedValue(carried, 'depends_on manipulation_id', '');
+if ~isempty(eyeKind) && ~isempty(groupId)
+    % an eye opening's group link, held as a carried field (carry-221)
+    v1.depends_on(2) = struct('name', 'manipulation_id', 'value', groupId);
+end
 v1.base = struct('id', base.id, 'session_id', base.session_id, ...
     'datestamp', base.datestamp);
 v1.treatment = struct('ontologyName', node, 'name', name, ...
@@ -81,9 +94,35 @@ end
 spec.same(end+1) = struct('path', 'treatment.string_value', ...
     'fn', @(a, b) sameCurie(a, b), 'why', ['a site or bath CURIE, compared ' ...
     'by node ([spelling is notation]; V_eta_prefix_spelling_plan.md)']);
+if ~isempty(eyeKind)
+    % [eye opening is timed] (Jess Haley, 2026-12-16): "the old ids read as
+    % their new ones" (EMPTY:10000008 is EMPTY:0000197; did2.convert.eyeOpeningTerm)
+    spec.same(end+1) = struct('path', 'treatment.ontologyName', ...
+        'fn', @(a, b) sameEyeTerm(a, b), 'why', ['an eye-opening term''s old id ' ...
+        'and its new one are one term ([eye opening is timed])']);
+end
 % [term names compare by node] (Jess Haley, 2026-10-29, did-schema
 % V_eta_go_forward_class_audit.md)
 spec = nameByNode(spec, 'treatment.name', node);
+end
+
+function tf = sameEyeTerm(a, b)
+na = did2.convert.eyeOpeningTerm(a);
+nb = did2.convert.eyeOpeningTerm(b);
+tf = ~isempty(na) && strcmp(na, nb);
+end
+
+function v = carriedValue(carried, field, default)
+% the value the run's migration report holds for FIELD (migrationReport
+% 'carriedFields'), else DEFAULT
+v = default;
+if isempty(carried) || ~isstruct(carried) || ~isfield(carried, 'field')
+    return;
+end
+hit = find(strcmp({carried.field}, field), 1);
+if ~isempty(hit)
+    v = carried(hit).value;
+end
 end
 
 function v = conditionNumber(conds)

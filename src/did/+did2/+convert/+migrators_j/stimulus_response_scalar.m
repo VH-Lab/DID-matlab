@@ -1,7 +1,8 @@
 function bodies = stimulus_response_scalar(preBody)
 %STIMULUS_RESPONSE_SCALAR Brainstorm-J migrator: did_v1 stimulus_response_scalar
 %   -> a `calculation` whose value kind is `harmonic_component` (id PRESERVED),
-%   + its time anchor + the calculator's software entity. Routed from
+%   + its time anchor (+ the software entities of its v1 `app`, when it has
+%   one). Routed from
 %   did2.convert.v1_to_v2 only when TargetVersion == 'V_eta'.
 %
 %   THE TARGET (did-schema #88). The 2026-08-08 sign-off (V_eta_stimulus_
@@ -86,12 +87,25 @@ function bodies = stimulus_response_scalar(preBody)
 %   inline method term at once. The term is EDAM:operation_2945 "Data
 %   analysis" ([data analysis is the general method], Jess Haley, 2026-10-30,
 %   did-schema V_eta_go_forward_class_audit.md): a response is not a fit; the
-%   app (RESPONSE_METHOD) is the software, not the method term.
+%   app, when the v1 document names one, is the software, not the method
+%   term.
 %
-%   SOFTWARE. The class has no `app` block, so, as jCalculation does, the
-%   calculator is a software entity named RESPONSE_METHOD
-%   (resolveSoftwareDedup merges the copies); no operating_system_id (optional
-%   on #88, Jess Haley 2026-10-21 [calculation-os-optional]).
+%   SOFTWARE. [stimulus response with no app writes no software] (Decided
+%   by Jess Haley, 2026-12-16, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md;
+%   Waltham-Data-Science/did-schema#593): "a `stimulus_response_scalar` whose
+%   v1 document names no app writes no `software_id` and the run reports one
+%   note per document, as [calculation with no app writes no software] does
+%   for calculators". No v1 document of the class records an app (20211116
+%   273 of 273, Soph 9,851 of 9,851 name none), so on the corpora no software
+%   entity is written and each response leaves one
+%   'calculation_software_not_recorded' note, the note jCalculation leaves
+%   (VH-Lab/DID-matlab#663). Until this line the calculator was a software
+%   entity named from a constant ('ndi.app.stimulus.tuning_response', no
+%   version). A v1 document that does carry an `app` block still names its
+%   software, operating system and interpreter from it (jSoftwareFromApp,
+%   jRunEntities); no operating_system_id otherwise (optional on #88, Jess
+%   Haley 2026-10-21 [calculation-os-optional]).
 %
 %   THE GUARDS, each returning the document UNCHANGED (1, 2, 3 and 5 carried,
 %   kind malformed, carry-100; 1b carry-050; 4 handed on):
@@ -110,7 +124,7 @@ function bodies = stimulus_response_scalar(preBody)
 %        dimension would misdescribe the value.
 %   With no epoch string at all, the fold runs on the 'during' session anchor.
 %
-%   1 -> 3 (calculation + anchor + software entity).
+%   1 -> 2 (calculation + anchor), + the software entities of an `app`.
 %
 %   READS RAW v1 (did2.convert.rawV1Classes; Decided by Jess Haley, 2026-10-26
 %   [migrators read raw v1]): v1_to_v2 hands this migrator the document exactly
@@ -174,8 +188,6 @@ function bodies = stimulus_response_scalar(preBody)
 arguments
     preBody (1,1) struct
 end
-
-RESPONSE_METHOD = 'ndi.app.stimulus.tuning_response';
 
 % READS RAW v1 (did2.convert.rawV1Classes). PREBODY is the document exactly as
 % v1 wrote it; every read below is of BODY (PREBODY, with a legacy-only
@@ -329,7 +341,15 @@ end
 [software, swId, execEnv] = jSoftwareFromApp(body);
 [runDocs, osId, interpreterId] = jRunEntities(body, execEnv);
 if isempty(swId)
-    [software, swId] = jSoftware(RESPONSE_METHOD, '', '', jSid(body), jStamp(body));
+    % [stimulus response with no app writes no software] (Decided by Jess
+    % Haley, 2026-12-16, did-schema did_v2_go_forward_class_audit.md;
+    % Waltham-Data-Science/did-schema#593): no software is named from a
+    % constant; one note per such document keeps the count visible, as
+    % jCalculation's for a calculator with no app.
+    software = {};
+    did2.convert.reportNote('calculation_software_not_recorded', ...
+        'stimulus_response_scalar', char(did2.document.idOf(body)), ...
+        noSoftwareDetail(body));
 end
 
 % The presentation, then the control ([response links: epoch rebuilt, control
@@ -340,8 +360,8 @@ end
 methodId = jDependency(body, 'stimulus_response_scalar_parameters_id');
 methodOpt = {};
 if isempty(methodId)
-    % [data analysis is the general method]: the general term; the app is the
-    % software (RESPONSE_METHOD, above)
+    % [data analysis is the general method]: the general term; the app, when
+    % the v1 document names one, is the software (above)
     methodOpt = {'Method', did2.convert.registeredTerm('EDAM:operation_2945', 'Data analysis')};
 else
     methodOpt = {'MethodId', methodId};
@@ -410,6 +430,16 @@ end
 end
 
 % ===================== helpers =============================================
+
+function d = noSoftwareDetail(body)
+%NOSOFTWAREDETAIL The note's DETAIL: whether the v1 `app` block is absent or
+%   names no software (the wording jCalculation's note uses).
+if isfield(body, 'app') && isstruct(body.app) && ~isempty(body.app)
+    d = 'its v1 app block names no software, so no software_id is written';
+else
+    d = 'its v1 document has no app block, so no software_id is written';
+end
+end
 
 function body = identityBody(preBody)
 %IDENTITYBODY The raw v1 document with its identity where the builders read

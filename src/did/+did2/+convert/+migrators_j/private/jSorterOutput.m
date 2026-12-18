@@ -15,7 +15,8 @@ function bodies = jSorterOutput(preBody, sorterName, dirField)
 %                                 output at migration time): filename = the
 %                                 session-relative directory; description carries
 %                                 the curated-output MD5; statement -> the obs.
-%     session_relative_reference  the 'during' anchor.
+%     time_reference              the 'during' anchor: the session's one time
+%                                 (jSessionAnchor -> did2.convert.sessionTime).
 %
 %   1 -> 3. Sibling of migrators_j.jrclust_clusters (same family, same handle),
 %   but jrclust attaches the *_res.mat BYTES -> a sampled_body, while these carry

@@ -266,12 +266,12 @@ verifyEqual(testCase, cellfun(@(k) double(k.n), keys), [1 2 400 2048 2048]);
 % `term`s until then, which the armed term check refuses)
 verifyEqual(testCase, textNames(keys{2}.text), {'GCaMP6s', 'tdTomato'});
 verifyEqual(testCase, termNode(keys{2}.variable), 'NCIT:C25364');
-% nothing transient left on the observation; the label stays as its notes
+% nothing transient left on the observation; the label is its name
 obs = pickById(out, p.base.id);
 verifyEqual(testCase, edge(obs, 'source_file_id'), '');
 verifyTrue(testCase, isempty(blockField(obs, 'dimensions')));
-verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared', ...
-    'Jess 2026-10-15: the label is the observation''s notes, permanently');
+verifyLabel(testCase, obs, 'brain 7 cleared', ...
+    '[statements have a display name]: the label is the observation''s name');
 ref = did2.validate.references(out.migrated, 'KnownIds', [{'subj_ls_1', 'elem_scope_1'}, ...
     did2.unittest.helpers.sessionKnownIds(out.migrated)]);
 verifyEqual(testCase, ref.orphan_count, 0);
@@ -326,7 +326,7 @@ verifyEqual(testCase, double(loc(1).ingest), 0);
 verifyEqual(testCase, numel(pickByClass(out, 'sampled_body')), 1, 'the level keeps its own body');
 obs = pickById(out, p.base.id);
 verifyEqual(testCase, edge(obs, 'source_file_id'), '');
-verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared', ...
+verifyLabel(testCase, obs, 'brain 7 cleared', ...
     'a SmartSPIM pyramid keeps its label too');
 ref = did2.validate.references(out.migrated, 'KnownIds', [{'subj_ls_1', 'elem_scope_1'}, ...
     did2.unittest.helpers.sessionKnownIds(out.migrated)]);
@@ -354,17 +354,18 @@ for c = 1:numel(cases)
 end
 end
 
-function testWithoutThePassTheNotesAreTheLabelAndTheNameIsACarriedField(testCase)
+function testWithoutThePassTheNameIsTheLabelAndTheNgffNameIsACarriedField(testCase)
 % A bare v1_to_v2 call. [notes are not storage] (Decided by Jess Haley,
 % 2026-12-11: "no code writes data into `statement.notes` or parses it
-% back"): the notes are the label alone, and the NGFF multiscales name the
+% back"): the observation's name is the label alone ([statements have a
+% display name], 2026-12-16; its notes until then), and the NGFF multiscales name the
 % pass would move is a carried field of the observation in the run's
 % migration report (carry-208). Until then it rode in the notes after a
 % separator.
 assumeCompositionSchema(testCase);
 out = runJ(pyramidV1());
 obs = pickById(out, 'pyr_ls_1');
-verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared');
+verifyLabel(testCase, obs, 'brain 7 cleared', 'without the pass');
 verifyFalse(testCase, contains(jsonencode(obs), 'NGFF'), 'no NGFF text on the observation');
 f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
 assertNotEmpty(testCase, f, 'the name is carried in the report');
@@ -379,7 +380,7 @@ verifyTrue(testCase, any(strcmp({r.carried_fields.field}, 'pyramid_name')), ...
 end
 
 function testAPyramidWithNoSourceKeepsJustItsLabel(testCase)
-% No source_file_id and no NGFF name or type: the notes are the label alone,
+% No source_file_id and no NGFF name or type: the name is the label alone,
 % before and after the pass, and the file-less store body holds no NGFF text.
 assumeCompositionSchema(testCase);
 v1 = pyramidV1();
@@ -388,19 +389,20 @@ v1.lightsheetZarrPyramid.pyramid_name = '';
 out = runJ(v1);
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 obs = pickById(out, 'pyr_ls_1');
-verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared');
+verifyLabel(testCase, obs, 'brain 7 cleared', 'no source, without the pass');
 [out, ~] = runWithPass({v1});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 obs = pickById(out, 'pyr_ls_1');
-verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared');
+verifyLabel(testCase, obs, 'brain 7 cleared', 'no source, after the pass');
 bodies = pickByClass(out, 'opaque_body');
 assertEqual(testCase, numel(bodies), 1, 'the file-less store body');
 verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body')), 'NGFF'), ...
     did2.unittest.helpers.notesOf(did2.document.blockOf(bodies{1}, 'data_body')));
 end
 
-function testAnEmptyLabelLeavesNoNotesAfterThePass(testCase)
-% The label part is empty: the observation has no `notes`, before or after
+function testAnEmptyLabelLeavesNoNameAndNoNotesAfterThePass(testCase)
+% The label part is empty: the observation has no `name` ([statements have a
+% display name]: "Empty label: no name") and no `notes`, before or after
 % the pass, and the store body's notes hold no NGFF text ([notes are not
 % storage covers every notes field], Jess Haley, 2026-12-15).
 assumeCompositionSchema(testCase);
@@ -412,6 +414,7 @@ verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 verifyEqual(testCase, rep.stores_folded, 1);
 obs = pickById(out, 'pyr_ls_1');
 verifyTrue(testCase, isempty(blockField(obs, 'notes')));
+verifyTrue(testCase, isempty(blockField(obs, 'name')));
 b = pickByClass(out, 'opaque_body');
 verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b{1}, 'data_body')), 'NGFF'));
 end
@@ -1130,6 +1133,28 @@ verifyTrue(testCase, isfield(did2.document.blockOf(obs, 'interaction'), 'method'
     [msg ': method is declared by `interaction`, the path NDI queries']);
 end
 
+function verifyLabel(testCase, obs, want, msg)
+%VERIFYLABEL The pyramid's v1 label is the observation's display `name`
+%   ([statements have a display name], Jess Haley, 2026-12-16,
+%   did-schema#597), and its notes are empty. On a did-schema from before
+%   that decision (no statement `name` declared) the builder writes it as the
+%   notes, as it did since 2026-10-15; this reads the schema in use.
+own = did2.schema.cache.shared().ownFields('statement');
+if iscell(own)
+    names = cellfun(@(f) char(f.name), own, 'UniformOutput', false);
+else
+    names = arrayfun(@(f) char(f.name), own, 'UniformOutput', false);
+end
+if any(strcmp(names, 'name'))
+    verifyEqual(testCase, blockField(obs, 'name'), want, msg);
+    verifyTrue(testCase, isempty(blockField(obs, 'notes')), ...
+        [msg ': the label is no longer in the notes']);
+else
+    verifyEqual(testCase, blockField(obs, 'notes'), want, ...
+        [msg ' (a schema with no statement name: the notes)']);
+end
+end
+
 function v = blockField(d, name)
 %BLOCKFIELD The value of field NAME in whichever property block holds it: the
 %   top level of a FLAT v2 document (top-level `id`, no `base`; did-schema
@@ -1437,7 +1462,8 @@ assumeCompositionSchema(testCase);
 out = runJ(writerPyramidV1());
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 obs = pickById(out, 'pyr_ls_1');
-verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared');
+verifyLabel(testCase, obs, 'brain 7 cleared', ...
+    'the label is the display name ([statements have a display name])');
 f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
 verifyEqual(testCase, sort({f.field}), {'pyramid_name', 'pyramid_type'}, ...
     'name and type are carried fields until the pass places them ([notes are not storage])');

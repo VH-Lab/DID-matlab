@@ -8,7 +8,9 @@ function tests = testMigratorsJStimulusResponse
 %     stimulus_response_scalar
 %         -> a `calculation` with the `harmonic_component` value kind
 %            (did-schema #88: direction class + one value-kind mixin; id
-%            PRESERVED) + a time anchor + the calculator's software entity
+%            PRESERVED) + a time anchor; no software entity when the v1
+%            document names no app ([stimulus response with no app writes
+%            no software], Jess Haley, 2026-12-16)
 %            (a `relative_reference` onto the epoch when the epoch document
 %             exists, jCalculation's session anchor when there is no epoch
 %             string at all, and NO FOLD in between -- see the epoch gate below)
@@ -185,13 +187,18 @@ end
 function testResponseScalarFoldsToHarmonicComponentCalculation(testCase)
 out = runJ(withEpochEdge(responseFixture('F1')));
 verifyEmpty(testCase, out.quarantine);
-% UPDATED 2026-10-21 for did-schema #88: 1 -> 3. The calculation, its time
-% anchor (a relative_time_reference onto the epoch, because the epoch document
-% exists), and the calculator's SOFTWARE ENTITY: on #88 a calculation with no
-% `app` block names its method's software, as jCalculation does (it emitted
-% none before #88).
-verifyEqual(testCase, numel(out.migrated), 3);
+% UPDATED 2026-12-16: 1 -> 2. The calculation and its time anchor (a
+% relative_time_reference onto the epoch, because the epoch document exists).
+% The fixture, like every v1 response the writer makes, has no `app` block, so
+% no software entity is written ([stimulus response with no app writes no
+% software], Decided by Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md; Waltham-Data-Science/did-schema#593; a
+% software entity named 'ndi.app.stimulus.tuning_response' was the third
+% document from #88 until then).
+verifyEqual(testCase, numel(out.migrated), 2);
 verifyTrue(testCase, anyClass(out, did2.unittest.helpers.timeClassName()));
+verifyFalse(testCase, any(strcmp(cellfun(@did2.unittest.helpers.classKey, out.migrated, ...
+    'UniformOutput', false), 'software')), 'no software entity is written');
 
 leaf = findHarmonicCalc(testCase, out);
 verifyEqual(testCase, leaf.get('document_class.schema_version'), 'did_v2');
@@ -548,7 +555,7 @@ v1.stimulus_response.element_epochid = '';
 v1.stimulus_response.stimulator_epochid = '';   % the same: rebuilt (2026-10-27)
 out = runJ(v1);
 verifyEmpty(testCase, out.quarantine);
-verifyEqual(testCase, numel(out.migrated), 3);   % + the software entity (#88)
+verifyEqual(testCase, numel(out.migrated), 2);   % no app: no software entity ([stimulus response with no app writes no software])
 
 leaf   = findHarmonicCalc(testCase, out);
 anchor = findClass(testCase, out, 'relative_time_reference');
@@ -658,7 +665,9 @@ report = did2.validate.references(out.migrated, 'KnownIds', ...
 % ('sess_0001' is the session document: #88 gives every document a required
 % `session_id` edge, and the session migrates in its own right like the element.)
 % DENOMINATOR FIRST: an orphan count means nothing without the edges inspected.
-verifyGreaterThanOrEqual(testCase, report.edges_examined, 6);
+% 5, not 6, since [stimulus response with no app writes no software] (Jess
+% Haley, 2026-12-16): the response names no app, so it has no software_id edge.
+verifyGreaterThanOrEqual(testCase, report.edges_examined, 5);
 if report.orphan_count > 0
     verifyFail(testCase, sprintf('%d orphan edge(s), first: %s.%s -> %s', ...
         report.orphan_count, report.orphans(1).doc_class, ...
@@ -688,8 +697,9 @@ if ~isempty(out.quarantine)
     verifyFail(testCase, sprintf('%s quarantined under validation: %s', ...
         out.quarantine(1).class_name, out.quarantine(1).reason));
 end
-% calculation + anchor + software entity + the passed-through parameters document
-verifyEqual(testCase, numel(out.migrated), 4);
+% calculation + anchor + the passed-through parameters document (no app: no
+% software entity, [stimulus response with no app writes no software])
+verifyEqual(testCase, numel(out.migrated), 3);
 leaf = findHarmonicCalc(testCase, out);
 verifyEqual(testCase, did2.document.idOf(leaf), 'resp_412fa1');
 verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 2);
@@ -700,7 +710,7 @@ verifyEqual(testCase, did2.unittest.helpers.valueCell(leaf).harmonic, 2);
 if isfield(out, 'silent_loss') && isfield(out.silent_loss, 'total_docs')
     % DENOMINATOR FIRST -- silentLoss printed zeros for two days while reading
     % nothing, so a zero is only evidence once total_docs is non-zero.
-    verifyEqual(testCase, out.silent_loss.total_docs, 4);
+    verifyEqual(testCase, out.silent_loss.total_docs, 3);
     verifyEqual(testCase, out.silent_loss.skipped_docs, 0);
     verifyEqual(testCase, out.silent_loss.empty_dependency_count, 0);
     verifyEqual(testCase, out.silent_loss.vacuous_field_count, 0);
@@ -708,6 +718,45 @@ if isfield(out, 'silent_loss') && isfield(out.silent_loss, 'total_docs')
     % carries exactly one, and derived_from_# has no maximum.
     verifyEqual(testCase, out.silent_loss.family_violation_count, 0);
 end
+end
+
+% ===================== software ============================================
+
+function testAResponseWithNoAppWritesNoSoftware(testCase)
+% [stimulus response with no app writes no software] (Decided by Jess Haley,
+% 2026-12-16, did-schema did_v2_go_forward_class_audit.md;
+% Waltham-Data-Science/did-schema#593): "a `stimulus_response_scalar` whose v1
+% document names no app writes no `software_id` and the run reports one note
+% per document, as [calculation with no app writes no software] does for
+% calculators".
+out = runJ(withEpochEdge(responseFixture('F1')));
+verifyEmpty(testCase, out.quarantine);
+leaf = findHarmonicCalc(testCase, out);
+verifyEmpty(testCase, depValue(leaf.toStruct(), 'software_id'), 'no software_id');
+verifyFalse(testCase, any(strcmp(cellfun(@did2.unittest.helpers.classKey, out.migrated, ...
+    'UniformOutput', false), 'software')), 'no software entity');
+verifyFalse(testCase, anyClass(out, 'entity'), 'no entity of any type');
+notes = out.summary.migration_notes;
+verifyEqual(testCase, notes.calculation_software_not_recorded.count, 1);
+verifyEqual(testCase, notes.calculation_software_not_recorded.ids, {'resp_412fa1'});
+verifyEqual(testCase, notes.calculation_software_not_recorded.by_class.stimulus_response_scalar, 1);
+verifyEqual(testCase, notes.calculation_software_not_recorded.details, ...
+    {'its v1 document has no app block, so no software_id is written'});
+end
+
+function testAResponseWithAnAppStillNamesItsSoftware(testCase)
+% the with-`app` path is unchanged: the software comes from the app block and
+% no 'calculation_software_not_recorded' note is left
+v1 = withEpochEdge(responseFixture('F1'));
+v1.app = struct('name', 'ndi_app_tuning_response', 'version', '1.2.3', ...
+    'url', 'https://github.com/VH-Lab/NDI-matlab', 'os', 'Linux', ...
+    'os_version', '5.15', 'interpreter', 'MATLAB', 'interpreter_version', '9.13');
+out = runJ(v1);
+verifyEmpty(testCase, out.quarantine);
+leaf = findHarmonicCalc(testCase, out);
+verifyNotEmpty(testCase, depValue(leaf.toStruct(), 'software_id'));
+verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
+    && isfield(out.summary.migration_notes, 'calculation_software_not_recorded'));
 end
 
 % ===================== helpers =============================================

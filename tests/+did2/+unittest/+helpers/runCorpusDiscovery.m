@@ -68,6 +68,13 @@ arguments
     options.BodyFilter = []
 end
 
+% TIMESTAMPED PROGRESS (Soph shards 1 and 4 of run 49746838708 printed nothing
+% for 5h18m after the probe-map census and ran out of time): every long step
+% below prints a [progress <UTC> +<elapsed>] line when it starts and ends, so
+% a job that is cancelled still shows where it was. Printing only.
+did2.unittest.helpers.progressLine('-reset');
+profiling = did2.unittest.helpers.corpusProfile('start', corpusName);
+did2.unittest.helpers.progressLine('%s: start (profiler %s)', corpusName, onOff(profiling));
 did2.unittest.helpers.installSchemaPath(testCase, sprintf('skipping %s corpus test', corpusName));
 
 % WHERE THE DOCUMENTS COME FROM, in order: an explicit CorpusDir (the quick
@@ -144,8 +151,34 @@ restoreCollect = onCleanup(@() did2.build.unregisteredTerms('-collect', prevColl
 did2.convert.migrationReport('begin');
 endReport = onCleanup(@() did2.convert.migrationReport('end')); %#ok<NASGU>
 
+% THE SESSION CONTEXT of a sharded run (tools/shard_corpus.py): the v1
+% `session` documents the other shards hold, indexed for their references
+% only, so a session_in_a_dataset is compared with its member session as in
+% the full run instead of carried under carry-069 because the shard cut the
+% two apart. Printed first, 0 included; none for a full or sampled run.
+sessionContext = {};
+sampleRoot = getenv('DID_CORPUS_SAMPLE_DIR');
+if isempty(options.CorpusDir) && ~isempty(strtrim(sampleRoot))
+    ctxDir = fullfile(sampleRoot, [innerDir '.session_context']);
+    if isfolder(ctxDir)
+        ctxFiles = dir(fullfile(ctxDir, '*.json'));
+        sessionContext = cell(1, numel(ctxFiles));
+        for k = 1:numel(ctxFiles)
+            sessionContext{k} = fileread(fullfile(ctxFiles(k).folder, ctxFiles(k).name));
+        end
+        fprintf(['  %s session context: %d v1 session document(s) of other shards ' ...
+                 '(references only; not migrated, not counted)\n'], corpusName, ...
+            numel(sessionContext));
+    end
+end
+
+did2.unittest.helpers.progressLine('%s: %d v1 document(s) read; did2.convert.v1_to_v2: start', corpusName, numel(bodies));
 result = did2.convert.v1_to_v2(bodies, 'Validate', true, ...
-    'TargetVersion', options.TargetVersion);
+    'TargetVersion', options.TargetVersion, 'SessionContext', sessionContext);
+% the ids of the context's sessions (none in a full or sampled run), read
+% here before any batch pass rebuilds `result`: the reference sweep below
+% counts an edge to one as resolved in another shard, never as an orphan
+contextSessionIds = result.session_context.session_ids;
 
 % The probe-map census v1_to_v2 indexed (did2.convert.probemapSubjects), read
 % before any later pass resets it: how many v1 elements the batch holds, how
@@ -153,6 +186,7 @@ result = did2.convert.v1_to_v2(bodies, 'Validate', true, ...
 % carry-170 for a row naming another subject or another type ([element whose
 % probe maps name another subject is malformed], 2026-11-26; [probe map type
 % mismatch is malformed], Jess Haley, 2026-11-30).
+did2.unittest.helpers.progressLine('did2.convert.v1_to_v2: done (%d migrated, %d quarantined)', numel(result.migrated), numel(result.quarantine));
 try
     pmc = did2.convert.probemapSubjects('census');
     fprintf(['  probe-map census: %d v1 element(s) indexed, %d named by a ' ...
@@ -471,6 +505,7 @@ end
 % here, where the corpus is in hand, rather than inferred later from class
 % totals. Best-effort: the migration summary is the primary deliverable and a
 % census failure must not mask it.
+did2.unittest.helpers.progressLine('did2.validate.sourceCensus: start');
 try
     result.source_census = did2.validate.sourceCensus(bodies);
 catch censusErr
@@ -495,6 +530,7 @@ end
 % 'did2:convert:sourcesNotCarried' when a source is still quarantined, became
 % nothing, or has no source row; the whole report is kept, and that too is
 % made FATAL below.
+did2.unittest.helpers.progressLine('did2.convert.roundtrip.wholeBatch: start (%d final document(s))', numel(result.migrated));
 sourcesUnaccountedFailure = '';
 sourcesNotCarriedFailure = '';
 try
@@ -585,6 +621,7 @@ end
 
 % [instrument of an epoch interaction is a link] (Decided by Jess Haley,
 % 2026-11-26): the census asked for before it is built
+did2.unittest.helpers.progressLine('epochInstrumentCensus: start');
 result.epoch_instrument_census = did2.unittest.helpers.epochInstrumentCensus(corpusName, result);
 
 % THE EPOCH-STRING RETENTION MEASUREMENT. did2.validate.epochStringRetention was
@@ -648,6 +685,7 @@ result.epoch_instrument_census = did2.unittest.helpers.epochInstrumentCensus(cor
 %
 % Best-effort like the census above it: the migration summary is the primary
 % deliverable and an instrument failure must not mask it.
+did2.unittest.helpers.progressLine('did2.validate.epochStringRetention: start');
 try
     result.epoch_string_retention = did2.validate.epochStringRetention( ...
         bodies, result.migrated);
@@ -699,6 +737,7 @@ end
 %
 % Best-effort, like every instrument in this block: the migration summary is
 % the primary deliverable and an audit failure must not mask it.
+did2.unittest.helpers.progressLine('did2.validate.silentLoss: start');
 try
     % No SchemaCache argument, deliberately: this file does not thread one --
     % `v1_to_v2` at :72 is called without it too, so silentLoss's own default
@@ -741,10 +780,12 @@ end
 % counts; a corpus that never calls the validator (testCorpusPRED does not)
 % persists no block at all. The digest tells those two apart and prints both as
 % NOT MEASURED rather than as 0 -- an absent count is never summed as a zero.
+did2.unittest.helpers.progressLine('did2.validate.references: start');
 refRep = [];
 refErrMsg = '';
 try
-    refRep = did2.validate.references(result.migrated);
+    refRep = did2.validate.references(result.migrated, ...
+        'ContextIds', contextSessionIds);
 catch refReportErr
     refErrMsg = refReportErr.message;
     fprintf('reference report skipped: %s\n', refErrMsg);
@@ -763,9 +804,11 @@ result.reference_integrity = ...
 % per class, every edge resolves, a round trip back to the old layout
 % (did2.unittest.helpers.layoutRewriteIntegrity). Nothing fails on it; a
 % sweep that throws persists `audit_failed`, never zeros.
+did2.unittest.helpers.progressLine('layout rewrite integrity: start');
 try
     result.layout_rewrite_integrity = ...
-        did2.unittest.helpers.layoutRewriteIntegrity(result.migrated);
+        did2.unittest.helpers.layoutRewriteIntegrity(result.migrated, [], ...
+        contextSessionIds);
     li = result.layout_rewrite_integrity;
     fprintf(['layout rewrite integrity (REPORT-ONLY): %d doc(s) inspected, %d v2, ' ...
         '%d carried v1, loaded layout %s\n'], li.documents_inspected, li.v2_documents, ...
@@ -783,14 +826,16 @@ try
     else
         fprintf('  rewrite: NOT MEASURED (%s)\n', li.rewrite.not_measured);
     end
-    fprintf('  edges after: %d, %d resolved, %d unresolved, %d empty\n', ...
-        li.edges.after.edges, li.edges.after.resolved, li.edges.after.unresolved, ...
-        li.edges.after.empty_targets);
+    fprintf(['  edges after: %d, %d resolved, %d resolved in another shard ' ...
+        '(session context), %d unresolved, %d empty\n'], ...
+        li.edges.after.edges, li.edges.after.resolved, li.edges.after.context_resolved, ...
+        li.edges.after.unresolved, li.edges.after.empty_targets);
 catch liErr
     result.layout_rewrite_integrity = struct('audit_failed', liErr.message);
     fprintf('layout rewrite integrity NOT MEASURED: %s\n', liErr.message);
 end
 
+did2.unittest.helpers.progressLine('unregistered and variable terms, name checks: start');
 did2.unittest.helpers.printUnregisteredTerms(corpusName, result.migrated);
 % did-schema #89 / [variable terms registered before required]: every bound
 % `variable` slot in the final documents ([every variable slot measured before
@@ -808,6 +853,7 @@ printUnnamedRigs(corpusName, result);
 % entity_type_bindings): entities inspected, missing. Nothing quarantines on
 % it; arming it is a later decision taken from this count. Over the FINAL set,
 % so the batch passes' entities (epochs, ...) are in it. Best-effort.
+did2.unittest.helpers.progressLine('entity, dose and relation censuses: start');
 try
     result.entity_requires = did2.validate.entityRequires(result.migrated);
     er = result.entity_requires;
@@ -920,6 +966,7 @@ end
 % files and v1's epochs"). Computed here so it reaches the report; ASSERTED
 % below, after writeCorpusReport (did2.unittest.helpers.rigFilePatternCheck
 % never throws: a check that cannot run counts as failed).
+did2.unittest.helpers.progressLine('rigFilePatternCheck: start');
 result.rig_file_patterns = did2.unittest.helpers.rigFilePatternCheck(corpusName, bodies);
 
 % WALKED SESSIONS, the acceptance census of [session index walks relations]
@@ -929,6 +976,7 @@ result.rig_file_patterns = did2.unittest.helpers.rigFilePatternCheck(corpusName,
 % base.session_id, every mismatch by id, and apart the parts placed in
 % sessions of their whole that v1 did not record. REPORT ONLY, denominator
 % first; best-effort.
+did2.unittest.helpers.progressLine('walkedSessionCensus: start');
 try
     bpo = [];
     if isfield(result, 'batch_pass_outputs'); bpo = result.batch_pass_outputs; end
@@ -965,6 +1013,7 @@ end
 
 % Set here, just before the write, so no batch pass that rebuilds `result` can
 % drop it (VH-Lab/DID-matlab#637).
+did2.unittest.helpers.progressLine('writeCorpusReport: start');
 if ~isempty(corpusFilter)
     result.corpus_filter = corpusFilter;
 end
@@ -1055,6 +1104,7 @@ verifyEmpty(testCase, sourcesNotCarriedFailure, sprintf( ...
 % after writeCorpusReport so the report still reaches the artifact, and while
 % the run's migration report (begun above) is still held, so a gap it lists is
 % read as excused. The counts print first, with their denominators.
+did2.unittest.helpers.progressLine('final document validation: start');
 finalValidationFailure = '';
 try
     did2.unittest.helpers.validateFinalDocuments(corpusName, result.migrated);
@@ -1096,6 +1146,16 @@ end
 if ~isempty(refRep)
     fprintf('\n--- reference integrity (%s): %d orphan(s) of %d edges ---\n', ...
         corpusName, refRep.orphan_count, refRep.edges_examined);
+    % edges to a session another shard holds (the session context): their
+    % own line, 0 included, so a sharded run never hides them in "resolved"
+    fprintf(['  %d edge(s) resolved in ANOTHER SHARD (session context: %d ' ...
+        'session id(s) not in this shard); not orphans\n'], ...
+        refRep.context_resolved_count, refRep.context_ids);
+    [ctxNames, ctxCounts] = ...
+        did2.unittest.helpers.aggregateOrphans(refRep.context_resolved);
+    for i = 1:numel(ctxNames)
+        fprintf('  %6d  %s (resolved in another shard)\n', ctxCounts(i), ctxNames{i});
+    end
     [orphNames, orphCounts] = ...
         did2.unittest.helpers.aggregateOrphans(refRep.orphans);
     for i = 1:numel(orphNames)
@@ -1121,6 +1181,8 @@ verifyEqual(testCase, rfp.failed, 0, sprintf(['%s: %d rig navigator(s) whose tra
     rfp.failed, rfp.different, rfp.not_translated, rfp.audit_failed, rfp.navigators, ...
     rfp.ingested_epochs));
 
+did2.unittest.helpers.progressLine('%s: checks done; summary', corpusName);
+did2.unittest.helpers.corpusProfile('stop', corpusName);
 fprintf('\n=== Corpus %s discovery summary (target %s) ===\n', ...
     corpusName, options.TargetVersion);
 fprintf('total:            %d\n', result.summary.total);
@@ -2091,12 +2153,11 @@ for k = 1:size(expected, 1)
             % `syncrule_not_device_pair` replaces `syncrule_not_filefind`, and
             % a fold writes no acquisition_channels (ad8a6ce8)
             fprintf(['      syncrule: %d seen (%d filefind, %d channel rule, ' ...
-                     '%d not a device pair); %d acquisition_system(s) indexed\n'], ...
+                     '%d not a device pair)\n'], ...
                 numGet(rep, 'syncrules_seen'), ...
                 numGet(rep, 'syncrule_filefind_seen'), ...
                 numGet(rep, 'syncrule_channel_rule_seen'), ...
-                numGet(rep, 'syncrule_not_device_pair'), ...
-                numGet(rep, 'acquisition_systems_indexed'));
+                numGet(rep, 'syncrule_not_device_pair'));
             fprintf(['      device pair: %d FOLDED -> %d software appended, ' ...
                      '%d rig relation(s) appended; ' ...
                      '%d fold(s) quarantined (rule kept)\n'], ...
@@ -2266,5 +2327,13 @@ if isempty(a) || isempty(b)
     t = 'none';
 else
     t = sprintf('%.17g, %.17g', a, b);
+end
+end
+
+function s = onOff(tf)
+if tf
+    s = 'on';
+else
+    s = 'off';
 end
 end

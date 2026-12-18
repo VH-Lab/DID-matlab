@@ -47,7 +47,7 @@ function [out, rep] = decompose(v1)
 v1 = did2.unittest.helpers.withStatedRigParts(v1);
 % the sorted units below are labelled single units by their sorting run:
 % [sorted units are cells or groups] (Jess Haley, 2026-10-26); an unlabelled
-% one is carried ([unlabelled units need a map])
+% one is a Group ([an unlabelled unit is a group])
 labels = {'el_neuron', 'single', 'el_neuron_x', 'single', 'el_neuron_u', 'single', ...
     'el_neuron_u2', 'single', 'el_neuron_q', 'single', 'el_neuron2', 'single'};
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2', ...
@@ -1576,8 +1576,10 @@ verifyFalse(testCase, did2.convert.isSpikeTimesObservation(o, entities), ...
 verifyEqual(testCase, char(did2.document.blockOf(volt{1}, 'statement').variable.node), 'AFO:AFR_0001916');
 verifyFalse(testCase, did2.convert.isSpikeTimesObservation(volt{1}, entities));
 % the control: the same observation about a sorted unit is a unit's train
-unit = struct('document_class', struct('class_name', 'entity'), ...
-    'entity', struct('type', struct('node', 'CL:0000000', 'name', 'cell')));
+% flat (UPDATED 2026-12-16: a nested v2 stub until [no nested v2 governs
+% stored documents], Jess Haley, 2026-12-15; did-schema#569)
+unit = struct('document_class', struct('class_name', 'entity'), 'id', 'spec_k', ...
+    'entity_type', struct('node', 'CL:0000000', 'name', 'cell'));
 verifyTrue(testCase, did2.convert.isSpikeTimesObservation(o, containers.Map({'spec_k'}, {unit})));
 % the bare name "spike" is no longer written
 if ~isempty(unregistered)

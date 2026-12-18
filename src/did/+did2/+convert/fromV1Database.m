@@ -22,7 +22,10 @@ function result = fromV1Database(srcPath, dstPath, options)
 %   to <DSTPATH>.quarantine.json. The function returns the result struct
 %   v1_to_v2 returns (`migrated`, `quarantine`, `summary`, ...) and
 %   `migration_record`: {migration_id, report_id, migration_ids, report_ids,
-%   report} (one record per dataset, [one migration document per dataset]).
+%   report} (one record per dataset, [one migration document per dataset]),
+%   and `carried_as_v1`, the report of did2.convert.carryUnchangedAsV1: each
+%   document pass 1 passed through unchanged is stored as its v1 source,
+%   stamped did_v1, as ndi.migrate.local stores it.
 %
 %   THE MIGRATION RECORD. A DID-only run writes its own record (Decided by
 %   Jess Haley, 2026-11-01 [migration record writer], did-schema
@@ -108,6 +111,14 @@ result = did2.convert.v1_to_v2(bodies, ...
     'Validate', options.Validate, ...
     'SchemaCache', options.SchemaCache, ...
     'Verbose', options.Verbose);
+% this run's pipeline ends here, so a document pass 1 passed through unchanged
+% is stored as its v1 source, stamped did_v1 ([passthrough stays v1: how],
+% Jess Haley, 2026-10-24), as ndi.migrate.local stores it; the record below
+% describes what is stored (Waltham-Data-Science/did-schema#580)
+if isfield(result, 'passthrough')
+    [result.migrated, result.carried_as_v1] = did2.convert.carryUnchangedAsV1( ...
+        reshape(result.migrated, 1, []), result.passthrough, bodies);
+end
 
 [records, report, tools] = did2.convert.migrationRecord(result.migrated, ...
     'Counts', struct('source_documents', result.summary.total, ...

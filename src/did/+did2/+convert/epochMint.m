@@ -46,7 +46,7 @@ function [result, report] = epochMint(result, options)
 %   BATCH-PASS-EMITS: pyraview -> nothing: SAME REASON (did-schema #88). The
 %       fourth armed loop stamps `epoch_id` onto the passed-through pyraview
 %       and re-runs +migrators_j/pyraview, which mints the voltage observation,
-%       its bodies and the epoch-scoped relative_time_reference.
+%       its bodies and the epoch's `time_reference`.
 %   BATCH-PASS-EMITS: spikewaves -> nothing: SAME REASON ([spike waveforms
 %       built now], Jess Haley, 2026-11-10, D3). resolveDeferredSpikewaves
 %       stamps `epoch_id` onto the deferred spikewaves and re-runs
@@ -61,7 +61,7 @@ function [result, report] = epochMint(result, options)
 %   BATCH-PASS-EMITS: syncrule_mapping -> nothing: SAME REASON, the third time.
 %       The third armed loop stamps `epoch_id_1` / `epoch_id_2` onto the
 %       passed-through mapping and re-runs +migrators_j/syncrule_mapping; the
-%       `clock_alignment` and its two `relative_reference` endpoints are minted
+%       `clock_alignment` between its two `time_reference` endpoints is minted
 %       THERE, in +migrators_j, and credited to that migrator. Declaring them
 %       here would count one emission twice.
 %
@@ -76,24 +76,48 @@ function [result, report] = epochMint(result, options)
 %       acquisition_configuration,
 %       entity(element), directed_relation(element lineage),
 %       result.deferred_bath_anchors
-%   BATCH-PASS-ADDS: entity(epoch), relative_time_reference(epoch anchor),
-%       relative_reference(clock alignment endpoint),
+%   BATCH-PASS-ADDS: entity(epoch), time_reference(epoch anchor),
+%       time_reference(clock alignment endpoint),
 %       calculation(harmonic_component),
 %       entity(software minted by a batch pass), observation(pyraview),
 %       sampled_body(pyraview level), method(pyraview), clock_alignment,
 %       calculation(spike times), calculation(spike waveforms),
 %       sampled_body(spike times), sampled_body(spike waveforms),
 %       result.epoch_mint, result.batch_pass_outputs
-%   BATCH-PASS-CHANGES: relative_time_reference(bath anchor),
-%       daqmetadatareader_epochdata_ingested(epoch_id edge stamped)
+%   BATCH-PASS-CHANGES: manipulation(bath), observation(bath), formulation,
+%       chemical, daqmetadatareader_epochdata_ingested(epoch_id edge stamped)
 %   BATCH-PASS-REMOVES: stimulus_response_scalar, syncrule_mapping, pyraview,
 %       spikewaves, spike_extraction_parameters_modification,
-%       vmspikefilteringparameters
+%       vmspikefilteringparameters, entity(pass-1 region part),
+%       assertion(pass-1 region part kind),
+%       assertion(pass-1 region part laterality),
+%       directed_relation(pass-1 region part_of)
+%
+%   THE BATH ITEMS (resolveBathAnchors / bathOnEpochTimes). On the time model
+%   (did-schema #306) the bath's anchor is the session's shared time, and this
+%   pass does not edit it: it re-points the `time_reference_id` of the bath's
+%   own documents (manipulation(bath), observation(bath)) at the epoch's time,
+%   or, when the epoch holds no one time on the bath's clock, drops every
+%   document resolveDeferredBaths assembled for that bath and carries the
+%   stimulus_bath whole as v1 (carry-157). THE BATH'S REGION PART
+%   (VH-Lab/DID-matlab#682): a part is shared ([region parts]) and
+%   resolveRegionParts, which runs earlier, keeps one copy per id, so the
+%   copy the bath's ids name may be the one another document is about. It is
+%   dropped with the bath (REMOVES: entity(pass-1 region part), its kind and
+%   laterality assertions, its part_of relation) only when no document that
+%   stays names it; a part some document still names is left as it is
+%   (keepNamedRegionParts; counted in bath_region_parts_kept_named_elsewhere
+%   / bath_region_parts_dropped_with_carry). So the parts are REMOVED, not
+%   CHANGED: what goes is what no later pass is meant to read, and a part
+%   that stays is not edited. That declaration makes tools/batch_pass_order.py
+%   require resolveRegionParts before this pass (R2), which the drop needs:
+%   one copy per id, so dropping an id leaves no stray copy behind.
 %
 %   `acquisition_epoch` ADDED 2026-08-17, and it was a REAL OMISSION, not a
 %   tidy-up. The #60 OPTION A loop below reads `acquisition_epoch` bodies (see
 %   `if ~strcmp(rows(k).class_name, 'acquisition_epoch')`) and mints one
-%   `relative_reference` per distinct clock onto `epoch.time_reference_#`. That
+%   `relative_reference` (today a `time_reference`) per distinct clock onto
+%   `epoch.time_reference_#`. That
 %   is a consumption and an emission the declaration did not state, so
 %   DID-schema's completion ladder could not credit it: `element_epoch` read
 %   stage 1 and `epochclocktimes` read rung 3 = `no` while the work was
@@ -647,6 +671,12 @@ report = struct( ...
     'bath_anchors_on_epoch_time',          0, ...
     'bath_anchors_carried_no_epoch_time',  0, ...
     'bath_anchors_refused_invalid',        0, ...
+    ... % of the carried baths' region parts (VH-Lab/DID-matlab#682): kept
+    ... % because a document that stays names the part ([region parts]: one
+    ... % per subject and region, shared), or dropped with the bath because
+    ... % none does. Each part is counted once.
+    'bath_region_parts_kept_named_elsewhere', 0, ...
+    'bath_region_parts_dropped_with_carry',   0, ...
     'syncrule_already_folded',             0, ...
     'syncrule_edges_stamped',              0, ...
     'syncrule_folds_emitted',              0, ...
@@ -2866,6 +2896,7 @@ changedAt = [];
 carry = false(1, numel(result.migrated));
 carriedV1 = {};
 carriedNotes = {};
+carriedParts = struct('part_id', {}, 'ids', {});
 for k = 1:numel(anchors)
     a = anchors(k);
     if ~isfield(a, 'bath_id') || isempty(a.document_ids); continue; end
@@ -2895,6 +2926,10 @@ for k = 1:numel(anchors)
     for j = 1:numel(a.document_ids)
         if isKey(docIdx, a.document_ids{j}); carry(docIdx(a.document_ids{j})) = true; end
     end
+    if isfield(a, 'part_id') && ~isempty(a.part_id)
+        carriedParts(end+1) = struct('part_id', char(a.part_id), ...
+            'ids', {cellstr(a.part_document_ids)}); %#ok<AGROW>
+    end
     v1 = a.v1_body;
     if isfield(v1, 'document_class') && isstruct(v1.document_class)
         v1.document_class.schema_version = 'did_v1';
@@ -2905,6 +2940,16 @@ for k = 1:numel(anchors)
         a.epoch_string, char(a.epoch_clock)); %#ok<AGROW>
     report.bath_anchors_carried_no_epoch_time = report.bath_anchors_carried_no_epoch_time + 1;
 end
+% THE CARRIED BATH'S REGION PART (VH-Lab/DID-matlab#682). A region part is
+% "one per subject and region, shared" ([region parts], Jess Haley,
+% 2026-10-21), its ids computed from (subject, region, side) ([region part
+% ids computed], 2026-11-19), and resolveRegionParts, which runs earlier,
+% keeps one copy per id ([duplicate parts merged in DID], 2026-11-17). So the
+% copy a carried bath's ids name may be the one a treatment, or a bath that
+% stays, is about. It goes with the bath only when no document that stays
+% names it; otherwise the part, its kind and laterality assertions and its
+% part_of relation stay, unchanged.
+[carry, report] = keepNamedRegionParts(result.migrated, carry, carriedParts, docIdx, report);
 if ~isempty(changed)
     out = did2.convert.v1_to_v2(changed, 'Validate', options.Validate, ...
         'SchemaCache', options.SchemaCache, 'TargetVersion', options.TargetVersion);
@@ -2947,6 +2992,54 @@ if any(carry) || ~isempty(carriedV1)
         old = result.summary.migration_notes;
     end
     result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
+end
+end
+
+function [carry, report] = keepNamedRegionParts(docs, carry, parts, docIdx, report)
+%KEEPNAMEDREGIONPARTS Of the region parts of carried baths (PARTS, each
+%   {part_id, ids}: the part entity and the documents about it), unmark in
+%   CARRY the documents of each part that a document not in CARRY names by
+%   any depends_on edge. Each part is counted once, kept or dropped.
+if isempty(parts)
+    return;
+end
+want = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for g = 1:numel(parts)
+    want(parts(g).part_id) = true;
+end
+named = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for k = find(~carry)
+    try
+        deps = did2.convert.v1read.readDependsOn(docs{k}.toStruct());
+    catch
+        continue;
+    end
+    for j = 1:numel(deps)
+        id = char(deps(j).document_id);
+        if ~isempty(id) && isKey(want, id)
+            named(id) = true;
+        end
+    end
+end
+done = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for g = 1:numel(parts)
+    pid = parts(g).part_id;
+    if isKey(done, pid); continue; end
+    done(pid) = true;
+    if ~isKey(named, pid)
+        report.bath_region_parts_dropped_with_carry = ...
+            report.bath_region_parts_dropped_with_carry + 1;
+        continue;
+    end
+    % every carried bath that names this part: the ids are the same
+    % (computed from the key), so the first bath's list is the part's
+    for j = 1:numel(parts(g).ids)
+        if isKey(docIdx, parts(g).ids{j})
+            carry(docIdx(parts(g).ids{j})) = false;
+        end
+    end
+    report.bath_region_parts_kept_named_elsewhere = ...
+        report.bath_region_parts_kept_named_elsewhere + 1;
 end
 end
 
@@ -3383,19 +3476,6 @@ for k = 1:numel(docs)
     end
 end
 deviceOfReader = containers.Map('KeyType', 'char', 'ValueType', 'char');
-configs = did2.convert.acquisitionConfigurationNames();
-for k = 1:numel(bodies)
-    b = bodies{k};
-    if ~isstruct(b) || ~any(strcmp(classNameOf(b), configs)); continue; end
-    r = depValueOf(b, 'reader_id');
-    d = depValueOf(b, 'device_id');
-    if isempty(r) || isempty(d); continue; end
-    if isKey(deviceOfReader, r) && ~strcmp(deviceOfReader(r), d)
-        deviceOfReader(r) = '';   % two devices read by one reader: no owner chosen
-    else
-        deviceOfReader(r) = d;
-    end
-end
 % once rigs are stated (did2.convert.statedRigRows; did-schema
 % did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-10 [DAQ setup is
 % statements about the rig]) no configuration names a reader's device: the
@@ -3638,9 +3718,7 @@ if numel(ids) ~= 1; why = 'objectname names more than one acquisition system'; r
 sysId = ids{1};
 if ~isempty(objClass)
     cls = '';
-    if isKey(sysIdx.softwareOf, sysId) && isKey(sysIdx.lidOf, sysIdx.softwareOf(sysId))
-        cls = regexprep(sysIdx.lidOf(sysIdx.softwareOf(sysId)), '@.*$', '');
-    elseif isfield(sysIdx, 'classOf') && isKey(sysIdx.classOf, sysId)
+    if isfield(sysIdx, 'classOf') && isKey(sysIdx.classOf, sysId)
         % a stated rig keeps no software entity (T22): its v1 daqsystem's
         % class, held by the migration and never written
         cls = sysIdx.classOf(sysId);
@@ -4204,30 +4282,27 @@ end
 end
 
 function v = baseField(b, name)
+% the root's field NAME of a body: its id in either layout (did2.document.idOf:
+% `id` flat, `base.id` on a did_v1 body), and, on a FLAT v2 body, the creation
+% timestamp at its top level; '' otherwise. A flat document has no other root
+% field ('session_id', 'datestamp', 'name' are not root fields there), and a
+% v2 body is flat ([no nested v2 governs stored documents], Jess Haley,
+% 2026-12-15; did-schema#569)
 if strcmp(name, 'id') && ~isempty(did2.document.idOf(b))
-    v = did2.document.idOf(b);   % either layout: `id` flat, `base.id` nested
+    v = did2.document.idOf(b);
     return;
 end
 v = '';
-if isFlatBody(b)
-    % a flat document keeps base's `creation_timestamp` at its top level; any
-    % other name ('session_id', 'datestamp', 'name') is not a base field there
+if isFlatBody(b) && strcmp(name, 'creation_timestamp')
     % both names: [document_creation_timestamp] renames it (siblings first)
-    if strcmp(name, 'creation_timestamp')
-        for f = {'creation_timestamp', 'document_creation_timestamp'}
-            if isfield(b, f{1}) && ~isempty(b.(f{1}))
-                x = b.(f{1});
-                if ischar(x) || isstring(x); v = char(x); end
-                break;
-            end
+    for f = {'creation_timestamp', 'document_creation_timestamp'}
+        if isfield(b, f{1}) && ~isempty(b.(f{1}))
+            x = b.(f{1});
+            if ischar(x) || isstring(x); v = char(x); end
+            break;
         end
     end
-    return;
 end
-% in-memory working shape (did-schema [no nested v2 governs stored documents], Jess Haley, 2026-12-15; flat rewrite: did-schema#569): reads the nested bodies pipeline steps still hand it; removing it failed CI run 49086113894
-if ~isfield(b, 'base') || ~isstruct(b.base) || ~isfield(b.base, name); return; end
-x = b.base.(name);
-if ischar(x) || isstring(x); v = char(x); end
 end
 
 function tf = isFlatBody(b)
@@ -4445,7 +4520,6 @@ idx.systems = containers.Map('KeyType', 'char', 'ValueType', 'any');
 idx.lidOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.parentOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.probemap = containers.Map('KeyType', 'char', 'ValueType', 'any');
-idx.softwareOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.navOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.manifests = containers.Map('KeyType', 'char', 'ValueType', 'char');
 idx.deviceOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -4462,29 +4536,6 @@ for k = 1:n
     id = rows(k).doc_id;
     sid = rows(k).session_id;
     switch cn
-        case {'acquisition_configuration', 'acquisition_system'}
-            % either class name ([acquisition configuration renamed], Jess
-            % Haley 2026-11-19; did2.convert.acquisitionConfigurationNames);
-            % the block is named after the class
-            nm = '';
-            cb = did2.document.blockOf(b, cn);   % either layout (did-schema #414)
-            if isstruct(cb)
-                nm = charField(cb, {'name'});
-            end
-            if isempty(nm); nm = baseField(b, 'name'); end
-            if isempty(nm) || isempty(id); continue; end
-            sw = depValueOf(b, 'software_id');
-            if ~isempty(sw); idx.softwareOf(id) = sw; end
-            nav = depValueOf(b, 'epoch_file_pattern_id');
-            if ~isempty(nav); idx.navOf(id) = nav; end
-            dev = depValueOf(b, 'device_id');
-            if ~isempty(dev); idx.deviceOf(id) = dev; end
-            key = pairKey(sid, nm);
-            if isKey(idx.systems, key)
-                idx.systems(key) = [idx.systems(key), {id}];
-            else
-                idx.systems(key) = {id};
-            end
         case 'entity'
             e = did2.document.blockOf(b, 'entity');   % either layout
             if ~isempty(e) && ~isempty(id)
@@ -4630,11 +4681,12 @@ end
 
 function ts = creationTime(body)
 %CREATIONTIME The document's creation time, EITHER VINTAGE.
-%   V_eta renamed `base.datestamp` -> `base.creation_timestamp` (did-schema,
-%   signed 2026-08-13) and the rename is applied OUTBOUND, inside
-%   did2.convert.v1_to_v2 (renameOutboundBaseFields, v1_to_v2.m:272). Every
-%   batch post-pass runs AFTER that, so the bodies reaching this file carry
-%   the NEW key while a pre-migration body carries the old one.
+%   A flat v2 document keeps it at its top level, `creation_timestamp`; a v1
+%   document (carried, or handed on unchanged as v1 wrote it) keeps it as
+%   `base.datestamp`. Pass 1 renames nothing in a v1 `base` any more (Decided
+%   by Jess Haley, 2026-12-16 [unchanged passthroughs are v1 as written];
+%   did-schema#569), so no body reaching this file has a
+%   `base.creation_timestamp`.
 %
 %   Reading only `datestamp` returned '' on every migrated document and the
 %   caller then substituted a default -- a WRONG timestamp on a valid-looking
@@ -4659,17 +4711,10 @@ end
 if ~isstruct(body) || ~isfield(body, 'base') || ~isstruct(body.base)
     return;
 end
-% serves carried did_v1 documents (`base.datestamp`, did-schema#556); the
-% `base.creation_timestamp` read is an in-memory working shape (did-schema
-% [no nested v2 governs stored documents], Jess Haley, 2026-12-15;
-% flat rewrite: did-schema#569): an emitted body's renamed `base` still
-% reaches it (CI run 49087106465)
-for name = {'creation_timestamp', 'datestamp'}
-    f = name{1};
-    if isfield(body.base, f) && ~isempty(body.base.(f))
-        ts = body.base.(f);
-        return;
-    end
+% a did_v1 document: carried, or handed on unchanged ([unchanged
+% passthroughs are v1 as written])
+if isfield(body.base, 'datestamp') && ~isempty(body.base.datestamp)
+    ts = body.base.datestamp;
 end
 end
 

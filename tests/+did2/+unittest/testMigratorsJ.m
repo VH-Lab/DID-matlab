@@ -138,7 +138,7 @@ end
 function out = runJUnit(v1)
 % a sorted unit (element el_1) whose sorting run labels it a single unit:
 % [sorted units are cells or groups] (Jess Haley, 2026-10-26); without a label
-% it is carried ([unlabelled units need a map], testRawV1RoundTripElement).
+% it is a Group ([an unlabelled unit is a group], testRawV1RoundTripElement).
 % Its probe (the underlying element) is in the batch, on the unit's subject:
 % a unit whose probe is not in the batch is carried, carry-151 ([unit with no
 % probe in the batch carried], Jess Haley, 2026-10-29). The probe's own
@@ -7773,7 +7773,7 @@ function name = halfMaximumNameJ(block)
 % contrast_sensitivity.value.<BLOCK>'s half-maximum field as the loaded schema
 % spells it ([one spelling for the half-maximum point], Jess Haley, 2026-11-10)
 name = 'c50';
-if did2.unittest.helpers.schemaDeclares('contrast_sensitivity', {'value', block, 'half_maximum_below'})
+if did2.unittest.helpers.schemaDeclares('contrast_sensitivity_calculation', {'value', block, 'half_maximum_below'})
     name = 'half_maximum_below';
 end
 end

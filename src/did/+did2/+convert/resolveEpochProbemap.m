@@ -65,15 +65,15 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       calculation(spike sorter), calculation(spike times),
 %       calculation(spike waveforms), observation(session-scoped recording),
 %       observation(pyraview),
-%       relative_time_reference(session anchor of a recording observation),
-%       relative_time_reference(epoch anchor), result.epoch_mint,
+%       time_reference(session anchor of a recording observation),
+%       time_reference(epoch anchor), result.epoch_mint,
 %       manipulation(stimulus presentation), result.deferred_element_types,
 %       result.element_type_carries
 %   BATCH-PASS-ADDS: observation(recording per epoch),
 %       opaque_body(stimulus log), manipulation(stimulus log owner),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
 %       opaque_body(spike train), opaque_body(ingested archive),
-%       relative_time_reference(epoch anchor), relative_reference(epoch anchor),
+%       time_reference(epoch anchor),
 %       ingestion_manifest, directed_relation(wiring),
 %       observation(channel group owner), manipulation(channel group owner)
 %   BATCH-PASS-CHANGES: sampled_body(pyraview level), calculation(spike sorter),
@@ -630,15 +630,6 @@ rigsWithoutSystem = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 %     probe-map subject or probe.
 deviceOfSystem = containers.Map('KeyType', 'char', 'ValueType', 'char');
 rigDeviceIds = containers.Map('KeyType', 'char', 'ValueType', 'logical');
-for k = 1:n
-    if did2.convert.isAcquisitionConfiguration(classOf{k}) && ~isempty(docIds{k})
-        dv = depValueOf(bodies{k}, 'device_id');
-        if ~isempty(dv)
-            deviceOfSystem(docIds{k}) = dv;
-            rigDeviceIds(dv) = true;
-        end
-    end
-end
 % A rig is stated (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
 % 2026-12-10 [DAQ setup is statements about the rig]; the configuration shape
 % is gone, 2026-12-15 [configuration shape removed]), so no configuration is
@@ -767,34 +758,6 @@ for k = 1:n
             if ~isempty(lid) && ~isempty(docIds{k})
                 key = epochKey(sessionIds{k}, lid);
                 if ~isKey(epochIdByKey, key); epochIdByKey(key) = docIds{k}; end
-            end
-        case {'acquisition_configuration', 'acquisition_system'}
-            % either class name ([acquisition configuration renamed], Jess
-            % Haley 2026-11-19; did2.convert.acquisitionConfigurationNames);
-            % the block is named after the class
-            nm = '';
-            blk = did2.document.blockOf(b, classOf{k});   % either layout
-            if isstruct(blk)
-                nm = charField(blk, {'name'});
-            end
-            if isempty(nm); nm = baseField(b, 'name'); end
-            if ~isempty(nm) && ~isempty(docIds{k})
-                key = epochKey(sessionIds{k}, nm);
-                if ~isKey(acqSystemIdByName, key)
-                    acqSystemIdByName(key) = docIds{k};
-                end
-            end
-            navId = depValueOf(b, 'epoch_file_pattern_id');
-            rdrId = depValueOf(b, 'reader_id');
-            if ~isempty(navId) && ~isempty(rdrId) && ~isKey(readerIdByNavId, navId)
-                readerIdByNavId(navId) = rdrId;
-            end
-            if ~isempty(navId) && ~isempty(docIds{k}) && ~isKey(systemIdByNavId, navId)
-                systemIdByNavId(navId) = docIds{k};
-            end
-            prIds = depValuesOf(b, 'epoch_parameter_reader_id');
-            if ~isempty(navId) && ~isempty(prIds) && ~isKey(paramReadersByNavId, navId)
-                paramReadersByNavId(navId) = prIds;
             end
         case 'directed_relation'
             if did2.build.isVocabulary(relationOf(b), 'relation', 'derived_from')   % by node (L1)
@@ -3993,16 +3956,6 @@ for k = 1:numel(bodies)
             held{end+1} = struct('id', docIds{k}, ...
                 'element', depValueOf(b, 'stimulus_element_id')); %#ok<AGROW>
             presBy(key) = held;
-        case {'acquisition_configuration', 'acquisition_system'}
-            % either class name ([acquisition configuration renamed], Jess
-            % Haley 2026-11-19)
-            rdr = depValueOf(b, 'reader_id');
-            if isempty(rdr); continue; end
-            key = [sid '|' rdr];
-            held = {};
-            if isKey(sysBy, key); held = sysBy(key); end
-            held{end+1} = docIds{k}; %#ok<AGROW>
-            sysBy(key) = unique(held);
         case 'epochfiles_ingested'
             navId = depValueOf(b, 'filenavigator_id');
             es = epochStringOf(b);

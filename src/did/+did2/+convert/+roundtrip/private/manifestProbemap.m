@@ -103,11 +103,10 @@ if isempty(ctx)
     why{end+1} = 'the probe map is read from the batch, and no batch was given';
     return;
 end
-nav = firstEdge(manifest, 'epoch_file_pattern_id');
 rigDevice = firstEdge(manifest, 'acquisition_system_id');
 epochId = firstEdge(manifest, 'epoch_id');
-if (isempty(nav) && isempty(rigDevice)) || isempty(epochId)
-    why{end+1} = 'the manifest names no epoch_file_pattern_id (or acquisition_system_id) or no epoch_id';
+if isempty(rigDevice) || isempty(epochId)
+    why{end+1} = 'the manifest names no acquisition_system_id or no epoch_id';
     return;
 end
 epoch = ctxDoc(ctx, epochId);
@@ -117,10 +116,10 @@ else
     epochString = fieldText(did2.document.blockOf(epoch, 'entity'), 'local_identifier');
 end
 
-% the acquisition systems that read the manifest's files, and what their
-% wiring names as its parent: the system, or its device entity (`device_id`;
-% Jess Haley 2026-11-19 [acquisition system is a device entity], did-schema
-% docs/plans/did_v2_standing_wiring_plan.md). Both shapes are read.
+% the acquisition system that reads the manifest's files, and what its
+% wiring names as its parent: the rig's device entity ([acquisition system is
+% a device entity], Jess Haley 2026-11-19; no configuration names it,
+% [configuration shape removed], 2026-12-15).
 systems = {};
 wiredTo = {};
 if ~isempty(rigDevice)
@@ -129,14 +128,6 @@ if ~isempty(rigDevice)
     % 2026-12-11), which is the system and the wiring's parent at once
     systems{end+1} = rigDevice;
     wiredTo{end+1} = rigDevice;
-end
-for k = ctxReferrers(ctx, nav)
-    b = ctx.docs{k};
-    if did2.convert.isAcquisitionConfiguration(classNameOf(b)) ...
-            && any(strcmp(edgeIds(b, 'epoch_file_pattern_id'), nav))
-        systems{end+1} = char(did2.document.idOf(b)); %#ok<AGROW>
-        wiredTo = [wiredTo, {char(did2.document.idOf(b))}, edgeIds(b, 'device_id')]; %#ok<AGROW>
-    end
 end
 
 prefixes = prefixTable();
@@ -354,12 +345,7 @@ sys = ctxDoc(ctx, systemIdOf(st, ctx));
 if isempty(sys)
     why{end+1} = sprintf('statement %s: its acquisition system is not in the batch', char(did2.document.idOf(st)));
 else
-    % its own name field, under either class name ([acquisition
-    % configuration renamed]); its block is named after its class
-    if did2.convert.isAcquisitionConfiguration(classNameOf(sys))
-        dev = fieldText(did2.document.blockOf(sys, classNameOf(sys)), 'name');
-    end
-    if isempty(dev) && strcmp(classNameOf(sys), 'entity')
+    if strcmp(classNameOf(sys), 'entity')
         % once rigs are stated the system is the rig's device entity
         % ([DAQ setup is statements about the rig], Jess Haley, 2026-12-10):
         % its name is the entity's, which is v1's daqsystem name

@@ -56,11 +56,12 @@ did2.schema.cache.copySchemaSet(src, tmp);
 % [tuning summaries in the value] (Decided by Jess Haley, 2026-11-10): once
 % the loaded schema declares interpolated_values in tuning_curve.value, the
 % three calculators share that one declaration, which is the one rewritten
+csCell = did2.unittest.helpers.contrastSensitivityCellClass();   % [contrast sensitivity is its calculator's shape]
 files = {'spatial_frequency_tuning_calculation', ...
     'temporal_frequency_tuning_calculation', 'contrast_tuning_calculation', ...
-    'contrast_sensitivity'};
+    csCell};
 if did2.unittest.helpers.schemaDeclares('tuning_curve', {'value', 'interpolated_values'})
-    files = {'tuning_curve', 'contrast_sensitivity'};
+    files = {'tuning_curve', csCell};
 end
 classes = {'spatial_frequency_tuning_calculation', ...
     'temporal_frequency_tuning_calculation', 'contrast_tuning_calculation', ...
@@ -86,7 +87,9 @@ end
 function [cls, path] = pathOf(className)
 switch className
     case {'contrast_sensitivity', 'contrast_sensitivity_calculation'}
-        cls = 'contrast_sensitivity';
+        % the cell, read on either schema (schemaDeclares reads it in the
+        % class that declares it)
+        cls = 'contrast_sensitivity_calculation';
         path = {'value', 'interpolated_values'};
     otherwise
         [blockName, inBlock] = did2.unittest.helpers.resultBlockName(className);

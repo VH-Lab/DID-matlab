@@ -11,8 +11,11 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %               contrast_tuning_calculation, spatial_frequency_tuning_calculation,
 %               temporal_frequency_tuning_calculation, speed_tuning_calculation,
 %               contrast_sensitivity_calculation. Its own chain already holds
-%               its value kind (tuning_curve / contrast_sensitivity), so it
-%               takes no value-kind mixin.
+%               its value kind (tuning_curve; contrast_sensitivity until it
+%               retires into contrast_sensitivity_calculation, which then
+%               takes `value` directly: [contrast sensitivity is its
+%               calculator's shape], Jess Haley, 2026-12-16), so it takes no
+%               value-kind mixin.
 %   FAMILY      'oridir' | 'contrast' | 'sf' | 'tf' | 'speed' | 'stimulus'
 %               (the tuning value, jTuningCurve) or 'csf'
 %               (jContrastSensitivityValue).
@@ -61,9 +64,13 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %                        with one 'calculation_software_not_recorded' note
 %     operating_system_id / interpreter_id   from the same `app` block
 %                        (jRunEntities; REQUIRED / optional)
-%     method             {term: METHODNAME, parameters: v1 input_parameters};
-%                        the fitted families' and 'csf' term is OBI:0200072
-%                        ([method terms are general], Jess Haley, 2026-10-26)
+%     method             {term: the calculator's technique (jTechniqueTerm),
+%                        parameters: v1 input_parameters}; never METHODNAME
+%                        ([calculator provenance is software and technique],
+%                        Jess Haley, 2026-12-11: no code class name is
+%                        stored); the fitted families' and 'csf' term is
+%                        OBI:0200072 ([method terms are general], Jess Haley,
+%                        2026-10-26)
 %     value, dimensions, covariates   the result (jTuningCurve /
 %                        jContrastSensitivityValue; `keys` until data_body
 %                        AMENDMENT 6)
@@ -693,9 +700,13 @@ leaf = jStatement(preBody, leafClass, subjectId, ...
 if strcmp(family, 'csf')
     defect = jRepeatedSpatialFrequency(srcBlk);
     % the path as did2.build names it on the loaded schema (did2.build.gapPath;
-    % on a flat schema the value cell's own name, did-schema #414)
+    % on a flat schema the value cell's own name, did-schema #414): `value`
+    % names the cell wherever the schema declares it, on the
+    % `contrast_sensitivity` kind or, once the kind retires into the
+    % calculation, on the calculation ([contrast sensitivity is its
+    % calculator's shape], Jess Haley, 2026-12-16, did-schema#591)
     [~, leafKind] = did2.convert.statementKind(leaf);
-    fitPath = did2.build.gapPath('contrast_sensitivity.value.model_fit', ...
+    fitPath = did2.build.gapPath('value.model_fit', ...
         char(leaf.document_class.class_name), 'ValueKind', leafKind);
     if ~isempty(defect) && did2.schema.givesField(leaf, fitPath)
         did2.convert.migrationReport('defect', leaf, fitPath, defect);

@@ -742,6 +742,57 @@ out = runRaw(jsondecode(jsonencode(vhlabHours())));
 verifyEmpty(testCase, out.passthrough, 'no link: converted');
 end
 
+function testAnEyeOpeningIsTimed(testCase)
+% [eye opening is timed] (Decided by Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md): "a natural eye opening is a timed
+% observation of the animal; a premature eye opening is a timed manipulation
+% of the animal; a premature eye opening's unexplained number is carried as
+% needs_mapping for a dataset import to name, and the document itself
+% migrates; the four terms are registered and the old ids read as their new
+% ones". Each was carried whole as v1 (carry-022; the group-linked one
+% carry-108). The 20211116 shape (old id, no number), Soph's premature shape
+% (25), and the 20211116 one with a group link.
+roundTripCases(testCase, { ...
+    'natural eye opening, old id', eyeNaturalOldId(), false; ...
+    'premature eye opening', eyePremature(), false; ...
+    'natural eye opening, group linked', eyeNaturalGrouped(), false});
+cases = { ...
+    eyeNaturalOldId(), 'observation', 'EMPTY:0000197', {}; ...
+    eyePremature(), 'manipulation', 'EMPTY:0000196', {'treatment.numeric_value', 25, 'carry-220'}; ...
+    eyeNaturalGrouped(), 'observation', 'EMPTY:0000198', ...
+        {'depends_on manipulation_id', '41268b6f5c6a3d4e_7a00000000000011', 'carry-221'}};
+for k = 1:size(cases, 1)
+    [v1, direction, node, field] = cases{k, :};
+    id = v1.base.id;
+    out = runRaw(v1);
+    verifyEmpty(testCase, out.passthrough, [id ': carried']);
+    verifyFalse(testCase, isfield(out.summary.migration_notes, 'carried_as_v1'), id);
+    hit = cellfun(@(d) strcmp(char(did2.document.idOf(d.toStruct())), id), out.migrated);
+    assertEqual(testCase, nnz(hit), 1, [id ': the statement keeps the v1 id']);
+    st = out.migrated{hit}.toStruct();
+    verifyEqual(testCase, char(st.document_class.class_name), direction, id);
+    blk = did2.document.blockOf(st, 'statement');
+    verifyEqual(testCase, char(blk.variable.node), node, [id ': the variable']);
+    verifyEqual(testCase, char(did2.unittest.helpers.valueCell(out.migrated{hit}).node), ...
+        node, [id ': the term value']);
+    verifyNotEmpty(testCase, edgeOf(st, 'time_reference_id'), [id ': timed']);
+    verifyEqual(testCase, edgeOf(st, 'entity_id'), {'subj_1'}, [id ': about the animal']);
+    f = did2.convert.migrationReport('carriedFields', id);
+    if isempty(field)
+        verifyEmpty(testCase, f, [id ': a carried field']);
+    else
+        assertNumElements(testCase, f, 1, [id ': one carried field']);
+        verifyEqual(testCase, f(1).field, field{1}, id);
+        verifyEqual(testCase, f(1).value, field{2}, id);
+        verifyEqual(testCase, f(1).carry, field{3}, id);
+        verifyTrue(testCase, startsWith(f(1).reason, 'needs_mapping: '), f(1).reason);
+    end
+end
+% a treatment of another term with a group link is still carried (carry-108)
+out = runRaw(jsondecode(jsonencode(groupLinked())));
+verifyEqual(testCase, numel(out.passthrough), 1, 'another group-linked treatment converted');
+end
+
 function testEveryTreatmentTransferIsCarriedWholeAsV1(testCase)
 % [treatment transfer stays v1] (Decided by Jess Haley, 2026-10-27): the
 % generic stage converts no treatment_transfer; each is carried whole as v1
@@ -974,6 +1025,31 @@ v1 = ndiDoc('treatment', '41268b6f5c6a3d4e_7a00000000000003', ...
     'name', 'treatment: grating direction-of-motion visual stimulation', ...
     'numeric_value', 3, 'string_value', ''), ...
     {'subject_id', 'subj_1', 'manipulation_id', '41268b6f5c6a3d4e_7a00000000000001'});
+end
+
+function v1 = eyeNaturalOldId()
+% 20211116: a natural left eye opening on the old id EMPTY:10000008 (now
+% EMPTY:0000197), no number (NaN, null in the corpus JSON)
+v1 = ndiDoc('treatment', '41268b6f5c6a3d4e_7a00000000000010', ...
+    struct('ontologyName', 'EMPTY:10000008', 'name', 'natural left eye opening', ...
+    'numeric_value', NaN, 'string_value', ''), {'subject_id', 'subj_1'});
+end
+
+function v1 = eyePremature()
+% Soph: a right eye opened prematurely, with the number 25 every one states
+v1 = ndiDoc('treatment', '41268b6f5c6a3d4e_7a00000000000012', ...
+    struct('ontologyName', 'EMPTY:0000196', ...
+    'name', 'treatment: right eye premature eye opening', ...
+    'numeric_value', 25, 'string_value', ''), {'subject_id', 'subj_1'});
+end
+
+function v1 = eyeNaturalGrouped()
+% 20211116: a natural right eye opening that table2treatment linked to its
+% group's first row (`manipulation_id`)
+v1 = ndiDoc('treatment', '41268b6f5c6a3d4e_7a00000000000013', ...
+    struct('ontologyName', 'EMPTY:10000009', 'name', 'natural right eye opening', ...
+    'numeric_value', NaN, 'string_value', ''), ...
+    {'subject_id', 'subj_1', 'manipulation_id', '41268b6f5c6a3d4e_7a00000000000011'});
 end
 
 function v1 = haleyOnset()

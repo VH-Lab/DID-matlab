@@ -128,7 +128,10 @@ bodies = asBodies(v2Docs);
 % relative_time_reference today's migration writes for the same v1 clock
 % (timeReferenceView; did-schema #306, step 1 of the time-model pass)
 others = {};
-if isstruct(ctx) && isfield(ctx, 'docs')
+if isstruct(ctx) && isfield(ctx, 'time_reference_index')
+    % the batch indexed once by wholeBatch (VH-Lab/DID-matlab#685)
+    others = ctx.time_reference_index;
+elseif isstruct(ctx) && isfield(ctx, 'docs')
     others = ctx.docs;
 end
 bodies = did2.convert.roundtrip.timeReferenceView(bodies, others);

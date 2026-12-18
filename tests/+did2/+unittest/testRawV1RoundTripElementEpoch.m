@@ -71,17 +71,33 @@ verifyTrue(testCase, r.carried && r.ok);
 end
 
 function testTheEpochOfACarriedElementIsCarried(testCase)
-% [dependents of a carried document carry]: an unlabelled sorted unit is
-% carried (carry-062), so its epoch is too (carry-064)
+% [dependents of a carried document carry]: a sorted unit its sorting run
+% labels `noise` is carried (carry-062, [sorter labels map]), so its epoch is
+% too (carry-064).
+% INVERTED 2026-12-17: the unit here had no label. [an unlabelled unit is a
+% group] (Decided by Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md) converts such a unit, so the carried root
+% is now a `noise` unit, which carry-062 still carries.
 unit = elementDoc('el_unit', 'spikes', 'ndi.neuron');
 v1 = epochDoc('ee_unit', 'el_unit', 't00001', 'dev_local_time', [0; 10.5], false);
-out = runRaw({unit, v1});
+out = did2.convert.v1_to_v2({unit, v1}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'UnitQualityLabels', {'el_unit', 'noise'});
 ids = {out.passthrough.id};
 verifyTrue(testCase, any(strcmp(ids, 'el_unit')), 'the unit is not carried');
 verifyTrue(testCase, any(strcmp(ids, 'ee_unit')), 'its epoch is not carried');
 n = out.summary.migration_notes.carried_as_v1;
 d = n.details{strcmp(n.ids, 'ee_unit')};
 verifyTrue(testCase, startsWith(d, '[carry-064] '), d);
+% the note names the row that carries the unit (the root of the chain), and
+% the class x row tally counts the epoch under it, not under carry-064
+verifyTrue(testCase, contains(d, '(carried by [carry-062])'), d);
+cr = n.class_rows;
+hit = strcmp({cr.class}, 'element_epoch') & strcmp({cr.row}, 'carry-062');
+verifyEqual(testCase, sum([cr(hit).count]), 1, 'the epoch is not counted under carry-062');
+verifyFalse(testCase, any(strcmp({cr.class}, 'element_epoch') & strcmp({cr.row}, 'carry-064')), ...
+    'the epoch is still counted under carry-064');
+hit = strcmp({cr.class}, 'element') & strcmp({cr.row}, 'carry-062');
+verifyEqual(testCase, sum([cr(hit).count]), 1, 'the unit is not counted under carry-062');
 for k = 1:numel(out.migrated)
     verifyNotEqual(testCase, out.migrated{k}.className(), 'acquisition_epoch');
 end

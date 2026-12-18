@@ -45,6 +45,10 @@
 %                     batch post-passes. See +convert/Contents.m.
 %     +validate     - report-only censuses and checks over a migrated batch
 %                     (references, silentLoss, fileList, sourceCensus, ...).
+%     +lint         - checks over code, not documents: `oneClassQueries`
+%                     ([a one-class query names its class], Jess Haley,
+%                     2026-12-02: a query that means one class names it
+%                     with `isa`).
 %
 %   Conventions
 %     - New code uses camelCase identifiers and arguments-block input

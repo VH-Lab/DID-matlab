@@ -170,6 +170,94 @@ verifyTrue(testCase, any(strcmp('session_in_a_dataset.session_creator_input3', r
     'the id copy in input3 is restated');
 end
 
+function testASessionOutsideTheBatchIsComparedThroughTheSessionContext(testCase)
+% a sharded run holds the membership without its session (tools/shard_corpus.py
+% SESSION CONTEXT): with the session passed as 'SessionContext' the reference
+% is compared and dropped as in a run that holds the session; without it the
+% membership is carried under carry-069. The context session is not migrated.
+s = writerSession('sd_A', 'sess_A', '2021-04-01');
+m = writerMembership('sid_C', 'ds_1', 'sess_A', '2021-04-01', 0, '');
+out = did2.convert.v1_to_v2({m}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'SessionContext', {jsonencode(s)});
+verifyEmpty(testCase, out.quarantine);
+verifyEmpty(testCase, out.passthrough, 'the membership converted');
+rel = docWithId(out, 'sid_C');
+assertNotEmpty(testCase, rel, 'the relation takes the v1 id');
+verifyEqual(testCase, char(rel.get('document_class.class_name')), 'directed_relation');
+verifyEmpty(testCase, docWithId(out, 'sd_A'), 'the context session was migrated');
+out = runRaw({m});
+emitted = docWithId(out, 'sid_C');
+assertNotEmpty(testCase, emitted);
+verifyEqual(testCase, char(emitted.get('document_class.schema_version')), 'did_v1');
+notes = strjoin(out.summary.migration_notes.carried_as_v1.distinct_details, ' | ');
+verifyTrue(testCase, contains(notes, '[carry-069]'), notes);
+end
+
+function testTwoShardsSplitAMembershipFromItsSessionAndIntegrityHolds(testCase)
+% a two-shard cut (tools/shard_corpus.py): shard A holds the membership (in
+% the dataset's session), shard B its member session. Shard A, given B's
+% session as SessionContext, migrates the membership; its edge to the
+% session entity B holds is counted as resolved in another shard, never as an
+% orphan, and the union of the two shards resolves every edge in-batch.
+s = writerSession('sd_A', 'sess_A', '2021-04-01');
+m = writerMembership('sid_A', 'ds_1', 'sess_A', '2021-04-01', 0, '');
+outA = did2.convert.v1_to_v2({m}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'SessionContext', {jsonencode(s)}, 'CheckReferences', true);
+verifyEmpty(testCase, outA.quarantine);
+verifyEmpty(testCase, outA.passthrough, 'the membership migrated');
+verifyEqual(testCase, outA.session_context.documents, 1);
+verifyEqual(testCase, outA.session_context.session_ids, {'sess_A'});
+rA = outA.references;
+verifyEqual(testCase, rA.orphan_count, 0, sprintf('orphans: %s', jsonencode(rA.orphans)));
+verifyEqual(testCase, rA.context_ids, 1);
+verifyGreaterThan(testCase, rA.context_resolved_count, 0, ...
+    'the edge to the other shard''s session is not reported');
+verifyEqual(testCase, unique({rA.context_resolved.edge_document_id}), {'sess_A'});
+outB = did2.convert.v1_to_v2({s}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'CheckReferences', true);
+verifyNotEmpty(testCase, docWithId(outB, 'sess_A'), 'shard B holds the session entity');
+verifyEqual(testCase, outB.references.context_resolved_count, 0, 'no context, none counted');
+union = did2.validate.references([outA.migrated(:); outB.migrated(:)]);
+verifyEqual(testCase, union.orphan_count, 0, 'the union of the shards resolves every edge');
+verifyEqual(testCase, union.context_resolved_count, 0);
+verifyEqual(testCase, union.edges_examined, rA.edges_examined + outB.references.edges_examined);
+end
+
+function testAContextWithoutTheSessionStillCarries(testCase)
+% the context holds another session, not the membership's: it cannot be
+% compared, so it is carried under carry-069 as before; nothing is counted
+% as resolved in another shard
+other = writerSession('sd_B', 'sess_B', '2021-05-01');
+m = writerMembership('sid_A', 'ds_1', 'sess_A', '2021-04-01', 0, '');
+out = did2.convert.v1_to_v2({m}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'SessionContext', {jsonencode(other)}, 'CheckReferences', true);
+emitted = docWithId(out, 'sid_A');
+assertNotEmpty(testCase, emitted);
+verifyEqual(testCase, char(emitted.get('document_class.schema_version')), 'did_v1');
+notes = strjoin(out.summary.migration_notes.carried_as_v1.distinct_details, ' | ');
+verifyTrue(testCase, contains(notes, '[carry-069]'), notes);
+verifyEqual(testCase, out.session_context.session_ids, {'sess_B'});
+verifyEqual(testCase, out.references.context_resolved_count, 0);
+verifyEqual(testCase, out.references.orphan_count, 0);
+end
+
+function testAContextSessionInTheBatchIsNotContext(testCase)
+% a whole-dataset run (NDI's ndi.migrate.local passes no context) and a
+% context that repeats a batch session: no id is context, nothing is counted
+s = writerSession('sd_A', 'sess_A', '2021-04-01');
+m = writerMembership('sid_A', 'ds_1', 'sess_A', '2021-04-01', 0, '');
+out = did2.convert.v1_to_v2({s, m}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'CheckReferences', true);
+verifyEqual(testCase, out.session_context.documents, 0);
+verifyEmpty(testCase, out.session_context.session_ids);
+verifyEqual(testCase, out.references.context_resolved_count, 0);
+out = did2.convert.v1_to_v2({s, m}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'SessionContext', {jsonencode(s)}, 'CheckReferences', true);
+verifyEmpty(testCase, out.session_context.session_ids);
+verifyEqual(testCase, out.references.context_resolved_count, 0);
+verifyEqual(testCase, out.references.orphan_count, 0);
+end
+
 function testALinkedMembershipConvertsAndRoundTrips(testCase)
 % INVERTED 2026-10-29 from the 'linked (its reference has no home)' case of
 % testMembershipsTheMigratorCannotPlaceAreCarried. [linked session reference

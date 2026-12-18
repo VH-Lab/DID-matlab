@@ -41,6 +41,12 @@ function [anchor, why] = jTreatmentAnchor(preBody, block)
 %   jSourceUnit writes a spelling no registered term matches:
 %   V_eta_source_unit_plan.md item 4), and
 %   `duration.seconds` is days * 86400.
+%   That paragraph is the 2026-10-27 shape. `absolute_time_reference` is
+%   retired ([old time classes retire as the new value lands], did-schema
+%   #306): on the time model the anchor is a `time_reference` whose reading is
+%   the onset, the offset is its end, and a v1 document with a duration is
+%   carried whole as v1 `needs_mapping` (the time model stores no duration;
+%   onsetTime below).
 %
 %   CARRIED WHOLE AS v1, `needs_mapping` (WHY is set; the caller carries):
 %     - an offset or duration with NO onset: [drug end without start needs

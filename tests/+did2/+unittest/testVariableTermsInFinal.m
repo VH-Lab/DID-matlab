@@ -46,8 +46,8 @@ verifyEqual(testCase, rep.variables_read, 0);
 rep = did2.unittest.helpers.variableTermsInFinal({struct('base', struct('id', 'x'))}, ix);
 verifyEqual(testCase, rep.docs_walked, 1);
 verifyEqual(testCase, rep.variables_read, 0);
-verifyEqual(testCase, numel(rep.slots), 11, 'every slot reported, read or not');
-verifyEqual(testCase, [rep.slots.entries], zeros(1, 11));
+verifyEqual(testCase, numel(rep.slots), 10, 'every slot reported, read or not');
+verifyEqual(testCase, [rep.slots.entries], zeros(1, 10));
 end
 
 function testNoRegistryLeavesUnregisteredUnmeasured(testCase)
@@ -74,12 +74,11 @@ docs = { ...
     struct('interaction', struct('method', struct('parameters', p(reg)))), ...
     struct('migration', struct('method', struct('parameters', p(reg)))), ...
     struct('relation', struct('method', struct('parameters', p(reg)))), ...
-    struct('clock_alignment_configuration', struct('method', struct('parameters', p(reg)))), ...
     struct('statement', struct('variable', reg, 'conditions', {{}}))};
 rep = did2.unittest.helpers.variableTermsInFinal(docs, ix);
-verifyEqual(testCase, rep.docs_walked, 10);
-verifyEqual(testCase, numel(rep.slots), 11, 'the eleven bound slots, no more');
-verifyEqual(testCase, rep.variables_read, 13);
+verifyEqual(testCase, rep.docs_walked, 9);
+verifyEqual(testCase, numel(rep.slots), 10, 'the ten bound slots, no more');
+verifyEqual(testCase, rep.variables_read, 12);
 verifyEqual(testCase, sum([rep.slots.entries]), rep.variables_read, ...
     'the slots partition the total');
 verifyEqual(testCase, rep.empty_node, 0);
@@ -95,8 +94,7 @@ want = { ...  slot, block docs, docs, entries, unregistered
     'method.parameters[].variable',                1, 1, 1, 0; ...
     'interaction.method.parameters[].variable',    1, 1, 1, 0; ...
     'migration.method.parameters[].variable',      1, 1, 1, 0; ...
-    'relation.method.parameters[].variable',       1, 1, 1, 0; ...
-    'clock_alignment_configuration.method.parameters[].variable', 1, 1, 1, 0};
+    'relation.method.parameters[].variable',       1, 1, 1, 0};
 for k = 1:size(want, 1)
     r = rep.slots(strcmp({rep.slots.slot}, want{k, 1}));
     verifyNumElements(testCase, r, 1, want{k, 1});
@@ -112,7 +110,7 @@ ix = did2.schema.termIndex(registry());
 a = struct('other_block', struct('method', struct('parameters', ...
     struct('variable', struct('node', 'EMPTY:9999999', 'name', 'not registered')))));
 rep = did2.unittest.helpers.variableTermsInFinal({a}, ix);
-verifyEqual(testCase, numel(rep.slots), 12);
+verifyEqual(testCase, numel(rep.slots), 11);
 verifyEqual(testCase, rep.slots(end).slot, 'other_block.method.parameters[].variable');
 verifyEqual(testCase, rep.slots(end).entries, 1);
 verifyEqual(testCase, rep.slots(end).unregistered, 1);
@@ -181,7 +179,7 @@ for r = 1:2
     verifyEqual(testCase, rep.docs_walked, 3, [names{r} ': the denominator']);
     verifyEqual(testCase, rep.variables_read, 5, names{r});
     verifyEqual(testCase, rep.unregistered, 2, names{r});
-    verifyEqual(testCase, numel(rep.slots), 11, [names{r} ': no slot of its own']);
+    verifyEqual(testCase, numel(rep.slots), 10, [names{r} ': no slot of its own']);
     for k = 1:size(want, 1)
         row = rep.slots(strcmp({rep.slots.slot}, want{k, 1}));
         verifyNumElements(testCase, row, 1, want{k, 1});

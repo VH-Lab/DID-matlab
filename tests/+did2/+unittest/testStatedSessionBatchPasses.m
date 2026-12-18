@@ -206,18 +206,22 @@ out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
 function b = probe(id, sessionId)
-% a body already stamped did_v2 that still holds `base.session_id` (what a
-% migrator or a batch pass sends through v1_to_v2): it takes the
-% short-circuit, so what comes out is the pipeline's outbound handling alone
-% (testSessionIdEdge's passthroughV1)
+% a FLAT body already stamped did_v2 with a `session_id` edge (what a batch
+% pass sends back through v1_to_v2): it takes the short-circuit, so what comes
+% out is the pipeline's outbound handling alone. CHANGED 2026-12-16: it was a
+% nested body holding `base.session_id`; pass 1's outbound step reads no
+% nested `base` any more, since the v1 documents that reached it with one are
+% handed on as v1 wrote them (Decided by Jess Haley, 2026-12-16 [unchanged
+% passthroughs are v1 as written]; did-schema#569, [no nested v2 governs
+% stored documents]).
 b = struct();
+b.id = id;
+b.creation_timestamp = '2024-06-01T12:00:00.000Z';
 b.document_class = struct('class_name', 'session_id_probe', 'class_version', '1.0.0', ...
     'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'), ...
     'schema_version', did2.schema.v2Stamp());
-b.depends_on = struct('name', 'thing_id', 'value', 't1');
-b.base = struct('id', id, 'session_id', sessionId, ...
-    'name', 'probe', 'datestamp', '2024-06-01T12:00:00.000Z');
-b.session_id_probe = struct('value', 1);
+b.depends_on = struct('name', {'thing_id', 'session_id'}, 'value', {'t1', sessionId});
+b.value = 1;
 end
 
 function ids = edgeTargets(s, name)

@@ -119,7 +119,9 @@ for k = 1:numel(elems)
         checkTerm(def, elems{k}, elemPath);
     end
 end
-if strcmp(shapeKind, 'cell')
+if any(strcmp(shapeKind, {'cell', 'count'}))
+    % a count's series too ([a series of counts is one block], Jess Haley,
+    % 2026-12-16): one block of arrays or blocks of one count each, not both
     seriesShape(subDefs, elems, path);
 end
 if isArray

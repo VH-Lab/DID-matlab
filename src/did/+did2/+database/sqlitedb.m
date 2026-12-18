@@ -3402,17 +3402,16 @@ classdef sqlitedb < handle
             %   fault, and naming only one spelling would send the next reader
             %   looking for the wrong field.
             % serves carried did_v1 documents (`base.datestamp`,
-            % did-schema#556); `base.creation_timestamp` is an in-memory working
-            % shape (did-schema [no nested v2 governs stored documents],
-            % Jess Haley, 2026-12-15; flat rewrite: did-schema#569): stored bodies
-            % still carry it (CI run 49087106465)
-            for name = {'creation_timestamp', 'datestamp'}
-                f = name{1};
-                if isfield(s, 'base') && isstruct(s.base) ...
-                        && isfield(s.base, f) && ~isempty(s.base.(f))
-                    value = char(s.base.(f));
-                    return;
-                end
+            % did-schema#556). A stored v2 document is flat ([no nested v2
+            % governs stored documents], Jess Haley, 2026-12-15): the nested
+            % `base.creation_timestamp` read is gone once no stored did_v2
+            % document carries `base` (did-schema#580: an unchanged
+            % passthrough is stored as its v1 source,
+            % did2.convert.carryUnchangedAsV1)
+            if isfield(s, 'base') && isstruct(s.base) ...
+                    && isfield(s.base, 'datestamp') && ~isempty(s.base.datestamp)
+                value = char(s.base.datestamp);
+                return;
             end
             % a FLAT document (no `base` block; did2.document.idOf) keeps it
             % at the top level, under the name did-schema decided for it
@@ -3429,10 +3428,9 @@ classdef sqlitedb < handle
             end
             error('did2:database:missingField', ...
                 ['Document is missing its creation time: neither ' ...
-                 '"base.creation_timestamp" (V_eta; top-level ' ...
-                 '"document_creation_timestamp" or "creation_timestamp" ' ...
-                 'on a flat document) nor "base.datestamp" ' ...
-                 '(did_v1) is present and non-empty.']);
+                 'top-level "document_creation_timestamp" or ' ...
+                 '"creation_timestamp" (a flat v2 document) nor ' ...
+                 '"base.datestamp" (did_v1) is present and non-empty.']);
         end
 
         function value = requireId(~, s)

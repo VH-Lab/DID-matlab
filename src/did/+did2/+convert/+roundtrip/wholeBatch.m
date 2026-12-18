@@ -304,6 +304,10 @@ end
 % time up in the batch (a stimulus log's clocks, a syncrule endpoint, an
 % archive's epoch clocks) finds it; unchanged on today's schema
 ctx = batchContext(did2.convert.roundtrip.timeReferenceView(finalBodies, finalBodies));
+% indexed once for the view check runs on each source's documents against the
+% whole batch; indexing it per source was sources x documents
+% (VH-Lab/DID-matlab#685)
+ctx.time_reference_index = did2.convert.roundtrip.timeReferenceView('-index', ctx.docs);
 notMigrated = notMigratedIds(result);
 % an accepted loss's PATHSOF may ask whether an id a v1 document names was
 % not migrated by a decision (releasedMetadataReaderEdges)

@@ -30,7 +30,9 @@ tmp = tempname;
 mkdir(tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 did2.schema.cache.copySchemaSet(src, tmp);
-classes = {'tuning_curve', 'contrast_sensitivity'};
+% the class declaring the contrast sensitivity cell: the kind, or the
+% calculation once the kind retires into it (contrastSensitivityCellClass)
+classes = {'tuning_curve', did2.unittest.helpers.contrastSensitivityCellClass()};
 for k = 1:numel(classes)
     file = fullfile(tmp, [classes{k} '.json']);
     assertTrue(testCase, isfile(file), [classes{k} '.json is not in the schema in use']);

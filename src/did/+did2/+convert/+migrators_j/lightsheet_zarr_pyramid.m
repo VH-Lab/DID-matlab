@@ -52,9 +52,11 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %                          fluorescence microscopy' (light-sheet microscopy),
 %                          for EVERY pyramid, OME-Zarr and SmartSPIM alike
 %                          (Jess 2026-10-15; DECIDED below)
-%        notes          <- label, the pyramid's own name for itself, kept
-%                          PERMANENTLY on the observation (Jess 2026-10-15;
-%                          DECIDED below). Empty label: no notes.
+%        name           <- label, the pyramid's display name, typed by
+%                          whoever built it ([statements have a display
+%                          name], Jess Haley, 2026-12-16; it was the
+%                          observation's notes from 2026-10-15). Empty
+%                          label: no name.
 %        data_type      <- dtype (jDatumType), source_data_type its spelling
 %        data_body      true: the values are in bodies, never inline
 %      The dimensions are NOT on the observation. did-schema `data.dimensions`:
@@ -100,8 +102,9 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %      ([notes are not storage covers every notes field], Decided by Jess
 %      Haley, 2026-12-15). They rode after the label in the observation's
 %      notes until [notes are not storage] (Jess Haley, 2026-12-11), and in
-%      the store body's notes until 2026-12-15. The label stays the
-%      observation's notes, and only the label.
+%      the store body's notes until 2026-12-15. The label is the
+%      observation's `name` ([statements have a display name]); the
+%      observation has no notes.
 %      The dimensions reach the STORE BODY only when its dtype is an NGFF typestring -- the
 %      writer-grounded sign that the source IS an OME-Zarr store. A SmartSPIM
 %      pyramid's source is a folder of raw TIFF slices; point 4 (Jess
@@ -140,7 +143,13 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %     non-empty.
 %   * `label`, `pyramid_name`, `pyramid_type` -- DECIDED (Jess 2026-10-15):
 %     `label` is the observation's `notes`, permanently, with or without a
-%     source and with or without the pass. `pyramid_name` (the NGFF
+%     source and with or without the pass. SUPERSEDED for the label:
+%     [statements have a display name] (Jess Haley, 2026-12-16,
+%     did-schema#597) makes it the observation's `name`, a display name
+%     NDI's LightsheetManager shows, sorts and groups by ([field meanings
+%     batch 5] forbids code reading data from notes). On a did-schema from
+%     before that decision (no statement `name` declared) did2.build.statement
+%     writes it as notes, as before. `pyramid_name` (the NGFF
 %     multiscales name) was the store body's description; `pyramid_type` was
 %     DROPPED: it repeats the levels' summary statistic, and the v1 docs say
 %     not to trust it (an earlier writer labelled mean pyramids `gaussian`).
@@ -184,7 +193,8 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %     depends_on subject_id            entity_id
 %     depends_on element_id            instrument_id
 %     depends_on source_file_id        the transient join (above)
-%     label                            notes
+%     label                            name (notes on a schema before
+%                                      [statements have a display name])
 %     pyramid_name, pyramid_type       carried fields in the migration report
 %                                      (carry-208, carry-209), with or
 %                                      without the batch pass
@@ -309,7 +319,8 @@ if ~isempty(pipelineVersion)
 end
 
 % ---- the label, and what the store-record pass needs (header, item 3) ---
-% The label stays on the observation's notes for good (Jess 2026-10-15). The
+% The label is the observation's display name ([statements have a display
+% name], Jess Haley, 2026-12-16, replacing its notes of 2026-10-15). The
 % NGFF multiscales name and type ([pyramid type kept as text], above) are
 % carried fields of the observation in the run's migration report, with or
 % without a source, and are written into no document's notes ([notes are not
@@ -317,7 +328,7 @@ end
 % of the store's own .zattrs multiscales[0].name / .type, which the store
 % body points at by location).
 carryStore = ~isempty(sourceId);
-notes = strtrim(char(field(blk, 'label', '')));
+label = strtrim(char(field(blk, 'label', '')));
 % the latest migration of an id is the one reported: drop what an earlier one
 % carried
 did2.convert.migrationReport('placedField', obsId, 'pyramid_name');
@@ -337,8 +348,9 @@ if ~isempty(pyramidType)
         'store body points at by location']);
 end
 carried = {};
-if ~isempty(notes)
-    carried = {'Notes', notes};
+nameOpt = {};
+if ~isempty(label)
+    nameOpt = {'Name', label};   % the observation's only; the store body takes none
 end
 % The full-resolution dimensions + covariates are carried for EVERY pyramid
 % (point 8): they hold
@@ -380,7 +392,7 @@ obs = did2.build.statement('observation', subjectId, FLUORESCENCE_INTENSITY, [],
     'TimeReferenceIds', {standIn}, ...
     'InstrumentId', elementId, ...
     'SoftwareId', softwareId, ...
-    carried{:}, ...
+    nameOpt{:}, carried{:}, ...
     'SessionId', sessionId, 'Id', obsId, 'CreationTimestamp', created, ...
     'Validate', false, 'ValueKind', 'intensity');
 keep = ~strcmp({obs.depends_on.name}, 'time_reference_id');

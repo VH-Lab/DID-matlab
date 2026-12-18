@@ -159,16 +159,11 @@ else
 end
 end
 
-function e = clockAlignmentEdges(c, ids)
-% its edges in the shape C declares: `device_alignment_id` replaces the
-% configuration and policy edges ([clock alignment edge names] (1))
-if did2.convert.declaresEdge('clock_alignment', 'device_alignment_id', c)
-    e = struct('input_id', ids.a, 'output_id', ids.b, 'device_alignment_id', ids.config);
-else
-    e = struct('input_id', ids.a, 'output_id', ids.b, ...
-        'clock_alignment_configuration_id', ids.config, ...
-        'clock_alignment_policy_id', ids.policy);
-end
+function e = clockAlignmentEdges(c, ids) %#ok<INUSL>
+% its edges: `device_alignment_id` replaces the configuration and policy
+% edges ([clock alignment edge names] (1)), whose classes are gone
+% ([configuration shape removed], Jess Haley, 2026-12-15)
+e = struct('input_id', ids.a, 'output_id', ids.b, 'device_alignment_id', ids.config);
 end
 
 function doc = voltage(testCase, c, withCell, withMass, external)

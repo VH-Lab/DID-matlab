@@ -921,9 +921,10 @@ end
 
 function b = epochEntity(id)
 %EPOCHENTITY An epoch on #88: the one `entity` class, kind 'epoch'.
-b = bodyStruct('entity', id);
-b.entity = struct('type', struct('node', '', 'name', 'epoch'), ...
-    'local_identifier', id);
+% flat (UPDATED 2026-12-16: a nested v2 body until [no nested v2 governs
+% stored documents], Jess Haley, 2026-12-15; did-schema#569)
+b = did2.unittest.helpers.flatEntityBody(id, struct('node', '', 'name', 'epoch'), ...
+    id, 'sess_1');
 end
 
 function c = timeClass()

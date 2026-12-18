@@ -9,8 +9,11 @@ function [label, found] = unitQualityLabels(action, arg)
 %   or multi is an assertion by the sorting run". In v1 that assertion is not
 %   on the element: it is `quality_label` ('single' / 'multi') of the
 %   `neuron_extracellular` document whose `element_id` names the element.
-%   [unlabelled units need a map]: a unit with no label is carried as v1
-%   (carry-062). [sorter labels map] (Jess Haley, 2026-10-27): a Kilosort/phy
+%   [unlabelled units need a map]: a unit with no label was carried as v1
+%   (carry-062); [an unlabelled unit is a group] (Jess Haley, 2026-12-16)
+%   narrows it: a unit with no single/multi label is a `Group` with no members
+%   and no single/multi assertion, and only conflicting labels and `noise`
+%   are carried. [sorter labels map] (Jess Haley, 2026-10-27): a Kilosort/phy
 %   label maps, `good` to single and `mua` to multi; `noise` is carried. A per-document migrator cannot follow an edge, so
 %   did2.convert.v1_to_v2 indexes the labels of every v1 neuron_extracellular in
 %   its batch before the first migrator runs (as stimulusPresentationSpecs).
@@ -35,7 +38,7 @@ function [label, found] = unitQualityLabels(action, arg)
 %       false); any other label as written; 'conflict' when two state
 %       different labels (FOUND true).
 %
-%   A label not in the batch is NOT a pass: element.m carries the unit.
+%   A label not in the batch is no label: element.m makes the unit a `Group`.
 %
 %   See also did2.convert.migrators_j.element,
 %            did2.convert.migrators_j.neuron_extracellular.

@@ -24,13 +24,25 @@ if ~isempty(steps) && strcmp(steps{1}, 'value')
     % gives it: `value` today, the kind's own name once the cell is named for
     % its kind ([a quantity cell is named for its kind], Jess Haley,
     % 2026-12-02; did-schema #414), as did2.build.gapPath reads it
+    % It is read in the class that declares it (a value kind in CLASSNAME's
+    % chain, or CLASSNAME itself), as the migrators' jSchemaHasPath reads it
+    % ([contrast sensitivity is its calculator's shape], Jess Haley,
+    % 2026-12-16, did-schema#591)
     try
-        cellName = cache.valueCellField(className);
+        [cellName, ~, owner] = cache.valueCellField(className);
     catch
         cellName = '';
+        owner = '';
     end
     if ~isempty(cellName)
         steps{1} = cellName;
+        if ~isempty(owner) && ~strcmp(owner, className)
+            try
+                f = cache.getClass(owner);
+            catch
+                return;
+            end
+        end
     end
 end
 for k = 1:numel(steps)

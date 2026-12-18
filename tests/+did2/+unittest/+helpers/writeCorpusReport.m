@@ -271,6 +271,13 @@ if isfield(result, 'summary') && isfield(result.summary, 'migration_notes')
             report.carried_as_v1.notes_citing_no_row = n.notes_citing_no_row;
             report.carried_as_v1.register_rows = n.register_rows;
             report.carried_as_v1.register_row_counts = n.register_row_counts;
+            % which rows hold each class's carries (did2.convert.reportNote
+            % .class_rows): a list of {class, row, count}, carry-064 notes
+            % counted under the rows of the document their edge names, read
+            % by did-schema tools/bar2_gap.py
+            if isfield(n, 'class_rows')
+                report.carried_as_v1.class_rows = num2cell(n.class_rows);
+            end
         else
             report.carried_as_v1.notes_citing_no_row = n.count;
         end

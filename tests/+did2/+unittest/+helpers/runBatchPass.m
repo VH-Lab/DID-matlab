@@ -108,9 +108,15 @@ arguments
     fn (1,1) function_handle
 end
 
+passClock = tic;
+did2.unittest.helpers.progressLine('%s: start (%d migrated, %d quarantined)', ...
+    passName, countOf(result, 'migrated'), countOf(result, 'quarantine'));
 try
     result = fn(result);
+    did2.unittest.helpers.progressLine('%s: done in %.1f s (%d migrated, %d quarantined)', ...
+        passName, toc(passClock), countOf(result, 'migrated'), countOf(result, 'quarantine'));
 catch ME
+    did2.unittest.helpers.progressLine('%s: FAILED after %.1f s', passName, toc(passClock));
     fprintf(2, '\n');
     fprintf(2, '*** BATCH POST-PASS FAILED: %s\n', passName);
     fprintf(2, '***   message:    %s\n', ME.message);
@@ -143,6 +149,15 @@ end
 end
 
 % ===================== helpers =========================================
+
+function n = countOf(result, field)
+%COUNTOF How many entries RESULT.<FIELD> holds, or -1 when it holds none.
+if isfield(result, field)
+    n = numel(result.(field));
+else
+    n = -1;
+end
+end
 
 function rep = failureReport(passName, message, identifier)
 %FAILUREREPORT The struct a failed pass leaves behind.

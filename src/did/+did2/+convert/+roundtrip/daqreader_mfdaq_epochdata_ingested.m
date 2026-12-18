@@ -524,81 +524,49 @@ end
 end
 
 function [epochId, refs] = stimulusLogClocks(ctx, readerId, epochString)
-% the epoch entity of a stimulus log (the epoch of an ingestion_manifest of
-% the file pattern of an acquisition configuration (or acquisition_system)
-% whose reader is READERID, whose
+% the epoch entity of a stimulus log (the epoch of an ingestion_manifest
+% naming the rig device whose reader is READERID, whose
 % local_identifier is EPOCHSTRING) and its clock references: the
 % relative_time_references onto it that state a clock, a start and a
 % duration, and that no statement naming another acquisition system names
 epochId = '';
 refs = {};
+% the reader's v1 id is on the rig device's recorded-data epoch file format
+% assertion ([rig v1 ids by own file; syncgraph rebuilt] (1), Jess Haley,
+% 2026-12-11), the device is the system, and the epoch's manifest names it by
+% `acquisition_system_id` ([clock alignment edge names] (2)); no configuration
+% names the reader ([configuration shape removed])
 systems = {};
-for i = ctxReferrers(ctx, readerId)
-    d = ctx.docs{i};
-    if any(strcmp(classNameOf(d), did2.convert.acquisitionConfigurationNames())) ...
-            && any(strcmp(edgeIds(d, 'reader_id'), readerId))
-        systems{end+1} = char(getIn(did2.document.blockOf(d, 'base'), 'id')); %#ok<AGROW>
+a = ctxDoc(ctx, readerId);
+if ~isempty(a) && strcmp(classNameOf(a), 'assertion')
+    dev = edgeIds(a, 'entity_id');
+    if isscalar(dev) && isEntityOfType(ctxDoc(ctx, dev{1}), 'device')
+        systems = dev;
     end
 end
-% once rigs are stated no configuration names the reader: its v1 id is on
-% the rig device's recorded-data epoch file format assertion ([rig v1 ids by
-% own file; syncgraph rebuilt] (1), Jess Haley, 2026-12-11), the device is
-% the system, and the epoch's manifest names it by `acquisition_system_id`
-% ([clock alignment edge names] (2))
-statedDevice = '';
-if isempty(systems)
-    a = ctxDoc(ctx, readerId);
-    if ~isempty(a) && strcmp(classNameOf(a), 'assertion')
-        dev = edgeIds(a, 'entity_id');
-        if isscalar(dev) && isEntityOfType(ctxDoc(ctx, dev{1}), 'device')
-            statedDevice = dev{1};
-            systems = {statedDevice};
+if isempty(systems); return; end
+for i = ctxReferrers(ctx, systems{1})
+    m = ctx.docs{i};
+    if ~strcmp(classNameOf(m), 'ingestion_manifest') ...
+            || ~any(strcmp(edgeIds(m, 'acquisition_system_id'), systems{1}))
+        continue;
+    end
+    for e = edgeIds(m, 'epoch_id')
+        ent = ctxDoc(ctx, e{1});
+        if isempty(ent); continue; end
+        if strcmp(fieldText(did2.document.blockOf(ent, 'entity'), 'local_identifier'), epochString)
+            epochId = e{1};
         end
     end
-end
-for s = 1:numel(systems)
-    if isempty(statedDevice)
-        sys = ctxDoc(ctx, systems{s});
-        holders = edgeIds(sys, 'epoch_file_pattern_id');
-        edgeName = 'epoch_file_pattern_id';
-    else
-        holders = {statedDevice};
-        edgeName = 'acquisition_system_id';
-    end
-    for nav = holders
-        for i = ctxReferrers(ctx, nav{1})
-            m = ctx.docs{i};
-            if ~strcmp(classNameOf(m), 'ingestion_manifest') ...
-                    || ~any(strcmp(edgeIds(m, edgeName), nav{1}))
-                continue;
-            end
-            for e = edgeIds(m, 'epoch_id')
-                ent = ctxDoc(ctx, e{1});
-                if isempty(ent); continue; end
-                if strcmp(fieldText(did2.document.blockOf(ent, 'entity'), 'local_identifier'), epochString)
-                    epochId = e{1};
-                end
-            end
-        end
-        if ~isempty(epochId); break; end
-    end
-    if ~isempty(epochId); break; end
 end
 if isempty(epochId); return; end
-% the devices of the log's systems: under the time model the epoch's clock
+% the device of the log's system: under the time model the epoch's clock
 % times are one per device (did2.convert.epochTime), named by no statement,
 % so another system's time on the same epoch is told apart by its clock
 % owner (B and Dab: the recording system vhspike2 and the stimulus system
-% vhvis_spike2 each state the epoch's dev_local_time; VH-Lab/DID-matlab#613)
-devices = {};
-if ~isempty(statedDevice)
-    devices = {statedDevice};   % the stated rig's device is its own clock owner
-end
-for s = 1:numel(systems)
-    for dv = edgeIds(ctxDoc(ctx, systems{s}), 'device_id')
-        if ~isempty(dv{1}) && ~any(strcmp(devices, dv{1})); devices{end+1} = dv{1}; end %#ok<AGROW>
-    end
-end
+% vhvis_spike2 each state the epoch's dev_local_time; VH-Lab/DID-matlab#613).
+% The stated rig's device is its own clock owner.
+devices = systems;
 for i = ctxReferrers(ctx, epochId)
     ref = ctx.docs{i};
     % a clock reference states a clock, a start and a duration

@@ -20,12 +20,19 @@ function [reference, found] = sessionReferences(action, arg)
 %       FOUND is false when no session of that id is in the batch, and a
 %       caller then cannot compare (not a pass). Two sessions of one id that
 %       state different references are held as not comparable (FOUND false).
+%   IDS = did2.convert.sessionReferences('ids', BODIES)
+%       the session ids (the id each session entity takes) of the v1
+%       `session` documents in the cell BODIES, sorted and unique, as a 1xN
+%       cellstr; nothing is loaded or reset. did2.convert.v1_to_v2 reports
+%       the ids of its 'SessionContext' with it, so a sharded run's reference
+%       sweep can tell an edge to a session another shard holds from an
+%       orphan (did2.validate.references 'ContextIds').
 %
 %   See also: did2.convert.migrators_j.session_in_a_dataset,
 %             did2.convert.stimulusPresentationSpecs.
 
 arguments
-    action (1,:) char {mustBeMember(action, {'reset', 'load', 'get'})}
+    action (1,:) char {mustBeMember(action, {'reset', 'load', 'get', 'ids'})}
     arg = []
 end
 
@@ -61,6 +68,26 @@ switch action
                 index(sid) = ref;
             end
         end
+    case 'ids'
+        bodies = arg;
+        if isstruct(bodies); bodies = num2cell(bodies); end
+        ids = {};
+        for k = 1:numel(bodies)
+            b = bodies{k};
+            if (ischar(b) || (isstring(b) && isscalar(b))) && contains(b, '"session"')
+                try
+                    b = jsondecode(char(b));
+                catch
+                    continue;
+                end
+            end
+            [sid, ~, ok] = sessionOf(b);
+            if ok && ~isempty(sid)
+                ids{end+1} = sid; %#ok<AGROW>
+            end
+        end
+        reference = reshape(unique(ids), 1, []);
+        found = true;
     case 'get'
         sid = char(arg);
         if ~isempty(sid) && isKey(index, sid)
