@@ -223,6 +223,54 @@ verifyEqual(testCase, union.context_resolved_count, 0);
 verifyEqual(testCase, union.edges_examined, rA.edges_examined + outB.references.edges_examined);
 end
 
+function testDatasetEntityPassKeepsAMembershipWhoseSessionIsInAnotherShard(testCase)
+% the two-shard cut above, through the batch pass: shard A holds the dataset
+% entity and the membership, shard B the member session. With the session
+% context (result.session_context.session_ids, as v1_to_v2 reports it, or
+% 'ContextIds') resolveDatasetEntities keeps the edge and counts it as kept in
+% another shard; the reference sweep counts it context_resolved, 0 orphans.
+% With no context it is dropped as before (Soph run 50312020111 shard 0:
+% 29 of 32 dropped, child absent from batch).
+s = writerSession('sd_A', 'sess_A', '2021-04-01');
+m = writerMembership('sid_A', 'ds_1', 'sess_A', '2021-04-01', 0, '');
+outA = did2.convert.v1_to_v2({m}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'SessionContext', {jsonencode(s)});
+verifyEqual(testCase, outA.session_context.session_ids, {'sess_A'});
+[res, rep] = did2.convert.resolveDatasetEntities(outA, 'TargetVersion', 'did_v2');
+verifyGreaterThan(testCase, rep.dataset_entities_seen, 0, 'shard A holds the dataset entity');
+verifyEqual(testCase, rep.membership_relations_seen, 1);
+verifyEqual(testCase, rep.context_ids, 1);
+verifyEqual(testCase, rep.membership_kept_child_in_another_shard, 1);
+verifyEqual(testCase, rep.membership_kept_child_present, 0);
+verifyEqual(testCase, rep.membership_dropped_child_absent, 0);
+verifyEqual(testCase, rep.documents_removed_unattributed, 0);
+verifyNotEmpty(testCase, docWithId(res, 'sid_A'), 'the membership edge was dropped');
+refs = did2.validate.references(res.migrated, 'ContextIds', res.session_context.session_ids);
+verifyEqual(testCase, refs.orphan_count, 0, sprintf('orphans: %s', jsonencode(refs.orphans)));
+verifyGreaterThan(testCase, refs.context_resolved_count, 0);
+verifyTrue(testCase, any(strcmp({refs.context_resolved.edge_document_id}, 'sess_A')), ...
+    'the edge to the other shard''s session is not counted context_resolved');
+% given explicitly, the same
+[~, rep] = did2.convert.resolveDatasetEntities(rmfield(outA, 'session_context'), ...
+    'TargetVersion', 'did_v2', 'ContextIds', {'sess_A'});
+verifyEqual(testCase, rep.membership_kept_child_in_another_shard, 1);
+% no context (a whole-dataset run, NDI's ndi.migrate.local): dropped as before
+noCtx = outA;
+noCtx.session_context.session_ids = {};
+[res, rep] = did2.convert.resolveDatasetEntities(noCtx, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, rep.context_ids, 0);
+verifyEqual(testCase, rep.membership_kept_child_in_another_shard, 0);
+verifyEqual(testCase, rep.membership_dropped_child_absent, 1);
+verifyEmpty(testCase, docWithId(res, 'sid_A'), 'the edge was kept with no context');
+[~, rep] = did2.convert.resolveDatasetEntities(rmfield(outA, 'session_context'), ...
+    'TargetVersion', 'did_v2');
+verifyEqual(testCase, rep.membership_dropped_child_absent, 1, 'no session_context field');
+% a context naming another session does not save the edge
+[~, rep] = did2.convert.resolveDatasetEntities(outA, 'TargetVersion', 'did_v2', ...
+    'ContextIds', {'sess_B'});
+verifyEqual(testCase, rep.membership_dropped_child_absent, 1);
+end
+
 function testAContextWithoutTheSessionStillCarries(testCase)
 % the context holds another session, not the membership's: it cannot be
 % compared, so it is carried under carry-069 as before; nothing is counted
