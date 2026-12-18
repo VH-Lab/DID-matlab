@@ -213,7 +213,25 @@ jobs:
         with:
           source_directory: 'src'
 
+      # The dependency downloads are cached, keyed on the commit each
+      # requirement resolves to now (.github/scripts/matbox_requirements_key.sh),
+      # so a run installs exactly what a fresh download would, without the
+      # download timeouts that killed runs before any test.
+      - name: Key the dependency cache on the requirements' commits
+        id: depcache1key
+        if: always()
+        run: bash .github/scripts/matbox_requirements_key.sh matbox-deps requirements.txt >> "$GITHUB_OUTPUT"
+
+      - name: Restore the dependency downloads
+        id: depcache1
+        if: always()
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/matbox-reqs
+          key: ${{ steps.depcache1key.outputs.key }}
+
       - name: Install repo dependencies (mksqlite, vhlab-toolbox-matlab)
+        id: depcache1install
         env:
           # MatBox resolves mksqlite and vhlab-toolbox-matlab through the GitHub
           # API. UNAUTHENTICATED that is 60 requests/hour PER RUNNER IP, shared
@@ -230,7 +248,16 @@ jobs:
           command: |
             addpath(genpath("src"));
             addpath(genpath("tools"));
-            matbox.installRequirements(didtools.projectdir());
+            depLoc = fullfile(getenv("HOME"), "matbox-reqs"); if isfolder(depLoc), addpath(genpath(depLoc)); end
+            matbox.installRequirements(didtools.projectdir(), "InstallationLocation", depLoc);
+
+      - name: Save the dependency downloads
+        if: always() && steps.depcache1install.outcome == 'success' && steps.depcache1.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/matbox-reqs
+          key: ${{ steps.depcache1key.outputs.key }}
 
       - name: Census digest tests (python, <1s)
         # The digest that renders the corpus census shipped broken TWICE, and
