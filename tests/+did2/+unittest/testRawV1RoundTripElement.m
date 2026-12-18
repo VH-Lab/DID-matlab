@@ -30,9 +30,12 @@ function tests = testRawV1RoundTripElement
 %                                       stimulator is a device of kind
 %                                       SNOMEDCT:36645008 (replaces batch 4
 %                                       item (4), which carried it)
-%     [sorted units are cells or groups], [unlabelled units need a map]
+%     [sorted units are cells or groups], [unlabelled units need a map],
+%     [an unlabelled unit is a group] (2026-12-16)
 %                                       spikes: single -> cell, multi -> Group,
-%                                       no label carried (carry-062)
+%                                       no single/multi label -> Group (no
+%                                       members); conflicting labels and noise
+%                                       carried (carry-062)
 %     [migrator writes the registry spelling]  entity type `Group`, as the
 %                                       registry names it
 %     [element type is a device kind term], [n-trode is a multielectrode
@@ -820,7 +823,6 @@ end
 
 function testCarriedElementsCiteTheirRows(testCase)
 cases = { ...
-    'unlabelled unit', unitDoc('el_unit_u', 'leftcortex_19', 1), {}, '[carry-062] '; ...
     'conflicting labels', unitDoc('el_unit_c', 'leftcortex_20', 1), ...
         {neuronDoc('ne_3', 'el_unit_c', 'single'), neuronDoc('ne_4', 'el_unit_c', 'multi')}, '[carry-062] '; ...
     'JH position track', jhTrack('el_pos', 'worm1_head_position', 'position'), {}, '[carry-063] '; ...
@@ -852,6 +854,47 @@ for k = 1:size(cases, 1)
     verifyTrue(testCase, r.carried, label);
     verifyTrue(testCase, r.ok, sprintf('%s: %s', label, describeLost(r)));
 end
+end
+
+function testAnUnlabelledUnitIsAGroup(testCase)
+% [an unlabelled unit is a group] (Decided by Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md), narrowing [unlabelled units need a map]:
+% a sorted unit with no single/multi label is an entity of type `Group`, with
+% no members linked and no single/multi assertion; it migrates. The
+% 'unlabelled unit' row of testCarriedElementsCiteTheirRows (carry-062) is
+% gone for it. A label that is neither single/multi, Kilosort/phy nor noise
+% is no single/multi label either; conflicting labels stay carried.
+cases = {'no neuron_extracellular', {}; ...
+    'a label that is not single/multi', {neuronDoc('ne_ul', 'el_unit_u', 'unsure')}};
+for k = 1:size(cases, 1)
+    [label, others] = cases{k, :};
+    v1 = unitDoc('el_unit_u', 'leftcortex_19', 1);
+    out = runRaw([{v1, unitProbe()}, others]);
+    verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, v1.base.id))), 0, ...
+        [label ': carried']);
+    docs = elementOutputs(out, v1.base.id);
+    verifyEqual(testCase, did2.unittest.helpers.classKey(docs{1}), 'group', label);
+    verifyEqual(testCase, char(did2.document.entityTypeOf(docs{1}).node), 'NCIT:C43359', label);
+    % no members: no member_of relation names it
+    for j = 1:numel(out.migrated)
+        b = out.migrated{j}.toStruct();
+        if strcmp(char(b.document_class.class_name), 'directed_relation') ...
+                && strcmp(edgeOf(b, 'parent_id'), v1.base.id)
+            verifyFail(testCase, [label ': a relation points into the group']);
+        end
+    end
+    r = did2.convert.roundtrip.check(v1, docs);
+    verifyFalse(testCase, r.carried, label);
+    verifyTrue(testCase, r.ok, sprintf('%s: %s', label, describeLost(r)));
+end
+% conflicting labels are not "no label": still carried, carry-062
+v1 = unitDoc('el_unit_c', 'leftcortex_20', 1);
+out = runRaw({v1, unitProbe(), neuronDoc('ne_3', 'el_unit_c', 'single'), ...
+    neuronDoc('ne_4', 'el_unit_c', 'multi')});
+verifyEqual(testCase, numel(out.passthrough(strcmp({out.passthrough.id}, v1.base.id))), 1, ...
+    'conflicting labels: not carried');
+d = carryNoteFor(out, v1.base.id);
+verifyTrue(testCase, startsWith(d, '[carry-062] needs_mapping: '), d);
 end
 
 function testAUnitWithNoProbeInTheBatchIsCarried(testCase)

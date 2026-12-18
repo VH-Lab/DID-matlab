@@ -47,7 +47,7 @@ function [out, rep] = decompose(v1)
 v1 = did2.unittest.helpers.withStatedRigParts(v1);
 % the sorted units below are labelled single units by their sorting run:
 % [sorted units are cells or groups] (Jess Haley, 2026-10-26); an unlabelled
-% one is carried ([unlabelled units need a map])
+% one is a Group ([an unlabelled unit is a group])
 labels = {'el_neuron', 'single', 'el_neuron_x', 'single', 'el_neuron_u', 'single', ...
     'el_neuron_u2', 'single', 'el_neuron_q', 'single', 'el_neuron2', 'single'};
 out = did2.convert.v1_to_v2(v1, 'Validate', false, 'TargetVersion', 'did_v2', ...

@@ -71,11 +71,17 @@ verifyTrue(testCase, r.carried && r.ok);
 end
 
 function testTheEpochOfACarriedElementIsCarried(testCase)
-% [dependents of a carried document carry]: an unlabelled sorted unit is
-% carried (carry-062), so its epoch is too (carry-064)
+% [dependents of a carried document carry]: a sorted unit its sorting run
+% labels `noise` is carried (carry-062, [sorter labels map]), so its epoch is
+% too (carry-064).
+% INVERTED 2026-12-17: the unit here had no label. [an unlabelled unit is a
+% group] (Decided by Jess Haley, 2026-12-16, did-schema
+% did_v2_go_forward_class_audit.md) converts such a unit, so the carried root
+% is now a `noise` unit, which carry-062 still carries.
 unit = elementDoc('el_unit', 'spikes', 'ndi.neuron');
 v1 = epochDoc('ee_unit', 'el_unit', 't00001', 'dev_local_time', [0; 10.5], false);
-out = runRaw({unit, v1});
+out = did2.convert.v1_to_v2({unit, v1}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'UnitQualityLabels', {'el_unit', 'noise'});
 ids = {out.passthrough.id};
 verifyTrue(testCase, any(strcmp(ids, 'el_unit')), 'the unit is not carried');
 verifyTrue(testCase, any(strcmp(ids, 'ee_unit')), 'its epoch is not carried');

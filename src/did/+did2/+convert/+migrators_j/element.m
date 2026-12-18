@@ -156,8 +156,11 @@ function v2Body = element(preBody)
 %       stimulator in Marder)
 %     `spikes`: the sorting run's label (the batch's neuron_extracellular
 %       `quality_label`, did2.convert.unitQualityLabels): single -> cell,
-%       multi -> Group; no label carried (carry-062, [unlabelled units need
-%       a map]); Kilosort/phy labels per [sorter labels map]
+%       multi -> Group; no single/multi label -> Group, no members and no
+%       single/multi assertion ([an unlabelled unit is a group], 2026-12-16,
+%       narrowing [unlabelled units need a map]); conflicting labels and
+%       `noise` carried (carry-062); Kilosort/phy labels per [sorter labels
+%       map]
 %     `ensemble` -> Group
 %     carried whole as v1, needs_mapping (carry-063), [element types batch
 %       4]: `electrode-<spec>` and `<prefix>_electrode-<spec>` (not keys of
@@ -350,7 +353,8 @@ end
 
 [entityType, why] = elementEntityType(type, ndiClass, elementId);
 if isempty(entityType)
-    % carry-register: carry-062 (an unlabelled sorted unit); carry-063 (a type
+    % carry-register: carry-062 (a sorted unit labelled noise, or with
+    % conflicting labels); carry-063 (a type
     % with no entity type)
     did2.convert.reportNote('carried_as_v1', 'element', elementId, why);
     v2Body = {preBody};
@@ -756,12 +760,22 @@ switch ty
             case 'noise'
                 why = sprintf(['[carry-062] needs_mapping: sorted unit (type "%s") ' ...
                     'labelled "noise" by its sorting run: not a unit ([sorter labels map])'], ty);
-            otherwise
-                if isempty(label)
-                    label = 'none';
-                end
+            case 'conflict'
+                % two of its sorting runs' labels disagree: still carried
+                % (carry-062); [an unlabelled unit is a group] is about a unit
+                % with no single/multi label, not one with two
                 why = sprintf(['[carry-062] needs_mapping: sorted unit (type "%s") ' ...
-                    'with no single/multi label from its sorting run (label: %s)'], ty, label);
+                    'whose sorting runs give conflicting single/multi labels'], ty);
+            otherwise
+                % [an unlabelled unit is a group] (Decided by Jess Haley,
+                % 2026-12-16, did-schema did_v2_go_forward_class_audit.md,
+                % narrowing [unlabelled units need a map]): a sorted unit
+                % with no single/multi label ('' or any other label) is a
+                % `Group`, the most general existing type that is true, with
+                % no members linked and no single/multi assertion; it and its
+                % spike trains migrate, and a dataset import may refine it to
+                % `cell`
+                t = 'Group';
         end
     case 'ensemble'
         t = 'Group';
