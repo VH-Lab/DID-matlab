@@ -56,8 +56,8 @@ function c = timeContent(b)
 c = struct('time', [], 'edges', {{}});
 if ~isfield(b, 'base') && isfield(b, 'id')
     c.time = rmfield(b, intersect(fieldnames(b), ...
-        {'id', 'creation_timestamp', 'document_creation_timestamp', 'document_class', ...
-        'depends_on', 'files', 'file'}));
+        [{'id', 'creation_timestamp', 'document_creation_timestamp', 'document_class', ...
+        'depends_on', 'files', 'file'}, did2.document.versionFieldNames()]));
 end
 if isfield(b, 'depends_on') && ~isempty(b.depends_on)
     deps = b.depends_on;

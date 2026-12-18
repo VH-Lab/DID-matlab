@@ -71,7 +71,16 @@ function doc = document(className, fields, options)
 %                            - a struct: field name = edge name, value = the
 %                              document id (char), or a cellstr of ids for an
 %                              edge declared `multiple` (repeated, in order), or
-%                            - an N x 2 cell {name, id; name, id; ...}.
+%                            - an N x 2 cell {name, id; name, id; ...}, or
+%                            - an N x 3 cell {name, id, version; ...}: VERSION
+%                              (one per id, or [] for none) is the target's
+%                              version the edge pins; only an edge declared
+%                              `version_link: pinned` (a provenance edge,
+%                              did-schema [documents are versioned] (iv))
+%                              takes one (did2:build:unpinnedEdge). When any
+%                              version is given every entry carries
+%                              `version` ([] where none was given: it follows
+%                              the target's current version).
 %                          An edge name must be declared somewhere in the chain;
 %                          an instance of a numbered family `foo_#` is written
 %                          `foo_1`, `foo_2`, ....
@@ -216,7 +225,7 @@ if sessionEdge
     % base's own edge, after the caller's (so an edge the caller gave keeps
     % its place); a 'session_id' also given in 'Edges' is then a second id
     % for it (did2:build:repeatedEdge)
-    edges = [edgePairs(edges); {'session_id', options.SessionId}];
+    edges = [edgePairs(edges); {'session_id', options.SessionId, []}];
 end
 doc.depends_on = buildEdges(cache, className, edges, chain);
 
@@ -497,8 +506,11 @@ if isempty(ts)
     ts = char(string(dt));
 end
 stamps = {'creation_timestamp', 'document_creation_timestamp'};
+% `version`: a built document is version 1 ([documents are versioned], Jess
+% Haley, 2026-12-18; did-schema): written when the root declares it, as the
+% other root fields are; only the database writes a later version
 supplied = struct('id', id, 'session_id', options.SessionId, ...
-    stamps{1}, ts, stamps{2}, ts);
+    stamps{1}, ts, stamps{2}, ts, 'version', 1);
 need = {'id', 'session_id'};
 if sessionEdge || stated
     % written as the root's edge instead, or (stated) not written at all
@@ -625,10 +637,12 @@ end
 
 pairs = edgePairs(given);
 edges = struct('name', {}, 'document_id', {});
+versions = {};   % per entry: the pinned version, or [] (follows the current one)
 counts = containers.Map();
 for k = 1:size(pairs, 1)
     name = pairs{k, 1};
     ids = pairs{k, 2};
+    pinned = pairs{k, 3};
     declName = declaredNameFor(declared, name);
     if isempty(declName)
         error('did2:build:unknownEdge', ...
@@ -654,14 +668,37 @@ for k = 1:size(pairs, 1)
             'Edge "%s" of "%s" is not declared `multiple` and takes one id; %d given.', ...
             name, className, prior + numel(ids));
     end
+    % [documents are versioned] (iv), did-schema: a provenance edge (declared
+    % `version_link: pinned`) may name the version of its target it used
+    if ~isempty(pinned)
+        if ~(isfield(dep, 'version_link') && strcmp(char(dep.version_link), 'pinned'))
+            error('did2:build:unpinnedEdge', ...
+                ['Edge "%s" of "%s" follows its target''s current version; only an ' ...
+                 'edge declared `version_link: pinned` takes a version.'], name, className);
+        end
+        if ~isnumeric(pinned) || numel(pinned) ~= numel(ids) || any(pinned < 1) ...
+                || any(pinned ~= round(pinned))
+            error('did2:build:typeMismatch', ...
+                'Edge "%s": give one positive integer version per id (%d id(s)).', name, numel(ids));
+        end
+    end
     for j = 1:numel(ids)
         if isempty(strtrim(ids{j}))
             error('did2:build:missingEdge', ...
                 'Edge "%s" was given an empty id; leave an optional edge out instead.', name);
         end
         edges(end+1) = struct('name', name, 'document_id', ids{j}); %#ok<AGROW>
+        if isempty(pinned)
+            versions{end+1} = []; %#ok<AGROW>
+        else
+            versions{end+1} = double(pinned(j)); %#ok<AGROW>
+        end
     end
     counts(name) = prior + numel(ids);
+end
+if any(~cellfun(@isempty, versions))
+    % only when a version is given, so a document without one is unchanged
+    [edges.version] = versions{:};
 end
 
 for k = 1:numel(order)
@@ -691,26 +728,29 @@ end
 end
 
 function pairs = edgePairs(given)
+% {name, ids, versions} rows; versions [] unless an N x 3 cell gives them
 if isstruct(given)
     if ~isscalar(given)
-        error('did2:build:typeMismatch', '''Edges'' must be a scalar struct or an N x 2 cell.');
+        error('did2:build:typeMismatch', '''Edges'' must be a scalar struct or an N x 2 (or N x 3) cell.');
     end
     names = fieldnames(given);
-    pairs = cell(numel(names), 2);
+    pairs = cell(numel(names), 3);
     for k = 1:numel(names)
         pairs{k, 1} = names{k};
         pairs{k, 2} = given.(names{k});
     end
-elseif iscell(given) && (isempty(given) || size(given, 2) == 2)
+elseif iscell(given) && (isempty(given) || size(given, 2) == 2 || size(given, 2) == 3)
     pairs = given;
     if isempty(pairs)
-        pairs = cell(0, 2);
+        pairs = cell(0, 3);
+    elseif size(pairs, 2) == 2
+        pairs(:, 3) = {[]};
     end
     for k = 1:size(pairs, 1)
         pairs{k, 1} = char(pairs{k, 1});
     end
 else
-    error('did2:build:typeMismatch', '''Edges'' must be a scalar struct or an N x 2 cell.');
+    error('did2:build:typeMismatch', '''Edges'' must be a scalar struct or an N x 2 (or N x 3) cell.');
 end
 end
 

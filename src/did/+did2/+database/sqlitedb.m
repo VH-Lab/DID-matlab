@@ -44,6 +44,43 @@ classdef sqlitedb < handle
     %       verifySessionMembership - report only: the stored index against a full rebuild
     %       checkSessionMembership - report only: stated membership vs a did_v1 document's base.session_id
     %       sessionMembershipMode - 'stated' (what the index is built from)
+    %       currentVersion - the version number of a stored document
+    %       update       - write a new version (refused unless based on the current one)
+    %       retract      - withdraw a document with a reason (a new version)
+    %       history      - every kept version of a document
+    %       getAt        - a document as it was at a version
+    %       createRelease - freeze the current (id, version) list under a name
+    %       releases     - every release
+    %       releaseMembers - the (id, version) list of a release
+    %       getAsOf      - a document as a release lists it
+    %       searchAsOf   - a search over a release's documents
+    %       changesSince - report: what changed since a release
+    %       erase        - remove a document and every version for good (logged)
+    %       erasures     - the erasure log
+    %
+    %   VERSIONS (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+    %   Jess Haley, 2026-12-18 [documents are versioned]; did-schema #420). A
+    %   document's id is its stable identity and every write is an immutable
+    %   version. The `documents` table holds each id's CURRENT version, and
+    %   every search table indexes only those rows, so every read that
+    %   existed before versions (get, search, allIds, count, the session
+    %   index, ...) answers exactly as before. A document's version is its
+    %   top-level `version` (1 when the body states none: every document
+    %   written before versions, and every migrated one). update and retract
+    %   write version N+1 in one transaction: the current row moves, as a
+    %   full copy, to `document_versions (id, version, ...)` with the file
+    %   records it had (`version_files`), and the new body takes its place
+    %   (same rowid). Each is refused unless the caller names the current
+    %   version ('BasedOn'; optimistic concurrency) and gives a reason. A
+    %   retraction is the current body with `retracted` true; it is not a
+    %   delete. A release (`releases`, `release_members`) is a frozen list of
+    %   (id, version); getAsOf / searchAsOf read as of it, changesSince
+    %   reports what changed after it. erase is the separate operation for
+    %   legal removal: it deletes the current row, every kept version, the
+    %   id's release entries and the bytes nothing else records, and writes
+    %   a row to `erasures`. remove is unchanged (the draft-stage delete):
+    %   it leaves an id's kept versions in place. Only v2 documents are
+    %   versioned; a carried did_v1 document is refused by update and retract.
     %
     %   QUERYING BY MEMBERSHIP (Proposed (not decided); did-schema #414, step
     %   6): `did2.query('', 'member_of_session', SID)` matches the documents
@@ -207,6 +244,7 @@ classdef sqlitedb < handle
                 obj.reconcileQueryableArrayPaths();
             end
             obj.ensureFilesTable();
+            obj.ensureVersionTables();
             obj.ensureDerivedTables();
             obj.ensureSessionMembership();
         end
@@ -343,26 +381,7 @@ classdef sqlitedb < handle
             % ON DELETE CASCADE handles superclasses / depends_on / files rows.
             mksqlite(obj.dbid, 'BEGIN');
             try
-                % their own session_membership rows (and the record of what
-                % their derivation read) go by the cascade; the memberships
-                % that read them, or the incoming edges of what they pointed
-                % at, are recomputed once, at the end
-                nBefore = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
-                nBefore = double(nBefore.n);
-                keys = [ids, strcat('in:', obj.edgeTargetsOf(ids))];
-                for k = 1:numel(ids)
-                    e = mksqlite(obj.dbid, ['SELECT document_id FROM depends_on ' ...
-                        'WHERE doc_id = ? AND name <> ''session_id'''], ids{k});
-                    targets = {};
-                    if ~isempty(e); targets = cellfun(@char, {e.document_id}, 'UniformOutput', false); end
-                    obj.derivedInvalidate([ids(k), targets]);
-                    mksqlite(obj.dbid, 'DELETE FROM documents WHERE id = ?', ids{k});
-                end
-                if numel(ids) > min(obj.rebuildFraction * nBefore, obj.rebuildCap)
-                    obj.rebuildMembershipRows();
-                else
-                    obj.updateMembership(keys);
-                end
+                obj.removeRows(ids);
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -371,15 +390,8 @@ classdef sqlitedb < handle
             obj.presentClassMap = [];   % the stored chains changed
             obj.writesSinceCounts = obj.writesSinceCounts + numel(ids);
             % The bytes these documents ingested go with them, unless another
-            % document still records the same uid.
-            for k = 1:numel(stored)
-                still = mksqlite(obj.dbid, ...
-                    'SELECT 1 AS hit FROM files WHERE uid = ? AND ingested = 1 LIMIT 1', ...
-                    stored(k).uid);
-                if isempty(still)
-                    obj.deleteFiles({fullfile(obj.fileDir, stored(k).uid)});
-                end
-            end
+            % document (or a kept earlier version) still records the same uid.
+            obj.deleteUnrecordedBytes(stored);
         end
 
         function [tf, path] = hasFile(obj, idOrDoc, name)
@@ -1386,6 +1398,386 @@ classdef sqlitedb < handle
             ids = cell(1, numel(docs));
             for k = 1:numel(docs)
                 ids{k} = did2.document.idOf(docs{k});
+            end
+        end
+
+        % ---- VERSIONS ([documents are versioned], Jess Haley, 2026-12-18) ----
+        %
+        % See VERSIONS in the class help. Nothing below changes what an
+        % earlier read returns: `documents` holds each id's current version,
+        % and only these methods read the version store.
+
+        function v = currentVersion(obj, idOrDoc)
+            % currentVersion - the version number of the stored document
+            % (1 when its body states none: every document written before
+            % versions, and every migrated one).
+            obj.ensureConnection();
+            id = obj.coerceId(idOrDoc);
+            [v, ~, row] = obj.currentRow(id);
+            if isempty(row)
+                error('did2:database:missingDocument', 'No document with id "%s".', id);
+            end
+        end
+
+        function doc = update(obj, doc, opts)
+            % update - write a new version of a stored document.
+            %
+            %   NEWDOC = db.update(DOC, 'BasedOn', N, 'Reason', TEXT) stores
+            %   DOC (a did2.document with the id of a stored v2 document) as
+            %   version N+1 of that id, and returns it as stored. Refused
+            %   (nothing written) unless N is the current version
+            %   (did2:database:staleVersion: optimistic concurrency), the
+            %   reason is not empty (did2:database:noReason), the document is
+            %   a v2 one (did2:database:v1NotVersioned), it is not retracted
+            %   (did2:database:retracted) and its class is the stored one's
+            %   (did2:database:classChanged).
+            %   The stored body gets `version` N+1, `version_reason` TEXT and,
+            %   with 'By', `version_by`; a `retracted` the caller gave is
+            %   dropped (retract writes that). Version N, with the files it
+            %   recorded, moves to the history (history, getAt). 'Validate'
+            %   as add's.
+            arguments
+                obj
+                doc (1,1) did2.document
+                opts.BasedOn (1,1) double = NaN
+                opts.Reason {mustBeTextScalar} = ''
+                opts.By {mustBeTextScalar} = ''
+                opts.Validate (1,1) logical = true
+            end
+            [id, vCur, sCur] = obj.checkVersionedWrite(doc, opts.BasedOn, opts.Reason, 'An update');
+            s = doc.toStruct();
+            if did2.schema.isV1Stamp(s, 'Explicit', true)
+                error('did2:database:v1NotVersioned', ...
+                    'The new version of "%s" is a did_v1 document; only v2 documents are versioned.', id);
+            end
+            if ~strcmp(char(did2.document(s).className()), char(did2.document(sCur).className()))
+                error('did2:database:classChanged', ...
+                    ['The new version of "%s" is a %s; the stored document is a %s. A ' ...
+                     'version keeps its class.'], id, did2.document(s).className(), ...
+                    did2.document(sCur).className());
+            end
+            if isfield(s, 'retracted'); s = rmfield(s, 'retracted'); end
+            s = did2.database.sqlitedb.stampVersion(s, vCur + 1, opts.Reason, opts.By);
+            obj.newVersion(id, s, opts);
+            doc = obj.get(id);
+        end
+
+        function doc = retract(obj, idOrDoc, opts)
+            % retract - withdraw a document, with a reason; it is not deleted.
+            %
+            %   DOC = db.retract(ID, 'BasedOn', N, 'Reason', TEXT) writes
+            %   version N+1 of the stored v2 document ID: its current body
+            %   with `retracted` true, `version_reason` TEXT and, with 'By',
+            %   `version_by`. Every earlier version stays readable (history,
+            %   getAt); erase is the separate, logged removal. The same
+            %   refusals as update.
+            arguments
+                obj
+                idOrDoc
+                opts.BasedOn (1,1) double = NaN
+                opts.Reason {mustBeTextScalar} = ''
+                opts.By {mustBeTextScalar} = ''
+                opts.Validate (1,1) logical = true
+            end
+            [id, vCur, s] = obj.checkVersionedWrite(idOrDoc, opts.BasedOn, opts.Reason, 'A retraction');
+            s = did2.database.sqlitedb.stampVersion(s, vCur + 1, opts.Reason, opts.By);
+            s.retracted = true;
+            obj.newVersion(id, s, opts);
+            doc = obj.get(id);
+        end
+
+        function rows = history(obj, idOrDoc)
+            % history - every kept version of a document, oldest first.
+            %
+            %   ROWS = db.history(ID) is a struct array, one per version:
+            %   `version`, `operation` ('add' for version 1, 'retract' for a
+            %   retraction, else 'update'), `reason`, `by`, `retracted`,
+            %   `written_at` (version 1: its creation timestamp; a later
+            %   version: when it replaced the one before), `body_hash` and
+            %   `current` (true for the stored current version). Empty when
+            %   the id has neither a current version nor a kept one (an
+            %   erased id: see erasures).
+            obj.ensureConnection();
+            id = obj.coerceId(idOrDoc);
+            vs = did2.database.sqlitedb.versionSQL('body');
+            sel = [vs ' AS version, ' ...
+                'COALESCE(json_extract(body, ''$.version_reason''), '''') AS reason, ' ...
+                'COALESCE(json_extract(body, ''$.version_by''), '''') AS by_, ' ...
+                'COALESCE(json_extract(body, ''$.retracted''), 0) AS retracted, ' ...
+                'datestamp, body_hash'];
+            old = mksqlite(obj.dbid, ['SELECT ' sel ', superseded_at FROM document_versions ' ...
+                'WHERE id = ? ORDER BY version ASC'], id);
+            cur = mksqlite(obj.dbid, ['SELECT ' sel ', '''' AS superseded_at FROM documents ' ...
+                'WHERE id = ?'], id);
+            % mksqlite gives an empty result no fields: join only what came back
+            if isempty(old)
+                old = cur([]);
+            end
+            if isempty(cur)
+                all_ = reshape(old, [], 1);
+            elseif isempty(old)
+                all_ = reshape(cur, [], 1);
+            else
+                all_ = [reshape(old, [], 1); reshape(cur, [], 1)];
+            end
+            rows = struct('version', {}, 'operation', {}, 'reason', {}, 'by', {}, ...
+                'retracted', {}, 'written_at', {}, 'body_hash', {}, 'current', {});
+            for k = 1:numel(all_)
+                r = all_(k);
+                v = double(r.version);
+                op = 'update';
+                if v == 1
+                    op = 'add';
+                elseif logical(double(r.retracted))
+                    op = 'retract';
+                end
+                if k == 1 || v == 1
+                    at = char(r.datestamp);
+                else
+                    at = char(all_(k - 1).superseded_at);
+                end
+                rows(end+1) = struct('version', v, 'operation', op, ...
+                    'reason', char(r.reason), 'by', char(r.by_), ...
+                    'retracted', logical(double(r.retracted)), 'written_at', at, ...
+                    'body_hash', char(r.body_hash), 'current', k > numel(old)); %#ok<AGROW>
+            end
+        end
+
+        function doc = getAt(obj, idOrDoc, version)
+            % getAt - a document as it was at VERSION.
+            %
+            %   DOC = db.getAt(ID, V): the current version when V is it, else
+            %   the kept copy. did2:database:noSuchVersion when the id has no
+            %   version V here.
+            arguments
+                obj
+                idOrDoc
+                version (1,1) double {mustBeInteger, mustBePositive}
+            end
+            obj.ensureConnection();
+            id = obj.coerceId(idOrDoc);
+            [v, ~, row] = obj.currentRow(id);
+            if ~isempty(row) && v == version
+                doc = obj.get(id);
+                return;
+            end
+            r = mksqlite(obj.dbid, ...
+                'SELECT body FROM document_versions WHERE id = ? AND version = ?', id, version);
+            if isempty(r)
+                error('did2:database:noSuchVersion', 'Document "%s" has no version %d here.', id, version);
+            end
+            doc = did2.document.fromJSON(char(r(1).body), 'SchemaCache', obj.resolveSchemaCache());
+        end
+
+        function report = createRelease(obj, name, opts)
+            % createRelease - freeze the current documents as a named release.
+            %
+            %   REPORT = db.createRelease(NAME) records, under NAME, the list
+            %   of (id, current version) of every stored document, retracted
+            %   ones included (their current version is the retraction).
+            %   'Note' is free text kept with it. A release is never changed;
+            %   a name already used is refused (did2:database:releaseExists).
+            %   REPORT: `release`, `documents` (the denominator), `created_at`.
+            arguments
+                obj
+                name {mustBeTextScalar, mustBeNonzeroLengthText}
+                opts.Note {mustBeTextScalar} = ''
+            end
+            obj.ensureConnection();
+            name = char(name);
+            if ~isempty(mksqlite(obj.dbid, 'SELECT 1 AS hit FROM releases WHERE name = ?', name))
+                error('did2:database:releaseExists', 'A release named "%s" already exists.', name);
+            end
+            at = did2.schema.cache.currentUTCTimestamp();
+            mksqlite(obj.dbid, 'BEGIN');
+            try
+                n = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
+                n = double(n(1).n);
+                mksqlite(obj.dbid, ...
+                    'INSERT INTO releases(name, created_at, note, documents) VALUES(?, ?, ?, ?)', ...
+                    name, at, char(opts.Note), n);
+                mksqlite(obj.dbid, ['INSERT INTO release_members(release, id, version) ' ...
+                    'SELECT ?, id, ' did2.database.sqlitedb.versionSQL('body') ...
+                    ' FROM documents ORDER BY rowid'], name);
+                mksqlite(obj.dbid, 'COMMIT');
+            catch err
+                try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                rethrow(err);
+            end
+            report = struct('release', name, 'documents', n, 'created_at', at);
+        end
+
+        function rows = releases(obj)
+            % releases - every release: `name`, `created_at`, `note`,
+            % `documents` (how many it lists), oldest first.
+            obj.ensureConnection();
+            r = mksqlite(obj.dbid, ...
+                'SELECT name, created_at, note, documents FROM releases ORDER BY rowid ASC');
+            rows = struct('name', {}, 'created_at', {}, 'note', {}, 'documents', {});
+            for k = 1:numel(r)
+                rows(end+1) = struct('name', char(r(k).name), 'created_at', char(r(k).created_at), ...
+                    'note', char(r(k).note), 'documents', double(r(k).documents)); %#ok<AGROW>
+            end
+        end
+
+        function [ids, versions] = releaseMembers(obj, release)
+            % releaseMembers - the (id, version) list a release froze
+            % (cellstr, double), in the order the documents were stored.
+            obj.ensureConnection();
+            obj.requireRelease(release);
+            r = mksqlite(obj.dbid, ['SELECT id, version FROM release_members ' ...
+                'WHERE release = ? ORDER BY rowid ASC'], char(release));
+            ids = obj.rowsToCellstr(r, 'id');
+            versions = zeros(1, numel(r));
+            for k = 1:numel(r)
+                versions(k) = double(r(k).version);
+            end
+        end
+
+        function doc = getAsOf(obj, release, idOrDoc)
+            % getAsOf - a document as the release RELEASE lists it
+            % (did2:database:notInRelease when it lists no such id).
+            obj.ensureConnection();
+            obj.requireRelease(release);
+            id = obj.coerceId(idOrDoc);
+            r = mksqlite(obj.dbid, ...
+                'SELECT version FROM release_members WHERE release = ? AND id = ?', char(release), id);
+            if isempty(r)
+                error('did2:database:notInRelease', 'Release "%s" lists no document "%s".', ...
+                    char(release), id);
+            end
+            doc = obj.getAt(id, double(r(1).version));
+        end
+
+        function docs = searchAsOf(obj, release, q)
+            % searchAsOf - the documents of release RELEASE that match Q, as
+            % the release lists them (in-memory: did2.query/matches over the
+            % release's documents). A depends_on whose target is a query is
+            % refused (did2:database:nestedAsOf): it would be answered from
+            % the current documents, not the release's.
+            arguments
+                obj
+                release
+                q (1,1) did2.query
+            end
+            if q.hasNested()
+                error('did2:database:nestedAsOf', ...
+                    'searchAsOf does not take a depends_on whose target is a query.');
+            end
+            [ids, versions] = obj.releaseMembers(release);
+            docs = {};
+            for k = 1:numel(ids)
+                d = obj.getAt(ids{k}, versions(k));
+                if q.matches(d)
+                    docs{end+1} = d; %#ok<AGROW>
+                end
+            end
+        end
+
+        function report = changesSince(obj, release)
+            % changesSince - what changed since the release RELEASE (report only).
+            %
+            %   REPORT, denominators first: `release`, `in_release` (how many
+            %   documents it lists), `now` (how many are stored); then
+            %   `added` (ids stored now that it does not list), `changed`
+            %   (struct array: `id`, `from` (the version it lists), `to` (the
+            %   current one), `retracted`, `reason` (the current version's)),
+            %   `gone` (ids it lists that are not stored now: removed or
+            %   erased).
+            obj.ensureConnection();
+            obj.requireRelease(release);
+            rel = char(release);
+            vs = did2.database.sqlitedb.versionSQL('d.body');
+            n = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM release_members WHERE release = ?', rel);
+            m = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
+            a = mksqlite(obj.dbid, ['SELECT d.id AS id FROM documents d WHERE NOT EXISTS ' ...
+                '(SELECT 1 FROM release_members r WHERE r.release = ? AND r.id = d.id) ' ...
+                'ORDER BY d.rowid'], rel);
+            c = mksqlite(obj.dbid, ['SELECT d.id AS id, r.version AS from_v, ' vs ' AS to_v, ' ...
+                'COALESCE(json_extract(d.body, ''$.retracted''), 0) AS retracted, ' ...
+                'COALESCE(json_extract(d.body, ''$.version_reason''), '''') AS reason ' ...
+                'FROM documents d JOIN release_members r ON r.id = d.id AND r.release = ? ' ...
+                'WHERE ' vs ' <> r.version ORDER BY d.rowid'], rel);
+            g = mksqlite(obj.dbid, ['SELECT r.id AS id FROM release_members r WHERE r.release = ? ' ...
+                'AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.id = r.id) ORDER BY r.rowid'], rel);
+            changed = struct('id', {}, 'from', {}, 'to', {}, 'retracted', {}, 'reason', {});
+            for k = 1:numel(c)
+                changed(end+1) = struct('id', char(c(k).id), 'from', double(c(k).from_v), ...
+                    'to', double(c(k).to_v), 'retracted', logical(double(c(k).retracted)), ...
+                    'reason', char(c(k).reason)); %#ok<AGROW>
+            end
+            report = struct('release', rel, 'in_release', double(n(1).n), 'now', double(m(1).n), ...
+                'added', {obj.rowsToCellstr(a, 'id')}, 'changed', changed, ...
+                'gone', {obj.rowsToCellstr(g, 'id')});
+        end
+
+        function report = erase(obj, idOrDoc, opts)
+            % erase - remove a document for good: its current version, every
+            % kept version, its entries in every release, and the bytes no
+            % other document records; LOGGED (erasures).
+            %
+            %   REPORT = db.erase(ID, 'Reason', TEXT, 'By', WHO). This is the
+            %   separate operation for legal removal ([documents are
+            %   versioned] (v)); a correction is update, a withdrawal is
+            %   retract. REPORT: `id`, `versions` (how many were purged,
+            %   current included), `releases` (how many releases listed it).
+            %   One transaction. did2:database:missingDocument when the id has
+            %   no version here; did2:database:noReason without a reason.
+            arguments
+                obj
+                idOrDoc
+                opts.Reason {mustBeTextScalar} = ''
+                opts.By {mustBeTextScalar} = ''
+            end
+            obj.ensureConnection();
+            id = obj.coerceId(idOrDoc);
+            if isempty(strtrim(char(opts.Reason)))
+                error('did2:database:noReason', 'Erasing "%s" needs a reason.', id);
+            end
+            nOld = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM document_versions WHERE id = ?', id);
+            nOld = double(nOld(1).n);
+            isCur = ~isempty(mksqlite(obj.dbid, 'SELECT 1 AS hit FROM documents WHERE id = ?', id));
+            if ~isCur && nOld == 0
+                error('did2:database:missingDocument', 'No document with id "%s".', id);
+            end
+            nRel = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM release_members WHERE id = ?', id);
+            nRel = double(nRel(1).n);
+            stored = mksqlite(obj.dbid, ['SELECT DISTINCT uid FROM files WHERE ingested = 1 AND doc_id = ? ' ...
+                'UNION SELECT DISTINCT uid FROM version_files WHERE ingested = 1 AND doc_id = ?'], id, id);
+            mksqlite(obj.dbid, 'BEGIN');
+            try
+                if isCur
+                    obj.removeRows({id});
+                end
+                mksqlite(obj.dbid, 'DELETE FROM document_versions WHERE id = ?', id);
+                mksqlite(obj.dbid, 'DELETE FROM version_files WHERE doc_id = ?', id);
+                mksqlite(obj.dbid, 'DELETE FROM release_members WHERE id = ?', id);
+                mksqlite(obj.dbid, ['INSERT INTO erasures(id, erased_at, reason, erased_by, ' ...
+                    'versions, releases) VALUES(?, ?, ?, ?, ?, ?)'], id, ...
+                    did2.schema.cache.currentUTCTimestamp(), char(opts.Reason), char(opts.By), ...
+                    nOld + double(isCur), nRel);
+                mksqlite(obj.dbid, 'COMMIT');
+            catch err
+                try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                rethrow(err);
+            end
+            obj.presentClassMap = [];
+            obj.writesSinceCounts = obj.writesSinceCounts + double(isCur);
+            obj.deleteUnrecordedBytes(stored);
+            report = struct('id', id, 'versions', nOld + double(isCur), 'releases', nRel);
+        end
+
+        function rows = erasures(obj)
+            % erasures - the erasure log: `id`, `erased_at`, `reason`, `by`,
+            % `versions`, `releases`, oldest first.
+            obj.ensureConnection();
+            r = mksqlite(obj.dbid, ['SELECT id, erased_at, reason, erased_by, versions, releases ' ...
+                'FROM erasures ORDER BY rowid ASC']);
+            rows = struct('id', {}, 'erased_at', {}, 'reason', {}, 'by', {}, 'versions', {}, 'releases', {});
+            for k = 1:numel(r)
+                rows(end+1) = struct('id', char(r(k).id), 'erased_at', char(r(k).erased_at), ...
+                    'reason', char(r(k).reason), 'by', char(r(k).erased_by), ...
+                    'versions', double(r(k).versions), 'releases', double(r(k).releases)); %#ok<AGROW>
             end
         end
     end
@@ -2542,7 +2934,7 @@ classdef sqlitedb < handle
             obj.add(doc, 'Validate', doValidate);
         end
 
-        function [how, id] = insertRows(obj, doc, doValidate)
+        function [how, id] = insertRows(obj, doc, doValidate, replace)
             % The row-level inserts for one document, WITHOUT any transaction
             % control -- the caller owns BEGIN/COMMIT (addOne for a single doc,
             % add for a batch). All statements for one document still go in
@@ -2569,12 +2961,25 @@ classdef sqlitedb < handle
             bodyText = doc.toJSON();
             bodyHash = did2.database.sqlitedb.computeHash(bodyText);
 
-            mksqlite(obj.dbid, ...
-                ['INSERT INTO documents(id, classname, class_version, ' ...
-                 'datestamp, body, body_hash) ' ...
-                 'VALUES(?, ?, ?, ?, ?, ?)'], ...
-                id, classname, classVersion, datestamp, ...
-                bodyText, bodyHash);
+            if nargin > 3 && replace
+                % a new version of a stored document (newVersion): the row
+                % keeps its rowid (insertion order), and its sidecar rows
+                % are written again from the new body
+                for t = {'superclasses', 'depends_on', 'queryable_scalar_elem', 'queryable_array_elem'}
+                    mksqlite(obj.dbid, ['DELETE FROM ' t{1} ' WHERE doc_id = ?'], id);
+                end
+                mksqlite(obj.dbid, ...
+                    ['UPDATE documents SET classname = ?, class_version = ?, ' ...
+                     'datestamp = ?, body = ?, body_hash = ? WHERE id = ?'], ...
+                    classname, classVersion, datestamp, bodyText, bodyHash, id);
+            else
+                mksqlite(obj.dbid, ...
+                    ['INSERT INTO documents(id, classname, class_version, ' ...
+                     'datestamp, body, body_hash) ' ...
+                     'VALUES(?, ?, ?, ?, ?, ?)'], ...
+                    id, classname, classVersion, datestamp, ...
+                    bodyText, bodyHash);
+            end
 
             % One statement per table, not per row (insertMany).
             chain = obj.classChainFromStruct(s);
@@ -2602,6 +3007,188 @@ classdef sqlitedb < handle
 
             obj.insertScalarRowsFromStruct(id, s);
             obj.insertSidecarRowsFromStruct(id, s);
+        end
+
+        function removeRows(obj, ids)
+            % The row deletes of remove, WITHOUT transaction control (the
+            % caller owns BEGIN/COMMIT: remove, erase). Their own
+            % session_membership rows (and the record of what their
+            % derivation read) go by the cascade; the memberships that read
+            % them, or the incoming edges of what they pointed at, are
+            % recomputed once, at the end.
+            nBefore = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
+            nBefore = double(nBefore.n);
+            keys = [ids, strcat('in:', obj.edgeTargetsOf(ids))];
+            for k = 1:numel(ids)
+                e = mksqlite(obj.dbid, ['SELECT document_id FROM depends_on ' ...
+                    'WHERE doc_id = ? AND name <> ''session_id'''], ids{k});
+                targets = {};
+                if ~isempty(e); targets = cellfun(@char, {e.document_id}, 'UniformOutput', false); end
+                obj.derivedInvalidate([ids(k), targets]);
+                mksqlite(obj.dbid, 'DELETE FROM documents WHERE id = ?', ids{k});
+            end
+            if numel(ids) > min(obj.rebuildFraction * nBefore, obj.rebuildCap)
+                obj.rebuildMembershipRows();
+            else
+                obj.updateMembership(keys);
+            end
+        end
+
+        function deleteUnrecordedBytes(obj, stored)
+            % Delete the ingested bytes of each uid in STORED (rows with a
+            % `uid` field) that no stored document, and no kept earlier
+            % version (version_files), still records.
+            for k = 1:numel(stored)
+                still = mksqlite(obj.dbid, ...
+                    'SELECT 1 AS hit FROM files WHERE uid = ? AND ingested = 1 LIMIT 1', ...
+                    stored(k).uid);
+                if isempty(still)
+                    still = mksqlite(obj.dbid, ...
+                        'SELECT 1 AS hit FROM version_files WHERE uid = ? AND ingested = 1 LIMIT 1', ...
+                        stored(k).uid);
+                end
+                if isempty(still)
+                    obj.deleteFiles({fullfile(obj.fileDir, char(stored(k).uid))});
+                end
+            end
+        end
+
+        function ensureVersionTables(obj)
+            % The version store ([documents are versioned], Jess Haley,
+            % 2026-12-18; see VERSIONS in the class help). Created on open as
+            % well as on create, so a database written before it gains it;
+            % nothing in them is read by any read that existed before them.
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS document_versions (' ...
+                'id TEXT NOT NULL, version INTEGER NOT NULL, ' ...
+                'classname TEXT NOT NULL, class_version TEXT NOT NULL, ' ...
+                'datestamp TEXT NOT NULL, body TEXT NOT NULL, body_hash TEXT NOT NULL, ' ...
+                'superseded_at TEXT NOT NULL, ' ...
+                'PRIMARY KEY (id, version))']);
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS version_files (' ...
+                'doc_id TEXT NOT NULL, version INTEGER NOT NULL, filename TEXT NOT NULL, ' ...
+                'uid TEXT NOT NULL, location TEXT NOT NULL, location_type TEXT NOT NULL, ' ...
+                'ingested INTEGER NOT NULL, PRIMARY KEY (doc_id, version, filename, uid))']);
+            mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS version_files_uid ON version_files(uid)');
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS releases (' ...
+                'name TEXT PRIMARY KEY, created_at TEXT NOT NULL, note TEXT NOT NULL, ' ...
+                'documents INTEGER NOT NULL)']);
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS release_members (' ...
+                'release TEXT NOT NULL REFERENCES releases(name) ON DELETE CASCADE, ' ...
+                'id TEXT NOT NULL, version INTEGER NOT NULL, ' ...
+                'PRIMARY KEY (release, id))']);
+            mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS release_members_id ON release_members(id)');
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS erasures (' ...
+                'id TEXT NOT NULL, erased_at TEXT NOT NULL, reason TEXT NOT NULL, ' ...
+                'erased_by TEXT NOT NULL, versions INTEGER NOT NULL, releases INTEGER NOT NULL)']);
+        end
+
+        function requireRelease(obj, release)
+            % did2:database:noSuchRelease unless a release RELEASE exists
+            if isempty(mksqlite(obj.dbid, 'SELECT 1 AS hit FROM releases WHERE name = ?', char(release)))
+                error('did2:database:noSuchRelease', 'No release named "%s".', char(release));
+            end
+        end
+
+        function [v, retracted, row] = currentRow(obj, id)
+            % The stored current row of ID (body, hash, class, datestamp), its
+            % version (1 when the body states none) and whether that version
+            % is a retraction; ROW empty when no document ID is stored.
+            row = mksqlite(obj.dbid, ['SELECT body, body_hash, classname, class_version, ' ...
+                'datestamp, ' did2.database.sqlitedb.versionSQL('body') ' AS v, ' ...
+                'COALESCE(json_extract(body, ''$.retracted''), 0) AS r ' ...
+                'FROM documents WHERE id = ?'], id);
+            v = NaN;
+            retracted = false;
+            if ~isempty(row)
+                v = double(row(1).v);
+                retracted = logical(double(row(1).r));
+            end
+        end
+
+        function newVersion(obj, id, s, opts)
+            % The write shared by update and retract: S (the new body as a
+            % struct, with its version fields already stamped) replaces the
+            % current row of ID, whose row (and file records) move to the
+            % history, in ONE transaction. OPTS.Validate as add's.
+            newDoc = did2.document(s);
+            plan = obj.ingestPlan({newDoc});
+            newlyCopied = obj.copyIngested(plan);
+            [vCur, ~, cur] = obj.currentRow(id);
+            mksqlite(obj.dbid, 'BEGIN');
+            try
+                mksqlite(obj.dbid, ['INSERT INTO document_versions(id, version, classname, ' ...
+                    'class_version, datestamp, body, body_hash, superseded_at) ' ...
+                    'VALUES(?, ?, ?, ?, ?, ?, ?, ?)'], id, vCur, char(cur(1).classname), ...
+                    char(cur(1).class_version), char(cur(1).datestamp), char(cur(1).body), ...
+                    char(cur(1).body_hash), did2.schema.cache.currentUTCTimestamp());
+                mksqlite(obj.dbid, ['INSERT INTO version_files(doc_id, version, filename, uid, ' ...
+                    'location, location_type, ingested) SELECT doc_id, ?, filename, uid, ' ...
+                    'location, location_type, ingested FROM files WHERE doc_id = ?'], vCur, id);
+                before = obj.edgeTargetsOf({id});
+                any_ = mksqlite(obj.dbid, 'SELECT EXISTS(SELECT 1 FROM derived_rows) AS e');
+                obj.derivedAny = logical(any_.e);
+                if obj.derivedAny
+                    e = mksqlite(obj.dbid, ['SELECT document_id FROM depends_on ' ...
+                        'WHERE doc_id = ? AND name <> ''session_id'''], id);
+                    targets = {};
+                    if ~isempty(e); targets = cellfun(@char, {e.document_id}, 'UniformOutput', false); end
+                    obj.derivedInvalidate([{id}, targets]);
+                end
+                mksqlite(obj.dbid, 'DELETE FROM files WHERE doc_id = ?', id);
+                obj.insertRows(newDoc, opts.Validate, true);
+                obj.insertFileRows(plan);
+                after = obj.edgeTargetsOf({id});
+                obj.updateMembership([{id}, strcat('in:', unique([before, after]))]);
+                obj.presentClassMap = [];
+                obj.writesSinceCounts = obj.writesSinceCounts + 1;
+                mksqlite(obj.dbid, 'COMMIT');
+            catch err
+                try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                obj.deleteFiles(newlyCopied);
+                rethrow(err);
+            end
+            for k = 1:numel(plan)
+                if plan(k).ingest && plan(k).deleteOriginal && isfile(plan(k).location)
+                    delete(plan(k).location);
+                end
+            end
+        end
+
+        function [id, vCur, s] = checkVersionedWrite(obj, target, basedOn, reason, what)
+            % The checks update and retract share, before anything is
+            % written: a stored v2 document, based on its current version
+            % (optimistic concurrency), not retracted, with a reason.
+            obj.ensureConnection();
+            id = obj.coerceId(target);
+            if isnan(basedOn)
+                error('did2:database:noBasedOn', ...
+                    ['%s of "%s" must name the version it is based on (''BasedOn''): ' ...
+                     'a write is refused unless it is based on the current version.'], what, id);
+            end
+            if isempty(strtrim(char(reason)))
+                error('did2:database:noReason', '%s of "%s" needs a reason.', what, id);
+            end
+            [vCur, retracted, cur] = obj.currentRow(id);
+            if isempty(cur)
+                error('did2:database:missingDocument', 'No document with id "%s".', id);
+            end
+            s = did2.document.fromJSON(char(cur(1).body), ...
+                'SchemaCache', obj.resolveSchemaCache()).documentProperties;
+            if did2.schema.isV1Stamp(s, 'Explicit', true)
+                error('did2:database:v1NotVersioned', ...
+                    ['Document "%s" is a carried did_v1 document; only v2 documents are ' ...
+                     'versioned.'], id);
+            end
+            if basedOn ~= vCur
+                error('did2:database:staleVersion', ...
+                    ['%s of "%s" is based on version %d, but the current version is %d: ' ...
+                     'read the current version and write again.'], what, id, basedOn, vCur);
+            end
+            if retracted
+                error('did2:database:retracted', ...
+                    'Document "%s" is retracted (version %d); a retracted document is not written again.', ...
+                    id, vCur);
+            end
         end
 
         function ensureDerivedTables(obj)
@@ -3546,6 +4133,26 @@ classdef sqlitedb < handle
     end
 
     methods (Static, Access = private)
+        function sql = versionSQL(col)
+            % the SQL of a stored body's version: its top-level `version`,
+            % 1 when it states none ([documents are versioned]: every
+            % migrated document is version 1)
+            sql = ['COALESCE(json_extract(' col ', ''$.version''), 1)'];
+        end
+
+        function s = stampVersion(s, version, reason, by)
+            % S with the version fields of a new version: `version`,
+            % `version_reason`, and `version_by` when BY is given (an old
+            % one is dropped otherwise)
+            s.version = version;
+            s.version_reason = char(reason);
+            if ~isempty(strtrim(char(by)))
+                s.version_by = char(by);
+            elseif isfield(s, 'version_by')
+                s = rmfield(s, 'version_by');
+            end
+        end
+
         function sql = storedSessionSQL()
             % the SQL expression, for a row of `documents`, of the session id
             % the document itself stores: a carried did_v1 document's

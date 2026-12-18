@@ -408,7 +408,8 @@ function b = nestedTime(b)
 if ~isNewTime(b) || isfield(b, 'base') || ~isfield(b, 'id')
     return;
 end
-rootNames = {'id', 'creation_timestamp', 'document_creation_timestamp'};
+rootNames = [{'id', 'creation_timestamp', 'document_creation_timestamp'}, ...
+    did2.document.versionFieldNames()];
 envelope = {'document_class', 'depends_on', 'files', 'file'};
 n = struct('document_class', b.document_class);
 if isfield(b, 'depends_on'); n.depends_on = b.depends_on; end
