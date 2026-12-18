@@ -1462,7 +1462,8 @@ assumeCompositionSchema(testCase);
 out = runJ(writerPyramidV1());
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
 obs = pickById(out, 'pyr_ls_1');
-verifyEqual(testCase, blockField(obs, 'notes'), 'brain 7 cleared');
+verifyLabel(testCase, obs, 'brain 7 cleared', ...
+    'the label is the display name ([statements have a display name])');
 f = did2.convert.migrationReport('carriedFields', 'pyr_ls_1');
 verifyEqual(testCase, sort({f.field}), {'pyramid_name', 'pyramid_type'}, ...
     'name and type are carried fields until the pass places them ([notes are not storage])');
