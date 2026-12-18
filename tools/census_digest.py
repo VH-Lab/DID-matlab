@@ -214,6 +214,8 @@ POST_PASSES = [
         ("duplicate_ties_incumbent_kept", "  ties kept by FILE ORDER alone"),
         ("membership_relations_seen", "PRUNE: membership relations seen"),
         ("membership_kept_child_present", "  kept, child present"),
+        ("membership_kept_child_in_another_shard", "  kept, child in ANOTHER SHARD (session context)"),
+        ("context_ids", "  context session ids given (0 = whole-dataset run)"),
         ("membership_dropped_child_absent", "  DROPPED, child absent  <- upper bound if any doc was unreadable"),
         ("membership_dropped_no_child_edge", "  DROPPED, no child edge at all"),
         ("session_entities_dropped_dataset_id", "SESSION ENTITY under a dataset's own id: dropped (the dataset is that id's entity)"),
