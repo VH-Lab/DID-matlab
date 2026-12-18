@@ -142,10 +142,7 @@ v1.document_class = struct('class_name', 'syncrule_mapping');
 % is its v1 rule's for a filefind rule and a filematch rule's first pair
 % (did2.convert.rigAlignments); the v1 syncgraph keeps no id ([rig v1 ids by
 % own file; syncgraph rebuilt] (2)), so syncgraph_id is not rebuilt.
-ruleId = firstId(ca, 'clock_alignment_configuration_id');
-if isempty(ruleId)
-    ruleId = firstId(ca, 'device_alignment_id');
-end
+ruleId = firstId(ca, 'device_alignment_id');
 v1.depends_on = struct('name', {'syncgraph_id', 'syncrule_id'}, ...
     'value', {firstId(ca, 'clock_alignment_policy_id'), ruleId});
 v1.base = struct('id', base.id, 'session_id', base.session_id, ...
