@@ -234,6 +234,89 @@ verifyTrue(testCase, any(strcmp({rows.class_name}, 'syncrule_mapping') ...
     & strcmp({rows.path}, 'depends_on(2).value')), 'it is counted as lost');
 end
 
+% ===================== a clock fact has one home ===========================
+% VH-Lab/DID-matlab#707; did-schema did_v2_go_forward_class_audit.md, Jess
+% Haley, 2026-12-19 [a clock fact has one home]: "A shared-recording-file
+% alignment between two devices is stated once, by the "temporally aligned
+% with" relation and its method term (identical clocks follow from the
+% method's meaning); migration writes no `clock_alignment` for it. A
+% synchronization-file alignment keeps its measured shift and scale in one
+% `clock_alignment` document". In the corpora: B's 2,484 mappings are all
+% identity mappings between vhspike2 and vhvis_spike2 (shared file); Soph's
+% 348 are all measured mappings between vhintan and vhvis_spike2 (sync file).
+
+function testASharedFileAlignmentIsStatedByItsRelationAlone(testCase)
+out = runJ([intanRig(), visRig(), spike2Rig(), {filematchRule(), mapping()}]);
+assertEqual(testCase, did2.unittest.helpers.classKey(byId(out, 'map_1')), 'clock_alignment', ...
+    'premise: the mapping (its epoch edges stamped, as epochMint stamps them) folds into a clock alignment');
+relId = depVal(byId(out, 'map_1'), 'device_alignment_id');
+r = did2.convert.resolveClockAlignment(out, 'Validate', false);
+verifyEmpty(testCase, byId(r, 'map_1'), 'no clock_alignment for a shared recording file alignment');
+verifyEqual(testCase, countClass(r, 'clock_alignment'), 0);
+verifyNotEmpty(testCase, byId(r, relId), 'the device relation that states it stays');
+verifyTrue(testCase, contains(jsonencode(byId(r, relId).toStruct()), 'EMPTY:0000557'));
+hit = strcmp({r.not_migrated.id}, 'map_1');
+assertEqual(testCase, nnz(hit), 1, 'the v1 mapping is listed as not migrated');
+verifyEqual(testCase, r.not_migrated(hit).class_name, 'syncrule_mapping');
+verifyTrue(testCase, contains(r.not_migrated(hit).decision, '[a clock fact has one home]'));
+rep = r.clock_alignment_fold;
+verifyEqual(testCase, rep.clock_alignments_seen, 1);
+verifyEqual(testCase, rep.clock_alignments_shared_file_not_migrated, 1);
+verifyEqual(testCase, rep.clock_alignments_shared_file_kept_not_identity, 0);
+verifyEqual(testCase, rep.clock_alignments_relation_not_found, 0);
+end
+
+function testASynchronizationFileAlignmentKeepsItsMeasuredShift(testCase)
+% as Soph's: vhintan to vhvis_spike2 from the synchronization file, the v1
+% mapping naming the filefind rule; the pair also has a filematch relation
+% (a v1 filematch rule relates every pair), which does not make it shared
+m = mappingBetween('vhintan', 'vhvis_spike2', [1.00000241750492 -4.33176506573082], 'rule_filefind');
+out = runJ([intanRig(), visRig(), spike2Rig(), {filefindRule(), filematchRule(), m}]);
+r = did2.convert.resolveClockAlignment(out, 'Validate', false);
+ca = byId(r, 'map_1');
+assertNotEmpty(testCase, ca, 'the measured alignment stays');
+verifyEqual(testCase, did2.unittest.helpers.classKey(ca), 'clock_alignment');
+verifyEqual(testCase, depVal(ca, 'device_alignment_id'), 'rule_filefind', ...
+    'it names the synchronization file relation');
+c = did2.unittest.helpers.valueCell(ca).coefficients;
+p = arrayfun(@(e) double(e.power), c);
+v = arrayfun(@(e) double(e.numeric), c);
+verifyEqual(testCase, v(p == 1), 1.00000241750492, 'the measured scale');
+verifyEqual(testCase, v(p == 0), -4.33176506573082, 'the measured shift');
+verifyFalse(testCase, isfield(r, 'not_migrated') && ~isempty(r.not_migrated) ...
+    && any(strcmp({r.not_migrated.id}, 'map_1')));
+rep = r.clock_alignment_fold;
+verifyEqual(testCase, rep.clock_alignments_seen, 1);
+verifyEqual(testCase, rep.clock_alignments_shared_file_not_migrated, 0);
+end
+
+function testAMeasuredShiftOnASharedFilePairIsNeverDropped(testCase)
+% a v1 filematch rule writes only the identity; a mapping on a shared file
+% pair that is not the identity was measured some other way, and is kept
+m = mappingBetween('vhspike2', 'vhvis_spike2', [1 0.25], 'rule_filematch');
+out = runJ([intanRig(), visRig(), spike2Rig(), {filematchRule(), m}]);
+r = did2.convert.resolveClockAlignment(out, 'Validate', false);
+verifyNotEmpty(testCase, byId(r, 'map_1'), 'a measured shift is kept');
+verifyEqual(testCase, r.clock_alignment_fold.clock_alignments_shared_file_kept_not_identity, 1);
+verifyEqual(testCase, r.clock_alignment_fold.clock_alignments_shared_file_not_migrated, 0);
+end
+
+function testASharedFileMappingsIdIsAnAcceptedLoss(testCase)
+% the whole-batch round trip lists the mapping as NOT MIGRATED BY A
+% DECISION and its id as an accepted loss ([a rebuilt document may lose its
+% id]), not as lost
+bodies = [intanRig(), visRig(), spike2Rig(), {filematchRule(), mapping()}];
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+r = did2.convert.roundtrip.wholeBatch(bodies, ...
+    did2.convert.resolveClockAlignment(runJ(bodies), 'Validate', false));
+acc = r.accepted_losses;
+hit = strcmp({acc.source_id}, 'map_1');
+verifyGreaterThanOrEqual(testCase, nnz(hit), 1, 'the mapping''s id is an accepted loss');
+verifyTrue(testCase, all(contains({acc(hit).decision}, '[a clock fact has one home]')));
+verifyFalse(testCase, any(strcmp(r.ids_lost_ids, 'map_1')), 'its id is not counted as lost');
+verifyEqual(testCase, r.sources_not_migrated_by_decision, 1);
+end
+
 function testTheClockPassOverNothingReportsZero(testCase)
 % A pass over nothing reports that it ran with a zero denominator, not a
 % silent skip (did2.convert.resolveClockAlignment). Moved from
@@ -359,6 +442,16 @@ v1 = struct('document_class', struct('class_name', 'syncrule_mapping'), ...
     'depends_on', struct('name', names, 'value', values), 'base', base('map_1'), ...
     'syncrule_mapping', struct('cost', 1, 'mapping', [1 0], ...
         'epochnode_a', node('vhspike2'), 'epochnode_b', node('vhvis_spike2')));
+end
+
+function v1 = mappingBetween(nameA, nameB, coeffs, ruleId)
+% a mapping() between the systems NAMEA and NAMEB, with mapping COEFFS
+% ([scale shift]) and the v1 syncrule_id RULEID
+v1 = mapping();
+v1.syncrule_mapping.mapping = coeffs;
+v1.syncrule_mapping.epochnode_a.objectname = nameA;
+v1.syncrule_mapping.epochnode_b.objectname = nameB;
+v1.depends_on(2).value = ruleId;
 end
 
 % ===================== helpers =============================================

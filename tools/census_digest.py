@@ -1222,6 +1222,13 @@ POST_PASSES = [
         # shape] (2), Jess Haley 2026-12-11), counted apart from the software
         ("syncrule_rig_relations_emitted", "  rig clock alignment relations appended"),
         ("syncrule_fold_quarantined", "QUARANTINED device-pair folds (rule kept)"),
+        # [a clock fact has one home] (Jess Haley 2026-12-19, DID-matlab
+        # #707): a shared recording file alignment is stated by its device
+        # relation alone. READ `clock_alignments_seen` beside the rows below.
+        ("clock_alignments_seen", "clock_alignment documents seen  <- THE DENOMINATOR"),
+        ("clock_alignments_shared_file_not_migrated", "  shared recording file: NOT MIGRATED (relation states it)"),
+        ("clock_alignments_shared_file_kept_not_identity", "  shared recording file but not the identity: KEPT"),
+        ("clock_alignments_relation_not_found", "  device relation not in the batch: KEPT"),
     ]),
 ]
 

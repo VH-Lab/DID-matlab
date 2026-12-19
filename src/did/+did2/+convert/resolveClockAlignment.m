@@ -11,7 +11,11 @@ function [result, report] = resolveClockAlignment(result, options)
 %   list is rebuilt as the session's rig relations) and each v1
 %   `daqmetadatareader` a decision lets go ([PRED rigs settled] (1): the
 %   RayoLabStims reader keeps no id), and takes them out of the batch
-%   (stated, below). REPORT is also attached as RESULT.clock_alignment_fold.
+%   (stated, below). It also takes out each `clock_alignment` whose device
+%   relation is a shared recording file alignment (EMPTY:0000557), listing
+%   the v1 syncrule_mapping it came from (same id) in RESULT.not_migrated
+%   (sharedFileAlignments, below; [a clock fact has one home]). REPORT is
+%   also attached as RESULT.clock_alignment_fold.
 %
 %   Until 2026-12-15 this pass also folded each syncgraph into a
 %   `clock_alignment_policy` and each device-pair sync rule into a
@@ -25,21 +29,27 @@ function [result, report] = resolveClockAlignment(result, options)
 %   Read by tools/batch_pass_declarations.py and, across the repo boundary, by
 %   DID-schema tools/coverage.py.
 %
-%   BATCH-PASS-CONSUMES: syncgraph, daqmetadatareader
+%   BATCH-PASS-CONSUMES: syncgraph, daqmetadatareader, clock_alignment
 %   BATCH-PASS-EMITS: syncgraph -> nothing: a v1 syncgraph keeps no id; it
 %       leaves the batch and is listed in result.not_migrated ([rig v1 ids by
 %       own file; syncgraph rebuilt] (2)).
 %   BATCH-PASS-EMITS: daqmetadatareader -> nothing: a metadata reader a
 %       decision lets go ([PRED rigs settled] (1)) leaves the batch and is
 %       listed in result.not_migrated; any other was converted in pass 1.
+%   BATCH-PASS-EMITS: clock_alignment -> nothing: for a shared recording file
+%       alignment ([a clock fact has one home]) its device relation states it
+%       (identical clocks), so the alignment epochMint folded from a v1
+%       syncrule_mapping leaves the batch and that mapping is listed in
+%       result.not_migrated; a synchronization file alignment stays.
 %
 %   WHAT IT READS AND WRITES (tools/batch_pass_order.py derives and checks the
 %   pass order from these; [migration reliability practices] (c), Jess Haley,
 %   2026-10-26). Read from this file's code, class by class.
-%   BATCH-PASS-READS: syncgraph, daqmetadatareader
+%   BATCH-PASS-READS: syncgraph, daqmetadatareader, clock_alignment,
+%       directed_relation(temporally aligned with)
 %   BATCH-PASS-ADDS: NONE -- it writes no document
 %   BATCH-PASS-CHANGES: NONE -- it edits no document
-%   BATCH-PASS-REMOVES: syncgraph, daqmetadatareader
+%   BATCH-PASS-REMOVES: syncgraph, daqmetadatareader, clock_alignment
 %
 %   See also: did2.convert.rigPlans, did2.convert.migrators_j.syncgraph,
 %   did2.convert.migrators_j.syncrule.
@@ -113,6 +123,14 @@ report = struct( ...
     'syncrule_software_emitted',            0, ...
     'syncrule_rig_relations_emitted',       0, ...
     'syncrule_fold_quarantined',            0, ...
+    ... % [a clock fact has one home]: the clock alignments seen, those whose
+    ... % device relation is a shared recording file alignment and that leave
+    ... % the batch, and those kept although their relation is one (a mapping
+    ... % that is not the identity, or a relation not in the batch)
+    'clock_alignments_seen',                0, ...
+    'clock_alignments_shared_file_not_migrated', 0, ...
+    'clock_alignments_shared_file_kept_not_identity', 0, ...
+    'clock_alignments_relation_not_found',  0, ...
     'ran',                          false);
 result.clock_alignment_fold = report;
 
@@ -199,6 +217,17 @@ for k = 1:numel(classes)
         'decision', decision); %#ok<AGROW>
     drop(k) = true;
 end
+[shared, report] = sharedFileAlignments(docs, classes, docId, report);
+for k = find(shared)
+    % the v1 syncrule_mapping the alignment was folded from keeps its id on
+    % the alignment (jClockAlignmentBodies), so that id is the one listed
+    reason = ['a shared recording file alignment: its device relation states ' ...
+        'it (identical clocks), so no clock_alignment is written'];
+    did2.convert.migrationReport('notMigrated', docId{k}, 'syncrule_mapping', reason);
+    rows(end+1) = struct('id', docId{k}, 'class_name', 'syncrule_mapping', ...
+        'reason', reason, 'decision', SHARED_FILE_DECISION()); %#ok<AGROW>
+    drop(k) = true;
+end
 if ~any(drop)
     return;
 end
@@ -209,6 +238,134 @@ else
 end
 result.migrated = docs(~drop);
 result.summary = recountSummary(result);
+end
+
+function d = SHARED_FILE_DECISION()
+d = '[a clock fact has one home] (Jess Haley, 2026-12-19)';
+end
+
+function [shared, report] = sharedFileAlignments(docs, classes, docId, report)
+%SHAREDFILEALIGNMENTS The clock alignments a shared recording file relation states.
+%
+%   VH-Lab/DID-matlab#707, did-schema did_v2_go_forward_class_audit.md, Jess
+%   Haley, 2026-12-19 [a clock fact has one home]: "A shared-recording-file
+%   alignment between two devices is stated once, by the "temporally aligned
+%   with" relation and its method term (identical clocks follow from the
+%   method's meaning); migration writes no `clock_alignment` for it. A
+%   synchronization-file alignment keeps its measured shift and scale in one
+%   `clock_alignment` document". SHARED(k) is true for each `clock_alignment`
+%   whose `device_alignment_id` names a relation of the batch with the
+%   shared recording file technique (EMPTY:0000557) and whose polynomial is
+%   the identity (slope 1, intercept 0), which is all a v1 filematch rule
+%   ever wrote. The v1 mapping's id leaves with it under [a rebuilt document
+%   may lose its id] (Jess Haley, 2026-10-27): nothing in v2 points at a
+%   clock_alignment (no did-schema edge targets the class), and the
+%   whole-batch round trip checks that no v1 document names the id.
+%
+%   Kept, and counted: an alignment whose relation is not in the batch, and
+%   one on a shared recording file relation whose mapping is not the
+%   identity (a measured shift or scale is never dropped).
+%
+%   WHY THE RELATION, NOT THE v1 syncrule_id. ndi.time.syncgraph/addepoch
+%   recorded the graph's last rule for every mapping (fixed in NDI-matlab
+%   #1398), so every corpus mapping names the filefind rule: B's 2,484
+%   identity mappings between vhspike2 and vhvis_spike2 (a pair no filefind
+%   rule names) included. The alignment already names its own pair's
+%   relation ([a clock mapping points at its own device pair]).
+shared = false(1, numel(docs));
+alignIdx = find(strcmp(classes, 'clock_alignment'));
+report.clock_alignments_seen = numel(alignIdx);
+if isempty(alignIdx)
+    return;
+end
+relIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = find(strcmp(classes, 'directed_relation'))
+    if ~isempty(docId{k})
+        relIdx(docId{k}) = k;
+    end
+end
+for k = alignIdx
+    b = docs{k}.toStruct();
+    relId = depValue(b, 'device_alignment_id');
+    if isempty(relId) || ~isKey(relIdx, relId)
+        report.clock_alignments_relation_not_found = ...
+            report.clock_alignments_relation_not_found + 1;
+        continue;
+    end
+    if ~strcmp(methodTermNode(docs{relIdx(relId)}.toStruct()), 'EMPTY:0000557')
+        continue;
+    end
+    if ~isIdentity(b)
+        report.clock_alignments_shared_file_kept_not_identity = ...
+            report.clock_alignments_shared_file_kept_not_identity + 1;
+        continue;
+    end
+    shared(k) = true;
+    report.clock_alignments_shared_file_not_migrated = ...
+        report.clock_alignments_shared_file_not_migrated + 1;
+end
+end
+
+function v = depValue(b, name)
+% the id a document's NAME edge holds ('' when none), either key
+v = '';
+if ~isstruct(b) || ~isfield(b, 'depends_on') || isempty(b.depends_on)
+    return;
+end
+d = b.depends_on;
+if isstruct(d); d = num2cell(d); end
+for k = 1:numel(d)
+    e = d{k};
+    if ~isstruct(e) || ~isfield(e, 'name') || ~strcmp(char(e.name), name)
+        continue;
+    end
+    for f = {'document_id', 'value', 'id'}
+        if isfield(e, f{1}) && ~isempty(e.(f{1}))
+            v = char(e.(f{1}));
+            return;
+        end
+    end
+end
+end
+
+function node = methodTermNode(b)
+% the node of a relation's method term ('' when it states none), either layout
+node = '';
+m = [];
+for blk = {'directed_relation', 'relation'}
+    x = did2.document.blockOf(b, blk{1});
+    if isstruct(x) && isfield(x, 'method') && isstruct(x.method) && ~isempty(x.method)
+        m = x.method;
+        break;
+    end
+end
+if isstruct(m) && isscalar(m) && isfield(m, 'term') && isstruct(m.term) ...
+        && isfield(m.term, 'node')
+    node = char(m.term.node);
+end
+end
+
+function tf = isIdentity(b)
+% the alignment's polynomial is slope 1 (power 1) and intercept 0 (power 0)
+tf = false;
+p = did2.document.blockOf(b, 'polynomial');
+if ~isstruct(p) || ~isfield(p, 'value') || ~isstruct(p.value) ...
+        || ~isfield(p.value, 'coefficients')
+    return;
+end
+c = p.value.coefficients;
+if iscell(c); c = [c{:}]; end
+if ~isstruct(c) || numel(c) ~= 2 || ~isfield(c, 'power') || ~isfield(c, 'numeric')
+    return;
+end
+try
+    pw = arrayfun(@(e) double(e.power), c);
+    nm = arrayfun(@(e) double(e.numeric(1)), c);
+catch
+    return;   % an entry with no power or no number: not shown to be the identity
+end
+tf = sum(pw == 1) == 1 && sum(pw == 0) == 1 ...
+    && nm(pw == 1) == 1 && nm(pw == 0) == 0;
 end
 
 function out = unionRows(a, b)
