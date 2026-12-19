@@ -9,6 +9,9 @@ function tests = testWalkedSessionCensus
 %   by containment]. A session another shard holds (the session context of a
 %   sharded run) places what it would place in the full run, as
 %   VH-Lab/DID-matlab#699 counts an edge to one as resolved in another shard.
+%   2026-12-19 [session orphans fail the corpus run]: every orphan fails the
+%   run except the two kinds [orphan report unchanged] keeps listing; [an
+%   unlabelled unit is in its probe's sessions] (VH-Lab/DID-matlab#706).
 
 tests = functiontests(localfunctions);
 end
@@ -90,6 +93,83 @@ verifyTrue(testCase, isnan(r.session_orphans.orphans));
 verifyEqual(testCase, r.session_orphans.checked, 16);
 end
 
+function testAnOrphanFailsTheRunUnlessItIsAListedKind(testCase)
+% fixture: 8 orphans, none of a listed kind, so all 8 fail
+r = census({});
+so = r.session_orphans;
+verifyEqual(testCase, so.listed, 0);
+verifyEqual(testCase, so.failing, 8);
+verifyEqual(testCase, sort(so.failing_ids), sort(so.orphan_ids));
+msg = did2.unittest.helpers.sessionOrphanFailure(so);
+verifyNotEmpty(testCase, msg);
+verifyTrue(testCase, contains(msg, '8 v2 document(s) in no session'));
+% given the other shard's session, the 5 left still fail
+verifyNotEmpty(testCase, did2.unittest.helpers.sessionOrphanFailure(census({'SB'}).session_orphans));
+end
+
+function testTheListedKindsAreListedNotFailing(testCase)
+% [orphan report unchanged]: TD is framed by the dataset DS and OD names it
+% (dataset-framed); TR is named only by the relation PLt (a time used only
+% by relations); TU is named by nothing and fails
+d = [docs(), {timeRef('TD', 'DS'), ...
+    struct('id', 'OD', 'document_class', docClass('observation', {'interaction', 'statement'}), ...
+        'depends_on', struct('name', {'time_reference_id'}, 'value', {'TD'})), ...
+    timeRef('TR', ''), ...
+    struct('id', 'PLt', 'document_class', docClass('directed_relation', {'relation'}), ...
+        'relation', term('RO:0001025', 'located in'), 'depends_on', ...
+        struct('name', {'child_id', 'parent_id', 'time_reference_id'}, 'value', {'U1', 'U2', 'TR'})), ...
+    timeRef('TU', '')}];
+r = did2.database.walkedSessionCensus(d, {}, [], [], 'Stated', true, ...
+    'Passes', containers.Map({'RO:0002350'}, {'distributive'}), 'Placement', placement());
+so = r.session_orphans;
+verifyEqual(testCase, so.documents, 21);
+for id = {'TD', 'OD', 'TR', 'TU', 'PLt'}
+    verifyTrue(testCase, any(strcmp(so.orphan_ids, id{1})), [id{1} ' is an orphan']);
+end
+by = containers.Map(so.listed_by_reason(:, 1), so.listed_by_reason(:, 2));
+verifyEqual(testCase, by('dataset-framed'), 2, 'TD and OD');
+verifyEqual(testCase, by('time used only by relations'), 1, 'TR');
+verifyEqual(testCase, so.listed, 3);
+verifyEqual(testCase, so.failing, so.orphans - 3);
+verifyFalse(testCase, any(ismember(so.failing_ids, {'TD', 'OD', 'TR'})));
+verifyTrue(testCase, any(strcmp(so.failing_ids, 'TU')), 'a time nothing names fails');
+end
+
+function testNotMeasuredDoesNotFailAndIsNotZero(testCase)
+r = did2.database.walkedSessionCensus(docs(), {}, [], [], 'Stated', false, ...
+    'Passes', containers.Map({'RO:0002350'}, {'distributive'}), 'Placement', placement());
+verifyTrue(testCase, isnan(r.session_orphans.failing));
+verifyEmpty(testCase, did2.unittest.helpers.sessionOrphanFailure(r.session_orphans));
+end
+
+function testAnUnlabelledUnitIsInItsProbesSessions(testCase)
+% [an unlabelled unit is in its probe's sessions] (Jess Haley, 2026-12-19):
+% the probe D is in S1 (participates in); the group unit UG and the cell unit
+% UC are derived from D and are placed in S1 (VIA unit_probe); a material MD
+% derived from D, and a group GX derived from the cell UC, are not (only a
+% sorted unit on its probe is placed this way)
+pin = struct('node', 'RO:0000056', 'name', 'participates in');
+df = term(did2.build.vocabulary('relation', 'derived_from'), 'derived from');
+d = {entity('S1', 'NCIT:C67447', 'session'), ...
+    entity('D', did2.build.vocabulary('entity_type', 'device'), 'device'), ...
+    relation('Dp', 'D', 'S1', pin), ...
+    entity('UG', did2.build.vocabulary('entity_type', 'group'), 'Group'), ...
+    relation('UGd', 'UG', 'D', df), ...
+    entity('UC', did2.build.vocabulary('entity_type', 'cell'), 'cell'), ...
+    relation('UCd', 'UC', 'D', df), ...
+    entity('MD', 'BFO:0000040', 'material'), ...
+    relation('MDd', 'MD', 'D', df), ...
+    entity('GX', did2.build.vocabulary('entity_type', 'group'), 'Group'), ...
+    relation('GXd', 'GX', 'UC', df)};
+r = did2.database.walkedSessionCensus(d, {}, [], [], 'Stated', true, ...
+    'Passes', containers.Map({'RO:0002350'}, {'distributive'}), 'Placement', placement());
+verifyEqual(testCase, r.unit_probe_walked, 2, 'UG and UC');
+verifyEqual(testCase, r.walked, 2);
+verifyEqual(testCase, sort(r.not_placed.other_ids), {'GX', 'MD'});
+so = r.session_orphans;
+verifyFalse(testCase, any(ismember(so.orphan_ids, {'UG', 'UC', 'UGd', 'UCd'})));
+end
+
 % ---- fixtures ----
 
 function r = census(ctx)
@@ -152,4 +232,12 @@ end
 
 function t = term(node, name)
 t = struct('node', node, 'name', name);
+end
+
+function t = timeRef(id, frame)
+dep = struct('name', {}, 'value', {});
+if ~isempty(frame)
+    dep = struct('name', {'frame_id'}, 'value', {frame});
+end
+t = struct('id', id, 'document_class', docClass('time_reference', {}), 'depends_on', dep);
 end

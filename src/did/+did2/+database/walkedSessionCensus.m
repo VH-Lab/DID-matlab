@@ -43,7 +43,10 @@ function report = walkedSessionCensus(migrated, bodies, sourceOutputs, batchPass
 %                     every count below is then NaN, never 0
 %     documents       the migrated documents read
 %     entities        of them, v2 entities
-%     walked          entities given sessions by the walk
+%     walked          entities given sessions by the walk (VIA relation_link,
+%                     relation_containment or unit_probe)
+%     unit_probe_walked  of them, sorted units placed in their probe's
+%                     sessions ([an unlabelled unit is in its probe's sessions])
 %     compared        walked entities with a v1 source carrying a session
 %     agree           derived sessions are exactly {v1 session}
 %     agree_and_more  the v1 session is one of several derived
@@ -98,7 +101,7 @@ report = struct('measured', false, 'documents', numel(migrated), 'entities', NaN
     'walked', NaN, 'compared', NaN, 'agree', NaN, 'agree_and_more', NaN, 'mismatch', NaN, ...
     'no_v1_source', NaN, 'v1_no_session', NaN, ...
     'mismatches', struct('id', {}, 'kind', {}, 'derived', {}, 'v1_session', {}, 'v1_id', {}), ...
-    'not_walked_entities', NaN, 'containment_walked', NaN, 'containment_beyond_v1', NaN, ...
+    'not_walked_entities', NaN, 'containment_walked', NaN, 'unit_probe_walked', NaN, 'containment_beyond_v1', NaN, ...
     'containment_beyond_v1_ids', {{}}, 'not_placed', notPlacedNotMeasured(), ...
     'session_orphans', orphansNotMeasured(numel(migrated)));
 stated = options.Stated;
@@ -150,12 +153,13 @@ end
 report.measured = true;
 isEntity = arrayfun(@(f) any(strcmp(f.chain, 'entity')) && ~f.v1, facts);
 report.entities = nnz(isEntity);
-isWalk = ismember(rows.via, {'relation_link', 'relation_containment'});
+isWalk = ismember(rows.via, {'relation_link', 'relation_containment', 'unit_probe'});
 walkedIds = unique(rows.document_id(isWalk));
 walkedIds = reshape(walkedIds, 1, []);
 report.walked = numel(walkedIds);
 isPart = strcmp(rows.via, 'relation_containment');
 report.containment_walked = numel(unique(rows.document_id(isPart)));
+report.unit_probe_walked = numel(unique(rows.document_id(strcmp(rows.via, 'unit_probe'))));
 member = unique(rows.document_id);
 report.not_walked_entities = nnz(isEntity & ~ismember({facts.id}, member));
 report.derivation = derivation;
@@ -259,7 +263,8 @@ end
 function r = orphansNotMeasured(n)
 r = struct('documents', n, 'v1_not_checked', NaN, 'checked', NaN, 'with_membership', NaN, ...
     'session_less', NaN, 'orphans', NaN, 'measured', false, 'orphan_ids', {{}}, ...
-    'orphans_by_kind', {cell(0, 2)}, 'context_sessions', NaN, ...
+    'orphans_by_kind', {cell(0, 2)}, 'listed', NaN, 'listed_by_reason', {cell(0, 2)}, ...
+    'failing', NaN, 'failing_ids', {{}}, 'context_sessions', NaN, ...
     'with_membership_only_in_another_shard', NaN);
 end
 

@@ -156,7 +156,12 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   gives itself) at the other end, repeated until nothing changes, so a
 %   chain of relations is followed. Each walked entity reads the relation and
 %   the end it takes sessions from, so adding or removing either re-derives
-%   it (DEPS). Sessions, epochs and the dataset are never walked: a session
+%   it (DEPS). AN UNLABELLED UNIT ([an unlabelled unit is in its probe's
+%   sessions], Jess Haley, 2026-12-19; [unit direct and subject rebuild from
+%   the probe]): a sorted unit, an entity of type cell or group, that is the
+%   child of a `derived_from` relation whose parent is a device entity (its
+%   probe) is also in the probe's sessions, VIA `unit_probe`. No other
+%   `derived_from` places its child. Sessions, epochs and the dataset are never walked: a session
 %   is its own, an epoch its `included_in` session's, the dataset none. THE
 %   WALK FILLS IN ONLY ([the walk fills in only; group-framed statements],
 %   Jess Haley, 2026-12-11, item 1): an entity that states its own sessions
@@ -357,7 +362,7 @@ for kX = find(strcmp(kinds, 'interaction') & stated)
 end
 report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind', struct(), ...
     'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
-    'relation_walked', 0, 'link_walked', 0, 'containment_walked', 0, ...
+    'relation_walked', 0, 'link_walked', 0, 'containment_walked', 0, 'unit_probe_walked', 0, ...
     'group_frames', 0, 'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
 
 % (Step 0, a document's own `session_id` edge, read the session it stored on
@@ -758,12 +763,15 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             pa = edgeTargets(docs(r), 'parent_id');
             rl = edgeTargets(docs(r), 'relatum_id');
             both = placesBoth(docs(r).relation);
+            unitProbe = isVocab(docs(r).relation, 'relation', 'derived_from');
             links = cell(0, 3);   % {receiving end, end it is placed by, how}
             for a = 1:numel(pa)
                 for b = 1:numel(ch)
                     links(end+1, :) = {pa{a}, ch{b}, 1}; %#ok<AGROW>
                     if both
                         links(end+1, :) = {ch{b}, pa{a}, 2}; %#ok<AGROW>
+                    elseif unitProbe && isUnitOnProbe(ch{b}, pa{a})
+                        links(end+1, :) = {ch{b}, pa{a}, 3}; %#ok<AGROW>
                     end
                 end
             end
@@ -791,8 +799,8 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         % take their sessions in the same loop as the walk, since a group's
         % sessions come from the walk and a walked entity may take sessions
         % from an entity such a statement names
-        vias = [{'relation_link', 'relation_containment'}, pullVias];
-        pairs = [pairs; pulls(:, 1:2), zeros(size(pulls, 1), 1), pulls(:, 3) + 2];
+        vias = [{'relation_link', 'relation_containment', 'unit_probe'}, pullVias];
+        pairs = [pairs; pulls(:, 1:2), zeros(size(pulls, 1), 1), pulls(:, 3) + 3];
         if isempty(pairs)
             return;
         end
@@ -818,7 +826,23 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             v = mem{e}(:, 2);
             report.link_walked = report.link_walked + any(strcmp(v, 'relation_link'));
             report.containment_walked = report.containment_walked + any(strcmp(v, 'relation_containment'));
+            report.unit_probe_walked = report.unit_probe_walked + any(strcmp(v, 'unit_probe'));
         end
+    end
+
+    function tf = isUnitOnProbe(childId, parentId)
+        % [an unlabelled unit is in its probe's sessions]: the child is a
+        % sorted-unit entity (type cell, or group: [an unlabelled unit is a
+        % group]) and the parent a device entity (the probe)
+        tf = false;
+        unitK = lookup(childId);
+        probeK = lookup(parentId);
+        if unitK == 0 || probeK == 0 || ~strcmp(kinds{unitK}, 'entity') || ~strcmp(kinds{probeK}, 'entity')
+            return;
+        end
+        tf = (isVocab(docs(unitK).type, 'entity_type', 'cell') ...
+                || isVocab(docs(unitK).type, 'entity_type', 'group')) ...
+            && isVocab(docs(probeK).type, 'entity_type', 'device');
     end
 
     function tf = framedByGroup(r, k)

@@ -15,11 +15,12 @@ function [walked, orphans] = walkedSessionReport(corpusName, result, bodies, con
 %      no session membership] (Jess Haley, 2026-12-10): "any other v2
 %      document with no session membership is reported as an orphan by the
 %      integrity check" (did2.database.sessionOrphans): the documents
-%      inspected, then the orphans by class or entity type, and up to 20 ids.
-%      REPORT ONLY for now: whether a non-zero count fails the run is a
-%      question to the team (the decision says "reported", and [orphan report
-%      unchanged], 2026-12-11, keeps listing times used only by relations and
-%      dataset-framed documents in the orphan report).
+%      inspected, then the orphans by class or entity type, and up to 20 ids;
+%      then, of the orphans, those [orphan report unchanged] (2026-12-11)
+%      keeps listing (times used only by relations, dataset-framed
+%      documents) and those that FAIL the run ([session orphans fail the
+%      corpus run], Jess Haley, 2026-12-19; made fatal by the caller after
+%      writeCorpusReport through did2.unittest.helpers.sessionOrphanFailure).
 %
 %   CONTEXTSESSIONIDS are the sessions another shard holds (a sharded run's
 %   session context; {} otherwise): a document placed through one is in that
@@ -46,7 +47,7 @@ try
     if ~ws.measured
         fprintf(['\nwalked sessions (REPORT-ONLY, %s): NOT MEASURED (%d document(s); ' ...
             'membership is not stated on this schema)\n'], corpusName, ws.documents);
-        fprintf(['session orphans (REPORT-ONLY, %s): NOT MEASURED (%d document(s); ' ...
+        fprintf(['session orphans (%s): NOT MEASURED (%d document(s); ' ...
             'membership is not stated on this schema)\n'], corpusName, ws.documents);
         return;
     end
@@ -76,11 +77,11 @@ try
             strjoin(m.derived, ', '), m.v1_session, m.v1_id);
     end
     if ~orphans.measured
-        fprintf(['session orphans (REPORT-ONLY, %s): %d document(s) inspected; NOT MEASURED ' ...
+        fprintf(['session orphans (%s): %d document(s) inspected; NOT MEASURED ' ...
             '(the binding registry lists no session_less_kinds)\n'], corpusName, orphans.documents);
         return;
     end
-    fprintf(['session orphans (REPORT-ONLY, %s): %d document(s) inspected, %d carried v1 ' ...
+    fprintf(['session orphans (%s): %d document(s) inspected, %d carried v1 ' ...
         '(not checked), %d v2 checked: %d with a session (%d only in a session another ' ...
         'shard holds; %d context session(s)), %d dataset-level, %d ORPHAN(S)\n'], ...
         corpusName, orphans.documents, orphans.v1_not_checked, orphans.checked, ...
@@ -91,11 +92,18 @@ try
             orphans.orphans_by_kind{i, 2});
     end
     printIds('    orphan ids', orphans.orphan_ids, maxIds);
+    fprintf(['    of the orphans: %d listed and not failing ([orphan report unchanged]), ' ...
+        '%d FAIL the run\n'], orphans.listed, orphans.failing);
+    for i = 1:size(orphans.listed_by_reason, 1)
+        fprintf('    listed       %-40s %d\n', orphans.listed_by_reason{i, 1}, ...
+            orphans.listed_by_reason{i, 2});
+    end
+    printIds('    FAILING orphan ids', orphans.failing_ids, maxIds);
 catch err
     walked = struct('audit_failed', err.message);
     orphans = struct('audit', 'did2.database.sessionOrphans', 'audit_failed', err.message);
     fprintf('walked sessions census skipped: %s\n', err.message);
-    fprintf('session orphans (REPORT-ONLY, %s): NOT MEASURED (%s)\n', corpusName, err.message);
+    fprintf('session orphans (%s): NOT MEASURED (%s)\n', corpusName, err.message);
 end
 end
 

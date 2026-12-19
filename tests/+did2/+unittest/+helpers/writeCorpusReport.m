@@ -152,6 +152,10 @@ if isfield(result, 'session_orphans')
         c = so.orphans_by_kind;
         so.orphans_by_kind = struct('kind', c(:, 1)', 'count', c(:, 2)');
     end
+    if isstruct(so) && isfield(so, 'listed_by_reason')
+        c = so.listed_by_reason;
+        so.listed_by_reason = struct('reason', c(:, 1)', 'count', c(:, 2)');
+    end
     report.session_orphans = so;
 end
 % Relation terms outside the bound set (did-schema [relation binding

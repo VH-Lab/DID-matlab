@@ -958,10 +958,13 @@ result.rig_file_patterns = did2.unittest.helpers.rigFilePatternCheck(corpusName,
 % And SESSION ORPHANS, the integrity check of [dataset-level documents have no
 % session membership] (2026-12-10), over the same derivation; a session another
 % shard holds (contextSessionIds) places what it would in the full run.
-% REPORT ONLY, denominator first; best-effort (walkedSessionReport never throws).
+% Denominator first; walkedSessionReport never throws. [session orphans fail
+% the corpus run] (Jess Haley, 2026-12-19): made FATAL below, after
+% writeCorpusReport, so the report (every orphan id) still reaches the artifact.
 did2.unittest.helpers.progressLine('walkedSessionCensus: start');
 [result.walked_sessions, result.session_orphans] = ...
     did2.unittest.helpers.walkedSessionReport(corpusName, result, bodies, contextSessionIds);
+sessionOrphansFailure = did2.unittest.helpers.sessionOrphanFailure(result.session_orphans);
 
 % Set here, just before the write, so no batch pass that rebuilds `result` can
 % drop it (VH-Lab/DID-matlab#637).
@@ -1054,6 +1057,13 @@ verifyEmpty(testCase, idsLostFailure, sprintf( ...
     ['%s: %s (the corpus report at %s was still written, and records each ' ...
      'class under whole_batch_round_trip.ids_lost_by_class and every id under ' ...
      'ids_lost_ids)'], corpusName, idsLostFailure, reportPath));
+% [session orphans fail the corpus run] (Jess Haley, 2026-12-19): a v2
+% document in no session, other than the session-less kinds and the kinds
+% [orphan report unchanged] keeps listing
+verifyEmpty(testCase, sessionOrphansFailure, sprintf( ...
+    ['%s: %s (the corpus report at %s was still written, and records every ' ...
+     'orphan under session_orphans.orphan_ids and the failing ones under ' ...
+     'session_orphans.failing_ids)'], corpusName, sessionOrphansFailure, reportPath));
 
 % [corpus runs fail on an invalid document] (Decided by Jess Haley, 2026-12-04,
 % did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#600): every
