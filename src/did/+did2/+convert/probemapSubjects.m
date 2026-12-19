@@ -63,6 +63,14 @@ function subjects = probemapSubjects(action, arg)
 %       did_v2_go_forward_class_audit.md), an epochfiles_ingested kept only
 %       because the element its rows name was carried so is noted malformed
 %       by dependency, citing that element and carry-170.
+%   P = did2.convert.probemapSubjects('probe', ELEMENTID): the v1 element
+%       ELEMENTID as a probe-map row names it, a struct with fields
+%       session_id, name, reference (text, as 'get' compares it) and type
+%       (trimmed); [] when the element is not indexed. Read by
+%       did2.convert.resolveDeferredBaths for a bath's clock from the
+%       ingested epoch table (Decided by Jess Haley, 2026-12-18 [bath clock
+%       from the ingested epoch table], did-schema
+%       did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#701).
 %   C = did2.convert.probemapSubjects('census'): what the index holds, for a
 %       corpus run to print, denominator first: C.elements (v1 elements
 %       indexed), C.elements_named (of those, named by at least one probe-map
@@ -74,11 +82,15 @@ function subjects = probemapSubjects(action, arg)
 
 arguments
     action (1,:) char {mustBeMember(action, {'reset', 'load', 'get', 'others', ...
-        'othertypes', 'census', 'markCarried', 'carried'})}
+        'othertypes', 'census', 'markCarried', 'carried', 'probe'})}
     arg = []
 end
 
 persistent elements rowSubjects elementSubject subjectNames rowTypes elementType carriedMalformed
+persistent elementProbe
+if isempty(elementProbe) || ~isa(elementProbe, 'containers.Map')
+    elementProbe = containers.Map('KeyType', 'char', 'ValueType', 'any');
+end
 if isempty(carriedMalformed) || ~iscell(carriedMalformed)
     carriedMalformed = {};
 end
@@ -109,6 +121,7 @@ switch action
         subjectNames = containers.Map('KeyType', 'char', 'ValueType', 'char');
         rowTypes = containers.Map('KeyType', 'char', 'ValueType', 'any');
         elementType = containers.Map('KeyType', 'char', 'ValueType', 'char');
+        elementProbe = containers.Map('KeyType', 'char', 'ValueType', 'any');
         carriedMalformed = {};
     case 'markCarried'
         id = char(arg);
@@ -145,6 +158,11 @@ switch action
                         elementSubject(id) = sj;
                     end
                     elementType(id) = strtrim(textOf(fieldOf(el, 'type')));
+                    elementProbe(id) = struct( ...
+                        'session_id', strtrim(baseText(b, 'session_id')), ...
+                        'name', strtrim(textOf(fieldOf(el, 'name'))), ...
+                        'reference', refText(fieldOf(el, 'reference')), ...
+                        'type', elementType(id));
                 case 'subject'
                     id = baseText(b, 'id');
                     if isempty(id); continue; end
@@ -197,6 +215,12 @@ switch action
         if isKey(rowSubjects, key)
             named = rowSubjects(key);
             subjects = named(~strcmp(named, subjectNames(sj)) & ~strcmp(named, sj));
+        end
+    case 'probe'
+        id = char(arg);
+        subjects = [];
+        if ~isempty(id) && isKey(elementProbe, id)
+            subjects = elementProbe(id);
         end
     case 'othertypes'
         subjects = otherTypes(char(arg), elements, elementType, rowTypes);

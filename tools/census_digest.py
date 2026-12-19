@@ -157,6 +157,8 @@ POST_PASSES = [
         ("baths_with_instrument", "baths landed WITH the stimulator as instrument_id"),
         ("baths_without_epoch_string", "  no epoch string: session anchor kept"),
         ("bath_clocks_from_element_epoch", "  clock read from the stimulator's element_epoch"),
+        # [bath clock from the ingested epoch table] (Jess Haley, 2026-12-18)
+        ("bath_clocks_from_epochtable", "  clock read from the ingested epoch table"),
         ("bath_clocks_defaulted", "  clock defaulted to dev_local_time (reads 0 since carry-157)"),
         # [one-reading quick answers] Q2 (Jess Haley, 2026-10-26): a bath whose
         # epoch has no clock record for its stimulator is carried as v1
