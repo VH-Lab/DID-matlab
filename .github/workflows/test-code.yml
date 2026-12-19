@@ -291,7 +291,26 @@ jobs:
           source_directory: 'src'
           create_badge: ${{ env.SHOULD_CREATE_BADGES }}
 
+      # The dependency downloads are cached, keyed on the commit each
+      # requirement resolves to now (.github/scripts/matbox_requirements_key.sh),
+      # so a run installs exactly what a fresh download would, without the
+      # download timeouts that killed runs before any test.
+      - name: Key the dependency cache on the requirements' commits
+        id: depcache1key
+        if: always()
+        continue-on-error: true
+        run: bash .github/scripts/matbox_requirements_key.sh matbox-deps requirements.txt >> "$GITHUB_OUTPUT"
+
+      - name: Restore the dependency downloads
+        id: depcache1
+        if: always() && steps.depcache1key.outputs.key != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/matbox-reqs
+          key: ${{ steps.depcache1key.outputs.key }}
+
       - name: Install repo dependencies (mksqlite, vhlab-toolbox-matlab)
+        id: depcache1install
         env:
           # MatBox resolves mksqlite and vhlab-toolbox-matlab through the GitHub
           # API. UNAUTHENTICATED that is 60 requests/hour PER RUNNER IP, shared
@@ -308,7 +327,16 @@ jobs:
           command: |
             addpath(genpath("src"));
             addpath(genpath("tools"));
-            matbox.installRequirements(didtools.projectdir());
+            depLoc = fullfile(getenv("HOME"), "matbox-reqs"); if isfolder(depLoc), addpath(genpath(depLoc)); end
+            matbox.installRequirements(didtools.projectdir(), "InstallationLocation", depLoc);
+
+      - name: Save the dependency downloads
+        if: always() && steps.depcache1install.outcome == 'success' && steps.depcache1.outputs.cache-hit != 'true' && steps.depcache1key.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/matbox-reqs
+          key: ${{ steps.depcache1key.outputs.key }}
 
       - name: Run unit tests (every did2.unittest test except testCorpus*)
         uses: matlab-actions/run-command@v2
@@ -540,7 +568,26 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         uses: ehennestad/matbox-actions/install-matbox@v1
 
+      # The dependency downloads are cached, keyed on the commit each
+      # requirement resolves to now (.github/scripts/matbox_requirements_key.sh),
+      # so a run installs exactly what a fresh download would, without the
+      # download timeouts that killed runs before any test.
+      - name: Key the dependency cache on the requirements' commits
+        id: depcache2key
+        if: always()
+        continue-on-error: true
+        run: bash .github/scripts/matbox_requirements_key.sh matbox-deps requirements.txt >> "$GITHUB_OUTPUT"
+
+      - name: Restore the dependency downloads
+        id: depcache2
+        if: always() && steps.depcache2key.outputs.key != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/matbox-reqs
+          key: ${{ steps.depcache2key.outputs.key }}
+
       - name: Install repo dependencies (mksqlite, vhlab-toolbox-matlab)
+        id: depcache2install
         env:
           # MatBox resolves mksqlite and vhlab-toolbox-matlab through the GitHub
           # API. UNAUTHENTICATED that is 60 requests/hour PER RUNNER IP, shared
@@ -556,7 +603,16 @@ jobs:
           command: |
             addpath(genpath("src"));
             addpath(genpath("tools"));
-            matbox.installRequirements(didtools.projectdir());
+            depLoc = fullfile(getenv("HOME"), "matbox-reqs"); if isfolder(depLoc), addpath(genpath(depLoc)); end
+            matbox.installRequirements(didtools.projectdir(), "InstallationLocation", depLoc);
+
+      - name: Save the dependency downloads
+        if: always() && steps.depcache2install.outcome == 'success' && steps.depcache2.outputs.cache-hit != 'true' && steps.depcache2key.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/matbox-reqs
+          key: ${{ steps.depcache2key.outputs.key }}
 
       - name: "Run corpus tests: ${{ matrix.corpora }}"
         uses: matlab-actions/run-command@v2

@@ -290,6 +290,19 @@ classdef document < handle
             obj = did2.document(s);
         end
 
+        function names = versionFieldNames()
+            % versionFieldNames - the root class's version fields.
+            %
+            %   NAMES = did2.document.versionFieldNames() is {'version',
+            %   'version_reason', 'version_by', 'retracted'}: the fields of
+            %   the root class `document` that say which write of the
+            %   document a body is (did-schema [documents are versioned],
+            %   Jess Haley, 2026-12-18). Like `id` and the creation
+            %   timestamp they belong to no class block, and a v1 document
+            %   has none of them.
+            names = {'version', 'version_reason', 'version_by', 'retracted'};
+        end
+
         function id = idOf(doc)
             % idOf - the id of a document, in either layout.
             %

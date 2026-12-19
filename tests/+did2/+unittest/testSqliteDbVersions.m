@@ -1,0 +1,435 @@
+function tests = testSqliteDbVersions
+% testSqliteDbVersions - did2.database.sqlitedb's versions, retractions,
+%   releases and erasure (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-18 [documents are versioned]; did-schema #420).
+%
+%   setupOnce copies the minimal fixture schema (tests/+did2/fixtures/
+%   schema_minimal) twice: as it is (a schema whose root declares no version,
+%   the shape every database was written in before versions), and with the
+%   root's version fields added (`version`, required, default 1;
+%   `version_reason`, `version_by`, `retracted`), as did-schema's root class
+%   `document` declares them.
+%
+%   THE READS ARE UNCHANGED. Two tests prove that no read that existed before
+%   versions answers differently:
+%     - a database written before the version tables existed answers every
+%       read (allIds, count, has, get, search, searchIds, sessionsOf)
+%       identically before and after it is reopened and gains them;
+%     - a database that holds history, a release and a retraction answers
+%       every read exactly as a fresh database holding only the same current
+%       documents (the search tables index the current versions only).
+%
+%   The whole file is filtered out if mksqlite is not on the MATLAB path.
+%
+%   Run with:  results = runtests('did2.unittest.testSqliteDbVersions');
+
+tests = functiontests(localfunctions);
+end
+
+function setupOnce(testCase)
+if isempty(which('mksqlite'))
+    assumeFail(testCase, ...
+        'mksqlite is not on the MATLAB path; skipping the v2 SQLite version tests.');
+end
+thisDir = fileparts(mfilename('fullpath'));
+fixtureDir = fullfile(fileparts(thisDir), 'fixtures', 'schema_minimal');
+plain = tempname;
+mkdir(plain);
+copyfile(fullfile(fixtureDir, '*.json'), plain);
+versioned = tempname;
+mkdir(versioned);
+copyfile(fullfile(fixtureDir, '*.json'), versioned);
+testCase.addTeardown(@() rmdir(plain, 's'));
+testCase.addTeardown(@() rmdir(versioned, 's'));
+addVersionFields(fullfile(versioned, 'base.json'));
+testCase.TestData.plainDir = plain;
+testCase.TestData.versionedDir = versioned;
+did2.schema.cache.setSchemaPath(versioned);
+end
+
+function teardownOnce(~)
+did2.schema.cache.resetSingleton();
+end
+
+function setup(testCase)
+did2.schema.cache.setSchemaPath(testCase.TestData.versionedDir);
+testCase.TestData.tmpFile = [tempname() '.sqlite'];
+testCase.TestData.db = did2.database.sqlitedb(testCase.TestData.tmpFile);
+end
+
+function teardown(testCase)
+try
+    testCase.TestData.db.close();
+catch
+end
+if isfile(testCase.TestData.tmpFile)
+    delete(testCase.TestData.tmpFile);
+end
+end
+
+% ---- the reads are unchanged ----
+
+function testADatabaseWrittenBeforeVersionsReadsTheSame(testCase)
+% On the schema as it was (no version fields), a database written and then
+% stripped of the version tables (as one written before them) answers every
+% read the same once reopened, and every body is the text that was added.
+testCase.TestData.db.close();
+did2.schema.cache.setSchemaPath(testCase.TestData.plainDir);
+file = [tempname() '.sqlite'];
+cleanFile = onCleanup(@() deleteIfThere(file));
+db = did2.database.sqlitedb(file);
+[docs, queries] = fixtureDocs();
+db.add(docs);
+db.add(did2.document(makeV1Body('aaaa1111bbbb2222_versionsv1_00001')));
+before = readsOf(db, queries);
+dbid = db.testHookDbId();
+for t = {'release_members', 'releases', 'document_versions', 'version_files', 'erasures'}
+    mksqlite(dbid, ['DROP TABLE ' t{1}]);
+end
+db.close();
+db = did2.database.sqlitedb(file);
+cleanDb = onCleanup(@() db.close());
+after = readsOf(db, queries);
+verifyEqual(testCase, after, before);
+% the stored text is the text each document was added as
+rows = mksqlite(db.testHookDbId(), 'SELECT id, body FROM documents ORDER BY rowid');
+for k = 1:numel(docs)
+    verifyEqual(testCase, char(rows(k).body), docs{k}.toJSON());
+end
+verifyEqual(testCase, db.currentVersion(did2.document.idOf(docs{1})), 1, ...
+    'a body that states no version is version 1');
+clear cleanDb cleanFile
+end
+
+function testHistoryAndReleasesDoNotChangeAnyRead(testCase)
+% A database holding earlier versions, a release and a retraction answers
+% every read exactly as a fresh database holding only the current documents.
+db = testCase.TestData.db;
+[docs, queries] = fixtureDocs();
+db.add(docs);
+ids = cellfun(@did2.document.idOf, docs, 'UniformOutput', false);
+db.createRelease('r1');
+db.update(docs{2}.set('value', 'b2-fixed'), 'BasedOn', 1, 'Reason', 'mis-entered');
+cur = db.get(ids{2});
+db.update(cur.set('value', 'b2-final'), 'BasedOn', 2, 'Reason', 'checked again', 'By', 'tester');
+db.retract(ids{3}, 'BasedOn', 1, 'Reason', 'wrong animal');
+db.createRelease('r2');
+current = cellfun(@(i) db.get(i), ids, 'UniformOutput', false);
+file = [tempname() '.sqlite'];
+cleanFile = onCleanup(@() deleteIfThere(file));
+fresh = did2.database.sqlitedb(file);
+cleanDb = onCleanup(@() fresh.close());
+fresh.add(current);
+verifyEqual(testCase, readsOf(db, queries), readsOf(fresh, queries));
+% one hit per id: the search tables hold the current versions only
+hits = db.search(did2.query('value', 'exact_string', 'b2-final'));
+verifyNumElements(testCase, hits, 1);
+verifyEmpty(testCase, db.search(did2.query('value', 'exact_string', 'b2')));
+verifyEmpty(testCase, db.search(did2.query('value', 'exact_string', 'b2-fixed')));
+clear cleanDb cleanFile
+end
+
+% ---- versions ----
+
+function testABuiltDocumentIsVersionOne(testCase)
+db = testCase.TestData.db;
+d = demoA('alice', 'a1');
+verifyEqual(testCase, d.get('version'), 1, 'the root''s default: version 1');
+db.add(d);
+id = did2.document.idOf(d);
+verifyEqual(testCase, db.currentVersion(id), 1);
+h = db.history(id);
+verifyNumElements(testCase, h, 1);
+verifyEqual(testCase, h(1).operation, 'add');
+verifyTrue(testCase, h(1).current);
+end
+
+function testAnUpdateWritesTheNextVersionAndKeepsTheOld(testCase)
+db = testCase.TestData.db;
+d = demoA('alice', 'a1');
+db.add({demoA('first', 'x'), d, demoA('last', 'z')});
+id = did2.document.idOf(d);
+order = db.allIds();
+got = db.update(d.set('value', 'a1-fixed'), 'BasedOn', 1, 'Reason', 'typo', 'By', 'J. Tester');
+verifyEqual(testCase, got.get('version'), 2);
+verifyEqual(testCase, got.get('version_reason'), 'typo');
+verifyEqual(testCase, got.get('version_by'), 'J. Tester');
+verifyEqual(testCase, db.get(id).get('value'), 'a1-fixed');
+verifyEqual(testCase, db.getAt(id, 1).get('value'), 'a1');
+verifyEqual(testCase, db.getAt(id, 2).get('value'), 'a1-fixed');
+verifyEqual(testCase, db.count(), 3, 'a version is not another document');
+verifyEqual(testCase, db.allIds(), order, 'an updated document keeps its place');
+h = db.history(id);
+verifyEqual(testCase, [h.version], [1 2]);
+verifyEqual(testCase, {h.operation}, {'add', 'update'});
+verifyEqual(testCase, [h.current], [false true]);
+verifyEqual(testCase, h(2).reason, 'typo');
+verifyEqual(testCase, h(2).by, 'J. Tester');
+verifyError(testCase, @() db.getAt(id, 3), 'did2:database:noSuchVersion');
+end
+
+function testAnUpdateIsRefusedUnlessBasedOnTheCurrentVersion(testCase)
+db = testCase.TestData.db;
+d = demoA('alice', 'a1');
+db.add(d);
+id = did2.document.idOf(d);
+db.update(d.set('value', 'v2'), 'BasedOn', 1, 'Reason', 'first edit');
+% a second writer that read version 1
+verifyError(testCase, @() db.update(d.set('value', 'v2b'), 'BasedOn', 1, 'Reason', 'late'), ...
+    'did2:database:staleVersion');
+verifyError(testCase, @() db.update(d.set('value', 'v3'), 'Reason', 'no base'), ...
+    'did2:database:noBasedOn');
+verifyError(testCase, @() db.update(d.set('value', 'v3'), 'BasedOn', 2), ...
+    'did2:database:noReason');
+verifyError(testCase, @() db.update(demoA('nobody', 'n'), 'BasedOn', 1, 'Reason', 'r'), ...
+    'did2:database:missingDocument');
+% nothing of the refused writes was stored
+verifyEqual(testCase, db.currentVersion(id), 2);
+verifyEqual(testCase, db.get(id).get('value'), 'v2');
+verifyNumElements(testCase, db.history(id), 2);
+end
+
+function testAVersionKeepsItsClass(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add(a);
+b = did2.document.blank('demoB');
+b = b.set('session_id', 'session-alice');
+b = did2.document(did2.document.setIdOf(b.toStruct(), did2.document.idOf(a)));
+verifyError(testCase, @() db.update(b, 'BasedOn', 1, 'Reason', 'r', 'Validate', false), ...
+    'did2:database:classChanged');
+end
+
+function testARetractionIsANewVersionNotADelete(testCase)
+db = testCase.TestData.db;
+d = demoA('alice', 'a1');
+db.add(d);
+id = did2.document.idOf(d);
+r = db.retract(id, 'BasedOn', 1, 'Reason', 'wrong animal', 'By', 'tester');
+verifyTrue(testCase, r.get('retracted'));
+verifyEqual(testCase, r.get('version'), 2);
+verifyTrue(testCase, db.has(id), 'a retracted document is still stored');
+verifyEqual(testCase, db.getAt(id, 1).get('value'), 'a1');
+h = db.history(id);
+verifyEqual(testCase, {h.operation}, {'add', 'retract'});
+verifyEqual(testCase, [h.retracted], [false true]);
+verifyError(testCase, @() db.retract(id, 'BasedOn', 2, 'Reason', 'twice'), ...
+    'did2:database:retracted');
+% a retracted document may be written again, as a new version with a reason
+% ([alternatives are ranked relations], Jess Haley, 2026-12-18)
+again = db.update(d.set('value', 'again'), 'BasedOn', 2, 'Reason', 'right animal after all');
+verifyEqual(testCase, again.get('version'), 3);
+verifyFalse(testCase, isfield(again.toStruct(), 'retracted'));
+verifyEqual(testCase, {db.history(id).operation}, {'add', 'retract', 'update'});
+end
+
+function testARetractedDocumentIsHiddenFromSearches(testCase)
+% [v2 writer design] (Jess Haley, 2026-12-18): hidden from searches by
+% default, read with its reason when asked for by id
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+b = demoA('bob', 'a1');
+db.add({a, b});
+ida = did2.document.idOf(a);
+q = did2.query('value', 'exact_string', 'a1');
+verifyNumElements(testCase, db.search(q), 2);
+db.retract(ida, 'BasedOn', 1, 'Reason', 'wrong animal');
+verifyEqual(testCase, db.searchIds(q), {did2.document.idOf(b)});
+verifyEqual(testCase, sort(db.searchIds(q, 'IncludeRetracted', true)), ...
+    sort({ida, did2.document.idOf(b)}));
+verifyEqual(testCase, db.get(ida).get('version_reason'), 'wrong animal');
+verifyTrue(testCase, db.has(ida));
+verifyEqual(testCase, db.count(), 2, 'a retracted document is still stored');
+% written again, it is found again
+db.update(a.set('value', 'a1'), 'BasedOn', 2, 'Reason', 'restored');
+verifyNumElements(testCase, db.search(q), 2);
+end
+
+function testACarriedV1DocumentIsNotVersioned(testCase)
+db = testCase.TestData.db;
+v1 = makeV1Body('aaaa1111bbbb2222_versionsv1_00002');
+db.add(did2.document(v1));
+verifyError(testCase, @() db.retract(v1.base.id, 'BasedOn', 1, 'Reason', 'r'), ...
+    'did2:database:v1NotVersioned');
+end
+
+% ---- releases ----
+
+function testAReleaseIsFrozenAndReadAsOf(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+b = demoA('bob', 'b1');
+c = demoA('carol', 'c1');
+db.add({a, b, c});
+ids = cellfun(@did2.document.idOf, {a, b, c}, 'UniformOutput', false);
+rep = db.createRelease('v1.0', 'Note', 'first publication');
+verifyEqual(testCase, rep.documents, 3);
+verifyError(testCase, @() db.createRelease('v1.0'), 'did2:database:releaseExists');
+db.update(a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'drift fit redone');
+db.retract(ids{2}, 'BasedOn', 1, 'Reason', 'withdrawn');
+db.remove(ids{3});
+d = demoA('dave', 'd1');
+db.add(d);
+% as of the release
+verifyEqual(testCase, db.getAsOf('v1.0', ids{1}).get('value'), 'a1');
+verifyEqual(testCase, db.get(ids{1}).get('value'), 'a2');
+verifyError(testCase, @() db.getAsOf('v1.0', did2.document.idOf(d)), 'did2:database:notInRelease');
+hits = db.searchAsOf('v1.0', did2.query('value', 'exact_string', 'a1'));
+verifyNumElements(testCase, hits, 1);
+verifyEmpty(testCase, db.searchAsOf('v1.0', did2.query('value', 'exact_string', 'a2')));
+[mids, mversions] = db.releaseMembers('v1.0');
+verifyEqual(testCase, mids, ids);
+verifyEqual(testCase, mversions, [1 1 1]);
+rel = db.releases();
+verifyEqual(testCase, {rel.name}, {'v1.0'});
+verifyEqual(testCase, rel(1).note, 'first publication');
+% the changes since it, denominators first
+ch = db.changesSince('v1.0');
+verifyEqual(testCase, ch.in_release, 3);
+verifyEqual(testCase, ch.now, 3);
+verifyEqual(testCase, ch.added, {did2.document.idOf(d)});
+verifyEqual(testCase, {ch.changed.id}, ids(1:2));
+verifyEqual(testCase, [ch.changed.from], [1 1]);
+verifyEqual(testCase, [ch.changed.to], [2 2]);
+verifyEqual(testCase, [ch.changed.retracted], [false true]);
+verifyEqual(testCase, {ch.changed.reason}, {'drift fit redone', 'withdrawn'});
+verifyEqual(testCase, ch.gone, ids(3));
+% a removed document stays readable as of a release that lists it
+verifyEqual(testCase, db.getAsOf('v1.0', ids{3}).get('value'), 'c1');
+verifyFalse(testCase, db.has(ids{3}));
+verifyError(testCase, @() db.changesSince('v9'), 'did2:database:noSuchRelease');
+end
+
+% ---- erasure ----
+
+function testEraseRemovesEveryVersionAndIsLogged(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+keep = demoA('bob', 'b1');
+db.add({a, keep});
+id = did2.document.idOf(a);
+db.update(a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'edit');
+db.createRelease('r');
+verifyError(testCase, @() db.erase(id), 'did2:database:noReason');
+rep = db.erase(id, 'Reason', 'legal removal request', 'By', 'data steward');
+verifyEqual(testCase, rep.versions, 2);
+verifyEqual(testCase, rep.releases, 1);
+verifyFalse(testCase, db.has(id));
+verifyEmpty(testCase, db.history(id));
+verifyError(testCase, @() db.getAt(id, 1), 'did2:database:noSuchVersion');
+verifyError(testCase, @() db.getAsOf('r', id), 'did2:database:notInRelease');
+logRows = db.erasures();
+verifyNumElements(testCase, logRows, 1);
+verifyEqual(testCase, logRows(1).id, id);
+verifyEqual(testCase, logRows(1).reason, 'legal removal request');
+verifyEqual(testCase, logRows(1).by, 'data steward');
+verifyTrue(testCase, db.has(did2.document.idOf(keep)), 'erase touches only its id');
+verifyError(testCase, @() db.erase(id, 'Reason', 'again'), 'did2:database:missingDocument');
+end
+
+function testRemoveIsUnchangedAndKeepsEarlierVersions(testCase)
+% remove (the draft-stage delete) deletes the current row as before; the
+% kept versions stay until erase
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add(a);
+id = did2.document.idOf(a);
+db.update(a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'edit');
+db.remove(id);
+verifyFalse(testCase, db.has(id));
+h = db.history(id);
+verifyEqual(testCase, [h.version], 1);
+verifyEqual(testCase, db.getAt(id, 1).get('value'), 'a1');
+end
+
+% ---- helpers ----
+
+function [docs, queries] = fixtureDocs()
+a = demoA('alice', 'a1');
+b = demoA('bob', 'b2');
+c = demoA('carol', 'c3');
+e = did2.document.blank('demoC');
+e = e.set('session_id', 'session-alice');
+e = e.set('name', 'edges');
+e = e.set('value', 'e');
+e = e.set('depends_on', struct('name', {'item1', 'item2'}, ...
+    'document_id', {did2.document.idOf(a), did2.document.idOf(b)}));
+docs = {a, b, c, e};
+queries = {did2.query(), did2.query('', 'isa', 'demoA'), did2.query('', 'isa', 'demoC'), ...
+    did2.query('value', 'exact_string', 'b2'), did2.query('name', 'regexp', '^(a|c)'), ...
+    did2.query('', 'depends_on', 'item1', did2.document.idOf(a)), ...
+    did2.query('', 'depends_on', '*', did2.document.idOf(b)), ...
+    did2.query('name', 'exact_string', 'nobody')};
+end
+
+function s = readsOf(db, queries)
+% every read that existed before versions, over every stored document
+s = struct();
+s.ids = db.allIds();
+s.count = db.count();
+s.has = cellfun(@(i) db.has(i), s.ids);
+s.bodies = cellfun(@(i) db.get(i).toJSON(), s.ids, 'UniformOutput', false);
+s.sessions = cellfun(@(i) db.sessionsOf(i), s.ids, 'UniformOutput', false);
+s.search = cell(1, numel(queries));
+s.searchIds = cell(1, numel(queries));
+for k = 1:numel(queries)
+    s.search{k} = cellfun(@(d) d.toJSON(), db.search(queries{k}), 'UniformOutput', false);
+    s.searchIds{k} = db.searchIds(queries{k});
+end
+end
+
+function doc = demoA(name, value)
+doc = did2.document.blank('demoA');
+doc = doc.set('session_id', sprintf('session-%s', name));
+doc = doc.set('name', name);
+doc = doc.set('creation_timestamp', '2024-06-01T12:00:00.000Z');
+doc = doc.set('value', value);
+end
+
+function b = makeV1Body(id)
+% a did_v1 body as testSqliteDbFlatLayout's makeV1Body writes it
+b = struct();
+b.document_class = struct( ...
+    'definition', '$NDIDOCUMENTPATH/demoArray.json', ...
+    'validation', '$NDISCHEMAPATH/demoArray_schema.json', ...
+    'class_name', 'demoArray', ...
+    'property_list_name', 'demoArray', ...
+    'class_version', 1, ...
+    'superclasses', struct('definition', '$NDIDOCUMENTPATH/base.json'), ...
+    'schema_version', 'did_v1');
+b.depends_on = struct('name', 'underlying', 'value', 'aaaa1111bbbb2222_0000000000000001');
+b.base = struct('id', id, 'session_id', 'aaaa1111bbbb2222_session00000001', ...
+    'name', 'v1 passthrough', 'datestamp', '2024-06-01T12:00:00.000Z');
+b.demoArray = struct('axes', [], 'legacy_v1_field', 'only v1 has this');
+end
+
+function addVersionFields(file)
+% the root's version fields, as did-schema's `document` declares them
+txt = fileread(file);
+fields = [ ...
+    '{"name": "version", "type": "integer", "blank_value": 1, "default_value": 1, ' ...
+    '"mustBeNonEmpty": true, "mustBeScalar": true, "mustNotHaveNaN": false, ' ...
+    '"queryable": true, "ontology": null, "documentation": "the version", "constraints": {}}, ' ...
+    '{"name": "version_reason", "type": "char", "blank_value": "", "default_value": "", ' ...
+    '"mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, ' ...
+    '"queryable": false, "ontology": null, "documentation": "why", "constraints": {}}, ' ...
+    '{"name": "version_by", "type": "char", "blank_value": "", "default_value": "", ' ...
+    '"mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, ' ...
+    '"queryable": false, "ontology": null, "documentation": "who", "constraints": {}}, ' ...
+    '{"name": "retracted", "type": "boolean", "blank_value": false, "default_value": false, ' ...
+    '"mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, ' ...
+    '"queryable": true, "ontology": null, "documentation": "retracted", "constraints": {}}'];
+out = regexprep(txt, '\}(\s*)\](\s*)\}(\s*)$', ['}, ' fields '$1]$2}$3'], 'once');
+if strcmp(out, txt)
+    error('testSqliteDbVersions:anchor', '%s: the fields list end was not found.', file);
+end
+fid = fopen(file, 'w');
+fwrite(fid, out);
+fclose(fid);
+end
+
+function deleteIfThere(file)
+if isfile(file)
+    delete(file);
+end
+end

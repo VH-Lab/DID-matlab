@@ -459,8 +459,9 @@ try
     if isstruct(ds)
         fn = fieldnames(ds);
         if ~isfield(doc.toStruct(), 'entity')
-            fn = setdiff(fn, {'id', 'document_class', 'depends_on', 'files', ...
-                'file', 'creation_timestamp', 'document_creation_timestamp'}, 'stable');
+            fn = setdiff(fn, [{'id', 'document_class', 'depends_on', 'files', ...
+                'file', 'creation_timestamp', 'document_creation_timestamp'}, ...
+                did2.document.versionFieldNames()], 'stable');
         end
         for i = 1:numel(fn)
             v = ds.(fn{i});

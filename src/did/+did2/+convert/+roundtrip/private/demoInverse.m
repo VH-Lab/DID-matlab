@@ -33,7 +33,8 @@ if ~isfield(body, 'base') && isfield(body, 'id')
     demo = ownBlockOf(body, 'demo');
     if ~isstruct(demo); demo = struct(); end
     rest = rmfield(body, intersect(fieldnames(body), [fieldnames(demo); ...
-        {'id'; 'creation_timestamp'; 'document_creation_timestamp'}]));
+        {'id'; 'creation_timestamp'; 'document_creation_timestamp'}; ...
+        did2.document.versionFieldNames()']));
     v1 = undoOutbound(rest);
     v1.base = rebuildBase(body);
 else
