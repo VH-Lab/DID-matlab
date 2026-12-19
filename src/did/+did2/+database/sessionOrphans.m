@@ -43,6 +43,11 @@ member = {};
 if isstruct(rows) && isfield(rows, 'document_id')
     member = unique(cellfun(@char, reshape(rows.document_id, 1, []), 'UniformOutput', false));
 end
+% one set lookup for every document (a corpus shard holds ~10^5 of each)
+isMember = false(1, n);
+if n > 0
+    isMember = ismember(arrayfun(@(d) char(d.id), docs, 'UniformOutput', false), member);
+end
 by = containers.Map('KeyType', 'char', 'ValueType', 'double');
 orphans = 0;
 for k = 1:n
@@ -53,7 +58,7 @@ for k = 1:n
     end
     report.checked = report.checked + 1;
     id = char(d.id);
-    if any(strcmp(member, id))
+    if isMember(k)
         report.with_membership = report.with_membership + 1;
         continue;
     end

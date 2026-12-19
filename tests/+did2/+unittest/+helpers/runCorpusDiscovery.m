@@ -953,42 +953,15 @@ result.rig_file_patterns = did2.unittest.helpers.rigFilePatternCheck(corpusName,
 % entity the session index places by walking relations ([relations place by
 % link and by containment]), its derived sessions against its v1 source's
 % base.session_id, every mismatch by id, and apart the parts placed in
-% sessions of their whole that v1 did not record. REPORT ONLY, denominator
-% first; best-effort.
+% sessions of their whole that v1 did not record; the entities still in no
+% session split into session-less kinds and the rest, by type and reason.
+% And SESSION ORPHANS, the integrity check of [dataset-level documents have no
+% session membership] (2026-12-10), over the same derivation; a session another
+% shard holds (contextSessionIds) places what it would in the full run.
+% REPORT ONLY, denominator first; best-effort (walkedSessionReport never throws).
 did2.unittest.helpers.progressLine('walkedSessionCensus: start');
-try
-    bpo = [];
-    if isfield(result, 'batch_pass_outputs'); bpo = result.batch_pass_outputs; end
-    so = [];
-    if isfield(result, 'source_outputs'); so = result.source_outputs; end
-    result.walked_sessions = did2.database.walkedSessionCensus(result.migrated, bodies, so, bpo);
-    ws = result.walked_sessions;
-    if ~ws.measured
-        fprintf(['\nwalked sessions (REPORT-ONLY, %s): NOT MEASURED (%d document(s); ' ...
-            'membership is not stated on this schema)\n'], corpusName, ws.documents);
-    else
-        fprintf(['\nwalked sessions (REPORT-ONLY, %s): %d document(s), %d v2 entit(ies); ' ...
-            '%d walked: %d compared with v1 (%d agree, %d agree and more, %d MISMATCH), ' ...
-            '%d no v1 source (not compared), %d v1 source without a session; ' ...
-            '%d entit(ies) still in no session\n'], corpusName, ws.documents, ws.entities, ...
-            ws.walked, ws.compared, ws.agree, ws.agree_and_more, ws.mismatch, ...
-            ws.no_v1_source, ws.v1_no_session, ws.not_walked_entities);
-        fprintf(['    by containment: %d part(s) placed in the sessions of their whole; ' ...
-            '%d of the compared in a session v1 did not record\n'], ws.containment_walked, ...
-            ws.containment_beyond_v1);
-        for i = 1:numel(ws.containment_beyond_v1_ids)
-            fprintf('    part beyond v1: %s\n', ws.containment_beyond_v1_ids{i});
-        end
-        for i = 1:numel(ws.mismatches)
-            m = ws.mismatches(i);
-            fprintf('    %-14s %s: derived {%s}, v1 %s (v1 %s)\n', m.kind, m.id, ...
-                strjoin(m.derived, ', '), m.v1_session, m.v1_id);
-        end
-    end
-catch wsErr
-    result.walked_sessions = struct('audit_failed', wsErr.message);
-    fprintf('walked sessions census skipped: %s\n', wsErr.message);
-end
+[result.walked_sessions, result.session_orphans] = ...
+    did2.unittest.helpers.walkedSessionReport(corpusName, result, bodies, contextSessionIds);
 
 % Set here, just before the write, so no batch pass that rebuilds `result` can
 % drop it (VH-Lab/DID-matlab#637).

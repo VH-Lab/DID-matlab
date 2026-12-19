@@ -556,6 +556,13 @@ end
 % 2026-11-26): the census asked for before it is built (report-only)
 result.epoch_instrument_census = did2.unittest.helpers.epochInstrumentCensus('PRED', result);
 
+% WALKED SESSIONS and SESSION ORPHANS ([dataset-level documents have no
+% session membership], Jess Haley, 2026-12-10), as runCorpusDiscovery runs
+% them, after every batch pass: report only, denominator first. PRED is one
+% whole corpus, so it has no session context.
+[result.walked_sessions, result.session_orphans] = ...
+    did2.unittest.helpers.walkedSessionReport('PRED', result, bodies, {});
+
 reasons = did2.unittest.helpers.topQuarantineReasons(result.quarantine);
 did2.unittest.helpers.writeCorpusReport('PRED', result, reasons);
 
