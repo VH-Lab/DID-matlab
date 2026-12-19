@@ -294,6 +294,9 @@ verifyEqual(testCase, [ch.changed.to], [2 2]);
 verifyEqual(testCase, [ch.changed.retracted], [false true]);
 verifyEqual(testCase, {ch.changed.reason}, {'drift fit redone', 'withdrawn'});
 verifyEqual(testCase, ch.gone, ids(3));
+% a removed document stays readable as of a release that lists it
+verifyEqual(testCase, db.getAsOf('v1.0', ids{3}).get('value'), 'c1');
+verifyFalse(testCase, db.has(ids{3}));
 verifyError(testCase, @() db.changesSince('v9'), 'did2:database:noSuchRelease');
 end
 
