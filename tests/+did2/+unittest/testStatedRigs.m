@@ -251,19 +251,22 @@ assertEqual(testCase, did2.unittest.helpers.classKey(byId(out, 'map_1')), 'clock
     'premise: the mapping (its epoch edges stamped, as epochMint stamps them) folds into a clock alignment');
 relId = depVal(byId(out, 'map_1'), 'device_alignment_id');
 r = did2.convert.resolveClockAlignment(out, 'Validate', false);
+% the counters first, so a failure below says which step did not happen
+rep = r.clock_alignment_fold;
+verifyEqual(testCase, rep.clock_alignments_seen, 1);
+verifyEqual(testCase, rep.clock_alignments_relation_not_found, 0);
+verifyEqual(testCase, rep.clock_alignments_shared_file_kept_not_identity, 0);
+verifyEqual(testCase, rep.clock_alignments_shared_file_not_migrated, 1);
 verifyEmpty(testCase, byId(r, 'map_1'), 'no clock_alignment for a shared recording file alignment');
 verifyEqual(testCase, countClass(r, 'clock_alignment'), 0);
 verifyNotEmpty(testCase, byId(r, relId), 'the device relation that states it stays');
 verifyTrue(testCase, contains(jsonencode(byId(r, relId).toStruct()), 'EMPTY:0000557'));
+assertTrue(testCase, isfield(r, 'not_migrated') && ~isempty(r.not_migrated), ...
+    'the clock pass listed nothing as not migrated');
 hit = strcmp({r.not_migrated.id}, 'map_1');
 assertEqual(testCase, nnz(hit), 1, 'the v1 mapping is listed as not migrated');
 verifyEqual(testCase, r.not_migrated(hit).class_name, 'syncrule_mapping');
 verifyTrue(testCase, contains(r.not_migrated(hit).decision, '[a clock fact has one home]'));
-rep = r.clock_alignment_fold;
-verifyEqual(testCase, rep.clock_alignments_seen, 1);
-verifyEqual(testCase, rep.clock_alignments_shared_file_not_migrated, 1);
-verifyEqual(testCase, rep.clock_alignments_shared_file_kept_not_identity, 0);
-verifyEqual(testCase, rep.clock_alignments_relation_not_found, 0);
 end
 
 function testASynchronizationFileAlignmentKeepsItsMeasuredShift(testCase)

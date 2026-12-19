@@ -339,21 +339,35 @@ for blk = {'directed_relation', 'relation'}
         break;
     end
 end
+% either method shape did2.build writes (its private methodShape): the block
+% {term, parameters}, or the term itself beside `method_parameters`
 if isstruct(m) && isscalar(m) && isfield(m, 'term') && isstruct(m.term) ...
         && isfield(m.term, 'node')
     node = char(m.term.node);
+elseif isstruct(m) && isscalar(m) && isfield(m, 'node')
+    node = char(m.node);
 end
 end
 
 function tf = isIdentity(b)
 % the alignment's polynomial is slope 1 (power 1) and intercept 0 (power 0)
 tf = false;
-p = did2.document.blockOf(b, 'polynomial');
-if ~isstruct(p) || ~isfield(p, 'value') || ~isstruct(p.value) ...
-        || ~isfield(p.value, 'coefficients')
+v = [];
+try
+    % the value cell where the loaded schema keeps it (either layout)
+    v = did2.schema.cache.shared().valueCellIn(b);
+catch
+end
+if ~isstruct(v) || isempty(v)
+    p = did2.document.blockOf(b, 'polynomial');
+    if isstruct(p) && isfield(p, 'value')
+        v = p.value;
+    end
+end
+if ~isstruct(v) || ~isscalar(v) || ~isfield(v, 'coefficients')
     return;
 end
-c = p.value.coefficients;
+c = v.coefficients;
 if iscell(c); c = [c{:}]; end
 if ~isstruct(c) || numel(c) ~= 2 || ~isfield(c, 'power') || ~isfield(c, 'numeric')
     return;
