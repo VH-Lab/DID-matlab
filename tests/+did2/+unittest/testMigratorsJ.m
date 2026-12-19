@@ -3562,6 +3562,158 @@ verifyTrue(testCase, startsWith(n.details{ix}, ['[carry-157] needs_mapping: epoc
 verifyTrue(testCase, any(strcmp(n.register_rows, 'carry-157')));
 end
 
+function testDeferredBathTakesItsClockFromTheIngestedEpochTable(testCase)
+% Decided by Jess Haley, 2026-12-18 [bath clock from the ingested epoch table]
+% (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#701): a bath
+% takes its clock as a stimulus presentation does, a clock record, then the
+% ingested epoch table of the daq system whose probe map names the element.
+% The fixture of testDeferredBathWithNoClockRecordIsCarried (no element_epoch
+% of the stimulator for the bath's epoch) with the stimulator's daq system
+% ingested, in the shapes NDI-matlab's TestMigrateLocalEta reads from B.zip:
+% the epochfiles_ingested of epoch_t00009 whose epochprobemap names the
+% stimulator (name, reference, type), its daqsystem, and that reader's
+% daqreader_mfdaq_epochdata_ingested naming dev_local_time and
+% exp_global_time. The bath is assembled on dev_local_time (NDI's
+% bodyResolver rule: 'dev_local_time' when a table names it), not carried.
+[out, bathId] = ingestedClockBath(testCase, 'table');
+rep = out.deferred_bath_resolution;
+verifyEqual(testCase, rep.deferred_baths_seen, 1);
+verifyEqual(testCase, rep.baths_carried_no_clock, 0, 'carried although the table gives a clock');
+verifyEqual(testCase, rep.baths_resolved, 1);
+verifyEqual(testCase, rep.bath_clocks_from_epochtable, 1);
+verifyEqual(testCase, rep.bath_clocks_from_element_epoch, 0);
+verifyEqual(testCase, rep.bath_clocks_defaulted, 0);
+a = out.deferred_bath_anchors;
+assertEqual(testCase, numel(a), 1);
+verifyEqual(testCase, a.epoch_string, 'epoch_t00009');
+verifyEqual(testCase, a.epoch_clock, 'dev_local_time');
+verifyEqual(testCase, a.bath_id, bathId);
+verifyFalse(testCase, any(arrayfun(@(q) strcmp(q.class_name, 'stimulus_bath'), ...
+    out.quarantine)), 'the bath stayed quarantined');
+end
+
+function testDeferredBathClockRecordWinsOverTheIngestedEpochTable(testCase)
+% [bath clock from the ingested epoch table] (Jess Haley, 2026-12-18): the
+% clock record comes first. The stimulator's element_epoch names
+% dev_local_time; the table names only exp_global_time; the clock is the
+% record's.
+out = ingestedClockBath(testCase, 'record');
+rep = out.deferred_bath_resolution;
+verifyEqual(testCase, rep.bath_clocks_from_element_epoch, 1);
+verifyEqual(testCase, rep.bath_clocks_from_epochtable, 0);
+a = out.deferred_bath_anchors;
+assertEqual(testCase, numel(a), 1);
+verifyEqual(testCase, a.epoch_clock, 'dev_local_time');
+end
+
+function testDeferredBathIngestedTableMustNameItsStimulator(testCase)
+% [bath clock from the ingested epoch table] (Jess Haley, 2026-12-18), read
+% as NDI's bodyResolver reads it: the probe-map row must name the
+% stimulator's name, reference and type, in the stimulator's own session.
+% A table reached through a row naming another reference, or an
+% epochfiles_ingested of another session, gives no clock, and the bath is
+% carried (carry-157) as before.
+for variant = {'other_reference', 'other_session'}
+    out = ingestedClockBath(testCase, variant{1});
+    rep = out.deferred_bath_resolution;
+    verifyEqual(testCase, rep.baths_carried_no_clock, 1, variant{1});
+    verifyEqual(testCase, rep.bath_clocks_from_epochtable, 0, variant{1});
+    verifyEmpty(testCase, out.deferred_bath_anchors, variant{1});
+end
+end
+
+function [out, bathId] = ingestedClockBath(testCase, variant) %#ok<INUSL>
+%INGESTEDCLOCKBATH A deferred bath on epoch_t00009 whose stimulator has no
+%   element_epoch for it (VARIANT 'record': it has one, on dev_local_time),
+%   and its daq system ingested; run through v1_to_v2 and resolveDeferredBaths.
+subjId = 'aabb1122ccdd3344_5500000000000071';
+stimId = 'aabb1122ccdd3344_5500000000000072';
+sessId = 'aabb1122ccdd3344_9900aabbccddeeff';
+navId  = 'aabb1122ccdd3344_5500000000000075';
+readId = 'aabb1122ccdd3344_5500000000000076';
+sysId  = 'aabb1122ccdd3344_5500000000000077';
+efiId  = 'aabb1122ccdd3344_5500000000000078';
+ingId  = 'aabb1122ccdd3344_5500000000000079';
+bathId = 'aabb1122ccdd3344_5500000000000074';
+baseSuper = struct('class_name', 'base', 'class_version', '1.0.0');
+cls = @(name, supers) struct('class_name', name, 'class_version', '1.0.0', ...
+    'superclasses', supers);
+base = @(id, name, sid) struct('id', id, 'session_id', sid, 'name', name, ...
+    'datestamp', '2024-06-01T12:00:00.000Z');
+elem = struct();
+elem.document_class = cls('element', baseSuper);
+elem.depends_on = struct('name', {'subject_id'}, 'value', {subjId});
+elem.base = base(stimId, '', sessId);
+elem.element = struct('ndi_element_class', 'ndi.probe.timeseries.stimulator', 'name', 'bath_t', ...
+    'reference', 1, 'type', 'stimulator', 'direct', 0);
+nav = struct();
+nav.document_class = cls('filenavigator', baseSuper);
+nav.depends_on = struct('name', {}, 'value', {});
+nav.base = base(navId, '', sessId);
+nav.filenavigator = struct('ndi_filenavigator_class', 'ndi.file.navigator.epochdir', ...
+    'fileparameters', '{ ''.*\.smr\>'' }', ...
+    'epochprobemap_class', 'ndi.epoch.epochprobemap_daqsystem', ...
+    'epochprobemap_fileparameters', '');
+rd = struct();
+rd.document_class = cls('daqreader', baseSuper);
+rd.depends_on = struct('name', {}, 'value', {});
+rd.base = base(readId, '', sessId);
+rd.daqreader = struct('ndi_daqreader_class', 'ndi.daq.reader.mfdaq.cedspike2');
+sys = struct();
+sys.document_class = cls('daqsystem', baseSuper);
+sys.depends_on = struct('name', {'filenavigator_id', 'daqreader_id', 'daqmetadatareader_id'}, ...
+    'value', {navId, readId, ''});
+sys.base = base(sysId, 'stim_daq', sessId);
+sys.daqsystem = struct('ndi_daqsystem_class', 'ndi.daq.system.mfdaq');
+rowName = 'bath_t'; rowRef = '1'; rowType = 'stimulator'; efiSession = sessId;
+switch variant
+    case 'other_reference'
+        rowRef = '2';
+    case 'other_session'
+        efiSession = 'aabb1122ccdd3344_9900aabbccddee00';
+end
+efi = struct();
+efi.document_class = cls('epochfiles_ingested', baseSuper);
+efi.depends_on = struct('name', {'filenavigator_id'}, 'value', {navId});
+efi.base = base(efiId, '', efiSession);
+efi.epochfiles_ingested = struct('epoch_id', 'epoch_t00009', ...
+    'files', {{'epochid://epoch_t00009', '/a/path/epoch_t00009/data.smr'}}, ...
+    'epochprobemap', sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+    '%s\t%s\t%s\tstim_daq:mk1\tanimalA\n'], rowName, rowRef, rowType));
+clocks = {'dev_local_time', 'exp_global_time'};
+if strcmp(variant, 'record')
+    clocks = {'exp_global_time'};
+end
+ing = struct();
+ing.document_class = cls('daqreader_mfdaq_epochdata_ingested', [baseSuper, ...
+    struct('class_name', 'epochid', 'class_version', '1.0.0'), ...
+    struct('class_name', 'daqreader_epochdata_ingested', 'class_version', '1.0.0')]);
+ing.depends_on = struct('name', {'daqreader_id'}, 'value', {readId});
+ing.base = base(ingId, '', sessId);
+ing.epochid = struct('epochid', 'epoch_t00009');
+ing.daqreader_epochdata_ingested = struct('epochtable', ...
+    struct('epochclock', {clocks}, 't0_t1', [0 100]));
+ing.daqreader_mfdaq_epochdata_ingested = struct('parameters', ...
+    struct('sample_analog_segment', 1e6, 'sample_digital_segment', 1e7));
+bath = struct();
+bath.document_class = cls('stimulus_bath', [baseSuper, ...
+    struct('class_name', 'epochid', 'class_version', '1.0.0')]);
+bath.depends_on = struct('name', {'stimulus_element_id'}, 'value', {stimId});
+bath.base = base(bathId, '', sessId);
+bath.epochid = struct('epochid', 'epoch_t00009');
+bath.stimulus_bath = struct( ...
+    'location', struct('ontologyNode', 'NCIm:C0179246', 'name', 'Baths, Water, Laboratory'), ...
+    'mixture_table', 'chebi:6904,muscimol,5,,mM');
+bodies = {jsonencode(elem), jsonencode(nav), jsonencode(rd), jsonencode(sys), ...
+    jsonencode(efi), jsonencode(ing), jsonencode(bath)};
+if strcmp(variant, 'record')
+    bodies{end+1} = jsonencode(stimulatorEpochDoc(stimId, sessId, 'epoch_t00009', ...
+        'aabb1122ccdd3344_550000000000007a'));
+end
+out = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+out = did2.convert.resolveDeferredBaths(out, 'Validate', false, 'TargetVersion', 'did_v2');
+end
+
 function testDeferredBathKeepsItsStimulatorAndItsEpoch(testCase)
 % Decided by Jess Haley, 2026-10-27 [one bath shape] (did-schema
 % V_eta_go_forward_class_audit.md): DID's bath step keeps the bath's link to
