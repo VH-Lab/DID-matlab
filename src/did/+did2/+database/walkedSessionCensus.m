@@ -28,13 +28,25 @@ function report = walkedSessionCensus(migrated, bodies, sourceOutputs, batchPass
 %     Placement  the struct did2.database.relationPlacement returns
 %                (default: read from the loaded schema's binding registry)
 %     Stated     logical (default: did2.schema.cache.shared().sessionIsStated())
+%     ContextSessionIds  cellstr: the ids of sessions ANOTHER shard holds (a
+%                sharded run's session context, tools/shard_corpus.py;
+%                default {}). Each is given to the walk as a session, so a
+%                document placed only through one is in that session, as
+%                did2.validate.references counts an edge to one as resolved
+%                in another shard (VH-Lab/DID-matlab#699). They are not
+%                documents of the batch and are counted in no denominator.
+%     Kinds      the struct did2.database.sessionLessKinds returns (default:
+%                Placement's `sessionLess`)
 %
 %   REPORT, denominator first:
 %     measured        false when membership is not stated (nothing walks):
 %                     every count below is then NaN, never 0
 %     documents       the migrated documents read
 %     entities        of them, v2 entities
-%     walked          entities given sessions by the walk
+%     walked          entities given sessions by the walk (VIA relation_link,
+%                     relation_containment or unit_probe)
+%     unit_probe_walked  of them, sorted units placed in their probe's
+%                     sessions ([an unlabelled unit is in its probe's sessions])
 %     compared        walked entities with a v1 source carrying a session
 %     agree           derived sessions are exactly {v1 session}
 %     agree_and_more  the v1 session is one of several derived
@@ -52,6 +64,24 @@ function report = walkedSessionCensus(migrated, bodies, sourceOutputs, batchPass
 %                     existed, [relations place by link and by containment])
 %     containment_beyond_v1_ids  their ids
 %     not_walked_entities  v2 entities with no session at all after the walk
+%     not_placed      the split of not_walked_entities (a struct):
+%                       session_less  of them, a session-less kind
+%                       other         of them, any other kind
+%                       by_type_and_reason  N x 3 cell {entity type, reason,
+%                                     count}, the reason one of
+%                                     'dataset kind', 'session-less kind',
+%                                     'no relation', 'relations only to
+%                                     unplaced ends', 'relations that do not
+%                                     place it' (an end with a session is on
+%                                     a row that does not pass it this way)
+%                       other_ids     cellstr: the ids of the `other` ones
+%     session_orphans did2.database.sessionOrphans' report over MIGRATED (the
+%                     integrity check of [dataset-level documents have no
+%                     session membership]), with two more fields:
+%                       context_sessions  the ContextSessionIds given
+%                       with_membership_only_in_another_shard  of
+%                                     with_membership, documents whose only
+%                                     sessions are context sessions
 %
 %   See also did2.database.deriveSessionMembership.
 
@@ -63,14 +93,17 @@ arguments
     options.Passes = []
     options.Placement = []
     options.Stated = []
+    options.ContextSessionIds = {}
+    options.Kinds = []
 end
 
 report = struct('measured', false, 'documents', numel(migrated), 'entities', NaN, ...
     'walked', NaN, 'compared', NaN, 'agree', NaN, 'agree_and_more', NaN, 'mismatch', NaN, ...
     'no_v1_source', NaN, 'v1_no_session', NaN, ...
     'mismatches', struct('id', {}, 'kind', {}, 'derived', {}, 'v1_session', {}, 'v1_id', {}), ...
-    'not_walked_entities', NaN, 'containment_walked', NaN, 'containment_beyond_v1', NaN, ...
-    'containment_beyond_v1_ids', {{}});
+    'not_walked_entities', NaN, 'containment_walked', NaN, 'unit_probe_walked', NaN, 'containment_beyond_v1', NaN, ...
+    'containment_beyond_v1_ids', {{}}, 'not_placed', notPlacedNotMeasured(), ...
+    'session_orphans', orphansNotMeasured(numel(migrated)));
 stated = options.Stated;
 if isempty(stated)
     stated = false;
@@ -95,6 +128,13 @@ if isempty(place)
     end
 end
 
+kinds = options.Kinds;
+if isempty(kinds)
+    kinds = place.sessionLess;
+end
+ctx = unique(cellstr(options.ContextSessionIds));
+ctx = reshape(ctx(~cellfun(@isempty, ctx)), 1, []);
+
 n = numel(migrated);
 facts = repmat(struct('id', '', 'chain', {{}}, 'edges', struct('name', {}, 'target', {}), ...
     'v1', false, 'v1Session', '', 'type', [], 'relation', [], 'distributive', false, ...
@@ -102,19 +142,38 @@ facts = repmat(struct('id', '', 'chain', {{}}, 'edges', struct('name', {}, 'targ
 for k = 1:n
     facts(k) = factOf(migrated{k}, k);
 end
-[rows, derivation] = did2.database.deriveSessionMembership(facts, passes, [], true, place);
+% the session context: a session of another shard, given to the walk as a
+% session (a document placed only by one is placed there, not an orphan)
+ctx = setdiff(ctx, {facts.id}, 'stable');
+withCtx = facts;
+for k = 1:numel(ctx)
+    withCtx(end+1) = contextSession(ctx{k}, n + k); %#ok<AGROW>
+end
+[rows, derivation] = did2.database.deriveSessionMembership(withCtx, passes, [], true, place);
 report.measured = true;
 isEntity = arrayfun(@(f) any(strcmp(f.chain, 'entity')) && ~f.v1, facts);
 report.entities = nnz(isEntity);
-isWalk = ismember(rows.via, {'relation_link', 'relation_containment'});
+isWalk = ismember(rows.via, {'relation_link', 'relation_containment', 'unit_probe'});
 walkedIds = unique(rows.document_id(isWalk));
 walkedIds = reshape(walkedIds, 1, []);
 report.walked = numel(walkedIds);
 isPart = strcmp(rows.via, 'relation_containment');
 report.containment_walked = numel(unique(rows.document_id(isPart)));
+report.unit_probe_walked = numel(unique(rows.document_id(strcmp(rows.via, 'unit_probe'))));
 member = unique(rows.document_id);
 report.not_walked_entities = nnz(isEntity & ~ismember({facts.id}, member));
 report.derivation = derivation;
+report.not_placed = notPlaced(facts, isEntity & ~ismember({facts.id}, member), member, kinds);
+so = did2.database.sessionOrphans(facts, rows, kinds);
+so.context_sessions = numel(ctx);
+so.with_membership_only_in_another_shard = 0;
+if ~isempty(ctx)
+    inCtx = ismember(rows.session_id, ctx);
+    some = unique(rows.document_id(inCtx));
+    other = unique(rows.document_id(~inCtx));
+    so.with_membership_only_in_another_shard = numel(setdiff(intersect(some, {facts.id}), other));
+end
+report.session_orphans = so;
 
 % output id -> v1 body index
 srcOf = containers.Map('KeyType', 'char', 'ValueType', 'double');
@@ -188,6 +247,129 @@ end
 end
 
 % -----------------------------------------------------------------------------
+function f = contextSession(id, order)
+% a session another shard holds, as a fact the walk reads (kind `session`)
+f = struct('id', id, 'chain', {{'entity'}}, 'edges', struct('name', {}, 'target', {}), ...
+    'v1', false, 'v1Session', '', ...
+    'type', struct('node', did2.build.vocabulary('entity_type', 'session'), 'name', 'session'), ...
+    'relation', [], 'distributive', false, 'timeValue', [], 'order', order);
+end
+
+function r = notPlacedNotMeasured()
+r = struct('session_less', NaN, 'other', NaN, 'by_type_and_reason', {cell(0, 3)}, ...
+    'other_ids', {{}});
+end
+
+function r = orphansNotMeasured(n)
+r = struct('documents', n, 'v1_not_checked', NaN, 'checked', NaN, 'with_membership', NaN, ...
+    'session_less', NaN, 'orphans', NaN, 'measured', false, 'orphan_ids', {{}}, ...
+    'orphans_by_kind', {cell(0, 2)}, 'listed', NaN, 'listed_by_reason', {cell(0, 2)}, ...
+    'failing', NaN, 'failing_ids', {{}}, 'context_sessions', NaN, ...
+    'with_membership_only_in_another_shard', NaN);
+end
+
+function r = notPlaced(facts, unplaced, member, kinds)
+% the entities in no session, split into session-less kinds and the rest,
+% each by entity type and by why the walk placed it nowhere
+r = struct('session_less', 0, 'other', 0, 'by_type_and_reason', {cell(0, 3)}, ...
+    'other_ids', {{}});
+idx = find(unplaced);
+if isempty(idx)
+    return;
+end
+% the other ends of every relation each unplaced entity is an end of
+pos = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for q = 1:numel(idx)
+    pos(facts(idx(q)).id) = q;
+end
+others = repmat({{}}, 1, numel(idx));
+onRelation = false(1, numel(idx));
+for k = 1:numel(facts)
+    f = facts(k);
+    if f.v1 || ~any(ismember(f.chain, {'relation', 'directed_relation', 'undirected_relation'}))
+        continue;
+    end
+    ed = f.edges;
+    if isempty(ed)
+        continue;
+    end
+    isEnd = ismember({ed.name}, {'child_id', 'parent_id', 'relatum_id'});
+    ends = unique({ed(isEnd).target});
+    for j = 1:numel(ends)
+        if isKey(pos, ends{j})
+            q = pos(ends{j});
+            onRelation(q) = true;
+            others{q} = [others{q}, setdiff(ends, ends(j))];
+        end
+    end
+end
+by = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for q = 1:numel(idx)
+    f = facts(idx(q));
+    [label, isDataset, isLess] = typeOf(f, kinds);
+    if isDataset
+        reason = 'dataset kind';
+    elseif isLess
+        reason = 'session-less kind';
+    elseif ~onRelation(q)
+        reason = 'no relation';
+    elseif ~any(ismember(others{q}, member))
+        reason = 'relations only to unplaced ends';
+    else
+        reason = 'relations that do not place it';
+    end
+    if isDataset || isLess
+        r.session_less = r.session_less + 1;
+    else
+        r.other = r.other + 1;
+        r.other_ids{end+1} = f.id;
+    end
+    key = [label char(9) reason];
+    if isKey(by, key)
+        by(key) = by(key) + 1;
+    else
+        by(key) = 1;
+    end
+end
+keys = by.keys();
+r.by_type_and_reason = cell(numel(keys), 3);
+for k = 1:numel(keys)
+    parts = strsplit(keys{k}, char(9));
+    r.by_type_and_reason(k, :) = {parts{1}, parts{2}, by(keys{k})};
+end
+end
+
+function [label, isDataset, isLess] = typeOf(f, kinds)
+% an entity's type as a label (name, else node), whether it is the dataset,
+% and whether its kind is session-less (by node first, as sessionOrphans)
+label = '(no type)';
+node = '';
+name = '';
+t = f.type;
+if iscell(t) && ~isempty(t); t = t{1}; end
+if isstruct(t) && ~isempty(t)
+    t = t(1);
+    if isfield(t, 'node') && ~isempty(t.node); node = char(t.node); end
+    if isfield(t, 'name') && ~isempty(t.name); name = char(t.name); end
+end
+if ~isempty(name)
+    label = name;
+elseif ~isempty(node)
+    label = node;
+end
+isDataset = false;
+try
+    isDataset = ~isempty(t) && isstruct(t) && did2.build.isVocabulary(t, 'entity_type', 'dataset');
+catch
+end
+isLess = any(ismember(cellstr(f.chain), kinds.classes));
+if ~isLess && ~isempty(node)
+    isLess = any(strcmp(kinds.type_nodes, node));
+elseif ~isLess && ~isempty(name)
+    isLess = any(strcmpi(kinds.type_names, name));
+end
+end
+
 function f = factOf(d, order)
 % what deriveSessionMembership reads, from one document (either layout), as
 % did2.database.sqlitedb/membershipFacts reads it from the store

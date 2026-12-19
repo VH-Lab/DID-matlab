@@ -30,6 +30,18 @@ function report = sessionOrphans(docs, rows, kinds)
 %     orphan_ids       cellstr: the orphans' ids (empty when not measured)
 %     orphans_by_kind  N x 2 cell {kind, count}: the entity type's name (or
 %                      node) for an entity, else the document's class
+%     listed           of the orphans, the two kinds [orphan report
+%                      unchanged] (Jess Haley, 2026-12-11) keeps listing:
+%                      a time used only by relations (every document naming
+%                      it is a relation), and a dataset-framed document (its
+%                      `frame_id` names the dataset entity, or its
+%                      `time_reference_id` names such a time); NaN when not
+%                      measured
+%     listed_by_reason N x 2 cell {reason, count}
+%     failing          the orphans that fail a corpus run ([session orphans
+%                      fail the corpus run], Jess Haley, 2026-12-19): orphans
+%                      minus listed; NaN when not measured
+%     failing_ids      cellstr: their ids
 %
 %   See also did2.database.sessionLessKinds,
 %   did2.database.deriveSessionMembership, did2.database.sqlitedb.
@@ -38,10 +50,16 @@ docs = reshape(docs, 1, []);
 n = numel(docs);
 report = struct('documents', n, 'v1_not_checked', 0, 'checked', 0, 'with_membership', 0, ...
     'session_less', 0, 'orphans', NaN, 'measured', logical(kinds.found), ...
-    'orphan_ids', {{}}, 'orphans_by_kind', {cell(0, 2)});
+    'orphan_ids', {{}}, 'orphans_by_kind', {cell(0, 2)}, 'listed', NaN, ...
+    'listed_by_reason', {cell(0, 2)}, 'failing', NaN, 'failing_ids', {{}});
 member = {};
 if isstruct(rows) && isfield(rows, 'document_id')
     member = unique(cellfun(@char, reshape(rows.document_id, 1, []), 'UniformOutput', false));
+end
+% one set lookup for every document (a corpus shard holds ~10^5 of each)
+isMember = false(1, n);
+if n > 0
+    isMember = ismember(arrayfun(@(d) char(d.id), docs, 'UniformOutput', false), member);
 end
 by = containers.Map('KeyType', 'char', 'ValueType', 'double');
 orphans = 0;
@@ -53,7 +71,7 @@ for k = 1:n
     end
     report.checked = report.checked + 1;
     id = char(d.id);
-    if any(strcmp(member, id))
+    if isMember(k)
         report.with_membership = report.with_membership + 1;
         continue;
     end
@@ -76,6 +94,113 @@ end
 if report.measured
     report.orphans = orphans;
     report.orphans_by_kind = [reshape(by.keys(), [], 1), reshape(by.values(), [], 1)];
+    reasons = listedReasons(docs, report.orphan_ids);
+    isListed = ~cellfun(@isempty, reasons);
+    report.listed = nnz(isListed);
+    report.failing = orphans - report.listed;
+    report.failing_ids = report.orphan_ids(~isListed);
+    [u, ~, j] = unique(reasons(isListed));
+    report.listed_by_reason = [reshape(u, [], 1), reshape(num2cell(accumarray(j(:), 1)), [], 1)];
+    if isempty(u)
+        report.listed_by_reason = cell(0, 2);
+    end
+end
+end
+
+function reasons = listedReasons(docs, orphanIds)
+% for each orphan, '' or the reason [orphan report unchanged] keeps listing
+% it: 'time used only by relations' or 'dataset-framed'
+reasons = repmat({''}, 1, numel(orphanIds));
+if isempty(orphanIds)
+    return;
+end
+n = numel(docs);
+ids = arrayfun(@(d) char(d.id), docs, 'UniformOutput', false);
+byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = 1:n
+    byId(ids{k}) = k;
+end
+isRel = false(1, n);
+isTime = false(1, n);
+isDataset = false(1, n);
+for k = 1:n
+    chain = {};
+    if isfield(docs(k), 'chain'); chain = cellstr(docs(k).chain); end
+    isRel(k) = any(ismember(chain, {'relation', 'directed_relation', 'undirected_relation'}));
+    isTime(k) = any(strcmp(chain, 'time_reference'));
+    if any(strcmp(chain, 'entity')) && isfield(docs(k), 'type') && ~isempty(docs(k).type)
+        t = docs(k).type;
+        if iscell(t); t = t{1}; end
+        if isstruct(t)
+            isDataset(k) = did2.build.isVocabulary(t(1), 'entity_type', 'dataset');
+        end
+    end
+end
+% who names each orphan, and whether every one of them is a relation
+pos = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for q = 1:numel(orphanIds)
+    pos(orphanIds{q}) = q;
+end
+named = false(1, numel(orphanIds));
+namedByOther = false(1, numel(orphanIds));
+for k = 1:n
+    targets = edgeTargetsOf(docs(k), '');
+    for j = 1:numel(targets)
+        if isKey(pos, targets{j}) && ~strcmp(targets{j}, ids{k})
+            q = pos(targets{j});
+            named(q) = true;
+            namedByOther(q) = namedByOther(q) || ~isRel(k);
+        end
+    end
+end
+% dataset-framed times first, then what names them
+framedTime = false(1, n);
+for k = find(isTime)
+    framedTime(k) = framesDataset(docs(k));
+end
+for q = 1:numel(orphanIds)
+    k = byId(orphanIds{q});
+    if framedTime(k) || framesDataset(docs(k)) || namesFramedTime(docs(k))
+        reasons{q} = 'dataset-framed';
+    elseif isTime(k) && named(q) && ~namedByOther(q)
+        reasons{q} = 'time used only by relations';
+    end
+end
+
+    function tf = framesDataset(d)
+        tf = false;
+        f = edgeTargetsOf(d, 'frame_id');
+        for i = 1:numel(f)
+            if isKey(byId, f{i}) && isDataset(byId(f{i}))
+                tf = true;
+                return;
+            end
+        end
+    end
+
+    function tf = namesFramedTime(d)
+        tf = false;
+        f = edgeTargetsOf(d, 'time_reference_id');
+        for i = 1:numel(f)
+            if isKey(byId, f{i}) && framedTime(byId(f{i}))
+                tf = true;
+                return;
+            end
+        end
+    end
+end
+
+function t = edgeTargetsOf(d, name)
+% the targets of D's edges named NAME ('' for every edge)
+t = {};
+if ~isfield(d, 'edges') || isempty(d.edges)
+    return;
+end
+ed = d.edges;
+for k = 1:numel(ed)
+    if (isempty(name) || strcmp(char(ed(k).name), name)) && ~isempty(ed(k).target)
+        t{end+1} = char(ed(k).target); %#ok<AGROW>
+    end
 end
 end
 

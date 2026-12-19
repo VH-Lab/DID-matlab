@@ -556,6 +556,15 @@ end
 % 2026-11-26): the census asked for before it is built (report-only)
 result.epoch_instrument_census = did2.unittest.helpers.epochInstrumentCensus('PRED', result);
 
+% WALKED SESSIONS and SESSION ORPHANS ([dataset-level documents have no
+% session membership], Jess Haley, 2026-12-10), as runCorpusDiscovery runs
+% them, after every batch pass, denominator first. PRED is one whole corpus,
+% so it has no session context. [session orphans fail the corpus run] (Jess
+% Haley, 2026-12-19): made FATAL below, after writeCorpusReport.
+[result.walked_sessions, result.session_orphans] = ...
+    did2.unittest.helpers.walkedSessionReport('PRED', result, bodies, {});
+sessionOrphansFailure = did2.unittest.helpers.sessionOrphanFailure(result.session_orphans);
+
 reasons = did2.unittest.helpers.topQuarantineReasons(result.quarantine);
 did2.unittest.helpers.writeCorpusReport('PRED', result, reasons);
 
@@ -624,6 +633,11 @@ verifyEmpty(testCase, idsLostFailure, sprintf( ...
     ['PRED: %s (the corpus report records each class under ' ...
      'whole_batch_round_trip.ids_lost_by_class and every id under ' ...
      'ids_lost_ids)'], idsLostFailure));
+% [session orphans fail the corpus run] (Jess Haley, 2026-12-19)
+verifyEmpty(testCase, sessionOrphansFailure, sprintf( ...
+    ['PRED: %s (the corpus report records every orphan under ' ...
+     'session_orphans.orphan_ids and the failing ones under ' ...
+     'session_orphans.failing_ids)'], sessionOrphansFailure));
 
 % [corpus runs fail on an invalid document] (Decided by Jess Haley, 2026-12-04,
 % did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#600): every
