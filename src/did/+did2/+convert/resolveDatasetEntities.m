@@ -57,6 +57,18 @@ function [result, report] = resolveDatasetEntities(result, options)
 %        any `migrated_session_membership` relation whose child id is not present
 %        in the batch -- the same honest best-effort stance as resolveDeferredBaths
 %        (an unresolved membership is dropped rather than orphaning the corpus).
+%        AN EDGE TO A SESSION ANOTHER SHARD HOLDS IS KEPT (2026-12-18). A
+%        sharded corpus run gives each shard the other shards' v1 sessions
+%        as did2.convert.v1_to_v2 'SessionContext', and v1_to_v2 reports
+%        their ids as result.session_context.session_ids. A membership whose
+%        child is one of those ids (option 'ContextIds', default: read from
+%        result.session_context.session_ids) names a session the full corpus
+%        holds, so it is KEPT and counted on its own,
+%        `membership_kept_child_in_another_shard`; did2.validate.references
+%        'ContextIds' counts its edge as context_resolved, not an orphan. A
+%        whole-dataset run (NDI's ndi.migrate.local) passes no context and
+%        prunes exactly as before (Soph run 50312020111: 29 of 32 dropped
+%        per shard).
 %        A precise, always-resolvable wiring from the live session graph is
 %        UNBUILT. This sentence used to say it "is the ndi.migrate second
 %        pass", present tense, which read as though production already did
@@ -162,6 +174,8 @@ arguments
     options.Validate (1,1) logical = true %#ok<INUSA>
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
+    % ids of sessions another shard holds; default: result.session_context.session_ids
+    options.ContextIds = []
 end
 % a batch pass of the migration whose output it is given: the sessions of
 % the documents it builds are noted (did2.convert.sessionLedger 'pass')
@@ -202,16 +216,32 @@ report = struct( ...
     'duplicate_ties_incumbent_kept',      0, ...
     'membership_relations_seen',          0, ...
     'membership_kept_child_present',      0, ...
+    'membership_kept_child_in_another_shard', 0, ...
     'membership_dropped_child_absent',    0, ...
     'membership_dropped_no_child_edge',   0, ...
     'session_entities_dropped_dataset_id', 0, ...
     'dataset_local_identifier_from_session', 0, ...
     'dataset_local_identifier_conflicts', 0, ...
+    'context_ids',                        0, ...
     'documents_removed',                  0, ...
     'documents_removed_unattributed',     0, ...
     'migrated_before',                    0, ...
     'migrated_after',                     0, ...
     'ran',                                false);
+% THE SESSION CONTEXT: ids of sessions another shard holds (empty for a
+% whole-dataset run). Given explicitly, or read from v1_to_v2's report of it.
+contextIds = options.ContextIds;
+if isempty(contextIds) && ~iscell(contextIds) && isfield(result, 'session_context') ...
+        && isstruct(result.session_context) && isfield(result.session_context, 'session_ids')
+    contextIds = result.session_context.session_ids;
+end
+if isempty(contextIds); contextIds = {}; end
+contextIds = cellstr(string(contextIds));
+inContext = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for k = 1:numel(contextIds)
+    if ~isempty(contextIds{k}); inContext(contextIds{k}) = true; end
+end
+report.context_ids = double(inContext.Count);
 result.dataset_entity_resolution = report;
 
 if ~isfield(result, 'migrated') || isempty(result.migrated)
@@ -338,6 +368,11 @@ for k = 1:n
         keep(k) = false;
         report.membership_dropped_no_child_edge = ...
             report.membership_dropped_no_child_edge + 1;
+    elseif ~isKey(idsPresent, childId) && isKey(inContext, childId)
+        % the member session is in ANOTHER SHARD: the full corpus holds it,
+        % so the edge is kept; the reference sweep counts it context_resolved
+        report.membership_kept_child_in_another_shard = ...
+            report.membership_kept_child_in_another_shard + 1;
     elseif ~isKey(idsPresent, childId)
         keep(k) = false;   % linked session not in this batch -> drop the edge
         report.membership_dropped_child_absent = ...
