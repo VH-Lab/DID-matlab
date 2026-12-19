@@ -1,6 +1,6 @@
 function tests = testRelationTerms
 %TESTRELATIONTERMS The REPORT-ONLY census did2.validate.relationTerms: how
-%   many directed and undirected relations carry a `relation` term a
+%   many directed and undirected relations and clock alignments carry a `relation` term a
 %   required binding would refuse (did-schema did_v2_go_forward_class_audit.md
 %   [relation binding required], Jess Haley, 2026-12-11). Membership follows
 %   did2.schema.cache's checkBinding: node, then curieKey, then name; a
@@ -88,6 +88,30 @@ verifyEqual(testCase, [rep.relations_conforming, rep.relations_outside_set, ...
     rep.relations_missing], [0 0 0]);
 end
 
+function testClockAlignmentsAreCountedAgainstTheirOwnSet(testCase)
+% a clock_alignment is checked against the clock_alignment rows only: a
+% directed term on it is outside, and its own row's term is not accepted on a
+% directed relation
+docs = { ...
+    clockAlignment('c1', struct('node', 'BFO:0000050', 'name', 'part of')), ...   % conforming
+    clockAlignment('c2', struct('node', 'schema:isPartOf', 'name', 'isPartOf')), ... % directed-only term
+    clockAlignment('c3', struct('node', '', 'name', '')), ...                       % missing
+    directed('d1', struct('node', 'BFO:0000050', 'name', 'part of'))};              % clock-only term
+rep = did2.validate.relationTerms(docs, 'SchemaCache', stubCache());
+verifyEqual(testCase, rep.relations_inspected, 4);
+verifyEqual(testCase, rep.inspected_by_class.clock_alignment, 3);
+verifyEqual(testCase, rep.inspected_by_class.directed_relation, 1);
+verifyEqual(testCase, rep.inspected_by_class.undirected_relation, 0);
+verifyEqual(testCase, rep.set_size_clock_alignment, 1);
+verifyEqual(testCase, [rep.relations_conforming, rep.relations_outside_set, ...
+    rep.relations_missing], [1 2 1]);
+cls = arrayfun(@(r) [r.class ' ' r.relation_node], rep.outside_by_term, ...
+    'UniformOutput', false);
+verifyTrue(testCase, any(strcmp(cls, 'clock_alignment schema:isPartOf')));
+verifyTrue(testCase, any(strcmp(cls, 'directed_relation BFO:0000050')));
+verifyEqual(testCase, rep.missing_example_ids, {'c3'});
+end
+
 function testNoRelationsIsAZeroDenominatorNotAPass(testCase)
 rep = did2.validate.relationTerms({nonRelation('e1')}, 'SchemaCache', stubCache());
 verifyEqual(testCase, rep.docs_inspected, 1);
@@ -98,7 +122,7 @@ end
 
 function c = stubCache()
 % rows shaped as did-schema binding_registry_meta.json relation_bindings; a
-% clock_alignment row belongs to another carrier and joins neither set
+% clock_alignment row joins the clock_alignment set only
 rb = { ...
     struct('relation', struct('node', 'schema:isPartOf', 'name', 'isPartOf'), ...
         'class', 'directed_relation', 'passes', 'context'), ...
@@ -140,6 +164,16 @@ f = struct('id', id, 'document_class', struct('class_name', 'directed_relation',
     'class_version', {'1.0.0', '1.0.0'})), ...
     'depends_on', struct('name', {'child_id', 'parent_id'}, 'value', {'c', 'p'}), ...
     'relation', term, 'order', -1);
+end
+
+function f = clockAlignment(id, term)
+% the flat shape of a clock_alignment (supers relation and polynomial)
+f = struct('id', id, 'document_class', struct('class_name', 'clock_alignment', ...
+    'class_version', '1.0.0', 'superclasses', struct('class_name', ...
+    {'relation', 'polynomial', 'document'}, 'class_version', {'1.0.0', '1.0.0', '1.0.0'})), ...
+    'depends_on', struct('name', {'input_id', 'output_id', 'device_alignment_id'}, ...
+    'value', {'a', 'b', 'r'}), ...
+    'relation', term, 'value', struct('degree', 1));
 end
 
 function b = nonRelation(id)
