@@ -213,10 +213,36 @@ verifyEqual(testCase, db.getAt(id, 1).get('value'), 'a1');
 h = db.history(id);
 verifyEqual(testCase, {h.operation}, {'add', 'retract'});
 verifyEqual(testCase, [h.retracted], [false true]);
-verifyError(testCase, @() db.update(d.set('value', 'again'), 'BasedOn', 2, 'Reason', 'r'), ...
-    'did2:database:retracted');
 verifyError(testCase, @() db.retract(id, 'BasedOn', 2, 'Reason', 'twice'), ...
     'did2:database:retracted');
+% a retracted document may be written again, as a new version with a reason
+% ([alternatives are ranked relations], Jess Haley, 2026-12-18)
+again = db.update(d.set('value', 'again'), 'BasedOn', 2, 'Reason', 'right animal after all');
+verifyEqual(testCase, again.get('version'), 3);
+verifyFalse(testCase, isfield(again.toStruct(), 'retracted'));
+verifyEqual(testCase, {db.history(id).operation}, {'add', 'retract', 'update'});
+end
+
+function testARetractedDocumentIsHiddenFromSearches(testCase)
+% [v2 writer design] (Jess Haley, 2026-12-18): hidden from searches by
+% default, read with its reason when asked for by id
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+b = demoA('bob', 'a1');
+db.add({a, b});
+ida = did2.document.idOf(a);
+q = did2.query('value', 'exact_string', 'a1');
+verifyNumElements(testCase, db.search(q), 2);
+db.retract(ida, 'BasedOn', 1, 'Reason', 'wrong animal');
+verifyEqual(testCase, db.searchIds(q), {did2.document.idOf(b)});
+verifyEqual(testCase, sort(db.searchIds(q, 'IncludeRetracted', true)), ...
+    sort({ida, did2.document.idOf(b)}));
+verifyEqual(testCase, db.get(ida).get('version_reason'), 'wrong animal');
+verifyTrue(testCase, db.has(ida));
+verifyEqual(testCase, db.count(), 2, 'a retracted document is still stored');
+% written again, it is found again
+db.update(a.set('value', 'a1'), 'BasedOn', 2, 'Reason', 'restored');
+verifyNumElements(testCase, db.search(q), 2);
 end
 
 function testACarriedV1DocumentIsNotVersioned(testCase)

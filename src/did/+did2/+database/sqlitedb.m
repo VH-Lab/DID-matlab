@@ -73,7 +73,9 @@ classdef sqlitedb < handle
     %   (same rowid). Each is refused unless the caller names the current
     %   version ('BasedOn'; optimistic concurrency) and gives a reason. A
     %   retraction is the current body with `retracted` true; it is not a
-    %   delete. A release (`releases`, `release_members`) is a frozen list of
+    %   delete. Searches (search, searchIds, searchEdges, searchValues,
+    %   searchJson) leave retracted documents out by default (`retracted_ids`;
+    %   [v2 writer design], 2026-12-18), and update may write one again. A release (`releases`, `release_members`) is a frozen list of
     %   (id, version); getAsOf / searchAsOf read as of it, changesSince
     %   reports what changed after it. erase is the separate operation for
     %   legal removal: it deletes the current row, every kept version, the
@@ -514,8 +516,12 @@ classdef sqlitedb < handle
             nTotal = obj.count();
         end
 
-        function docs = search(obj, q)
+        function docs = search(obj, q, opts)
             % search - return the documents matching a did2.query.
+            %
+            %   A RETRACTED document is left out ([v2 writer design], Jess
+            %   Haley, 2026-12-18): db.search(Q, 'IncludeRetracted', true)
+            %   returns it too. get still reads it, with its reason.
             %
             %   A depends_on whose target is itself a query (see
             %   did2.query/hasNested) is answered in two steps: the target
@@ -525,6 +531,7 @@ classdef sqlitedb < handle
             arguments
                 obj
                 q (1,1) did2.query
+                opts.IncludeRetracted (1,1) logical = false
             end
             q = obj.resolveNested(q);
             [whereSQL, params, exact] = did2.database.compileQuery(q, ...
@@ -533,6 +540,9 @@ classdef sqlitedb < handle
                 'PresentClasses', obj.presentClasses(), ...
                 'ClassCount', @(c) obj.leadClassCount(c), ...
                 'SessionCount', @(sid) obj.leadSessionCount(sid));
+            if ~opts.IncludeRetracted
+                whereSQL = did2.database.sqlitedb.visible(whereSQL);
+            end
             sql = ['SELECT id, body FROM documents WHERE ' whereSQL ...
                 ' ORDER BY rowid ASC'];
             rows = obj.verifiedRead(sql, params);
@@ -584,7 +594,7 @@ classdef sqlitedb < handle
                 'edge_out.document_id AS document_id, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp ' ...
                 'FROM documents JOIN depends_on edge_out ON edge_out.doc_id = documents.id ' ...
-                'WHERE (' whereSQL ') AND (? OR edge_out.name IN (SELECT value FROM json_each(?))) ' ...
+                'WHERE ' did2.database.sqlitedb.visible(whereSQL) ' AND (? OR edge_out.name IN (SELECT value FROM json_each(?))) ' ...
                 'ORDER BY documents.rowid ASC, edge_out.rowid ASC'];
             rows = obj.verifiedRead(sql, [params, {double(allNames), jsonencode(names)}]);
             edges = struct('doc_id', {}, 'name', {}, 'document_id', {});
@@ -699,7 +709,7 @@ classdef sqlitedb < handle
             end
             hits = obj.verifiedRead(['SELECT documents.id AS doc_id, documents.classname AS classname, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp ' ...
-                'FROM documents WHERE ' whereSQL ' ORDER BY documents.rowid ASC'], params);
+                'FROM documents WHERE ' did2.database.sqlitedb.visible(whereSQL) ' ORDER BY documents.rowid ASC'], params);
             if isempty(hits)
                 return;
             end
@@ -821,7 +831,7 @@ classdef sqlitedb < handle
             hits = obj.verifiedRead(['SELECT documents.id AS doc_id, ' ...
                 'json_extract(documents.body, ''$.document_class.schema_version'') AS stamp, ' ...
                 'json_extract(documents.body, ''$.document_class.class_name'', ' sel ') AS vals ' ...
-                'FROM documents WHERE ' whereSQL ' ORDER BY documents.rowid ASC'], params);
+                'FROM documents WHERE ' did2.database.sqlitedb.visible(whereSQL) ' ORDER BY documents.rowid ASC'], params);
             for k = 1:numel(hits)
                 id = char(hits(k).doc_id);
                 stamp = hits(k).stamp;
@@ -1388,13 +1398,15 @@ classdef sqlitedb < handle
             n = double(r.n);
         end
 
-        function ids = searchIds(obj, q)
-            % searchIds - return the ids of documents matching a query.
+        function ids = searchIds(obj, q, opts)
+            % searchIds - return the ids of documents matching a query
+            % (retracted ones left out unless 'IncludeRetracted', as search).
             arguments
                 obj
                 q (1,1) did2.query
+                opts.IncludeRetracted (1,1) logical = false
             end
-            docs = obj.search(q);
+            docs = obj.search(q, 'IncludeRetracted', opts.IncludeRetracted);
             ids = cell(1, numel(docs));
             for k = 1:numel(docs)
                 ids{k} = did2.document.idOf(docs{k});
@@ -1428,9 +1440,10 @@ classdef sqlitedb < handle
             %   (nothing written) unless N is the current version
             %   (did2:database:staleVersion: optimistic concurrency), the
             %   reason is not empty (did2:database:noReason), the document is
-            %   a v2 one (did2:database:v1NotVersioned), it is not retracted
-            %   (did2:database:retracted) and its class is the stored one's
-            %   (did2:database:classChanged).
+            %   a v2 one (did2:database:v1NotVersioned) and its class is the
+            %   stored one's (did2:database:classChanged). A retracted document
+            %   may be written again: the new version is not retracted
+            %   ([alternatives are ranked relations], Jess Haley, 2026-12-18).
             %   The stored body gets `version` N+1, `version_reason` TEXT and,
             %   with 'By', `version_by`; a `retracted` the caller gave is
             %   dropped (retract writes that). Version N, with the files it
@@ -1444,7 +1457,7 @@ classdef sqlitedb < handle
                 opts.By {mustBeTextScalar} = ''
                 opts.Validate (1,1) logical = true
             end
-            [id, vCur, sCur] = obj.checkVersionedWrite(doc, opts.BasedOn, opts.Reason, 'An update');
+            [id, vCur, sCur] = obj.checkVersionedWrite(doc, opts.BasedOn, opts.Reason, 'An update', false);
             s = doc.toStruct();
             if did2.schema.isV1Stamp(s, 'Explicit', true)
                 error('did2:database:v1NotVersioned', ...
@@ -1470,7 +1483,8 @@ classdef sqlitedb < handle
             %   with `retracted` true, `version_reason` TEXT and, with 'By',
             %   `version_by`. Every earlier version stays readable (history,
             %   getAt); erase is the separate, logged removal. The same
-            %   refusals as update.
+            %   refusals as update, and did2:database:retracted when it is
+            %   already retracted. Searches leave it out by default.
             arguments
                 obj
                 idOrDoc
@@ -1479,7 +1493,7 @@ classdef sqlitedb < handle
                 opts.By {mustBeTextScalar} = ''
                 opts.Validate (1,1) logical = true
             end
-            [id, vCur, s] = obj.checkVersionedWrite(idOrDoc, opts.BasedOn, opts.Reason, 'A retraction');
+            [id, vCur, s] = obj.checkVersionedWrite(idOrDoc, opts.BasedOn, opts.Reason, 'A retraction', true);
             s = did2.database.sqlitedb.stampVersion(s, vCur + 1, opts.Reason, opts.By);
             s.retracted = true;
             obj.newVersion(id, s, opts);
@@ -1588,7 +1602,7 @@ classdef sqlitedb < handle
             if ~isempty(mksqlite(obj.dbid, 'SELECT 1 AS hit FROM releases WHERE name = ?', name))
                 error('did2:database:releaseExists', 'A release named "%s" already exists.', name);
             end
-            at = did2.schema.cache.currentUTCTimestamp();
+            at = did2.database.sqlitedb.utcNow();
             mksqlite(obj.dbid, 'BEGIN');
             try
                 n = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
@@ -1754,7 +1768,7 @@ classdef sqlitedb < handle
                 mksqlite(obj.dbid, 'DELETE FROM release_members WHERE id = ?', id);
                 mksqlite(obj.dbid, ['INSERT INTO erasures(id, erased_at, reason, erased_by, ' ...
                     'versions, releases) VALUES(?, ?, ?, ?, ?, ?)'], id, ...
-                    did2.schema.cache.currentUTCTimestamp(), char(opts.Reason), char(opts.By), ...
+                    did2.database.sqlitedb.utcNow(), char(opts.Reason), char(opts.By), ...
                     nOld + double(isCur), nRel);
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
@@ -3007,6 +3021,12 @@ classdef sqlitedb < handle
 
             obj.insertScalarRowsFromStruct(id, s);
             obj.insertSidecarRowsFromStruct(id, s);
+            % the retracted current versions, which searches leave out
+            if isfield(s, 'retracted') && isscalar(s.retracted) && isequal(logical(s.retracted), true)
+                mksqlite(obj.dbid, 'INSERT OR IGNORE INTO retracted_ids(id) VALUES(?)', id);
+            elseif nargin > 3 && replace
+                mksqlite(obj.dbid, 'DELETE FROM retracted_ids WHERE id = ?', id);
+            end
         end
 
         function removeRows(obj, ids)
@@ -3077,6 +3097,8 @@ classdef sqlitedb < handle
                 'id TEXT NOT NULL, version INTEGER NOT NULL, ' ...
                 'PRIMARY KEY (release, id))']);
             mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS release_members_id ON release_members(id)');
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS retracted_ids (' ...
+                'id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE)']);
             mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS erasures (' ...
                 'id TEXT NOT NULL, erased_at TEXT NOT NULL, reason TEXT NOT NULL, ' ...
                 'erased_by TEXT NOT NULL, versions INTEGER NOT NULL, releases INTEGER NOT NULL)']);
@@ -3120,7 +3142,7 @@ classdef sqlitedb < handle
                     'class_version, datestamp, body, body_hash, superseded_at) ' ...
                     'VALUES(?, ?, ?, ?, ?, ?, ?, ?)'], id, vCur, char(cur(1).classname), ...
                     char(cur(1).class_version), char(cur(1).datestamp), char(cur(1).body), ...
-                    char(cur(1).body_hash), did2.schema.cache.currentUTCTimestamp());
+                    char(cur(1).body_hash), did2.database.sqlitedb.utcNow());
                 mksqlite(obj.dbid, ['INSERT INTO version_files(doc_id, version, filename, uid, ' ...
                     'location, location_type, ingested) SELECT doc_id, ?, filename, uid, ' ...
                     'location, location_type, ingested FROM files WHERE doc_id = ?'], vCur, id);
@@ -3154,7 +3176,7 @@ classdef sqlitedb < handle
             end
         end
 
-        function [id, vCur, s] = checkVersionedWrite(obj, target, basedOn, reason, what)
+        function [id, vCur, s] = checkVersionedWrite(obj, target, basedOn, reason, what, refuseRetracted)
             % The checks update and retract share, before anything is
             % written: a stored v2 document, based on its current version
             % (optimistic concurrency), not retracted, with a reason.
@@ -3184,10 +3206,9 @@ classdef sqlitedb < handle
                     ['%s of "%s" is based on version %d, but the current version is %d: ' ...
                      'read the current version and write again.'], what, id, basedOn, vCur);
             end
-            if retracted
+            if retracted && refuseRetracted
                 error('did2:database:retracted', ...
-                    'Document "%s" is retracted (version %d); a retracted document is not written again.', ...
-                    id, vCur);
+                    'Document "%s" is already retracted (version %d).', id, vCur);
             end
         end
 
@@ -4133,6 +4154,21 @@ classdef sqlitedb < handle
     end
 
     methods (Static, Access = private)
+        function ts = utcNow()
+            % now, UTC, ISO 8601 with milliseconds (as the creation timestamps)
+            dt = datetime('now', 'TimeZone', 'UTC');
+            dt.Format = 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z''';
+            ts = char(string(dt));
+        end
+
+        function sql = visible(whereSQL)
+            % WHERESQL, without retracted documents: retracted documents are
+            % hidden from searches by default ([v2 writer design], Jess Haley,
+            % 2026-12-18, did-schema did_v2_go_forward_class_audit.md); get,
+            % history and the release reads still return them
+            sql = ['(' whereSQL ') AND documents.id NOT IN (SELECT id FROM retracted_ids)'];
+        end
+
         function sql = versionSQL(col)
             % the SQL of a stored body's version: its top-level `version`,
             % 1 when it states none ([documents are versioned]: every

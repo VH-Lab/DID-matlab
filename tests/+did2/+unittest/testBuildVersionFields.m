@@ -17,8 +17,12 @@ prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 cache = did2.schema.cache.shared();
 root = cache.getClass(cache.rootClassName());
-names = cellfun(@(f) char(f.name), did2.schema.cache.asCellOfDefs(root.fields), ...
-    'UniformOutput', false);
+fields = root.fields;
+if isstruct(fields)
+    names = {fields.name};
+else
+    names = cellfun(@(f) char(f.name), fields, 'UniformOutput', false);
+end
 if ~any(strcmp(names, 'version'))
     assumeFail(testCase, sprintf(['the loaded schema''s root (%s) declares no `version` ' ...
         '(did-schema [documents are versioned])'], cache.schemaPath));
