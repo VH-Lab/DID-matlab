@@ -170,6 +170,35 @@ so = r.session_orphans;
 verifyFalse(testCase, any(ismember(so.orphan_ids, {'UG', 'UC', 'UGd', 'UCd'})));
 end
 
+function testARelationBetweenDatasetLevelDocumentsIsDatasetLevel(testCase)
+% [a relation between dataset-level documents is dataset-level] (Jess Haley,
+% 2026-12-19): DSh, the dataset hosted_by the organization ORG, is
+% session-less, not an orphan, and so is SWm (the software SW hosted by
+% ORG). Pso, from the subject P (in S1) to ORG, takes S1 as before; Nor, from
+% the unplaced device N to ORG, is still an orphan
+d = [docs(), {entity('ORG', 'OBI:0000245', 'organization'), ...
+    relation('DSh', 'DS', 'ORG', term('schema:provider', 'hosted by')), ...
+    relation('SWm', 'SW', 'ORG', term('schema:provider', 'hosted by')), ...
+    relation('Pso', 'P', 'ORG', term('schema:memberOf', 'member of org')), ...
+    relation('Nor', 'N', 'ORG', term('schema:memberOf', 'member of org'))}];
+place = placement();
+place.sessionLess.type_nodes{end+1} = 'OBI:0000245';
+r = did2.database.walkedSessionCensus(d, {}, [], [], 'Stated', true, ...
+    'Passes', containers.Map({'RO:0002350'}, {'distributive'}), 'Placement', place);
+so = r.session_orphans;
+verifyEqual(testCase, so.documents, 21);
+verifyEqual(testCase, so.session_less_relations, 2, 'DSh and SWm');
+verifyEqual(testCase, so.session_less, 5, 'DS, SW, ORG, DSh, SWm');
+verifyFalse(testCase, any(ismember(so.orphan_ids, {'DSh', 'SWm', 'Pso'})));
+verifyTrue(testCase, any(strcmp(so.orphan_ids, 'Nor')), 'an end that should have a session');
+verifyTrue(testCase, any(strcmp(so.failing_ids, 'Nor')));
+verifyEqual(testCase, so.with_membership, 7, 'the fixture''s 6 and Pso');
+verifyEqual(testCase, so.orphans, 9, 'the fixture''s 8 and Nor');
+verifyEqual(testCase, so.checked, so.with_membership + so.session_less + so.orphans);
+% RM names SB, which is not in the batch: not known to be dataset-level
+verifyTrue(testCase, any(strcmp(so.orphan_ids, 'RM')));
+end
+
 % ---- fixtures ----
 
 function r = census(ctx)

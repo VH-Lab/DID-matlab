@@ -22,7 +22,13 @@ function report = sessionOrphans(docs, rows, kinds)
 %     v1_not_checked   of them, carried whole as v1
 %     checked          the v2 documents checked (documents - v1_not_checked)
 %     with_membership  of those, with at least one session
-%     session_less     of those without one, a listed dataset-level kind
+%     session_less     of those without one, a listed dataset-level kind, or
+%                      a relation whose every end is dataset-level (the
+%                      dataset entity or another listed kind: [a relation
+%                      between dataset-level documents is dataset-level],
+%                      Jess Haley, 2026-12-19), e.g. dataset hosted_by
+%                      organization
+%     session_less_relations  of session_less, those relations
 %     orphans          of those without one, any other kind; NaN (not
 %                      measured) when KINDS.found is false
 %     measured         KINDS.found: false means the registry list was not
@@ -49,7 +55,8 @@ function report = sessionOrphans(docs, rows, kinds)
 docs = reshape(docs, 1, []);
 n = numel(docs);
 report = struct('documents', n, 'v1_not_checked', 0, 'checked', 0, 'with_membership', 0, ...
-    'session_less', 0, 'orphans', NaN, 'measured', logical(kinds.found), ...
+    'session_less', 0, 'session_less_relations', 0, 'orphans', NaN, ...
+    'measured', logical(kinds.found), ...
     'orphan_ids', {{}}, 'orphans_by_kind', {cell(0, 2)}, 'listed', NaN, ...
     'listed_by_reason', {cell(0, 2)}, 'failing', NaN, 'failing_ids', {{}});
 member = {};
@@ -61,6 +68,7 @@ isMember = false(1, n);
 if n > 0
     isMember = ismember(arrayfun(@(d) char(d.id), docs, 'UniformOutput', false), member);
 end
+byId = [];   % id -> index, built when a relation first needs its ends
 by = containers.Map('KeyType', 'char', 'ValueType', 'double');
 orphans = 0;
 for k = 1:n
@@ -78,6 +86,19 @@ for k = 1:n
     if isSessionLess(d, kinds)
         report.session_less = report.session_less + 1;
         continue;
+    end
+    if report.measured && isRelation(d)
+        if isempty(byId)
+            byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
+            for j = 1:n
+                byId(char(docs(j).id)) = j;
+            end
+        end
+        if endsAreDatasetLevel(d, docs, byId, kinds)
+            report.session_less = report.session_less + 1;
+            report.session_less_relations = report.session_less_relations + 1;
+            continue;
+        end
     end
     if ~report.measured
         continue;
@@ -201,6 +222,60 @@ for k = 1:numel(ed)
     if (isempty(name) || strcmp(char(ed(k).name), name)) && ~isempty(ed(k).target)
         t{end+1} = char(ed(k).target); %#ok<AGROW>
     end
+end
+end
+
+function tf = isRelation(d)
+chain = {};
+if isfield(d, 'chain')
+    chain = cellstr(d.chain);
+end
+tf = any(ismember(chain, {'relation', 'directed_relation', 'undirected_relation'}));
+end
+
+function tf = endsAreDatasetLevel(d, docs, byId, kinds)
+% [a relation between dataset-level documents is dataset-level]: every end
+% (child, parent, relatum) is in DOCS, carried as v2, and the dataset entity
+% or a listed session-less kind; a relation with no end is not
+tf = false;
+ends = {};
+if isfield(d, 'edges') && ~isempty(d.edges)
+    ed = d.edges;
+    for k = 1:numel(ed)
+        if any(strcmp(char(ed(k).name), {'child_id', 'parent_id', 'relatum_id'})) ...
+                && ~isempty(ed(k).target)
+            ends{end+1} = char(ed(k).target); %#ok<AGROW>
+        end
+    end
+end
+if isempty(ends)
+    return;
+end
+for k = 1:numel(ends)
+    if ~isKey(byId, ends{k})
+        return;
+    end
+    e = docs(byId(ends{k}));
+    if (isfield(e, 'v1') && logical(e.v1)) || ~(isSessionLess(e, kinds) || isDatasetEntity(e))
+        return;
+    end
+end
+tf = true;
+end
+
+function tf = isDatasetEntity(d)
+tf = false;
+chain = {};
+if isfield(d, 'chain')
+    chain = cellstr(d.chain);
+end
+if ~any(strcmp(chain, 'entity')) || ~isfield(d, 'type') || isempty(d.type)
+    return;
+end
+t = d.type;
+if iscell(t); t = t{1}; end
+if isstruct(t) && ~isempty(t)
+    tf = did2.build.isVocabulary(t(1), 'entity_type', 'dataset');
 end
 end
 
