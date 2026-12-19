@@ -174,6 +174,54 @@ catch err
 end
 end
 
+function testALostIdFailsTheRunAndNamesItsClass(testCase)
+% did-schema #571: [every v1 id survives] (Decided by Jess Haley, 2026-10-27)
+% was printed but not asserted by the corpus drivers, so Soph run 50312020111
+% passed with 29 ids lost on shard 0. did2.convert.roundtrip.requireIdsKept
+% raises 'did2:convert:idsLost'; the corpus drivers make it fatal. The batch
+% is broken ON PURPOSE.
+% CONTROL: a clean batch loses no id, and the run does not fail.
+[bodies, result] = cleanBatch();
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
+verifyEqual(testCase, r.ids_lost, 0);
+verifyEmpty(testCase, idsLostMessage(r), 'no id lost: the run does not fail');
+% LOST: a batch pass removed the document holding wb_subj_2's id
+keep = true(1, numel(result.migrated));
+for k = 1:numel(result.migrated)
+    keep(k) = ~strcmp(char(did2.document.idOf(result.migrated{k})), 'wb_subj_2');
+end
+result.migrated = result.migrated(keep);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
+verifyEqual(testCase, r.ids_lost, 1);
+verifyError(testCase, @() did2.convert.roundtrip.requireIdsKept(r), ...
+    'did2:convert:idsLost');
+msg = idsLostMessage(r);
+verifySubstring(testCase, msg, 'of 3 source(s) inspected');
+verifySubstring(testCase, msg, 'ids_lost 1: subject 1 (e.g. wb_subj_2)');
+% MORE THAN 10: 10 ids named, the rest counted
+r.ids_lost = 12;
+r.ids_lost_by_class = struct('subject', 12);
+r.ids_lost_ids = arrayfun(@(k) sprintf('id%02d', k), 1:12, 'UniformOutput', false);
+msg = idsLostMessage(r);
+verifySubstring(testCase, msg, 'id10 (and 2 more)');
+verifyFalse(testCase, contains(msg, 'id11'), msg);
+% A RELEASED OR ACCEPTED LOSS IS NOT ids_lost: only ids_lost is read
+r.ids_lost = 0;
+r.ids_released = 3;
+r.ids_accepted_lost = 2;
+verifyEmpty(testCase, idsLostMessage(r), 'released and accepted losses do not fail the run');
+end
+
+function msg = idsLostMessage(r)
+% the message requireIdsKept raises ('' when it raises none)
+msg = '';
+try
+    did2.convert.roundtrip.requireIdsKept(r);
+catch err
+    msg = err.message;
+end
+end
+
 function testTheResultRecordsWhatEachSourceBecame(testCase)
 [~, result] = cleanBatch();
 rows = result.source_outputs;

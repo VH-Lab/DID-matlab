@@ -480,6 +480,7 @@ result.reference_integrity = ...
 % did2.convert.roundtrip.requireSourcesCarried, with the whole report kept.
 sourcesUnaccountedFailure = '';
 sourcesNotCarriedFailure = '';
+idsLostFailure = '';
 try
     result.whole_batch_round_trip = did2.convert.roundtrip.wholeBatch(bodies, result);
     wb = result.whole_batch_round_trip;
@@ -524,6 +525,21 @@ try
         sourcesNotCarriedFailure = ncErr.message;
         result.whole_batch_round_trip.failed = ncErr.identifier;
         fprintf('[PRED] WHOLE-BATCH ROUND TRIP FAILED: %s\n', ncErr.message);
+    end
+    % [every v1 id survives] (Decided by Jess Haley, 2026-10-27, did-schema
+    % did_v2_go_forward_class_audit.md), made a gate by did-schema #571: a v1
+    % id no final document holds, other than a released or accepted loss
+    % (counted apart from ids_lost), fails the run. Made FATAL below, after
+    % writeCorpusReport, so the report (with ids_lost_by_class and every id in
+    % ids_lost_ids) still reaches the artifact.
+    try
+        did2.convert.roundtrip.requireIdsKept(wb);
+    catch idErr
+        if ~strcmp(idErr.identifier, 'did2:convert:idsLost')
+            rethrow(idErr);
+        end
+        idsLostFailure = idErr.message;
+        fprintf('[PRED] WHOLE-BATCH ROUND TRIP FAILED: %s\n', idErr.message);
     end
 catch wbErr
     result.whole_batch_round_trip = struct('audit_failed', wbErr.message);
@@ -602,6 +618,12 @@ verifyEmpty(testCase, sourcesNotCarriedFailure, sprintf( ...
     ['PRED: %s (the corpus report records each class under ' ...
      'whole_batch_round_trip.<term>_by_class and <term>_ids_by_class)'], ...
     sourcesNotCarriedFailure));
+% [every v1 id survives] (Jess Haley, 2026-10-27), a gate since did-schema
+% #571: a v1 id no final document holds (released and accepted losses apart)
+verifyEmpty(testCase, idsLostFailure, sprintf( ...
+    ['PRED: %s (the corpus report records each class under ' ...
+     'whole_batch_round_trip.ids_lost_by_class and every id under ' ...
+     'ids_lost_ids)'], idsLostFailure));
 
 % [corpus runs fail on an invalid document] (Decided by Jess Haley, 2026-12-04,
 % did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#600): every

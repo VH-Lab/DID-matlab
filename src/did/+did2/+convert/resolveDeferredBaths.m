@@ -100,12 +100,33 @@ function [result, report] = resolveDeferredBaths(result, options)
 %       ',', or a carried v1 `element_epoch`'s epoch_clock). NDI's second
 %       fallback (an `epochclocktimes` document of that epoch id) is not read
 %       here: pass 1 has converted those.
+%       With no element_epoch, the ingested epoch table, as NDI's
+%       epochClockOfElement(..., 'IngestedEpochTable', true) reads it
+%       (VH-Lab/NDI-matlab#1453; SOURCE 'ingested_epochtable'): the
+%       `epochfiles_ingested` of that epoch in the stimulator's own session
+%       whose `epochprobemap` has a row with the stimulator's name, reference
+%       and type -> the v1 `daqsystem`(s) naming its `filenavigator_id` ->
+%       their `daqreader_id` -> that reader's `daqreader_*_epochdata_ingested`
+%       for the epoch -> `epochtable.epochclock`; 'dev_local_time' when a
+%       table names it, else the one clock all name, else none. Decided by
+%       Jess Haley, 2026-12-18 [bath clock from the ingested epoch table]
+%       (did-schema did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#701):
+%       baths take their clock in the order stimulus presentations do, a
+%       clock record, then the ingested epoch table of the daq system whose
+%       probe map names the element, then the fallbacks. The two ingested
+%       documents are pass 1's hand-ons (v1 as written, in RESULT.migrated);
+%       the daq systems are did2.convert.rigFileKinds' index of the batch
+%       (and any v1 daqsystem in RESULT.migrated); the stimulator's name,
+%       reference, type and session are did2.convert.probemapSubjects'
+%       ('probe'), both loaded by v1_to_v2.
 %   A BATH WHOSE EPOCH HAS NO CLOCK RECORD IS CARRIED (Decided by Jess Haley,
 %   2026-10-26 [one-reading quick answers] Q2, did-schema
 %   V_eta_go_forward_class_audit.md: "a bath epoch with no clock record, is
 %   carried as v1 instead of defaulting to `dev_local_time` ([no invented
 %   values])"). A bath with an epoch string and no element_epoch of its
-%   stimulator for that epoch in the batch is no longer assembled on
+%   stimulator for that epoch in the batch, and no ingested epoch table
+%   giving it a clock ([bath clock from the ingested epoch table], above),
+%   is no longer assembled on
 %   'dev_local_time': its v1 source leaves the quarantine carried whole as
 %   v1 (stamped 'did_v1', a passthrough record with input_index 0, since
 %   the quarantine does not keep the input index), with a `carried_as_v1`
@@ -260,6 +281,7 @@ report = struct( ...
     'bath_anchors_handed_over',       0, ...
     'bath_anchors_no_time',           0, ...
     'bath_clocks_from_element_epoch', 0, ...
+    'bath_clocks_from_epochtable',    0, ...
     'bath_clocks_defaulted',          0, ...
     'baths_carried_no_clock',         0, ...
     'baths_carried_unread_unit',      0, ...
@@ -297,7 +319,11 @@ end
 % pass 1 writes no `observes`, so a stimulator's subject is its v1 element's,
 % handed on by v1_to_v2 (result.element_subjects)
 byElement.v1Subject = did2.convert.elementSubjects('map', result);
-clockByElementEpoch = indexElementEpochClocks(result.migrated);
+% the stimulator's clock sources, in order: its element_epoch, then the
+% ingested epoch table ([bath clock from the ingested epoch table], Jess
+% Haley, 2026-12-18)
+clockByElementEpoch = struct('records', indexElementEpochClocks(result.migrated), ...
+    'ingested', indexIngestedEpochTables(result.migrated));
 report.elements_indexed = indexStats.elements;
 report.lineage_edges_indexed = indexStats.lineage_edges;
 report.index_documents_unreadable = indexStats.unreadable;
@@ -398,11 +424,13 @@ for k = 1:numel(q)
     % STAGE 3b: the clock. [one-reading quick answers] Q2 (Decided by Jess
     % Haley, 2026-10-26): a bath whose epoch has no clock record for its
     % stimulator is carried as v1, not anchored on an invented
-    % 'dev_local_time' ([no invented values]).
+    % 'dev_local_time' ([no invented values]). A clock record is the
+    % stimulator's element_epoch, then the ingested epoch table ([bath clock
+    % from the ingested epoch table], Jess Haley, 2026-12-18).
     epochString = bathEpochString(v1Body);
     if ~isempty(epochString)
         [~, clockSource] = stimulatorClock(clockByElementEpoch, stimulatorId, epochString);
-        if ~strcmp(clockSource, 'element_epoch')
+        if strcmp(clockSource, 'none')
             if isfield(v1Body, 'document_class') && isstruct(v1Body.document_class)
                 v1Body.document_class.schema_version = 'did_v1';
             end
@@ -513,6 +541,8 @@ for k = 1:numel(pendingAnchors)
     switch a.clock_source
         case 'element_epoch'
             report.bath_clocks_from_element_epoch = report.bath_clocks_from_element_epoch + 1;
+        case 'ingested_epochtable'
+            report.bath_clocks_from_epochtable = report.bath_clocks_from_epochtable + 1;
         otherwise
             report.bath_clocks_defaulted = report.bath_clocks_defaulted + 1;
     end
@@ -977,17 +1007,253 @@ end
 end
 
 function [clock, source] = stimulatorClock(idx, stimulatorId, epochString)
-% the stimulator's clock for that epoch; SOURCE 'element_epoch' when found.
-% With no record the clock is '' and SOURCE 'none': [one-reading quick
-% answers] Q2 (Jess Haley, 2026-10-26) carries such a bath (carry-157) rather
-% than defaulting to 'dev_local_time' ([no invented values]), so the main
-% loop never assembles a bath with an epoch string on SOURCE 'none'.
+% the stimulator's clock for that epoch; SOURCE 'element_epoch' when its
+% element_epoch gives it, else 'ingested_epochtable' when the ingested epoch
+% table does ([bath clock from the ingested epoch table], Jess Haley,
+% 2026-12-18). IDX is struct('records', <element_epoch map>, 'ingested',
+% <indexIngestedEpochTables>). With neither the clock is '' and SOURCE
+% 'none': [one-reading quick answers] Q2 (Jess Haley, 2026-10-26) carries
+% such a bath (carry-157) rather than defaulting to 'dev_local_time' ([no
+% invented values]), so the main loop never assembles a bath with an epoch
+% string on SOURCE 'none'.
 clock = '';
 source = 'none';
+if isempty(epochString)
+    return;
+end
 key = [char(stimulatorId) '|' char(epochString)];
-if ~isempty(epochString) && isKey(idx, key)
-    clock = idx(key);
+if isKey(idx.records, key)
+    clock = idx.records(key);
     source = 'element_epoch';
+    return;
+end
+c = ingestedEpochClock(idx.ingested, char(stimulatorId), char(epochString));
+if ~isempty(c)
+    clock = c;
+    source = 'ingested_epochtable';
+end
+end
+
+% ===================== the ingested epoch table ============================
+
+function ing = indexIngestedEpochTables(migrated)
+%INDEXINGESTEDEPOCHTABLES The ingested epoch table chain of the batch, as
+%   NDI's bodyResolver indexes it (indexGraph, `ingested`):
+%     .probeMaps  '<session_id>|<epoch_id>' -> cell of the epochfiles_ingested
+%                 blocks of that epoch (pass 1's v1 hand-ons, base.session_id)
+%     .readers    filenavigator_id -> cell of the daqreader_ids of the v1
+%                 daqsystems naming it (did2.convert.rigFileKinds('systems'),
+%                 and any v1 daqsystem in MIGRATED)
+%     .tables     '<daqreader_id>|<epoch id>' -> cell of the
+%                 daqreader_epochdata_ingested blocks (every
+%                 daqreader_*_epochdata_ingested hand-on: recognised by the
+%                 block, as NDI recognises it)
+ing = struct( ...
+    'probeMaps', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+    'readers',   containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+    'tables',    containers.Map('KeyType', 'char', 'ValueType', 'any'));
+try
+    S = did2.convert.rigFileKinds('systems');
+catch
+    S = struct('navigator_id', {}, 'reader_id', {});
+end
+for k = 1:numel(S)
+    ing.readers = appendUnique(ing.readers, charOrEmpty(S(k).navigator_id), ...
+        charOrEmpty(S(k).reader_id));
+end
+for k = 1:numel(migrated)
+    try
+        b = migrated{k}.toStruct();
+        if ~isstruct(b) || ~isscalar(b)
+            continue;
+        end
+        if isfield(b, 'epochfiles_ingested') && isstruct(b.epochfiles_ingested)
+            ep = '';
+            if isfield(b.epochfiles_ingested, 'epoch_id')
+                ep = charOrEmpty(b.epochfiles_ingested.epoch_id);
+            end
+            sid = charOrEmpty(baseField(b, 'session_id', ''));
+            if ~isempty(ep) && ~isempty(sid)
+                ing.probeMaps = appendTo(ing.probeMaps, [sid '|' ep], b);
+            end
+        elseif isfield(b, 'daqsystem')
+            ing.readers = appendUnique(ing.readers, dependencyValue(b, 'filenavigator_id'), ...
+                dependencyValue(b, 'daqreader_id'));
+        elseif isfield(b, 'daqreader_epochdata_ingested')
+            rd = dependencyValue(b, 'daqreader_id');
+            ep = bathEpochString(b);
+            if ~isempty(rd) && ~isempty(ep)
+                ing.tables = appendTo(ing.tables, [rd '|' ep], b);
+            end
+        end
+    catch
+        % unreadable: not indexed (a bath it would have clocked is carried,
+        % carry-157, and counted in baths_carried_no_clock)
+    end
+end
+end
+
+function m = appendTo(m, key, v)
+if isKey(m, key)
+    c = m(key);
+    c{end+1} = v;
+    m(key) = c;
+else
+    m(key) = {v};
+end
+end
+
+function m = appendUnique(m, key, v)
+if isempty(key) || isempty(v)
+    return;
+end
+if isKey(m, key)
+    c = m(key);
+    if ~any(strcmp(c, v))
+        c{end+1} = v;
+        m(key) = c;
+    end
+else
+    m(key) = {v};
+end
+end
+
+function clock = ingestedEpochClock(ing, elementId, epochId)
+%INGESTEDEPOCHCLOCK The clock the ingested epoch table gives the stimulator's
+%   epoch ('' when none does), read as NDI's bodyResolver ingestedEpochClock
+%   reads it: the stimulator (did2.convert.probemapSubjects 'probe': its v1
+%   session, name, reference, type) -> the epochfiles_ingested of that epoch
+%   in that session whose epochprobemap has a row with that name, reference
+%   and type -> the daqsystems naming that filenavigator -> their daqreader
+%   -> that reader's daqreader_*_epochdata_ingested for the epoch ->
+%   epochtable.epochclock. Of the clocks found: 'dev_local_time' if named,
+%   else the one clock if all name only one, else ''.
+clock = '';
+try
+    p = did2.convert.probemapSubjects('probe', elementId);
+catch
+    p = [];
+end
+if isempty(p) || isempty(p.name) || isempty(p.session_id)
+    return;
+end
+key = [p.session_id '|' epochId];
+if ~isKey(ing.probeMaps, key)
+    return;
+end
+found = {};
+maps = ing.probeMaps(key);
+for k = 1:numel(maps)
+    m = maps{k};
+    if ~probeMapNames(m.epochfiles_ingested, p.name, p.reference, p.type)
+        continue;
+    end
+    nav = dependencyValue(m, 'filenavigator_id');
+    if isempty(nav) || ~isKey(ing.readers, nav)
+        continue;
+    end
+    readers = ing.readers(nav);
+    for r = 1:numel(readers)
+        tkey = [readers{r} '|' epochId];
+        if ~isKey(ing.tables, tkey)
+            continue;
+        end
+        tables = ing.tables(tkey);
+        for t = 1:numel(tables)
+            found = [found, epochTableClocks(tables{t})]; %#ok<AGROW>
+        end
+    end
+end
+found = unique(found(~cellfun(@isempty, found)));
+if any(strcmp(found, 'dev_local_time'))
+    clock = 'dev_local_time';
+elseif numel(found) == 1
+    clock = found{1};
+end
+end
+
+function tf = probeMapNames(block, name, ref, typ)
+% True when an epochprobemap (v1 text: a tab-separated table whose header
+% names the columns, as ndi.epoch.epochprobemap_daqsystem writes it; or a
+% struct array with name / reference / type fields) has a row for the probe;
+% NDI's bodyResolver probeMapNames.
+tf = false;
+if ~isfield(block, 'epochprobemap')
+    return;
+end
+pm = block.epochprobemap;
+if isstruct(pm)
+    for k = 1:numel(pm)
+        if strcmp(probeText(pm(k), 'name'), name) ...
+                && strcmp(probeText(pm(k), 'reference'), ref) ...
+                && strcmp(probeText(pm(k), 'type'), typ)
+            tf = true;
+            return;
+        end
+    end
+    return;
+end
+if ~(ischar(pm) || (isstring(pm) && isscalar(pm)))
+    return;
+end
+lines = regexp(char(pm), '\r?\n', 'split');
+lines = lines(~cellfun(@(x) isempty(strtrim(x)), lines));
+if numel(lines) < 2
+    return;
+end
+header = strtrim(strsplit(lines{1}, sprintf('\t')));
+iName = find(strcmp(header, 'name'), 1);
+iRef  = find(strcmp(header, 'reference'), 1);
+iType = find(strcmp(header, 'type'), 1);
+if isempty(iName) || isempty(iRef) || isempty(iType)
+    return;
+end
+for k = 2:numel(lines)
+    cols = strtrim(strsplit(lines{k}, sprintf('\t')));
+    if numel(cols) < max([iName iRef iType])
+        continue;
+    end
+    if strcmp(cols{iName}, name) && strcmp(cols{iRef}, ref) && strcmp(cols{iType}, typ)
+        tf = true;
+        return;
+    end
+end
+end
+
+function t = probeText(s, f)
+% a struct probe-map row's field as text (a number as an integer's int2str)
+t = '';
+if ~isfield(s, f)
+    return;
+end
+v = s.(f);
+if ischar(v) || (isstring(v) && isscalar(v))
+    t = strtrim(char(v));
+elseif isnumeric(v) && isscalar(v)
+    t = num2str(v);
+end
+end
+
+function clocks = epochTableClocks(body)
+% the clock names of a daqreader_*_epochdata_ingested body's epochtable, as a
+% row cell of char (jsondecode gives a cell for a JSON string array)
+clocks = {};
+blk = body.daqreader_epochdata_ingested;
+if ~isstruct(blk) || ~isfield(blk, 'epochtable') || ~isstruct(blk.epochtable) ...
+        || ~isfield(blk.epochtable, 'epochclock')
+    return;
+end
+raw = blk.epochtable.epochclock;
+if ischar(raw)
+    clocks = {raw};
+elseif isstring(raw)
+    clocks = cellstr(raw(:)');
+elseif iscell(raw)
+    for k = 1:numel(raw)
+        if ischar(raw{k}) || (isstring(raw{k}) && isscalar(raw{k}))
+            clocks{end+1} = char(raw{k}); %#ok<AGROW>
+        end
+    end
 end
 end
 
