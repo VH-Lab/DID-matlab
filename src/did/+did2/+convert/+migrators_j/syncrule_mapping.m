@@ -19,6 +19,15 @@ function bodies = syncrule_mapping(preBody)
 %   from before the epoch pass existed. The branch that holds today is the
 %   READS RAW v1 section further down: carried in pass 1, folded by epochMint.
 %
+%   A CLOCK FACT HAS ONE HOME (did-schema did_v2_go_forward_class_audit.md,
+%   Jess Haley, 2026-12-19; VH-Lab/DID-matlab#707): the clock_alignment a
+%   shared recording file mapping folds into (its device relation's method
+%   EMPTY:0000557, the identity) is taken out of the batch by
+%   did2.convert.resolveClockAlignment, which lists this mapping as not
+%   migrated: the relation states it. A synchronization file mapping
+%   (EMPTY:0000558) keeps its clock_alignment. B's 2,484 mappings are the
+%   first kind, Soph's 348 the second.
+%
 %   TWO BRANCHES (as first written, before the epoch pass; the second was
 %   then taken by every real document):
 %
