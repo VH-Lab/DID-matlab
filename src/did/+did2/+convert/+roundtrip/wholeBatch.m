@@ -111,6 +111,9 @@ function report = wholeBatch(v1Bodies, result)
 %     ids_kept / ids_lost      sources whose v1 id some final document holds,
 %                              or does not ([every v1 id survives]);
 %                              ids_lost_by_class, ids_lost_ids (all of them)
+%                              (a corpus run fails when ids_lost is above 0:
+%                              did2.convert.roundtrip.requireIdsKept,
+%                              did-schema #571)
 %     ids_released             of the ids no final document holds, those a
 %                              decision lets go (RELEASED_ID_CLASSES, below):
 %                              the source's class is listed there AND no final
