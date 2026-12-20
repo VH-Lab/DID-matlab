@@ -77,6 +77,23 @@ verifyEqual(testCase, rep.documents_seen, 0);
 verifyEmpty(testCase, out.migrated);
 end
 
+function testTheReportIsOnTheResultAndWhenStatedFollowsTheSchema(testCase)
+% DID's batch chain calls it with 'WhenStated' true and reads the report from
+% RESULT.unnamed_entity_carry ([an unnamed probe stays carried as v1], Jess
+% Haley, 2026-12-20): it carries only where membership is stated, as
+% ndi.migrate.local calls it
+[out, rep] = did2.convert.carryUnnamedEntities(struct('migrated', {{}}), {}, ...
+    'WhenStated', true);
+verifyTrue(testCase, isfield(out, 'unnamed_entity_carry'));
+verifyEqual(testCase, out.unnamed_entity_carry, rep);
+stated = did2.schema.cache.shared().sessionIsStated();
+verifyEqual(testCase, rep.ran, stated);
+if ~stated
+    verifyNotEmpty(testCase, rep.why);
+end
+verifyEqual(testCase, rep.entities_carried, 0);
+end
+
 function testFlatDocumentsWithSessionsFromTheLedger(testCase)
 % The same batch in the FLAT shape the switch writes (did-schema #414, [flat
 % document layout is the target]: top-level `id`, `document_creation_timestamp`

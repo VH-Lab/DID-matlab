@@ -560,14 +560,15 @@ end
 if isfield(result, 'image_label_consumption')
     report.image_label_consumption = result.image_label_consumption;
 end
-% `probe_session_participation` (Jess Haley, 2026-12-20 [a probe nothing names
-% states its session]). PERSISTED BECAUSE it is the record of which probes
-% were given a "participates in" relation by the migration rather than named
-% by a document: read `written` with `probes` and `named` beside it (a zero on
-% a corpus with no probes is not a zero on one whose probes are all named),
-% and `measured` false says nothing could be written on this schema.
-if isfield(result, 'probe_session_participation')
-    report.probe_session_participation = result.probe_session_participation;
+% `unnamed_entity_carry` (Jess Haley, 2026-12-20 [an unnamed probe stays
+% carried as v1]; [unnamed devices carry as v1]). PERSISTED BECAUSE it is the
+% record of which entities the corpus run carried whole as v1 (carry-206)
+% because no interaction in their session names them: read `entities_carried`
+% with `entities_seen` and `entities_unnamed` beside it, and the ids in
+% `carried_entity_ids`; `ran` false says membership is not stated on this
+% schema, so nothing was carried.
+if isfield(result, 'unnamed_entity_carry')
+    report.unnamed_entity_carry = result.unnamed_entity_carry;
 end
 if isfield(result, 'generic_file_fold')
     report.generic_file_fold = result.generic_file_fold;

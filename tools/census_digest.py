@@ -1235,15 +1235,23 @@ POST_PASSES = [
         ("clock_alignments_reverse_not_migrated", "  reverse, the exact inverse of its forward: NOT MIGRATED"),
         ("clock_alignments_reverse_kept", "  reverse with no forward, or not its inverse: KEPT"),
     ]),
-    # [a probe nothing names states its session] (Jess Haley 2026-12-20,
-    # DID-matlab #706): READ `probes` and `named` beside `written`.
-    ("probe_session_participation", "did2.convert.unnamedProbeSessions", [
-        ("documents", "documents inspected  <- THE DENOMINATOR"),
-        ("probes", "probes (v1 elements migrated to a device entity)"),
-        ("named", "  named by a document: nothing added"),
-        ("stated", "  already participate in a session: nothing added"),
-        ("written", "  named by nothing: participates in WRITTEN"),
-        ("no_v1_session", "  named by nothing, no v1 session: nothing written"),
+    # [an unnamed probe stays carried as v1] (Jess Haley 2026-12-20,
+    # DID-matlab #706): READ `entities_unnamed` and the refusals beside
+    # `entities_carried`.
+    ("unnamed_entity_carry", "did2.convert.carryUnnamedEntities", [
+        ("documents_seen", "documents inspected  <- THE DENOMINATOR"),
+        ("entities_seen", "entities (not session, dataset or epoch)"),
+        ("interactions_seen", "interactions"),
+        ("assertions_seen", "assertions"),
+        ("entities_stated", "  placed by a participates in: not candidates"),
+        ("entities_unnamed", "  named by no interaction in their session"),
+        ("entities_carried", "  CARRIED whole as v1 (carry-206)"),
+        ("assertions_carried", "  assertions about them, carried"),
+        ("v1_sources_carried", "  v1 sources carried"),
+        ("v2_documents_removed", "  v2 documents removed"),
+        ("refused_pointed_at", "  refused: a v2 document points at it"),
+        ("refused_no_v1_source", "  refused: no v1 source"),
+        ("refused_source_shared", "  refused: its v1 source is shared"),
     ]),
 ]
 

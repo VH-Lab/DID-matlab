@@ -22,14 +22,41 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %   after the second pass], Jess Haley, 2026-12-10, as relayed to this build;
 %   the decision line is not yet in the audit).
 %
-%   CALLED BY NDI, NOT BY DID'S CHAIN. It reads the set after NDI's second
-%   pass, which DID's batch chain (did2.unittest.helpers.runCorpusDiscovery,
-%   testCorpusPRED, testFixtureCorpus) never produces, so no DID-side call
-%   site composes it; NDI-matlab's ndi.migrate.local calls it. The line below
-%   is the marker the DID wiring gates read (tools/test_batch_pass_wiring.py,
-%   tools/census_digest.py, testBatchPassWiring.m); the cross-repo side (NDI
-%   only) is its row in testBatchPassWiring's crossRepoDivergenceTable.
-% WIRING-EXEMPT: called by NDI-matlab ndi.migrate.local after NDI's second pass, on the whole migrated set; DID's batch chain never holds that set, so no DID call site composes it (crossRepoDivergenceTable row, NDI side)
+%   CALLED ON BOTH SIDES. NDI-matlab's ndi.migrate.local calls it after its
+%   second pass; DID's batch chain (did2.unittest.helpers.runCorpusDiscovery,
+%   testCorpusPRED, testFixtureCorpus) calls it LAST, with 'WhenStated' true,
+%   so the corpus runs carry an unnamed probe as v1 the way NDI does. Decided
+%   by Jess Haley, 2026-12-20 [an unnamed probe stays carried as v1] (as
+%   relayed to this build; tracked in VH-Lab/DID-matlab#706): [unnamed devices
+%   carry as v1] holds in both repositories and replaces [a probe nothing names
+%   states its session]; no `participates in` is written for such a probe.
+%   Without the carry, DID's chain left PRED's `rayostim` a v2 device in no
+%   session (the session-orphan gate's finding, 2026-12-20). DID's chain has
+%   no NDI second pass, so an entity only an NDI second-pass interaction
+%   names (a stimulus presentation's stimulator, say) is unnamed here; the
+%   report's carried_entity_ids lists every carry, so a corpus run shows it.
+%
+%   BATCH-PASS DECLARATION (DID-schema V_eta_OPEN_WORK.md row 107)
+%   ---------------------------------------------------------------------
+%   BATCH-PASS-CONSUMES: NONE -- it migrates no did_v1 class: it puts back,
+%       whole as v1, the sources of entities pass 1 already migrated
+%   BATCH-PASS-EMITS: NONE -- it mints no v2 document; the v1 sources it
+%       carries are stamped did_v1
+%   ---------------------------------------------------------------------
+%
+%   WHAT IT READS AND WRITES (tools/batch_pass_order.py).
+%   BATCH-PASS-READS: entity(as the end of the chain leaves it),
+%       interaction(as the end of the chain leaves it),
+%       assertion(as the end of the chain leaves it),
+%       directed_relation(participates in)
+%   BATCH-PASS-ADDS: did_v1(the carried v1 sources of unnamed entities)
+%   BATCH-PASS-CHANGES: NONE -- it edits no document
+%   BATCH-PASS-REMOVES: entity(no interaction in its session names it),
+%       assertion(about such an entity)
+%
+%   The reads are qualified on purpose: it reads the WHOLE set every other
+%   pass has left, so it is last; what an earlier pass removed is not there
+%   to read.
 %
 %   WHAT IS READ.
 %     an entity      a document whose class chain holds `entity`, other than
@@ -86,6 +113,14 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %                  @did2.convert.sessionOf).
 %     SourceOutputs  pass 1's source_outputs, when RESULT no longer holds them
 %                  (default RESULT.source_outputs).
+%     WhenStated   (default false) true: carry only where membership is stated
+%                  (did2.schema.cache sessionIsStated), as ndi.migrate.local
+%                  calls it; on a schema that stores the session id the report
+%                  says so (`ran` false, `why`) and nothing is carried. DID's
+%                  batch chain passes true.
+%
+%   The report is also attached as RESULT.unnamed_entity_carry, the batch
+%   chain's report field.
 %
 %   REPORT (the denominator first):
 %     ran, documents_seen, entities_seen, interactions_seen, assertions_seen,
@@ -104,9 +139,27 @@ arguments
     options.CarryRow (1,:) char = 'carry-206'
     options.SessionOf = @did2.convert.sessionOf
     options.SourceOutputs = []
+    options.WhenStated (1,1) logical = false
 end
 
-report = struct('ran', true, 'documents_seen', 0, 'entities_seen', 0, ...
+if options.WhenStated && ~did2.schema.cache.shared().sessionIsStated()
+    report = struct('ran', false, 'why', ['membership is not stated (the ' ...
+        'schema stores the session id): nothing is carried'], 'documents_seen', 0, ...
+        'entities_seen', 0, 'interactions_seen', 0, 'assertions_seen', 0, ...
+        'entities_stated', 0, 'entities_unnamed', 0, 'entities_carried', 0, ...
+        'assertions_carried', 0, 'v1_sources_carried', 0, 'v2_documents_removed', 0, ...
+        'refused_pointed_at', 0, 'refused_no_v1_source', 0, 'refused_source_shared', 0, ...
+        'carried_entity_ids', {{}}, 'carry_row', options.CarryRow);
+else
+    [result, report] = carryCore(result, v1Bodies, options);
+end
+result.unnamed_entity_carry = report;
+end
+
+function [result, report] = carryCore(result, v1Bodies, options)
+% the carry itself (see the help above)
+
+report = struct('ran', true, 'why', '', 'documents_seen', 0, 'entities_seen', 0, ...
     'interactions_seen', 0, 'assertions_seen', 0, 'entities_stated', 0, 'entities_unnamed', 0, ...
     'entities_carried', 0, 'assertions_carried', 0, 'v1_sources_carried', 0, ...
     'v2_documents_removed', 0, 'refused_pointed_at', 0, ...
