@@ -39,6 +39,9 @@ child = did2.convert.v1read.readDependsOn(rb, 'Name', '^child_id$');
 parent = did2.convert.v1read.readDependsOn(rb, 'Name', '^parent_id$');
 verifyEqual(testCase, char(child(1).document_id), 'E1');
 verifyEqual(testCase, char(parent(1).document_id), 'S1');
+% stamped with the v1 element's datestamp, not the wall clock, so two runs
+% write the same document
+verifyEqual(testCase, char(rb.document_creation_timestamp), '2026-01-02T03:04:05.000Z');
 % run again: E1 now states its session, so nothing more is written, and the
 % relation's id is the same as a second run would mint
 again = did2.convert.unnamedProbeSessions(out, v1Bodies());
@@ -70,7 +73,7 @@ end
 
 function e = v1Element(id, sid)
 e = struct('document_class', struct('class_name', 'element'), ...
-    'base', struct('id', id, 'session_id', sid), ...
+    'base', struct('id', id, 'session_id', sid, 'datestamp', '2026-01-02T03:04:05.000Z'), ...
     'element', struct('name', id, 'type', 'stimulator', 'direct', true));
 end
 

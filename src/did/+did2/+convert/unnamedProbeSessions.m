@@ -35,7 +35,12 @@ function result = unnamedProbeSessions(result, v1Bodies)
 %
 %   THE ID of each relation is did2.convert.mintId(['participates in|' SID],
 %   PROBEID), as migrators_j' jParticipatesIn derives it, so two runs mint the
-%   same relation. The relation has no v1 source in RESULT.source_outputs:
+%   same relation. Its creation timestamp is the v1 element's base.datestamp
+%   (else base.creation_timestamp, else did2.convert.migrationTime), as
+%   jParticipatesIn's jOpts stamps a rig's, so two runs write the same
+%   document (NDI-matlab TestSoftwareDedupAfterPassOne compares two runs
+%   byte for byte; a relation stamped with the wall clock differed there,
+%   2026-12-20, job 156070534191). The relation has no v1 source in RESULT.source_outputs:
 %   the whole-batch round trip counts it among `unattributed_documents`.
 %
 %   BATCH-PASS DECLARATION (DID-schema V_eta_OPEN_WORK.md row 107)
@@ -89,6 +94,7 @@ report.measured = true;
 
 % v1 elements: id -> session
 v1Session = containers.Map('KeyType', 'char', 'ValueType', 'char');
+v1Stamp = containers.Map('KeyType', 'char', 'ValueType', 'char');
 for k = 1:numel(v1Bodies)
     b = v1Bodies{k};
     try
@@ -110,6 +116,7 @@ for k = 1:numel(v1Bodies)
     end
     if ~isempty(id)
         v1Session(id) = sid;
+        v1Stamp(id) = stampOf(b.base);
     end
 end
 
@@ -170,7 +177,8 @@ for q = find(~named & ~stated)
     end
     rel = did2.build.directedRelation(id, sid, ...
         did2.build.term('RO:0000056', 'participates in'), 'SessionId', sid, ...
-        'Id', did2.convert.mintId(['participates in|' sid], id), 'Validate', false);
+        'Id', did2.convert.mintId(['participates in|' sid], id), ...
+        'CreationTimestamp', v1Stamp(id), 'Validate', false);
     result.migrated{end+1} = did2.document(rel);
     report.written = report.written + 1;
     report.written_ids{end+1} = id;
@@ -179,6 +187,19 @@ result.probe_session_participation = report;
 end
 
 % -----------------------------------------------------------------------------
+function ts = stampOf(base)
+% the v1 element's own time, as migrators_j' jStamp reads it; else the run's
+ts = '';
+for f = {'datestamp', 'creation_timestamp'}
+    if isfield(base, f{1}) && ~isempty(base.(f{1})) ...
+            && (ischar(base.(f{1})) || isstring(base.(f{1})))
+        ts = char(base.(f{1}));
+        return;
+    end
+end
+ts = did2.convert.migrationTime();
+end
+
 function f = factOf(d)
 f = struct('id', '', 'chain', {{}}, 'names', {{}}, 'targets', {{}}, 'type', [], 'relation', []);
 try
