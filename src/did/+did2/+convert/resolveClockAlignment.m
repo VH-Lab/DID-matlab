@@ -40,7 +40,9 @@ function [result, report] = resolveClockAlignment(result, options)
 %       alignment ([a clock fact has one home]) its device relation states it
 %       (identical clocks), so the alignment epochMint folded from a v1
 %       syncrule_mapping leaves the batch and that mapping is listed in
-%       result.not_migrated; a synchronization file alignment stays.
+%       result.not_migrated; a synchronization file alignment stays, in the
+%       direction its file states: its exact reverse likewise leaves ([a
+%       measured alignment is stored in one direction]).
 %
 %   WHAT IT READS AND WRITES (tools/batch_pass_order.py derives and checks the
 %   pass order from these; [migration reliability practices] (c), Jess Haley,
@@ -131,6 +133,13 @@ report = struct( ...
     'clock_alignments_shared_file_not_migrated', 0, ...
     'clock_alignments_shared_file_kept_not_identity', 0, ...
     'clock_alignments_relation_not_found',  0, ...
+    ... % [a measured alignment is stored in one direction]: the
+    ... % synchronization file alignments, the reverses that leave (each the
+    ... % exact inverse of its forward) and those kept (no forward, or not
+    ... % its inverse)
+    'clock_alignments_sync_file_seen',      0, ...
+    'clock_alignments_reverse_not_migrated', 0, ...
+    'clock_alignments_reverse_kept',        0, ...
     'ran',                          false);
 result.clock_alignment_fold = report;
 
@@ -228,6 +237,15 @@ for k = find(shared)
         'reason', reason, 'decision', SHARED_FILE_DECISION()); %#ok<AGROW>
     drop(k) = true;
 end
+[backward, report] = reverseAlignments(docs, classes, docId, ~drop, report);
+for k = find(backward)
+    reason = ['the reverse of a measured alignment: it is stored once, in the ' ...
+        'direction its synchronization file states'];
+    did2.convert.migrationReport('notMigrated', docId{k}, 'syncrule_mapping', reason);
+    rows(end+1) = struct('id', docId{k}, 'class_name', 'syncrule_mapping', ...
+        'reason', reason, 'decision', ONE_DIRECTION_DECISION()); %#ok<AGROW>
+    drop(k) = true;
+end
 if ~any(drop)
     return;
 end
@@ -238,6 +256,10 @@ else
 end
 result.migrated = docs(~drop);
 result.summary = recountSummary(result);
+end
+
+function d = ONE_DIRECTION_DECISION()
+d = '[a measured alignment is stored in one direction] (Jess Haley, 2026-12-19)';
 end
 
 function d = SHARED_FILE_DECISION()
@@ -351,7 +373,14 @@ end
 
 function tf = isIdentity(b)
 % the alignment's polynomial is slope 1 (power 1) and intercept 0 (power 0)
-tf = false;
+m = linearOf(b);
+tf = ~isempty(m) && m(1) == 1 && m(2) == 0;
+end
+
+function m = linearOf(b)
+% [scale shift]: the alignment's power-1 and power-0 coefficients ([] for any
+% other polynomial, or one that cannot be read)
+m = [];
 v = [];
 try
     % the value cell where the loaded schema keeps it (either layout)
@@ -376,10 +405,101 @@ try
     pw = arrayfun(@(e) double(e.power), c);
     nm = arrayfun(@(e) double(e.numeric(1)), c);
 catch
-    return;   % an entry with no power or no number: not shown to be the identity
+    return;   % an entry with no power or no number
 end
-tf = sum(pw == 1) == 1 && sum(pw == 0) == 1 ...
-    && nm(pw == 1) == 1 && nm(pw == 0) == 0;
+if sum(pw == 1) ~= 1 || sum(pw == 0) ~= 1
+    return;
+end
+m = [nm(pw == 1) nm(pw == 0)];
+end
+
+function [reverse, report] = reverseAlignments(docs, classes, docId, keep, report)
+%REVERSEALIGNMENTS The measured alignments stated a second time, backwards.
+%
+%   VH-Lab/DID-matlab#707; did-schema did_v2_go_forward_class_audit.md, Jess
+%   Haley, 2026-12-19 [a measured alignment is stored in one direction]: "a
+%   measured alignment is stored once, in the direction its synchronization
+%   file states (daqsystem1 -> daqsystem2); the reverse is not migrated and
+%   its v1 id is an accepted loss under [a rebuilt document may lose its
+%   id]; NDI inverts when it needs the other direction". REVERSE(k) is true
+%   for each `clock_alignment` (KEEP(k) true: not already leaving) whose
+%   device relation is a synchronization file alignment (EMPTY:0000558,
+%   child daqsystem1's device, parent daqsystem2's), whose input time is
+%   owned by the relation's PARENT, and for which the batch holds the
+%   forward alignment: the same two times swapped, under the same relation,
+%   whose mapping it is the exact inverse of (scale 1/s, shift -t/s, to
+%   1e-12 relative). A reverse with no forward, or that is not the forward's
+%   inverse, is kept and counted: a measured value is never dropped. Soph:
+%   348 alignments, 174 pairs, every reverse the exact inverse (v1 JSON,
+%   2026-12-19).
+reverse = false(1, numel(docs));
+idx = find(strcmp(classes, 'clock_alignment') & keep);
+if isempty(idx)
+    return;
+end
+relIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = find(strcmp(classes, 'directed_relation'))
+    if ~isempty(docId{k}); relIdx(docId{k}) = k; end
+end
+docIdx = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for k = 1:numel(docs)
+    if ~isempty(docId{k}); docIdx(docId{k}) = k; end
+end
+rows = struct('k', {}, 'rel', {}, 'in', {}, 'out', {}, 'm', {}, 'backward', {});
+for k = idx
+    b = docs{k}.toStruct();
+    relId = depValue(b, 'device_alignment_id');
+    if isempty(relId) || ~isKey(relIdx, relId)
+        continue;
+    end
+    rel = docs{relIdx(relId)}.toStruct();
+    if ~strcmp(methodTermNode(rel), 'EMPTY:0000558')
+        continue;
+    end
+    report.clock_alignments_sync_file_seen = report.clock_alignments_sync_file_seen + 1;
+    in = depValue(b, 'input_id');
+    out = depValue(b, 'output_id');
+    owner = timeOwner(docs, docIdx, in);
+    rows(end+1) = struct('k', k, 'rel', relId, 'in', in, 'out', out, ...
+        'm', linearOf(b), 'backward', ~isempty(owner) ...
+        && strcmp(owner, depValue(rel, 'parent_id'))); %#ok<AGROW>
+end
+for r = find([rows.backward])
+    R = rows(r);
+    fwd = find(strcmp({rows.rel}, R.rel) & strcmp({rows.in}, R.out) ...
+        & strcmp({rows.out}, R.in) & ~[rows.backward]);
+    if numel(fwd) == 1 && isInverse(rows(fwd).m, R.m)
+        reverse(R.k) = true;
+        report.clock_alignments_reverse_not_migrated = ...
+            report.clock_alignments_reverse_not_migrated + 1;
+    else
+        report.clock_alignments_reverse_kept = report.clock_alignments_reverse_kept + 1;
+    end
+end
+end
+
+function o = timeOwner(docs, docIdx, id)
+% the device that owns the time ID: its clock_owner_id (the time model), or
+% its referent_id (a relative_time_reference); '' when the batch lacks it
+o = '';
+if isempty(id) || ~isKey(docIdx, id)
+    return;
+end
+t = docs{docIdx(id)}.toStruct();
+o = depValue(t, 'clock_owner_id');
+if isempty(o)
+    o = depValue(t, 'referent_id');
+end
+end
+
+function tf = isInverse(f, r)
+% R maps back what F maps: R = [1/s, -t/s] for F = [s, t]
+tf = numel(f) == 2 && numel(r) == 2 && f(1) ~= 0;
+if ~tf
+    return;
+end
+want = [1 / f(1), -f(2) / f(1)];
+tf = all(abs(r - want) <= 1e-12 * max(1, abs(want)));
 end
 
 function out = unionRows(a, b)

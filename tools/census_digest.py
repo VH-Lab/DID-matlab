@@ -1229,6 +1229,11 @@ POST_PASSES = [
         ("clock_alignments_shared_file_not_migrated", "  shared recording file: NOT MIGRATED (relation states it)"),
         ("clock_alignments_shared_file_kept_not_identity", "  shared recording file but not the identity: KEPT"),
         ("clock_alignments_relation_not_found", "  device relation not in the batch: KEPT"),
+        # [a measured alignment is stored in one direction] (Jess Haley
+        # 2026-12-19): READ `clock_alignments_sync_file_seen` beside the two
+        ("clock_alignments_sync_file_seen", "synchronization file clock_alignment documents seen"),
+        ("clock_alignments_reverse_not_migrated", "  reverse, the exact inverse of its forward: NOT MIGRATED"),
+        ("clock_alignments_reverse_kept", "  reverse with no forward, or not its inverse: KEPT"),
     ]),
 ]
 

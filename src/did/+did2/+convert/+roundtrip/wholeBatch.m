@@ -315,6 +315,8 @@ notMigrated = notMigratedIds(result);
 % an accepted loss's PATHSOF may ask whether an id a v1 document names was
 % not migrated by a decision (releasedMetadataReaderEdges)
 ctx.not_migrated = notMigrated;
+% which decision listed each (an id loss is credited to its own decision)
+ctx.not_migrated_decision = notMigratedDecisions(result);
 passBody = passthroughBodies(result);
 passOutputs = batchPassOutputs(result);
 
@@ -408,8 +410,9 @@ for r = 1:numel(rows)
         report.ids_released = report.ids_released + 1;
         report.ids_released_by_class = bump(report.ids_released_by_class, cls);
         released = true;
-    elseif ~isempty(acceptedIdLoss(accepted, cls, listed)) && ~isKey(idReferenced, row.id)
-        a = acceptedIdLoss(accepted, cls, listed);
+    elseif ~isempty(acceptedIdLoss(accepted, cls, listed, listedDecision(ctx, row.id))) ...
+            && ~isKey(idReferenced, row.id)
+        a = acceptedIdLoss(accepted, cls, listed, listedDecision(ctx, row.id));
         report.ids_accepted_lost = report.ids_accepted_lost + 1;
         report.ids_accepted_lost_by_class = bump(report.ids_accepted_lost_by_class, cls);
         report = noteAccepted(report, a, row.id, cls, '(the v1 id)');
@@ -891,6 +894,16 @@ a(end+1) = struct('name', 'clock fact stated by its shared file relation', ...
     'classes', {{'syncrule_mapping'}}, 'paths', {{'base.id'}}, ...
     'id', true, 'when', [], 'listed', true, 'pathsOf', [], ...
     'ignoreReferrers', {{}});
+% [a measured alignment is stored in one direction] (VH-Lab/DID-matlab#707;
+% Jess Haley, 2026-12-19): "the reverse is not migrated and its v1 id is an
+% accepted loss under [a rebuilt document may lose its id]; NDI inverts when
+% it needs the other direction". LISTED: only a mapping
+% did2.convert.resolveClockAlignment recorded under this decision.
+a(end+1) = struct('name', 'reverse of a measured clock alignment', ...
+    'decision', '[a measured alignment is stored in one direction] (Jess Haley, 2026-12-19)', ...
+    'classes', {{'syncrule_mapping'}}, 'paths', {{'base.id'}}, ...
+    'id', true, 'when', [], 'listed', true, 'pathsOf', [], ...
+    'ignoreReferrers', {{}});
 % [PRED rigs settled] (1) (Jess Haley, 2026-12-11): the v1 `RayoLabStims`
 % metadata reader, "which reads nothing from disk and returns
 % `struct('stimid', 1)`, keeps no id under [a rebuilt document may lose its
@@ -1189,6 +1202,34 @@ end
 tf = sameCurie(node, 'schema:copyrightYear');
 end
 
+function d = listedDecision(ctx, id)
+% the decision RESULT.not_migrated lists ID under ('' when none)
+d = '';
+if isstruct(ctx) && isfield(ctx, 'not_migrated_decision') && isKey(ctx.not_migrated_decision, id)
+    d = ctx.not_migrated_decision(id);
+end
+end
+
+function m = notMigratedDecisions(result)
+% v1 id -> the decision RESULT.not_migrated lists it under ('' when the row
+% names none)
+m = containers.Map('KeyType', 'char', 'ValueType', 'char');
+if ~isfield(result, 'not_migrated') || ~isstruct(result.not_migrated)
+    return;
+end
+for k = 1:numel(result.not_migrated)
+    r = result.not_migrated(k);
+    if ~isfield(r, 'id') || isempty(r.id)
+        continue;
+    end
+    d = '';
+    if isfield(r, 'decision') && ~isempty(r.decision)
+        d = char(r.decision);
+    end
+    m(char(r.id)) = d;
+end
+end
+
 function m = notMigratedIds(result)
 % v1 id -> true for each source RESULT.not_migrated lists (NOT MIGRATED BY A
 % DECISION)
@@ -1294,10 +1335,23 @@ end
 tf = hasKind;
 end
 
-function a = acceptedIdLoss(accepted, cls, listed)
+function a = acceptedIdLoss(accepted, cls, listed, decision)
 % the accepted loss that lets a source of class CLS lose its own v1 id ([] if
-% none); one marked LISTED only when the source is (LISTED true)
+% none); one marked LISTED only when the source is (LISTED true). DECISION,
+% when given, is the decision RESULT.not_migrated lists the source under: a
+% listed loss of that decision is taken first (two decisions list sources
+% of one class: [a clock fact has one home], [a measured alignment is
+% stored in one direction])
 a = [];
+if nargin > 3 && listed && ~isempty(decision)
+    for k = 1:numel(accepted)
+        if accepted(k).listed && accepted(k).id && any(strcmp(accepted(k).classes, cls)) ...
+                && strcmp(accepted(k).decision, decision)
+            a = accepted(k);
+            return;
+        end
+    end
+end
 for k = 1:numel(accepted)
     if accepted(k).listed && ~listed
         continue;
@@ -1377,13 +1431,14 @@ for r = 1:numel(rows)
     cls = row.class_name;
     if isempty(cls); cls = v1ClassName(v1); end
     id = v1Id(v1);
-    if isempty(id) || isempty(acceptedIdLoss(accepted, cls, isKey(notMigrated, id)))
+    if isempty(id) || isempty(acceptedIdLoss(accepted, cls, isKey(notMigrated, id), ...
+            listedDecision(ctx, id)))
         continue;
     end
     ids{end+1} = id; %#ok<AGROW>
     classes{end+1} = cls; %#ok<AGROW>
     owners(end+1) = row.input_index; %#ok<AGROW>
-    a = acceptedIdLoss(accepted, cls, isKey(notMigrated, id));
+    a = acceptedIdLoss(accepted, cls, isKey(notMigrated, id), listedDecision(ctx, id));
     if a.listed; losses{end+1} = a.name; else; losses{end+1} = ''; end %#ok<AGROW>
     ignores{end+1} = a.ignoreReferrers; %#ok<AGROW>
 end

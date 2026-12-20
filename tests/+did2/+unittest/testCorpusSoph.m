@@ -33,9 +33,33 @@ if ~sophTestEnabled()
          'skipping the ~446 MB Soph corpus discovery test. ', ...
          'Set DID_RUN_SOPH_TEST=1 (or true) to enable.']);
 end
-did2.unittest.helpers.runCorpusDiscovery(testCase, 'Soph', ...
+[~, result] = did2.unittest.helpers.runCorpusDiscovery(testCase, 'Soph', ...
     'https://ndi-programming-development.s3.us-east-1.amazonaws.com/Soph.zip', ...
     'Soph');
+% [a measured alignment is stored in one direction] (Jess Haley, 2026-12-19;
+% VH-Lab/DID-matlab#707). MEASURED on Soph.zip (v1 JSON, 2026-12-19): 348
+% syncrule_mappings, 174 epoch pairs between vhintan and vhvis_spike2, each
+% stated both ways, every reverse the exact inverse of its forward (174 of
+% 174). A shard holds whole sessions (tools/shard_corpus.py), so in every
+% shard each synchronization file alignment's reverse leaves and its
+% forward stays: half of them, none kept as a reverse.
+rep = result.clock_alignment_fold;
+nAlign = 0;
+for k = 1:numel(result.migrated)
+    if strcmp(result.migrated{k}.className(), 'clock_alignment')
+        nAlign = nAlign + 1;
+    end
+end
+fprintf(['  Soph measured alignments: %d synchronization file seen, %d reverse(s) ' ...
+    'not migrated, %d reverse(s) kept; %d clock_alignment(s) at the end\n'], ...
+    rep.clock_alignments_sync_file_seen, rep.clock_alignments_reverse_not_migrated, ...
+    rep.clock_alignments_reverse_kept, nAlign);
+verifyEqual(testCase, rep.clock_alignments_reverse_kept, 0, ...
+    'a Soph reverse alignment was kept (no forward, or not its exact inverse)');
+verifyEqual(testCase, 2 * rep.clock_alignments_reverse_not_migrated, ...
+    rep.clock_alignments_sync_file_seen, 'not every Soph pair kept exactly one direction');
+verifyEqual(testCase, nAlign, rep.clock_alignments_sync_file_seen ...
+    - rep.clock_alignments_reverse_not_migrated, 'the forward alignments are what is left');
 end
 
 function tf = sophTestEnabled()
