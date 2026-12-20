@@ -1,7 +1,11 @@
 function tests = testSqliteDbVersions
 % testSqliteDbVersions - did2.database.sqlitedb's versions, retractions,
 %   releases and erasure (did-schema docs/plans/did_v2_go_forward_class_audit.md,
-%   Jess Haley, 2026-12-18 [documents are versioned]; did-schema #420).
+%   Jess Haley, 2026-12-18 [documents are versioned]; did-schema #420); and
+%   the two database pieces the writer needs ([v2 writer design], 2026-12-18;
+%   did-schema docs/plans/did_v2_writer_spec.md sections 7.3 and 10):
+%   commitBatch (adds, new versions and retractions in one transaction) and
+%   createRelease refusing staged terms (stagedTermsInUse).
 %
 %   setupOnce copies the minimal fixture schema (tests/+did2/fixtures/
 %   schema_minimal) twice: as it is (a schema whose root declares no version,
@@ -340,6 +344,186 @@ verifyFalse(testCase, db.has(id));
 h = db.history(id);
 verifyEqual(testCase, [h.version], 1);
 verifyEqual(testCase, db.getAt(id, 1).get('value'), 'a1');
+end
+
+% ---- one transaction for a mixed batch (writer spec section 7.3) ----
+
+function testABatchWritesAddsVersionsAndRetractionsTogether(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+b = demoA('bob', 'b1');
+db.add({a, b});
+ida = did2.document.idOf(a);
+idb = did2.document.idOf(b);
+c = demoA('carol', 'c1');
+rep = db.commitBatch({c}, ...
+    struct('doc', a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'typo', 'By', 'tester'), ...
+    struct('id', idb, 'BasedOn', 1, 'Reason', 'wrong animal'));
+verifyEqual(testCase, [rep.adds rep.updates rep.retracts], [1 1 1], 'denominators first');
+verifyTrue(testCase, rep.committed);
+verifyEmpty(testCase, rep.refusals);
+verifyEqual(testCase, {rep.written.operation}, {'add', 'update', 'retract'});
+verifyEqual(testCase, {rep.written.id}, {did2.document.idOf(c), ida, idb});
+verifyEqual(testCase, [rep.written.version], [1 2 2]);
+verifyEqual(testCase, rep.validated, 1);
+verifyEqual(testCase, db.count(), 3);
+verifyEqual(testCase, db.get(ida).get('value'), 'a2');
+verifyEqual(testCase, db.get(ida).get('version_by'), 'tester');
+verifyEqual(testCase, db.getAt(ida, 1).get('value'), 'a1');
+verifyEqual(testCase, {db.history(ida).operation}, {'add', 'update'});
+verifyEqual(testCase, {db.history(idb).operation}, {'add', 'retract'});
+verifyTrue(testCase, db.get(idb).get('retracted'));
+verifyEmpty(testCase, db.search(did2.query('value', 'exact_string', 'b1')), ...
+    'a retraction written in a batch is hidden from searches as retract''s is');
+% the methods that write one document are unchanged
+db.update(db.get(ida).set('value', 'a3'), 'BasedOn', 2, 'Reason', 'again');
+verifyEqual(testCase, db.currentVersion(ida), 3);
+end
+
+function testABatchWithAnyRefusalWritesNothing(testCase)
+% every refusal is listed, checked before anything is written; nothing of
+% the batch is stored
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+b = demoA('bob', 'b1');
+db.add({a, b});
+ida = did2.document.idOf(a);
+idb = did2.document.idOf(b);
+db.update(a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'first edit');
+c = demoA('carol', 'c1');
+ups = struct('doc', {a.set('value', 'late'), b.set('value', 'b2')}, ...
+    'BasedOn', {1, 1}, 'Reason', {'read version 1', ''});
+rets = struct('id', {idb}, 'BasedOn', {1}, 'Reason', {'withdrawn'});
+rep = db.commitBatch({c, b}, ups, rets);
+verifyFalse(testCase, rep.committed);
+verifyEmpty(testCase, rep.written);
+codes = {rep.refusals.code};
+verifyTrue(testCase, ismember('did2:database:exists', codes), 'b is already stored');
+verifyTrue(testCase, ismember('did2:database:staleVersion', codes), 'a is at version 2');
+verifyTrue(testCase, ismember('did2:database:duplicateInBatch', codes), 'b is given three times');
+verifyTrue(testCase, ismember('did2:database:noReason', codes), 'b''s update has no reason');
+stale = rep.refusals(strcmp(codes, 'did2:database:staleVersion'));
+verifyEqual(testCase, {stale.list, stale.index, stale.id}, {'update', 1, ida});
+verifyFalse(testCase, db.has(did2.document.idOf(c)), 'the add was not written');
+verifyEqual(testCase, db.currentVersion(ida), 2);
+verifyEqual(testCase, db.get(ida).get('value'), 'a2');
+verifyEqual(testCase, db.currentVersion(idb), 1);
+verifyFalse(testCase, isfield(db.get(idb).toStruct(), 'retracted') && db.get(idb).get('retracted'));
+verifyEqual(testCase, db.count(), 2);
+end
+
+function testABatchRefusedInsideTheTransactionIsRolledBack(testCase)
+% a refusal only the write can raise (here: the second add fails
+% validation, after the first add is written; the update and the retraction
+% pass every check) rolls back the whole batch
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+b = demoA('bob', 'b1');
+db.add({a, b});
+ida = did2.document.idOf(a);
+idb = did2.document.idOf(b);
+good = demoA('carol', 'c1');
+bad = demoA('dave', 'd1');
+bad = bad.set('session_id', '');   % mustBeNonEmpty in base.json
+rep = db.commitBatch({good, bad}, ...
+    struct('doc', a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'edit'), ...
+    struct('id', idb, 'BasedOn', 1, 'Reason', 'withdrawn'));
+verifyFalse(testCase, rep.committed);
+verifyNumElements(testCase, rep.refusals, 1);
+verifyEqual(testCase, rep.refusals(1).list, 'add');
+verifyEqual(testCase, rep.refusals(1).index, 2);
+verifyEqual(testCase, rep.refusals(1).code, 'did2:validation:emptyField');
+verifyFalse(testCase, db.has(did2.document.idOf(good)));
+verifyFalse(testCase, db.has(did2.document.idOf(bad)));
+verifyEqual(testCase, db.currentVersion(ida), 1);
+verifyEqual(testCase, db.get(ida).get('value'), 'a1');
+verifyNumElements(testCase, db.history(ida), 1, 'no version was kept');
+verifyEqual(testCase, db.currentVersion(idb), 1);
+verifyEqual(testCase, db.count(), 2);
+% the same batch with the bad add left out commits
+rep = db.commitBatch({good}, ...
+    struct('doc', a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'edit'), ...
+    struct('id', idb, 'BasedOn', 1, 'Reason', 'withdrawn'));
+verifyTrue(testCase, rep.committed);
+verifyEqual(testCase, db.count(), 3);
+end
+
+function testABatchRefusesWhatRetractAndUpdateRefuse(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add(a);
+id = did2.document.idOf(a);
+db.retract(id, 'BasedOn', 1, 'Reason', 'withdrawn');
+v1 = makeV1Body('aaaa1111bbbb2222_versionsv1_00003');
+db.add(did2.document(v1));
+rep = db.commitBatch({}, [], struct('id', {id, v1.base.id, 'nosuchid'}, ...
+    'BasedOn', {2, 1, 1}, 'Reason', {'twice', 'v1', 'missing'}));
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, {rep.refusals.code}, {'did2:database:retracted', ...
+    'did2:database:v1NotVersioned', 'did2:database:missingDocument'});
+rep = db.commitBatch({}, struct('doc', a.set('value', 'x'), 'Reason', 'no base'), []);
+verifyEqual(testCase, {rep.refusals.code}, {'did2:database:noBasedOn'});
+verifyError(testCase, @() db.commitBatch({}, struct('id', id), []), 'did2:database:badBatch');
+rep = db.commitBatch();
+verifyTrue(testCase, rep.committed, 'an empty batch writes nothing and refuses nothing');
+verifyEqual(testCase, [rep.adds rep.updates rep.retracts], [0 0 0]);
+end
+
+% ---- a release refuses staged terms (writer spec section 10) ----
+
+function testAReleaseRefusesStagedTerms(testCase)
+db = testCase.TestData.db;
+plain = demoA('alice', 'a1');
+staged = demoA('bob', 'b1');
+staged = staged.set('multiscales', struct('node', '', 'name', 'my new technique'));
+withdrawn = demoA('carol', 'c1');
+withdrawn = withdrawn.set('multiscales', struct('node', '', 'name', 'withdrawn label'));
+db.add({plain, staged, withdrawn}, 'Validate', false);
+ids = did2.document.idOf(staged);
+idw = did2.document.idOf(withdrawn);
+db.retract(idw, 'BasedOn', 1, 'Reason', 'withdrawn', 'Validate', false);
+st = db.stagedTermsInUse();
+verifyEqual(testCase, st.documents, 3, 'denominator first');
+verifyEqual(testCase, st.scanned, 2);
+verifyEqual(testCase, st.retracted, 1, 'a retracted document does not hold a term for a release');
+verifyEqual(testCase, st.v1_not_scanned, 0);
+verifyNumElements(testCase, st.uses, 1);
+verifyEqual(testCase, st.uses(1).id, ids);
+verifyEqual(testCase, st.uses(1).name, 'my new technique');
+verifyTrue(testCase, contains(st.uses(1).path, 'multiscales'));
+verifyEqual(testCase, st.uses(1).registry, 'no term registry', ...
+    'the fixture schema has no term registry');
+verifyEqual(testCase, st.terms(1).documents, 1);
+verifyEqual(testCase, st.terms(1).ids, {ids});
+verifyError(testCase, @() db.createRelease('v1.0'), 'did2:database:stagedTerms');
+verifyEmpty(testCase, db.releases(), 'a refused release records nothing');
+try
+    db.createRelease('v1.0');
+catch err
+    verifyTrue(testCase, contains(err.message, 'my new technique'));
+    verifyTrue(testCase, contains(err.message, ids));
+    verifyFalse(testCase, contains(err.message, 'withdrawn label'));
+end
+% the term registered: the document written again with its node
+cur = db.get(ids);
+db.update(cur.set('multiscales', struct('node', 'EMPTY:0009999', 'name', 'my new technique')), ...
+    'BasedOn', 1, 'Reason', 'staged term my new technique registered as EMPTY:0009999', ...
+    'Validate', false);
+verifyEmpty(testCase, db.stagedTermsInUse().uses);
+rep = db.createRelease('v1.0');
+verifyEqual(testCase, rep.documents, 3);
+end
+
+function testAStagedTermInACarriedV1DocumentDoesNotBlockARelease(testCase)
+db = testCase.TestData.db;
+v1 = makeV1Body('aaaa1111bbbb2222_versionsv1_00004');
+v1.demoArray.axes = struct('node', '', 'name', 'v1 label');
+db.add(did2.document(v1));
+st = db.stagedTermsInUse();
+verifyEqual(testCase, [st.documents st.scanned st.v1_not_scanned], [1 0 1]);
+verifyEmpty(testCase, st.uses);
+rep = db.createRelease('r');
+verifyEqual(testCase, rep.documents, 1);
 end
 
 % ---- helpers ----

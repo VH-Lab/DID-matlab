@@ -83,6 +83,13 @@ classdef sqlitedb < handle
     %   a row to `erasures`. remove is unchanged (the draft-stage delete):
     %   it leaves an id's kept versions in place. Only v2 documents are
     %   versioned; a carried did_v1 document is refused by update and retract.
+    %   commitBatch writes adds, new versions and retractions in ONE
+    %   transaction, each with the refusals of add, update and retract, and
+    %   writes nothing when any is refused (did-schema
+    %   docs/plans/did_v2_writer_spec.md section 7.3). createRelease refuses
+    %   while a current, not retracted v2 document holds a staged term
+    %   ({node: "", name: <label>}; stagedTermsInUse lists them; [v2 writer
+    %   design], Jess Haley, 2026-12-18; writer spec section 10).
     %
     %   QUERYING BY MEMBERSHIP (Proposed (not decided); did-schema #414, step
     %   6): `did2.query('', 'member_of_session', SID)` matches the documents
@@ -1457,20 +1464,7 @@ classdef sqlitedb < handle
                 opts.By {mustBeTextScalar} = ''
                 opts.Validate (1,1) logical = true
             end
-            [id, vCur, sCur] = obj.checkVersionedWrite(doc, opts.BasedOn, opts.Reason, 'An update', false);
-            s = doc.toStruct();
-            if did2.schema.isV1Stamp(s, 'Explicit', true)
-                error('did2:database:v1NotVersioned', ...
-                    'The new version of "%s" is a did_v1 document; only v2 documents are versioned.', id);
-            end
-            if ~strcmp(char(did2.document(s).className()), char(did2.document(sCur).className()))
-                error('did2:database:classChanged', ...
-                    ['The new version of "%s" is a %s; the stored document is a %s. A ' ...
-                     'version keeps its class.'], id, did2.document(s).className(), ...
-                    did2.document(sCur).className());
-            end
-            if isfield(s, 'retracted'); s = rmfield(s, 'retracted'); end
-            s = did2.database.sqlitedb.stampVersion(s, vCur + 1, opts.Reason, opts.By);
+            [s, id] = obj.checkedUpdateBody(doc, opts.BasedOn, opts.Reason, opts.By);
             obj.newVersion(id, s, opts);
             doc = obj.get(id);
         end
@@ -1498,6 +1492,213 @@ classdef sqlitedb < handle
             s.retracted = true;
             obj.newVersion(id, s, opts);
             doc = obj.get(id);
+        end
+
+        function report = commitBatch(obj, adds, updates, retracts, opts)
+            % commitBatch - adds, new versions and retractions in ONE
+            % transaction: all of them, or nothing.
+            %
+            %   REPORT = db.commitBatch(ADDS, UPDATES, RETRACTS) writes, in
+            %   one database transaction ([v2 writer design], Jess Haley,
+            %   2026-12-18: every call "commits all or nothing"; did-schema
+            %   docs/plans/did_v2_writer_spec.md section 7.3):
+            %     ADDS      what add takes: a did2.document, a cell array of
+            %               them, or {} for none;
+            %     UPDATES   a struct array (or a cell array of structs), one
+            %               per new version: `doc` (the did2.document, with
+            %               the id of a stored v2 document), `BasedOn`,
+            %               `Reason` and, optionally, `By`; [] or {} for none;
+            %     RETRACTS  the same with `id` (an id or a did2.document) in
+            %               place of `doc`; [] or {} for none.
+            %   Each entry gets the refusals of the method that writes it
+            %   alone: an add is refused when its id is already stored
+            %   (did2:database:exists) or it fails validation; an update has
+            %   update's refusals (noBasedOn, noReason, missingDocument,
+            %   v1NotVersioned, staleVersion: the optimistic-concurrency check
+            %   against the current version, classChanged); a retraction has
+            %   retract's (the same, and retracted). An id given more than
+            %   once in the batch is refused (did2:database:duplicateInBatch).
+            %   Every entry is checked before anything is written, so one
+            %   call lists every refusal it can see up front; a refusal that
+            %   only the write itself can raise (a validation failure, a
+            %   version moved by another writer since the check) rolls the
+            %   whole transaction back. ANY refusal writes nothing.
+            %
+            %   Refusals are RETURNED, not thrown (a malformed argument is
+            %   still an error, did2:database:badBatch). REPORT, denominators
+            %   first:
+            %     adds, updates, retracts   how many entries were given
+            %     committed                 true only when the transaction
+            %                               committed
+            %     refusals                  struct array: `list` ('add',
+            %                               'update' or 'retract'), `index`
+            %                               (in that list), `id`, `code`
+            %                               (the error identifier) and
+            %                               `message`
+            %     written                   struct array, one per document
+            %                               written when committed: `id`,
+            %                               `operation` ('add', 'update',
+            %                               'retract'), `version`
+            %     validated, v1_not_validated, not_validated_by_request
+            %                               add's counters, over ADDS
+            %   'Validate' as add's (it applies to every entry). add, update
+            %   and retract are unchanged.
+            arguments
+                obj
+                adds = {}
+                updates = []
+                retracts = []
+                opts.Validate (1,1) logical = true
+            end
+            obj.ensureConnection();
+            if isempty(adds)
+                addList = {};
+            else
+                addList = obj.normaliseDocList(adds);
+            end
+            ups = did2.database.sqlitedb.batchEntries(updates, 'doc', 'UPDATES');
+            rets = did2.database.sqlitedb.batchEntries(retracts, 'id', 'RETRACTS');
+            report = struct('adds', numel(addList), 'updates', numel(ups), ...
+                'retracts', numel(rets), 'committed', false, ...
+                'refusals', struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {}), ...
+                'written', struct('id', {}, 'operation', {}, 'version', {}), ...
+                'validated', 0, 'v1_not_validated', 0, 'not_validated_by_request', 0);
+
+            % 1. check every entry before anything is written
+            seen = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            addIds = cell(1, numel(addList));
+            for k = 1:numel(addList)
+                try
+                    addIds{k} = obj.requireId(addList{k}.toStruct());
+                catch err
+                    report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('add', k, '', err);
+                    continue;
+                end
+                report = did2.database.sqlitedb.noteBatchId(report, seen, 'add', k, addIds{k});
+                if obj.has(addIds{k})
+                    report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('add', k, addIds{k}, MException( ...
+                        'did2:database:exists', 'A document with id "%s" is already stored.', addIds{k}));
+                end
+            end
+            vers = struct('id', {}, 'list', {}, 'index', {}, 'doc', {}, 'basedOn', {});
+            for k = 1:numel(ups)
+                u = ups{k};
+                id = '';
+                try
+                    id = obj.coerceId(u.doc);
+                    report = did2.database.sqlitedb.noteBatchId(report, seen, 'update', k, id);
+                    s = obj.checkedUpdateBody(u.doc, u.BasedOn, u.Reason, u.By);
+                    vers(end+1) = struct('id', id, 'list', 'update', 'index', k, ...
+                        'doc', did2.document(s), 'basedOn', u.BasedOn); %#ok<AGROW>
+                catch err
+                    report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('update', k, id, err);
+                end
+            end
+            for k = 1:numel(rets)
+                r = rets{k};
+                id = '';
+                try
+                    id = obj.coerceId(r.id);
+                    report = did2.database.sqlitedb.noteBatchId(report, seen, 'retract', k, id);
+                    [~, vCur, s] = obj.checkVersionedWrite(id, r.BasedOn, r.Reason, 'A retraction', true);
+                    s = did2.database.sqlitedb.stampVersion(s, vCur + 1, r.Reason, r.By);
+                    s.retracted = true;
+                    vers(end+1) = struct('id', id, 'list', 'retract', 'index', k, ...
+                        'doc', did2.document(s), 'basedOn', r.BasedOn); %#ok<AGROW>
+                catch err
+                    report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('retract', k, id, err);
+                end
+            end
+            if ~isempty(report.refusals)
+                return;
+            end
+            total = numel(addList) + numel(vers);
+            if total == 0
+                report.committed = true;   % nothing to write; nothing refused
+                return;
+            end
+
+            % 2. the files of every document, checked before any is copied
+            addPlan = [];
+            verPlans = cell(1, numel(vers));
+            try
+                addPlan = obj.ingestPlan(addList);
+            catch err
+                report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('add', 0, '', err);
+            end
+            for k = 1:numel(vers)
+                try
+                    verPlans{k} = obj.ingestPlan({vers(k).doc});
+                catch err
+                    report.refusals(end+1) = did2.database.sqlitedb.batchRefusal(vers(k).list, vers(k).index, vers(k).id, err);
+                end
+            end
+            if ~isempty(report.refusals)
+                return;
+            end
+            allPlan = addPlan;
+            for k = 1:numel(verPlans)
+                allPlan = [allPlan, verPlans{k}]; %#ok<AGROW>
+            end
+            try
+                newlyCopied = obj.copyIngested(allPlan);
+            catch err
+                report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('batch', 0, '', err);
+                return;
+            end
+
+            % 3. one transaction
+            where = {'add', 0, ''};
+            counts = struct('validated', 0, 'v1_not_validated', 0, 'not_validated_by_request', 0);
+            written = report.written;
+            mksqlite(obj.dbid, 'BEGIN');
+            try
+                any_ = mksqlite(obj.dbid, 'SELECT EXISTS(SELECT 1 FROM derived_rows) AS e');
+                obj.derivedAny = logical(any_.e);
+                for k = 1:numel(addList)
+                    where = {'add', k, addIds{k}};
+                    how = obj.insertRows(addList{k}, opts.Validate);
+                    counts.(how) = counts.(how) + 1;
+                    written(end+1) = struct('id', addIds{k}, 'operation', 'add', ...
+                        'version', did2.database.sqlitedb.versionOfStruct(addList{k}.toStruct())); %#ok<AGROW>
+                end
+                where = {'add', 0, ''};
+                if ~isempty(addList)
+                    obj.insertFileRows(addPlan);
+                    obj.membershipOnAdd(addIds);
+                    obj.presentClassMap = [];
+                    obj.writesSinceCounts = obj.writesSinceCounts + numel(addList);
+                end
+                for k = 1:numel(vers)
+                    where = {vers(k).list, vers(k).index, vers(k).id};
+                    % optimistic concurrency, again inside the transaction:
+                    % another writer may have moved the version since step 1
+                    vNow = obj.currentRow(vers(k).id);
+                    if vNow ~= vers(k).basedOn
+                        error('did2:database:staleVersion', ...
+                            ['The %s of "%s" is based on version %d, but the current version ' ...
+                             'is %d: read the current version and write again.'], ...
+                            vers(k).list, vers(k).id, vers(k).basedOn, vNow);
+                    end
+                    obj.versionRows(vers(k).id, vers(k).doc, verPlans{k}, opts.Validate);
+                    written(end+1) = struct('id', vers(k).id, 'operation', vers(k).list, ...
+                        'version', vers(k).basedOn + 1); %#ok<AGROW>
+                end
+                mksqlite(obj.dbid, 'COMMIT');
+            catch err
+                try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                obj.deleteFiles(newlyCopied);
+                % the cached state the writes touched is re-read
+                obj.presentClassMap = [];
+                report.refusals(end+1) = did2.database.sqlitedb.batchRefusal(where{1}, where{2}, where{3}, err);
+                return;
+            end
+            obj.deleteIngestedOriginals(allPlan);
+            report.committed = true;
+            report.written = written;
+            report.validated = counts.validated;
+            report.v1_not_validated = counts.v1_not_validated;
+            report.not_validated_by_request = counts.not_validated_by_request;
         end
 
         function rows = history(obj, idOrDoc)
@@ -1583,6 +1784,80 @@ classdef sqlitedb < handle
             doc = did2.document.fromJSON(char(r(1).body), 'SchemaCache', obj.resolveSchemaCache());
         end
 
+        function report = stagedTermsInUse(obj)
+            % stagedTermsInUse - the staged terms the current documents hold.
+            %
+            %   REPORT = db.stagedTermsInUse() reads every current, not
+            %   retracted v2 document for a STAGED term: an object with a text
+            %   `node` that is empty and a text `name` that is not, the shape
+            %   a staged term is written in ({node: "", name: <label>};
+            %   did-schema docs/plans/did_v2_writer_spec.md section 10, and
+            %   did2.build.term('', name)). A release refuses while any is
+            %   held ([v2 writer design], Jess Haley, 2026-12-18: "a release
+            %   refuses staged terms"; createRelease).
+            %
+            %   REPORT, denominators first:
+            %     documents        how many documents are stored
+            %     scanned          how many were read (current, not
+            %                      retracted, not did_v1)
+            %     retracted        how many were not read: retracted
+            %     v1_not_scanned   how many were not read: carried did_v1
+            %                      documents (their fields are v1 fields,
+            %                      not v2 terms)
+            %     uses             struct array, one per staged term held:
+            %                      `id`, `path` (the JSON path in the body),
+            %                      `name`, `registry` (what the term registry
+            %                      holds under that name: 'staged' when it
+            %                      registers it with no node, 'registered as
+            %                      <node>' when it registers it with one,
+            %                      'not registered', or 'no term registry'
+            %                      when the loaded schema has none)
+            %     terms            struct array, one per distinct name:
+            %                      `name`, `registry`, `documents` (how many
+            %                      documents hold it), `ids`
+            %   One query; no body is decoded.
+            obj.ensureConnection();
+            v1 = '''did_v1''';
+            notV1 = ['COALESCE(json_extract(d.body, ''$.document_class.schema_version''), '''') <> ' v1];
+            notRetracted = 'd.id NOT IN (SELECT id FROM retracted_ids)';
+            n = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
+            nr = mksqlite(obj.dbid, ['SELECT COUNT(*) AS n FROM documents d WHERE NOT (' ...
+                notRetracted ')']);
+            nv1 = mksqlite(obj.dbid, ['SELECT COUNT(*) AS n FROM documents d WHERE ' ...
+                notRetracted ' AND NOT (' notV1 ')']);
+            ns = mksqlite(obj.dbid, ['SELECT COUNT(*) AS n FROM documents d WHERE ' ...
+                notRetracted ' AND ' notV1]);
+            rows = mksqlite(obj.dbid, ['SELECT d.id AS id, t.fullkey AS path, ' ...
+                'json_extract(t.value, ''$.name'') AS name ' ...
+                'FROM documents d, json_tree(d.body) t ' ...
+                'WHERE ' notRetracted ' AND ' notV1 ' AND t.type = ''object'' ' ...
+                'AND json_type(t.value, ''$.node'') = ''text'' ' ...
+                'AND TRIM(json_extract(t.value, ''$.node'')) = '''' ' ...
+                'AND json_type(t.value, ''$.name'') = ''text'' ' ...
+                'AND TRIM(json_extract(t.value, ''$.name'')) <> '''' ' ...
+                'ORDER BY d.rowid, t.id']);
+            ix = did2.schema.termIndex(obj.resolveSchemaCache().termRegistry);
+            uses = struct('id', {}, 'path', {}, 'name', {}, 'registry', {});
+            for k = 1:numel(rows)
+                name = char(rows(k).name);
+                uses(end+1) = struct('id', char(rows(k).id), 'path', char(rows(k).path), ...
+                    'name', name, 'registry', did2.database.sqlitedb.stagedRegistryNote(ix, name)); %#ok<AGROW>
+            end
+            terms = struct('name', {}, 'registry', {}, 'documents', {}, 'ids', {});
+            allNames = {uses.name};
+            names = unique(allNames, 'stable');
+            for k = 1:numel(names)
+                here = strcmp(allNames, names{k});
+                ids = unique({uses(here).id}, 'stable');
+                terms(end+1) = struct('name', names{k}, ...
+                    'registry', uses(find(here, 1)).registry, ...
+                    'documents', numel(ids), 'ids', {ids}); %#ok<AGROW>
+            end
+            report = struct('documents', double(n(1).n), 'scanned', double(ns(1).n), ...
+                'retracted', double(nr(1).n), 'v1_not_scanned', double(nv1(1).n), ...
+                'uses', uses, 'terms', terms);
+        end
+
         function report = createRelease(obj, name, opts)
             % createRelease - freeze the current documents as a named release.
             %
@@ -1591,6 +1866,12 @@ classdef sqlitedb < handle
             %   ones included (their current version is the retraction).
             %   'Note' is free text kept with it. A release is never changed;
             %   a name already used is refused (did2:database:releaseExists).
+            %   A release is refused while any current, not retracted v2
+            %   document holds a staged term (did2:database:stagedTerms; the
+            %   message names every term and the documents holding it;
+            %   stagedTermsInUse returns the same as data): [v2 writer
+            %   design], Jess Haley, 2026-12-18, "a release refuses staged
+            %   terms". Nothing is recorded then.
             %   REPORT: `release`, `documents` (the denominator), `created_at`.
             arguments
                 obj
@@ -1605,6 +1886,17 @@ classdef sqlitedb < handle
             at = did2.database.sqlitedb.utcNow();
             mksqlite(obj.dbid, 'BEGIN');
             try
+                % a release refuses staged terms ([v2 writer design], Jess
+                % Haley, 2026-12-18), read inside the transaction
+                st = obj.stagedTermsInUse();
+                if ~isempty(st.uses)
+                    error('did2:database:stagedTerms', ...
+                        ['Release "%s" is refused: %d current document(s) hold %d staged ' ...
+                         'term(s) (a term with a name and no node). Register each term and ' ...
+                         'write the documents again, then make the release. %s'], name, ...
+                        numel(unique({st.uses.id})), numel(st.terms), ...
+                        did2.database.sqlitedb.stagedTermsMessage(st));
+                end
                 n = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
                 n = double(n(1).n);
                 mksqlite(obj.dbid, ...
@@ -3153,45 +3445,80 @@ classdef sqlitedb < handle
             newDoc = did2.document(s);
             plan = obj.ingestPlan({newDoc});
             newlyCopied = obj.copyIngested(plan);
-            [vCur, ~, cur] = obj.currentRow(id);
             mksqlite(obj.dbid, 'BEGIN');
             try
-                mksqlite(obj.dbid, ['INSERT INTO document_versions(id, version, classname, ' ...
-                    'class_version, datestamp, body, body_hash, superseded_at) ' ...
-                    'VALUES(?, ?, ?, ?, ?, ?, ?, ?)'], id, vCur, char(cur(1).classname), ...
-                    char(cur(1).class_version), char(cur(1).datestamp), char(cur(1).body), ...
-                    char(cur(1).body_hash), did2.database.sqlitedb.utcNow());
-                mksqlite(obj.dbid, ['INSERT INTO version_files(doc_id, version, filename, uid, ' ...
-                    'location, location_type, ingested) SELECT doc_id, ?, filename, uid, ' ...
-                    'location, location_type, ingested FROM files WHERE doc_id = ?'], vCur, id);
-                before = obj.edgeTargetsOf({id});
-                any_ = mksqlite(obj.dbid, 'SELECT EXISTS(SELECT 1 FROM derived_rows) AS e');
-                obj.derivedAny = logical(any_.e);
-                if obj.derivedAny
-                    e = mksqlite(obj.dbid, ['SELECT document_id FROM depends_on ' ...
-                        'WHERE doc_id = ? AND name <> ''session_id'''], id);
-                    targets = {};
-                    if ~isempty(e); targets = cellfun(@char, {e.document_id}, 'UniformOutput', false); end
-                    obj.derivedInvalidate([{id}, targets]);
-                end
-                mksqlite(obj.dbid, 'DELETE FROM files WHERE doc_id = ?', id);
-                obj.insertRows(newDoc, opts.Validate, true);
-                obj.insertFileRows(plan);
-                after = obj.edgeTargetsOf({id});
-                obj.updateMembership([{id}, strcat('in:', unique([before, after]))]);
-                obj.presentClassMap = [];
-                obj.writesSinceCounts = obj.writesSinceCounts + 1;
+                obj.versionRows(id, newDoc, plan, opts.Validate);
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
                 obj.deleteFiles(newlyCopied);
                 rethrow(err);
             end
+            obj.deleteIngestedOriginals(plan);
+        end
+
+        function versionRows(obj, id, newDoc, plan, doValidate)
+            % The row-level writes of one new version, WITHOUT transaction
+            % control (the caller owns BEGIN/COMMIT: newVersion for one,
+            % commitBatch for a batch): the current row of ID and its file
+            % records move to the history, and NEWDOC (its version fields
+            % stamped) takes its place. PLAN is ingestPlan({NEWDOC}).
+            [vCur, ~, cur] = obj.currentRow(id);
+            mksqlite(obj.dbid, ['INSERT INTO document_versions(id, version, classname, ' ...
+                'class_version, datestamp, body, body_hash, superseded_at) ' ...
+                'VALUES(?, ?, ?, ?, ?, ?, ?, ?)'], id, vCur, char(cur(1).classname), ...
+                char(cur(1).class_version), char(cur(1).datestamp), char(cur(1).body), ...
+                char(cur(1).body_hash), did2.database.sqlitedb.utcNow());
+            mksqlite(obj.dbid, ['INSERT INTO version_files(doc_id, version, filename, uid, ' ...
+                'location, location_type, ingested) SELECT doc_id, ?, filename, uid, ' ...
+                'location, location_type, ingested FROM files WHERE doc_id = ?'], vCur, id);
+            before = obj.edgeTargetsOf({id});
+            any_ = mksqlite(obj.dbid, 'SELECT EXISTS(SELECT 1 FROM derived_rows) AS e');
+            obj.derivedAny = logical(any_.e);
+            if obj.derivedAny
+                e = mksqlite(obj.dbid, ['SELECT document_id FROM depends_on ' ...
+                    'WHERE doc_id = ? AND name <> ''session_id'''], id);
+                targets = {};
+                if ~isempty(e); targets = cellfun(@char, {e.document_id}, 'UniformOutput', false); end
+                obj.derivedInvalidate([{id}, targets]);
+            end
+            mksqlite(obj.dbid, 'DELETE FROM files WHERE doc_id = ?', id);
+            obj.insertRows(newDoc, doValidate, true);
+            obj.insertFileRows(plan);
+            after = obj.edgeTargetsOf({id});
+            obj.updateMembership([{id}, strcat('in:', unique([before, after]))]);
+            obj.presentClassMap = [];
+            obj.writesSinceCounts = obj.writesSinceCounts + 1;
+        end
+
+        function deleteIngestedOriginals(~, plan)
+            % Only once the documents are stored: delete_original.
             for k = 1:numel(plan)
                 if plan(k).ingest && plan(k).deleteOriginal && isfile(plan(k).location)
                     delete(plan(k).location);
                 end
             end
+        end
+
+        function [s, id] = checkedUpdateBody(obj, doc, basedOn, reason, by)
+            % update's checks and the body of its new version (shared with
+            % commitBatch): checkVersionedWrite, then a v2 document of the
+            % stored class; S is DOC's body with `retracted` dropped and the
+            % version fields of version N+1 stamped
+            [id, vCur, sCur] = obj.checkVersionedWrite(doc, basedOn, reason, 'An update', false);
+            s = doc.toStruct();
+            if did2.schema.isV1Stamp(s, 'Explicit', true)
+                error('did2:database:v1NotVersioned', ...
+                    'The new version of "%s" is a did_v1 document; only v2 documents are versioned.', id);
+            end
+            if ~strcmp(char(did2.document(s).className()), char(did2.document(sCur).className()))
+                error('did2:database:classChanged', ...
+                    ['The new version of "%s" is a %s; the stored document is a %s. A ' ...
+                     'version keeps its class.'], id, did2.document(s).className(), ...
+                    did2.document(sCur).className());
+            end
+            if isfield(s, 'retracted'); s = rmfield(s, 'retracted'); end
+            s = did2.database.sqlitedb.stampVersion(s, vCur + 1, reason, by);
         end
 
         function [id, vCur, s] = checkVersionedWrite(obj, target, basedOn, reason, what, refuseRetracted)
@@ -4185,6 +4512,106 @@ classdef sqlitedb < handle
             % 2026-12-18, did-schema did_v2_go_forward_class_audit.md); get,
             % history and the release reads still return them
             sql = ['(' whereSQL ') AND documents.id NOT IN (SELECT id FROM retracted_ids)'];
+        end
+
+        function entries = batchEntries(given, targetField, what)
+            % commitBatch's UPDATES or RETRACTS as a cell array of structs
+            % with TARGETFIELD ('doc' or 'id'), BasedOn (NaN when absent),
+            % Reason and By ('' when absent)
+            if isempty(given)
+                entries = {};
+                return;
+            end
+            if isstruct(given)
+                entries = arrayfun(@(e) e, reshape(given, 1, []), 'UniformOutput', false);
+            elseif iscell(given)
+                entries = reshape(given, 1, []);
+            else
+                error('did2:database:badBatch', ...
+                    '%s must be a struct array or a cell array of structs.', what);
+            end
+            for k = 1:numel(entries)
+                e = entries{k};
+                if ~isstruct(e) || ~isscalar(e) || ~isfield(e, targetField)
+                    error('did2:database:badBatch', ...
+                        'Entry %d of %s must be a struct with a `%s` field.', k, what, targetField);
+                end
+                if strcmp(targetField, 'doc') && ~(isa(e.doc, 'did2.document') && isscalar(e.doc))
+                    error('did2:database:badBatch', ...
+                        'Entry %d of %s: `doc` must be one did2.document.', k, what);
+                end
+                if ~isfield(e, 'BasedOn') || isempty(e.BasedOn); e.BasedOn = NaN; end
+                if ~isfield(e, 'Reason') || isempty(e.Reason); e.Reason = ''; end
+                if ~isfield(e, 'By') || isempty(e.By); e.By = ''; end
+                e.BasedOn = double(e.BasedOn);
+                e.Reason = char(e.Reason);
+                e.By = char(e.By);
+                entries{k} = e;
+            end
+        end
+
+        function r = batchRefusal(list, index, id, err)
+            % one row of commitBatch's `refusals`
+            r = struct('list', char(list), 'index', double(index), 'id', char(id), ...
+                'code', char(err.identifier), 'message', char(err.message));
+        end
+
+        function report = noteBatchId(report, seen, list, index, id)
+            % records ID in SEEN (a containers.Map, a handle), or a
+            % did2:database:duplicateInBatch refusal when it is already there
+            if isKey(seen, id)
+                first = seen(id);
+                report.refusals(end+1) = did2.database.sqlitedb.batchRefusal(list, index, id, ...
+                    MException('did2:database:duplicateInBatch', ...
+                    'Document "%s" is given more than once in this batch (first as %s %d).', ...
+                    id, first{1}, first{2}));
+            else
+                seen(id) = {list, index};
+            end
+        end
+
+        function v = versionOfStruct(s)
+            % a body's version, as versionSQL reads it: 1 when it states none
+            v = 1;
+            if isfield(s, 'version') && isnumeric(s.version) && isscalar(s.version)
+                v = double(s.version);
+            end
+        end
+
+        function note = stagedRegistryNote(ix, name)
+            % what the term registry IX holds under NAME, for stagedTermsInUse
+            if ~ix.present
+                note = 'no term registry';
+                return;
+            end
+            key = did2.schema.termNameKey(name);
+            if ~isKey(ix.byName, key)
+                note = 'not registered';
+                return;
+            end
+            e = ix.byName(key);
+            if isempty(strtrim(char(e.node)))
+                note = 'staged';
+            else
+                note = sprintf('registered as %s', char(e.node));
+            end
+        end
+
+        function msg = stagedTermsMessage(st)
+            % createRelease's refusal text: every staged term, the documents
+            % holding it (the first ten ids of each)
+            parts = cell(1, numel(st.terms));
+            for k = 1:numel(st.terms)
+                t = st.terms(k);
+                shown = t.ids(1:min(10, numel(t.ids)));
+                more = '';
+                if numel(t.ids) > numel(shown)
+                    more = sprintf(' and %d more', numel(t.ids) - numel(shown));
+                end
+                parts{k} = sprintf('"%s" (%s) in %d document(s): %s%s', t.name, t.registry, ...
+                    t.documents, strjoin(shown, ', '), more);
+            end
+            msg = strjoin(parts, '; ');
         end
 
         function sql = versionSQL(col)
