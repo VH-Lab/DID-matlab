@@ -1235,6 +1235,16 @@ POST_PASSES = [
         ("clock_alignments_reverse_not_migrated", "  reverse, the exact inverse of its forward: NOT MIGRATED"),
         ("clock_alignments_reverse_kept", "  reverse with no forward, or not its inverse: KEPT"),
     ]),
+    # [a probe nothing names states its session] (Jess Haley 2026-12-20,
+    # DID-matlab #706): READ `probes` and `named` beside `written`.
+    ("probe_session_participation", "did2.convert.unnamedProbeSessions", [
+        ("documents", "documents inspected  <- THE DENOMINATOR"),
+        ("probes", "probes (v1 elements migrated to a device entity)"),
+        ("named", "  named by a document: nothing added"),
+        ("stated", "  already participate in a session: nothing added"),
+        ("written", "  named by nothing: participates in WRITTEN"),
+        ("no_v1_session", "  named by nothing, no v1 session: nothing written"),
+    ]),
 ]
 
 

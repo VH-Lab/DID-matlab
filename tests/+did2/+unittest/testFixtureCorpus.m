@@ -1783,6 +1783,9 @@ result = did2.convert.resolveValidIntervals(result, ...
 % above, for the identical reason.
 result = did2.convert.resolveClockAlignment(result, ...
     'Validate', validate, 'TargetVersion', 'did_v2');
+% [a probe nothing names states its session] (Jess Haley, 2026-12-20): last,
+% as in runCorpusDiscovery and testCorpusPRED. CALLED BARE.
+result = did2.convert.unnamedProbeSessions(result, bodies);
 end
 
 function testSessionMembershipCheckOnTheFixtureCorpus(testCase)

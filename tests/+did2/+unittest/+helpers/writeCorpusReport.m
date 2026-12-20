@@ -560,6 +560,15 @@ end
 if isfield(result, 'image_label_consumption')
     report.image_label_consumption = result.image_label_consumption;
 end
+% `probe_session_participation` (Jess Haley, 2026-12-20 [a probe nothing names
+% states its session]). PERSISTED BECAUSE it is the record of which probes
+% were given a "participates in" relation by the migration rather than named
+% by a document: read `written` with `probes` and `named` beside it (a zero on
+% a corpus with no probes is not a zero on one whose probes are all named),
+% and `measured` false says nothing could be written on this schema.
+if isfield(result, 'probe_session_participation')
+    report.probe_session_participation = result.probe_session_participation;
+end
 if isfield(result, 'generic_file_fold')
     report.generic_file_fold = result.generic_file_fold;
 end

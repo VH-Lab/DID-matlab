@@ -222,6 +222,13 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   before a dated time, origin relation "precedes"). The kind and the `via`
 %   keep their names, `dated_manipulation` and `bare_date_manipulation`.
 %
+%   AN INGESTION MANIFEST ([a document that names an epoch is in its
+%   sessions], Jess Haley, 2026-12-20): an `ingestion_manifest` (an epoch's
+%   ingested file list) is in the sessions of the epoch its `epoch_id`
+%   names (VIA `epoch`), derived after the epochs (kind
+%   `ingestion_manifest`). No other class is placed by an `epoch_id` this
+%   way.
+%
 %   A SUPPORTING DOCUMENT ([a supporting document belongs to the sessions
 %   that use it]) has no membership of its own; it belongs to the sessions of
 %   the documents that use it: a method (or a pipeline, an entity: [a
@@ -382,6 +389,17 @@ end
 for kX = find(strcmp(kinds, 'relation'))
     if isVocab(docs(kX).relation, 'relation', 'included_in')
         includedIn(kX);
+    end
+end
+
+% 2a. an ingestion manifest: the sessions of the epoch it names ([a document
+% that names an epoch is in its sessions], Jess Haley, 2026-12-20: "an
+% ingestion_manifest is in the sessions of the epoch it names"; narrowly this
+% class)
+for kX = find(strcmp(kinds, 'ingestion_manifest') & compute)
+    epX = edgeTargets(docs(kX), 'epoch_id');
+    for iX = 1:numel(epX)
+        addSessions(kX, memOf(kX, lookupFor(kX, epX{iX})), 'epoch');
     end
 end
 
@@ -1308,6 +1326,8 @@ elseif any(strcmp(chain, 'migration'))
     kind = 'migration';
 elseif any(strcmp(chain, 'value')) && ~any(strcmp(chain, 'statement'))
     kind = 'value';
+elseif any(strcmp(chain, 'ingestion_manifest'))
+    kind = 'ingestion_manifest';
 else
     kind = 'other';
 end
@@ -1321,6 +1341,8 @@ switch kind
         s = 1;
     case 'epoch'
         s = 2;
+    case 'ingestion_manifest'
+        s = 2.5;   % after the epochs it reads
     case 'time_reference'
         s = 3;
     case 'interaction'
