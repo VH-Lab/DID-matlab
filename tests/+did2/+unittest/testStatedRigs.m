@@ -320,6 +320,59 @@ verifyFalse(testCase, any(strcmp(r.ids_lost_ids, 'map_1')), 'its id is not count
 verifyEqual(testCase, r.sources_not_migrated_by_decision, 1);
 end
 
+% [a measured alignment is stored in one direction] (VH-Lab/DID-matlab#707;
+% Jess Haley, 2026-12-19): "a measured alignment is stored once, in the
+% direction its synchronization file states (daqsystem1 -> daqsystem2); the
+% reverse is not migrated and its v1 id is an accepted loss under [a rebuilt
+% document may lose its id]; NDI inverts when it needs the other direction".
+
+function testTheReverseOfAMeasuredAlignmentIsNotMigrated(testCase)
+[bodies, times] = measuredPair([1.00000241750492 -4.33176506573082], []);
+r = resolveWithTimes(bodies, times);
+rep = r.clock_alignment_fold;
+verifyEqual(testCase, rep.clock_alignments_sync_file_seen, 2, 'the denominator');
+verifyEqual(testCase, rep.clock_alignments_reverse_not_migrated, 1);
+verifyEqual(testCase, rep.clock_alignments_reverse_kept, 0);
+fwd = byId(r, 'map_f');
+assertNotEmpty(testCase, fwd, 'the direction the file states (vhintan -> vhvis_spike2) stays');
+verifyEqual(testCase, did2.unittest.helpers.classKey(fwd), 'clock_alignment');
+verifyEmpty(testCase, byId(r, 'map_r'), 'the reverse is not migrated');
+assertTrue(testCase, isfield(r, 'not_migrated') && ~isempty(r.not_migrated));
+hit = strcmp({r.not_migrated.id}, 'map_r');
+assertEqual(testCase, nnz(hit), 1);
+verifyTrue(testCase, contains(r.not_migrated(hit).decision, ...
+    '[a measured alignment is stored in one direction]'));
+% the round trip credits the id to this decision, not to the shared file one
+w = did2.convert.roundtrip.wholeBatch(cellfun(@(b) jsondecode(jsonencode(b)), bodies, ...
+    'UniformOutput', false), r);
+acc = w.accepted_losses;
+h = strcmp({acc.source_id}, 'map_r');
+verifyGreaterThanOrEqual(testCase, nnz(h), 1, 'the reverse''s id is an accepted loss');
+verifyTrue(testCase, all(contains({acc(h).decision}, '[a measured alignment is stored in one direction]')));
+verifyFalse(testCase, any(strcmp(w.ids_lost_ids, 'map_r')));
+end
+
+function testAReverseThatIsNotTheExactInverseIsKept(testCase)
+% a measured value is never dropped: a reverse that does not map back what
+% its forward maps is kept, and counted
+[bodies, times] = measuredPair([1.00000241750492 -4.33176506573082], [0.99999758, 4.3317 + 1e-3]);
+r = resolveWithTimes(bodies, times);
+rep = r.clock_alignment_fold;
+verifyEqual(testCase, rep.clock_alignments_sync_file_seen, 2);
+verifyEqual(testCase, rep.clock_alignments_reverse_not_migrated, 0);
+verifyEqual(testCase, rep.clock_alignments_reverse_kept, 1);
+verifyNotEmpty(testCase, byId(r, 'map_f'));
+verifyNotEmpty(testCase, byId(r, 'map_r'), 'the reverse is kept');
+end
+
+function testAReverseWithNoForwardIsKept(testCase)
+[bodies, times] = measuredPair([1.00000241750492 -4.33176506573082], []);
+bodies = bodies(~cellfun(@(b) strcmp(b.base.id, 'map_f'), bodies));
+r = resolveWithTimes(bodies, times);
+verifyEqual(testCase, r.clock_alignment_fold.clock_alignments_reverse_kept, 1);
+verifyNotEmpty(testCase, byId(r, 'map_r'), 'a lone reverse is the only statement of the fact');
+end
+
 function testTheClockPassOverNothingReportsZero(testCase)
 % A pass over nothing reports that it ran with a zero denominator, not a
 % silent skip (did2.convert.resolveClockAlignment). Moved from
@@ -455,6 +508,43 @@ v1.syncrule_mapping.mapping = coeffs;
 v1.syncrule_mapping.epochnode_a.objectname = nameA;
 v1.syncrule_mapping.epochnode_b.objectname = nameB;
 v1.depends_on(2).value = ruleId;
+end
+
+function [bodies, times] = measuredPair(fwd, rev)
+% Soph's shape: the two rigs' times on one epoch (owned by their devices,
+% sys_intan and sys_vis, as did2.convert.epochTime writes them), a forward
+% v1 mapping vhintan -> vhvis_spike2 with FWD ([scale shift]) and its
+% reverse with REV ([] for the exact inverse), both naming the filefind rule
+% (v1 recorded the last rule for every mapping)
+tA = did2.convert.epochTime('epochdoc_a', 'dev_local_time', 0, 100, ...
+    'Owner', 'sys_intan', 'SessionId', 'sess_1');
+tB = did2.convert.epochTime('epochdoc_a', 'dev_local_time', 0, 100, ...
+    'Owner', 'sys_vis', 'SessionId', 'sess_1');
+if isa(tA, 'did2.document'); tA = tA.toStruct(); end
+if isa(tB, 'did2.document'); tB = tB.toStruct(); end
+times = {tA, tB};
+if isempty(rev)
+    rev = [1 / fwd(1), -fwd(2) / fwd(1)];
+end
+f = mappingBetween('vhintan', 'vhvis_spike2', fwd, 'rule_filefind');
+f.base.id = 'map_f';
+f.depends_on(5).value = did2.document.idOf(tA);
+f.depends_on(6).value = did2.document.idOf(tB);
+b = mappingBetween('vhvis_spike2', 'vhintan', rev, 'rule_filefind');
+b.base.id = 'map_r';
+b.depends_on(5).value = did2.document.idOf(tB);
+b.depends_on(6).value = did2.document.idOf(tA);
+bodies = [intanRig(), visRig(), spike2Rig(), {filefindRule(), filematchRule(), f, b}];
+end
+
+function r = resolveWithTimes(bodies, times)
+% pass 1, the two epoch times added (epochMint writes them on a corpus run),
+% then the clock pass
+out = runJ(bodies);
+for k = 1:numel(times)
+    out.migrated{end+1} = did2.document.fromStruct(times{k});
+end
+r = did2.convert.resolveClockAlignment(out, 'Validate', false);
 end
 
 % ===================== helpers =============================================
