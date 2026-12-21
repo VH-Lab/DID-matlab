@@ -279,7 +279,9 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %
 %   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
 %   epochs, times, interactions, entities, bare-date manipulations,
-%   relations, assertions, standalone values, data bodies, then methods, coordinate_systems and purposes, then
+%   relations, assertions, standalone values, chemicals (after the
+%   formulations that name them, whatever the store order: step 8b), data
+%   bodies, then methods, coordinate_systems and purposes, then
 %   v1 documents. A document reads another's
 %   sessions only when the other comes earlier: an earlier kind, or the same
 %   kind earlier in ORDER; otherwise it reads none (a relation whose end is
@@ -364,6 +366,14 @@ reads = repmat({{}}, 1, n);   % what each derived document read (DEPS)
 % [a bare-date manipulation belongs to its entity's sessions]: its own kind,
 % derived after the entities it reads (see A BARE-DATE MANIPULATION); only
 % when membership is stated
+% a chemical, a value, is derived after the other values (step 8b reads its
+% formulations, which the bath assembler writes after their chemicals:
+% did2.convert.resolveDeferredBaths makeBathVEta)
+for kX = find(strcmp(kinds, 'value'))
+    if any(strcmp(cellstr(docs(kX).chain), 'chemical'))
+        steps(kX) = 8.5;
+    end
+end
 for kX = find(strcmp(kinds, 'interaction') & stated)
     if isBareDateManipulation(kX)
         kinds{kX} = 'dated_manipulation';
@@ -556,12 +566,12 @@ usedBy('value_id', {'interaction', 'dated_manipulation', 'assertion', 'relation'
 % 2026-12-22; VH-Lab/DID-matlab#724). A formulation is a value, so it has
 % its sessions from step 8; a chemical named by nothing keeps none.
 for uX = find(strcmp(kinds, 'value'))
-    if ~any(strcmp(docs(uX).chain, 'formulation')); continue; end
+    if ~any(strcmp(cellstr(docs(uX).chain), 'formulation')); continue; end
     edX = docs(uX).edges;
     for jX = 1:numel(edX)
         if ~strcmp(char(edX(jX).name), 'ingredient_id'); continue; end
         tX = lookup(char(edX(jX).target));
-        if tX > 0 && strcmp(kinds{tX}, 'value') && any(strcmp(docs(tX).chain, 'chemical'))
+        if tX > 0 && strcmp(kinds{tX}, 'value') && any(strcmp(cellstr(docs(tX).chain), 'chemical'))
             read(tX, ids{uX});   % the formulation's sessions (and 'in:<chemical>' from step 8)
             addFrom(tX, uX, 'ingredient');
         end
