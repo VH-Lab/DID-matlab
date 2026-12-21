@@ -165,6 +165,17 @@ NO_REPORT_YET = {}
 # Seven real counters that reached the artifact and stopped there. The debt
 # list shrank; it did not get a longer set of excuses.
 NOT_RENDERED_YET = {
+    "unnamed_entity_carry": {
+        # carried_entity_ids, carry_row ([an unnamed probe stays carried as
+        #     v1], Jess Haley, 2026-12-20) -- NOT COUNTERS: the ids behind
+        #     `entities_carried`, which is rendered, and the carry register
+        #     row they cite; a rollup cannot sum ids. why -- NOT A COUNTER: the
+        #     reason `ran` is false (membership is not stated on the
+        #     schema); the counters then stay 0, read from the artifact.
+        "carried_entity_ids",
+        "carry_row",
+        "why",
+    },
     "image_label_consumption": {
         # map_label_ids, consumed_ids ([an image's label is its variable],
         #     [labelled masks migrate; maps wait for the dataset map], Jess
