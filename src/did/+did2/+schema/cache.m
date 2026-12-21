@@ -2678,6 +2678,33 @@ classdef cache < handle
             end
         end
 
+        function tf = isStagedLabel(name)
+            % isStagedLabel - is NAME a staged term label in the scope a
+            % write has set (did2.schema.stagedScope)?
+            tf = false;
+            if isempty(name)
+                return;
+            end
+            sc = did2.schema.stagedScope();
+            tf = any(strcmp(sc.labels, strtrim(char(name))));
+        end
+
+        function tf = isStagedValue(node, name)
+            % isStagedValue - is {NODE, NAME} a value a staged binding adds
+            % to a fixed list, in the scope a write has set?
+            tf = false;
+            sc = did2.schema.stagedScope();
+            for k = 1:numel(sc.values)
+                v = sc.values{k};
+                vn = strtrim(char(v.node));
+                if (~isempty(node) && ~isempty(vn) && strcmpi(vn, strtrim(char(node)))) || ...
+                        (isempty(node) && isempty(vn) && strcmp(strtrim(char(v.name)), strtrim(char(name))))
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
         function checkBinding(value, binding, qualifiedName, registry)
             % checkBinding - #32 (T8). Enforce what a `constraints.binding`
             %   ACTUALLY STATES, and nothing more.
@@ -2808,7 +2835,11 @@ classdef cache < handle
                         ['Field "%s" carries a required binding and its ' ...
                          'value is blank.'], qualifiedName);
                 end
-                if hasForm && ~did2.schema.cache.isCurieToken(node)
+                if hasForm && ~did2.schema.cache.isCurieToken(node) ...
+                        && ~(isempty(node) && did2.schema.cache.isStagedLabel(name))
+                    % a staged term ({node: "", name: <label>}) passes while
+                    % a write stages it (did2.schema.stagedScope; [any field
+                    % can take a suggested term], Jess Haley, 2026-12-21)
                     error('did2:validation:bindingNodeMalformed', ...
                         ['Field "%s" is bound with node_form "curie", so ' ...
                          'its `node` must be a CURIE (prefix:local); got ' ...
@@ -2825,6 +2856,12 @@ classdef cache < handle
                     end
                     if ~inSet && ~isempty(name)
                         inSet = any(strcmp(name, memberNames));
+                    end
+                    if ~inSet
+                        % a value a staged binding adds to the list, while a
+                        % write stages it ([adding a value to a fixed list is
+                        % a widening], Jess Haley, 2026-12-21)
+                        inSet = did2.schema.cache.isStagedValue(node, name);
                     end
                     if ~inSet
                         error('did2:validation:bindingValueNotInSet', ...
