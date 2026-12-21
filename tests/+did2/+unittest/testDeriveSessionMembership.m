@@ -658,6 +658,34 @@ verifyEqual(testCase, report.group_frames, 0);
 verifyEqual(testCase, report.unresolved_frames, 2);
 end
 
+function testAnIngestionManifestIsInTheSessionsOfItsEpoch(testCase)
+% [a document that names an epoch is in its sessions] (Jess Haley,
+% 2026-12-20): an ingestion_manifest is in the sessions of the epoch its
+% epoch_id names (VIA epoch). EP is part of S1; MF names EP and is in S1;
+% MX names the epoch EQ, which is part of no session, and is in none; a
+% document of another class naming EP (OT, class `other_doc`) is not placed
+% this way. Read after the epochs: incrementally too.
+inc = term('schema:isPartOf');
+docs = [instantGraph(), ...
+    fact('EP', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383')), ...
+    fact('EPi', {'directed_relation', 'relation', 'base'}, {'child_id', 'EP', 'parent_id', 'S1'}, ...
+        'relation', inc), ...
+    fact('EQ', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383')), ...
+    fact('MF', {'ingestion_manifest', 'document'}, {'epoch_id', 'EP', 'acquisition_system_id', 'M'}), ...
+    fact('MX', {'ingestion_manifest', 'document'}, {'epoch_id', 'EQ'}), ...
+    fact('OT', {'other_doc', 'document'}, {'epoch_id', 'EP'})];
+[rows, report, deps] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, sort(got(startsWith(got, 'MF|'))), {'MF|S1|epoch'});
+verifyFalse(testCase, any(startsWith(got, 'MX|')), 'an epoch in no session gives none');
+verifyFalse(testCase, any(startsWith(got, 'OT|')), 'only an ingestion_manifest is placed by its epoch');
+verifyEqual(testCase, report.by_kind.ingestion_manifest, 2);
+md = deps.dep(strcmp(deps.document_id, 'MF'));
+verifyTrue(testCase, any(strcmp(md, 'EP')), 'the manifest read its epoch');
+again = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, {'MF'}), true);
+verifyEqual(testCase, sort(keysOf(again)), {'MF|S1|epoch'});
+end
+
 function place = placement(both, sessionLessNodes)
 % the struct did2.database.relationPlacement returns: the relation nodes
 % whose row places its child in its parent's sessions, and the session-less

@@ -130,6 +130,34 @@ end
 if isfield(result, 'rig_file_patterns')
     report.rig_file_patterns = result.rig_file_patterns;
 end
+% The walked-session census ([session index walks relations]; its
+% `derivation` is the full derivation report and is left out) and the session
+% orphan check ([dataset-level documents have no session membership]), both
+% report only, denominator first. Absent is not zero.
+if isfield(result, 'walked_sessions')
+    ws = result.walked_sessions;
+    if isstruct(ws) && isfield(ws, 'derivation')
+        ws = rmfield(ws, 'derivation');
+    end
+    if isstruct(ws) && isfield(ws, 'not_placed') && isfield(ws.not_placed, 'by_type_and_reason')
+        c = ws.not_placed.by_type_and_reason;
+        ws.not_placed.by_type_and_reason = struct('entity_type', c(:, 1)', ...
+            'reason', c(:, 2)', 'count', c(:, 3)');
+    end
+    report.walked_sessions = ws;
+end
+if isfield(result, 'session_orphans')
+    so = result.session_orphans;
+    if isstruct(so) && isfield(so, 'orphans_by_kind')
+        c = so.orphans_by_kind;
+        so.orphans_by_kind = struct('kind', c(:, 1)', 'count', c(:, 2)');
+    end
+    if isstruct(so) && isfield(so, 'listed_by_reason')
+        c = so.listed_by_reason;
+        so.listed_by_reason = struct('reason', c(:, 1)', 'count', c(:, 2)');
+    end
+    report.session_orphans = so;
+end
 % Relation terms outside the bound set (did-schema [relation binding
 % required], counts only). Absent is not zero.
 if isfield(result, 'relation_terms')
@@ -531,6 +559,16 @@ end
 % maps that wait for the dataset map.
 if isfield(result, 'image_label_consumption')
     report.image_label_consumption = result.image_label_consumption;
+end
+% `unnamed_entity_carry` (Jess Haley, 2026-12-20 [an unnamed probe stays
+% carried as v1]; [unnamed devices carry as v1]). PERSISTED BECAUSE it is the
+% record of which entities the corpus run carried whole as v1 (carry-206)
+% because no interaction in their session names them: read `entities_carried`
+% with `entities_seen` and `entities_unnamed` beside it, and the ids in
+% `carried_entity_ids`; `ran` false says membership is not stated on this
+% schema, so nothing was carried.
+if isfield(result, 'unnamed_entity_carry')
+    report.unnamed_entity_carry = result.unnamed_entity_carry;
 end
 if isfield(result, 'generic_file_fold')
     report.generic_file_fold = result.generic_file_fold;
