@@ -29,6 +29,13 @@ function report = sessionOrphans(docs, rows, kinds)
 %                      Jess Haley, 2026-12-19), e.g. dataset hosted_by
 %                      organization
 %     session_less_relations  of session_less, those relations
+%     session_less_assertions of session_less, the assertions whose every
+%                      `entity_id` names a dataset-level document (the
+%                      dataset entity or another listed kind: [an assertion
+%                      about a dataset-level entity is dataset-level], Jess
+%                      Haley, 2026-12-21), e.g. a dataset's license; an
+%                      assertion about any other entity with no session is
+%                      still an orphan
 %     orphans          of those without one, any other kind; NaN (not
 %                      measured) when KINDS.found is false
 %     measured         KINDS.found: false means the registry list was not
@@ -55,7 +62,8 @@ function report = sessionOrphans(docs, rows, kinds)
 docs = reshape(docs, 1, []);
 n = numel(docs);
 report = struct('documents', n, 'v1_not_checked', 0, 'checked', 0, 'with_membership', 0, ...
-    'session_less', 0, 'session_less_relations', 0, 'orphans', NaN, ...
+    'session_less', 0, 'session_less_relations', 0, 'session_less_assertions', 0, ...
+    'orphans', NaN, ...
     'measured', logical(kinds.found), ...
     'orphan_ids', {{}}, 'orphans_by_kind', {cell(0, 2)}, 'listed', NaN, ...
     'listed_by_reason', {cell(0, 2)}, 'failing', NaN, 'failing_ids', {{}});
@@ -89,14 +97,21 @@ for k = 1:n
     end
     if report.measured && isRelation(d)
         if isempty(byId)
-            byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
-            for j = 1:n
-                byId(char(docs(j).id)) = j;
-            end
+            byId = idIndex(docs);
         end
         if endsAreDatasetLevel(d, docs, byId, kinds)
             report.session_less = report.session_less + 1;
             report.session_less_relations = report.session_less_relations + 1;
+            continue;
+        end
+    end
+    if report.measured && isAssertion(d)
+        if isempty(byId)
+            byId = idIndex(docs);
+        end
+        if allDatasetLevel(edgeTargetsOf(d, 'entity_id'), docs, byId, kinds)
+            report.session_less = report.session_less + 1;
+            report.session_less_assertions = report.session_less_assertions + 1;
             continue;
         end
     end
@@ -248,19 +263,42 @@ if isfield(d, 'edges') && ~isempty(d.edges)
         end
     end
 end
-if isempty(ends)
+tf = allDatasetLevel(ends, docs, byId, kinds);
+end
+
+function tf = allDatasetLevel(ids, docs, byId, kinds)
+% every id in IDS names a document in DOCS, carried as v2, that is the
+% dataset entity or a listed session-less kind; no id is not
+tf = false;
+if isempty(ids)
     return;
 end
-for k = 1:numel(ends)
-    if ~isKey(byId, ends{k})
+for k = 1:numel(ids)
+    if ~isKey(byId, ids{k})
         return;
     end
-    e = docs(byId(ends{k}));
+    e = docs(byId(ids{k}));
     if (isfield(e, 'v1') && logical(e.v1)) || ~(isSessionLess(e, kinds) || isDatasetEntity(e))
         return;
     end
 end
 tf = true;
+end
+
+function byId = idIndex(docs)
+% id -> index into DOCS
+byId = containers.Map('KeyType', 'char', 'ValueType', 'double');
+for j = 1:numel(docs)
+    byId(char(docs(j).id)) = j;
+end
+end
+
+function tf = isAssertion(d)
+chain = {};
+if isfield(d, 'chain')
+    chain = cellstr(d.chain);
+end
+tf = any(strcmp(chain, 'assertion'));
 end
 
 function tf = isDatasetEntity(d)
