@@ -899,6 +899,7 @@ POST_PASSES = [
         ("spike_calculation_link_quarantined", "  link QUARANTINED (kept as it was)"),
         # the baths epochMint left waiting for the epoch times this pass
         # mints from the ingested archives (waitingBaths)
+        ("epoch_clock_references_named_by_waiting_baths", "epoch clock references kept for a waiting bath (no observation names them)"),
         ("waiting_baths_seen", "waiting baths from epochMint  <- denominator"),
         ("waiting_baths_on_epoch_time", "  re-pointed at the epoch's time on its clock"),
         ("waiting_baths_carried_no_epoch_time", "  CARRIED (carry-157): the epoch has no one time on its clock"),

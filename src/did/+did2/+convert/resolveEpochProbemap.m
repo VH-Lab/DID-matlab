@@ -368,6 +368,51 @@ report.waiting_bath_region_parts_kept = b.bath_region_parts_kept_named_elsewhere
 report.waiting_bath_region_parts_dropped = b.bath_region_parts_dropped_with_carry;
 end
 
+function [survivor, report] = clocksNamedByWaitingBaths(result, survivor, ...
+    idsByEpoch, bodyById, producedById, epochIdByKey, report)
+% each waiting bath's epoch time on its clock, among the clock references
+% this pass minted from that epoch's ingested archive, marked as named
+if ~isfield(result, 'bath_anchors_waiting') || isempty(result.bath_anchors_waiting)
+    return;
+end
+w = result.bath_anchors_waiting;
+for k = 1:numel(w)
+    key = epochKey(char(w(k).session_id), char(w(k).epoch_string));
+    if ~isKey(epochIdByKey, key) || ~isKey(idsByEpoch, epochIdByKey(key)); continue; end
+    clk = regexprep(char(w(k).epoch_clock), '^approx_', '');
+    ids = idsByEpoch(epochIdByKey(key));
+    for c = 1:numel(ids)
+        if ~isKey(producedById, ids{c}) || ~isKey(bodyById, ids{c}); continue; end
+        if ~strcmp(referenceClock(bodyById(ids{c})), clk); continue; end
+        if ~isKey(survivor, ids{c})
+            survivor(ids{c}) = true;
+            report.epoch_clock_references_named_by_waiting_baths = ...
+                report.epoch_clock_references_named_by_waiting_baths + 1;
+        end
+    end
+end
+end
+
+function clk = referenceClock(b)
+% the clock of an epoch time (did2.convert.epochTime): seconds are
+% dev_local_time, a datetime ending in Z utc, any other datetime
+% exp_global_time; '' when it holds no reading
+clk = '';
+if isa(b, 'did2.document'); b = b.toStruct(); end
+tr = did2.document.blockOf(b, 'time_reference');
+if isempty(tr) || ~isfield(tr, 'value') || ~isstruct(tr.value) || ~isfield(tr.value, 'start') ...
+        || ~isstruct(tr.value.start)
+    return;
+end
+st = tr.value.start;
+if isfield(st, 'seconds') && ~isempty(st.seconds)
+    clk = 'dev_local_time';
+elseif isfield(st, 'datetime') && ~isempty(st.datetime)
+    clk = 'exp_global_time';
+    if endsWith(char(st.datetime), 'Z'); clk = 'utc'; end
+end
+end
+
 function [result, report] = probemapPass(result, options)
 % the pass itself (see the header above); its caller then runs the waiting
 % baths and writes RESULT.epoch_probemap_fold
@@ -537,6 +582,9 @@ report = struct( ...
     'epoch_clocks_refused',           0, ...
     'epoch_clock_references_minted',  0, ...
     'epoch_clock_references_emitted', 0, ...
+    ... % of those emitted, named by no observation but by a bath epochMint
+    ... % left waiting for its epoch's time (clocksNamedByWaitingBaths)
+    'epoch_clock_references_named_by_waiting_baths', 0, ...
     'observations_withheld_clock',    0, ...
     'archive_kept_clock_not_carried', 0, ...
     'archive_docs_inspected',         0, ...
@@ -978,6 +1026,7 @@ clockIdsByArchive = containers.Map('KeyType', 'char', 'ValueType', 'any');   % a
 clockIdsByArchiveIdx = containers.Map('KeyType', 'double', 'ValueType', 'any');
 clockStatsByArchiveIdx = containers.Map('KeyType', 'double', 'ValueType', 'any');
 clockBodyById = containers.Map('KeyType', 'char', 'ValueType', 'any');
+clockIdsByEpoch = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch document id -> {ids}
 % 2026-10-21: per epochfiles_ingested document, the observations it minted and
 % where their files are -- the bodies are built after validation, owned by the
 % observations that survived.
@@ -1084,6 +1133,11 @@ for k = 1:n
                 end
                 clockIdsByArchive(cak) = ids;
                 clockIdsByArchiveIdx(aIdx) = ids;
+                if isKey(clockIdsByEpoch, char(epochDocId))
+                    clockIdsByEpoch(char(epochDocId)) = [clockIdsByEpoch(char(epochDocId)), ids];
+                else
+                    clockIdsByEpoch(char(epochDocId)) = ids;
+                end
                 clockStatsByArchiveIdx(aIdx) = cstats;
                 report.epoch_clock_archives_read = report.epoch_clock_archives_read + 1;
                 report.epoch_clocks_stated = report.epoch_clocks_stated + cstats.stated;
@@ -1975,7 +2029,13 @@ for a = 1:numel(acKeys)
         end
     end
 end
-% Clock references: emitted where a surviving observation names them.
+% Clock references: emitted where a surviving observation names them, or
+% where a bath epochMint left waiting will name it (waitingBaths, below:
+% [a bath on an epoch names the epoch's time on its clock], R4). An epoch
+% whose probe map holds only the stimulator has no recording observation to
+% name its time, and the bath would otherwise find none.
+[clockHasSurvivor, report] = clocksNamedByWaitingBaths(result, clockHasSurvivor, ...
+    clockIdsByEpoch, clockBodyById, producedById, epochIdByKey, report);
 clockKeys = clockHasSurvivor.keys;
 for a = 1:numel(clockKeys)
     appended{end+1} = producedById(clockKeys{a}); %#ok<AGROW>
