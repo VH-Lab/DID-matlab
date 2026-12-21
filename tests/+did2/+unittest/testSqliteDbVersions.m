@@ -661,6 +661,27 @@ verifyEqual(testCase, x.variable.node, 'EMPTY:0009998');
 verifyEmpty(testCase, x.resolved_at, 'the binding stays staged until it is registered too');
 end
 
+function testAFixedListWideningIsListedByItsField(testCase)
+% [adding a value to a fixed list is a widening] (Jess Haley, 2026-12-21)
+db = testCase.TestData.db;
+graft = struct('node', '', 'name', 'grafted onto');
+b = struct('variable', [], 'field', 'relation', 'kind', 'widening', 'values', {{graft}});
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+x = db.stagedBindings().bindings(1);
+verifyEqual(testCase, {x.field, x.kind}, {'relation', 'widening'});
+verifyEqual(testCase, x.values, {graft});
+% staged again with another value: the values are merged
+b.values = {struct('node', '', 'name', 'fused with')};
+rep = db.commitBatch({demoA('bob', 'b1')}, [], [], 'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+l = db.stagedBindings();
+verifyEqual(testCase, l.listed, 1, 'one row per field');
+verifyEqual(testCase, cellfun(@(t) t.name, l.bindings(1).values, 'UniformOutput', false), ...
+    {'grafted onto', 'fused with'});
+verifyEmpty(testCase, did2.schema.stagedScope().values, 'the scope is restored after the batch');
+end
+
 function testStagedBindingsAreChecked(testCase)
 db = testCase.TestData.db;
 verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...

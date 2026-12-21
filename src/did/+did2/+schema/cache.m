@@ -2689,6 +2689,22 @@ classdef cache < handle
             tf = any(strcmp(sc.labels, strtrim(char(name))));
         end
 
+        function tf = isStagedValue(node, name)
+            % isStagedValue - is {NODE, NAME} a value a staged binding adds
+            % to a fixed list, in the scope a write has set?
+            tf = false;
+            sc = did2.schema.stagedScope();
+            for k = 1:numel(sc.values)
+                v = sc.values{k};
+                vn = strtrim(char(v.node));
+                if (~isempty(node) && ~isempty(vn) && strcmpi(vn, strtrim(char(node)))) || ...
+                        (isempty(node) && isempty(vn) && strcmp(strtrim(char(v.name)), strtrim(char(name))))
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
         function checkBinding(value, binding, qualifiedName, registry)
             % checkBinding - #32 (T8). Enforce what a `constraints.binding`
             %   ACTUALLY STATES, and nothing more.
@@ -2840,6 +2856,12 @@ classdef cache < handle
                     end
                     if ~inSet && ~isempty(name)
                         inSet = any(strcmp(name, memberNames));
+                    end
+                    if ~inSet
+                        % a value a staged binding adds to the list, while a
+                        % write stages it ([adding a value to a fixed list is
+                        % a widening], Jess Haley, 2026-12-21)
+                        inSet = did2.schema.cache.isStagedValue(node, name);
                     end
                     if ~inSet
                         error('did2:validation:bindingValueNotInSet', ...

@@ -10,7 +10,12 @@ function out = stagedScope(cmd, arg)
 %     bindings  struct array, one per staged binding: `variable` ({node,
 %               name}; node '' for a staged variable) and `units` (a cell
 %               array of {node, name}): source units a staged binding adds,
-%               which did2.schema.unitInSet accepts for that variable.
+%               which did2.schema.unitInSet accepts for that variable;
+%     values    a cell array of {node, name}: values staged bindings add to
+%               fixed lists (a relation's name, an entity's type, a
+%               variable's listed values: [adding a value to a fixed list is
+%               a widening], Jess Haley, 2026-12-21), which a fixed list
+%               (checkBinding's `values`, did2.schema.valueInSet) accepts.
 %   PREV = did2.schema.stagedScope('-set', S) sets it and returns the
 %   previous scope, so the caller can restore it (onCleanup).
 %   did2.schema.stagedScope('-clear') empties it.
@@ -22,9 +27,10 @@ function out = stagedScope(cmd, arg)
 %   a write, a nodeless term in a node_form "curie" field is malformed, as
 %   before. Built for Jess Haley's decisions of 2026-12-21 (did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md): [any field can take a
-%   suggested term], [a staged variable stages its binding] and [bindings
-%   can be staged]. Closed value lists are NOT widened by it: a staged
-%   term is still outside a binding's `values`.
+%   suggested term], [a staged variable stages its binding], [bindings can
+%   be staged] and [adding a value to a fixed list is a widening]. The
+%   writer checks each value against its own field's list; the scope's
+%   `values` are accepted by any fixed list while the write runs.
 %
 %   See also did2.schema.unitInSet, did2.database.sqlitedb.commitBatch.
 
@@ -52,7 +58,7 @@ end
 end
 
 function s = emptyScope()
-s = struct('labels', {{}}, 'bindings', struct('variable', {}, 'units', {}));
+s = struct('labels', {{}}, 'bindings', struct('variable', {}, 'units', {}), 'values', {{}});
 end
 
 function s = normalised(a)
@@ -78,5 +84,12 @@ if isfield(a, 'bindings') && ~isempty(a.bindings)
         end
         s.bindings(end+1) = struct('variable', b(k).variable, 'units', {reshape(u, 1, [])});
     end
+end
+if isfield(a, 'values') && ~isempty(a.values)
+    v = a.values;
+    if isstruct(v)
+        v = num2cell(v);
+    end
+    s.values = reshape(v, 1, []);
 end
 end

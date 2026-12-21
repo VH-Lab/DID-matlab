@@ -44,3 +44,20 @@ verifyFalse(testCase, did2.schema.unitInSet(time, other, reg), 'a unit no bindin
 did2.schema.stagedScope('-clear');
 verifyFalse(testCase, did2.schema.unitInSet(time, frame, reg), 'the scope cleared, refused again');
 end
+
+function testAStagedValueWidensAFixedListOnlyWhileTheScopeIsSet(testCase)
+% [adding a value to a fixed list is a widening] (Jess Haley, 2026-12-21)
+reg = struct('subject_statement_bindings', {{struct('variable', ...
+    struct('node', 'NCIT:C178920', 'name', 'Equipment Type'), 'class', 'assertion', ...
+    'value_kind', 'term', 'values', {{struct('node', 'OBI:0400169', 'name', 'microscope')}})}});
+v = struct('node', 'NCIT:C178920', 'name', 'Equipment Type');
+lick = struct('node', '', 'name', 'lick sensor');
+verifyTrue(testCase, did2.schema.valueInSet(v, struct('node', 'OBI:0400169', 'name', 'microscope'), reg));
+verifyFalse(testCase, did2.schema.valueInSet(v, lick, reg), 'outside the list, with no scope');
+did2.schema.stagedScope('-set', struct('labels', {{'lick sensor'}}, 'bindings', [], 'values', {{lick}}));
+verifyTrue(testCase, did2.schema.valueInSet(v, lick, reg), 'a value a staged binding adds');
+verifyFalse(testCase, did2.schema.valueInSet(v, struct('node', '', 'name', 'other'), reg), ...
+    'a value no binding adds');
+did2.schema.stagedScope('-clear');
+verifyFalse(testCase, did2.schema.valueInSet(v, lick, reg), 'the scope cleared, refused again');
+end

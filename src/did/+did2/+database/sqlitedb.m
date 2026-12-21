@@ -1603,7 +1603,9 @@ classdef sqlitedb < handle
             %   'StagedBindings' (a struct array: `variable` {node, name},
             %   node '' for a staged variable; `kind` 'new', 'widening' or
             %   'staged variable'; `value_kind`; `class`, `units`,
-            %   `ontologies` as lists) goes on the staged-binding list
+            %   `ontologies`, `values` as lists; `field` for a fixed list no
+            %   variable keys, a relation's name or an entity's type, keyed
+            %   'field:<field>') goes on the staged-binding list
             %   (`staged_bindings`; stagedBindings reads it) in the same
             %   transaction ([a staged variable stages its binding] and
             %   [bindings can be staged], Jess Haley, 2026-12-21). One row
@@ -2034,11 +2036,16 @@ classdef sqlitedb < handle
             %   `value_kind`, `class`, `ontologies` (cellstr), `units` (a
             %   cell array of {node, name}), `staged_by`, `staged_at`,
             %   `commit_id`, `resolved_at`, `resolved_commit_id` ('' while
-            %   open).
+            %   open), `field` (a fixed list's field, 'relation' or
+            %   'entity_type', for a binding no variable keys; '' otherwise)
+            %   and `values` (values it adds to a fixed list, {node, name}:
+            %   [adding a value to a fixed list is a widening], Jess Haley,
+            %   2026-12-21).
             obj.ensureConnection();
             r = mksqlite(obj.dbid, ['SELECT variable_node, variable_name, kind, value_kind, ' ...
                 'class_json, units_json, ontologies_json, staged_by, staged_at, commit_id, ' ...
-                'resolved_at, resolved_commit_id FROM staged_bindings ORDER BY rowid ASC']);
+                'resolved_at, resolved_commit_id, field, values_json FROM staged_bindings ' ...
+                'ORDER BY rowid ASC']);
             b = did2.database.sqlitedb.emptyBindingRows();
             for k = 1:numel(r)
                 b(end+1) = did2.database.sqlitedb.decodeBindingRow(r(k)); %#ok<AGROW>
@@ -3728,7 +3735,14 @@ classdef sqlitedb < handle
                 'variable_key TEXT PRIMARY KEY, variable_node TEXT, variable_name TEXT, ' ...
                 'kind TEXT NOT NULL, value_kind TEXT, class_json TEXT, units_json TEXT, ' ...
                 'ontologies_json TEXT, staged_by TEXT, staged_at TEXT NOT NULL, commit_id TEXT, ' ...
-                'resolved_at TEXT, resolved_commit_id TEXT)']);
+                'resolved_at TEXT, resolved_commit_id TEXT, field TEXT, values_json TEXT)']);
+            % a table made before the fixed-list widening gains its columns
+            cols = mksqlite(obj.dbid, 'PRAGMA table_info(staged_bindings)');
+            for c = {'field', 'values_json'}
+                if ~any(strcmp({cols.name}, c{1}))
+                    mksqlite(obj.dbid, ['ALTER TABLE staged_bindings ADD COLUMN ' c{1} ' TEXT']);
+                end
+            end
         end
 
         function refusals = stagedTermRefusals(obj, staged, resolved)
@@ -3803,7 +3817,16 @@ classdef sqlitedb < handle
             for k = 1:numel(bindings)
                 b(end+1) = struct('variable', bindings(k).variable, 'units', {bindings(k).units}); %#ok<AGROW>
             end
-            scope = struct('labels', {unique(labels, 'stable')}, 'bindings', b);
+            vals = {};
+            for k = 1:numel(stored.bindings)
+                if isempty(stored.bindings(k).resolved_at)
+                    vals = [vals, stored.bindings(k).values]; %#ok<AGROW>
+                end
+            end
+            for k = 1:numel(bindings)
+                vals = [vals, bindings(k).values]; %#ok<AGROW>
+            end
+            scope = struct('labels', {unique(labels, 'stable')}, 'bindings', b, 'values', {vals});
         end
 
         function refusals = stagedBindingRefusals(obj, bindings)
@@ -3811,7 +3834,7 @@ classdef sqlitedb < handle
             % staged for its variable
             refusals = struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {});
             for k = 1:numel(bindings)
-                key = did2.database.sqlitedb.bindingKey(bindings(k).variable);
+                key = did2.database.sqlitedb.bindingKey(bindings(k).variable, bindings(k).field);
                 r = mksqlite(obj.dbid, 'SELECT value_kind FROM staged_bindings WHERE variable_key = ?', key);
                 if ~isempty(r) && ~isempty(bindings(k).value_kind) ...
                         && ~strcmp(char(r(1).value_kind), bindings(k).value_kind)
@@ -3833,15 +3856,17 @@ classdef sqlitedb < handle
             enc = @(x) did2.database.sqlitedb.listJson(x);
             for k = 1:numel(bindings)
                 b = bindings(k);
-                key = did2.database.sqlitedb.bindingKey(b.variable);
-                r = mksqlite(obj.dbid, ['SELECT class_json, units_json, ontologies_json, value_kind ' ...
-                    'FROM staged_bindings WHERE variable_key = ?'], key);
+                key = did2.database.sqlitedb.bindingKey(b.variable, b.field);
+                r = mksqlite(obj.dbid, ['SELECT class_json, units_json, ontologies_json, value_kind, ' ...
+                    'field, values_json FROM staged_bindings WHERE variable_key = ?'], key);
                 if isempty(r)
                     mksqlite(obj.dbid, ['INSERT INTO staged_bindings(variable_key, variable_node, ' ...
                         'variable_name, kind, value_kind, class_json, units_json, ontologies_json, ' ...
-                        'staged_by, staged_at, commit_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'], ...
+                        'staged_by, staged_at, commit_id, field, values_json) ' ...
+                        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'], ...
                         key, char(b.variable.node), char(b.variable.name), b.kind, b.value_kind, ...
-                        enc(b.class), enc(b.units), enc(b.ontologies), char(by), at, char(commitId));
+                        enc(b.class), enc(b.units), enc(b.ontologies), char(by), at, char(commitId), ...
+                        b.field, enc(b.values));
                     continue;
                 end
                 old = did2.database.sqlitedb.decodeBindingRow(r(1));
@@ -3853,14 +3878,20 @@ classdef sqlitedb < handle
                         units{end+1} = b.units{m}; %#ok<AGROW>
                     end
                 end
+                vals = old.values;
+                for m = 1:numel(b.values)
+                    if ~did2.database.sqlitedb.hasTerm(vals, b.values{m})
+                        vals{end+1} = b.values{m}; %#ok<AGROW>
+                    end
+                end
                 vk = old.value_kind;
                 if isempty(vk)
                     vk = b.value_kind;
                 end
                 mksqlite(obj.dbid, ['UPDATE staged_bindings SET value_kind = ?, class_json = ?, ' ...
-                    'units_json = ?, ontologies_json = ?, resolved_at = NULL, ' ...
+                    'units_json = ?, ontologies_json = ?, values_json = ?, resolved_at = NULL, ' ...
                     'resolved_commit_id = NULL WHERE variable_key = ?'], vk, enc(cls), enc(units), ...
-                    enc(ont), key);
+                    enc(ont), enc(vals), key);
             end
         end
 
@@ -5070,7 +5101,8 @@ classdef sqlitedb < handle
         function rows = emptyBindingRows()
             rows = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
                 'ontologies', {}, 'units', {}, 'staged_by', {}, 'staged_at', {}, ...
-                'commit_id', {}, 'resolved_at', {}, 'resolved_commit_id', {});
+                'commit_id', {}, 'resolved_at', {}, 'resolved_commit_id', {}, ...
+                'field', {}, 'values', {});
         end
 
         function row = decodeBindingRow(r)
@@ -5081,13 +5113,18 @@ classdef sqlitedb < handle
             for k = 1:numel(units)
                 units{k} = struct('node', char(units{k}.node), 'name', char(units{k}.name));
             end
+            vals = dec('values_json');
+            for k = 1:numel(vals)
+                vals{k} = struct('node', char(vals{k}.node), 'name', char(vals{k}.name));
+            end
             row = struct('variable', struct('node', txt('variable_node'), 'name', txt('variable_name')), ...
                 'kind', txt('kind'), 'value_kind', txt('value_kind'), ...
                 'class', {cellfun(@char, dec('class_json'), 'UniformOutput', false)}, ...
                 'ontologies', {cellfun(@char, dec('ontologies_json'), 'UniformOutput', false)}, ...
                 'units', {units}, 'staged_by', txt('staged_by'), 'staged_at', txt('staged_at'), ...
                 'commit_id', txt('commit_id'), 'resolved_at', txt('resolved_at'), ...
-                'resolved_commit_id', txt('resolved_commit_id'));
+                'resolved_commit_id', txt('resolved_commit_id'), 'field', txt('field'), ...
+                'values', {vals});
         end
 
         function t = listJson(x)
@@ -5121,9 +5158,14 @@ classdef sqlitedb < handle
             end
         end
 
-        function key = bindingKey(variable)
+        function key = bindingKey(variable, field)
             % a staged binding's variable as its list key: the node, or
-            % 'label:<label>' for a staged variable
+            % 'label:<label>' for a staged variable; 'field:<field>' for a
+            % fixed list no variable keys (a relation's name, an entity's type)
+            if nargin > 1 && ~isempty(field)
+                key = ['field:' char(field)];
+                return;
+            end
             key = strtrim(char(variable.node));
             if isempty(key)
                 key = ['label:' strtrim(char(variable.name))];
@@ -5158,9 +5200,17 @@ classdef sqlitedb < handle
             for k = 1:numel(given)
                 g = given(k);
                 v = g.variable;
+                field = '';
+                if isfield(g, 'field') && ~isempty(g.field)
+                    field = strtrim(char(g.field));
+                    if isempty(v)
+                        v = struct('node', '', 'name', '');
+                    end
+                end
                 if ~isstruct(v) || ~isfield(v, 'node') || ~isfield(v, 'name') || ...
-                        (isempty(strtrim(char(v.node))) && isempty(strtrim(char(v.name))))
-                    error('did2:database:badBatch', 'StagedBindings(%d).variable must be a {node, name} term.', k);
+                        (isempty(field) && isempty(strtrim(char(v.node))) && isempty(strtrim(char(v.name))))
+                    error('did2:database:badBatch', ...
+                        'StagedBindings(%d).variable must be a {node, name} term (or give its field).', k);
                 end
                 kind = char(g.kind);
                 if ~any(strcmp(kind, {'new', 'widening', 'staged variable'}))
@@ -5168,7 +5218,20 @@ classdef sqlitedb < handle
                         'StagedBindings(%d).kind must be new, widening or staged variable; it is "%s".', k, kind);
                 end
                 e = struct('variable', struct('node', strtrim(char(v.node)), 'name', strtrim(char(v.name))), ...
-                    'kind', kind, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}});
+                    'kind', kind, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}}, ...
+                    'field', field, 'values', {{}});
+                if isfield(g, 'values') && ~isempty(g.values)
+                    u = g.values;
+                    if isstruct(u)
+                        u = num2cell(u);
+                    end
+                    for m = 1:numel(u)
+                        if ~isstruct(u{m}) || ~isfield(u{m}, 'node') || ~isfield(u{m}, 'name')
+                            error('did2:database:badBatch', 'StagedBindings(%d).values must be {node, name} terms.', k);
+                        end
+                        e.values{end+1} = struct('node', strtrim(char(u{m}.node)), 'name', strtrim(char(u{m}.name)));
+                    end
+                end
                 if isfield(g, 'value_kind') && ~isempty(g.value_kind)
                     e.value_kind = strtrim(char(g.value_kind));
                 end
@@ -5196,7 +5259,7 @@ classdef sqlitedb < handle
 
         function out = emptyBindingEntries()
             out = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
-                'units', {}, 'ontologies', {});
+                'units', {}, 'ontologies', {}, 'field', {}, 'values', {});
         end
 
         function rows = emptyStagedRows()
