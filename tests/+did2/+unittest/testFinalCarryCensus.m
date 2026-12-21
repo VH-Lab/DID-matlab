@@ -52,6 +52,65 @@ verifyFalse(testCase, isKey(got, 'syncrule_mapping|carry-036'), ...
 verifyEqual(testCase, c.register_rows, {'carry-062', 'carry-064', 'carry-155', ...
     'carry-157', 'carry-206'});
 verifyEqual(testCase, c.register_row_counts, [1 1 1 1 1]);
+verifyEqual(testCase, sum([c.class_counts.count]), c.v1_stamped, ...
+    'class_counts count each carried document once');
+end
+
+function testADocumentWithTwoCarryNotesIsCountedOnce(testCase)
+% did-schema corpus round 2026-12-21 (DID-matlab run 50732876422): a
+% document carrying two notes was counted once per row, so JH's 2078
+% distance_metadata read 4156 and the class rows summed past v1_stamped.
+% Two notes on one document, each citing its own row by tag:
+did2.convert.migrationReport('carried', 'two_1', 'stimulus_bath', ...
+    '[carry-155] unread unit', '[carry-155] unread unit');
+did2.convert.migrationReport('carried', 'two_1', 'stimulus_bath', ...
+    '[carry-180] unregistered term', '[carry-180] unregistered term');
+did2.convert.migrationReport('carried', 'one_1', 'stimulus_bath', ...
+    '[carry-155] unread unit', '[carry-155] unread unit');
+c = did2.convert.finalCarryCensus({v1('two_1', 'stimulus_bath'), ...
+    v1('one_1', 'stimulus_bath')});
+verifyEqual(testCase, c.v1_stamped, 2, 'two documents, whatever their notes');
+verifyEqual(testCase, c.with_a_row, 2);
+verifyEqual(testCase, numel(c.class_counts), 1);
+verifyEqual(testCase, c.class_counts(1).class, 'stimulus_bath');
+verifyEqual(testCase, c.class_counts(1).count, 2, ...
+    'the document with two notes is counted once under its class');
+verifyEqual(testCase, sum([c.class_counts.count]), c.v1_stamped, ...
+    'class_counts sum to the documents');
+got = containers.Map();
+for k = 1:numel(c.class_rows)
+    got(c.class_rows(k).row) = c.class_rows(k).count;
+end
+verifyEqual(testCase, got('carry-155'), 2, 'each row still lists its documents');
+verifyEqual(testCase, got('carry-180'), 1);
+verifyEqual(testCase, c.register_row_counts, [2 1]);
+end
+
+function testARowNamedInAReasonIsNotCited(testCase)
+% JH's distance_metadata note cites carry-147 by tag and names carry-063 in
+% its prose (the distance element's row): it cites carry-147 only, as
+% did2.convert.reportNote counts it.
+note = ['[carry-147] needs_mapping: built where the dataset map names the ' ...
+    'distance element (carry-063) ([distance and its metadata are one statement])'];
+% as did2.convert.reportNote('carried_as_v1', ...) records it: the detail is
+% both the carry and the reason
+did2.convert.migrationReport('carried', 'dm_1', 'distance_metadata', note, note);
+did2.convert.migrationReport('carried', 'el_1', 'element', ...
+    '[carry-063] needs_mapping: a position element', ...
+    '[carry-063] needs_mapping: a position element');
+c = did2.convert.finalCarryCensus({v1('dm_1', 'distance_metadata'), ...
+    v1('el_1', 'element')});
+verifyEqual(testCase, c.v1_stamped, 2);
+verifyEqual(testCase, numel(c.class_rows), 2, 'one row per document');
+for k = 1:numel(c.class_rows)
+    if strcmp(c.class_rows(k).class, 'distance_metadata')
+        verifyEqual(testCase, c.class_rows(k).row, 'carry-147');
+    end
+end
+verifyEqual(testCase, sum([c.class_rows.count]), c.v1_stamped);
+verifyEqual(testCase, c.register_rows, {'carry-063', 'carry-147'});
+verifyEqual(testCase, c.register_row_counts, [1 1], ...
+    'carry-063 is cited by the element only');
 end
 
 function testWithNoRunHeldTheCensusIsNotMeasured(testCase)
@@ -61,6 +120,7 @@ verifyFalse(testCase, c.measured);
 verifyEqual(testCase, c.documents, 1);
 verifyEqual(testCase, c.v1_stamped, 0, 'not measured, and said so by .measured');
 verifyEmpty(testCase, c.class_rows);
+verifyEmpty(testCase, c.class_counts);
 end
 
 function d = v2(id, cls)

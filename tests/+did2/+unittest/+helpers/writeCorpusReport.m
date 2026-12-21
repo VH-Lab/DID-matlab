@@ -582,6 +582,7 @@ end
 if isfield(result, 'migrated')
     fv = did2.convert.finalCarryCensus(result.migrated);
     fv.class_rows = num2cell(fv.class_rows);   % a list, also for one entry
+    fv.class_counts = num2cell(fv.class_counts);
     fv.register_rows = cellstr(fv.register_rows);
     report.final_v1 = fv;
 end

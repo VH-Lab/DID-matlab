@@ -28,6 +28,11 @@ function census = finalCarryCensus(docs)
 %                   or stamped did_v1)
 %     with_a_row    of those, citing at least one carry register row
 %     with_no_row   of those, citing none (v1_stamped - with_a_row)
+%     class_counts  struct array {class, count}: each carried document
+%                   counted ONCE, under its v1 class; the counts sum to
+%                   v1_stamped. This is the per-class document count; read
+%                   it, not a sum over class_rows, for how many documents a
+%                   class carries
 %     class_rows    struct array {class, row, count}: each carried document
 %                   counted once under each row it cites, as
 %                   did2.convert.reportNote counts its notes (.class_rows):
@@ -38,6 +43,24 @@ function census = finalCarryCensus(docs)
 %                   many documents cite it (a document citing two rows counts
 %                   under each)
 %
+%   A document citing two rows is listed under each in class_rows and
+%   register_rows, and counted once in class_counts, v1_stamped and
+%   with_a_row: the per-row listings are not document counts, and summing
+%   class_rows over-counts (did-schema corpus round 2026-12-21, DID-matlab run
+%   50732876422: JH's 2078 distance_metadata read 4156).
+%
+%   WHICH ROWS A DOCUMENT CITES. A carry note cites a row by a `[carry-NNN]`
+%   tag before the reason the row covers ([carry register], Jess Haley,
+%   2026-10-26; did2.convert.reportNote counts .class_rows the same way). A
+%   row named in the prose of a reason is not cited: distance_metadata's
+%   note reads '[carry-147] needs_mapping: built where the dataset map names
+%   the distance element (carry-063) ...', and cites carry-147 only. The
+%   census reads the tags in the entry's REASON (the notes' details, kept
+%   whole); an entry whose reason holds no tag (recorded directly with a bare
+%   row, e.g. did2.convert.migrationReport('carried', ID, CLS, 'carry-206',
+%   ...)) is read from its CARRY field, as before. The run's migration
+%   report itself is unchanged.
+%
 %   See also did2.convert.migrationReport, did2.convert.reportNote.
 
 if ~iscell(docs)
@@ -45,6 +68,7 @@ if ~iscell(docs)
 end
 census = struct('measured', logical(did2.convert.migrationReport('active')), ...
     'documents', numel(docs), 'v1_stamped', 0, 'with_a_row', 0, 'with_no_row', 0, ...
+    'class_counts', struct('class', {}, 'count', {}), ...
     'class_rows', struct('class', {}, 'row', {}, 'count', {}), ...
     'register_rows', {{}}, 'register_row_counts', []);
 if ~census.measured
@@ -55,8 +79,9 @@ carried = r.carried_as_v1;
 census.v1_stamped = numel(carried);
 crIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 rowIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
+clsIndex = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(carried)
-    cited = unique(regexp(char(carried(k).carry), 'carry-\d{3}', 'match'));
+    cited = citedRows(carried(k));
     if ~isempty(cited)
         census.with_a_row = census.with_a_row + 1;
     end
@@ -76,6 +101,14 @@ for k = 1:numel(carried)
     end
     if isempty(rows); rows = {''}; end
     cls = char(carried(k).class);
+    % the document, once, under its class
+    if isKey(clsIndex, cls)
+        i = clsIndex(cls);
+        census.class_counts(i).count = census.class_counts(i).count + 1;
+    else
+        census.class_counts(end+1) = struct('class', cls, 'count', 1);
+        clsIndex(cls) = numel(census.class_counts);
+    end
     for j = 1:numel(rows)
         key = [cls '|' rows{j}];
         if isKey(crIndex, key)
@@ -90,4 +123,17 @@ end
 census.with_no_row = census.v1_stamped - census.with_a_row;
 [census.register_rows, order] = sort(census.register_rows);
 census.register_row_counts = census.register_row_counts(order);
+end
+
+function rows = citedRows(entry)
+%CITEDROWS The carry register rows ENTRY cites, distinct and sorted: the
+%   `[carry-NNN]` tags of its reason, or, when the reason holds none, the rows
+%   its carry field names (see WHICH ROWS A DOCUMENT CITES above).
+toks = regexp(char(entry.reason), '\[(carry-\d{3})\]', 'tokens');
+if ~isempty(toks)
+    rows = unique(cellfun(@(t) t{1}, toks, 'UniformOutput', false));
+else
+    rows = unique(regexp(char(entry.carry), 'carry-\d{3}', 'match'));
+end
+rows = reshape(rows, 1, []);
 end
