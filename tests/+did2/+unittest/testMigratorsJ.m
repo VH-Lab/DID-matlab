@@ -3622,10 +3622,19 @@ for variant = {'other_reference', 'other_session'}
 end
 end
 
-function [out, bathId] = ingestedClockBath(testCase, variant) %#ok<INUSL>
+function [out, bathId] = ingestedClockBath(testCase, variant, withSession) %#ok<INUSL>
 %INGESTEDCLOCKBATH A deferred bath on epoch_t00009 whose stimulator has no
 %   element_epoch for it (VARIANT 'record': it has one, on dev_local_time),
 %   and its daq system ingested; run through v1_to_v2 and resolveDeferredBaths.
+%   WITHSESSION (default false) adds the v1 `session` document, as every real
+%   session holds one: did2.convert.epochMint mints an epoch only for a
+%   session whose document is in the batch (skipped_no_session_document), and
+%   did2.convert.resolveEpochProbemap reads an ingested archive only for an
+%   epoch that exists (refused_no_epoch). Without it the archive is never
+%   read (epoch_clock_archives_read 0, DID-matlab #717 at 22ee8375).
+if nargin < 3
+    withSession = false;
+end
 subjId = 'aabb1122ccdd3344_5500000000000071';
 stimId = 'aabb1122ccdd3344_5500000000000072';
 sessId = 'aabb1122ccdd3344_9900aabbccddeeff';
@@ -3706,6 +3715,16 @@ bath.stimulus_bath = struct( ...
     'mixture_table', 'chebi:6904,muscimol,5,,mM');
 bodies = {jsonencode(elem), jsonencode(nav), jsonencode(rd), jsonencode(sys), ...
     jsonencode(efi), jsonencode(ing), jsonencode(bath)};
+if withSession
+    % the session document: its own id, the session's id as base.session_id
+    % (NDI mints them apart, as in the corpora)
+    ses = struct();
+    ses.document_class = cls('session', baseSuper);
+    ses.depends_on = struct('name', {}, 'value', {});
+    ses.base = base('aabb1122ccdd3344_550000000000007b', '', sessId);
+    ses.session = struct('reference', 'exp_ingested_bath');
+    bodies = [{jsonencode(ses)}, bodies];
+end
 if strcmp(variant, 'record')
     bodies{end+1} = jsonencode(stimulatorEpochDoc(stimId, sessId, 'epoch_t00009', ...
         'aabb1122ccdd3344_550000000000007a'));
@@ -3724,7 +3743,7 @@ function testABathOnAnIngestedTableClockWaitsForItsEpochsTime(testCase)
 % dev_local_time"), because epochMint's bath step ran before the time
 % existed. epochMint now leaves the bath waiting, and resolveEpochProbemap
 % re-points it once the time is minted.
-[out, bathId] = ingestedClockBath(testCase, 'table');
+[out, bathId] = ingestedClockBath(testCase, 'table', true);
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
 rep = out.epoch_mint;
 verifyEqual(testCase, rep.bath_anchors_handed_over, 1);
@@ -3736,11 +3755,15 @@ verifyEqual(testCase, out.bath_anchors_waiting.bath_id, bathId);
 out = did2.convert.resolveEpochProbemap(out, 'Validate', false, 'TargetVersion', 'did_v2');
 p = out.epoch_probemap_fold;
 % what the pass did with the epoch's ingested archive, for a failure's reading
-why = sprintf(['epoch_probemap_fold: epoch_clock_archives_read %d, ' ...
+why = sprintf(['epoch_mint: epochs_minted %d, skipped_no_session_document %d; ' ...
+    'epoch_probemap_fold: epochfiles_ingested_seen %d, refused_no_epoch %d, ' ...
+    'epoch_clock_archives_read %d, ' ...
     'epoch_clocks_stated %d, epoch_clock_references_minted %d, ' ...
     'epoch_clock_references_emitted %d, ' ...
     'epoch_clock_references_named_by_waiting_baths %d, waiting_baths_seen %d, ' ...
     'waiting_baths_on_epoch_time %d, waiting_baths_carried_no_epoch_time %d'], ...
+    rep.epochs_minted, rep.skipped_no_session_document, ...
+    p.epochfiles_ingested_seen, p.refused_no_epoch, ...
     p.epoch_clock_archives_read, p.epoch_clocks_stated, ...
     p.epoch_clock_references_minted, p.epoch_clock_references_emitted, ...
     p.epoch_clock_references_named_by_waiting_baths, p.waiting_baths_seen, ...
@@ -3781,7 +3804,7 @@ function testAWaitingBathWithNoTimeIsCarried(testCase)
 % under carry-157, as before ([a bath on an epoch names the epoch's time on
 % its clock], R4). Here epochMint's bath step is run on the waiting bath with
 % no ingested time minted.
-[out, bathId] = ingestedClockBath(testCase, 'table');
+[out, bathId] = ingestedClockBath(testCase, 'table', true);
 out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
 assertEqual(testCase, numel(out.bath_anchors_waiting), 1);
 mintReport = out.epoch_mint;
