@@ -5,7 +5,11 @@ function tests = testSqliteDbVersions
 %   the two database pieces the writer needs ([v2 writer design], 2026-12-18;
 %   did-schema docs/plans/did_v2_writer_spec.md sections 7.3 and 10):
 %   commitBatch (adds, new versions and retractions in one transaction) and
-%   createRelease refusing staged terms (stagedTermsInUse).
+%   createRelease refusing staged terms (stagedTermsInUse); and the commit
+%   log of [every write records its provenance] (Jess Haley, 2026-12-21):
+%   commits, commitOf, history's commit_id, releaseProvenance; and the
+%   staged-term list of writer spec section 10 (commitBatch's StagedTerms
+%   and ResolvedTerms, stagedTerms).
 %
 %   setupOnce copies the minimal fixture schema (tests/+did2/fixtures/
 %   schema_minimal) twice: as it is (a schema whose root declares no version,
@@ -524,6 +528,278 @@ verifyEqual(testCase, [st.documents st.scanned st.v1_not_scanned], [1 0 1]);
 verifyEmpty(testCase, st.uses);
 rep = db.createRelease('r');
 verifyEqual(testCase, rep.documents, 1);
+end
+
+% ---- the staged-term list (writer spec section 10) ----
+
+function testABatchPutsItsStagedTermsOnTheList(testCase)
+db = testCase.TestData.db;
+verifyEqual(testCase, db.stagedTerms().listed, 0, 'denominator first, on an empty list');
+t = struct('label', 'my new technique', 'definition', 'a technique not yet named', ...
+    'ontology', 'EMPTY', 'node', '');
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'Provenance', struct('by', 'tester'), ...
+    'StagedTerms', t);
+verifyTrue(testCase, rep.committed);
+l = db.stagedTerms();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 1 0]);
+verifyEqual(testCase, {l.terms.label, l.terms.definition, l.terms.ontology, l.terms.node}, ...
+    {t.label, t.definition, 'EMPTY', ''});
+verifyEqual(testCase, l.terms.staged_by, 'tester', 'who staged it');
+verifyNotEmpty(testCase, l.terms.staged_at, 'and when');
+verifyEqual(testCase, l.terms.commit_id, rep.commit_id, 'the commit that staged it');
+verifyEmpty(testCase, l.terms.resolved_node);
+% staged again with the same definition: the first staging's row is kept
+rep = db.commitBatch({demoA('bob', 'b1')}, [], [], 'Provenance', struct('by', 'someone else'), ...
+    'StagedTerms', t);
+verifyTrue(testCase, rep.committed);
+l2 = db.stagedTerms();
+verifyEqual(testCase, l2.listed, 1);
+verifyEqual(testCase, l2.terms.staged_by, 'tester');
+verifyEqual(testCase, l2.terms.commit_id, l.terms.commit_id);
+end
+
+function testOneLabelHoldsOneDefinition(testCase)
+db = testCase.TestData.db;
+t = struct('label', 'my new technique', 'definition', 'a technique not yet named');
+db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedTerms', t);
+t.definition = 'something else';
+b = demoA('bob', 'b1');
+rep = db.commitBatch({b}, [], [], 'StagedTerms', t);
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, rep.refusals(1).list, 'staged');
+verifyEqual(testCase, rep.refusals(1).code, 'did2:database:stagedTermDiffers');
+verifyTrue(testCase, contains(rep.refusals(1).message, 'a technique not yet named'));
+verifyFalse(testCase, db.has(did2.document.idOf(b)), 'any refusal writes nothing');
+verifyEqual(testCase, db.stagedTerms().terms.definition, 'a technique not yet named');
+end
+
+function testAResolvedTermIsMarkedAndCanOpenAgain(testCase)
+db = testCase.TestData.db;
+t = struct('label', 'my new technique', 'definition', 'a technique not yet named');
+db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedTerms', t);
+rep = db.commitBatch({}, [], [], 'ResolvedTerms', struct('label', 'nobody staged this', 'node', 'EMPTY:1'));
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, rep.refusals(1).code, 'did2:database:noSuchStagedTerm');
+a = demoA('carol', 'c1');
+rep = db.commitBatch({a}, [], [], 'Provenance', struct('by', 'tester'), ...
+    'ResolvedTerms', struct('label', t.label, 'node', 'EMPTY:0009999'));
+verifyTrue(testCase, rep.committed);
+l = db.stagedTerms();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 0 1]);
+verifyEqual(testCase, l.terms.resolved_node, 'EMPTY:0009999');
+verifyEqual(testCase, l.terms.resolved_commit_id, rep.commit_id);
+verifyNotEmpty(testCase, l.terms.resolved_at);
+% a batch that writes no version but stages a term still writes the list row
+rep = db.commitBatch({}, [], [], 'StagedTerms', t);
+verifyTrue(testCase, rep.committed);
+verifyEmpty(testCase, rep.commit_id, 'no version written, no commit row');
+l = db.stagedTerms();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 1 0], 'staged again: open again');
+end
+
+function testStagedTermsAreCheckedAndRolledBackWithTheBatch(testCase)
+db = testCase.TestData.db;
+verifyError(testCase, @() db.commitBatch({demoA('a', 'a')}, [], [], ...
+    'StagedTerms', struct('label', 'no definition')), 'did2:database:badBatch');
+verifyError(testCase, @() db.commitBatch({demoA('a', 'a')}, [], [], ...
+    'StagedTerms', struct('label', 'x', 'definition', 3)), 'did2:database:badBatch');
+bad = demoA('bob', 'b1');
+bad = bad.set('session_id', '');   % fails validation inside the transaction (base.json)
+rep = db.commitBatch({bad}, [], [], 'StagedTerms', ...
+    struct('label', 'my new technique', 'definition', 'a technique not yet named'));
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, db.stagedTerms().listed, 0, 'a rolled-back batch stages nothing');
+verifyEqual(testCase, db.count(), 0);
+end
+
+% ---- the staged-binding list ([a staged variable stages its binding],
+%      [bindings can be staged], Jess Haley, 2026-12-21) ----
+
+function testABatchPutsItsStagedBindingsOnTheList(testCase)
+db = testCase.TestData.db;
+verifyEqual(testCase, db.stagedBindings().listed, 0, 'denominator first');
+gram = struct('node', 'om:gram', 'name', 'gram');
+mg = struct('node', 'om:milligram', 'name', 'milligram');
+v = struct('node', '', 'name', 'tail length');
+b = struct('variable', v, 'kind', 'staged variable', 'value_kind', 'mass', ...
+    'class', {{'observation'}}, 'units', {{gram}}, 'ontologies', {{}});
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'Provenance', struct('by', 'tester'), ...
+    'StagedTerms', struct('label', 'tail length', 'definition', 'the length of the tail'), ...
+    'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+l = db.stagedBindings();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 1 0]);
+x = l.bindings(1);
+verifyEqual(testCase, x.variable, v);
+verifyEqual(testCase, {x.kind, x.value_kind, x.staged_by, x.commit_id}, ...
+    {'staged variable', 'mass', 'tester', rep.commit_id});
+verifyEqual(testCase, x.class, {'observation'});
+verifyEqual(testCase, x.units, {gram});
+verifyEmpty(testCase, did2.schema.stagedScope().labels, 'the scope is restored after the batch');
+% staged again: a widening only adds
+b.class = {'assertion'};
+b.units = {mg};
+rep = db.commitBatch({demoA('bob', 'b1')}, [], [], 'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+x = db.stagedBindings().bindings(1);
+verifyEqual(testCase, x.class, {'observation', 'assertion'});
+verifyEqual(testCase, x.units, {gram, mg});
+verifyEqual(testCase, x.staged_by, 'tester', 'the first staging is kept');
+% another value kind is refused
+b.value_kind = 'length';
+c = demoA('carol', 'c1');
+rep = db.commitBatch({c}, [], [], 'StagedBindings', b);
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, rep.refusals(1).list, 'binding');
+verifyEqual(testCase, rep.refusals(1).code, 'did2:database:stagedBindingDiffers');
+verifyFalse(testCase, db.has(did2.document.idOf(c)));
+% the variable registered: its binding follows the label to the node
+rep = db.commitBatch({}, [], [], 'ResolvedTerms', struct('label', 'tail length', 'node', 'EMPTY:0009998'));
+verifyTrue(testCase, rep.committed);
+x = db.stagedBindings().bindings(1);
+verifyEqual(testCase, x.variable.node, 'EMPTY:0009998');
+verifyEmpty(testCase, x.resolved_at, 'the binding stays staged until it is registered too');
+end
+
+function testAFixedListWideningIsListedByItsField(testCase)
+% [adding a value to a fixed list is a widening] (Jess Haley, 2026-12-21)
+db = testCase.TestData.db;
+graft = struct('node', '', 'name', 'grafted onto');
+b = struct('variable', [], 'field', 'relation', 'kind', 'widening', 'values', {{graft}});
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+x = db.stagedBindings().bindings(1);
+verifyEqual(testCase, {x.field, x.kind}, {'relation', 'widening'});
+verifyEqual(testCase, x.values, {graft});
+% staged again with another value: the values are merged
+b.values = {struct('node', '', 'name', 'fused with')};
+rep = db.commitBatch({demoA('bob', 'b1')}, [], [], 'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+l = db.stagedBindings();
+verifyEqual(testCase, l.listed, 1, 'one row per field');
+verifyEqual(testCase, cellfun(@(t) t.name, l.bindings(1).values, 'UniformOutput', false), ...
+    {'grafted onto', 'fused with'});
+verifyEmpty(testCase, did2.schema.stagedScope().values, 'the scope is restored after the batch');
+end
+
+function testStagedBindingsAreChecked(testCase)
+db = testCase.TestData.db;
+verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
+    struct('variable', struct('node', '', 'name', ''), 'kind', 'new')), 'did2:database:badBatch');
+verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
+    struct('variable', struct('node', 'X:1', 'name', 'x'), 'kind', 'sideways')), 'did2:database:badBatch');
+verifyEqual(testCase, db.stagedBindings().listed, 0);
+end
+
+% ---- the commit log ([every write records its provenance], Jess Haley, 2026-12-21) ----
+
+function testABatchRecordsItsCommit(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add({a});
+ida = did2.document.idOf(a);
+b = demoA('bob', 'b1');
+idb = did2.document.idOf(b);
+prov = struct('by', 'tester', 'software', 'NDI-matlab', 'software_version', 'abc123', ...
+    'input_name', 'mice.xlsx', 'input_sha256', repmat('0f', 1, 32), 'call', 'ndi.entity.create');
+rep = db.commitBatch({b}, ...
+    struct('doc', a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'typo'), [], 'Provenance', prov);
+verifyTrue(testCase, rep.committed);
+verifyNotEmpty(testCase, rep.commit_id);
+log = db.commits();
+verifyNumElements(testCase, log, 1, 'one commit row per write');
+verifyEqual(testCase, log(1).commit_id, rep.commit_id);
+verifyEqual(testCase, {log(1).by, log(1).software, log(1).software_version, ...
+    log(1).input_name, log(1).input_sha256, log(1).call}, ...
+    {prov.by, prov.software, prov.software_version, prov.input_name, prov.input_sha256, prov.call});
+verifyNotEmpty(testCase, log(1).committed_at);
+verifyEqual(testCase, log(1).versions, 2);
+verifyEqual(testCase, {log(1).written.id}, {idb, ida});
+verifyEqual(testCase, [log(1).written.version], [1 2]);
+verifyEqual(testCase, {log(1).written.operation}, {'add', 'update'});
+% every version names the write that produced it
+h = db.history(ida);
+verifyEqual(testCase, {h.commit_id}, {'', rep.commit_id}, ...
+    'version 1 was written by add (no logged commit); version 2 by the batch');
+verifyEqual(testCase, db.commitOf(ida).commit_id, rep.commit_id);
+verifyEqual(testCase, db.commitOf(idb, 1).commit_id, rep.commit_id);
+verifyEmpty(testCase, db.commitOf(ida, 1), 'a version no logged commit wrote names none');
+end
+
+function testABatchThatWritesNothingRecordsNoCommit(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add({a});
+rep = db.commitBatch({a}, [], [], 'Provenance', struct('by', 'tester'));
+verifyFalse(testCase, rep.committed, 'the add is refused (exists)');
+verifyEmpty(testCase, rep.commit_id);
+rep = db.commitBatch({}, [], [], 'Provenance', struct('by', 'tester'));
+verifyTrue(testCase, rep.committed);
+verifyEmpty(testCase, rep.commit_id, 'an empty batch writes no version, so no commit row');
+verifyEmpty(testCase, db.commits());
+end
+
+function testABatchRolledBackLeavesNoCommit(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add({a});
+ida = did2.document.idOf(a);
+bad = demoA('bob', 'b1');
+bad = bad.set('session_id', '');   % fails validation inside the transaction (base.json)
+rep = db.commitBatch({bad}, struct('doc', a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'x'), [], ...
+    'Provenance', struct('by', 'tester'));
+verifyFalse(testCase, rep.committed);
+verifyEmpty(testCase, db.commits(), 'a rolled-back batch leaves no commit row');
+verifyEqual(testCase, db.currentVersion(ida), 1);
+end
+
+function testProvenanceTakesOnlyTheLoggedFields(testCase)
+db = testCase.TestData.db;
+verifyError(testCase, @() db.commitBatch({demoA('a', 'a')}, [], [], ...
+    'Provenance', struct('user', 'x')), 'did2:database:badBatch');
+verifyError(testCase, @() db.commitBatch({demoA('a', 'a')}, [], [], ...
+    'Provenance', struct('by', 3)), 'did2:database:badBatch');
+verifyEqual(testCase, db.count(), 0);
+end
+
+function testAReleaseExportsTheLogEntriesOfItsVersions(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add({a});                                   % not logged (as a migration writes)
+b = demoA('bob', 'b1');
+c = demoA('carol', 'c1');
+r1 = db.commitBatch({b, c}, [], [], 'Provenance', struct('by', 'tester', ...
+    'software', 'NDI-matlab', 'software_version', 'v1', 'input_name', 'in.csv', ...
+    'input_sha256', repmat('ab', 1, 32)));
+idb = did2.document.idOf(b);
+r2 = db.commitBatch({}, struct('doc', db.get(idb).set('value', 'b2'), 'BasedOn', 1, ...
+    'Reason', 'fix'), [], 'Provenance', struct('by', 'other'));
+db.createRelease('rel1');
+rep = db.releaseProvenance('rel1');
+verifyEqual(testCase, rep.versions, 3, 'denominator first');
+verifyEqual(testCase, rep.logged, 2);
+verifyEqual(testCase, rep.not_logged, 1);
+verifyEqual(testCase, {rep.commits.commit_id}, {r1.commit_id, r2.commit_id});
+verifyEqual(testCase, {rep.commits(1).written.id}, {did2.document.idOf(c)}, ...
+    'only the versions the release holds: bob''s version 1 is superseded');
+verifyEqual(testCase, rep.commits(2).written(1).version, 2);
+ents = fieldnames(rep.prov.entity);
+verifyEqual(testCase, numel(ents), 3, 'two document versions and one input file');
+verifyNumElements(testCase, fieldnames(rep.prov.activity), 2);
+verifyNumElements(testCase, fieldnames(rep.prov.wasGeneratedBy), 2);
+verifyNotEmpty(testCase, jsonencode(rep.prov), 'the summary is plain data');
+end
+
+function testEraseRemovesAnIdFromTheCommitLog(testCase)
+db = testCase.TestData.db;
+b = demoA('bob', 'b1');
+c = demoA('carol', 'c1');
+db.commitBatch({b, c}, [], [], 'Provenance', struct('by', 'tester'));
+db.erase(did2.document.idOf(b), 'Reason', 'legal');
+log = db.commits();
+verifyEqual(testCase, log(1).versions, 2, 'the commit row stays, with what it wrote');
+verifyEqual(testCase, {log(1).written.id}, {did2.document.idOf(c)}, ...
+    'the erased id is no longer listed');
 end
 
 % ---- helpers ----

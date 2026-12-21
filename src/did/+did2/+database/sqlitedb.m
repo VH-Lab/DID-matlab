@@ -57,6 +57,9 @@ classdef sqlitedb < handle
     %       changesSince - report: what changed since a release
     %       erase        - remove a document and every version for good (logged)
     %       erasures     - the erasure log
+    %       commits      - the commit log: one row per commitBatch that wrote
+    %       commitOf     - the commit that wrote a version of a document
+    %       releaseProvenance - the commit log entries of a release's versions (and a PROV summary)
     %
     %   VERSIONS (did-schema docs/plans/did_v2_go_forward_class_audit.md,
     %   Jess Haley, 2026-12-18 [documents are versioned]; did-schema #420). A
@@ -89,7 +92,26 @@ classdef sqlitedb < handle
     %   docs/plans/did_v2_writer_spec.md section 7.3). createRelease refuses
     %   while a current, not retracted v2 document holds a staged term
     %   ({node: "", name: <label>}; stagedTermsInUse lists them; [v2 writer
-    %   design], Jess Haley, 2026-12-18; writer spec section 10).
+    %   design], Jess Haley, 2026-12-18; writer spec section 10). The
+    %   staged-term list (`staged_terms`: label, definition, optional
+    %   ontology and node, who staged it, when, and its resolution) is
+    %   written by commitBatch's 'StagedTerms' and 'ResolvedTerms' and read
+    %   by stagedTerms; it is database state, not a v2 document.
+    %
+    %   THE COMMIT LOG (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+    %   Jess Haley, 2026-12-21 [every write records its provenance]): "every
+    %   write of the v2 writer is recorded in a commit log inside the
+    %   database, one row per write (when, by whom, the writer software and
+    %   its version, the input file's name and SHA-256, the ids and versions
+    %   written), beside the erasure log, not as a v2 document; every
+    %   document version names the write that produced it; and a release
+    %   exports the log entries of the versions it holds". commitBatch writes
+    %   the `commits` row (its 'Provenance') and one `commit_writes (id,
+    %   version, commit_id, operation)` row per version it writes, in its own
+    %   transaction; commitOf and history name each version's commit;
+    %   releaseProvenance exports a release's entries. A version written by
+    %   add, update or retract alone (a migration, a direct call) names no
+    %   commit, and the readers say so ('' / not logged), never a guess.
     %
     %   QUERYING BY MEMBERSHIP (Proposed (not decided); did-schema #414, step
     %   6): `did2.query('', 'member_of_session', SID)` matches the documents
@@ -1543,12 +1565,72 @@ classdef sqlitedb < handle
             %                               add's counters, over ADDS
             %   'Validate' as add's (it applies to every entry). add, update
             %   and retract are unchanged.
+            %
+            %   'Provenance' (a struct; [every write records its provenance],
+            %   Jess Haley, 2026-12-21): what the commit log records for this
+            %   write, any of `by`, `software`, `software_version`,
+            %   `input_name`, `input_sha256`, `call`, `notes` (text). When the
+            %   batch commits and writes at least one version, ONE `commits`
+            %   row is written inside the same transaction (its `commit_id`, a
+            %   did.ido id, and `committed_at`, now, are the database's), and
+            %   one `commit_writes` row per version written; REPORT.commit_id
+            %   names it ('' when nothing was written). Any other field is
+            %   did2:database:badBatch.
+            %
+            %   'StagedTerms' (a struct array or table: `label`, `definition`,
+            %   optionally `ontology`, `node`; did-schema
+            %   docs/plans/did_v2_writer_spec.md section 10, [v2 writer
+            %   design], Jess Haley, 2026-12-18: "terms not in the registry
+            %   may be staged (label + definition)"): the staged terms the
+            %   batch's documents use. They go on the database's staged-term
+            %   list (`staged_terms`; stagedTerms reads it) in the same
+            %   transaction, with who staged them (Provenance.by), when, and
+            %   the commit. A label already on the list keeps its row (the
+            %   first staging); one staged again with a DIFFERENT definition
+            %   is refused (did2:database:stagedTermDiffers, list 'staged'),
+            %   since a staged term is written as {node: "", name: <label>}
+            %   and two meanings under one label could not be told apart. A
+            %   label staged again after it was resolved is open again.
+            %   'ResolvedTerms' (a struct array or table: `label`, `node`):
+            %   staged terms this batch resolves (the writer's
+            %   resolveStagedTerms); each row is marked resolved, with the
+            %   node, when and the commit. A label not on the list is refused
+            %   (did2:database:noSuchStagedTerm, list 'resolved'). Either
+            %   list malformed is did2:database:badBatch. A batch that writes
+            %   no version but stages or resolves terms still writes the list
+            %   rows (and no commit row).
+            %
+            %   'StagedBindings' (a struct array: `variable` {node, name},
+            %   node '' for a staged variable; `kind` 'new', 'widening' or
+            %   'staged variable'; `value_kind`; `class`, `units`,
+            %   `ontologies`, `values` as lists; `field` for a fixed list no
+            %   variable keys, a relation's name or an entity's type, keyed
+            %   'field:<field>') goes on the staged-binding list
+            %   (`staged_bindings`; stagedBindings reads it) in the same
+            %   transaction ([a staged variable stages its binding] and
+            %   [bindings can be staged], Jess Haley, 2026-12-21). One row
+            %   per variable: staging it again merges the directions, units
+            %   and ontologies (a widening only adds); another value kind is
+            %   refused (did2:database:stagedBindingDiffers, list 'binding').
+            %   A staged variable's binding follows its label: when
+            %   'ResolvedTerms' resolves the label, the binding is keyed by
+            %   the node from then on.
+            %
+            %   WHILE IT VALIDATES, commitBatch sets did2.schema.stagedScope to
+            %   the open staged terms and bindings (the lists, and what the
+            %   batch stages), so a staged term passes a node_form "curie"
+            %   binding and a staged source unit passes UnitBindings; the
+            %   scope is restored when it returns.
             arguments
                 obj
                 adds = {}
                 updates = []
                 retracts = []
                 opts.Validate (1,1) logical = true
+                opts.Provenance (1,1) struct = struct()
+                opts.StagedTerms = []
+                opts.ResolvedTerms = []
+                opts.StagedBindings = []
             end
             obj.ensureConnection();
             if isempty(adds)
@@ -1556,13 +1638,22 @@ classdef sqlitedb < handle
             else
                 addList = obj.normaliseDocList(adds);
             end
+            prov = did2.database.sqlitedb.provenanceRow(opts.Provenance);
+            staged = did2.database.sqlitedb.termEntries(opts.StagedTerms, 'StagedTerms', ...
+                {'label', 'definition'}, {'ontology', 'node'});
+            resolved = did2.database.sqlitedb.termEntries(opts.ResolvedTerms, 'ResolvedTerms', ...
+                {'label', 'node'}, {});
+            bindings = did2.database.sqlitedb.bindingEntries(opts.StagedBindings);
+            prevScope = did2.schema.stagedScope('-set', obj.stagedScopeFor(staged, bindings));
+            restoreScope = onCleanup(@() did2.schema.stagedScope('-set', prevScope)); %#ok<NASGU>
             ups = did2.database.sqlitedb.batchEntries(updates, 'doc', 'UPDATES');
             rets = did2.database.sqlitedb.batchEntries(retracts, 'id', 'RETRACTS');
             report = struct('adds', numel(addList), 'updates', numel(ups), ...
                 'retracts', numel(rets), 'committed', false, ...
                 'refusals', struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {}), ...
                 'written', struct('id', {}, 'operation', {}, 'version', {}), ...
-                'validated', 0, 'v1_not_validated', 0, 'not_validated_by_request', 0);
+                'validated', 0, 'v1_not_validated', 0, 'not_validated_by_request', 0, ...
+                'commit_id', '');
 
             % 1. check every entry before anything is written
             seen = containers.Map('KeyType', 'char', 'ValueType', 'any');
@@ -1609,11 +1700,26 @@ classdef sqlitedb < handle
                     report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('retract', k, id, err);
                 end
             end
+            report.refusals = [report.refusals, obj.stagedTermRefusals(staged, resolved), ...
+                obj.stagedBindingRefusals(bindings)];
             if ~isempty(report.refusals)
                 return;
             end
             total = numel(addList) + numel(vers);
             if total == 0
+                if ~isempty(staged) || ~isempty(resolved) || ~isempty(bindings)
+                    % only the staged lists change: their own transaction
+                    mksqlite(obj.dbid, 'BEGIN');
+                    try
+                        obj.writeStagedTerms(staged, resolved, prov.by, '');
+                        obj.writeStagedBindings(bindings, prov.by, '');
+                        mksqlite(obj.dbid, 'COMMIT');
+                    catch err
+                        try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                        report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('batch', 0, '', err);
+                        return;
+                    end
+                end
                 report.committed = true;   % nothing to write; nothing refused
                 return;
             end
@@ -1684,6 +1790,12 @@ classdef sqlitedb < handle
                     written(end+1) = struct('id', vers(k).id, 'operation', vers(k).list, ...
                         'version', vers(k).basedOn + 1); %#ok<AGROW>
                 end
+                % the commit log, in the same transaction ([every write
+                % records its provenance], Jess Haley, 2026-12-21)
+                where = {'batch', 0, ''};
+                commitId = obj.logCommit(prov, written);
+                obj.writeStagedTerms(staged, resolved, prov.by, commitId);
+                obj.writeStagedBindings(bindings, prov.by, commitId);
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -1696,6 +1808,7 @@ classdef sqlitedb < handle
             obj.deleteIngestedOriginals(allPlan);
             report.committed = true;
             report.written = written;
+            report.commit_id = commitId;
             report.validated = counts.validated;
             report.v1_not_validated = counts.v1_not_validated;
             report.not_validated_by_request = counts.not_validated_by_request;
@@ -1708,8 +1821,10 @@ classdef sqlitedb < handle
             %   `version`, `operation` ('add' for version 1, 'retract' for a
             %   retraction, else 'update'), `reason`, `by`, `retracted`,
             %   `written_at` (version 1: its creation timestamp; a later
-            %   version: when it replaced the one before), `body_hash` and
-            %   `current` (true for the stored current version). Empty when
+            %   version: when it replaced the one before), `body_hash`,
+            %   `current` (true for the stored current version) and
+            %   `commit_id` (the commit log row that wrote it, '' when no
+            %   logged commit did: see THE COMMIT LOG). Empty when
             %   the id has neither a current version nor a kept one (an
             %   erased id: see erasures).
             obj.ensureConnection();
@@ -1736,7 +1851,11 @@ classdef sqlitedb < handle
                 all_ = [reshape(old, [], 1); reshape(cur, [], 1)];
             end
             rows = struct('version', {}, 'operation', {}, 'reason', {}, 'by', {}, ...
-                'retracted', {}, 'written_at', {}, 'body_hash', {}, 'current', {});
+                'retracted', {}, 'written_at', {}, 'body_hash', {}, 'current', {}, ...
+                'commit_id', {});
+            logged = mksqlite(obj.dbid, ...
+                'SELECT version, commit_id FROM commit_writes WHERE id = ?', id);
+            loggedV = arrayfun(@(r) double(r.version), logged);
             for k = 1:numel(all_)
                 r = all_(k);
                 v = double(r.version);
@@ -1751,10 +1870,16 @@ classdef sqlitedb < handle
                 else
                     at = char(all_(k - 1).superseded_at);
                 end
+                cid = '';
+                hit = find(loggedV == v, 1);
+                if ~isempty(hit)
+                    cid = char(logged(hit).commit_id);
+                end
                 rows(end+1) = struct('version', v, 'operation', op, ...
                     'reason', char(r.reason), 'by', char(r.by_), ...
                     'retracted', logical(double(r.retracted)), 'written_at', at, ...
-                    'body_hash', char(r.body_hash), 'current', k > numel(old)); %#ok<AGROW>
+                    'body_hash', char(r.body_hash), 'current', k > numel(old), ...
+                    'commit_id', cid); %#ok<AGROW>
             end
         end
 
@@ -1856,6 +1981,78 @@ classdef sqlitedb < handle
             report = struct('documents', double(n(1).n), 'scanned', double(ns(1).n), ...
                 'retracted', double(nr(1).n), 'v1_not_scanned', double(nv1(1).n), ...
                 'uses', uses, 'terms', terms);
+        end
+
+        function report = stagedTerms(obj)
+            % stagedTerms - the database's staged-term list (did-schema
+            % docs/plans/did_v2_writer_spec.md section 10: "The database
+            % keeps a list of the staged terms in use: label, definition,
+            % optional ontology and node, the field paths that use it, who
+            % staged it and when. This list is database state, not a v2
+            % document").
+            %
+            %   REPORT = db.stagedTerms() reads the list commitBatch's
+            %   'StagedTerms' and 'ResolvedTerms' write. Denominators first:
+            %     listed    how many labels are on the list
+            %     open      how many are not resolved
+            %     resolved  how many are resolved
+            %     terms     struct array, one per label, in the order staged:
+            %               `label`, `definition`, `ontology`, `node` (the
+            %               candidate CURIE the stager gave; '' when none),
+            %               `staged_by`, `staged_at`, `commit_id` (the commit
+            %               that first staged it; '' when none), and
+            %               `resolved_node`, `resolved_at`,
+            %               `resolved_commit_id` ('' while open)
+            %   The field paths that use a term, and how many current
+            %   documents do, are read from the documents themselves
+            %   (stagedTermsInUse), not kept here, so they cannot go stale.
+            obj.ensureConnection();
+            r = mksqlite(obj.dbid, ['SELECT label, definition, ontology, node, staged_by, ' ...
+                'staged_at, commit_id, resolved_node, resolved_at, resolved_commit_id ' ...
+                'FROM staged_terms ORDER BY rowid ASC']);
+            terms = did2.database.sqlitedb.emptyStagedRows();
+            for k = 1:numel(r)
+                txt = @(x) char(did2.database.sqlitedb.fieldOr(r(k), x, ''));
+                terms(end+1) = struct('label', txt('label'), 'definition', txt('definition'), ...
+                    'ontology', txt('ontology'), 'node', txt('node'), 'staged_by', txt('staged_by'), ...
+                    'staged_at', txt('staged_at'), 'commit_id', txt('commit_id'), ...
+                    'resolved_node', txt('resolved_node'), 'resolved_at', txt('resolved_at'), ...
+                    'resolved_commit_id', txt('resolved_commit_id')); %#ok<AGROW>
+            end
+            nResolved = sum(~cellfun(@isempty, {terms.resolved_node}));
+            report = struct('listed', numel(terms), 'open', numel(terms) - nResolved, ...
+                'resolved', nResolved, 'terms', terms);
+        end
+
+        function report = stagedBindings(obj)
+            % stagedBindings - the database's staged-binding list ([a staged
+            % variable stages its binding], [bindings can be staged], Jess
+            % Haley, 2026-12-21), written by commitBatch's 'StagedBindings'.
+            %
+            %   REPORT, denominators first: `listed`, `open`, `resolved`,
+            %   and `bindings`, one per variable in the order staged:
+            %   `variable` ({node, name}; node '' while the variable is a
+            %   staged term), `kind` ('new', 'widening', 'staged variable'),
+            %   `value_kind`, `class`, `ontologies` (cellstr), `units` (a
+            %   cell array of {node, name}), `staged_by`, `staged_at`,
+            %   `commit_id`, `resolved_at`, `resolved_commit_id` ('' while
+            %   open), `field` (a fixed list's field, 'relation' or
+            %   'entity_type', for a binding no variable keys; '' otherwise)
+            %   and `values` (values it adds to a fixed list, {node, name}:
+            %   [adding a value to a fixed list is a widening], Jess Haley,
+            %   2026-12-21).
+            obj.ensureConnection();
+            r = mksqlite(obj.dbid, ['SELECT variable_node, variable_name, kind, value_kind, ' ...
+                'class_json, units_json, ontologies_json, staged_by, staged_at, commit_id, ' ...
+                'resolved_at, resolved_commit_id, field, values_json FROM staged_bindings ' ...
+                'ORDER BY rowid ASC']);
+            b = did2.database.sqlitedb.emptyBindingRows();
+            for k = 1:numel(r)
+                b(end+1) = did2.database.sqlitedb.decodeBindingRow(r(k)); %#ok<AGROW>
+            end
+            nResolved = sum(~cellfun(@isempty, {b.resolved_at}));
+            report = struct('listed', numel(b), 'open', numel(b) - nResolved, ...
+                'resolved', nResolved, 'bindings', b);
         end
 
         function report = createRelease(obj, name, opts)
@@ -2058,6 +2255,9 @@ classdef sqlitedb < handle
                 mksqlite(obj.dbid, 'DELETE FROM document_versions WHERE id = ?', id);
                 mksqlite(obj.dbid, 'DELETE FROM version_files WHERE doc_id = ?', id);
                 mksqlite(obj.dbid, 'DELETE FROM release_members WHERE id = ?', id);
+                % erasure purges history: the commit log keeps its commit
+                % rows, but no longer lists the erased id's versions
+                mksqlite(obj.dbid, 'DELETE FROM commit_writes WHERE id = ?', id);
                 mksqlite(obj.dbid, ['INSERT INTO erasures(id, erased_at, reason, erased_by, ' ...
                     'versions, releases) VALUES(?, ?, ?, ?, ?, ?)'], id, ...
                     did2.database.sqlitedb.utcNow(), char(opts.Reason), char(opts.By), ...
@@ -2085,6 +2285,103 @@ classdef sqlitedb < handle
                     'reason', char(r(k).reason), 'by', char(r(k).erased_by), ...
                     'versions', double(r(k).versions), 'releases', double(r(k).releases)); %#ok<AGROW>
             end
+        end
+
+        function rows = commits(obj)
+            % commits - the commit log ([every write records its
+            % provenance], Jess Haley, 2026-12-21), oldest first: one row
+            % per commitBatch that wrote, with `commit_id`, `committed_at`,
+            % `by`, `software`, `software_version`, `input_name`,
+            % `input_sha256`, `call`, `notes`, `versions` (how many versions
+            % it wrote) and `written` (struct array: `id`, `version`,
+            % `operation`; an erased id's rows are gone, so `written` can be
+            % shorter than `versions`).
+            obj.ensureConnection();
+            r = mksqlite(obj.dbid, ['SELECT commit_id, committed_at, by_, software, ' ...
+                'software_version, input_name, input_sha256, call, notes, versions ' ...
+                'FROM commits ORDER BY rowid ASC']);
+            rows = did2.database.sqlitedb.emptyCommitRows();
+            for k = 1:numel(r)
+                rows(end+1) = obj.commitRowOf(r(k)); %#ok<AGROW>
+            end
+        end
+
+        function row = commitOf(obj, idOrDoc, version)
+            % commitOf - the commit log row that wrote VERSION of a document
+            % (default: its current version). ROW is one row as commits
+            % returns it, or an empty struct array when no logged commit
+            % wrote that version (a migrated document, or one written by
+            % add, update or retract directly): "not logged", never a guess.
+            obj.ensureConnection();
+            id = obj.coerceId(idOrDoc);
+            if nargin < 3 || isempty(version)
+                version = obj.currentVersion(id);
+            end
+            row = did2.database.sqlitedb.emptyCommitRows();
+            w = mksqlite(obj.dbid, ...
+                'SELECT commit_id FROM commit_writes WHERE id = ? AND version = ?', id, version);
+            if isempty(w)
+                return;
+            end
+            r = mksqlite(obj.dbid, ['SELECT commit_id, committed_at, by_, software, ' ...
+                'software_version, input_name, input_sha256, call, notes, versions ' ...
+                'FROM commits WHERE commit_id = ?'], char(w(1).commit_id));
+            if ~isempty(r)
+                row = obj.commitRowOf(r(1));
+            end
+        end
+
+        function report = releaseProvenance(obj, release)
+            % releaseProvenance - the commit log entries of the versions a
+            % release holds ([every write records its provenance], Jess
+            % Haley, 2026-12-21: "a release exports the log entries of the
+            % versions it holds (for example as a PROV summary)").
+            %
+            %   REPORT, denominators first:
+            %     release     the release's name
+            %     versions    how many (id, version) pairs it lists
+            %     logged      how many of them a logged commit wrote
+            %     not_logged  how many no logged commit wrote (migrated, or
+            %                 written by add/update/retract directly)
+            %     commits     the commit rows (as commits returns them) that
+            %                 wrote at least one listed version, each
+            %                 `written` narrowed to the listed versions
+            %     prov        a W3C PROV-JSON summary: `entity` (one per
+            %                 listed logged version, "<id>@<version>"),
+            %                 `activity` (one per commit), `agent` (one per
+            %                 `by` and per software at its version),
+            %                 `wasGeneratedBy`, `wasAssociatedWith`, `used`
+            %                 (the input file, by name and SHA-256)
+            obj.ensureConnection();
+            obj.requireRelease(release);
+            release = char(release);
+            ids = obj.releaseMembers(release);
+            w = mksqlite(obj.dbid, ['SELECT cw.id, cw.version, cw.commit_id, cw.operation ' ...
+                'FROM commit_writes cw JOIN release_members rm ' ...
+                'ON rm.id = cw.id AND rm.version = cw.version ' ...
+                'WHERE rm.release = ? ORDER BY cw.rowid ASC'], release);
+            report = struct('release', release, 'versions', numel(ids), ...
+                'logged', numel(w), 'not_logged', numel(ids) - numel(w), ...
+                'commits', did2.database.sqlitedb.emptyCommitRows(), 'prov', struct());
+            cids = {};
+            if ~isempty(w)
+                cids = unique(arrayfun(@(x) char(x.commit_id), w, 'UniformOutput', false), 'stable');
+            end
+            for k = 1:numel(cids)
+                r = mksqlite(obj.dbid, ['SELECT commit_id, committed_at, by_, software, ' ...
+                    'software_version, input_name, input_sha256, call, notes, versions ' ...
+                    'FROM commits WHERE commit_id = ?'], cids{k});
+                if isempty(r)
+                    continue;
+                end
+                row = obj.commitRowOf(r(1));
+                mine = w(arrayfun(@(x) strcmp(char(x.commit_id), cids{k}), w));
+                row.written = struct('id', arrayfun(@(x) char(x.id), mine, 'UniformOutput', false), ...
+                    'version', arrayfun(@(x) double(x.version), mine, 'UniformOutput', false), ...
+                    'operation', arrayfun(@(x) char(x.operation), mine, 'UniformOutput', false));
+                report.commits(end+1) = row;
+            end
+            report.prov = did2.database.sqlitedb.provSummary(report.commits);
         end
     end
 
@@ -3412,6 +3709,228 @@ classdef sqlitedb < handle
                 'id TEXT NOT NULL, erased_at TEXT NOT NULL, reason TEXT NOT NULL, ' ...
                 'erased_by TEXT, versions INTEGER NOT NULL, releases INTEGER NOT NULL)']);
             % (note and erased_by are optional: mksqlite binds an empty char as NULL)
+            % THE COMMIT LOG ([every write records its provenance], Jess
+            % Haley, 2026-12-21): one row per commitBatch that wrote, and one
+            % row per version it wrote (the version -> write link)
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS commits (' ...
+                'commit_id TEXT PRIMARY KEY, committed_at TEXT NOT NULL, by_ TEXT, ' ...
+                'software TEXT, software_version TEXT, input_name TEXT, input_sha256 TEXT, ' ...
+                'call TEXT, notes TEXT, versions INTEGER NOT NULL)']);
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS commit_writes (' ...
+                'id TEXT NOT NULL, version INTEGER NOT NULL, ' ...
+                'commit_id TEXT NOT NULL REFERENCES commits(commit_id), ' ...
+                'operation TEXT NOT NULL, PRIMARY KEY (id, version))']);
+            mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS commit_writes_commit ON commit_writes(commit_id)');
+            % THE STAGED-TERM LIST (did-schema docs/plans/did_v2_writer_spec.md
+            % section 10): one row per staged label; database state, not a
+            % v2 document
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS staged_terms (' ...
+                'label TEXT PRIMARY KEY, definition TEXT NOT NULL, ontology TEXT, node TEXT, ' ...
+                'staged_by TEXT, staged_at TEXT NOT NULL, commit_id TEXT, ' ...
+                'resolved_node TEXT, resolved_at TEXT, resolved_commit_id TEXT)']);
+            % THE STAGED-BINDING LIST ([a staged variable stages its binding],
+            % [bindings can be staged], Jess Haley, 2026-12-21): one row per
+            % variable (its node, or 'label:<label>' for a staged variable)
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS staged_bindings (' ...
+                'variable_key TEXT PRIMARY KEY, variable_node TEXT, variable_name TEXT, ' ...
+                'kind TEXT NOT NULL, value_kind TEXT, class_json TEXT, units_json TEXT, ' ...
+                'ontologies_json TEXT, staged_by TEXT, staged_at TEXT NOT NULL, commit_id TEXT, ' ...
+                'resolved_at TEXT, resolved_commit_id TEXT, field TEXT, values_json TEXT)']);
+            % a table made before the fixed-list widening gains its columns
+            cols = mksqlite(obj.dbid, 'PRAGMA table_info(staged_bindings)');
+            for c = {'field', 'values_json'}
+                if ~any(strcmp({cols.name}, c{1}))
+                    mksqlite(obj.dbid, ['ALTER TABLE staged_bindings ADD COLUMN ' c{1} ' TEXT']);
+                end
+            end
+        end
+
+        function refusals = stagedTermRefusals(obj, staged, resolved)
+            % commitBatch's checks of its StagedTerms and ResolvedTerms
+            % against the staged-term list, before anything is written
+            refusals = struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {});
+            for k = 1:numel(staged)
+                r = mksqlite(obj.dbid, 'SELECT definition FROM staged_terms WHERE label = ?', staged(k).label);
+                if ~isempty(r) && ~strcmp(strtrim(char(r(1).definition)), staged(k).definition)
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('staged', k, staged(k).label, ...
+                        MException('did2:database:stagedTermDiffers', ...
+                        ['"%s" is already staged here with another definition ("%s"); a staged ' ...
+                         'term is written by its label alone, so one label holds one meaning. ' ...
+                         'Use that definition, or stage the new meaning under another label.'], ...
+                        staged(k).label, strtrim(char(r(1).definition)))); %#ok<AGROW>
+                end
+            end
+            for k = 1:numel(resolved)
+                r = mksqlite(obj.dbid, 'SELECT 1 AS hit FROM staged_terms WHERE label = ?', resolved(k).label);
+                if isempty(r)
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('resolved', k, resolved(k).label, ...
+                        MException('did2:database:noSuchStagedTerm', ...
+                        '"%s" is not on this database''s staged-term list.', resolved(k).label)); %#ok<AGROW>
+                end
+            end
+        end
+
+        function writeStagedTerms(obj, staged, resolved, by, commitId)
+            % the staged-term list rows of one commitBatch, inside its
+            % transaction (checked by stagedTermRefusals first)
+            at = did2.database.sqlitedb.utcNow();
+            for k = 1:numel(staged)
+                t = staged(k);
+                r = mksqlite(obj.dbid, 'SELECT resolved_node FROM staged_terms WHERE label = ?', t.label);
+                if isempty(r)
+                    mksqlite(obj.dbid, ['INSERT INTO staged_terms(label, definition, ontology, node, ' ...
+                        'staged_by, staged_at, commit_id) VALUES(?, ?, ?, ?, ?, ?, ?)'], ...
+                        t.label, t.definition, t.ontology, t.node, char(by), at, char(commitId));
+                elseif ~isempty(did2.database.sqlitedb.fieldOr(r(1), 'resolved_node', ''))
+                    % staged again after it was resolved: open again
+                    mksqlite(obj.dbid, ['UPDATE staged_terms SET resolved_node = NULL, ' ...
+                        'resolved_at = NULL, resolved_commit_id = NULL WHERE label = ?'], t.label);
+                end
+            end
+            for k = 1:numel(resolved)
+                mksqlite(obj.dbid, ['UPDATE staged_terms SET resolved_node = ?, resolved_at = ?, ' ...
+                    'resolved_commit_id = ? WHERE label = ?'], resolved(k).node, at, ...
+                    char(commitId), resolved(k).label);
+                % a staged variable's binding follows its label to the node
+                mksqlite(obj.dbid, ['UPDATE staged_bindings SET variable_key = ?, variable_node = ? ' ...
+                    'WHERE variable_key = ?'], resolved(k).node, resolved(k).node, ...
+                    ['label:' resolved(k).label]);
+            end
+        end
+
+        function scope = stagedScopeFor(obj, staged, bindings)
+            % the did2.schema.stagedScope of one commitBatch: the open lists
+            % and what the batch stages
+            labels = reshape({staged.label}, 1, []);
+            r = mksqlite(obj.dbid, 'SELECT label FROM staged_terms WHERE resolved_node IS NULL');
+            for k = 1:numel(r)
+                labels{end+1} = char(r(k).label); %#ok<AGROW>
+            end
+            b = struct('variable', {}, 'units', {});
+            stored = obj.stagedBindings();
+            for k = 1:numel(stored.bindings)
+                if isempty(stored.bindings(k).resolved_at)
+                    b(end+1) = struct('variable', stored.bindings(k).variable, ...
+                        'units', {stored.bindings(k).units}); %#ok<AGROW>
+                end
+            end
+            for k = 1:numel(bindings)
+                b(end+1) = struct('variable', bindings(k).variable, 'units', {bindings(k).units}); %#ok<AGROW>
+            end
+            vals = {};
+            for k = 1:numel(stored.bindings)
+                if isempty(stored.bindings(k).resolved_at)
+                    vals = [vals, stored.bindings(k).values]; %#ok<AGROW>
+                end
+            end
+            for k = 1:numel(bindings)
+                vals = [vals, bindings(k).values]; %#ok<AGROW>
+            end
+            scope = struct('labels', {unique(labels, 'stable')}, 'bindings', b, 'values', {vals});
+        end
+
+        function refusals = stagedBindingRefusals(obj, bindings)
+            % a staged binding's value kind must agree with the one already
+            % staged for its variable
+            refusals = struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {});
+            for k = 1:numel(bindings)
+                key = did2.database.sqlitedb.bindingKey(bindings(k).variable, bindings(k).field);
+                r = mksqlite(obj.dbid, 'SELECT value_kind FROM staged_bindings WHERE variable_key = ?', key);
+                if ~isempty(r) && ~isempty(bindings(k).value_kind) ...
+                        && ~strcmp(char(r(1).value_kind), bindings(k).value_kind)
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('binding', k, key, ...
+                        MException('did2:database:stagedBindingDiffers', ...
+                        ['The binding staged here for "%s" takes value kind "%s", not "%s"; a ' ...
+                         'variable takes one value kind.'], key, char(r(1).value_kind), ...
+                        bindings(k).value_kind)); %#ok<AGROW>
+                end
+            end
+        end
+
+        function writeStagedBindings(obj, bindings, by, commitId)
+            % the staged-binding list rows of one commitBatch, inside its
+            % transaction: a new variable gets a row; a staged one gains the
+            % directions, units and ontologies it did not list (and is open
+            % again if it had been resolved)
+            at = did2.database.sqlitedb.utcNow();
+            enc = @(x) did2.database.sqlitedb.listJson(x);
+            for k = 1:numel(bindings)
+                b = bindings(k);
+                key = did2.database.sqlitedb.bindingKey(b.variable, b.field);
+                r = mksqlite(obj.dbid, ['SELECT class_json, units_json, ontologies_json, value_kind, ' ...
+                    'field, values_json FROM staged_bindings WHERE variable_key = ?'], key);
+                if isempty(r)
+                    mksqlite(obj.dbid, ['INSERT INTO staged_bindings(variable_key, variable_node, ' ...
+                        'variable_name, kind, value_kind, class_json, units_json, ontologies_json, ' ...
+                        'staged_by, staged_at, commit_id, field, values_json) ' ...
+                        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'], ...
+                        key, char(b.variable.node), char(b.variable.name), b.kind, b.value_kind, ...
+                        enc(b.class), enc(b.units), enc(b.ontologies), char(by), at, char(commitId), ...
+                        b.field, enc(b.values));
+                    continue;
+                end
+                old = did2.database.sqlitedb.decodeBindingRow(r(1));
+                cls = unique([old.class, b.class], 'stable');
+                ont = unique([old.ontologies, b.ontologies], 'stable');
+                units = old.units;
+                for m = 1:numel(b.units)
+                    if ~did2.database.sqlitedb.hasTerm(units, b.units{m})
+                        units{end+1} = b.units{m}; %#ok<AGROW>
+                    end
+                end
+                vals = old.values;
+                for m = 1:numel(b.values)
+                    if ~did2.database.sqlitedb.hasTerm(vals, b.values{m})
+                        vals{end+1} = b.values{m}; %#ok<AGROW>
+                    end
+                end
+                vk = old.value_kind;
+                if isempty(vk)
+                    vk = b.value_kind;
+                end
+                mksqlite(obj.dbid, ['UPDATE staged_bindings SET value_kind = ?, class_json = ?, ' ...
+                    'units_json = ?, ontologies_json = ?, values_json = ?, resolved_at = NULL, ' ...
+                    'resolved_commit_id = NULL WHERE variable_key = ?'], vk, enc(cls), enc(units), ...
+                    enc(ont), enc(vals), key);
+            end
+        end
+
+        function commitId = logCommit(obj, prov, written)
+            % the commit log rows of one commitBatch, inside its transaction
+            % ('' and nothing written when the batch wrote no version)
+            commitId = '';
+            if isempty(written)
+                return;
+            end
+            commitId = char(did.ido.unique_id());
+            mksqlite(obj.dbid, ['INSERT INTO commits(commit_id, committed_at, by_, software, ' ...
+                'software_version, input_name, input_sha256, call, notes, versions) ' ...
+                'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'], commitId, ...
+                did2.database.sqlitedb.utcNow(), prov.by, prov.software, ...
+                prov.software_version, prov.input_name, prov.input_sha256, prov.call, ...
+                prov.notes, numel(written));
+            for k = 1:numel(written)
+                mksqlite(obj.dbid, ['INSERT INTO commit_writes(id, version, commit_id, operation) ' ...
+                    'VALUES(?, ?, ?, ?)'], written(k).id, written(k).version, commitId, ...
+                    written(k).operation);
+            end
+        end
+
+        function row = commitRowOf(obj, r)
+            % one `commits` row as commits() returns it, with its writes
+            txt = @(x) char(did2.database.sqlitedb.fieldOr(r, x, ''));
+            w = mksqlite(obj.dbid, ['SELECT id, version, operation FROM commit_writes ' ...
+                'WHERE commit_id = ? ORDER BY rowid ASC'], char(r.commit_id));
+            written = struct('id', {}, 'version', {}, 'operation', {});
+            for k = 1:numel(w)
+                written(end+1) = struct('id', char(w(k).id), 'version', double(w(k).version), ...
+                    'operation', char(w(k).operation)); %#ok<AGROW>
+            end
+            row = struct('commit_id', txt('commit_id'), 'committed_at', txt('committed_at'), ...
+                'by', txt('by_'), 'software', txt('software'), ...
+                'software_version', txt('software_version'), 'input_name', txt('input_name'), ...
+                'input_sha256', txt('input_sha256'), 'call', txt('call'), 'notes', txt('notes'), ...
+                'versions', double(r.versions), 'written', written);
         end
 
         function requireRelease(obj, release)
@@ -4547,6 +5066,298 @@ classdef sqlitedb < handle
                 e.Reason = char(e.Reason);
                 e.By = char(e.By);
                 entries{k} = e;
+            end
+        end
+
+        function prov = provenanceRow(given)
+            % commitBatch's 'Provenance', checked: every allowed field as
+            % text ('' when not given); did2:database:badBatch for any other
+            allowed = {'by', 'software', 'software_version', 'input_name', ...
+                'input_sha256', 'call', 'notes'};
+            prov = cell2struct(repmat({''}, numel(allowed), 1), allowed, 1);
+            names = fieldnames(given);
+            for k = 1:numel(names)
+                if ~any(strcmp(names{k}, allowed))
+                    error('did2:database:badBatch', ...
+                        'Provenance has no field "%s" (it takes: %s).', names{k}, strjoin(allowed, ', '));
+                end
+                v = given.(names{k});
+                if isstring(v)
+                    v = char(v);
+                end
+                if ~(ischar(v) && (isempty(v) || isrow(v)))
+                    error('did2:database:badBatch', 'Provenance.%s must be text.', names{k});
+                end
+                prov.(names{k}) = v;
+            end
+        end
+
+        function rows = emptyCommitRows()
+            rows = struct('commit_id', {}, 'committed_at', {}, 'by', {}, 'software', {}, ...
+                'software_version', {}, 'input_name', {}, 'input_sha256', {}, 'call', {}, ...
+                'notes', {}, 'versions', {}, 'written', {});
+        end
+
+        function rows = emptyBindingRows()
+            rows = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
+                'ontologies', {}, 'units', {}, 'staged_by', {}, 'staged_at', {}, ...
+                'commit_id', {}, 'resolved_at', {}, 'resolved_commit_id', {}, ...
+                'field', {}, 'values', {});
+        end
+
+        function row = decodeBindingRow(r)
+            % one staged_bindings row as stagedBindings returns it
+            txt = @(x) char(did2.database.sqlitedb.fieldOr(r, x, ''));
+            dec = @(x) did2.database.sqlitedb.jsonList(txt(x));
+            units = dec('units_json');
+            for k = 1:numel(units)
+                units{k} = struct('node', char(units{k}.node), 'name', char(units{k}.name));
+            end
+            vals = dec('values_json');
+            for k = 1:numel(vals)
+                vals{k} = struct('node', char(vals{k}.node), 'name', char(vals{k}.name));
+            end
+            row = struct('variable', struct('node', txt('variable_node'), 'name', txt('variable_name')), ...
+                'kind', txt('kind'), 'value_kind', txt('value_kind'), ...
+                'class', {cellfun(@char, dec('class_json'), 'UniformOutput', false)}, ...
+                'ontologies', {cellfun(@char, dec('ontologies_json'), 'UniformOutput', false)}, ...
+                'units', {units}, 'staged_by', txt('staged_by'), 'staged_at', txt('staged_at'), ...
+                'commit_id', txt('commit_id'), 'resolved_at', txt('resolved_at'), ...
+                'resolved_commit_id', txt('resolved_commit_id'), 'field', txt('field'), ...
+                'values', {vals});
+        end
+
+        function t = listJson(x)
+            % a list (cellstr, or a cell array of {node, name}) as a JSON array
+            if isempty(x)
+                t = '[]';
+                return;
+            end
+            if isstruct(x)
+                x = num2cell(x);
+            end
+            t = jsonencode(reshape(x, 1, []));
+        end
+
+        function c = jsonList(t)
+            % a JSON array as a 1xN cell array ({} for none)
+            c = {};
+            if isempty(t)
+                return;
+            end
+            v = jsondecode(t);
+            if isempty(v)
+                return;
+            end
+            if isstruct(v)
+                c = reshape(num2cell(v), 1, []);
+            elseif iscell(v)
+                c = reshape(v, 1, []);
+            else
+                c = {v};
+            end
+        end
+
+        function key = bindingKey(variable, field)
+            % a staged binding's variable as its list key: the node, or
+            % 'label:<label>' for a staged variable; 'field:<field>' for a
+            % fixed list no variable keys (a relation's name, an entity's type)
+            if nargin > 1 && ~isempty(field)
+                key = ['field:' char(field)];
+                return;
+            end
+            key = strtrim(char(variable.node));
+            if isempty(key)
+                key = ['label:' strtrim(char(variable.name))];
+            end
+        end
+
+        function tf = hasTerm(list, t)
+            tf = false;
+            for k = 1:numel(list)
+                u = list{k};
+                if (~isempty(t.node) && strcmp(char(u.node), char(t.node))) || ...
+                        (isempty(t.node) && isempty(u.node) && strcmp(char(u.name), char(t.name)))
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
+        function out = bindingEntries(given)
+            % commitBatch's StagedBindings, checked: did2:database:badBatch
+            % for a malformed one
+            out = did2.database.sqlitedb.emptyBindingEntries();
+            if isempty(given)
+                return;
+            end
+            if iscell(given)
+                given = [given{:}];
+            end
+            if ~isstruct(given) || ~isfield(given, 'variable') || ~isfield(given, 'kind')
+                error('did2:database:badBatch', 'StagedBindings must be a struct array with variable and kind.');
+            end
+            for k = 1:numel(given)
+                g = given(k);
+                v = g.variable;
+                field = '';
+                if isfield(g, 'field') && ~isempty(g.field)
+                    field = strtrim(char(g.field));
+                    if isempty(v)
+                        v = struct('node', '', 'name', '');
+                    end
+                end
+                if ~isstruct(v) || ~isfield(v, 'node') || ~isfield(v, 'name') || ...
+                        (isempty(field) && isempty(strtrim(char(v.node))) && isempty(strtrim(char(v.name))))
+                    error('did2:database:badBatch', ...
+                        'StagedBindings(%d).variable must be a {node, name} term (or give its field).', k);
+                end
+                kind = char(g.kind);
+                if ~any(strcmp(kind, {'new', 'widening', 'staged variable'}))
+                    error('did2:database:badBatch', ...
+                        'StagedBindings(%d).kind must be new, widening or staged variable; it is "%s".', k, kind);
+                end
+                e = struct('variable', struct('node', strtrim(char(v.node)), 'name', strtrim(char(v.name))), ...
+                    'kind', kind, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}}, ...
+                    'field', field, 'values', {{}});
+                if isfield(g, 'values') && ~isempty(g.values)
+                    u = g.values;
+                    if isstruct(u)
+                        u = num2cell(u);
+                    end
+                    for m = 1:numel(u)
+                        if ~isstruct(u{m}) || ~isfield(u{m}, 'node') || ~isfield(u{m}, 'name')
+                            error('did2:database:badBatch', 'StagedBindings(%d).values must be {node, name} terms.', k);
+                        end
+                        e.values{end+1} = struct('node', strtrim(char(u{m}.node)), 'name', strtrim(char(u{m}.name)));
+                    end
+                end
+                if isfield(g, 'value_kind') && ~isempty(g.value_kind)
+                    e.value_kind = strtrim(char(g.value_kind));
+                end
+                if isfield(g, 'class') && ~isempty(g.class)
+                    e.class = reshape(cellstr(g.class), 1, []);
+                end
+                if isfield(g, 'ontologies') && ~isempty(g.ontologies)
+                    e.ontologies = reshape(cellstr(g.ontologies), 1, []);
+                end
+                if isfield(g, 'units') && ~isempty(g.units)
+                    u = g.units;
+                    if isstruct(u)
+                        u = num2cell(u);
+                    end
+                    for m = 1:numel(u)
+                        if ~isstruct(u{m}) || ~isfield(u{m}, 'node') || ~isfield(u{m}, 'name')
+                            error('did2:database:badBatch', 'StagedBindings(%d).units must be {node, name} terms.', k);
+                        end
+                        e.units{end+1} = struct('node', strtrim(char(u{m}.node)), 'name', strtrim(char(u{m}.name)));
+                    end
+                end
+                out(end+1) = e; %#ok<AGROW>
+            end
+        end
+
+        function out = emptyBindingEntries()
+            out = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
+                'units', {}, 'ontologies', {}, 'field', {}, 'values', {});
+        end
+
+        function rows = emptyStagedRows()
+            rows = struct('label', {}, 'definition', {}, 'ontology', {}, 'node', {}, ...
+                'staged_by', {}, 'staged_at', {}, 'commit_id', {}, 'resolved_node', {}, ...
+                'resolved_at', {}, 'resolved_commit_id', {});
+        end
+
+        function out = termEntries(given, what, required, optional)
+            % commitBatch's StagedTerms or ResolvedTerms as a struct array
+            % with every REQUIRED and OPTIONAL field as trimmed text (''
+            % when an optional one is absent); did2:database:badBatch when
+            % a required one is missing or blank, or a field is not text.
+            % A label given twice is kept once.
+            names = [required, optional];
+            out = cell2struct(cell(numel(names), 0), names, 1);
+            out = reshape(out, 1, 0);
+            if isempty(given)
+                return;
+            end
+            if isa(given, 'table')
+                given = table2struct(given);
+            end
+            if iscell(given)
+                given = [given{:}];
+            end
+            if ~isstruct(given)
+                error('did2:database:badBatch', '%s must be a struct array or a table.', what);
+            end
+            for k = 1:numel(given)
+                e = cell2struct(repmat({''}, numel(names), 1), names, 1);
+                for f = 1:numel(names)
+                    if ~isfield(given(k), names{f})
+                        continue;
+                    end
+                    v = given(k).(names{f});
+                    if isstring(v)
+                        v = char(v);
+                    end
+                    if isempty(v)
+                        v = '';
+                    end
+                    if ~(ischar(v) && (isempty(v) || isrow(v)))
+                        error('did2:database:badBatch', '%s(%d).%s must be text.', what, k, names{f});
+                    end
+                    e.(names{f}) = strtrim(v);
+                end
+                for f = 1:numel(required)
+                    if isempty(e.(required{f}))
+                        error('did2:database:badBatch', '%s(%d) needs a %s.', what, k, required{f});
+                    end
+                end
+                if ~any(strcmp({out.label}, e.label))
+                    out(end+1) = e; %#ok<AGROW>
+                end
+            end
+        end
+
+        function p = provSummary(commits)
+            % a W3C PROV-JSON summary of commit rows (releaseProvenance)
+            p = struct('prefix', struct('did', 'urn:did:', 'prov', 'http://www.w3.org/ns/prov#'), ...
+                'entity', struct(), 'activity', struct(), 'agent', struct(), ...
+                'wasGeneratedBy', struct(), 'wasAssociatedWith', struct(), 'used', struct());
+            n = 0;
+            for k = 1:numel(commits)
+                c = commits(k);
+                act = matlab.lang.makeValidName(['commit_' c.commit_id]);
+                p.activity.(act) = struct('prov_id', ['did:commit/' c.commit_id], ...
+                    'prov_endTime', c.committed_at, 'call', c.call, 'notes', c.notes);
+                agents = {};
+                if ~isempty(c.by)
+                    agents{end+1} = struct('key', matlab.lang.makeValidName(['agent_' c.by]), ...
+                        'value', struct('prov_label', c.by, 'prov_type', 'prov:Person')); %#ok<AGROW>
+                end
+                if ~isempty(c.software)
+                    sw = strtrim([c.software ' ' c.software_version]);
+                    agents{end+1} = struct('key', matlab.lang.makeValidName(['software_' sw]), ...
+                        'value', struct('prov_label', sw, 'prov_type', 'prov:SoftwareAgent')); %#ok<AGROW>
+                end
+                for a = 1:numel(agents)
+                    p.agent.(agents{a}.key) = agents{a}.value;
+                    n = n + 1;
+                    p.wasAssociatedWith.(sprintf('assoc_%d', n)) = struct( ...
+                        'prov_activity', act, 'prov_agent', agents{a}.key);
+                end
+                if ~isempty(c.input_name) || ~isempty(c.input_sha256)
+                    inKey = matlab.lang.makeValidName(['input_' c.commit_id]);
+                    p.entity.(inKey) = struct('prov_label', c.input_name, 'sha256', c.input_sha256);
+                    n = n + 1;
+                    p.used.(sprintf('used_%d', n)) = struct('prov_activity', act, 'prov_entity', inKey);
+                end
+                for w = 1:numel(c.written)
+                    ent = matlab.lang.makeValidName(sprintf('doc_%s_v%d', c.written(w).id, c.written(w).version));
+                    p.entity.(ent) = struct('prov_id', sprintf('did:%s@%d', c.written(w).id, c.written(w).version), ...
+                        'operation', c.written(w).operation);
+                    n = n + 1;
+                    p.wasGeneratedBy.(sprintf('gen_%d', n)) = struct('prov_entity', ent, 'prov_activity', act);
+                end
             end
         end
 

@@ -570,6 +570,21 @@ end
 if isfield(result, 'unnamed_entity_carry')
     report.unnamed_entity_carry = result.unnamed_entity_carry;
 end
+% `final_v1` (did-schema corpus round 2026-12-21): every document the run
+% writes that is carried as v1 IN THE END, by class and carry register row
+% (did2.convert.finalCarryCensus over RESULT.migrated, from the run's
+% migration report). carried_as_v1 above counts notes, and the round trip's
+% stored_as_v1_by_class pass 1's carries; neither is the final set (Dab's
+% stimulus_baths are carried after pass 1, carry-206's entities by the last
+% pass). did-schema tools/bar2_gap.py reads it and checks its v1_stamped
+% against session_orphans.v1_not_checked. `measured` false (no migration run
+% held) means the counts are not measured.
+if isfield(result, 'migrated')
+    fv = did2.convert.finalCarryCensus(result.migrated);
+    fv.class_rows = num2cell(fv.class_rows);   % a list, also for one entry
+    fv.register_rows = cellstr(fv.register_rows);
+    report.final_v1 = fv;
+end
 if isfield(result, 'generic_file_fold')
     report.generic_file_fold = result.generic_file_fold;
 end

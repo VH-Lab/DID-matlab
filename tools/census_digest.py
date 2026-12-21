@@ -153,8 +153,9 @@ POST_PASSES = [
         ("refused_bath_assembly_failed", "  bath assembly failed"),
         ("refused_unexpected_error", "  UNEXPECTED error"),
         # [one bath shape] (Jess Haley, 2026-10-27): the stimulator link and the
-        # epoch hand-off. baths_with_instrument counts the baths that LANDED.
-        ("baths_with_instrument", "baths landed WITH the stimulator as instrument_id"),
+        # epoch hand-off. baths_with_instrument counts the baths resolved here;
+        # did2.convert.epochMint may still carry them (its bath_anchors_* rows).
+        ("baths_with_instrument", "baths resolved WITH the stimulator as instrument_id (epochMint may still carry them)"),
         ("baths_without_epoch_string", "  no epoch string: session anchor kept"),
         ("bath_clocks_from_element_epoch", "  clock read from the stimulator's element_epoch"),
         # [bath clock from the ingested epoch table] (Jess Haley, 2026-12-18)
@@ -2931,6 +2932,20 @@ BATCH_FOLDED_ROWS = {
                   "syncrule_mapping"),
 }
 
+# A later pass that takes some of a row's FOLDED documents out of the batch:
+# row -> (report field, the pass, counter, what became of them). Since
+# [a clock fact has one home] (Jess Haley, 2026-12-19; VH-Lab/DID-matlab#707)
+# did2.convert.resolveClockAlignment lists a shared recording file
+# alignment's v1 syncrule_mapping as not migrated, so B's 2484 carry-036
+# mappings are FOLDED and then leave the batch (DID-matlab corpus run
+# 50704017720). The split says where they end up; the pass-1 count stays.
+BATCH_FOLDED_THEN = {
+    "carry-036": ("clock_alignment_fold", "did2.convert.resolveClockAlignment",
+                  "clock_alignments_shared_file_not_migrated",
+                  "NOT MIGRATED ([a clock fact has one home]: the shared "
+                  "recording file relation states it)"),
+}
+
 
 def render_carry_register_rows(r, out):
     """Carries by carry register row (practice (d) of [migration reliability
@@ -2996,6 +3011,14 @@ def _batch_fold_split(r, row, carried):
                        "counters in this report" % (fn, field))
     line = head + ("%s: %d seen, %d FOLDED, %d WITHHELD"
                    % (fn, seen, folded, withheld))
+    if row in BATCH_FOLDED_THEN:
+        tfield, tfn, tk, what = BATCH_FOLDED_THEN[row]
+        trep = r.get(tfield)
+        tv = trep.get(tk) if isinstance(trep, dict) else None
+        if isinstance(tv, int) and not isinstance(tv, bool):
+            line += "; then %s: %d of the folded %s" % (tfn, tv, what)
+        else:
+            line += "; then %s: NOT MEASURED -- no readable %s.%s" % (tfn, tfield, tk)
     if isinstance(carried, int) and not isinstance(carried, bool):
         line += ("; still carried in the shipped batch: %d"
                  % max(carried - folded, 0))
