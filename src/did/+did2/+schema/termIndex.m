@@ -23,7 +23,12 @@ function ix = termIndex(registry)
 %              CHEBI:757169 carbogen)
 %     bySynonym     termNameKey(synonym) -> the registered term, for each
 %              entry in a row's `synonyms` list (spacing ignored, as byName)
-%   Each registered term also carries `synonyms` (a cellstr, {} when none).
+%   Each registered term also carries `synonyms` (a cellstr, {} when none),
+%   `canonical_unit` ([] or the {node, name} of the registered canonical unit
+%   a number in this unit converts to) and `factor` ([] or the number that
+%   multiplies it into that unit): the row's columns of the same names, []
+%   when the row says false or predates them. did2.convert.toCanonical reads
+%   them ([units convert through the registry], Jess Haley, 2026-12-21).
 %   byEquivalent and bySynonym are for a READER resolving what a user typed
 %   ([entity search resolves a term through the registry], Jess Haley,
 %   2026-11-30; VH-Lab/NDI-matlab#1332). termRegistered and registeredTerm
@@ -88,7 +93,8 @@ for k = 1:numel(terms)
     end
     e = struct('node', textOf(t, 'node'), 'name', textOf(t, 'name'), ...
         'status', textOf(t, 'status'), 'number_unit', unitOf(t), ...
-        'equivalent', {listOf(t, 'equivalent')}, 'synonyms', {listOf(t, 'synonyms')});
+        'equivalent', {listOf(t, 'equivalent')}, 'synonyms', {listOf(t, 'synonyms')}, ...
+        'canonical_unit', termOf(t, 'canonical_unit'), 'factor', factorOf(t));
     if ~isempty(e.node)
         ix.byNode(did2.schema.curieKey(e.node)) = e;
     end
@@ -145,6 +151,24 @@ u = [];
 if isfield(s, 'number_unit') && isstruct(s.number_unit) && isscalar(s.number_unit) ...
         && isfield(s.number_unit, 'name')
     u = struct('node', textOf(s.number_unit, 'node'), 'name', textOf(s.number_unit, 'name'));
+end
+end
+
+function u = termOf(s, f)
+% The row's {node, name} column F (`canonical_unit`), or [] when the row says
+% false, has none, or predates the column.
+u = [];
+if isfield(s, f) && isstruct(s.(f)) && isscalar(s.(f)) && isfield(s.(f), 'node')
+    u = struct('node', textOf(s.(f), 'node'), 'name', textOf(s.(f), 'name'));
+end
+end
+
+function x = factorOf(s)
+% The row's `factor`: a positive finite number, or [] (false, absent).
+x = [];
+if isfield(s, 'factor') && isnumeric(s.factor) && isscalar(s.factor) ...
+        && isfinite(s.factor) && s.factor > 0
+    x = double(s.factor);
 end
 end
 

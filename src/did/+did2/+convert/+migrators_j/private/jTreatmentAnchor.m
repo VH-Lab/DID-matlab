@@ -124,8 +124,12 @@ if isempty(strtrim(onset))
 end
 if isnumeric(d) && isscalar(d) && isfinite(double(d))
     nDays = double(d);
-    duration = struct('seconds', nDays * 86400, 'source_value', nDays, ...
-        'source_unit', jSourceUnit('day'));
+    % days to seconds through the term registry (did2.convert.toCanonical;
+    % [units convert through the registry], Jess Haley, 2026-12-21)
+    dayUnit = jSourceUnit('day');
+    [durationSeconds, ~, conv] = did2.convert.toCanonical(nDays, dayUnit, 'time');
+    duration = struct(conv.field, durationSeconds, 'source_value', nDays, ...
+        'source_unit', dayUnit);
 end
 t0 = utcSeconds(strtrim(onset));
 t1 = utcSeconds(stopText);
