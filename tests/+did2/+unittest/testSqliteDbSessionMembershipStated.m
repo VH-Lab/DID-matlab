@@ -705,6 +705,11 @@ verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same, 'commitBatc
 verifyTrue(testCase, any(strcmp(db.unitsOf('O1'), 'ST')), 'S1 is part of ST again');
 db.remove('SU_hp');
 verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same, 'remove the has participant');
+u = unitKeys(db.unitMembership());
+verifyFalse(testCase, any(strcmp(u, 'SU|ST|has_participant')), 'the has participant row went with it');
+verifyEqual(testCase, db.unitsOf('SU'), {'ST'}, 'O_st, framed by ST, still names it');
+db.remove({'O_st', 'T_st'});
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same, 'remove the study-framed statement');
 verifyEqual(testCase, db.unitsOf('SU'), {}, 'nothing places the subject now');
 verifyEqual(testCase, db.unitsOf('A_SU'), {}, 'nor its assertion');
 end

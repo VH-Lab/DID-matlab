@@ -1392,7 +1392,9 @@ report.unit_rows = size(unitAllX, 1);
         isEp = false(1, numel(uids));
         keep = false(1, numel(uids));
         for i = 1:numel(uids)
-            s = lookup(uids{i});
+            % recorded (lookupFor), so the incremental upkeep widens its
+            % region to the unit and to the times it frames (DEPS)
+            s = lookupFor(k, uids{i});
             isEp(i) = s > 0 && strcmp(kinds{s}, 'epoch');
             if ~isEp(i) || ~comparable
                 continue;

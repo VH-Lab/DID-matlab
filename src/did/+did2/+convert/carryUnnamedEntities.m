@@ -371,8 +371,12 @@ if placing
         if ~isempty(stamp)
             opts = [opts, {'CreationTimestamp', stamp}]; %#ok<AGROW>
         end
-        added{end+1} = did2.build.directedRelation(ids{e}, sid, ...
-            did2.build.term('RO:0000056', 'participates in'), opts{:}); %#ok<AGROW>
+        rel = did2.build.directedRelation(ids{e}, sid, ...
+            did2.build.term('RO:0000056', 'participates in'), opts{:});
+        if ~isa(rel, 'did2.document')
+            rel = did2.document(rel);   % did2.build returns the body
+        end
+        added{end+1} = rel; %#ok<AGROW>
         placed(i) = true;
         report.placed_entity_ids{end+1} = ids{e};
     end

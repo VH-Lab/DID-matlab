@@ -903,6 +903,28 @@ verifyEqual(testCase, sort(u(startsWith(u, 'RT|'))), {'RT|EA|relation_time'}, 't
 verifyEqual(testCase, sort(u(startsWith(u, 'RU|'))), sort({'RU|EA|relation_untimed'; 'RU|EB|relation_untimed'}));
 end
 
+function testATimedRelationRecordsTheEpochsItReads(testCase)
+% the incremental upkeep widens its region to every id a derivation looked
+% up (DEPS), so a timed relation records each epoch unit of its ends it
+% compares, even when the epoch is not in DOCS: derived over a region that
+% holds the relation RT2 and its end M2 (preset with its unit E1) but not
+% E1, RT2 names E1 among what it read, as a run over every document does
+% (CI on VH-Lab/DID-matlab#727: R_timed's reads of T_e and in:EP1 were
+% missing after an incremental step)
+docs = [unitGraph(), ...
+    fact('TT2', {'time_reference', 'base'}, {}, 'timeValue', dates('2024-01-01T10:05:00Z', '2024-01-01T10:10:00Z')), ...
+    fact('RT2', {'directed_relation', 'relation', 'base'}, {'child_id', 'M2', 'parent_id', 'M2', 'time_reference_id', 'TT2'}, ...
+        'relation', term('RO:0001025'))];
+[rows, ~, deps, units] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+full = deps.dep(strcmp(deps.document_id, 'RT2'));
+verifyTrue(testCase, all(ismember({'E1', 'in:E1', 'TE'}, full)), strjoin(full', ' '));
+region = docs(ismember({docs.id}, {'RT2', 'TT2', 'M2'}));
+[~, ~, d2] = did2.database.deriveSessionMembership(region, passes(), ...
+    presetFrom(rows, region, {'RT2'}), true, [], presetUnitsFrom(units, region, {'RT2'}));
+verifyTrue(testCase, any(strcmp(d2.dep(strcmp(d2.document_id, 'RT2')), 'E1')), ...
+    'the epoch it read is recorded, so the region is widened to it');
+end
+
 function testUnitsLeaveTheSessionIndexAsBefore(testCase)
 % the session-only callers read the same: the session rows of a graph that
 % holds only what T21 placed before the amendment (no participation in an
