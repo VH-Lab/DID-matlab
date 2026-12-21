@@ -173,6 +173,43 @@ verifyEqual(testCase, got, sort({'MT|S1|method'; 'V|S1|value'; 'CS|S1|coordinate
 verifyEqual(testCase, report.without_membership.migration, 1, 'a migration has no session');
 end
 
+function testAChemicalTakesItsFormulationsSessions(testCase)
+% [a chemical takes its formulations' sessions] (Jess Haley, 2026-12-22;
+% VH-Lab/DID-matlab#724): a chemical takes the sessions of every
+% formulation that names it by ingredient_id. F1 is named (value_id) by an
+% observation framed on S1, F2 by one framed on S2. C1 is in F1 only, C2 in
+% both, C3 in none: C1 is in S1, C2 in S1 and S2, C3 in no session.
+obs = {'observation', 'interaction', 'statement', 'base'};
+form = {'formulation', 'value', 'data', 'base'};
+chem = {'chemical', 'value', 'data', 'base'};
+% in the order did2.convert.resolveDeferredBaths writes a bath: the
+% chemicals, then the formulation naming them, then the manipulation naming
+% that (makeBathVEta); a chemical comes before its formulation in the store
+% (DID-matlab #717's Dab run: all 454 chemicals in no session while the
+% chemicals were read as same-step values coming first)
+docs = [instantGraph(), ...
+    fact('C1', chem, {}), fact('C2', chem, {}), fact('C3', chem, {}), ...
+    fact('F1', form, {'ingredient_id', 'C1', 'ingredient_id', 'C2'}), ...
+    fact('F2', form, {'ingredient_id', 'C2'}), ...
+    fact('OF1', obs, {'entity_id', 'M', 'frame_id', 'S1', 'value_id', 'F1'}), ...
+    fact('OF2', obs, {'entity_id', 'M', 'frame_id', 'S2', 'value_id', 'F2'})];
+[rows, report] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+got = keysOf(rows);
+verifyEqual(testCase, got(strcmp(rows.document_id, 'F1')), {'F1|S1|value'}, strjoin(got, ', '));
+verifyEqual(testCase, got(strcmp(rows.document_id, 'F2')), {'F2|S2|value'});
+verifyEqual(testCase, got(strcmp(rows.document_id, 'C1')), {'C1|S1|ingredient'}, ...
+    'one formulation: its session');
+verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'C2'))), ...
+    sort({'C2|S1|ingredient'; 'C2|S2|ingredient'}), ...
+    'two formulations in different sessions: both');
+verifyFalse(testCase, any(strcmp(rows.document_id, 'C3')), ...
+    'a chemical no formulation names has no session');
+verifyGreaterThan(testCase, report.documents, 0);
+% derived alone, given every other document as stored, C2 gives the same rows
+alone = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, docs, {'C2'}), true);
+verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, 'C2'))));
+end
+
 function testABareDateManipulationBelongsToEverySessionOfItsEntity(testCase)
 % [a bare-date manipulation belongs to its entity's sessions] (Jess Haley,
 % 2026-12-10, option b): a manipulation whose time is a calendar date on no

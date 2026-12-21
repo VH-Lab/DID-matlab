@@ -353,6 +353,9 @@ POST_PASSES = [
         ("bath_anchors_on_epoch_time", "  re-pointed at the epoch's time on its clock"),
         ("bath_anchors_carried_no_epoch_time", "  CARRIED (carry-157): the epoch has no one time on its clock"),
         ("bath_anchors_refused_invalid", "  refused: re-pointed anchor did not validate"),
+        # [bath clock from the ingested epoch table]: the epoch's time on that
+        # clock is minted by resolveEpochProbemap, so the bath waits for it
+        ("bath_anchors_waiting_for_ingested_times", "  WAITING for the epoch times resolveEpochProbemap mints"),
         # VH-Lab/DID-matlab#682: a carried bath's region part, kept while a
         # document that stays names it, else dropped with the bath
         ("bath_region_parts_kept_named_elsewhere", "  carried baths' region parts kept: another document names them"),
@@ -894,6 +897,15 @@ POST_PASSES = [
         ("spike_calculation_input_edges", "  input_id edges added"),
         ("spike_calculation_input_fallback", "  FALLBACK: no recording observation of that element and epoch"),
         ("spike_calculation_link_quarantined", "  link QUARANTINED (kept as it was)"),
+        # the baths epochMint left waiting for the epoch times this pass
+        # mints from the ingested archives (waitingBaths)
+        ("epoch_clock_references_named_by_waiting_baths", "epoch clock references kept for a waiting bath (no observation names them)"),
+        ("waiting_baths_seen", "waiting baths from epochMint  <- denominator"),
+        ("waiting_baths_on_epoch_time", "  re-pointed at the epoch's time on its clock"),
+        ("waiting_baths_carried_no_epoch_time", "  CARRIED (carry-157): the epoch has no one time on its clock"),
+        ("waiting_baths_refused_invalid", "  refused: re-pointed bath did not validate"),
+        ("waiting_bath_region_parts_kept", "  carried baths' region parts kept: another document names them"),
+        ("waiting_bath_region_parts_dropped", "  carried baths' region parts dropped with the bath"),
     ]),
     # #61's RESOLVER HALF (TEAM-SIGN-OFF [stimulus response] 2026-08-08): the
     # run knobs move inline onto the calculation whose value kind is

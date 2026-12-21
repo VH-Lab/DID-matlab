@@ -68,7 +68,8 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       time_reference(session anchor of a recording observation),
 %       time_reference(epoch anchor), result.epoch_mint,
 %       manipulation(stimulus presentation), result.deferred_element_types,
-%       result.element_type_carries
+%       result.element_type_carries, result.bath_anchors_waiting,
+%       result.batch_pass_outputs
 %   BATCH-PASS-ADDS: observation(recording per epoch),
 %       opaque_body(stimulus log), manipulation(stimulus log owner),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
@@ -77,11 +78,20 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       ingestion_manifest, directed_relation(wiring),
 %       observation(channel group owner), manipulation(channel group owner)
 %   BATCH-PASS-CHANGES: sampled_body(pyraview level), calculation(spike sorter),
-%       calculation(spike times), calculation(spike waveforms)
+%       calculation(spike times), calculation(spike waveforms),
+%       manipulation(bath), observation(bath), formulation, chemical
 %   BATCH-PASS-REMOVES: element_epoch, acquisition_epoch, epochfiles_ingested,
 %       daqmetadatareader_epochdata_ingested,
 %       observation(session-scoped recording), observation(pyraview),
-%       directed_relation(observes), assertion(element type)
+%       directed_relation(observes), assertion(element type),
+%       entity(pass-1 region part), assertion(pass-1 region part kind),
+%       assertion(pass-1 region part laterality),
+%       directed_relation(pass-1 region part_of)
+%
+%   THE WAITING BATHS (waitingBaths, after the pass): the baths
+%   did2.convert.epochMint left waiting for the epoch times this pass mints
+%   from the ingested archives are re-pointed at them, or carried whole as v1
+%   (carry-157) with their region parts as epochMint carries a bath.
 %
 %   The stimulus-log step ([stimulus log owned by its presentation]) also
 %   reads the v1 stimulus_presentation in DID-matlab's own chain, where pass
@@ -322,10 +332,107 @@ arguments
     options.Validate (1,1) logical = true
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
+    % baths the CALLER re-points after this pass (NDI-matlab's bath epoch
+    % anchor fold): a struct array with session_id, epoch_string and
+    % epoch_clock. Each one's epoch time on its clock is kept, as a waiting
+    % bath's is (clocksNamedByWaitingBaths).
+    options.KeepEpochTimesFor = []
 end
 % a batch pass of the migration whose output it is given: the sessions of
 % the documents it builds are noted (did2.convert.sessionLedger 'pass')
 closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+[result, report] = probemapPass(result, options);
+[result, report] = waitingBaths(result, report, options);
+result.epoch_probemap_fold = report;
+end
+
+function [result, report] = waitingBaths(result, report, options)
+%WAITINGBATHS The baths that waited for this pass ([a bath on an epoch names
+%   the epoch's time on its clock], R4; [bath clock from the ingested epoch
+%   table], Jess Haley, 2026-12-18). A bath whose clock is its ingested epoch
+%   table's names the epoch's time on that clock, and that time is minted
+%   HERE, from the ingested archive (epoch clocks from ingested archives),
+%   after did2.convert.epochMint's bath step ran. epochMint left those baths
+%   waiting (RESULT.bath_anchors_waiting) rather than carry them for a time
+%   not minted yet; its bath step now runs on them ('BathAnchorsOnly'): each
+%   is re-pointed at its epoch's time, or carried whole as v1 (carry-157)
+%   when the epoch still holds no one time on its clock. Counted here,
+%   waiting_baths_seen = waiting_baths_on_epoch_time +
+%   waiting_baths_carried_no_epoch_time (a re-pointed bath that does not
+%   validate is waiting_baths_refused_invalid).
+if ~isfield(result, 'bath_anchors_waiting') || isempty(result.bath_anchors_waiting)
+    return;
+end
+[result, b] = did2.convert.epochMint(result, 'BathAnchorsOnly', true, ...
+    'Validate', options.Validate, 'SchemaCache', options.SchemaCache, ...
+    'TargetVersion', options.TargetVersion);
+report.waiting_baths_seen = b.bath_anchors_handed_over;
+report.waiting_baths_on_epoch_time = b.bath_anchors_on_epoch_time;
+report.waiting_baths_carried_no_epoch_time = b.bath_anchors_carried_no_epoch_time;
+report.waiting_baths_refused_invalid = b.bath_anchors_refused_invalid;
+report.waiting_bath_region_parts_kept = b.bath_region_parts_kept_named_elsewhere;
+report.waiting_bath_region_parts_dropped = b.bath_region_parts_dropped_with_carry;
+end
+
+function [survivor, report] = clocksNamedByWaitingBaths(result, survivor, ...
+    idsByEpoch, bodyById, producedById, epochIdByKey, report, callerBaths)
+% each waiting bath's epoch time on its clock, among the clock references
+% this pass minted from that epoch's ingested archive, marked as named; and
+% the same for each bath the caller folds after this pass (CALLERBATHS, the
+% 'KeepEpochTimesFor' option: NDI-matlab's own bath anchors)
+w = struct('session_id', {}, 'epoch_string', {}, 'epoch_clock', {});
+if isfield(result, 'bath_anchors_waiting') && ~isempty(result.bath_anchors_waiting)
+    a = result.bath_anchors_waiting;
+    w = struct('session_id', {a.session_id}, 'epoch_string', {a.epoch_string}, ...
+        'epoch_clock', {a.epoch_clock});
+end
+if isstruct(callerBaths) && ~isempty(callerBaths) ...
+        && all(isfield(callerBaths, {'session_id', 'epoch_string', 'epoch_clock'}))
+    w = [reshape(w, 1, []), reshape(struct('session_id', {callerBaths.session_id}, ...
+        'epoch_string', {callerBaths.epoch_string}, ...
+        'epoch_clock', {callerBaths.epoch_clock}), 1, [])];
+end
+for k = 1:numel(w)
+    if isempty(w(k).epoch_string) || isempty(w(k).epoch_clock); continue; end
+    key = epochKey(char(w(k).session_id), char(w(k).epoch_string));
+    if ~isKey(epochIdByKey, key) || ~isKey(idsByEpoch, epochIdByKey(key)); continue; end
+    clk = regexprep(char(w(k).epoch_clock), '^approx_', '');
+    ids = idsByEpoch(epochIdByKey(key));
+    for c = 1:numel(ids)
+        if ~isKey(producedById, ids{c}) || ~isKey(bodyById, ids{c}); continue; end
+        if ~strcmp(referenceClock(bodyById(ids{c})), clk); continue; end
+        if ~isKey(survivor, ids{c})
+            survivor(ids{c}) = true;
+            report.epoch_clock_references_named_by_waiting_baths = ...
+                report.epoch_clock_references_named_by_waiting_baths + 1;
+        end
+    end
+end
+end
+
+function clk = referenceClock(b)
+% the clock of an epoch time (did2.convert.epochTime): seconds are
+% dev_local_time, a datetime ending in Z utc, any other datetime
+% exp_global_time; '' when it holds no reading
+clk = '';
+if isa(b, 'did2.document'); b = b.toStruct(); end
+tr = did2.document.blockOf(b, 'time_reference');
+if isempty(tr) || ~isfield(tr, 'value') || ~isstruct(tr.value) || ~isfield(tr.value, 'start') ...
+        || ~isstruct(tr.value.start)
+    return;
+end
+st = tr.value.start;
+if isfield(st, 'seconds') && ~isempty(st.seconds)
+    clk = 'dev_local_time';
+elseif isfield(st, 'datetime') && ~isempty(st.datetime)
+    clk = 'exp_global_time';
+    if endsWith(char(st.datetime), 'Z'); clk = 'utc'; end
+end
+end
+
+function [result, report] = probemapPass(result, options)
+% the pass itself (see the header above); its caller then runs the waiting
+% baths and writes RESULT.epoch_probemap_fold
 % Ids this pass mints are derived from their source document's id and role,
 % counted in one context for the run (did2.convert.mintId; practice (b) of
 % [migration reliability practices], Jess Haley, 2026-10-26).
@@ -492,6 +599,9 @@ report = struct( ...
     'epoch_clocks_refused',           0, ...
     'epoch_clock_references_minted',  0, ...
     'epoch_clock_references_emitted', 0, ...
+    ... % of those emitted, named by no observation but by a bath epochMint
+    ... % left waiting for its epoch's time (clocksNamedByWaitingBaths)
+    'epoch_clock_references_named_by_waiting_baths', 0, ...
     'observations_withheld_clock',    0, ...
     'archive_kept_clock_not_carried', 0, ...
     'archive_docs_inspected',         0, ...
@@ -553,6 +663,16 @@ report = struct( ...
     'spike_calculation_input_edges',  0, ...
     'spike_calculation_input_fallback', 0, ...
     'spike_calculation_link_quarantined', 0, ...
+    ... % the baths did2.convert.epochMint left waiting for the epoch times
+    ... % this pass mints from the ingested archives (waitingBaths): seen =
+    ... % on_epoch_time + carried_no_epoch_time; refused_invalid of the
+    ... % re-pointed; the carried baths' region parts kept or dropped
+    'waiting_baths_seen',             0, ...
+    'waiting_baths_on_epoch_time',    0, ...
+    'waiting_baths_carried_no_epoch_time', 0, ...
+    'waiting_baths_refused_invalid',  0, ...
+    'waiting_bath_region_parts_kept', 0, ...
+    'waiting_bath_region_parts_dropped', 0, ...
     'ran',                            false);
 result.epoch_probemap_fold = report;
 
@@ -923,6 +1043,7 @@ clockIdsByArchive = containers.Map('KeyType', 'char', 'ValueType', 'any');   % a
 clockIdsByArchiveIdx = containers.Map('KeyType', 'double', 'ValueType', 'any');
 clockStatsByArchiveIdx = containers.Map('KeyType', 'double', 'ValueType', 'any');
 clockBodyById = containers.Map('KeyType', 'char', 'ValueType', 'any');
+clockIdsByEpoch = containers.Map('KeyType', 'char', 'ValueType', 'any');   % epoch document id -> {ids}
 % 2026-10-21: per epochfiles_ingested document, the observations it minted and
 % where their files are -- the bodies are built after validation, owned by the
 % observations that survived.
@@ -1029,6 +1150,11 @@ for k = 1:n
                 end
                 clockIdsByArchive(cak) = ids;
                 clockIdsByArchiveIdx(aIdx) = ids;
+                if isKey(clockIdsByEpoch, char(epochDocId))
+                    clockIdsByEpoch(char(epochDocId)) = [clockIdsByEpoch(char(epochDocId)), ids];
+                else
+                    clockIdsByEpoch(char(epochDocId)) = ids;
+                end
                 clockStatsByArchiveIdx(aIdx) = cstats;
                 report.epoch_clock_archives_read = report.epoch_clock_archives_read + 1;
                 report.epoch_clocks_stated = report.epoch_clocks_stated + cstats.stated;
@@ -1920,7 +2046,14 @@ for a = 1:numel(acKeys)
         end
     end
 end
-% Clock references: emitted where a surviving observation names them.
+% Clock references: emitted where a surviving observation names them, or
+% where a bath epochMint left waiting will name it (waitingBaths, below:
+% [a bath on an epoch names the epoch's time on its clock], R4). An epoch
+% whose probe map holds only the stimulator has no recording observation to
+% name its time, and the bath would otherwise find none.
+[clockHasSurvivor, report] = clocksNamedByWaitingBaths(result, clockHasSurvivor, ...
+    clockIdsByEpoch, clockBodyById, producedById, epochIdByKey, report, ...
+    options.KeepEpochTimesFor);
 clockKeys = clockHasSurvivor.keys;
 for a = 1:numel(clockKeys)
     appended{end+1} = producedById(clockKeys{a}); %#ok<AGROW>
