@@ -566,7 +566,21 @@ if isempty(epochId); return; end
 % owner (B and Dab: the recording system vhspike2 and the stimulus system
 % vhvis_spike2 each state the epoch's dev_local_time; VH-Lab/DID-matlab#613).
 % The stated rig's device is its own clock owner.
+%
+% A time on the epoch that names NO clock owner is the log's clock only when
+% the log's device states none ([every epoch clock time names its system's
+% device], T7, Jess Haley, 2026-12-03). Under the time model the archive's
+% clock is its device's whenever the device is known (resolveEpochProbemap,
+% arcOwner), and then an unowned time on the epoch is another document's: B's unlabelled units'
+% spike trains ([an unlabelled unit is a group], 2026-12-16) are each read on
+% an unowned epoch time (resolveEpochProbemap's element_epoch anchor, which
+% names no owner when vhspike2 and vhvis_spike2 state the same reading), and
+% no statement naming another system names it. Read as the log's, it rebuilt
+% the clock twice (DID-matlab corpus run 50704017720: 1174 B logs,
+% ["dev_local_time","dev_local_time"]).
 devices = systems;
+owned = {};
+unowned = {};
 for i = ctxReferrers(ctx, epochId)
     ref = ctx.docs{i};
     % a clock reference states a clock, a start and a duration
@@ -593,9 +607,18 @@ for i = ctxReferrers(ctx, epochId)
             break;
         end
     end
-    if ~other
-        refs{end+1} = ref; %#ok<AGROW>
+    if other
+        continue;
     end
+    if isempty(owner)
+        unowned{end+1} = ref; %#ok<AGROW>
+    else
+        owned{end+1} = ref; %#ok<AGROW>
+    end
+end
+refs = owned;
+if isempty(refs)
+    refs = unowned;
 end
 end
 
