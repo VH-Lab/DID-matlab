@@ -7,7 +7,9 @@ function tests = testSqliteDbVersions
 %   commitBatch (adds, new versions and retractions in one transaction) and
 %   createRelease refusing staged terms (stagedTermsInUse); and the commit
 %   log of [every write records its provenance] (Jess Haley, 2026-12-21):
-%   commits, commitOf, history's commit_id, releaseProvenance.
+%   commits, commitOf, history's commit_id, releaseProvenance; and the
+%   staged-term list of writer spec section 10 (commitBatch's StagedTerms
+%   and ResolvedTerms, stagedTerms).
 %
 %   setupOnce copies the minimal fixture schema (tests/+did2/fixtures/
 %   schema_minimal) twice: as it is (a schema whose root declares no version,
@@ -526,6 +528,88 @@ verifyEqual(testCase, [st.documents st.scanned st.v1_not_scanned], [1 0 1]);
 verifyEmpty(testCase, st.uses);
 rep = db.createRelease('r');
 verifyEqual(testCase, rep.documents, 1);
+end
+
+% ---- the staged-term list (writer spec section 10) ----
+
+function testABatchPutsItsStagedTermsOnTheList(testCase)
+db = testCase.TestData.db;
+verifyEqual(testCase, db.stagedTerms().listed, 0, 'denominator first, on an empty list');
+t = struct('label', 'my new technique', 'definition', 'a technique not yet named', ...
+    'ontology', 'EMPTY', 'node', '');
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'Provenance', struct('by', 'tester'), ...
+    'StagedTerms', t);
+verifyTrue(testCase, rep.committed);
+l = db.stagedTerms();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 1 0]);
+verifyEqual(testCase, {l.terms.label, l.terms.definition, l.terms.ontology, l.terms.node}, ...
+    {t.label, t.definition, 'EMPTY', ''});
+verifyEqual(testCase, l.terms.staged_by, 'tester', 'who staged it');
+verifyNotEmpty(testCase, l.terms.staged_at, 'and when');
+verifyEqual(testCase, l.terms.commit_id, rep.commit_id, 'the commit that staged it');
+verifyEmpty(testCase, l.terms.resolved_node);
+% staged again with the same definition: the first staging's row is kept
+rep = db.commitBatch({demoA('bob', 'b1')}, [], [], 'Provenance', struct('by', 'someone else'), ...
+    'StagedTerms', t);
+verifyTrue(testCase, rep.committed);
+l2 = db.stagedTerms();
+verifyEqual(testCase, l2.listed, 1);
+verifyEqual(testCase, l2.terms.staged_by, 'tester');
+verifyEqual(testCase, l2.terms.commit_id, l.terms.commit_id);
+end
+
+function testOneLabelHoldsOneDefinition(testCase)
+db = testCase.TestData.db;
+t = struct('label', 'my new technique', 'definition', 'a technique not yet named');
+db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedTerms', t);
+t.definition = 'something else';
+b = demoA('bob', 'b1');
+rep = db.commitBatch({b}, [], [], 'StagedTerms', t);
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, rep.refusals(1).list, 'staged');
+verifyEqual(testCase, rep.refusals(1).code, 'did2:database:stagedTermDiffers');
+verifyTrue(testCase, contains(rep.refusals(1).message, 'a technique not yet named'));
+verifyFalse(testCase, db.has(did2.document.idOf(b)), 'any refusal writes nothing');
+verifyEqual(testCase, db.stagedTerms().terms.definition, 'a technique not yet named');
+end
+
+function testAResolvedTermIsMarkedAndCanOpenAgain(testCase)
+db = testCase.TestData.db;
+t = struct('label', 'my new technique', 'definition', 'a technique not yet named');
+db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedTerms', t);
+rep = db.commitBatch({}, [], [], 'ResolvedTerms', struct('label', 'nobody staged this', 'node', 'EMPTY:1'));
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, rep.refusals(1).code, 'did2:database:noSuchStagedTerm');
+a = demoA('carol', 'c1');
+rep = db.commitBatch({a}, [], [], 'Provenance', struct('by', 'tester'), ...
+    'ResolvedTerms', struct('label', t.label, 'node', 'EMPTY:0009999'));
+verifyTrue(testCase, rep.committed);
+l = db.stagedTerms();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 0 1]);
+verifyEqual(testCase, l.terms.resolved_node, 'EMPTY:0009999');
+verifyEqual(testCase, l.terms.resolved_commit_id, rep.commit_id);
+verifyNotEmpty(testCase, l.terms.resolved_at);
+% a batch that writes no version but stages a term still writes the list row
+rep = db.commitBatch({}, [], [], 'StagedTerms', t);
+verifyTrue(testCase, rep.committed);
+verifyEmpty(testCase, rep.commit_id, 'no version written, no commit row');
+l = db.stagedTerms();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 1 0], 'staged again: open again');
+end
+
+function testStagedTermsAreCheckedAndRolledBackWithTheBatch(testCase)
+db = testCase.TestData.db;
+verifyError(testCase, @() db.commitBatch({demoA('a', 'a')}, [], [], ...
+    'StagedTerms', struct('label', 'no definition')), 'did2:database:badBatch');
+verifyError(testCase, @() db.commitBatch({demoA('a', 'a')}, [], [], ...
+    'StagedTerms', struct('label', 'x', 'definition', 3)), 'did2:database:badBatch');
+bad = demoA('bob', 'b1');
+bad = bad.set('session_id', '');   % fails validation inside the transaction (base.json)
+rep = db.commitBatch({bad}, [], [], 'StagedTerms', ...
+    struct('label', 'my new technique', 'definition', 'a technique not yet named'));
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, db.stagedTerms().listed, 0, 'a rolled-back batch stages nothing');
+verifyEqual(testCase, db.count(), 0);
 end
 
 % ---- the commit log ([every write records its provenance], Jess Haley, 2026-12-21) ----
