@@ -68,7 +68,7 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       time_reference(session anchor of a recording observation),
 %       time_reference(epoch anchor), result.epoch_mint,
 %       manipulation(stimulus presentation), result.deferred_element_types,
-%       result.element_type_carries
+%       result.element_type_carries, result.bath_anchors_waiting
 %   BATCH-PASS-ADDS: observation(recording per epoch),
 %       opaque_body(stimulus log), manipulation(stimulus log owner),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
@@ -77,11 +77,20 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       ingestion_manifest, directed_relation(wiring),
 %       observation(channel group owner), manipulation(channel group owner)
 %   BATCH-PASS-CHANGES: sampled_body(pyraview level), calculation(spike sorter),
-%       calculation(spike times), calculation(spike waveforms)
+%       calculation(spike times), calculation(spike waveforms),
+%       manipulation(bath), observation(bath), formulation, chemical
 %   BATCH-PASS-REMOVES: element_epoch, acquisition_epoch, epochfiles_ingested,
 %       daqmetadatareader_epochdata_ingested,
 %       observation(session-scoped recording), observation(pyraview),
-%       directed_relation(observes), assertion(element type)
+%       directed_relation(observes), assertion(element type),
+%       entity(pass-1 region part), assertion(pass-1 region part kind),
+%       assertion(pass-1 region part laterality),
+%       directed_relation(pass-1 region part_of)
+%
+%   THE WAITING BATHS (waitingBaths, after the pass): the baths
+%   did2.convert.epochMint left waiting for the epoch times this pass mints
+%   from the ingested archives are re-pointed at them, or carried whole as v1
+%   (carry-157) with their region parts as epochMint carries a bath.
 %
 %   The stimulus-log step ([stimulus log owned by its presentation]) also
 %   reads the v1 stimulus_presentation in DID-matlab's own chain, where pass
@@ -326,6 +335,42 @@ end
 % a batch pass of the migration whose output it is given: the sessions of
 % the documents it builds are noted (did2.convert.sessionLedger 'pass')
 closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+[result, report] = probemapPass(result, options);
+[result, report] = waitingBaths(result, report, options);
+result.epoch_probemap_fold = report;
+end
+
+function [result, report] = waitingBaths(result, report, options)
+%WAITINGBATHS The baths that waited for this pass ([a bath on an epoch names
+%   the epoch's time on its clock], R4; [bath clock from the ingested epoch
+%   table], Jess Haley, 2026-12-18). A bath whose clock is its ingested epoch
+%   table's names the epoch's time on that clock, and that time is minted
+%   HERE, from the ingested archive (epoch clocks from ingested archives),
+%   after did2.convert.epochMint's bath step ran. epochMint left those baths
+%   waiting (RESULT.bath_anchors_waiting) rather than carry them for a time
+%   not minted yet; its bath step now runs on them ('BathAnchorsOnly'): each
+%   is re-pointed at its epoch's time, or carried whole as v1 (carry-157)
+%   when the epoch still holds no one time on its clock. Counted here,
+%   waiting_baths_seen = waiting_baths_on_epoch_time +
+%   waiting_baths_carried_no_epoch_time (a re-pointed bath that does not
+%   validate is waiting_baths_refused_invalid).
+if ~isfield(result, 'bath_anchors_waiting') || isempty(result.bath_anchors_waiting)
+    return;
+end
+[result, b] = did2.convert.epochMint(result, 'BathAnchorsOnly', true, ...
+    'Validate', options.Validate, 'SchemaCache', options.SchemaCache, ...
+    'TargetVersion', options.TargetVersion);
+report.waiting_baths_seen = b.bath_anchors_handed_over;
+report.waiting_baths_on_epoch_time = b.bath_anchors_on_epoch_time;
+report.waiting_baths_carried_no_epoch_time = b.bath_anchors_carried_no_epoch_time;
+report.waiting_baths_refused_invalid = b.bath_anchors_refused_invalid;
+report.waiting_bath_region_parts_kept = b.bath_region_parts_kept_named_elsewhere;
+report.waiting_bath_region_parts_dropped = b.bath_region_parts_dropped_with_carry;
+end
+
+function [result, report] = probemapPass(result, options)
+% the pass itself (see the header above); its caller then runs the waiting
+% baths and writes RESULT.epoch_probemap_fold
 % Ids this pass mints are derived from their source document's id and role,
 % counted in one context for the run (did2.convert.mintId; practice (b) of
 % [migration reliability practices], Jess Haley, 2026-10-26).
@@ -553,6 +598,16 @@ report = struct( ...
     'spike_calculation_input_edges',  0, ...
     'spike_calculation_input_fallback', 0, ...
     'spike_calculation_link_quarantined', 0, ...
+    ... % the baths did2.convert.epochMint left waiting for the epoch times
+    ... % this pass mints from the ingested archives (waitingBaths): seen =
+    ... % on_epoch_time + carried_no_epoch_time; refused_invalid of the
+    ... % re-pointed; the carried baths' region parts kept or dropped
+    'waiting_baths_seen',             0, ...
+    'waiting_baths_on_epoch_time',    0, ...
+    'waiting_baths_carried_no_epoch_time', 0, ...
+    'waiting_baths_refused_invalid',  0, ...
+    'waiting_bath_region_parts_kept', 0, ...
+    'waiting_bath_region_parts_dropped', 0, ...
     'ran',                            false);
 result.epoch_probemap_fold = report;
 

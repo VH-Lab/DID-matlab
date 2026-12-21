@@ -3714,6 +3714,77 @@ out = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2'
 out = did2.convert.resolveDeferredBaths(out, 'Validate', false, 'TargetVersion', 'did_v2');
 end
 
+function testABathOnAnIngestedTableClockWaitsForItsEpochsTime(testCase)
+% [bath clock from the ingested epoch table] (Jess Haley, 2026-12-18) with
+% [a bath on an epoch names the epoch's time on its clock] (R4, 2026-12-02):
+% a bath whose clock is its ingested epoch table's names the epoch's time on
+% that clock, and resolveEpochProbemap mints that time from the ingested
+% archive, after epochMint. Corpus run 50704017720 (Dab): all 353 such baths
+% were carried under carry-157 ("has no one time on its clock
+% dev_local_time"), because epochMint's bath step ran before the time
+% existed. epochMint now leaves the bath waiting, and resolveEpochProbemap
+% re-points it once the time is minted.
+[out, bathId] = ingestedClockBath(testCase, 'table');
+out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
+rep = out.epoch_mint;
+verifyEqual(testCase, rep.bath_anchors_handed_over, 1);
+verifyEqual(testCase, rep.bath_anchors_carried_no_epoch_time, 0, ...
+    'carried before the epoch''s ingested time was minted');
+verifyEqual(testCase, rep.bath_anchors_waiting_for_ingested_times, 1);
+assertEqual(testCase, numel(out.bath_anchors_waiting), 1);
+verifyEqual(testCase, out.bath_anchors_waiting.bath_id, bathId);
+out = did2.convert.resolveEpochProbemap(out, 'Validate', false, 'TargetVersion', 'did_v2');
+p = out.epoch_probemap_fold;
+verifyEqual(testCase, p.waiting_baths_seen, 1);
+verifyEqual(testCase, p.waiting_baths_on_epoch_time, 1, 'the bath was not re-pointed');
+verifyEqual(testCase, p.waiting_baths_carried_no_epoch_time, 0);
+verifyEmpty(testCase, out.bath_anchors_waiting, 'a bath is still waiting');
+m = firstOfClassJ(out.migrated, 'manipulation+formulation');
+assertNotEmpty(testCase, m, 'the bath left the batch');
+tid = depVal(m, 'time_reference_id');
+t = [];
+for k = 1:numel(out.migrated)
+    if strcmp(char(did2.document.idOf(out.migrated{k})), tid); t = out.migrated{k}; end
+end
+assertNotEmpty(testCase, t, 'the bath names no time in the batch');
+epochId = '';
+for k = 1:numel(rep.epoch_index)
+    if strcmp(rep.epoch_index(k).local_identifier, 'epoch_t00009')
+        epochId = char(rep.epoch_index(k).epoch_document_id);
+    end
+end
+verifyEqual(testCase, depVal(t, 'frame_id'), epochId, 'the bath does not name its epoch''s time');
+end
+
+function testAWaitingBathWithNoTimeIsCarried(testCase)
+% The bath waits for the time resolveEpochProbemap mints; when its epoch
+% still holds no one time on its clock after that, it is carried whole as v1
+% under carry-157, as before ([a bath on an epoch names the epoch's time on
+% its clock], R4). Here epochMint's bath step is run on the waiting bath with
+% no ingested time minted.
+[out, bathId] = ingestedClockBath(testCase, 'table');
+out = did2.convert.epochMint(out, 'Validate', false, 'TargetVersion', 'did_v2');
+assertEqual(testCase, numel(out.bath_anchors_waiting), 1);
+mintReport = out.epoch_mint;
+[out, b] = did2.convert.epochMint(out, 'BathAnchorsOnly', true, ...
+    'Validate', false, 'TargetVersion', 'did_v2');
+verifyEqual(testCase, b.bath_anchors_handed_over, 1);
+verifyEqual(testCase, b.bath_anchors_carried_no_epoch_time, 1);
+verifyEqual(testCase, b.bath_anchors_waiting_for_ingested_times, 0, 'a bath waited twice');
+verifyEqual(testCase, out.epoch_mint, mintReport, 'the bath step rewrote the pass''s report');
+verifyEmpty(testCase, out.bath_anchors_waiting);
+carried = false;
+for k = 1:numel(out.migrated)
+    d = out.migrated{k}.toStruct();
+    if strcmp(char(did2.document.idOf(d)), bathId)
+        carried = strcmp(d.document_class.schema_version, 'did_v1');
+    end
+end
+verifyTrue(testCase, carried, 'the bath is not carried whole as v1');
+verifyEmpty(testCase, firstOfClassJ(out.migrated, 'manipulation+formulation'), ...
+    'the carried bath''s manipulation stayed');
+end
+
 function testDeferredBathKeepsItsStimulatorAndItsEpoch(testCase)
 % Decided by Jess Haley, 2026-10-27 [one bath shape] (did-schema
 % V_eta_go_forward_class_audit.md): DID's bath step keeps the bath's link to

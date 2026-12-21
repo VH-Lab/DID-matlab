@@ -83,7 +83,8 @@ function [result, report] = epochMint(result, options)
 %       sampled_body(pyraview level), method(pyraview), clock_alignment,
 %       calculation(spike times), calculation(spike waveforms),
 %       sampled_body(spike times), sampled_body(spike waveforms),
-%       result.epoch_mint, result.batch_pass_outputs
+%       result.epoch_mint, result.batch_pass_outputs,
+%       result.bath_anchors_waiting
 %   BATCH-PASS-CHANGES: manipulation(bath), observation(bath), formulation,
 %       chemical, daqmetadatareader_epochdata_ingested(epoch_id edge stamped)
 %   BATCH-PASS-REMOVES: stimulus_response_scalar, syncrule_mapping, pyraview,
@@ -440,10 +441,27 @@ arguments
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
     options.ArmingMigrators = []
     options.V1FileReader = []
+    options.BathAnchorsOnly (1,1) logical = false
 end
 % a batch pass of the migration whose output it is given: the sessions of
 % the documents it builds are noted (did2.convert.sessionLedger 'pass')
 closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
+% THE BATHS WAITING FOR THEIR EPOCH'S INGESTED TIMES ('BathAnchorsOnly',
+% true; called by did2.convert.resolveEpochProbemap once it has minted
+% them). A bath whose clock is its ingested epoch table's ([bath clock from
+% the ingested epoch table], Jess Haley, 2026-12-18) names the epoch's time
+% on that clock ([a bath on an epoch names the epoch's time on its clock],
+% R4), and that time is minted by resolveEpochProbemap from the ingested
+% archive, after this pass. Such a bath waits here
+% (RESULT.bath_anchors_waiting) instead of being carried under carry-157 for
+% a time not minted yet; this call re-points it, or carries it if its epoch
+% still holds no one time on its clock. Only the bath step runs, and
+% RESULT.epoch_mint is left as the full pass wrote it; REPORT holds the bath
+% counters of this call only.
+if options.BathAnchorsOnly
+    [result, report] = resolveWaitingBathAnchors(result, options);
+    return;
+end
 % The reader of v1 attached files the deferred spikewaves re-run needs
 % (did2.convert.v1Files; [spike waveforms built now], D4): the one given, else
 % the one the last did2.convert.v1_to_v2 set, read BEFORE this pass's own
@@ -671,6 +689,12 @@ report = struct( ...
     'bath_anchors_on_epoch_time',          0, ...
     'bath_anchors_carried_no_epoch_time',  0, ...
     'bath_anchors_refused_invalid',        0, ...
+    ... % baths whose clock is their ingested epoch table's and whose epoch
+    ... % has no time on it yet: the ingested archive is in the batch and
+    ... % resolveEpochProbemap mints the epoch's times from it, then re-points
+    ... % them (or carries them, carry-157). handed_over = on_epoch_time +
+    ... % carried_no_epoch_time + waiting_for_ingested_times.
+    'bath_anchors_waiting_for_ingested_times', 0, ...
     ... % of the carried baths' region parts (VH-Lab/DID-matlab#682): kept
     ... % because a document that stays names the part ([region parts]: one
     ... % per subject and region, shared), or dropped with the bath because
@@ -2759,7 +2783,32 @@ result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
 result.summary.passthrough_count = numel(result.passthrough);
 end
 
-function [result, report] = resolveBathAnchors(result, report, options)
+function [result, report] = resolveWaitingBathAnchors(result, options)
+%RESOLVEWAITINGBATHANCHORS The bath step for the baths that waited for their
+%   epoch's ingested times (RESULT.bath_anchors_waiting, see the
+%   'BathAnchorsOnly' block at the top): the epochs are the ones this pass
+%   minted (RESULT.epoch_mint.epoch_index); nothing waits again, so a bath
+%   whose epoch still holds no one time on its clock is carried (carry-157).
+report = struct('bath_anchors_handed_over', 0, 'bath_anchors_on_epoch_time', 0, ...
+    'bath_anchors_carried_no_epoch_time', 0, 'bath_anchors_refused_invalid', 0, ...
+    'bath_anchors_waiting_for_ingested_times', 0, ...
+    'bath_region_parts_kept_named_elsewhere', 0, ...
+    'bath_region_parts_dropped_with_carry', 0, 'epoch_index', []);
+if ~isfield(result, 'bath_anchors_waiting') || isempty(result.bath_anchors_waiting)
+    report = rmfield(report, 'epoch_index');
+    return;
+end
+if isfield(result, 'epoch_mint') && isstruct(result.epoch_mint) ...
+        && isfield(result.epoch_mint, 'epoch_index')
+    report.epoch_index = result.epoch_mint.epoch_index;
+end
+anchors = result.bath_anchors_waiting;
+result.bath_anchors_waiting = anchors([]);
+[result, report] = resolveBathAnchors(result, report, options, anchors, false);
+report = rmfield(report, 'epoch_index');
+end
+
+function [result, report] = resolveBathAnchors(result, report, options, anchors, mayWait)
 %RESOLVEBATHANCHORS Re-point each resolved bath's anchor at its epoch.
 %   Decided by Jess Haley, 2026-10-27 [one bath shape] (did-schema
 %   V_eta_go_forward_class_audit.md): DID's bath step keeps the bath's epoch as
@@ -2773,10 +2822,23 @@ function [result, report] = resolveBathAnchors(result, report, options)
 %   (carry-157) when the epoch holds no one such time. The epochs read are
 %   the ones this pass leaves in the batch (REPORT.epoch_index, each checked
 %   present), so no bath names an epoch that is not there.
-if ~isfield(result, 'deferred_bath_anchors') || isempty(result.deferred_bath_anchors)
+%   MAYWAIT (default true): a bath whose epoch has no time on its clock yet,
+%   while the epoch's ingested archive (whose table names that clock) is in
+%   the batch, waits for resolveEpochProbemap to mint the time
+%   (RESULT.bath_anchors_waiting; 'BathAnchorsOnly' above) instead of being
+%   carried now.
+if nargin < 4
+    if ~isfield(result, 'deferred_bath_anchors') || isempty(result.deferred_bath_anchors)
+        return;
+    end
+    anchors = result.deferred_bath_anchors;
+end
+if nargin < 5
+    mayWait = true;
+end
+if isempty(anchors)
     return;
 end
-anchors = result.deferred_bath_anchors;
 report.bath_anchors_handed_over = numel(anchors);
 present = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for k = 1:numel(result.migrated)
@@ -2816,7 +2878,49 @@ for k = 1:numel(result.migrated)
     end
 end
 % the time model (did-schema #306, #449): each bath names its epoch's time
-[result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options);
+[result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options, mayWait);
+end
+
+function pending = ingestedEpochClocks(docs)
+%INGESTEDEPOCHCLOCKS '<session_id>|<epoch id>' -> the clocks the epoch's
+%   ingested archive's table names (a v1 daqreader_*_epochdata_ingested the
+%   batch still holds): the epochs resolveEpochProbemap mints times for
+%   (epoch clocks from ingested archives).
+pending = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(docs)
+    try
+        b = docs{k}.toStruct();
+    catch
+        continue;
+    end
+    if ~any(strcmp(classNameOf(b), {'daqreader_epochdata_ingested', ...
+            'daqreader_mfdaq_epochdata_ingested', 'daqreader_image_epochdata_ingested'}))
+        continue;
+    end
+    ep = '';
+    if isfield(b, 'epochid') && isstruct(b.epochid) && isfield(b.epochid, 'epochid')
+        ep = char(b.epochid.epochid);
+    end
+    sid = baseField(b, 'session_id');
+    blk = [];
+    if isfield(b, 'daqreader_epochdata_ingested') && isstruct(b.daqreader_epochdata_ingested)
+        blk = b.daqreader_epochdata_ingested;
+    end
+    clocks = {};
+    if isstruct(blk) && isfield(blk, 'epochtable') && isstruct(blk.epochtable) ...
+            && isfield(blk.epochtable, 'epochclock')
+        c = blk.epochtable.epochclock;
+        if ischar(c) || isstring(c); c = cellstr(c); end
+        if iscell(c); clocks = cellfun(@char, c, 'UniformOutput', false); end
+    end
+    if isempty(ep) || isempty(sid) || isempty(clocks); continue; end
+    key = pairKey(char(sid), ep);
+    if isKey(pending, key)
+        pending(key) = unique([pending(key), reshape(clocks, 1, [])]);
+    else
+        pending(key) = unique(reshape(clocks, 1, []));
+    end
+end
 end
 
 function [clockName, toleranceSeconds, verdict] = bathClockTerm(raw)
@@ -2847,7 +2951,7 @@ switch raw
 end
 end
 
-function [result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options)
+function [result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options, mayWait)
 %BATHONEPOCHTIMES The time model's bath re-pointing (did-schema #306; Decided
 %   by Jess Haley, 2026-12-02, R4 [a bath on an epoch names the epoch's time
 %   on its clock]): each resolved bath's documents name, by
@@ -2894,6 +2998,11 @@ end
 changed = {};
 changedAt = [];
 carry = false(1, numel(result.migrated));
+waiting = anchors([]);
+pending = containers.Map('KeyType', 'char', 'ValueType', 'any');
+if mayWait
+    pending = ingestedEpochClocks(result.migrated);
+end
 carriedV1 = {};
 carriedNotes = {};
 carriedParts = struct('part_id', {}, 'ids', {});
@@ -2920,6 +3029,15 @@ for k = 1:numel(anchors)
             end
         end
         report.bath_anchors_on_epoch_time = report.bath_anchors_on_epoch_time + 1;
+        continue;
+    end
+    % no time on that clock yet, and the epoch's ingested archive names it:
+    % resolveEpochProbemap mints the epoch's time from the archive, then
+    % re-points this bath (resolveWaitingBathAnchors)
+    if isempty(hit) && isKey(pending, key) && any(strcmp(pending(key), char(a.epoch_clock)))
+        waiting(end+1) = a; %#ok<AGROW>
+        report.bath_anchors_waiting_for_ingested_times = ...
+            report.bath_anchors_waiting_for_ingested_times + 1;
         continue;
     end
     % no one epoch time on that clock: carried whole as v1 (carry-157)
@@ -2950,6 +3068,9 @@ end
 % names it; otherwise the part, its kind and laterality assertions and its
 % part_of relation stay, unchanged.
 [carry, report] = keepNamedRegionParts(result.migrated, carry, carriedParts, docIdx, report);
+if mayWait
+    result.bath_anchors_waiting = waiting;
+end
 if ~isempty(changed)
     out = did2.convert.v1_to_v2(changed, 'Validate', options.Validate, ...
         'SchemaCache', options.SchemaCache, 'TargetVersion', options.TargetVersion);
