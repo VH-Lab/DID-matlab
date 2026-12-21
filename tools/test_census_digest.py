@@ -5130,6 +5130,37 @@ class TestCarryRegisterRows(unittest.TestCase):
         self.assertIn("2484 FOLDED, 0 WITHHELD", out[2])
         self.assertIn("still carried in the shipped batch: 0", out[2])
 
+    def test_a_batch_folded_row_says_where_the_folded_end_up(self):
+        # [a clock fact has one home]: resolveClockAlignment takes B's 2484
+        # folded shared-file alignments out (DID-matlab run 50704017720)
+        out = []
+        census_digest.render_carry_register_rows({
+            "carried_as_v1": {
+                "notes": 2484, "notes_citing_a_row": 2484,
+                "notes_citing_no_row": 0, "register_rows": ["carry-036"],
+                "register_row_counts": 2484},
+            "epoch_mint": {"syncrule_seen": 2484,
+                           "syncrule_folds_emitted": 2484,
+                           "syncrule_folds_withheld": 0},
+            "clock_alignment_fold": {
+                "clock_alignments_shared_file_not_migrated": 2484}}, out)
+        self.assertIn("2484 FOLDED, 0 WITHHELD", out[2])
+        self.assertIn("then did2.convert.resolveClockAlignment: 2484 of the "
+                      "folded NOT MIGRATED", out[2])
+        self.assertIn("still carried in the shipped batch: 0", out[2])
+
+    def test_the_later_pass_unread_is_not_measured(self):
+        out = []
+        census_digest.render_carry_register_rows({
+            "carried_as_v1": {
+                "notes": 2484, "notes_citing_a_row": 2484,
+                "notes_citing_no_row": 0, "register_rows": ["carry-036"],
+                "register_row_counts": 2484},
+            "epoch_mint": {"syncrule_seen": 2484,
+                           "syncrule_folds_emitted": 2484,
+                           "syncrule_folds_withheld": 0}}, out)
+        self.assertIn("then did2.convert.resolveClockAlignment: NOT MEASURED", out[2])
+
     def test_a_batch_folded_row_without_the_pass_is_not_measured(self):
         out = []
         census_digest.render_carry_register_rows({"carried_as_v1": {

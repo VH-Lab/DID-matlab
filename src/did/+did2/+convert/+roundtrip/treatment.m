@@ -16,7 +16,9 @@ function [v1, spec] = treatment(bodies)
 %     treatment.name             statement.variable's name, compared by
 %                                its node ([term names compare by node])
 %     treatment.numeric_value    an eye opening ([eye opening is timed]):
-%                                the run's carried field (carry-220);
+%                                the run's carried field (carry-220), NaN
+%                                when none (the writers' cell with no
+%                                number);
 %                                a manipulation of the kind its term states
 %                                (termNumberKind): the value's source_value;
 %                                a dose / immersion: the `numeric value`
@@ -55,8 +57,17 @@ carried = did2.convert.migrationReport('carriedFields', char(base.id));
 numeric = [];
 if ~isempty(eyeKind)
     % [eye opening is timed] (Jess Haley, 2026-12-16): the number is the
-    % carried field (carry-220), when the treatment stated one
-    numeric = carriedValue(carried, 'treatment.numeric_value', []);
+    % carried field (carry-220), when the treatment stated one. The migrator
+    % carries a finite number only, so no carried field means v1 stated no
+    % number: NDI's writers (treatmentMaker, table2treatment) copy a table's
+    % numeric cell, and a cell with no number is NaN, which the corpus files
+    % hold as the literal NaN (20211116's two natural eye openings, Soph's 39:
+    % DID-matlab corpus run 50704017720 and Soph run 50474313599 read them
+    % back as [], "v1 null rebuilt []"). It is rebuilt NaN, and a v1 of the
+    % same document after a JSON round that wrote the NaN as null (read back
+    % empty) is the same no-number (noNumber, below); any number is compared
+    % as itself
+    numeric = carriedValue(carried, 'treatment.numeric_value', NaN);
 elseif any(strcmp(p.kind, {'dose', 'formulation'}))
     numeric = conditionNumber(getIn(did2.document.blockOf(p.manip, 'statement'), 'conditions'));
 elseif ~isempty(p.kind)
@@ -94,6 +105,15 @@ end
 spec.same(end+1) = struct('path', 'treatment.string_value', ...
     'fn', @(a, b) sameCurie(a, b), 'why', ['a site or bath CURIE, compared ' ...
     'by node ([spelling is notation]; V_eta_prefix_spelling_plan.md)']);
+if ~isempty(eyeKind) && noNumber(numeric)
+    % no carried number (above): v1's NaN, or that NaN read back empty from
+    % JSON null, is the writer's cell with no number; a finite or infinite
+    % v1 number is not
+    spec.same(end+1) = struct('path', 'treatment.numeric_value', ...
+        'fn', @(a, b) noNumber(a) && noNumber(b), 'why', ['an eye opening ' ...
+        'that states no number: NaN, or NaN written as JSON null ([eye opening ' ...
+        'is timed]: only a number is carried, carry-220)']);
+end
 if ~isempty(eyeKind)
     % [eye opening is timed] (Jess Haley, 2026-12-16): "the old ids read as
     % their new ones" (EMPTY:10000008 is EMPTY:0000197; did2.convert.eyeOpeningTerm)
@@ -110,6 +130,11 @@ function tf = sameEyeTerm(a, b)
 na = did2.convert.eyeOpeningTerm(a);
 nb = did2.convert.eyeOpeningTerm(b);
 tf = ~isempty(na) && strcmp(na, nb);
+end
+
+function tf = noNumber(v)
+% no number: empty (JSON null read back), or NaN
+tf = isempty(v) || (isnumeric(v) && isscalar(v) && isnan(v));
 end
 
 function v = carriedValue(carried, field, default)
