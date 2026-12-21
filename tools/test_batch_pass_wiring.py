@@ -175,6 +175,9 @@ NOT_RENDERED_YET = {
         "carried_entity_ids",
         "carry_row",
         "why",
+        # placed_entity_ids (VH-Lab/DID-matlab#726) -- NOT A COUNTER: the ids
+        #     behind `entities_placed`, which is rendered.
+        "placed_entity_ids",
     },
     "image_label_consumption": {
         # map_label_ids, consumed_ids ([an image's label is its variable],

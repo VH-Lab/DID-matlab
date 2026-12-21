@@ -75,6 +75,10 @@ function report = walkedSessionCensus(migrated, bodies, sourceOutputs, batchPass
 %                                     place it' (an end with a session is on
 %                                     a row that does not pass it this way)
 %                       other_ids     cellstr: the ids of the `other` ones
+%     unit_cache      did2.database.unitCacheSize over MIGRATED: the rows the
+%                     membership cache (sessions, epochs, studies) would
+%                     store, and members per unit (VH-Lab/DID-matlab#726);
+%                     `not_measured` when membership is not stated
 %     session_orphans did2.database.sessionOrphans' report over MIGRATED (the
 %                     integrity check of [dataset-level documents have no
 %                     session membership]), with two more fields:
@@ -103,7 +107,8 @@ report = struct('measured', false, 'documents', numel(migrated), 'entities', NaN
     'mismatches', struct('id', {}, 'kind', {}, 'derived', {}, 'v1_session', {}, 'v1_id', {}), ...
     'not_walked_entities', NaN, 'containment_walked', NaN, 'unit_probe_walked', NaN, 'containment_beyond_v1', NaN, ...
     'containment_beyond_v1_ids', {{}}, 'not_placed', notPlacedNotMeasured(), ...
-    'session_orphans', orphansNotMeasured(numel(migrated)));
+    'session_orphans', orphansNotMeasured(numel(migrated)), ...
+    'unit_cache', struct('not_measured', 'membership is not stated'));
 stated = options.Stated;
 if isempty(stated)
     stated = false;
@@ -149,7 +154,7 @@ withCtx = facts;
 for k = 1:numel(ctx)
     withCtx(end+1) = contextSession(ctx{k}, n + k); %#ok<AGROW>
 end
-[rows, derivation] = did2.database.deriveSessionMembership(withCtx, passes, [], true, place);
+[rows, derivation, ~, units] = did2.database.deriveSessionMembership(withCtx, passes, [], true, place);
 report.measured = true;
 isEntity = arrayfun(@(f) any(strcmp(f.chain, 'entity')) && ~f.v1, facts);
 report.entities = nnz(isEntity);
@@ -164,7 +169,9 @@ member = unique(rows.document_id);
 report.not_walked_entities = nnz(isEntity & ~ismember({facts.id}, member));
 report.derivation = derivation;
 report.not_placed = notPlaced(facts, isEntity & ~ismember({facts.id}, member), member, kinds);
-so = did2.database.sessionOrphans(facts, rows, kinds);
+so = did2.database.sessionOrphans(facts, rows, kinds, units);
+% the size of the membership cache this corpus gives (VH-Lab/DID-matlab#726)
+report.unit_cache = did2.database.unitCacheSize(rows, units, numel(facts));
 so.context_sessions = numel(ctx);
 so.with_membership_only_in_another_shard = 0;
 if ~isempty(ctx)
@@ -262,7 +269,7 @@ end
 
 function r = orphansNotMeasured(n)
 r = struct('documents', n, 'v1_not_checked', NaN, 'checked', NaN, 'with_membership', NaN, ...
-    'session_less', NaN, 'session_less_relations', NaN, 'session_less_assertions', NaN, ...
+    'in_unit_only', NaN, 'session_less', NaN, 'session_less_relations', NaN, 'session_less_assertions', NaN, ...
     'orphans', NaN, 'measured', false, ...
     'orphan_ids', {{}}, ...
     'orphans_by_kind', {cell(0, 2)}, 'listed', NaN, 'listed_by_reason', {cell(0, 2)}, ...

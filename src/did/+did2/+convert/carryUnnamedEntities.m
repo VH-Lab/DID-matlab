@@ -1,5 +1,26 @@
 function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
-%CARRYUNNAMEDENTITIES Carry, whole as v1, each entity no interaction in its session names.
+%CARRYUNNAMEDENTITIES Place by participation, or carry whole as v1, each entity no interaction in its session names.
+%
+%   CHANGED 2026-12-22 (VH-Lab/DID-matlab#726; did-schema
+%   did_v2_go_forward_class_audit.md, Jess Haley, 2026-12-22 [time places
+%   statements, participation places entities]: "An entity is in a unit
+%   when a placed statement names it, or a relation states it (`participates
+%   in` a session or an epoch, for any entity ...)"; [a carry kept for
+%   missing placement is reported]: did-schema #610 "is to revisit how such
+%   entities are placed"). By default ('Unplaced', 'participate'), an entity
+%   this pass would carry is no longer carried: it STAYS v2, with the
+%   assertions about it, and gets one `participates in` (RO:0000056)
+%   relation to its v1 source's base.session_id, minted as
+%   migrators_j/private/jParticipatesIn mints a subject's or a rig's (id from
+%   the entity and the session). Only where that relation can be written
+%   (did2.convert.writesParticipation: membership is stated and the registry
+%   binds RO:0000056) and the v1 source names a session. An entity whose v1
+%   source names no session cannot be placed: it is carried whole as v1, as
+%   before, and reported by id with the reason ([a carry kept for missing
+%   placement is reported]). 'Unplaced', 'carry' keeps the carry of
+%   [an unnamed probe stays carried as v1] (2026-12-20) for every candidate.
+%   The report adds `entities_placed`, `participation_written` and
+%   `placed_entity_ids`.
 %
 %   [RESULT, REPORT] = did2.convert.carryUnnamedEntities(RESULT, V1BODIES)
 %   takes the WHOLE migrated set after NDI's second pass (RESULT.migrated, a
@@ -49,7 +70,9 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %       interaction(as the end of the chain leaves it),
 %       assertion(as the end of the chain leaves it),
 %       directed_relation(participates in)
-%   BATCH-PASS-ADDS: did_v1(the carried v1 sources of unnamed entities)
+%   BATCH-PASS-ADDS: did_v1(the carried v1 sources of unnamed entities),
+%       directed_relation(participates in from an unnamed entity to its v1
+%       session)
 %   BATCH-PASS-CHANGES: NONE -- it edits no document
 %   BATCH-PASS-REMOVES: entity(no interaction in its session names it),
 %       assertion(about such an entity)
@@ -113,6 +136,9 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %                  @did2.convert.sessionOf).
 %     SourceOutputs  pass 1's source_outputs, when RESULT no longer holds them
 %                  (default RESULT.source_outputs).
+%     Unplaced     'participate' (default) or 'carry': what becomes of an
+%                  entity no interaction in its session names (see CHANGED
+%                  above)
 %     WhenStated   (default false) true: carry only where membership is stated
 %                  (did2.schema.cache sessionIsStated), as ndi.migrate.local
 %                  calls it; on a schema that stores the session id the report
@@ -124,7 +150,10 @@ function [result, report] = carryUnnamedEntities(result, v1Bodies, options)
 %
 %   REPORT (the denominator first):
 %     ran, documents_seen, entities_seen, interactions_seen, assertions_seen,
-%     entities_stated (entities a participates_in relation places), entities_unnamed, entities_carried, assertions_carried,
+%     entities_stated (entities a participates_in relation places), entities_unnamed,
+%     entities_placed (unnamed entities given a participates in instead of
+%     being carried), participation_written, placed_entity_ids,
+%     entities_carried, assertions_carried,
 %     v1_sources_carried, v2_documents_removed, refused_pointed_at,
 %     refused_no_v1_source, refused_source_shared, carried_entity_ids,
 %     carry_row.
@@ -140,13 +169,15 @@ arguments
     options.SessionOf = @did2.convert.sessionOf
     options.SourceOutputs = []
     options.WhenStated (1,1) logical = false
+    options.Unplaced (1,:) char {mustBeMember(options.Unplaced, {'participate', 'carry'})} = 'participate'
 end
 
 if options.WhenStated && ~did2.schema.cache.shared().sessionIsStated()
     report = struct('ran', false, 'why', ['membership is not stated (the ' ...
         'schema stores the session id): nothing is carried'], 'documents_seen', 0, ...
         'entities_seen', 0, 'interactions_seen', 0, 'assertions_seen', 0, ...
-        'entities_stated', 0, 'entities_unnamed', 0, 'entities_carried', 0, ...
+        'entities_stated', 0, 'entities_unnamed', 0, 'entities_placed', 0, ...
+        'participation_written', 0, 'placed_entity_ids', {{}}, 'entities_carried', 0, ...
         'assertions_carried', 0, 'v1_sources_carried', 0, 'v2_documents_removed', 0, ...
         'refused_pointed_at', 0, 'refused_no_v1_source', 0, 'refused_source_shared', 0, ...
         'carried_entity_ids', {{}}, 'carry_row', options.CarryRow);
@@ -161,6 +192,7 @@ function [result, report] = carryCore(result, v1Bodies, options)
 
 report = struct('ran', true, 'why', '', 'documents_seen', 0, 'entities_seen', 0, ...
     'interactions_seen', 0, 'assertions_seen', 0, 'entities_stated', 0, 'entities_unnamed', 0, ...
+    'entities_placed', 0, 'participation_written', 0, 'placed_entity_ids', {{}}, ...
     'entities_carried', 0, 'assertions_carried', 0, 'v1_sources_carried', 0, ...
     'v2_documents_removed', 0, 'refused_pointed_at', 0, ...
     'refused_no_v1_source', 0, 'refused_source_shared', 0, ...
@@ -318,6 +350,49 @@ if isempty(carry)
     return;
 end
 
+% ---- placed by participation instead (CHANGED 2026-12-22, see the help) --
+v1 = asCell(v1Bodies);
+placing = strcmp(options.Unplaced, 'participate') && did2.convert.writesParticipation();
+if placing
+    placed = false(1, numel(carry));
+    added = {};
+    for i = 1:numel(carry)
+        e = carry(i);
+        body = v1Source(rows(srcOf(ids{e})), v1);
+        sid = v1SessionOf(body);
+        if isempty(sid)
+            continue;   % nothing places it: carried below, and reported
+        end
+        stamp = '';
+        if isfield(body, 'base') && isstruct(body.base) && isfield(body.base, 'datestamp')
+            stamp = char(body.base.datestamp);
+        end
+        opts = {'Id', did2.convert.mintId(['participates in|' sid], ids{e}), 'Validate', false};
+        if ~isempty(stamp)
+            opts = [opts, {'CreationTimestamp', stamp}]; %#ok<AGROW>
+        end
+        rel = did2.build.directedRelation(ids{e}, sid, ...
+            did2.build.term('RO:0000056', 'participates in'), opts{:});
+        if ~isa(rel, 'did2.document')
+            rel = did2.document(rel);   % did2.build returns the body
+        end
+        added{end+1} = rel; %#ok<AGROW>
+        placed(i) = true;
+        report.placed_entity_ids{end+1} = ids{e};
+    end
+    report.entities_placed = nnz(placed);
+    report.participation_written = numel(added);
+    result.migrated = [reshape(docs, 1, []), added];
+    docs = result.migrated;
+    carry = carry(~placed);
+    if isempty(carry)
+        if isfield(result, 'summary') && isstruct(result.summary) && isfield(result.summary, 'migrated_count')
+            result.summary.migrated_count = numel(result.migrated);
+        end
+        return;
+    end
+end
+
 % ---- the carry ----------------------------------------------------------
 drop = false(1, n);
 srcRows = [];
@@ -332,7 +407,6 @@ for e = carry
     end
 end
 srcRows = unique(srcRows, 'stable');
-v1 = asCell(v1Bodies);
 carried = {};
 for r = srcRows
     idx = rows(r).input_index;
@@ -353,13 +427,20 @@ for r = srcRows
     carried{end+1} = did2.document(body); %#ok<AGROW>
     cls = '';
     if isfield(rows(r), 'class_name'); cls = char(rows(r).class_name); end
-    did2.convert.migrationReport('carried', char(rows(r).id), cls, options.CarryRow, ...
-        sprintf(['[%s] needs_mapping: it became an entity no interaction in its ' ...
+    why = sprintf(['[%s] needs_mapping: it became an entity no interaction in its ' ...
         'session names, or an assertion about one ([an entity no interaction ' ...
-        'names is carried for mapping])'], options.CarryRow));
+        'names is carried for mapping])'], options.CarryRow);
+    if placing
+        % [a carry kept for missing placement is reported]: the reason it
+        % could not be placed by participation instead
+        why = [why ', and its v1 document names no session, so no "participates ' ...
+            'in" can place it ([a carry kept for missing placement is reported])'];
+    end
+    did2.convert.migrationReport('carried', char(rows(r).id), cls, options.CarryRow, why);
 end
 report.v1_sources_carried = numel(carried);
 report.v2_documents_removed = nnz(drop);
+drop = [drop, false(1, numel(docs) - numel(drop))];   % the relations written above stay
 result.migrated = [reshape(docs(~drop), 1, []), carried];
 if isfield(result, 'summary') && isstruct(result.summary) && isfield(result.summary, 'migrated_count')
     result.summary.migrated_count = numel(result.migrated);
@@ -367,6 +448,30 @@ end
 end
 
 % ===================== helpers =============================================
+
+function body = v1Source(row, v1)
+% the v1 body of a source_outputs ROW, decoded ([] when out of range)
+body = [];
+idx = row.input_index;
+if idx < 1 || idx > numel(v1)
+    return;
+end
+body = v1{idx};
+if ischar(body) || isstring(body)
+    body = jsondecode(char(body));
+elseif isa(body, 'did2.document')
+    body = body.toStruct();
+end
+end
+
+function sid = v1SessionOf(body)
+% the v1 base.session_id of BODY ('' when none)
+sid = '';
+if isstruct(body) && isfield(body, 'base') && isstruct(body.base) ...
+        && isfield(body.base, 'session_id') && ~isempty(body.base.session_id)
+    sid = char(body.base.session_id);
+end
+end
 
 function b = bodyOf(d)
 b = [];

@@ -157,6 +157,23 @@ classdef sqlitedb < handle
     %       documents, whose upkeep waits for the end of the batch ([the
     %       session index has a batch remove], [a batch remove rebuilds past
     %       1% or 200 documents], 2026-12-03).
+    %   THE MEMBERSHIP CACHE (did-schema did_v2_go_forward_class_audit.md,
+    %   Decided by Jess Haley, 2026-12-22 [the four experimental units],
+    %   [time places statements, participation places entities], [NDI reads
+    %   by dataset, with units as filters]; VH-Lab/DID-matlab#726). Beside
+    %   the session index, `unit_membership (unit_id, document_id, via)`
+    %   holds each document's direct EPOCHS and STUDIES (the fourth output of
+    %   deriveSessionMembership; same keys, cascade and upkeep). Both are
+    %   written in the same transaction as the documents by every write path
+    %   (add, commitBatch, update, retract, remove, erase: membershipOnAdd,
+    %   updateMembership and rebuildMembershipRows write both), and an index
+    %   written before the table existed is rebuilt on open. Neither stores
+    %   the upward closure (epoch to session to study): unitsOf and
+    %   unitMembers compute it from the `is_part_of` rows. The session rows
+    %   read as before for everything placed before the amendment, so a
+    %   session-filtered read (sessionMembers, member_of_session) is
+    %   unchanged; verifySessionMembership compares both tables with a
+    %   rebuild.
     %   rebuildSessionMembership stays as the check-and-repair tool, and
     %   verifySessionMembership compares the stored index with a full
     %   derivation without writing. The mode the index was built in is kept
@@ -985,8 +1002,9 @@ classdef sqlitedb < handle
             %   remove keep is the one it writes (verifySessionMembership
             %   compares them without writing). Running it twice gives the
             %   same rows. REPORT, denominator first: `documents` (stored),
-            %   `mode`, `rows` (written), `deps` (dependency rows written) and
-            %   `derivation` (deriveSessionMembership's report).
+            %   `mode`, `rows` (written), `deps` (dependency rows written),
+            %   `unit_rows` (the epoch and study rows written, THE MEMBERSHIP
+            %   CACHE) and `derivation` (deriveSessionMembership's report).
             obj.ensureConnection();
             mksqlite(obj.dbid, 'BEGIN');
             try
@@ -999,8 +1017,10 @@ classdef sqlitedb < handle
             nDocs = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
             nRows = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM session_membership');
             nDeps = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM session_membership_deps');
+            nUnits = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM unit_membership');
             report = struct('documents', double(nDocs.n), 'mode', obj.sessionMembershipMode(), ...
-                'rows', double(nRows.n), 'deps', double(nDeps.n), 'derivation', derivation);
+                'rows', double(nRows.n), 'deps', double(nDeps.n), 'unit_rows', double(nUnits.n), ...
+                'derivation', derivation);
         end
 
         function report = verifySessionMembership(obj, opts)
@@ -1019,6 +1039,9 @@ classdef sqlitedb < handle
             %     deps_stored, deps_rebuilt, deps_missing, deps_extra
             %                    the same for the record of what each
             %                    derivation read ('document|dep')
+            %     units_stored, units_rebuilt, units_missing, units_extra
+            %                    the same for the epoch and study rows
+            %                    ('document|unit|via'; THE MEMBERSHIP CACHE)
             %     same           true when nothing is missing or extra
             %   Printed (denominator first) unless Quiet is true. A
             %   difference is repaired by rebuildSessionMembership.
@@ -1029,10 +1052,15 @@ classdef sqlitedb < handle
             obj.ensureConnection();
             mode = obj.sessionMembershipMode();
             nDocs = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
-            [rows, ~, deps] = did2.database.deriveSessionMembership( ...
+            [rows, ~, deps, units] = did2.database.deriveSessionMembership( ...
                 obj.membershipFacts(), obj.passesMap(), [], true, obj.placementRules());
             rebuiltRows = strcat(rows.document_id, '|', rows.session_id, '|', rows.via);
             rebuiltDeps = strcat(deps.document_id, '|', deps.dep);
+            rebuiltUnits = strcat(units.document_id, '|', units.unit_id, '|', units.via);
+            r = mksqlite(obj.dbid, ['SELECT document_id || ''|'' || unit_id || ''|'' || via AS k ' ...
+                'FROM unit_membership']);
+            storedUnits = unique(did2.database.sqlitedb.textColumn(r, 'k'));
+            rebuiltUnits = unique(reshape(rebuiltUnits, 1, []));
             r = mksqlite(obj.dbid, ['SELECT document_id || ''|'' || session_id || ''|'' || via AS k ' ...
                 'FROM session_membership']);
             storedRows = did2.database.sqlitedb.textColumn(r, 'k');
@@ -1048,15 +1076,22 @@ classdef sqlitedb < handle
                 'rows_extra', {reshape(setdiff(storedRows, rebuiltRows), 1, [])}, ...
                 'deps_stored', numel(storedDeps), 'deps_rebuilt', numel(rebuiltDeps), ...
                 'deps_missing', {reshape(setdiff(rebuiltDeps, storedDeps), 1, [])}, ...
-                'deps_extra', {reshape(setdiff(storedDeps, rebuiltDeps), 1, [])}, 'same', false);
+                'deps_extra', {reshape(setdiff(storedDeps, rebuiltDeps), 1, [])}, ...
+                'units_stored', numel(storedUnits), 'units_rebuilt', numel(rebuiltUnits), ...
+                'units_missing', {reshape(setdiff(rebuiltUnits, storedUnits), 1, [])}, ...
+                'units_extra', {reshape(setdiff(storedUnits, rebuiltUnits), 1, [])}, 'same', false);
             report.same = isempty(report.rows_missing) && isempty(report.rows_extra) ...
-                && isempty(report.deps_missing) && isempty(report.deps_extra);
+                && isempty(report.deps_missing) && isempty(report.deps_extra) ...
+                && isempty(report.units_missing) && isempty(report.units_extra);
             if ~opts.Quiet
                 fprintf(['session index check (report only): %d documents, mode %s; rows stored %d, ' ...
                     'rebuilt %d, missing %d, extra %d; deps stored %d, rebuilt %d, missing %d, extra %d\n'], ...
                     report.documents, mode, report.rows_stored, report.rows_rebuilt, ...
                     numel(report.rows_missing), numel(report.rows_extra), report.deps_stored, ...
                     report.deps_rebuilt, numel(report.deps_missing), numel(report.deps_extra));
+                fprintf(['  unit rows (epochs and studies) stored %d, rebuilt %d, missing %d, ' ...
+                    'extra %d\n'], report.units_stored, report.units_rebuilt, ...
+                    numel(report.units_missing), numel(report.units_extra));
             end
         end
 
@@ -1094,6 +1129,73 @@ classdef sqlitedb < handle
             rows = struct('session_id', {}, 'document_id', {}, 'via', {});
             for k = 1:numel(r)
                 rows(end+1) = struct('session_id', char(r(k).session_id), ... %#ok<AGROW>
+                    'document_id', char(r(k).document_id), 'via', char(r(k).via));
+            end
+        end
+
+        function ids = unitsOf(obj, idOrDoc)
+            % unitsOf - every experimental unit a document is in (sorted cellstr; {} when none)
+            %
+            %   IDS = db.unitsOf(DOC) lists the sessions, epochs and studies
+            %   DOC is in (THE MEMBERSHIP CACHE in the class help): its
+            %   sessions (as sessionsOf gives them), its direct epochs and
+            %   studies, and, upward, every study a session or an epoch
+            %   among them is part of (VIA is_part_of), computed here, never
+            %   stored ([time places statements, participation places
+            %   entities], Jess Haley, 2026-12-22). Membership passes upward
+            %   only: a document of a session is in none of its epochs.
+            obj.ensureConnection();
+            obj.ensureMembershipCurrent();
+            id = obj.coerceId(idOrDoc);
+            r = mksqlite(obj.dbid, ['WITH RECURSIVE up(u) AS (' ...
+                'SELECT x FROM (SELECT session_id AS x FROM session_membership WHERE document_id = ? ' ...
+                'UNION SELECT unit_id AS x FROM unit_membership WHERE document_id = ?) ' ...
+                'UNION SELECT m.unit_id FROM unit_membership m JOIN up ON m.document_id = up.u ' ...
+                'WHERE m.via = ''is_part_of'') SELECT DISTINCT u FROM up ORDER BY u'], id, id);
+            ids = did2.database.sqlitedb.textColumn(r, 'u');
+        end
+
+        function ids = unitMembers(obj, unitId)
+            % unitMembers - the ids of the documents in a session, an epoch or a study (sorted cellstr)
+            %
+            %   IDS = db.unitMembers(UNIT) is the filter a dataset-wide read
+            %   applies for the unit UNIT ([NDI reads by dataset, with units
+            %   as filters], Jess Haley, 2026-12-22): the documents whose
+            %   session or direct unit is UNIT, or a session or an epoch
+            %   that is part of UNIT (VIA is_part_of, transitively: the
+            %   upward closure, computed here, never stored). For a session
+            %   it is sessionMembers(UNIT); for an epoch, the documents
+            %   placed in the epoch, and not every document of its session.
+            arguments
+                obj
+                unitId (1,:) char
+            end
+            obj.ensureConnection();
+            obj.ensureMembershipCurrent();
+            r = mksqlite(obj.dbid, ['WITH RECURSIVE down(u) AS (SELECT ? ' ...
+                'UNION SELECT m.document_id FROM unit_membership m JOIN down ON m.unit_id = down.u ' ...
+                'WHERE m.via = ''is_part_of'') ' ...
+                'SELECT DISTINCT d FROM (' ...
+                'SELECT document_id AS d FROM unit_membership WHERE unit_id IN (SELECT u FROM down) ' ...
+                'UNION SELECT document_id AS d FROM session_membership ' ...
+                'WHERE session_id IN (SELECT u FROM down)) ORDER BY d'], unitId);
+            ids = did2.database.sqlitedb.textColumn(r, 'd');
+        end
+
+        function rows = unitMembership(obj)
+            % unitMembership - every row of the unit index (the direct epochs and studies)
+            %
+            %   ROWS is a struct array (unit_id, document_id, via), sorted by
+            %   document_id, unit_id and via. The session rows are
+            %   sessionMembership's; neither holds the upward closure
+            %   (unitsOf and unitMembers compute it).
+            obj.ensureConnection();
+            obj.ensureMembershipCurrent();
+            r = mksqlite(obj.dbid, ['SELECT unit_id, document_id, via FROM unit_membership ' ...
+                'ORDER BY document_id, unit_id, via']);
+            rows = struct('unit_id', {}, 'document_id', {}, 'via', {});
+            for k = 1:numel(r)
+                rows(end+1) = struct('unit_id', char(r(k).unit_id), ... %#ok<AGROW>
                     'document_id', char(r(k).document_id), 'via', char(r(k).via));
             end
         end
@@ -1136,14 +1238,14 @@ classdef sqlitedb < handle
             end
             obj.ensureConnection();
             facts = obj.membershipFacts();
-            [rows, derivation] = did2.database.deriveSessionMembership( ...
+            [rows, derivation, ~, units] = did2.database.deriveSessionMembership( ...
                 facts, obj.passesMap(), [], true, obj.placementRules());
             kinds = did2.database.sessionLessKinds('');
             try
                 kinds = did2.database.sessionLessKinds(obj.resolveSchemaCache().schemaPath);
             catch
             end
-            orphans = did2.database.sessionOrphans(facts, rows, kinds);
+            orphans = did2.database.sessionOrphans(facts, rows, kinds, units);
             derived = containers.Map('KeyType', 'char', 'ValueType', 'any');
             for k = 1:numel(rows.document_id)
                 id = rows.document_id{k};
@@ -1206,11 +1308,11 @@ classdef sqlitedb < handle
                     derivation.unresolved_frames, derivation.passes_rows);
                 if orphans.measured
                     fprintf(['  orphans: %d v2 documents checked (%d carried v1 not checked); ' ...
-                        '%d with a session, %d dataset-level (%d relations, %d assertions), ' ...
-                        '%d ORPHANS\n'], orphans.checked, ...
-                        orphans.v1_not_checked, orphans.with_membership, orphans.session_less, ...
-                        orphans.session_less_relations, orphans.session_less_assertions, ...
-                        orphans.orphans);
+                        '%d with a session, %d in an epoch or a study only, %d dataset-level ' ...
+                        '(%d relations, %d assertions), %d ORPHANS\n'], orphans.checked, ...
+                        orphans.v1_not_checked, orphans.with_membership, orphans.in_unit_only, ...
+                        orphans.session_less, orphans.session_less_relations, ...
+                        orphans.session_less_assertions, orphans.orphans);
                     for k = 1:size(orphans.orphans_by_kind, 1)
                         fprintf('  orphan       %-40s %d\n', orphans.orphans_by_kind{k, 1}, ...
                             orphans.orphans_by_kind{k, 2});
@@ -3634,7 +3736,7 @@ classdef sqlitedb < handle
             % recomputed once, at the end.
             nBefore = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
             nBefore = double(nBefore.n);
-            keys = [ids, strcat('in:', obj.edgeTargetsOf(ids))];
+            keys = obj.membershipKeys(ids);
             % a version a release lists stays readable as of it: a removed
             % current version that a release names moves to the history
             % ([documents are versioned] (iii): a release is frozen); erase
@@ -3999,6 +4101,7 @@ classdef sqlitedb < handle
                 'location, location_type, ingested) SELECT doc_id, ?, filename, uid, ' ...
                 'location, location_type, ingested FROM files WHERE doc_id = ?'], vCur, id);
             before = obj.edgeTargetsOf({id});
+            beforeChild = obj.edgeTargetsOf({id}, 'child_id');
             any_ = mksqlite(obj.dbid, 'SELECT EXISTS(SELECT 1 FROM derived_rows) AS e');
             obj.derivedAny = logical(any_.e);
             if obj.derivedAny
@@ -4012,7 +4115,9 @@ classdef sqlitedb < handle
             obj.insertRows(newDoc, doValidate, true);
             obj.insertFileRows(plan);
             after = obj.edgeTargetsOf({id});
-            obj.updateMembership([{id}, strcat('in:', unique([before, after]))]);
+            afterChild = obj.edgeTargetsOf({id}, 'child_id');
+            obj.updateMembership([{id}, strcat('in:', unique([before, after])), ...
+                strcat('child:', unique([beforeChild, afterChild]))]);
             obj.presentClassMap = [];
             obj.writesSinceCounts = obj.writesSinceCounts + 1;
         end
@@ -4161,12 +4266,26 @@ classdef sqlitedb < handle
                 'dep TEXT NOT NULL, PRIMARY KEY (document_id, dep))']);
             mksqlite(obj.dbid, ['CREATE INDEX IF NOT EXISTS session_membership_deps_dep ' ...
                 'ON session_membership_deps(dep)']);
+            % the experimental units (THE MEMBERSHIP CACHE in the class
+            % help): each document's direct epochs and studies; an index
+            % written before it is rebuilt, which fills it
+            unitsExisted = ~isempty(mksqlite(obj.dbid, ['SELECT name FROM sqlite_master ' ...
+                'WHERE type = ''table'' AND name = ''unit_membership''']));
+            if ~unitsExisted
+                mksqlite(obj.dbid, ['CREATE TABLE unit_membership (' ...
+                    'unit_id TEXT NOT NULL, ' ...
+                    'document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, ' ...
+                    'via TEXT NOT NULL, ' ...
+                    'PRIMARY KEY (unit_id, document_id, via))']);
+                mksqlite(obj.dbid, ['CREATE INDEX unit_membership_document_id ' ...
+                    'ON unit_membership(document_id)']);
+            end
             % the upkeep asks which documents point at a document
             mksqlite(obj.dbid, ['CREATE INDEX IF NOT EXISTS depends_on_document_id ' ...
                 'ON depends_on(document_id)']);
             stored = obj.readMeta('session_membership_mode');
             stale = strcmp(obj.readMeta('session_membership_stale'), '1');
-            current = existed && strcmp(stored, obj.sessionMembershipMode()) && ~stale ...
+            current = existed && unitsExisted && strcmp(stored, obj.sessionMembershipMode()) && ~stale ...
                 && strcmp(obj.readMeta('session_membership_upkeep'), 'incremental') ...
                 && strcmp(obj.readMeta('session_membership_at'), obj.lastRowidText());
             if ~current
@@ -4183,13 +4302,15 @@ classdef sqlitedb < handle
             if keepOld
                 mksqlite(obj.dbid, 'DROP TABLE IF EXISTS temp.membership_before');
                 mksqlite(obj.dbid, ['CREATE TEMP TABLE membership_before AS ' ...
-                    'SELECT DISTINCT document_id, session_id FROM session_membership']);
+                    'SELECT DISTINCT document_id, session_id FROM session_membership ' ...
+                    'UNION SELECT DISTINCT document_id, unit_id FROM unit_membership']);
             end
             mksqlite(obj.dbid, 'DELETE FROM session_membership');
             mksqlite(obj.dbid, 'DELETE FROM session_membership_deps');
-            [rows, derivation, deps] = did2.database.deriveSessionMembership( ...
+            mksqlite(obj.dbid, 'DELETE FROM unit_membership');
+            [rows, derivation, deps, units] = did2.database.deriveSessionMembership( ...
                 obj.membershipFacts(), obj.passesMap(), [], true, obj.placementRules());
-            obj.writeMembership(rows, deps);
+            obj.writeMembership(rows, deps, units);
             mksqlite(obj.dbid, 'INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)', ...
                 'session_membership_mode', obj.sessionMembershipMode());
             mksqlite(obj.dbid, 'INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)', ...
@@ -4200,11 +4321,13 @@ classdef sqlitedb < handle
             if keepOld
                 % (A EXCEPT B) UNION (B EXCEPT A), each a subquery: SQLite's
                 % compound operators are left-associative
+                now = ['SELECT document_id, session_id FROM session_membership ' ...
+                    'UNION SELECT document_id, unit_id FROM unit_membership'];
                 c = mksqlite(obj.dbid, ['SELECT document_id AS d FROM (' ...
                     'SELECT document_id, session_id FROM temp.membership_before EXCEPT ' ...
-                    'SELECT document_id, session_id FROM session_membership) ' ...
+                    'SELECT * FROM (' now ')) ' ...
                     'UNION SELECT document_id AS d FROM (' ...
-                    'SELECT document_id, session_id FROM session_membership EXCEPT ' ...
+                    'SELECT * FROM (' now ') EXCEPT ' ...
                     'SELECT document_id, session_id FROM temp.membership_before)']);
                 mksqlite(obj.dbid, 'DROP TABLE IF EXISTS temp.membership_before');
                 obj.membershipChanged(did2.database.sqlitedb.textColumn(c, 'd'));
@@ -4212,12 +4335,15 @@ classdef sqlitedb < handle
             obj.membershipUpkeep.full = obj.membershipUpkeep.full + 1;
         end
 
-        function writeMembership(obj, rows, deps)
+        function writeMembership(obj, rows, deps, units)
             obj.insertMany(['INSERT OR IGNORE INTO session_membership' ...
                 '(session_id, document_id, via) VALUES'], ...
                 [rows.session_id, rows.document_id, rows.via]);
             obj.insertMany(['INSERT OR IGNORE INTO session_membership_deps' ...
                 '(document_id, dep) VALUES'], [deps.document_id, deps.dep]);
+            obj.insertMany(['INSERT OR IGNORE INTO unit_membership' ...
+                '(unit_id, document_id, via) VALUES'], ...
+                [units.unit_id, units.document_id, units.via]);
         end
 
         function t = lastRowidText(obj)
@@ -4248,8 +4374,18 @@ classdef sqlitedb < handle
             if numel(ids) > obj.rebuildFraction * double(n.n)
                 obj.rebuildMembershipRows();
             else
-                obj.updateMembership([ids, strcat('in:', obj.edgeTargetsOf(ids))]);
+                obj.updateMembership(obj.membershipKeys(ids));
             end
+        end
+
+        function keys = membershipKeys(obj, ids)
+            % the upkeep keys of an add or remove of IDS: the ids, 'in:<id>'
+            % for every document they point at, and 'child:<id>' for every
+            % document they name as a relation's child (a session reads
+            % only these of its incoming edges: the `isPartOf` that puts it
+            % in a study, THE MEMBERSHIP CACHE)
+            keys = [ids, strcat('in:', obj.edgeTargetsOf(ids)), ...
+                strcat('child:', obj.edgeTargetsOf(ids, 'child_id'))];
         end
 
         function updateMembership(obj, keys)
@@ -4291,8 +4427,10 @@ classdef sqlitedb < handle
             while true
                 presetIds = setdiff(region, affected);
                 preset = containers.Map('KeyType', 'char', 'ValueType', 'any');
+                presetUnits = containers.Map('KeyType', 'char', 'ValueType', 'any');
                 for k = 1:numel(presetIds)
                     preset(presetIds{k}) = {};
+                    presetUnits(presetIds{k}) = {};
                 end
                 if ~isempty(presetIds)
                     p = mksqlite(obj.dbid, ['SELECT document_id AS d, session_id AS s ' ...
@@ -4302,12 +4440,23 @@ classdef sqlitedb < handle
                         d = char(p(k).d);
                         preset(d) = [preset(d), {char(p(k).s)}];
                     end
+                    p = mksqlite(obj.dbid, ['SELECT document_id AS d, unit_id AS s ' ...
+                        'FROM unit_membership WHERE document_id IN (SELECT value FROM json_each(?))'], ...
+                        jsonencode(presetIds));
+                    for k = 1:numel(p)
+                        d = char(p(k).d);
+                        presetUnits(d) = [presetUnits(d), {char(p(k).s)}];
+                    end
                 end
-                [rows, ~, deps] = did2.database.deriveSessionMembership( ...
-                    obj.membershipFacts(region), passes, preset, true, place);
+                [rows, ~, deps, units] = did2.database.deriveSessionMembership( ...
+                    obj.membershipFacts(region), passes, preset, true, place, presetUnits);
                 isIn = strncmp(deps.dep, 'in:', 3);
                 inIds = cellfun(@(x) x(4:end), deps.dep(isIn), 'UniformOutput', false);
-                wanted = [reshape(deps.dep(~isIn), 1, []), obj.edgeSourcesOf(reshape(inIds, 1, []))];
+                isChild = strncmp(deps.dep, 'child:', 6);
+                childIds = cellfun(@(x) x(7:end), deps.dep(isChild), 'UniformOutput', false);
+                wanted = [reshape(deps.dep(~isIn & ~isChild), 1, []), ...
+                    obj.edgeSourcesOf(reshape(inIds, 1, [])), ...
+                    obj.edgeSourcesOf(reshape(childIds, 1, []), 'child_id')];
                 missing = setdiff(obj.storedIds(wanted), region);
                 if isempty(missing)
                     break;
@@ -4318,19 +4467,26 @@ classdef sqlitedb < handle
             before = {};
             if obj.hasDerivedRows()
                 b = mksqlite(obj.dbid, ['SELECT DISTINCT document_id || char(1) || session_id AS k ' ...
-                    'FROM session_membership WHERE document_id IN (SELECT value FROM json_each(?))'], aj);
+                    'FROM session_membership WHERE document_id IN (SELECT value FROM json_each(?)) ' ...
+                    'UNION SELECT DISTINCT document_id || char(1) || unit_id AS k ' ...
+                    'FROM unit_membership WHERE document_id IN (SELECT value FROM json_each(?))'], aj, aj);
                 before = did2.database.sqlitedb.textColumn(b, 'k');
             end
             mksqlite(obj.dbid, ['DELETE FROM session_membership WHERE document_id IN ' ...
                 '(SELECT value FROM json_each(?))'], aj);
             mksqlite(obj.dbid, ['DELETE FROM session_membership_deps WHERE document_id IN ' ...
                 '(SELECT value FROM json_each(?))'], aj);
-            obj.writeMembership(rows, deps);
+            mksqlite(obj.dbid, ['DELETE FROM unit_membership WHERE document_id IN ' ...
+                '(SELECT value FROM json_each(?))'], aj);
+            obj.writeMembership(rows, deps, units);
             if obj.hasDerivedRows()
                 % MEMBERSHIP CHANGES DROP DERIVED ROWS (membershipChanged)
                 mine = ismember(rows.document_id, affected);
-                after = unique(strcat(reshape(rows.document_id(mine), [], 1), char(1), ...
-                    reshape(rows.session_id(mine), [], 1)));
+                mineU = ismember(units.document_id, affected);
+                after = unique([strcat(reshape(rows.document_id(mine), [], 1), char(1), ...
+                    reshape(rows.session_id(mine), [], 1)); ...
+                    strcat(reshape(units.document_id(mineU), [], 1), char(1), ...
+                    reshape(units.unit_id(mineU), [], 1))]);
                 moved = setxor(reshape(before, [], 1), reshape(after, [], 1));
                 obj.membershipChanged(unique(cellfun(@(k) k(1:find(k == char(1), 1) - 1), ...
                     reshape(moved, 1, []), 'UniformOutput', false)));
@@ -4353,25 +4509,38 @@ classdef sqlitedb < handle
             ids = did2.database.sqlitedb.textColumn(r, 'id');
         end
 
-        function t = edgeTargetsOf(obj, ids)
-            % every id the documents IDS point at (any edge)
+        function t = edgeTargetsOf(obj, ids, name)
+            % every id the documents IDS point at (any edge, or the edge NAME)
             t = {};
             if isempty(ids)
                 return;
             end
-            r = mksqlite(obj.dbid, ['SELECT DISTINCT document_id AS x FROM depends_on ' ...
-                'WHERE doc_id IN (SELECT value FROM json_each(?))'], jsonencode(ids));
+            if nargin < 3
+                r = mksqlite(obj.dbid, ['SELECT DISTINCT document_id AS x FROM depends_on ' ...
+                    'WHERE doc_id IN (SELECT value FROM json_each(?))'], jsonencode(ids));
+            else
+                r = mksqlite(obj.dbid, ['SELECT DISTINCT document_id AS x FROM depends_on ' ...
+                    'WHERE doc_id IN (SELECT value FROM json_each(?)) AND name = ?'], ...
+                    jsonencode(ids), name);
+            end
             t = did2.database.sqlitedb.textColumn(r, 'x');
         end
 
-        function s = edgeSourcesOf(obj, ids)
-            % every stored document with an edge to one of IDS
+        function s = edgeSourcesOf(obj, ids, name)
+            % every stored document with an edge to one of IDS (any edge, or
+            % the edge NAME)
             s = {};
             if isempty(ids)
                 return;
             end
-            r = mksqlite(obj.dbid, ['SELECT DISTINCT doc_id AS x FROM depends_on ' ...
-                'WHERE document_id IN (SELECT value FROM json_each(?))'], jsonencode(ids));
+            if nargin < 3
+                r = mksqlite(obj.dbid, ['SELECT DISTINCT doc_id AS x FROM depends_on ' ...
+                    'WHERE document_id IN (SELECT value FROM json_each(?))'], jsonencode(ids));
+            else
+                r = mksqlite(obj.dbid, ['SELECT DISTINCT doc_id AS x FROM depends_on ' ...
+                    'WHERE document_id IN (SELECT value FROM json_each(?)) AND name = ?'], ...
+                    jsonencode(ids), name);
+            end
             s = did2.database.sqlitedb.textColumn(r, 'x');
         end
 

@@ -498,7 +498,10 @@ if did2.convert.isV2Set(options.TargetVersion)
     % keeps [unnamed devices carry as v1] in both repositories and replaces [a
     % probe nothing names states its session]): LAST, as ndi.migrate.local
     % runs it after its second pass. An entity no interaction in its session
-    % names is carried whole as v1 (carry-206), with the assertions about it.
+    % names is placed by a `participates in` from its v1 session instead
+    % (VH-Lab/DID-matlab#726, [time places statements, participation places
+    % entities]), and carried whole as v1 (carry-206), with the assertions
+    % about it, only when its v1 document names no session.
     result = did2.unittest.helpers.runBatchPass(result, ...
         'did2.convert.carryUnnamedEntities', 'unnamed_entity_carry', ...
         @(r) did2.convert.carryUnnamedEntities(r, bodies, 'WhenStated', true));

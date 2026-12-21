@@ -102,6 +102,33 @@ end
 
 % ---- fixtures ----
 
+function testADocumentInAStudyOrAnEpochOnlyIsNotAnOrphan(testCase)
+% [the four experimental units], [time places statements, participation
+% places entities] (Jess Haley, 2026-12-22): a subject a study names (SU),
+% with no session, is placed in the study, not an orphan, and so is the
+% study ST, which is dataset-level and in itself; an epoch's own row does
+% not place it (EQ, an epoch part of no session, is still an orphan); a
+% document with no unit row is as before (O_none). Without UNITS the report
+% is as before: SU and ST are orphans
+k = did2.database.sessionLessKinds(registryDir(testCase, true));
+docs = [facts(), ...
+    fact('SU', {'entity', 'base'}, 'type', term('COB:0000022', 'organism')), ...
+    fact('ST', {'entity', 'base'}, 'type', term('NCIT:C63536', 'Study')), ...
+    fact('EQ', {'entity', 'base'}, 'type', term('EMPTY:0000383', 'recording epoch'))];
+units = struct('unit_id', {{'ST'; 'ST'; 'EQ'}}, 'document_id', {{'SU'; 'ST'; 'EQ'}}, ...
+    'via', {{'has_participant'; 'study'; 'epoch'}});
+r = did2.database.sessionOrphans(docs, memberRows(), k, units);
+verifyEqual(testCase, r.in_unit_only, 2, 'SU and ST');
+verifyFalse(testCase, any(ismember(r.orphan_ids, {'SU', 'ST'})));
+verifyTrue(testCase, any(strcmp(r.orphan_ids, 'EQ')), 'an epoch in no session is an orphan');
+verifyTrue(testCase, any(strcmp(r.orphan_ids, 'O_none')));
+verifyEqual(testCase, r.checked, r.with_membership + r.in_unit_only + r.session_less + r.orphans, ...
+    'every checked document is counted once');
+r0 = did2.database.sessionOrphans(docs, memberRows(), k);
+verifyEqual(testCase, r0.in_unit_only, 0);
+verifyTrue(testCase, all(ismember({'SU', 'ST', 'EQ'}, r0.orphan_ids)), 'without UNITS, as before');
+end
+
 function d = registryDir(testCase, withRows)
 d = tempname;
 mkdir(d);
