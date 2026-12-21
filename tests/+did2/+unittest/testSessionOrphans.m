@@ -58,6 +58,48 @@ verifyEqual(testCase, byKind('entity: device'), 1);
 verifyEqual(testCase, byKind('observation'), 1);
 end
 
+function testAnAssertionAboutADatasetLevelEntityIsSessionLess(testCase)
+% [an assertion about a dataset-level entity is dataset-level] (Jess Haley,
+% 2026-12-21): the dataset's license (A_DS, about DS) and an assertion about
+% the software (A_SW) belong to no session and are not orphans; so is one
+% naming two dataset-level entities (A_both)
+k = did2.database.sessionLessKinds(registryDir(testCase, true));
+r = did2.database.sessionOrphans([facts(), assertionFacts()], memberRows(), k);
+verifyEqual(testCase, r.documents, 11 + 8);
+verifyEqual(testCase, r.checked, 10 + 8);
+verifyEqual(testCase, r.session_less_assertions, 3, 'A_DS, A_SW, A_both');
+verifyEqual(testCase, r.session_less, 5 + 3);
+verifyEqual(testCase, r.session_less_relations, 0);
+verifyFalse(testCase, any(ismember(r.orphan_ids, {'A_DS', 'A_SW', 'A_both'})));
+verifyEqual(testCase, r.checked, r.with_membership + r.session_less + r.orphans, ...
+    'every checked document is counted once');
+end
+
+function testAnAssertionAboutAnyOtherEntityIsStillAnOrphan(testCase)
+% the other direction: an assertion with no session about a device (A_DEV),
+% about the dataset and a device (A_mixed), about an entity not in the batch
+% (A_gone), or with no entity_id (A_none) is an orphan, and so is an
+% observation about the dataset (O_DS): only assertions are dataset-level
+k = did2.database.sessionLessKinds(registryDir(testCase, true));
+r = did2.database.sessionOrphans([facts(), assertionFacts()], memberRows(), k);
+verifyEqual(testCase, r.orphans, 3 + 5);
+verifyTrue(testCase, all(ismember({'A_DEV', 'A_mixed', 'A_gone', 'A_none', 'O_DS'}, ...
+    r.orphan_ids)));
+verifyTrue(testCase, all(ismember({'A_DEV', 'A_mixed', 'A_gone', 'A_none', 'O_DS'}, ...
+    r.failing_ids)), 'these orphans fail the run');
+byKind = containers.Map(r.orphans_by_kind(:, 1), r.orphans_by_kind(:, 2));
+verifyEqual(testCase, byKind('assertion'), 4);
+end
+
+function testAnAssertionIsNotCountedWhenNotMeasured(testCase)
+k = did2.database.sessionLessKinds(registryDir(testCase, false));
+r = did2.database.sessionOrphans([facts(), assertionFacts()], memberRows(), k);
+verifyFalse(testCase, r.measured);
+verifyEqual(testCase, r.session_less_assertions, 0, ...
+    'with no registry list nothing is read as dataset-level');
+verifyTrue(testCase, isnan(r.orphans));
+end
+
 % ---- fixtures ----
 
 function d = registryDir(testCase, withRows)
@@ -95,6 +137,26 @@ docs = [ ...
     fact('SW_wrongnode', {'entity', 'base'}, 'type', term('COB:0001300', 'software')), ...
     fact('O_none', {'observation', 'interaction', 'statement', 'base'}), ...
     fact('V1', {'demoArray'}, 'v1', true)];
+end
+
+function docs = assertionFacts()
+% assertions (and one observation) with no session, about the entities of
+% facts()
+A = {'assertion', 'statement', 'base'};
+docs = [ ...
+    fact('A_DS', A, 'edges', edges('DS')), ...
+    fact('A_SW', A, 'edges', edges('SW')), ...
+    fact('A_both', A, 'edges', edges('DS', 'PER')), ...
+    fact('A_DEV', A, 'edges', edges('DEV')), ...
+    fact('A_mixed', A, 'edges', edges('DS', 'DEV')), ...
+    fact('A_gone', A, 'edges', edges('NOT_IN_BATCH')), ...
+    fact('A_none', A), ...
+    fact('O_DS', {'observation', 'interaction', 'statement', 'base'}, 'edges', edges('DS'))];
+end
+
+function e = edges(varargin)
+% entity_id edges to each target
+e = struct('name', repmat({'entity_id'}, 1, numel(varargin)), 'target', varargin);
 end
 
 function rows = memberRows()
