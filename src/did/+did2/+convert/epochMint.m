@@ -2881,6 +2881,26 @@ end
 [result, report] = bathOnEpochTimes(result, report, anchors, epochByPair, options, mayWait);
 end
 
+function result = setBathContext(result, bathId, ctxIds)
+%SETBATHCONTEXT The context of the bath's RESULT.batch_pass_outputs row
+%   (did2.convert.resolveDeferredBaths recordBathOutputs) set to CTXIDS (the
+%   epoch's time it now names, and the epoch), or, with CTXIDS [], the row
+%   removed (the bath is carried whole as v1).
+if ~isfield(result, 'batch_pass_outputs') || isempty(result.batch_pass_outputs)
+    return;
+end
+hit = strcmp({result.batch_pass_outputs.id}, char(bathId)) ...
+    & strcmp({result.batch_pass_outputs.pass}, 'did2.convert.resolveDeferredBaths');
+if ~any(hit); return; end
+if isempty(ctxIds) && isnumeric(ctxIds)
+    result.batch_pass_outputs = result.batch_pass_outputs(~hit);
+    return;
+end
+for k = find(hit)
+    result.batch_pass_outputs(k).context_ids = reshape(ctxIds, 1, []);
+end
+end
+
 function pending = ingestedEpochClocks(docs)
 %INGESTEDEPOCHCLOCKS '<session_id>|<epoch id>' -> the clocks the epoch's
 %   ingested archive's table names (a v1 daqreader_*_epochdata_ingested the
@@ -3031,6 +3051,9 @@ for k = 1:numel(anchors)
             end
         end
         report.bath_anchors_on_epoch_time = report.bath_anchors_on_epoch_time + 1;
+        % the round trip reads the bath with the time it now names and that
+        % time's epoch (resolveDeferredBaths' batch_pass_outputs row)
+        result = setBathContext(result, a.bath_id, {hit{1}, epochByPair(key)});
         continue;
     end
     % no time on that clock yet, and the epoch's ingested archive names it:
@@ -3059,6 +3082,9 @@ for k = 1:numel(anchors)
         'its clock %s ([a bath on an epoch names the epoch''s time on its clock])'], ...
         a.epoch_string, char(a.epoch_clock)); %#ok<AGROW>
     report.bath_anchors_carried_no_epoch_time = report.bath_anchors_carried_no_epoch_time + 1;
+    % carried whole: the bath is its own v1 document again, as pass 1's
+    % record says, so the row naming what it became goes
+    result = setBathContext(result, a.bath_id, []);
 end
 % THE CARRIED BATH'S REGION PART (VH-Lab/DID-matlab#682). A region part is
 % "one per subject and region, shared" ([region parts], Jess Haley,

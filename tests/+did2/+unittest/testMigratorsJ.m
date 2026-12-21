@@ -3735,9 +3735,19 @@ assertEqual(testCase, numel(out.bath_anchors_waiting), 1);
 verifyEqual(testCase, out.bath_anchors_waiting.bath_id, bathId);
 out = did2.convert.resolveEpochProbemap(out, 'Validate', false, 'TargetVersion', 'did_v2');
 p = out.epoch_probemap_fold;
-verifyEqual(testCase, p.waiting_baths_seen, 1);
-verifyEqual(testCase, p.waiting_baths_on_epoch_time, 1, 'the bath was not re-pointed');
-verifyEqual(testCase, p.waiting_baths_carried_no_epoch_time, 0);
+% what the pass did with the epoch's ingested archive, for a failure's reading
+why = sprintf(['epoch_probemap_fold: epoch_clock_archives_read %d, ' ...
+    'epoch_clocks_stated %d, epoch_clock_references_minted %d, ' ...
+    'epoch_clock_references_emitted %d, ' ...
+    'epoch_clock_references_named_by_waiting_baths %d, waiting_baths_seen %d, ' ...
+    'waiting_baths_on_epoch_time %d, waiting_baths_carried_no_epoch_time %d'], ...
+    p.epoch_clock_archives_read, p.epoch_clocks_stated, ...
+    p.epoch_clock_references_minted, p.epoch_clock_references_emitted, ...
+    p.epoch_clock_references_named_by_waiting_baths, p.waiting_baths_seen, ...
+    p.waiting_baths_on_epoch_time, p.waiting_baths_carried_no_epoch_time);
+verifyEqual(testCase, p.waiting_baths_seen, 1, why);
+verifyEqual(testCase, p.waiting_baths_on_epoch_time, 1, ['the bath was not re-pointed. ' why]);
+verifyEqual(testCase, p.waiting_baths_carried_no_epoch_time, 0, why);
 verifyEmpty(testCase, out.bath_anchors_waiting, 'a bath is still waiting');
 m = firstOfClassJ(out.migrated, 'manipulation+formulation');
 assertNotEmpty(testCase, m, 'the bath left the batch');
@@ -3754,6 +3764,15 @@ for k = 1:numel(rep.epoch_index)
     end
 end
 verifyEqual(testCase, depVal(t, 'frame_id'), epochId, 'the bath does not name its epoch''s time');
+% the round trip reads the whole bath: resolveDeferredBaths' row of what it
+% became, its context the epoch's time and the epoch once re-pointed
+assertTrue(testCase, isfield(out, 'batch_pass_outputs'), 'no batch_pass_outputs');
+row = out.batch_pass_outputs(strcmp({out.batch_pass_outputs.id}, bathId));
+assertEqual(testCase, numel(row), 1, 'no batch_pass_outputs row for the bath');
+verifyTrue(testCase, ismember(char(did2.document.idOf(m)), row.output_ids), ...
+    'the manipulation is not among what the bath became');
+verifyEqual(testCase, sort(row.context_ids), sort({tid, epochId}), ...
+    'the context is not the epoch''s time and the epoch');
 end
 
 function testAWaitingBathWithNoTimeIsCarried(testCase)

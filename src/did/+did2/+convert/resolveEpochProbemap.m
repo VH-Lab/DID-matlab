@@ -68,7 +68,8 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       time_reference(session anchor of a recording observation),
 %       time_reference(epoch anchor), result.epoch_mint,
 %       manipulation(stimulus presentation), result.deferred_element_types,
-%       result.element_type_carries, result.bath_anchors_waiting
+%       result.element_type_carries, result.bath_anchors_waiting,
+%       result.batch_pass_outputs
 %   BATCH-PASS-ADDS: observation(recording per epoch),
 %       opaque_body(stimulus log), manipulation(stimulus log owner),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),

@@ -43,7 +43,7 @@ function [result, report] = resolveDeferredBaths(result, options)
 %       manipulation(bath), formulation, chemical, observation(bath),
 %       entity(pass-1 region part), assertion(pass-1 region part kind),
 %       directed_relation(pass-1 region part_of),
-%       result.deferred_bath_anchors
+%       result.deferred_bath_anchors, result.batch_pass_outputs
 %   BATCH-PASS-CHANGES: NONE -- it only appends; the deferred stimulus_bath
 %       entries leave the quarantine, not the batch
 %   BATCH-PASS-REMOVES: NONE -- it folds no document that is in the batch
@@ -533,6 +533,16 @@ end
 for k = 1:numel(pendingAnchors)
     a = pendingAnchors(k);
     if ~isKey(landed, a.bath_id) || ~isKey(landed, a.anchor_id); continue; end
+    % [whole-batch round trip] (Jess Haley, 2026-10-27): what the bath
+    % became, so the round trip gives its inverse the whole bath (the
+    % manipulation, formulation, chemicals, site observation, region part)
+    % and not the manipulation alone; its time, the session's shared one,
+    % is context (did2.convert.epochMint replaces it with the epoch's time
+    % and the epoch when it re-points the bath)
+    d = struct('ids', {{}}, 'v1', struct());
+    if isKey(tmBathDocs, a.bath_id); d = tmBathDocs(a.bath_id); end
+    outIds = d.ids(cellfun(@(x) isKey(landed, x), d.ids));
+    result = recordBathOutputs(result, a.bath_id, outIds, {a.anchor_id});
     report.baths_with_instrument = report.baths_with_instrument + 1;
     if isempty(a.epoch_string)
         report.baths_without_epoch_string = report.baths_without_epoch_string + 1;
@@ -569,6 +579,21 @@ report.assembled_bodies_quarantined = numel(sub.quarantine);
 report.quarantine_after = numel(result.quarantine);
 result.summary = recountSummary(result);
 result.deferred_bath_resolution = report;
+end
+
+function result = recordBathOutputs(result, bathId, outIds, ctxIds)
+%RECORDBATHOUTPUTS One RESULT.batch_pass_outputs row {id, pass, output_ids,
+%   context_ids} for a landed bath (as did2.convert.epochMint's
+%   recordBatchPassOutputs writes one for a re-run pyraview): the round trip
+%   (did2.convert.roundtrip.wholeBatch) otherwise gives a source pass 1
+%   deferred only the document holding its v1 id.
+if ~isfield(result, 'batch_pass_outputs') || isempty(result.batch_pass_outputs)
+    result.batch_pass_outputs = struct('id', {}, 'pass', {}, 'output_ids', {}, ...
+        'context_ids', {});
+end
+result.batch_pass_outputs(end+1) = struct('id', char(bathId), ...
+    'pass', 'did2.convert.resolveDeferredBaths', ...
+    'output_ids', {reshape(outIds, 1, [])}, 'context_ids', {reshape(ctxIds, 1, [])});
 end
 
 % ===================== unexpected-error bookkeeping =========================
