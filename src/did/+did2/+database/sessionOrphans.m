@@ -1,4 +1,4 @@
-function report = sessionOrphans(docs, rows, kinds)
+function report = sessionOrphans(docs, rows, kinds, units)
 %SESSIONORPHANS The v2 documents that belong to no session and should.
 %
 %   REPORT = did2.database.sessionOrphans(DOCS, ROWS, KINDS) is the
@@ -17,11 +17,23 @@ function report = sessionOrphans(docs, rows, kinds)
 %   A document carried whole as v1 is not checked: it keeps base.session_id
 %   and is checked against NDI's v1 templates.
 %
+%   REPORT = did2.database.sessionOrphans(DOCS, ROWS, KINDS, UNITS) also
+%   reads the experimental units (deriveSessionMembership's fourth output,
+%   cell columns unit_id, document_id and via; Jess Haley, 2026-12-22 [the
+%   four experimental units], [time places statements, participation places
+%   entities]): a document with no session that is in an epoch or a study
+%   (a subject only a study names, a statement framed by a study, and the
+%   study itself, which is dataset-level and in itself) is placed, not an
+%   orphan, and is counted in `in_unit_only`. An epoch's own row does not
+%   place it: an epoch is part of exactly one session. Without UNITS, or
+%   with it empty, the report is as before.
+%
 %   REPORT, denominator first:
 %     documents        the documents in DOCS
 %     v1_not_checked   of them, carried whole as v1
 %     checked          the v2 documents checked (documents - v1_not_checked)
 %     with_membership  of those, with at least one session
+%     in_unit_only     of those without one, in an epoch or a study (UNITS)
 %     session_less     of those without one, a listed dataset-level kind, or
 %                      a relation whose every end is dataset-level (the
 %                      dataset entity or another listed kind: [a relation
@@ -62,6 +74,7 @@ function report = sessionOrphans(docs, rows, kinds)
 docs = reshape(docs, 1, []);
 n = numel(docs);
 report = struct('documents', n, 'v1_not_checked', 0, 'checked', 0, 'with_membership', 0, ...
+    'in_unit_only', 0, ...
     'session_less', 0, 'session_less_relations', 0, 'session_less_assertions', 0, ...
     'orphans', NaN, ...
     'measured', logical(kinds.found), ...
@@ -71,10 +84,19 @@ member = {};
 if isstruct(rows) && isfield(rows, 'document_id')
     member = unique(cellfun(@char, reshape(rows.document_id, 1, []), 'UniformOutput', false));
 end
+% the documents a unit places (an epoch's own row excepted)
+inUnit = {};
+if nargin >= 4 && isstruct(units) && isfield(units, 'document_id') && ~isempty(units.document_id)
+    keepU = ~strcmp(reshape(units.via, 1, []), 'epoch');
+    inUnit = unique(cellfun(@char, reshape(units.document_id(keepU), 1, []), 'UniformOutput', false));
+end
 % one set lookup for every document (a corpus shard holds ~10^5 of each)
 isMember = false(1, n);
+isInUnit = false(1, n);
 if n > 0
-    isMember = ismember(arrayfun(@(d) char(d.id), docs, 'UniformOutput', false), member);
+    allIds = arrayfun(@(d) char(d.id), docs, 'UniformOutput', false);
+    isMember = ismember(allIds, member);
+    isInUnit = ismember(allIds, inUnit);
 end
 byId = [];   % id -> index, built when a relation first needs its ends
 by = containers.Map('KeyType', 'char', 'ValueType', 'double');
@@ -89,6 +111,10 @@ for k = 1:n
     id = char(d.id);
     if isMember(k)
         report.with_membership = report.with_membership + 1;
+        continue;
+    end
+    if isInUnit(k)
+        report.in_unit_only = report.in_unit_only + 1;
         continue;
     end
     if isSessionLess(d, kinds)

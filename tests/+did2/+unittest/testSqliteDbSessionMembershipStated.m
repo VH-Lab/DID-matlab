@@ -636,6 +636,124 @@ end
 
 % ---- the random sequence ----
 
+% ---- the membership cache: epochs and studies (VH-Lab/DID-matlab#726) ----
+
+function testTheUnitIndexHoldsEpochsAndStudies(testCase)
+% [the four experimental units], [time places statements, participation
+% places entities], [NDI reads by dataset, with units as filters] (Jess
+% Haley, 2026-12-22): unit_membership holds each document's direct epochs
+% and studies; unitsOf and unitMembers compute the upward closure (epoch to
+% session to study), which is not stored. The session index of graph() is
+% exactly as before.
+db = testCase.TestData.db;
+db.add([graph(), unitDocs()], 'Validate', false);
+got = rowKeys(db.sessionMembership());
+expect = rowKeys(expectedRows());
+verifyTrue(testCase, all(ismember(expect, got)), 'every session row of graph() is kept');
+verifyFalse(testCase, any(startsWith(got, {'SU|', 'A_SU|', 'T_st|', 'O_st|'})), ...
+    'in a study, in no session');
+u = unitKeys(db.unitMembership());
+verifyTrue(testCase, all(ismember({'EP1|EP1|epoch', 'T_e|EP1|frame', 'O1|EP1|time_reference', ...
+    'ST|ST|study', 'S1|ST|is_part_of', 'SU|ST|has_participant', 'A_SU|ST|entity', ...
+    'O_st|ST|time_reference', 'PE|EP1|participates_in'}, u)), strjoin(u, ' '));
+verifyFalse(testCase, any(startsWith(u, 'O1|ST|')), 'the closure is not stored');
+% the upward closure, computed
+verifyEqual(testCase, db.unitsOf('O1'), sort({'EP1', 'S1', 'ST'}));
+verifyEqual(testCase, db.unitsOf('O2'), {'S2'}, 'S2 is part of no study');
+verifyEqual(testCase, db.unitsOf('SU'), {'ST'});
+verifyEqual(testCase, db.unitsOf('PE'), sort({'EP1', 'S1', 'ST'}), ...
+    'an entity in an epoch is in its session and its study');
+% membership passes upward only: a document of S1 is not in its epoch
+verifyFalse(testCase, any(strcmp(db.unitMembers('EP1'), 'O_s1')), ...
+    'being in a session puts a document in none of its epochs');
+verifyTrue(testCase, any(strcmp(db.unitMembers('EP1'), 'O1')));
+verifyEqual(testCase, db.unitMembers('S1'), db.sessionMembers('S1'), ...
+    'a session filter reads the session index');
+inSt = db.unitMembers('ST');
+verifyTrue(testCase, all(ismember([db.sessionMembers('S1'), {'SU', 'A_SU', 'O_st', 'T_st'}], inSt)), ...
+    'a study holds its sessions'' documents and its own');
+verifyFalse(testCase, any(ismember(setdiff(db.sessionMembers('S2'), db.sessionMembers('S1')), inSt)), ...
+    'and not those of a session that is not part of it');
+v = db.verifySessionMembership('Quiet', true);
+verifyTrue(testCase, v.same);
+verifyGreaterThan(testCase, v.units_stored, 0);
+verifyEqual(testCase, v.units_stored, v.units_rebuilt);
+r = db.rebuildSessionMembership();
+verifyEqual(testCase, r.unit_rows, v.units_stored, 'the rebuild writes the same unit rows');
+end
+
+function testTheUnitIndexFollowsEveryWrite(testCase)
+% the writer keeps the cache in the same transaction as the documents
+% ([NDI reads by dataset, with units as filters]): an add, a commitBatch
+% add, a new version, a retraction and a remove each leave both tables equal
+% to a rebuild; removing the isPartOf of S1 takes S1's documents out of the
+% study, and adding it back puts them in again
+db = testCase.TestData.db;
+db.testHookSetRebuildThreshold(Inf, Inf);   % the incremental path
+db.add(graph(), 'Validate', false);
+db.add(unitDocs(), 'Validate', false);
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same, 'add');
+verifyTrue(testCase, any(strcmp(db.unitsOf('O1'), 'ST')));
+db.remove('R_st');
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same, 'remove');
+verifyFalse(testCase, any(strcmp(db.unitsOf('O1'), 'ST')), 'S1 is no longer part of ST');
+verifyEqual(testCase, db.unitsOf('SU'), {'ST'}, 'its subject still is');
+rst = unitDocs();
+rst = rst(cellfun(@(d) strcmp(did2.document.idOf(d), 'R_st'), rst));
+db.commitBatch(rst, [], [], 'Validate', false);
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same, 'commitBatch');
+verifyTrue(testCase, any(strcmp(db.unitsOf('O1'), 'ST')), 'S1 is part of ST again');
+db.remove('SU_hp');
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same, 'remove the has participant');
+verifyEqual(testCase, db.unitsOf('SU'), {}, 'nothing places the subject now');
+verifyEqual(testCase, db.unitsOf('A_SU'), {}, 'nor its assertion');
+end
+
+function testAnIndexWithoutTheUnitTableIsRebuiltOnOpen(testCase)
+% a database written before the unit table existed (here: the table
+% dropped) gains it on open, filled by the rebuild
+db = testCase.TestData.db;
+db.add([graph(), unitDocs()], 'Validate', false);
+n = numel(db.unitMembership());
+mksqlite(db.testHookDbId(), 'DROP TABLE unit_membership');
+db.close();
+db = did2.database.sqlitedb(testCase.TestData.tmpFile);
+testCase.TestData.db = db;
+verifyEqual(testCase, numel(db.unitMembership()), n);
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same);
+end
+
+function docs = unitDocs()
+% the units beside graph(): the study ST that S1 is part of (R_st), the
+% subject SU ST names by has participant (SU_hp) and an assertion about it
+% (A_SU), a statement O_st framed by ST (through T_st) naming SU, an entity
+% PE participating in the epoch EP1 (PE_pin), and O_s1, framed by S1, naming M
+ent = {'base'};
+obs = {'interaction', 'statement', 'base'};
+rel = {'relation', 'base'};
+docs = {
+    flat('ST', 'entity', ent, {}, 'type', term('NCIT:C63536', 'Study'))
+    flat('R_st', 'directed_relation', rel, {'child_id', 'S1', 'parent_id', 'ST'}, ...
+        'relation', term('schema:isPartOf', 'isPartOf'))
+    flat('SU', 'entity', ent, {}, 'type', term('COB:0000022', 'organism'))
+    flat('SU_hp', 'directed_relation', rel, {'child_id', 'ST', 'parent_id', 'SU'}, ...
+        'relation', term('RO:0000057', 'has participant'))
+    flat('A_SU', 'assertion', {'statement', 'base'}, {'entity_id', 'SU'})
+    flat('T_st', 'time_reference', {'base'}, {'frame_id', 'ST'})
+    flat('O_st', 'observation', obs, {'entity_id', 'SU', 'time_reference_id', 'T_st'})
+    flat('PE', 'entity', ent, {}, 'type', term('COB:0001300', 'device'))
+    flat('PE_pin', 'directed_relation', rel, {'child_id', 'PE', 'parent_id', 'EP1'}, ...
+        'relation', term('RO:0000056', 'participates in'))
+    flat('O_s1', 'observation', obs, {'entity_id', 'M', 'frame_id', 'S1'})
+    };
+docs = reshape(docs, 1, []);
+end
+
+function k = unitKeys(rows)
+k = sort(arrayfun(@(r) sprintf('%s|%s|%s', r.document_id, r.unit_id, r.via), ...
+    reshape(rows, 1, []), 'UniformOutput', false));
+end
+
 function runRandomSequence(testCase, docs, seeds, nSteps, how)
 % HOW: 'incremental' (the rebuild threshold lifted: every step is updated
 % incrementally) or 'either' (each step on a random side of the threshold:
