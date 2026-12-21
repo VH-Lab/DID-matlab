@@ -1374,6 +1374,40 @@ end
 verifyFalse(testCase, isfield(r.failures_by_class, cls), describe(r));
 end
 
+function testAStimulusLogKeepsItsDevicesClockOverAnUnownedTimeOnItsEpoch(testCase)
+% DID-matlab corpus run 50704017720 (V2 fa729a9b): 1174 of B's 1242
+% vhvis_spike2 stimulus logs rebuilt ["dev_local_time","dev_local_time"],
+% t0_t1 [[0,0],[t1,t1]]: one per epoch that holds an element_epoch. Since
+% [an unlabelled unit is a group] (2026-12-16) B's unlabelled units'
+% element_epochs migrate, and each is read on the epoch time
+% resolveEpochProbemap mints for it, which names no clock owner when the
+% two systems state the same reading (epochReadingOwners finds two). No
+% statement naming another system names that time, so the log read it as
+% its own clock beside its device's. An unowned time on the epoch is the
+% log's clock only when its device states none.
+did2.unittest.helpers.timeModelSchema(testCase);
+[bodies, result, rep] = stimLogBatch(testCase, 'wb_slu', 'd3', 1, 'L', true);
+assertEqual(testCase, rep.stimulus_log_to_presentation, 1, 'premise: the log moves to its presentation');
+final = cellfun(@(d) asStruct(d), result.migrated, 'UniformOutput', false);
+owned = final(cellfun(@(b) strcmp(b.document_class.class_name, 'time_reference') ...
+    && ~isempty(edgeOf(b, 'clock_owner_id')) && ~isempty(edgeOf(b, 'frame_id')), final));
+assertNotEmpty(testCase, owned, 'premise: the epoch holds a device''s time');
+tr = did2.document.blockOf(owned{1}, 'time_reference');
+unowned = did2.convert.epochTime(edgeOf(owned{1}, 'frame_id'), 'dev_local_time', ...
+    double(tr.value.start.seconds), double(tr.value.('end').seconds), ...
+    'SessionId', stimLogSid('d3'));
+assertEmpty(testCase, edgeOf(asStruct(unowned), 'clock_owner_id'), 'premise: the added time names no owner');
+result.migrated{end+1} = unowned;
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
+cls = 'daqreader_mfdaq_epochdata_ingested';
+verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
+for a = {'wb_slu_arc', 'wb_slu_rarc'}
+    verifyEmpty(testCase, archiveFailure(r, a{1}), ...
+        [a{1} ' rebuilds its own one clock: ' describe(r)]);
+end
+verifyFalse(testCase, isfield(r.failures_by_class, cls), describe(r));
+end
+
 function sid = stimLogSid(tail)
 sid = ['41268b6f5c6a3d4e_00000000000000' tail];
 end
