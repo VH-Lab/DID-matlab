@@ -57,6 +57,9 @@ classdef sqlitedb < handle
     %       changesSince - report: what changed since a release
     %       erase        - remove a document and every version for good (logged)
     %       erasures     - the erasure log
+    %       commits      - the commit log: one row per commitBatch that wrote
+    %       commitOf     - the commit that wrote a version of a document
+    %       releaseProvenance - the commit log entries of a release's versions (and a PROV summary)
     %
     %   VERSIONS (did-schema docs/plans/did_v2_go_forward_class_audit.md,
     %   Jess Haley, 2026-12-18 [documents are versioned]; did-schema #420). A
@@ -90,6 +93,21 @@ classdef sqlitedb < handle
     %   while a current, not retracted v2 document holds a staged term
     %   ({node: "", name: <label>}; stagedTermsInUse lists them; [v2 writer
     %   design], Jess Haley, 2026-12-18; writer spec section 10).
+    %
+    %   THE COMMIT LOG (did-schema docs/plans/did_v2_go_forward_class_audit.md,
+    %   Jess Haley, 2026-12-21 [every write records its provenance]): "every
+    %   write of the v2 writer is recorded in a commit log inside the
+    %   database, one row per write (when, by whom, the writer software and
+    %   its version, the input file's name and SHA-256, the ids and versions
+    %   written), beside the erasure log, not as a v2 document; every
+    %   document version names the write that produced it; and a release
+    %   exports the log entries of the versions it holds". commitBatch writes
+    %   the `commits` row (its 'Provenance') and one `commit_writes (id,
+    %   version, commit_id, operation)` row per version it writes, in its own
+    %   transaction; commitOf and history name each version's commit;
+    %   releaseProvenance exports a release's entries. A version written by
+    %   add, update or retract alone (a migration, a direct call) names no
+    %   commit, and the readers say so ('' / not logged), never a guess.
     %
     %   QUERYING BY MEMBERSHIP (Proposed (not decided); did-schema #414, step
     %   6): `did2.query('', 'member_of_session', SID)` matches the documents
@@ -1543,12 +1561,24 @@ classdef sqlitedb < handle
             %                               add's counters, over ADDS
             %   'Validate' as add's (it applies to every entry). add, update
             %   and retract are unchanged.
+            %
+            %   'Provenance' (a struct; [every write records its provenance],
+            %   Jess Haley, 2026-12-21): what the commit log records for this
+            %   write, any of `by`, `software`, `software_version`,
+            %   `input_name`, `input_sha256`, `call`, `notes` (text). When the
+            %   batch commits and writes at least one version, ONE `commits`
+            %   row is written inside the same transaction (its `commit_id`, a
+            %   did.ido id, and `committed_at`, now, are the database's), and
+            %   one `commit_writes` row per version written; REPORT.commit_id
+            %   names it ('' when nothing was written). Any other field is
+            %   did2:database:badBatch.
             arguments
                 obj
                 adds = {}
                 updates = []
                 retracts = []
                 opts.Validate (1,1) logical = true
+                opts.Provenance (1,1) struct = struct()
             end
             obj.ensureConnection();
             if isempty(adds)
@@ -1556,13 +1586,15 @@ classdef sqlitedb < handle
             else
                 addList = obj.normaliseDocList(adds);
             end
+            prov = did2.database.sqlitedb.provenanceRow(opts.Provenance);
             ups = did2.database.sqlitedb.batchEntries(updates, 'doc', 'UPDATES');
             rets = did2.database.sqlitedb.batchEntries(retracts, 'id', 'RETRACTS');
             report = struct('adds', numel(addList), 'updates', numel(ups), ...
                 'retracts', numel(rets), 'committed', false, ...
                 'refusals', struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {}), ...
                 'written', struct('id', {}, 'operation', {}, 'version', {}), ...
-                'validated', 0, 'v1_not_validated', 0, 'not_validated_by_request', 0);
+                'validated', 0, 'v1_not_validated', 0, 'not_validated_by_request', 0, ...
+                'commit_id', '');
 
             % 1. check every entry before anything is written
             seen = containers.Map('KeyType', 'char', 'ValueType', 'any');
@@ -1684,6 +1716,10 @@ classdef sqlitedb < handle
                     written(end+1) = struct('id', vers(k).id, 'operation', vers(k).list, ...
                         'version', vers(k).basedOn + 1); %#ok<AGROW>
                 end
+                % the commit log, in the same transaction ([every write
+                % records its provenance], Jess Haley, 2026-12-21)
+                where = {'batch', 0, ''};
+                commitId = obj.logCommit(prov, written);
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -1696,6 +1732,7 @@ classdef sqlitedb < handle
             obj.deleteIngestedOriginals(allPlan);
             report.committed = true;
             report.written = written;
+            report.commit_id = commitId;
             report.validated = counts.validated;
             report.v1_not_validated = counts.v1_not_validated;
             report.not_validated_by_request = counts.not_validated_by_request;
@@ -1708,8 +1745,10 @@ classdef sqlitedb < handle
             %   `version`, `operation` ('add' for version 1, 'retract' for a
             %   retraction, else 'update'), `reason`, `by`, `retracted`,
             %   `written_at` (version 1: its creation timestamp; a later
-            %   version: when it replaced the one before), `body_hash` and
-            %   `current` (true for the stored current version). Empty when
+            %   version: when it replaced the one before), `body_hash`,
+            %   `current` (true for the stored current version) and
+            %   `commit_id` (the commit log row that wrote it, '' when no
+            %   logged commit did: see THE COMMIT LOG). Empty when
             %   the id has neither a current version nor a kept one (an
             %   erased id: see erasures).
             obj.ensureConnection();
@@ -1736,7 +1775,11 @@ classdef sqlitedb < handle
                 all_ = [reshape(old, [], 1); reshape(cur, [], 1)];
             end
             rows = struct('version', {}, 'operation', {}, 'reason', {}, 'by', {}, ...
-                'retracted', {}, 'written_at', {}, 'body_hash', {}, 'current', {});
+                'retracted', {}, 'written_at', {}, 'body_hash', {}, 'current', {}, ...
+                'commit_id', {});
+            logged = mksqlite(obj.dbid, ...
+                'SELECT version, commit_id FROM commit_writes WHERE id = ?', id);
+            loggedV = arrayfun(@(r) double(r.version), logged);
             for k = 1:numel(all_)
                 r = all_(k);
                 v = double(r.version);
@@ -1751,10 +1794,16 @@ classdef sqlitedb < handle
                 else
                     at = char(all_(k - 1).superseded_at);
                 end
+                cid = '';
+                hit = find(loggedV == v, 1);
+                if ~isempty(hit)
+                    cid = char(logged(hit).commit_id);
+                end
                 rows(end+1) = struct('version', v, 'operation', op, ...
                     'reason', char(r.reason), 'by', char(r.by_), ...
                     'retracted', logical(double(r.retracted)), 'written_at', at, ...
-                    'body_hash', char(r.body_hash), 'current', k > numel(old)); %#ok<AGROW>
+                    'body_hash', char(r.body_hash), 'current', k > numel(old), ...
+                    'commit_id', cid); %#ok<AGROW>
             end
         end
 
@@ -2058,6 +2107,9 @@ classdef sqlitedb < handle
                 mksqlite(obj.dbid, 'DELETE FROM document_versions WHERE id = ?', id);
                 mksqlite(obj.dbid, 'DELETE FROM version_files WHERE doc_id = ?', id);
                 mksqlite(obj.dbid, 'DELETE FROM release_members WHERE id = ?', id);
+                % erasure purges history: the commit log keeps its commit
+                % rows, but no longer lists the erased id's versions
+                mksqlite(obj.dbid, 'DELETE FROM commit_writes WHERE id = ?', id);
                 mksqlite(obj.dbid, ['INSERT INTO erasures(id, erased_at, reason, erased_by, ' ...
                     'versions, releases) VALUES(?, ?, ?, ?, ?, ?)'], id, ...
                     did2.database.sqlitedb.utcNow(), char(opts.Reason), char(opts.By), ...
@@ -2085,6 +2137,103 @@ classdef sqlitedb < handle
                     'reason', char(r(k).reason), 'by', char(r(k).erased_by), ...
                     'versions', double(r(k).versions), 'releases', double(r(k).releases)); %#ok<AGROW>
             end
+        end
+
+        function rows = commits(obj)
+            % commits - the commit log ([every write records its
+            % provenance], Jess Haley, 2026-12-21), oldest first: one row
+            % per commitBatch that wrote, with `commit_id`, `committed_at`,
+            % `by`, `software`, `software_version`, `input_name`,
+            % `input_sha256`, `call`, `notes`, `versions` (how many versions
+            % it wrote) and `written` (struct array: `id`, `version`,
+            % `operation`; an erased id's rows are gone, so `written` can be
+            % shorter than `versions`).
+            obj.ensureConnection();
+            r = mksqlite(obj.dbid, ['SELECT commit_id, committed_at, by_, software, ' ...
+                'software_version, input_name, input_sha256, call, notes, versions ' ...
+                'FROM commits ORDER BY rowid ASC']);
+            rows = did2.database.sqlitedb.emptyCommitRows();
+            for k = 1:numel(r)
+                rows(end+1) = obj.commitRowOf(r(k)); %#ok<AGROW>
+            end
+        end
+
+        function row = commitOf(obj, idOrDoc, version)
+            % commitOf - the commit log row that wrote VERSION of a document
+            % (default: its current version). ROW is one row as commits
+            % returns it, or an empty struct array when no logged commit
+            % wrote that version (a migrated document, or one written by
+            % add, update or retract directly): "not logged", never a guess.
+            obj.ensureConnection();
+            id = obj.coerceId(idOrDoc);
+            if nargin < 3 || isempty(version)
+                version = obj.currentVersion(id);
+            end
+            row = did2.database.sqlitedb.emptyCommitRows();
+            w = mksqlite(obj.dbid, ...
+                'SELECT commit_id FROM commit_writes WHERE id = ? AND version = ?', id, version);
+            if isempty(w)
+                return;
+            end
+            r = mksqlite(obj.dbid, ['SELECT commit_id, committed_at, by_, software, ' ...
+                'software_version, input_name, input_sha256, call, notes, versions ' ...
+                'FROM commits WHERE commit_id = ?'], char(w(1).commit_id));
+            if ~isempty(r)
+                row = obj.commitRowOf(r(1));
+            end
+        end
+
+        function report = releaseProvenance(obj, release)
+            % releaseProvenance - the commit log entries of the versions a
+            % release holds ([every write records its provenance], Jess
+            % Haley, 2026-12-21: "a release exports the log entries of the
+            % versions it holds (for example as a PROV summary)").
+            %
+            %   REPORT, denominators first:
+            %     release     the release's name
+            %     versions    how many (id, version) pairs it lists
+            %     logged      how many of them a logged commit wrote
+            %     not_logged  how many no logged commit wrote (migrated, or
+            %                 written by add/update/retract directly)
+            %     commits     the commit rows (as commits returns them) that
+            %                 wrote at least one listed version, each
+            %                 `written` narrowed to the listed versions
+            %     prov        a W3C PROV-JSON summary: `entity` (one per
+            %                 listed logged version, "<id>@<version>"),
+            %                 `activity` (one per commit), `agent` (one per
+            %                 `by` and per software at its version),
+            %                 `wasGeneratedBy`, `wasAssociatedWith`, `used`
+            %                 (the input file, by name and SHA-256)
+            obj.ensureConnection();
+            obj.requireRelease(release);
+            release = char(release);
+            ids = obj.releaseMembers(release);
+            w = mksqlite(obj.dbid, ['SELECT cw.id, cw.version, cw.commit_id, cw.operation ' ...
+                'FROM commit_writes cw JOIN release_members rm ' ...
+                'ON rm.id = cw.id AND rm.version = cw.version ' ...
+                'WHERE rm.release = ? ORDER BY cw.rowid ASC'], release);
+            report = struct('release', release, 'versions', numel(ids), ...
+                'logged', numel(w), 'not_logged', numel(ids) - numel(w), ...
+                'commits', did2.database.sqlitedb.emptyCommitRows(), 'prov', struct());
+            cids = {};
+            if ~isempty(w)
+                cids = unique(arrayfun(@(x) char(x.commit_id), w, 'UniformOutput', false), 'stable');
+            end
+            for k = 1:numel(cids)
+                r = mksqlite(obj.dbid, ['SELECT commit_id, committed_at, by_, software, ' ...
+                    'software_version, input_name, input_sha256, call, notes, versions ' ...
+                    'FROM commits WHERE commit_id = ?'], cids{k});
+                if isempty(r)
+                    continue;
+                end
+                row = obj.commitRowOf(r(1));
+                mine = w(arrayfun(@(x) strcmp(char(x.commit_id), cids{k}), w));
+                row.written = struct('id', arrayfun(@(x) char(x.id), mine, 'UniformOutput', false), ...
+                    'version', arrayfun(@(x) double(x.version), mine, 'UniformOutput', false), ...
+                    'operation', arrayfun(@(x) char(x.operation), mine, 'UniformOutput', false));
+                report.commits(end+1) = row;
+            end
+            report.prov = did2.database.sqlitedb.provSummary(report.commits);
         end
     end
 
@@ -3412,6 +3561,56 @@ classdef sqlitedb < handle
                 'id TEXT NOT NULL, erased_at TEXT NOT NULL, reason TEXT NOT NULL, ' ...
                 'erased_by TEXT, versions INTEGER NOT NULL, releases INTEGER NOT NULL)']);
             % (note and erased_by are optional: mksqlite binds an empty char as NULL)
+            % THE COMMIT LOG ([every write records its provenance], Jess
+            % Haley, 2026-12-21): one row per commitBatch that wrote, and one
+            % row per version it wrote (the version -> write link)
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS commits (' ...
+                'commit_id TEXT PRIMARY KEY, committed_at TEXT NOT NULL, by_ TEXT, ' ...
+                'software TEXT, software_version TEXT, input_name TEXT, input_sha256 TEXT, ' ...
+                'call TEXT, notes TEXT, versions INTEGER NOT NULL)']);
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS commit_writes (' ...
+                'id TEXT NOT NULL, version INTEGER NOT NULL, ' ...
+                'commit_id TEXT NOT NULL REFERENCES commits(commit_id), ' ...
+                'operation TEXT NOT NULL, PRIMARY KEY (id, version))']);
+            mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS commit_writes_commit ON commit_writes(commit_id)');
+        end
+
+        function commitId = logCommit(obj, prov, written)
+            % the commit log rows of one commitBatch, inside its transaction
+            % ('' and nothing written when the batch wrote no version)
+            commitId = '';
+            if isempty(written)
+                return;
+            end
+            commitId = char(did.ido.unique_id());
+            mksqlite(obj.dbid, ['INSERT INTO commits(commit_id, committed_at, by_, software, ' ...
+                'software_version, input_name, input_sha256, call, notes, versions) ' ...
+                'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'], commitId, ...
+                did2.database.sqlitedb.utcNow(), prov.by, prov.software, ...
+                prov.software_version, prov.input_name, prov.input_sha256, prov.call, ...
+                prov.notes, numel(written));
+            for k = 1:numel(written)
+                mksqlite(obj.dbid, ['INSERT INTO commit_writes(id, version, commit_id, operation) ' ...
+                    'VALUES(?, ?, ?, ?)'], written(k).id, written(k).version, commitId, ...
+                    written(k).operation);
+            end
+        end
+
+        function row = commitRowOf(obj, r)
+            % one `commits` row as commits() returns it, with its writes
+            txt = @(x) char(did2.database.sqlitedb.fieldOr(r, x, ''));
+            w = mksqlite(obj.dbid, ['SELECT id, version, operation FROM commit_writes ' ...
+                'WHERE commit_id = ? ORDER BY rowid ASC'], char(r.commit_id));
+            written = struct('id', {}, 'version', {}, 'operation', {});
+            for k = 1:numel(w)
+                written(end+1) = struct('id', char(w(k).id), 'version', double(w(k).version), ...
+                    'operation', char(w(k).operation)); %#ok<AGROW>
+            end
+            row = struct('commit_id', txt('commit_id'), 'committed_at', txt('committed_at'), ...
+                'by', txt('by_'), 'software', txt('software'), ...
+                'software_version', txt('software_version'), 'input_name', txt('input_name'), ...
+                'input_sha256', txt('input_sha256'), 'call', txt('call'), 'notes', txt('notes'), ...
+                'versions', double(r.versions), 'written', written);
         end
 
         function requireRelease(obj, release)
@@ -4547,6 +4746,78 @@ classdef sqlitedb < handle
                 e.Reason = char(e.Reason);
                 e.By = char(e.By);
                 entries{k} = e;
+            end
+        end
+
+        function prov = provenanceRow(given)
+            % commitBatch's 'Provenance', checked: every allowed field as
+            % text ('' when not given); did2:database:badBatch for any other
+            allowed = {'by', 'software', 'software_version', 'input_name', ...
+                'input_sha256', 'call', 'notes'};
+            prov = cell2struct(repmat({''}, numel(allowed), 1), allowed, 1);
+            names = fieldnames(given);
+            for k = 1:numel(names)
+                if ~any(strcmp(names{k}, allowed))
+                    error('did2:database:badBatch', ...
+                        'Provenance has no field "%s" (it takes: %s).', names{k}, strjoin(allowed, ', '));
+                end
+                v = given.(names{k});
+                if isstring(v)
+                    v = char(v);
+                end
+                if ~(ischar(v) && (isempty(v) || isrow(v)))
+                    error('did2:database:badBatch', 'Provenance.%s must be text.', names{k});
+                end
+                prov.(names{k}) = v;
+            end
+        end
+
+        function rows = emptyCommitRows()
+            rows = struct('commit_id', {}, 'committed_at', {}, 'by', {}, 'software', {}, ...
+                'software_version', {}, 'input_name', {}, 'input_sha256', {}, 'call', {}, ...
+                'notes', {}, 'versions', {}, 'written', {});
+        end
+
+        function p = provSummary(commits)
+            % a W3C PROV-JSON summary of commit rows (releaseProvenance)
+            p = struct('prefix', struct('did', 'urn:did:', 'prov', 'http://www.w3.org/ns/prov#'), ...
+                'entity', struct(), 'activity', struct(), 'agent', struct(), ...
+                'wasGeneratedBy', struct(), 'wasAssociatedWith', struct(), 'used', struct());
+            n = 0;
+            for k = 1:numel(commits)
+                c = commits(k);
+                act = matlab.lang.makeValidName(['commit_' c.commit_id]);
+                p.activity.(act) = struct('prov_id', ['did:commit/' c.commit_id], ...
+                    'prov_endTime', c.committed_at, 'call', c.call, 'notes', c.notes);
+                agents = {};
+                if ~isempty(c.by)
+                    agents{end+1} = struct('key', matlab.lang.makeValidName(['agent_' c.by]), ...
+                        'value', struct('prov_label', c.by, 'prov_type', 'prov:Person')); %#ok<AGROW>
+                end
+                if ~isempty(c.software)
+                    sw = strtrim([c.software ' ' c.software_version]);
+                    agents{end+1} = struct('key', matlab.lang.makeValidName(['software_' sw]), ...
+                        'value', struct('prov_label', sw, 'prov_type', 'prov:SoftwareAgent')); %#ok<AGROW>
+                end
+                for a = 1:numel(agents)
+                    p.agent.(agents{a}.key) = agents{a}.value;
+                    n = n + 1;
+                    p.wasAssociatedWith.(sprintf('assoc_%d', n)) = struct( ...
+                        'prov_activity', act, 'prov_agent', agents{a}.key);
+                end
+                if ~isempty(c.input_name) || ~isempty(c.input_sha256)
+                    inKey = matlab.lang.makeValidName(['input_' c.commit_id]);
+                    p.entity.(inKey) = struct('prov_label', c.input_name, 'sha256', c.input_sha256);
+                    n = n + 1;
+                    p.used.(sprintf('used_%d', n)) = struct('prov_activity', act, 'prov_entity', inKey);
+                end
+                for w = 1:numel(c.written)
+                    ent = matlab.lang.makeValidName(sprintf('doc_%s_v%d', c.written(w).id, c.written(w).version));
+                    p.entity.(ent) = struct('prov_id', sprintf('did:%s@%d', c.written(w).id, c.written(w).version), ...
+                        'operation', c.written(w).operation);
+                    n = n + 1;
+                    p.wasGeneratedBy.(sprintf('gen_%d', n)) = struct('prov_entity', ent, 'prov_activity', act);
+                end
             end
         end
 
