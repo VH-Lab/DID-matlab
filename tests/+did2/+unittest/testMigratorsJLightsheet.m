@@ -64,6 +64,23 @@ function teardownOnce(testCase)
 did2.unittest.helpers.restoreSchemaPath(testCase);
 end
 
+function setup(testCase) %#ok<INUSD>
+% EVERY TEST STARTS FROM NO MIGRATION (VH-Lab/DID-matlab#671). The run's
+% report (did2.convert.migrationReport) and the session ledger
+% (did2.convert.sessionLedger) are process-wide, so a run an earlier test left
+% held (a standalone v1_to_v2 leaves its run held, a 'gap' or 'carriedField'
+% begins one that no later call replaces) leaked its carries into the next
+% test, and a test could pass only because of it. A test that needs a run
+% writer's run begins one itself.
+did2.convert.migrationReport('end');
+did2.convert.sessionLedger('clear');
+end
+
+function teardown(testCase) %#ok<INUSD>
+did2.convert.migrationReport('end');
+did2.convert.sessionLedger('clear');
+end
+
 % ===================== the pyramid =========================================
 
 function testTheFixturesHaveTheV1TemplatesShape(testCase)
@@ -315,8 +332,10 @@ verifyTrue(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockO
 verifyFalse(testCase, contains(did2.unittest.helpers.notesOf(did2.document.blockOf(b, 'data_body')), 'NGFF'), ...
     '[notes are not storage covers every notes field]: no NGFF text in the notes');
 % the record states no checksum, so nothing is carried for the body: counted
-% above (store_checksums_to_report 0); the report is not read here, because an
-% earlier test's run can still list carries for this record id
+% above (store_checksums_to_report 0), and the report lists nothing for it
+% (each test starts from no run, `setup`; VH-Lab/DID-matlab#671)
+verifyEmpty(testCase, did2.convert.migrationReport('carriedFields', 'fref_store_1'), ...
+    'the record states no checksum: nothing is carried for the body');
 info = b.files.file_info;
 if iscell(info); info = info{1}; end
 loc = info(1).locations;
@@ -633,6 +652,17 @@ function testThePassAnchorsTheObservationDuringTheSession(testCase)
 % relation is time:intervalDuring until VH-Lab/DID-matlab#653.
 assumeCompositionSchema(testCase);
 did2.unittest.helpers.timeModelSchema(testCase);
+% THE SESSION DOCUMENT IS BUILT INSIDE THE MIGRATION, as NDI builds it in
+% ndi.migrate.local (a run writer's run). On a schema where the session is
+% stated, not stored ([session membership is stated, not stored]), the builder
+% notes a document's session for the batch passes only while a migration is
+% in progress (did2.convert.migrationReport 'inProgress';
+% testBuildSessionStated/testOutsideAMigrationTheGivenSessionIsNotNoted), so a
+% session built outside one carries no session the pass can index. This test
+% passed only on report state an earlier test left behind (run 49662261141
+% failed it once that state was reset; VH-Lab/DID-matlab#671).
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
 sess = sessionEntity();
 [out, rep] = runWithPass({pyramidV1(), sess});
 verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
