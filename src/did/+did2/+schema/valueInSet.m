@@ -62,6 +62,12 @@ for k = 1:numel(values)
         ok = any(strcmp(memberNames, lower(textOf(v, 'name'))));
     end
     if ~ok
+        % a value a staged binding adds, while a write stages it
+        % (did2.schema.stagedScope; [adding a value to a fixed list is a
+        % widening], Jess Haley, 2026-12-21)
+        ok = stagedValue(node, textOf(v, 'name'));
+    end
+    if ~ok
         tf = false;
         shown = node;
         if isempty(shown)
@@ -141,5 +147,22 @@ function v = textOf(s, f)
 v = '';
 if isstruct(s) && isfield(s, f) && ~isempty(s.(f)) && (ischar(s.(f)) || isstring(s.(f)))
     v = strtrim(char(s.(f)));
+end
+end
+
+function ok = stagedValue(node, name)
+ok = false;
+sc = did2.schema.stagedScope();
+if ~isfield(sc, 'values')
+    return;
+end
+for k = 1:numel(sc.values)
+    v = sc.values{k};
+    vn = strtrim(char(v.node));
+    if (~isempty(node) && ~isempty(vn) && strcmp(did2.schema.curieKey(vn), did2.schema.curieKey(node))) || ...
+            (isempty(node) && isempty(vn) && strcmp(strtrim(char(v.name)), strtrim(char(name))))
+        ok = true;
+        return;
+    end
 end
 end

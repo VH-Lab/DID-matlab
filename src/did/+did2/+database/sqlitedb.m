@@ -1206,8 +1206,10 @@ classdef sqlitedb < handle
                     derivation.unresolved_frames, derivation.passes_rows);
                 if orphans.measured
                     fprintf(['  orphans: %d v2 documents checked (%d carried v1 not checked); ' ...
-                        '%d with a session, %d dataset-level, %d ORPHANS\n'], orphans.checked, ...
+                        '%d with a session, %d dataset-level (%d relations, %d assertions), ' ...
+                        '%d ORPHANS\n'], orphans.checked, ...
                         orphans.v1_not_checked, orphans.with_membership, orphans.session_less, ...
+                        orphans.session_less_relations, orphans.session_less_assertions, ...
                         orphans.orphans);
                     for k = 1:size(orphans.orphans_by_kind, 1)
                         fprintf('  orphan       %-40s %d\n', orphans.orphans_by_kind{k, 1}, ...
@@ -1599,6 +1601,28 @@ classdef sqlitedb < handle
             %   list malformed is did2:database:badBatch. A batch that writes
             %   no version but stages or resolves terms still writes the list
             %   rows (and no commit row).
+            %
+            %   'StagedBindings' (a struct array: `variable` {node, name},
+            %   node '' for a staged variable; `kind` 'new', 'widening' or
+            %   'staged variable'; `value_kind`; `class`, `units`,
+            %   `ontologies`, `values` as lists; `field` for a fixed list no
+            %   variable keys, a relation's name or an entity's type, keyed
+            %   'field:<field>') goes on the staged-binding list
+            %   (`staged_bindings`; stagedBindings reads it) in the same
+            %   transaction ([a staged variable stages its binding] and
+            %   [bindings can be staged], Jess Haley, 2026-12-21). One row
+            %   per variable: staging it again merges the directions, units
+            %   and ontologies (a widening only adds); another value kind is
+            %   refused (did2:database:stagedBindingDiffers, list 'binding').
+            %   A staged variable's binding follows its label: when
+            %   'ResolvedTerms' resolves the label, the binding is keyed by
+            %   the node from then on.
+            %
+            %   WHILE IT VALIDATES, commitBatch sets did2.schema.stagedScope to
+            %   the open staged terms and bindings (the lists, and what the
+            %   batch stages), so a staged term passes a node_form "curie"
+            %   binding and a staged source unit passes UnitBindings; the
+            %   scope is restored when it returns.
             arguments
                 obj
                 adds = {}
@@ -1608,6 +1632,7 @@ classdef sqlitedb < handle
                 opts.Provenance (1,1) struct = struct()
                 opts.StagedTerms = []
                 opts.ResolvedTerms = []
+                opts.StagedBindings = []
             end
             obj.ensureConnection();
             if isempty(adds)
@@ -1620,6 +1645,9 @@ classdef sqlitedb < handle
                 {'label', 'definition'}, {'ontology', 'node'});
             resolved = did2.database.sqlitedb.termEntries(opts.ResolvedTerms, 'ResolvedTerms', ...
                 {'label', 'node'}, {});
+            bindings = did2.database.sqlitedb.bindingEntries(opts.StagedBindings);
+            prevScope = did2.schema.stagedScope('-set', obj.stagedScopeFor(staged, bindings));
+            restoreScope = onCleanup(@() did2.schema.stagedScope('-set', prevScope)); %#ok<NASGU>
             ups = did2.database.sqlitedb.batchEntries(updates, 'doc', 'UPDATES');
             rets = did2.database.sqlitedb.batchEntries(retracts, 'id', 'RETRACTS');
             report = struct('adds', numel(addList), 'updates', numel(ups), ...
@@ -1674,17 +1702,19 @@ classdef sqlitedb < handle
                     report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('retract', k, id, err);
                 end
             end
-            report.refusals = [report.refusals, obj.stagedTermRefusals(staged, resolved)];
+            report.refusals = [report.refusals, obj.stagedTermRefusals(staged, resolved), ...
+                obj.stagedBindingRefusals(bindings)];
             if ~isempty(report.refusals)
                 return;
             end
             total = numel(addList) + numel(vers);
             if total == 0
-                if ~isempty(staged) || ~isempty(resolved)
-                    % only the staged-term list changes: its own transaction
+                if ~isempty(staged) || ~isempty(resolved) || ~isempty(bindings)
+                    % only the staged lists change: their own transaction
                     mksqlite(obj.dbid, 'BEGIN');
                     try
                         obj.writeStagedTerms(staged, resolved, prov.by, '');
+                        obj.writeStagedBindings(bindings, prov.by, '');
                         mksqlite(obj.dbid, 'COMMIT');
                     catch err
                         try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -1767,6 +1797,7 @@ classdef sqlitedb < handle
                 where = {'batch', 0, ''};
                 commitId = obj.logCommit(prov, written);
                 obj.writeStagedTerms(staged, resolved, prov.by, commitId);
+                obj.writeStagedBindings(bindings, prov.by, commitId);
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -1993,6 +2024,37 @@ classdef sqlitedb < handle
             nResolved = sum(~cellfun(@isempty, {terms.resolved_node}));
             report = struct('listed', numel(terms), 'open', numel(terms) - nResolved, ...
                 'resolved', nResolved, 'terms', terms);
+        end
+
+        function report = stagedBindings(obj)
+            % stagedBindings - the database's staged-binding list ([a staged
+            % variable stages its binding], [bindings can be staged], Jess
+            % Haley, 2026-12-21), written by commitBatch's 'StagedBindings'.
+            %
+            %   REPORT, denominators first: `listed`, `open`, `resolved`,
+            %   and `bindings`, one per variable in the order staged:
+            %   `variable` ({node, name}; node '' while the variable is a
+            %   staged term), `kind` ('new', 'widening', 'staged variable'),
+            %   `value_kind`, `class`, `ontologies` (cellstr), `units` (a
+            %   cell array of {node, name}), `staged_by`, `staged_at`,
+            %   `commit_id`, `resolved_at`, `resolved_commit_id` ('' while
+            %   open), `field` (a fixed list's field, 'relation' or
+            %   'entity_type', for a binding no variable keys; '' otherwise)
+            %   and `values` (values it adds to a fixed list, {node, name}:
+            %   [adding a value to a fixed list is a widening], Jess Haley,
+            %   2026-12-21).
+            obj.ensureConnection();
+            r = mksqlite(obj.dbid, ['SELECT variable_node, variable_name, kind, value_kind, ' ...
+                'class_json, units_json, ontologies_json, staged_by, staged_at, commit_id, ' ...
+                'resolved_at, resolved_commit_id, field, values_json FROM staged_bindings ' ...
+                'ORDER BY rowid ASC']);
+            b = did2.database.sqlitedb.emptyBindingRows();
+            for k = 1:numel(r)
+                b(end+1) = did2.database.sqlitedb.decodeBindingRow(r(k)); %#ok<AGROW>
+            end
+            nResolved = sum(~cellfun(@isempty, {b.resolved_at}));
+            report = struct('listed', numel(b), 'open', numel(b) - nResolved, ...
+                'resolved', nResolved, 'bindings', b);
         end
 
         function report = createRelease(obj, name, opts)
@@ -3668,6 +3730,21 @@ classdef sqlitedb < handle
                 'label TEXT PRIMARY KEY, definition TEXT NOT NULL, ontology TEXT, node TEXT, ' ...
                 'staged_by TEXT, staged_at TEXT NOT NULL, commit_id TEXT, ' ...
                 'resolved_node TEXT, resolved_at TEXT, resolved_commit_id TEXT)']);
+            % THE STAGED-BINDING LIST ([a staged variable stages its binding],
+            % [bindings can be staged], Jess Haley, 2026-12-21): one row per
+            % variable (its node, or 'label:<label>' for a staged variable)
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS staged_bindings (' ...
+                'variable_key TEXT PRIMARY KEY, variable_node TEXT, variable_name TEXT, ' ...
+                'kind TEXT NOT NULL, value_kind TEXT, class_json TEXT, units_json TEXT, ' ...
+                'ontologies_json TEXT, staged_by TEXT, staged_at TEXT NOT NULL, commit_id TEXT, ' ...
+                'resolved_at TEXT, resolved_commit_id TEXT, field TEXT, values_json TEXT)']);
+            % a table made before the fixed-list widening gains its columns
+            cols = mksqlite(obj.dbid, 'PRAGMA table_info(staged_bindings)');
+            for c = {'field', 'values_json'}
+                if ~any(strcmp({cols.name}, c{1}))
+                    mksqlite(obj.dbid, ['ALTER TABLE staged_bindings ADD COLUMN ' c{1} ' TEXT']);
+                end
+            end
         end
 
         function refusals = stagedTermRefusals(obj, staged, resolved)
@@ -3716,6 +3793,107 @@ classdef sqlitedb < handle
                 mksqlite(obj.dbid, ['UPDATE staged_terms SET resolved_node = ?, resolved_at = ?, ' ...
                     'resolved_commit_id = ? WHERE label = ?'], resolved(k).node, at, ...
                     char(commitId), resolved(k).label);
+                % a staged variable's binding follows its label to the node
+                mksqlite(obj.dbid, ['UPDATE staged_bindings SET variable_key = ?, variable_node = ? ' ...
+                    'WHERE variable_key = ?'], resolved(k).node, resolved(k).node, ...
+                    ['label:' resolved(k).label]);
+            end
+        end
+
+        function scope = stagedScopeFor(obj, staged, bindings)
+            % the did2.schema.stagedScope of one commitBatch: the open lists
+            % and what the batch stages
+            labels = reshape({staged.label}, 1, []);
+            r = mksqlite(obj.dbid, 'SELECT label FROM staged_terms WHERE resolved_node IS NULL');
+            for k = 1:numel(r)
+                labels{end+1} = char(r(k).label); %#ok<AGROW>
+            end
+            b = struct('variable', {}, 'units', {});
+            stored = obj.stagedBindings();
+            for k = 1:numel(stored.bindings)
+                if isempty(stored.bindings(k).resolved_at)
+                    b(end+1) = struct('variable', stored.bindings(k).variable, ...
+                        'units', {stored.bindings(k).units}); %#ok<AGROW>
+                end
+            end
+            for k = 1:numel(bindings)
+                b(end+1) = struct('variable', bindings(k).variable, 'units', {bindings(k).units}); %#ok<AGROW>
+            end
+            vals = {};
+            for k = 1:numel(stored.bindings)
+                if isempty(stored.bindings(k).resolved_at)
+                    vals = [vals, stored.bindings(k).values]; %#ok<AGROW>
+                end
+            end
+            for k = 1:numel(bindings)
+                vals = [vals, bindings(k).values]; %#ok<AGROW>
+            end
+            scope = struct('labels', {unique(labels, 'stable')}, 'bindings', b, 'values', {vals});
+        end
+
+        function refusals = stagedBindingRefusals(obj, bindings)
+            % a staged binding's value kind must agree with the one already
+            % staged for its variable
+            refusals = struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {});
+            for k = 1:numel(bindings)
+                key = did2.database.sqlitedb.bindingKey(bindings(k).variable, bindings(k).field);
+                r = mksqlite(obj.dbid, 'SELECT value_kind FROM staged_bindings WHERE variable_key = ?', key);
+                if ~isempty(r) && ~isempty(bindings(k).value_kind) ...
+                        && ~strcmp(char(r(1).value_kind), bindings(k).value_kind)
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('binding', k, key, ...
+                        MException('did2:database:stagedBindingDiffers', ...
+                        ['The binding staged here for "%s" takes value kind "%s", not "%s"; a ' ...
+                         'variable takes one value kind.'], key, char(r(1).value_kind), ...
+                        bindings(k).value_kind)); %#ok<AGROW>
+                end
+            end
+        end
+
+        function writeStagedBindings(obj, bindings, by, commitId)
+            % the staged-binding list rows of one commitBatch, inside its
+            % transaction: a new variable gets a row; a staged one gains the
+            % directions, units and ontologies it did not list (and is open
+            % again if it had been resolved)
+            at = did2.database.sqlitedb.utcNow();
+            enc = @(x) did2.database.sqlitedb.listJson(x);
+            for k = 1:numel(bindings)
+                b = bindings(k);
+                key = did2.database.sqlitedb.bindingKey(b.variable, b.field);
+                r = mksqlite(obj.dbid, ['SELECT class_json, units_json, ontologies_json, value_kind, ' ...
+                    'field, values_json FROM staged_bindings WHERE variable_key = ?'], key);
+                if isempty(r)
+                    mksqlite(obj.dbid, ['INSERT INTO staged_bindings(variable_key, variable_node, ' ...
+                        'variable_name, kind, value_kind, class_json, units_json, ontologies_json, ' ...
+                        'staged_by, staged_at, commit_id, field, values_json) ' ...
+                        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'], ...
+                        key, char(b.variable.node), char(b.variable.name), b.kind, b.value_kind, ...
+                        enc(b.class), enc(b.units), enc(b.ontologies), char(by), at, char(commitId), ...
+                        b.field, enc(b.values));
+                    continue;
+                end
+                old = did2.database.sqlitedb.decodeBindingRow(r(1));
+                cls = unique([old.class, b.class], 'stable');
+                ont = unique([old.ontologies, b.ontologies], 'stable');
+                units = old.units;
+                for m = 1:numel(b.units)
+                    if ~did2.database.sqlitedb.hasTerm(units, b.units{m})
+                        units{end+1} = b.units{m}; %#ok<AGROW>
+                    end
+                end
+                vals = old.values;
+                for m = 1:numel(b.values)
+                    if ~did2.database.sqlitedb.hasTerm(vals, b.values{m})
+                        vals{end+1} = b.values{m}; %#ok<AGROW>
+                    end
+                end
+                vk = old.value_kind;
+                if isempty(vk)
+                    vk = b.value_kind;
+                end
+                mksqlite(obj.dbid, ['UPDATE staged_bindings SET value_kind = ?, class_json = ?, ' ...
+                    'units_json = ?, ontologies_json = ?, values_json = ?, resolved_at = NULL, ' ...
+                    'resolved_commit_id = NULL WHERE variable_key = ?'], vk, enc(cls), enc(units), ...
+                    enc(ont), enc(vals), key);
             end
         end
 
@@ -4920,6 +5098,170 @@ classdef sqlitedb < handle
             rows = struct('commit_id', {}, 'committed_at', {}, 'by', {}, 'software', {}, ...
                 'software_version', {}, 'input_name', {}, 'input_sha256', {}, 'call', {}, ...
                 'notes', {}, 'versions', {}, 'written', {});
+        end
+
+        function rows = emptyBindingRows()
+            rows = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
+                'ontologies', {}, 'units', {}, 'staged_by', {}, 'staged_at', {}, ...
+                'commit_id', {}, 'resolved_at', {}, 'resolved_commit_id', {}, ...
+                'field', {}, 'values', {});
+        end
+
+        function row = decodeBindingRow(r)
+            % one staged_bindings row as stagedBindings returns it
+            txt = @(x) char(did2.database.sqlitedb.fieldOr(r, x, ''));
+            dec = @(x) did2.database.sqlitedb.jsonList(txt(x));
+            units = dec('units_json');
+            for k = 1:numel(units)
+                units{k} = struct('node', char(units{k}.node), 'name', char(units{k}.name));
+            end
+            vals = dec('values_json');
+            for k = 1:numel(vals)
+                vals{k} = struct('node', char(vals{k}.node), 'name', char(vals{k}.name));
+            end
+            row = struct('variable', struct('node', txt('variable_node'), 'name', txt('variable_name')), ...
+                'kind', txt('kind'), 'value_kind', txt('value_kind'), ...
+                'class', {cellfun(@char, dec('class_json'), 'UniformOutput', false)}, ...
+                'ontologies', {cellfun(@char, dec('ontologies_json'), 'UniformOutput', false)}, ...
+                'units', {units}, 'staged_by', txt('staged_by'), 'staged_at', txt('staged_at'), ...
+                'commit_id', txt('commit_id'), 'resolved_at', txt('resolved_at'), ...
+                'resolved_commit_id', txt('resolved_commit_id'), 'field', txt('field'), ...
+                'values', {vals});
+        end
+
+        function t = listJson(x)
+            % a list (cellstr, or a cell array of {node, name}) as a JSON array
+            if isempty(x)
+                t = '[]';
+                return;
+            end
+            if isstruct(x)
+                x = num2cell(x);
+            end
+            t = jsonencode(reshape(x, 1, []));
+        end
+
+        function c = jsonList(t)
+            % a JSON array as a 1xN cell array ({} for none)
+            c = {};
+            if isempty(t)
+                return;
+            end
+            v = jsondecode(t);
+            if isempty(v)
+                return;
+            end
+            if isstruct(v)
+                c = reshape(num2cell(v), 1, []);
+            elseif iscell(v)
+                c = reshape(v, 1, []);
+            else
+                c = {v};
+            end
+        end
+
+        function key = bindingKey(variable, field)
+            % a staged binding's variable as its list key: the node, or
+            % 'label:<label>' for a staged variable; 'field:<field>' for a
+            % fixed list no variable keys (a relation's name, an entity's type)
+            if nargin > 1 && ~isempty(field)
+                key = ['field:' char(field)];
+                return;
+            end
+            key = strtrim(char(variable.node));
+            if isempty(key)
+                key = ['label:' strtrim(char(variable.name))];
+            end
+        end
+
+        function tf = hasTerm(list, t)
+            tf = false;
+            for k = 1:numel(list)
+                u = list{k};
+                if (~isempty(t.node) && strcmp(char(u.node), char(t.node))) || ...
+                        (isempty(t.node) && isempty(u.node) && strcmp(char(u.name), char(t.name)))
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
+        function out = bindingEntries(given)
+            % commitBatch's StagedBindings, checked: did2:database:badBatch
+            % for a malformed one
+            out = did2.database.sqlitedb.emptyBindingEntries();
+            if isempty(given)
+                return;
+            end
+            if iscell(given)
+                given = [given{:}];
+            end
+            if ~isstruct(given) || ~isfield(given, 'variable') || ~isfield(given, 'kind')
+                error('did2:database:badBatch', 'StagedBindings must be a struct array with variable and kind.');
+            end
+            for k = 1:numel(given)
+                g = given(k);
+                v = g.variable;
+                field = '';
+                if isfield(g, 'field') && ~isempty(g.field)
+                    field = strtrim(char(g.field));
+                    if isempty(v)
+                        v = struct('node', '', 'name', '');
+                    end
+                end
+                if ~isstruct(v) || ~isfield(v, 'node') || ~isfield(v, 'name') || ...
+                        (isempty(field) && isempty(strtrim(char(v.node))) && isempty(strtrim(char(v.name))))
+                    error('did2:database:badBatch', ...
+                        'StagedBindings(%d).variable must be a {node, name} term (or give its field).', k);
+                end
+                kind = char(g.kind);
+                if ~any(strcmp(kind, {'new', 'widening', 'staged variable'}))
+                    error('did2:database:badBatch', ...
+                        'StagedBindings(%d).kind must be new, widening or staged variable; it is "%s".', k, kind);
+                end
+                e = struct('variable', struct('node', strtrim(char(v.node)), 'name', strtrim(char(v.name))), ...
+                    'kind', kind, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}}, ...
+                    'field', field, 'values', {{}});
+                if isfield(g, 'values') && ~isempty(g.values)
+                    u = g.values;
+                    if isstruct(u)
+                        u = num2cell(u);
+                    end
+                    for m = 1:numel(u)
+                        if ~isstruct(u{m}) || ~isfield(u{m}, 'node') || ~isfield(u{m}, 'name')
+                            error('did2:database:badBatch', 'StagedBindings(%d).values must be {node, name} terms.', k);
+                        end
+                        e.values{end+1} = struct('node', strtrim(char(u{m}.node)), 'name', strtrim(char(u{m}.name)));
+                    end
+                end
+                if isfield(g, 'value_kind') && ~isempty(g.value_kind)
+                    e.value_kind = strtrim(char(g.value_kind));
+                end
+                if isfield(g, 'class') && ~isempty(g.class)
+                    e.class = reshape(cellstr(g.class), 1, []);
+                end
+                if isfield(g, 'ontologies') && ~isempty(g.ontologies)
+                    e.ontologies = reshape(cellstr(g.ontologies), 1, []);
+                end
+                if isfield(g, 'units') && ~isempty(g.units)
+                    u = g.units;
+                    if isstruct(u)
+                        u = num2cell(u);
+                    end
+                    for m = 1:numel(u)
+                        if ~isstruct(u{m}) || ~isfield(u{m}, 'node') || ~isfield(u{m}, 'name')
+                            error('did2:database:badBatch', 'StagedBindings(%d).units must be {node, name} terms.', k);
+                        end
+                        e.units{end+1} = struct('node', strtrim(char(u{m}.node)), 'name', strtrim(char(u{m}.name)));
+                    end
+                end
+                out(end+1) = e; %#ok<AGROW>
+            end
+        end
+
+        function out = emptyBindingEntries()
+            out = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
+                'units', {}, 'ontologies', {}, 'field', {}, 'values', {});
         end
 
         function rows = emptyStagedRows()

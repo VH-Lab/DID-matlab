@@ -1,0 +1,279 @@
+function [canonicalValue, canonicalUnit, conversion] = toCanonical(value, sourceUnit, valueKind, options)
+%TOCANONICAL A number in a source unit, converted to its canonical unit through the term registry.
+%
+%   [CANONICALVALUE, CANONICALUNIT, CONVERSION] = did2.convert.toCanonical(VALUE,
+%   SOURCEUNIT, VALUEKIND) is the one unit conversion of v2 (did-schema #602;
+%   Jess Haley, 2026-12-21 [units convert through the registry]: "one
+%   conversion function in DID-matlab reads the term registry's
+%   canonical_unit and factor; the v2 writer and the migrators convert
+%   through it, keeping the source value and unit"). Nothing else holds a
+%   conversion factor: each factor is the term registry row's `factor`, and
+%   each canonical unit its `canonical_unit` (did-schema
+%   schemas/registry/did_v2_term_registry.json; [one shape for measured
+%   numbers], Jess Haley, 2026-11-17: "each unit's registry row gains
+%   canonical_unit and factor").
+%
+%   VALUE       a numeric array (any size; NaN stays NaN), or [] to ask only
+%               for the factor and the canonical unit.
+%   SOURCEUNIT  the unit VALUE is in: a term {node, name} or text. A node is
+%               looked up by node; with no node, the name is looked up as a
+%               registered name, then as a registered synonym (spacing and
+%               case ignored, as did2.schema.termIndex). A spelling the
+%               registry does not hold ('mV') is not guessed: the caller maps
+%               it to its registered term first.
+%   VALUEKIND   the value kind the number is (a value class: 'voltage',
+%               'time', 'concentration', 'humidity', ...), whose canonical
+%               field(s) and unit(s) its class's top-level `canonical` list
+%               declares; or such a list given directly, a struct array
+%               {field, unit} (for a cell whose canonical slots are not a
+%               value class's, e.g. dose.amount_per_body_mass); or '' for no
+%               kind: the unit's own canonical unit, with no field.
+%
+%   CANONICALVALUE  VALUE * factor ([] when VALUE is []).
+%   CANONICALUNIT   the registered canonical unit, a term {node, name}.
+%   CONVERSION      a struct: field (the canonical field of VALUEKIND the
+%                   value goes in; '' with no kind), factor, source_value
+%                   (VALUE, unchanged), source_unit (SOURCEUNIT as its
+%                   registered term) and reason ('' when converted).
+%
+%   THE RULE, in order:
+%     1. A source unit that IS one of the kind's canonical units converts with
+%        factor 1 into that field (a canonical unit is its own, factor 1).
+%     2. PERCENT (om:percent) converts to a fraction, factor 0.01, except
+%        where the kind's canonical unit is itself percent (rule 1: humidity's
+%        percent_relative_humidity stays percent) ([units convert through the
+%        registry]). A registry row holds one canonical_unit and percent's is
+%        itself (humidity's canonical unit; did-schema tools/check_term_registry.py
+%        R16 requires that), so this one exception is the function's, not a
+%        row's (did-schema #602). The fraction is the canonical unit of the
+%        `fraction` value kind, read from that class.
+%     3. Otherwise the registry row's canonical_unit and factor, when the
+%        canonical unit is one of the kind's canonical units.
+%
+%   REFUSALS. A unit the registry does not hold ('did2:convert:toCanonical:unknownUnit'),
+%   a registered unit whose row records no conversion (canonical_unit false:
+%   pixel, frame, ...; 'did2:convert:toCanonical:unconvertible'), a unit whose
+%   canonical unit is not one of the kind's ('did2:convert:toCanonical:wrongKind'),
+%   a kind that declares no canonical list ('did2:convert:toCanonical:noCanonical')
+%   and a schema with no term registry ('did2:convert:toCanonical:noRegistry')
+%   are errors whose message says why. Nothing is guessed.
+%   With 'OnRefusal', 'empty' a refusal is not an error: CANONICALVALUE and
+%   CANONICALUNIT are [], CONVERSION.factor is [], CONVERSION.reason says
+%   why and CONVERSION.identifier gives the error identifier above.
+%
+%   Example:
+%     [v, u, c] = did2.convert.toCanonical(250, ...
+%         did2.build.term('om:millisecond-Time', 'millisecond'), 'time');
+%     % v = 0.25, u = {om:second-Time, second}, c.field = 'seconds',
+%     % c.source_value = 250, c.source_unit = the millisecond term
+%
+%   See also did2.schema.termIndex, did2.schema.classCanonical.
+
+arguments
+    value {mustBeNumericOrLogical}
+    sourceUnit
+    valueKind = ''
+    options.OnRefusal {mustBeMember(options.OnRefusal, {'error', 'empty'})} = 'error'
+end
+
+canonicalValue = [];
+canonicalUnit = [];
+conversion = struct('field', '', 'factor', [], 'source_value', value, ...
+    'source_unit', [], 'reason', '', 'identifier', '');
+
+ix = did2.schema.termIndex();
+if ~isstruct(ix) || ~isfield(ix, 'present') || ~ix.present
+    [conversion] = refuse(conversion, options, 'noRegistry', ...
+        'the schema in use has no term registry, so no unit can be converted');
+    return;
+end
+
+% ---- the source unit's registry row ----------------------------------------
+[row, given] = registryRow(ix, sourceUnit);
+if isempty(row)
+    conversion = refuse(conversion, options, 'unknownUnit', ...
+        sprintf('unit %s is not in the term registry', given));
+    return;
+end
+conversion.source_unit = struct('node', row.node, 'name', row.name);
+
+% ---- the kind's canonical field(s) and unit(s) ------------------------------
+[canon, kindText] = kindCanonical(valueKind);
+if isempty(canon) && ~isEmptyKind(valueKind)
+    conversion = refuse(conversion, options, 'noCanonical', ...
+        sprintf('value kind %s declares no canonical field and unit', kindText));
+    return;
+end
+
+% rule 1: the source unit is one of the kind's canonical units
+hit = canonIndex(canon, row.node);
+if ~isempty(hit)
+    [canonicalValue, canonicalUnit, conversion] = converted(value, 1, ...
+        canon(hit).unit, canon(hit).field, conversion);
+    return;
+end
+
+% rule 2: percent is a fraction x0.01 unless the kind's canonical unit is percent
+if sameNode(row.node, 'om:percent')
+    fr = kindCanonical('fraction');
+    if isempty(fr)
+        conversion = refuse(conversion, options, 'noCanonical', ...
+            'value kind fraction declares no canonical unit, so a percent cannot be converted to it');
+        return;
+    end
+    target = fr(1).unit;
+    field = '';
+    if ~isEmptyKind(valueKind)
+        hit = canonIndex(canon, target.node);
+        if isempty(hit)
+            conversion = refuse(conversion, options, 'wrongKind', sprintf( ...
+                'a percent converts to a fraction (%s), which is not a canonical unit of value kind %s', ...
+                target.node, kindText));
+            return;
+        end
+        field = canon(hit).field;
+        target = canon(hit).unit;
+    end
+    [canonicalValue, canonicalUnit, conversion] = converted(value, 0.01, target, field, conversion);
+    return;
+end
+
+% rule 3: the registry row's canonical unit and factor
+if isempty(row.canonical_unit) || isempty(row.factor)
+    conversion = refuse(conversion, options, 'unconvertible', sprintf( ...
+        'the term registry records no conversion for unit %s (%s): its canonical_unit and factor are false', ...
+        row.node, row.name));
+    return;
+end
+if isEmptyKind(valueKind)
+    [canonicalValue, canonicalUnit, conversion] = converted(value, row.factor, ...
+        row.canonical_unit, '', conversion);
+    return;
+end
+hit = canonIndex(canon, row.canonical_unit.node);
+if isempty(hit)
+    conversion = refuse(conversion, options, 'wrongKind', sprintf( ...
+        'unit %s (%s) converts to %s (%s), which is not a canonical unit of value kind %s', ...
+        row.node, row.name, row.canonical_unit.node, row.canonical_unit.name, kindText));
+    return;
+end
+[canonicalValue, canonicalUnit, conversion] = converted(value, row.factor, ...
+    canon(hit).unit, canon(hit).field, conversion);
+end
+
+% ===================== helpers =============================================
+
+function [v, u, conversion] = converted(value, factor, unit, field, conversion)
+% the converted value, its canonical unit, and the record of the conversion
+if isempty(value)
+    v = [];
+else
+    v = double(value) * factor;
+end
+u = struct('node', char(unit.node), 'name', char(unit.name));
+conversion.field = char(field);
+conversion.factor = factor;
+end
+
+function conversion = refuse(conversion, options, id, why)
+% a refusal: an error, or (OnRefusal 'empty') the reason in CONVERSION
+identifier = ['did2:convert:toCanonical:' id];
+if strcmp(options.OnRefusal, 'error')
+    error(identifier, 'toCanonical: %s.', why);
+end
+conversion.reason = why;
+conversion.identifier = identifier;
+conversion.factor = [];
+end
+
+function [row, given] = registryRow(ix, unit)
+% the registered row SOURCEUNIT names: by node, else by name, else by synonym
+row = [];
+node = '';
+name = '';
+if isstruct(unit) && isscalar(unit)
+    if isfield(unit, 'node') && ~isempty(unit.node); node = strtrim(char(unit.node)); end
+    if isfield(unit, 'name') && ~isempty(unit.name); name = strtrim(char(unit.name)); end
+elseif ischar(unit) || (isstring(unit) && isscalar(unit))
+    name = strtrim(char(unit));
+end
+if ~isempty(node)
+    given = sprintf('"%s"', node);
+    key = did2.schema.curieKey(node);
+    if isKey(ix.byNode, key)
+        row = ix.byNode(key);
+    end
+    return;
+end
+given = sprintf('"%s"', name);
+if isempty(name)
+    given = '(none given)';
+    return;
+end
+key = did2.schema.termNameKey(name);
+if isKey(ix.byName, key)
+    row = ix.byName(key);
+elseif isfield(ix, 'bySynonym') && isKey(ix.bySynonym, key)
+    row = ix.bySynonym(key);
+end
+end
+
+function [canon, kindText] = kindCanonical(valueKind)
+% the kind's canonical rows as a 1xN struct array {field, unit{node, name}}
+canon = struct('field', {}, 'unit', {});
+kindText = '(none)';
+if isstruct(valueKind)
+    kindText = '(given list)';
+    rows = num2cell(reshape(valueKind, 1, []));
+else
+    if isEmptyKind(valueKind)
+        return;
+    end
+    kindText = char(valueKind);
+    try
+        c = did2.schema.cache.shared();
+        if ~c.hasClass(kindText)
+            return;
+        end
+        s = c.getClass(kindText);
+    catch
+        return;
+    end
+    if ~isstruct(s) || ~isfield(s, 'canonical') || isempty(s.canonical)
+        return;
+    end
+    rows = s.canonical;
+    if isstruct(rows)
+        rows = num2cell(reshape(rows, 1, []));
+    end
+end
+for k = 1:numel(rows)
+    r = rows{k};
+    if isstruct(r) && isfield(r, 'field') && isfield(r, 'unit') && isstruct(r.unit) ...
+            && isfield(r.unit, 'node') && ~isempty(r.unit.node)
+        nm = '';
+        if isfield(r.unit, 'name'); nm = char(r.unit.name); end
+        canon(end+1) = struct('field', char(r.field), ...
+            'unit', struct('node', char(r.unit.node), 'name', nm)); %#ok<AGROW>
+    end
+end
+end
+
+function tf = isEmptyKind(valueKind)
+tf = ~isstruct(valueKind) && (isempty(valueKind) || ...
+    ((ischar(valueKind) || isstring(valueKind)) && isempty(strtrim(char(valueKind)))));
+end
+
+function hit = canonIndex(canon, node)
+hit = [];
+for k = 1:numel(canon)
+    if sameNode(canon(k).unit.node, node)
+        hit = k;
+        return;
+    end
+end
+end
+
+function tf = sameNode(a, b)
+tf = strcmp(did2.schema.curieKey(char(a)), did2.schema.curieKey(char(b)));
+end

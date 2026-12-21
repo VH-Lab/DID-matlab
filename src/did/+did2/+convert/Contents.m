@@ -75,6 +75,9 @@
 %                          a JSON file attached as an opaque_body.
 %
 %   Shared helpers used by migrators
+%     toCanonical (the one unit conversion: a number in a source unit to its
+%     value kind's canonical unit, by the term registry's canonical_unit and
+%     factor; [units convert through the registry], did-schema #602),
 %     axisKey, axisTerm, channelType, epochIndex,
 %     ethicsJurisdiction, registeredTerm, reportNote, mintSessionDuring,
 %     stimulusPresentationSpecs (the batch's presentation settings, loaded

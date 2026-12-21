@@ -70,6 +70,12 @@ end
 if ok
     return;
 end
+if stagedUnit(variable, unitNode, unitName)
+    % a source unit a staged binding adds, while a write stages it
+    % (did2.schema.stagedScope; [bindings can be staged], Jess Haley,
+    % 2026-12-21: "another accepted source unit")
+    return;
+end
 tf = false;
 [~, varName] = termParts(row.variable);
 shown = unitNode;
@@ -140,5 +146,37 @@ function v = textOf(s, f)
 v = '';
 if isstruct(s) && isfield(s, f) && ~isempty(s.(f)) && (ischar(s.(f)) || isstring(s.(f)))
     v = strtrim(char(s.(f)));
+end
+end
+
+function ok = stagedUnit(variable, unitNode, unitName)
+ok = false;
+sc = did2.schema.stagedScope();
+if isempty(sc.bindings)
+    return;
+end
+[vNode, vName] = termParts(variable);
+for k = 1:numel(sc.bindings)
+    b = sc.bindings(k);
+    [bNode, bName] = termParts(b.variable);
+    if ~isempty(vNode) && ~isempty(bNode)
+        same = strcmp(did2.schema.curieKey(vNode), did2.schema.curieKey(bNode));
+    else
+        same = isempty(bNode) && strcmp(vName, bName);
+    end
+    if ~same
+        continue;
+    end
+    for m = 1:numel(b.units)
+        [uNode, uName] = termParts(b.units{m});
+        if ~isempty(unitNode)
+            ok = ~isempty(uNode) && strcmp(did2.schema.curieKey(uNode), did2.schema.curieKey(unitNode));
+        else
+            ok = strcmpi(uName, unitName);
+        end
+        if ok
+            return;
+        end
+    end
 end
 end
