@@ -92,7 +92,11 @@ classdef sqlitedb < handle
     %   docs/plans/did_v2_writer_spec.md section 7.3). createRelease refuses
     %   while a current, not retracted v2 document holds a staged term
     %   ({node: "", name: <label>}; stagedTermsInUse lists them; [v2 writer
-    %   design], Jess Haley, 2026-12-18; writer spec section 10).
+    %   design], Jess Haley, 2026-12-18; writer spec section 10). The
+    %   staged-term list (`staged_terms`: label, definition, optional
+    %   ontology and node, who staged it, when, and its resolution) is
+    %   written by commitBatch's 'StagedTerms' and 'ResolvedTerms' and read
+    %   by stagedTerms; it is database state, not a v2 document.
     %
     %   THE COMMIT LOG (did-schema docs/plans/did_v2_go_forward_class_audit.md,
     %   Jess Haley, 2026-12-21 [every write records its provenance]): "every
@@ -1572,6 +1576,29 @@ classdef sqlitedb < handle
             %   one `commit_writes` row per version written; REPORT.commit_id
             %   names it ('' when nothing was written). Any other field is
             %   did2:database:badBatch.
+            %
+            %   'StagedTerms' (a struct array or table: `label`, `definition`,
+            %   optionally `ontology`, `node`; did-schema
+            %   docs/plans/did_v2_writer_spec.md section 10, [v2 writer
+            %   design], Jess Haley, 2026-12-18: "terms not in the registry
+            %   may be staged (label + definition)"): the staged terms the
+            %   batch's documents use. They go on the database's staged-term
+            %   list (`staged_terms`; stagedTerms reads it) in the same
+            %   transaction, with who staged them (Provenance.by), when, and
+            %   the commit. A label already on the list keeps its row (the
+            %   first staging); one staged again with a DIFFERENT definition
+            %   is refused (did2:database:stagedTermDiffers, list 'staged'),
+            %   since a staged term is written as {node: "", name: <label>}
+            %   and two meanings under one label could not be told apart. A
+            %   label staged again after it was resolved is open again.
+            %   'ResolvedTerms' (a struct array or table: `label`, `node`):
+            %   staged terms this batch resolves (the writer's
+            %   resolveStagedTerms); each row is marked resolved, with the
+            %   node, when and the commit. A label not on the list is refused
+            %   (did2:database:noSuchStagedTerm, list 'resolved'). Either
+            %   list malformed is did2:database:badBatch. A batch that writes
+            %   no version but stages or resolves terms still writes the list
+            %   rows (and no commit row).
             arguments
                 obj
                 adds = {}
@@ -1579,6 +1606,8 @@ classdef sqlitedb < handle
                 retracts = []
                 opts.Validate (1,1) logical = true
                 opts.Provenance (1,1) struct = struct()
+                opts.StagedTerms = []
+                opts.ResolvedTerms = []
             end
             obj.ensureConnection();
             if isempty(adds)
@@ -1587,6 +1616,10 @@ classdef sqlitedb < handle
                 addList = obj.normaliseDocList(adds);
             end
             prov = did2.database.sqlitedb.provenanceRow(opts.Provenance);
+            staged = did2.database.sqlitedb.termEntries(opts.StagedTerms, 'StagedTerms', ...
+                {'label', 'definition'}, {'ontology', 'node'});
+            resolved = did2.database.sqlitedb.termEntries(opts.ResolvedTerms, 'ResolvedTerms', ...
+                {'label', 'node'}, {});
             ups = did2.database.sqlitedb.batchEntries(updates, 'doc', 'UPDATES');
             rets = did2.database.sqlitedb.batchEntries(retracts, 'id', 'RETRACTS');
             report = struct('adds', numel(addList), 'updates', numel(ups), ...
@@ -1641,11 +1674,24 @@ classdef sqlitedb < handle
                     report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('retract', k, id, err);
                 end
             end
+            report.refusals = [report.refusals, obj.stagedTermRefusals(staged, resolved)];
             if ~isempty(report.refusals)
                 return;
             end
             total = numel(addList) + numel(vers);
             if total == 0
+                if ~isempty(staged) || ~isempty(resolved)
+                    % only the staged-term list changes: its own transaction
+                    mksqlite(obj.dbid, 'BEGIN');
+                    try
+                        obj.writeStagedTerms(staged, resolved, prov.by, '');
+                        mksqlite(obj.dbid, 'COMMIT');
+                    catch err
+                        try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
+                        report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('batch', 0, '', err);
+                        return;
+                    end
+                end
                 report.committed = true;   % nothing to write; nothing refused
                 return;
             end
@@ -1720,6 +1766,7 @@ classdef sqlitedb < handle
                 % records its provenance], Jess Haley, 2026-12-21)
                 where = {'batch', 0, ''};
                 commitId = obj.logCommit(prov, written);
+                obj.writeStagedTerms(staged, resolved, prov.by, commitId);
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -1905,6 +1952,47 @@ classdef sqlitedb < handle
             report = struct('documents', double(n(1).n), 'scanned', double(ns(1).n), ...
                 'retracted', double(nr(1).n), 'v1_not_scanned', double(nv1(1).n), ...
                 'uses', uses, 'terms', terms);
+        end
+
+        function report = stagedTerms(obj)
+            % stagedTerms - the database's staged-term list (did-schema
+            % docs/plans/did_v2_writer_spec.md section 10: "The database
+            % keeps a list of the staged terms in use: label, definition,
+            % optional ontology and node, the field paths that use it, who
+            % staged it and when. This list is database state, not a v2
+            % document").
+            %
+            %   REPORT = db.stagedTerms() reads the list commitBatch's
+            %   'StagedTerms' and 'ResolvedTerms' write. Denominators first:
+            %     listed    how many labels are on the list
+            %     open      how many are not resolved
+            %     resolved  how many are resolved
+            %     terms     struct array, one per label, in the order staged:
+            %               `label`, `definition`, `ontology`, `node` (the
+            %               candidate CURIE the stager gave; '' when none),
+            %               `staged_by`, `staged_at`, `commit_id` (the commit
+            %               that first staged it; '' when none), and
+            %               `resolved_node`, `resolved_at`,
+            %               `resolved_commit_id` ('' while open)
+            %   The field paths that use a term, and how many current
+            %   documents do, are read from the documents themselves
+            %   (stagedTermsInUse), not kept here, so they cannot go stale.
+            obj.ensureConnection();
+            r = mksqlite(obj.dbid, ['SELECT label, definition, ontology, node, staged_by, ' ...
+                'staged_at, commit_id, resolved_node, resolved_at, resolved_commit_id ' ...
+                'FROM staged_terms ORDER BY rowid ASC']);
+            terms = did2.database.sqlitedb.emptyStagedRows();
+            for k = 1:numel(r)
+                txt = @(x) char(did2.database.sqlitedb.fieldOr(r(k), x, ''));
+                terms(end+1) = struct('label', txt('label'), 'definition', txt('definition'), ...
+                    'ontology', txt('ontology'), 'node', txt('node'), 'staged_by', txt('staged_by'), ...
+                    'staged_at', txt('staged_at'), 'commit_id', txt('commit_id'), ...
+                    'resolved_node', txt('resolved_node'), 'resolved_at', txt('resolved_at'), ...
+                    'resolved_commit_id', txt('resolved_commit_id')); %#ok<AGROW>
+            end
+            nResolved = sum(~cellfun(@isempty, {terms.resolved_node}));
+            report = struct('listed', numel(terms), 'open', numel(terms) - nResolved, ...
+                'resolved', nResolved, 'terms', terms);
         end
 
         function report = createRelease(obj, name, opts)
@@ -3573,6 +3661,62 @@ classdef sqlitedb < handle
                 'commit_id TEXT NOT NULL REFERENCES commits(commit_id), ' ...
                 'operation TEXT NOT NULL, PRIMARY KEY (id, version))']);
             mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS commit_writes_commit ON commit_writes(commit_id)');
+            % THE STAGED-TERM LIST (did-schema docs/plans/did_v2_writer_spec.md
+            % section 10): one row per staged label; database state, not a
+            % v2 document
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS staged_terms (' ...
+                'label TEXT PRIMARY KEY, definition TEXT NOT NULL, ontology TEXT, node TEXT, ' ...
+                'staged_by TEXT, staged_at TEXT NOT NULL, commit_id TEXT, ' ...
+                'resolved_node TEXT, resolved_at TEXT, resolved_commit_id TEXT)']);
+        end
+
+        function refusals = stagedTermRefusals(obj, staged, resolved)
+            % commitBatch's checks of its StagedTerms and ResolvedTerms
+            % against the staged-term list, before anything is written
+            refusals = struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {});
+            for k = 1:numel(staged)
+                r = mksqlite(obj.dbid, 'SELECT definition FROM staged_terms WHERE label = ?', staged(k).label);
+                if ~isempty(r) && ~strcmp(strtrim(char(r(1).definition)), staged(k).definition)
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('staged', k, staged(k).label, ...
+                        MException('did2:database:stagedTermDiffers', ...
+                        ['"%s" is already staged here with another definition ("%s"); a staged ' ...
+                         'term is written by its label alone, so one label holds one meaning. ' ...
+                         'Use that definition, or stage the new meaning under another label.'], ...
+                        staged(k).label, strtrim(char(r(1).definition)))); %#ok<AGROW>
+                end
+            end
+            for k = 1:numel(resolved)
+                r = mksqlite(obj.dbid, 'SELECT 1 AS hit FROM staged_terms WHERE label = ?', resolved(k).label);
+                if isempty(r)
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('resolved', k, resolved(k).label, ...
+                        MException('did2:database:noSuchStagedTerm', ...
+                        '"%s" is not on this database''s staged-term list.', resolved(k).label)); %#ok<AGROW>
+                end
+            end
+        end
+
+        function writeStagedTerms(obj, staged, resolved, by, commitId)
+            % the staged-term list rows of one commitBatch, inside its
+            % transaction (checked by stagedTermRefusals first)
+            at = did2.database.sqlitedb.utcNow();
+            for k = 1:numel(staged)
+                t = staged(k);
+                r = mksqlite(obj.dbid, 'SELECT resolved_node FROM staged_terms WHERE label = ?', t.label);
+                if isempty(r)
+                    mksqlite(obj.dbid, ['INSERT INTO staged_terms(label, definition, ontology, node, ' ...
+                        'staged_by, staged_at, commit_id) VALUES(?, ?, ?, ?, ?, ?, ?)'], ...
+                        t.label, t.definition, t.ontology, t.node, char(by), at, char(commitId));
+                elseif ~isempty(did2.database.sqlitedb.fieldOr(r(1), 'resolved_node', ''))
+                    % staged again after it was resolved: open again
+                    mksqlite(obj.dbid, ['UPDATE staged_terms SET resolved_node = NULL, ' ...
+                        'resolved_at = NULL, resolved_commit_id = NULL WHERE label = ?'], t.label);
+                end
+            end
+            for k = 1:numel(resolved)
+                mksqlite(obj.dbid, ['UPDATE staged_terms SET resolved_node = ?, resolved_at = ?, ' ...
+                    'resolved_commit_id = ? WHERE label = ?'], resolved(k).node, at, ...
+                    char(commitId), resolved(k).label);
+            end
         end
 
         function commitId = logCommit(obj, prov, written)
@@ -4776,6 +4920,62 @@ classdef sqlitedb < handle
             rows = struct('commit_id', {}, 'committed_at', {}, 'by', {}, 'software', {}, ...
                 'software_version', {}, 'input_name', {}, 'input_sha256', {}, 'call', {}, ...
                 'notes', {}, 'versions', {}, 'written', {});
+        end
+
+        function rows = emptyStagedRows()
+            rows = struct('label', {}, 'definition', {}, 'ontology', {}, 'node', {}, ...
+                'staged_by', {}, 'staged_at', {}, 'commit_id', {}, 'resolved_node', {}, ...
+                'resolved_at', {}, 'resolved_commit_id', {});
+        end
+
+        function out = termEntries(given, what, required, optional)
+            % commitBatch's StagedTerms or ResolvedTerms as a struct array
+            % with every REQUIRED and OPTIONAL field as trimmed text (''
+            % when an optional one is absent); did2:database:badBatch when
+            % a required one is missing or blank, or a field is not text.
+            % A label given twice is kept once.
+            names = [required, optional];
+            out = cell2struct(cell(numel(names), 0), names, 1);
+            out = reshape(out, 1, 0);
+            if isempty(given)
+                return;
+            end
+            if isa(given, 'table')
+                given = table2struct(given);
+            end
+            if iscell(given)
+                given = [given{:}];
+            end
+            if ~isstruct(given)
+                error('did2:database:badBatch', '%s must be a struct array or a table.', what);
+            end
+            for k = 1:numel(given)
+                e = cell2struct(repmat({''}, numel(names), 1), names, 1);
+                for f = 1:numel(names)
+                    if ~isfield(given(k), names{f})
+                        continue;
+                    end
+                    v = given(k).(names{f});
+                    if isstring(v)
+                        v = char(v);
+                    end
+                    if isempty(v)
+                        v = '';
+                    end
+                    if ~(ischar(v) && (isempty(v) || isrow(v)))
+                        error('did2:database:badBatch', '%s(%d).%s must be text.', what, k, names{f});
+                    end
+                    e.(names{f}) = strtrim(v);
+                end
+                for f = 1:numel(required)
+                    if isempty(e.(required{f}))
+                        error('did2:database:badBatch', '%s(%d) needs a %s.', what, k, required{f});
+                    end
+                end
+                if ~any(strcmp({out.label}, e.label))
+                    out(end+1) = e; %#ok<AGROW>
+                end
+            end
         end
 
         function p = provSummary(commits)
