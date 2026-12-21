@@ -17,6 +17,11 @@ function tests = testToCanonical
 %   one exactly, so moving the conversion to the registry changes no
 %   migrated value.
 %
+%   THE DOSE UNITS ([dose units are registered], Jess Haley, 2026-12-21): the
+%   spellings jDoseValue converted with its own table are registry synonyms
+%   whose rows give the same factors; those tests are skipped (assumption) on
+%   a did-schema whose registry predates the rows.
+%
 %   UNVERIFIED: written without MATLAB (none in the authoring environment).
 %
 %   Run with:  results = runtests('did2.unittest.testToCanonical');
@@ -204,4 +209,67 @@ for k = 1:size(F, 1)
     verifyEqual(testCase, c.factor, F{k, 3}, sprintf('%s: the registry''s factor is the migrator''s', F{k, 1}));
     verifyEqual(testCase, c.field, F{k, 4}, F{k, 1});
 end
+end
+
+% ---- the dose units ([dose units are registered], Jess Haley, 2026-12-21) ---------------
+
+function testTheDoseSpellingsAreTheRegistrys(testCase)
+% every spelling jDoseValue's own table held until 2026-12-21, with that
+% table's factor, now a registered synonym whose row gives the same factor;
+% skipped on a did-schema whose registry predates the rows (did-schema #602)
+assumeRegistryHolds(testCase, 'om:millimole');
+mu = char(181);
+% spelling, canonical unit node, factor jDoseValue held
+D = { ...
+    'mg/kg',      'om:gramPerGram',           1e-6; ...
+    'g/kg',       'om:gramPerGram',           1e-3; ...
+    'ug/kg',      'om:gramPerGram',           1e-9; ...
+    [mu 'g/kg'],  'om:gramPerGram',           1e-9; ...
+    'ng/kg',      'om:gramPerGram',           1e-12; ...
+    'mL/kg',      'om:cubicMetrePerKilogram', 1e-6; ...
+    'ml/kg',      'om:cubicMetrePerKilogram', 1e-6; ...
+    'uL/kg',      'om:cubicMetrePerKilogram', 1e-9; ...
+    'ul/kg',      'om:cubicMetrePerKilogram', 1e-9; ...
+    'uL/g',       'om:cubicMetrePerKilogram', 1e-6; ...
+    'ul/g',       'om:cubicMetrePerKilogram', 1e-6; ...
+    'mol/kg',     'NCIT:C68893',              1e-3; ...
+    'mmol/kg',    'NCIT:C68893',              1e-6; ...
+    'mol',        'om:mole',                  1; ...
+    'mmol',       'om:mole',                  1e-3; ...
+    'umol',       'om:mole',                  1e-6; ...
+    [mu 'mol'],   'om:mole',                  1e-6; ...
+    'nmol',       'om:mole',                  1e-9; ...
+    'pmol',       'om:mole',                  1e-12};
+for k = 1:size(D, 1)
+    [v, u, c] = did2.convert.toCanonical(2, D{k, 1}, '');
+    verifyEqual(testCase, u.node, D{k, 2}, D{k, 1});
+    verifyEqual(testCase, c.factor, D{k, 3}, D{k, 1});
+    verifyEqual(testCase, v, 2 * D{k, 3}, D{k, 1});
+    verifyNotEmpty(testCase, c.source_unit.node, [D{k, 1} ': the spelling reads as its registered term']);
+end
+end
+
+function testTheDoseCanonicalUnitsAreTheirOwn(testCase)
+assumeRegistryHolds(testCase, 'om:cubicMetrePerKilogram');
+for n = {'om:cubicMetrePerKilogram', 'NCIT:C68893'}
+    [~, u, c] = did2.convert.toCanonical([], did2.build.term(n{1}, ''), '');
+    verifyEqual(testCase, u.node, n{1});
+    verifyEqual(testCase, c.factor, 1);
+end
+end
+
+function testUOFractionIsAFractionOfOne(testCase)
+% UO:0000191 "fraction" converts to the fraction kind's om:one, factor 1
+assumeRegistryHolds(testCase, 'om:cubicMetrePerKilogram');   % the same did-schema change
+[v, u, c] = did2.convert.toCanonical(0.25, did2.build.term('UO:0000191', 'fraction'), 'fraction');
+verifyEqual(testCase, v, 0.25);
+verifyEqual(testCase, u.node, 'om:one');
+verifyEqual(testCase, c.field, 'fraction');
+verifyEqual(testCase, c.factor, 1);
+end
+
+function assumeRegistryHolds(testCase, node)
+ix = did2.schema.termIndex();
+assumeTrue(testCase, isKey(ix.byNode, did2.schema.curieKey(node)), ...
+    sprintf('the term registry in use predates %s (did-schema #602)', node));
 end

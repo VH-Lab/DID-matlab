@@ -76,11 +76,12 @@ function [value, chemicals, conflicts, ingredientRows, placeholders, gaps] = jDo
 gaps = struct('field', {}, 'reason', {});
 hits = [];
 slots = {};
+registeredUnits = {};   % per hit: the unit's registered term, or [] (amountSlot)
 kindOnly = [];          % rows stating an amount UNIT but no number
 kindSlots = {};
 for k = 1:numel(chemicals)
     c = chemicals(k);
-    [slot, canon, factor] = amountSlot(c.source_unit);
+    [slot, canon, factor, registered] = amountSlot(c.source_unit);
     if isempty(slot)
         continue;
     end
@@ -91,6 +92,7 @@ for k = 1:numel(chemicals)
     end
     hits(end+1) = k; %#ok<AGROW>
     slots(end+1, :) = {slot, canon, factor}; %#ok<AGROW>
+    registeredUnits{end+1} = registered; %#ok<AGROW>
 end
 
 conflicts = {};
@@ -129,7 +131,7 @@ if ~isempty(hits) || ~isempty(ingredientRows)
         end
         % source_numeric in the new numeric shape (did2.build.sourceNumericField)
         q.(did2.build.sourceNumericField()) = sv;
-        q.source_unit = unitTerm(c.source_unit);
+        q.source_unit = unitTerm(c.source_unit, registeredUnits{i});
         chemicals(k).source_value = [];
         chemicals(k).source_unit = [];
         if strcmp(slot, 'amount_per_body_mass') && isVehicle(c.substance)
@@ -220,9 +222,27 @@ g = struct('field', did2.build.gapPath('dose.value', 'dose'), 'reason', ...
     'the source states no amount given, nor what kind of amount');
 end
 
-function [slot, canon, factor] = amountSlot(unit)
+function [slot, canon, factor, registered] = amountSlot(unit)
 % The dose slot an amount unit fills, its canonical field and the factor
-% into it ([] when the unit is an amount but this table cannot convert it).
+% into it ([] when the unit is an amount but its factor is not known), and
+% REGISTERED, the unit's registered term when the term registry resolved it
+% ([] otherwise).
+%
+% EVERY FACTOR IS THE REGISTRY'S (did2.convert.toCanonical; did-schema #602:
+% [units convert through the registry] and [dose units are registered], Jess
+% Haley, 2026-12-21). An amount per body mass or a substance amount is a unit
+% the registry holds -- by node, by its registered name, or by a registered
+% synonym (the v1 spellings g/kg, mg/kg, ug/kg, ng/kg, mL/kg, uL/kg, uL/g,
+% mol/kg, mmol/kg, mol, mmol, umol, nmol, pmol, ...) -- and the registry
+% row's canonical unit says which slot it fills:
+%   gram per gram               amount_per_body_mass.grams_per_gram
+%   cubic metre per kilogram    amount_per_body_mass.liters_per_gram (1 m3/kg = 1 L/g)
+%   mole per gram               amount_per_body_mass.moles_per_gram
+%   mole                        substance_amount.moles
+% A mass or a volume takes jSourceUnit's spellings (below), whose factors are
+% the registry's too. A count is a number of things, not a unit: 'count' /
+% 'counts' fill `count` as they are.
+registered = [];
 slot = ''; canon = ''; factor = [];
 spelling = '';
 if isstruct(unit) && ~isempty(unit) && isfield(unit, 'name')
@@ -230,93 +250,53 @@ if isstruct(unit) && ~isempty(unit) && isfield(unit, 'name')
 elseif ischar(unit) || isstring(unit)
     spelling = strtrim(char(unit));
 end
-% a unit given by a registered node reads as its spelling: the migrator writes
-% SNOMEDCT:396163008 under the registry's name "Milligram/kilogram (qualifier
-% value)" once it is registered ([fixture terms F21-F26] F25, Jess Haley,
-% 2026-12-01), which is v1's mg/kg
-if isMgPerKg(unit)
-    spelling = 'mg/kg';
+if any(strcmp(spelling, {'count', 'counts'}))
+    slot = 'count'; canon = 'count'; factor = 1;
+    return;
+end
+% the unit as given (a node is looked up by node), then its spelling alone
+tries = {};
+if isstruct(unit) && ~isempty(unit) && isfield(unit, 'node') && ~isempty(unit.node)
+    tries{end+1} = struct('node', char(unit.node), 'name', spelling);
+end
+if ~isempty(spelling)
+    tries{end+1} = spelling;
+end
+% canonical unit node -> slot, canonical field
+BYCANON = { ...
+    'om:gramPerGram',           'amount_per_body_mass', 'grams_per_gram'; ...
+    'om:cubicMetrePerKilogram', 'amount_per_body_mass', 'liters_per_gram'; ...
+    'NCIT:C68893',              'amount_per_body_mass', 'moles_per_gram'; ...
+    'om:mole',                  'substance_amount',     'moles'};
+for t = 1:numel(tries)
+    [~, cu, c] = did2.convert.toCanonical([], tries{t}, '', 'OnRefusal', 'empty');
+    if isempty(c.factor)
+        continue;
+    end
+    hit = find(strcmp(did2.schema.curieKey(cu.node), ...
+        cellfun(@did2.schema.curieKey, BYCANON(:, 1), 'UniformOutput', false)), 1);
+    if isempty(hit)
+        break;   % a registered unit of another kind: a mass or volume, below
+    end
+    % a concentration's own canonical unit (gram per gram, a w/w fraction) is
+    % what a formulation is made of, not an amount given: it stays on its
+    % ingredient entry, as before the registry held the dose units
+    [~, cc, k] = did2.convert.toCanonical([], c.source_unit, 'concentration', 'OnRefusal', 'empty');
+    if ~isempty(k.factor) && strcmp(did2.schema.curieKey(cc.node), did2.schema.curieKey(c.source_unit.node))
+        break;
+    end
+    [slot, canon] = BYCANON{hit, 2:3};
+    factor = c.factor;
+    registered = c.source_unit;
+    return;
 end
 if isempty(spelling); return; end
-mu = char(181);
-% THE FACTORS ARE THE REGISTRY'S where the spelling's unit is registered
-% (did2.convert.toCanonical; did-schema #602, [units convert through the
-% registry], Jess Haley, 2026-12-21): a row naming a registered node takes its
-% factor from that node's registry row. A row with node '' names a unit the
-% term registry does not hold (and its canonical slot, liters_per_gram or
-% moles_per_gram, has no registered unit either), so its factor is still
-% this table's, as before: registering those units is a registry choice
-% (T19) the migrator does not make (did-schema #602; no v1 writer or
-% fixture writes these spellings).
-% per body mass: spelling, canonical field, registered node, factor when the node is ''
-P = { ...
-    'mg/kg',        'grams_per_gram',  'SNOMEDCT:396163008', []; ...
-    'g/kg',         'grams_per_gram',  '', 1e-3; ...
-    'ug/kg',        'grams_per_gram',  '', 1e-9; ...
-    [mu 'g/kg'],    'grams_per_gram',  '', 1e-9; ...
-    'ng/kg',        'grams_per_gram',  '', 1e-12; ...
-    'mL/kg',        'liters_per_gram', '', 1e-6; ...
-    'ml/kg',        'liters_per_gram', '', 1e-6; ...
-    'uL/kg',        'liters_per_gram', '', 1e-9; ...
-    'ul/kg',        'liters_per_gram', '', 1e-9; ...
-    'uL/g',         'liters_per_gram', '', 1e-6; ...
-    'ul/g',         'liters_per_gram', '', 1e-6; ...
-    'mol/kg',       'moles_per_gram',  '', 1e-3; ...
-    'mmol/kg',      'moles_per_gram',  '', 1e-6};
-hit = find(strcmp(P(:, 1), spelling), 1);
-if ~isempty(hit)
-    slot = 'amount_per_body_mass';
-    canon = P{hit, 2};
-    if isempty(P{hit, 3})
-        factor = P{hit, 4};
-    else
-        % amount_per_body_mass's grams_per_gram is in gram per gram, the
-        % registered canonical unit of mg/kg's row
-        perMass = struct('field', 'grams_per_gram', ...
-            'unit', struct('node', 'om:gramPerGram', 'name', 'gram per gram'));
-        factor = registryFactor(P{hit, 3}, perMass, canon);
-    end
-    return;
-end
-% substance amount and count: spelling, slot, canonical field, registered
-% node, factor when the node is '' (a count is a number of things, no unit)
-Q = { ...
-    'mol',          'substance_amount', 'moles', 'om:mole', []; ...
-    'mmol',         'substance_amount', 'moles', '', 1e-3; ...
-    'umol',         'substance_amount', 'moles', '', 1e-6; ...
-    [mu 'mol'],     'substance_amount', 'moles', '', 1e-6; ...
-    'nmol',         'substance_amount', 'moles', '', 1e-9; ...
-    'pmol',         'substance_amount', 'moles', '', 1e-12; ...
-    'count',        'count',            'count', '', 1; ...
-    'counts',       'count',            'count', '', 1};
-hit = find(strcmp(Q(:, 1), spelling), 1);
-if ~isempty(hit)
-    [slot, canon] = Q{hit, 2:3};
-    if isempty(Q{hit, 4})
-        factor = Q{hit, 5};
-    else
-        factor = registryFactor(Q{hit, 4}, slot, canon);
-    end
-    return;
-end
 [~, f, kind] = jSourceUnit(spelling);
 switch kind
     case 'mass'
         slot = 'mass'; canon = 'grams'; factor = f;
     case 'volume'
         slot = 'volume'; canon = 'liters'; factor = f;
-end
-end
-
-function factor = registryFactor(node, valueKind, canon)
-% The registry's factor from NODE into VALUEKIND's canonical field CANON
-% (did2.convert.toCanonical), or [] when the registry in use cannot convert it
-% (the caller then writes no canonical value: header).
-[~, ~, c] = did2.convert.toCanonical([], struct('node', node, 'name', ''), ...
-    valueKind, 'OnRefusal', 'empty');
-factor = [];
-if ~isempty(c.factor) && strcmp(c.field, canon)
-    factor = c.factor;
 end
 end
 
@@ -367,9 +347,13 @@ elseif ischar(unit) || isstring(unit)
 end
 end
 
-function t = unitTerm(unit)
+function t = unitTerm(unit, registered)
+% the source unit as written: a term as given; a spelling as its registered
+% term when the registry resolved it (amountSlot), else as jSourceUnit maps it
 if isstruct(unit)
     t = unit;
+elseif ~isempty(registered)
+    t = registered;
 else
     t = jSourceUnit(unit);
 end
