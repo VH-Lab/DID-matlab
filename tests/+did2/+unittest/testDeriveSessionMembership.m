@@ -686,6 +686,266 @@ again = did2.database.deriveSessionMembership(docs, passes(), presetFrom(rows, d
 verifyEqual(testCase, sort(keysOf(again)), {'MF|S1|epoch'});
 end
 
+function testAnEpochAndAStudyAreUnitsWithTheirStatements(testCase)
+% [the four experimental units], [time places statements, participation
+% places entities] (Jess Haley, 2026-12-22; VH-Lab/DID-matlab#726): a
+% statement is in the unit its time is framed by. E1 is an epoch of S1, and
+% S1 is part of the study ST. The time TE is framed by E1, the observation
+% OE is timed by TE and names M2, A2 is an assertion about M2 and B2 a body
+% owned by OE: each is in E1 (UNITS), and in S1 (ROWS, as before). The
+% session S1 is in ST (VIA is_part_of), the study in itself, the epoch in
+% itself. The upward closure is not stored: OE has no ST row.
+docs = unitGraph();
+[rows, report, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+u = unitKeys(units);
+verifyTrue(testCase, any(strcmp(u, 'E1|E1|epoch')), 'an epoch is in itself');
+verifyTrue(testCase, any(strcmp(u, 'ST|ST|study')), 'a study is in itself');
+verifyTrue(testCase, any(strcmp(u, 'S1|ST|is_part_of')), 'a session part of a study');
+verifyTrue(testCase, any(strcmp(u, 'TE|E1|frame')), 'a time framed by an epoch');
+verifyTrue(testCase, any(strcmp(u, 'OE|E1|time_reference')), 'a statement timed by it');
+verifyTrue(testCase, any(strcmp(u, 'M2|E1|interaction')), 'the entity it names');
+verifyTrue(testCase, any(strcmp(u, 'A2|E1|entity')), 'an assertion follows its entity');
+verifyTrue(testCase, any(strcmp(u, 'B2|E1|owner')), 'a body follows its owner');
+verifyFalse(testCase, any(startsWith(u, 'OE|ST|')), ...
+    'the upward closure is computed when it is read, never stored');
+got = keysOf(rows);
+verifyTrue(testCase, any(strcmp(got, 'OE|S1|time_reference')), 'the session, as before');
+verifyTrue(testCase, any(strcmp(got, 'M2|S1|interaction')), 'the session, as before');
+verifyEqual(testCase, report.unit_rows, numel(units.unit_id), 'the denominator of the units');
+verifyEqual(testCase, report.study_frames, 0);
+end
+
+function testBeingInASessionPutsADocumentInNoEpochOfIt(testCase)
+% [time places statements, participation places entities]: "membership
+% passes upward only (epoch to session to study to dataset): being in a
+% session does not put a document in each of its epochs". OS is framed by
+% the session S1, which has the epoch E1; OS and the entity MS it names are
+% in S1 and in no epoch
+docs = unitGraph();
+[rows, ~, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+u = unitKeys(units);
+verifyFalse(testCase, any(startsWith(u, 'OS|')), 'a session-framed statement is in no epoch');
+verifyFalse(testCase, any(startsWith(u, 'MS|')), 'nor the entity it names');
+verifyFalse(testCase, any(startsWith(u, 'TS|')), 'nor its time');
+got = keysOf(rows);
+verifyTrue(testCase, any(strcmp(got, 'OS|S1|time_reference')));
+verifyTrue(testCase, any(strcmp(got, 'MS|S1|interaction')));
+end
+
+function testAnEntityParticipatesInAnEpoch(testCase)
+% [time places statements, participation places entities]: "`participates
+% in` a session or an epoch, for any entity"; "an entity may participate
+% directly in an epoch". PE participates in E1: it is in E1 (UNITS) and,
+% upward, in E1's session S1 (ROWS), VIA participates_in. PX participates
+% in nothing that is a unit (the group G) and is in nothing; PN has no
+% relation and is in nothing
+pin = struct('node', 'RO:0000056', 'name', 'participates in');
+docs = [unitGraph(), ...
+    fact('PE', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('PEp', {'directed_relation', 'relation', 'base'}, {'child_id', 'PE', 'parent_id', 'E1'}, 'relation', pin), ...
+    fact('GX', {'entity', 'base'}, {}, 'type', term('NCIT:C43359')), ...
+    fact('PX', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('PXp', {'directed_relation', 'relation', 'base'}, {'child_id', 'PX', 'parent_id', 'GX'}, 'relation', pin), ...
+    fact('PN', {'entity', 'base'}, {}, 'type', term('COB:0001300'))];
+[rows, ~, deps, units] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+u = unitKeys(units);
+got = keysOf(rows);
+verifyEqual(testCase, sort(u(startsWith(u, 'PE|'))), {'PE|E1|participates_in'});
+verifyEqual(testCase, sort(got(startsWith(got, 'PE|'))), {'PE|S1|participates_in'}, ...
+    'membership passes upward, to the epoch''s session');
+verifyTrue(testCase, any(strcmp(u, 'PEp|E1|relation_untimed')), 'the relation follows its ends');
+verifyFalse(testCase, any(startsWith([u; got], 'PX|')), 'a group is not a unit one participates in');
+verifyFalse(testCase, any(startsWith([u; got], 'PN|')), 'nothing places it');
+verifyTrue(testCase, any(strcmp(deps.dep(strcmp(deps.document_id, 'PE')), 'PEp')), ...
+    'the entity read its relation');
+% the same without stated membership: an epoch places nothing, as before
+[rows, ~, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], false);
+verifyEmpty(testCase, units.unit_id);
+verifyFalse(testCase, any(strcmp(rows.document_id, 'PE')));
+end
+
+function testAStudysSubjectIsInTheStudyWithNoSession(testCase)
+% [time places statements, participation places entities]: "a study's
+% 'has participant'" places a subject in the study, and "a subject may be
+% in a study with no session". The study ST (child) has participant SU (the
+% parent); SU is in ST (VIA has_participant) and in no session: being in a
+% study puts it in none of the study's sessions (S1 is part of ST). AU, an
+% assertion about SU, follows it. SN, a subject a group's has participant
+% names, is in nothing.
+hp = term('RO:0000057');
+docs = [unitGraph(), ...
+    fact('SU', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('SUh', {'directed_relation', 'relation', 'base'}, {'child_id', 'ST', 'parent_id', 'SU'}, 'relation', hp), ...
+    fact('AU', {'assertion', 'statement', 'base'}, {'entity_id', 'SU'}), ...
+    fact('GH', {'entity', 'base'}, {}, 'type', term('NCIT:C43359')), ...
+    fact('SN', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('SNh', {'directed_relation', 'relation', 'base'}, {'child_id', 'GH', 'parent_id', 'SN'}, 'relation', hp)];
+[rows, report, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+u = unitKeys(units);
+got = keysOf(rows);
+verifyEqual(testCase, sort(u(startsWith(u, 'SU|'))), {'SU|ST|has_participant'});
+verifyFalse(testCase, any(startsWith(got, 'SU|')), 'in the study, in no session of it');
+verifyEqual(testCase, sort(u(startsWith(u, 'AU|'))), {'AU|ST|entity'});
+verifyFalse(testCase, any(startsWith([u; got], 'SN|')), 'only a study places by has participant');
+verifyTrue(testCase, report.unit_only >= 2, 'SU and AU are in a unit and no session');
+% derived incrementally, the others preset with their sessions and units
+for one = {'SU', 'AU'}
+    [again, ~, ~, au] = did2.database.deriveSessionMembership(docs, passes(), ...
+        presetFrom(rows, docs, one), true, [], presetUnitsFrom(units, docs, one));
+    verifyEmpty(testCase, again.document_id);
+    verifyEqual(testCase, sort(unitKeys(au)), sort(u(startsWith(u, [one{1} '|']))), one{1});
+end
+end
+
+function testAStatementFramedByAStudyIsInTheStudy(testCase)
+% [time places statements, participation places entities]: "a statement's
+% time may be framed by a study". TQ is framed by the study ST; MQ, timed by
+% TQ, is in ST and no session, and so is the entity it names (MQE, which is
+% then walked as before: it has no relation and stays in no session). Such
+% a frame was `unresolved` before; it is a `study_frames` count now. Without
+% stated membership it is unresolved, as before.
+docs = [unitGraph(), ...
+    fact('TQ', {'time_reference', 'base'}, {'frame_id', 'ST'}, 'timeValue', dates('2024-01-01T09:00:00Z', '2024-01-01T09:10:00Z')), ...
+    fact('MQE', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('MQ', {'manipulation', 'interaction', 'statement', 'base'}, {'entity_id', 'MQE', 'time_reference_id', 'TQ'})];
+[rows, report, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+u = unitKeys(units);
+verifyTrue(testCase, any(strcmp(u, 'TQ|ST|frame')));
+verifyTrue(testCase, any(strcmp(u, 'MQ|ST|time_reference')));
+verifyTrue(testCase, any(strcmp(u, 'MQE|ST|interaction')));
+verifyFalse(testCase, any(ismember(rows.document_id, {'TQ', 'MQ', 'MQE'})), 'in no session');
+verifyEqual(testCase, report.study_frames, 1);
+verifyEqual(testCase, report.unresolved_frames, 0);
+[~, report] = did2.database.deriveSessionMembership(docs, passes(), [], false);
+verifyEqual(testCase, report.study_frames, 0);
+verifyEqual(testCase, report.unresolved_frames, 1, 'not stated: unresolved, as before');
+end
+
+function testContainmentAndGroupsCarryUnits(testCase)
+% [time places statements, participation places entities]: "containment
+% passes along where the relation's binding says so ... a group follows its
+% members". The rig RG participates in the epoch E1; the probe PR is
+% located in RG (a row that places its child), so PR is in E1 too (VIA
+% relation_containment), and in S1. The group GE has the epochs E1 and E2
+% as members, so it is in both (VIA relation_link), and the time TG framed
+% by GE, with the statement OG timed by it, is in both epochs. The strain
+% QR that PR is an instance of (a row that does not place its child) is
+% placed by link in PR's units. PL, which is only located in nothing placed,
+% is in nothing.
+pin = struct('node', 'RO:0000056', 'name', 'participates in');
+isPart = term('schema:isPartOf');
+mem = term('RO:0002350');
+secs = struct('start', struct('seconds', 0), 'end', struct('seconds', 10));
+docs = [unitGraph(), ...
+    fact('E2', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383')), ...
+    fact('E2i', {'directed_relation', 'relation', 'base'}, {'child_id', 'E2', 'parent_id', 'S2'}, 'relation', isPart), ...
+    fact('RG', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('RGp', {'directed_relation', 'relation', 'base'}, {'child_id', 'RG', 'parent_id', 'E1'}, 'relation', pin), ...
+    fact('PR', {'entity', 'base'}, {}, 'type', term('COB:0001300')), ...
+    fact('PRl', {'directed_relation', 'relation', 'base'}, {'child_id', 'PR', 'parent_id', 'RG'}, 'relation', term('RO:0001025')), ...
+    fact('QR', {'entity', 'base'}, {}, 'type', term('NCIT:C14419')), ...
+    fact('PRq', {'directed_relation', 'relation', 'base'}, {'child_id', 'PR', 'parent_id', 'QR'}, 'relation', term('EMPTY:0000382')), ...
+    fact('GE', {'entity', 'base'}, {}, 'type', term('NCIT:C43359')), ...
+    fact('E1m', {'directed_relation', 'relation', 'base'}, {'child_id', 'E1', 'parent_id', 'GE'}, 'relation', mem), ...
+    fact('E2m', {'directed_relation', 'relation', 'base'}, {'child_id', 'E2', 'parent_id', 'GE'}, 'relation', mem), ...
+    fact('TG', {'time_reference', 'base'}, {'frame_id', 'GE'}, 'timeValue', secs), ...
+    fact('OG', {'observation', 'interaction', 'statement', 'base'}, {'entity_id', 'M', 'time_reference_id', 'TG'}), ...
+    fact('PL', {'entity', 'base'}, {}, 'type', term('BFO:0000040')), ...
+    fact('PLx', {'directed_relation', 'relation', 'base'}, {'child_id', 'PL', 'parent_id', 'PN2'}, 'relation', term('RO:0001025')), ...
+    fact('PN2', {'entity', 'base'}, {}, 'type', term('BFO:0000040'))];
+place = placement({'RO:0001025', 'RO:0002170'}, {});
+[rows, ~, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], true, place);
+u = unitKeys(units);
+got = keysOf(rows);
+verifyEqual(testCase, sort(u(startsWith(u, 'PR|'))), {'PR|E1|relation_containment'}, ...
+    'a part is in its whole''s epoch');
+verifyEqual(testCase, sort(got(startsWith(got, 'PR|'))), {'PR|S1|relation_containment'});
+verifyEqual(testCase, sort(u(startsWith(u, 'QR|'))), {'QR|E1|relation_link'});
+verifyEqual(testCase, sort(u(startsWith(u, 'GE|'))), sort({'GE|E1|relation_link'; 'GE|E2|relation_link'}), ...
+    'a group follows its members');
+verifyEqual(testCase, sort(u(startsWith(u, 'TG|'))), sort({'TG|E1|frame'; 'TG|E2|frame'}), ...
+    'a time framed by a group of epochs is in each');
+verifyEqual(testCase, sort(u(startsWith(u, 'OG|'))), sort({'OG|E1|time_reference'; 'OG|E2|time_reference'}));
+verifyFalse(testCase, any(startsWith([u; got], 'PL|')), 'nothing placed: nothing to pass');
+% each, derived incrementally with the others preset, is the same
+for one = {'PR', 'QR', 'GE', 'TG', 'OG'}
+    [~, ~, ~, au] = did2.database.deriveSessionMembership(docs, passes(), ...
+        presetFrom(rows, docs, one), true, place, presetUnitsFrom(units, docs, one));
+    verifyEqual(testCase, sort(unitKeys(au)), sort(u(startsWith(u, [one{1} '|']))), one{1});
+end
+end
+
+function testATimedRelationKeepsTheEpochsItOverlaps(testCase)
+% a relation is in its ends' units, "overlapping in time when it has a
+% time" ([time places statements, participation places entities]). M3 is
+% observed in the epochs EA (10:00-10:30 UTC) and EB (10:30-11:00); the
+% relation RT on M3, timed 10:05-10:10, is in EA only; RU, untimed, in both
+eA = fact('EA', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383'));
+eB = fact('EB', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383'));
+isPart = term('schema:isPartOf');
+docs = [unitGraph(), eA, eB, ...
+    fact('EAi', {'directed_relation', 'relation', 'base'}, {'child_id', 'EA', 'parent_id', 'S1'}, 'relation', isPart), ...
+    fact('EBi', {'directed_relation', 'relation', 'base'}, {'child_id', 'EB', 'parent_id', 'S1'}, 'relation', isPart), ...
+    fact('TA', {'time_reference', 'base'}, {'frame_id', 'EA'}, 'timeValue', dates('2024-01-01T10:00:00Z', '2024-01-01T10:30:00Z')), ...
+    fact('TB', {'time_reference', 'base'}, {'frame_id', 'EB'}, 'timeValue', dates('2024-01-01T10:30:01Z', '2024-01-01T11:00:00Z')), ...
+    fact('M3', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('OA', {'observation', 'interaction', 'statement', 'base'}, {'entity_id', 'M3', 'time_reference_id', 'TA'}), ...
+    fact('OB', {'observation', 'interaction', 'statement', 'base'}, {'entity_id', 'M3', 'time_reference_id', 'TB'}), ...
+    fact('TT', {'time_reference', 'base'}, {}, 'timeValue', dates('2024-01-01T10:05:00Z', '2024-01-01T10:10:00Z')), ...
+    fact('RT', {'directed_relation', 'relation', 'base'}, {'child_id', 'M3', 'parent_id', 'M3', 'time_reference_id', 'TT'}, ...
+        'relation', term('RO:0001025')), ...
+    fact('RU', {'directed_relation', 'relation', 'base'}, {'child_id', 'M3', 'parent_id', 'M3'}, ...
+        'relation', term('RO:0001025'))];
+[~, ~, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+u = unitKeys(units);
+verifyEqual(testCase, sort(u(startsWith(u, 'M3|'))), sort({'M3|EA|interaction'; 'M3|EB|interaction'}));
+verifyEqual(testCase, sort(u(startsWith(u, 'RT|'))), {'RT|EA|relation_time'}, 'the epoch it overlaps');
+verifyEqual(testCase, sort(u(startsWith(u, 'RU|'))), sort({'RU|EA|relation_untimed'; 'RU|EB|relation_untimed'}));
+end
+
+function testUnitsLeaveTheSessionIndexAsBefore(testCase)
+% the session-only callers read the same: the session rows of a graph that
+% holds only what T21 placed before the amendment (no participation in an
+% epoch, no has participant, no study frame) do not change when studies and
+% epochs are added as units. unitGraph's session rows are those of the
+% same graph with the study (and its isPartOf) left out
+docs = unitGraph();
+rows = did2.database.deriveSessionMembership(docs, passes(), [], true);
+bare = docs(~ismember({docs.id}, {'ST', 'S1st'}));
+rows0 = did2.database.deriveSessionMembership(bare, passes(), [], true);
+k = sort(keysOf(rows));
+verifyEqual(testCase, k(~startsWith(k, {'ST|', 'S1st|'})), sort(keysOf(rows0)));
+end
+
+function testTheCacheSizeIsMeasured(testCase)
+% VH-Lab/DID-matlab#726: the size of the membership cache, denominator
+% first, with the study's members as stored and with the upward closure
+% computed (the documents of S1, which is part of ST, are in ST). unitGraph
+% plus the subject SU that ST has as a participant.
+docs = [unitGraph(), ...
+    fact('SU', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('SUh', {'directed_relation', 'relation', 'base'}, {'child_id', 'ST', 'parent_id', 'SU'}, ...
+        'relation', term('RO:0000057'))];
+[rows, ~, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], true);
+s = did2.database.unitCacheSize(rows, units, numel(docs));
+fprintf(['testTheCacheSizeIsMeasured: %d documents; %d rows (%d session, %d unit); ' ...
+    '%d sessions, %d epochs, %d studies; study members %d stored, %d closed\n'], s.documents, ...
+    s.rows_total, s.session_rows, s.unit_rows, s.sessions, s.epochs, s.studies, ...
+    s.study_members, s.study_members_closed);
+verifyEqual(testCase, s.documents, numel(docs), 'the denominator');
+verifyEqual(testCase, s.session_rows, numel(rows.session_id));
+verifyEqual(testCase, s.unit_rows, numel(units.unit_id));
+verifyEqual(testCase, s.rows_total, s.session_rows + s.unit_rows);
+verifyEqual(testCase, s.epochs, 1);
+verifyEqual(testCase, s.studies, 1);
+inS1 = unique(rows.document_id(strcmp(rows.session_id, 'S1')));
+direct = unique(units.document_id(strcmp(units.unit_id, 'ST')));
+verifyEqual(testCase, s.study_members, numel(direct), 'as stored: ST, S1, SU and the relations S1st and SUh');
+verifyEqual(testCase, s.study_members_closed, numel(union(direct, inS1)), ...
+    'with the closure: every document of S1 too');
+verifyTrue(testCase, s.study_members_closed > s.study_members);
+end
+
 function place = placement(both, sessionLessNodes)
 % the struct did2.database.relationPlacement returns: the relation nodes
 % whose row places its child in its parent's sessions, and the session-less
@@ -790,4 +1050,42 @@ end
 function k = keysOf(rows)
 k = cellfun(@(d, s, v) sprintf('%s|%s|%s', d, s, v), rows.document_id, rows.session_id, ...
     rows.via, 'UniformOutput', false);
+end
+
+function docs = unitGraph()
+% instantGraph plus: the epoch E1 of S1 (isPartOf), the study ST that S1 is
+% part of (isPartOf), the time TE framed by E1 with the observation OE timed
+% by it naming M2, an assertion A2 about M2 and a body B2 owned by OE; the
+% time TS framed by the session S1 with the observation OS naming MS
+isPart = term('schema:isPartOf');
+docs = [instantGraph(), ...
+    fact('E1', {'entity', 'base'}, {}, 'type', term('EMPTY:0000383')), ...
+    fact('E1i', {'directed_relation', 'relation', 'base'}, {'child_id', 'E1', 'parent_id', 'S1'}, 'relation', isPart), ...
+    fact('ST', {'entity', 'base'}, {}, 'type', term('NCIT:C63536')), ...
+    fact('S1st', {'directed_relation', 'relation', 'base'}, {'child_id', 'S1', 'parent_id', 'ST'}, 'relation', isPart), ...
+    fact('TE', {'time_reference', 'base'}, {'frame_id', 'E1'}, 'timeValue', dates('2024-01-01T10:00:00Z', '2024-01-01T10:30:00Z')), ...
+    fact('M2', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('OE', {'observation', 'interaction', 'statement', 'base'}, {'entity_id', 'M2', 'time_reference_id', 'TE'}), ...
+    fact('A2', {'assertion', 'statement', 'base'}, {'entity_id', 'M2'}), ...
+    fact('B2', {'sampled_body', 'data_body', 'base'}, {'owner_id', 'OE'}), ...
+    fact('TS', {'time_reference', 'base'}, {'frame_id', 'S1'}, 'timeValue', dates('2024-01-01T10:40:00Z', '2024-01-01T10:50:00Z')), ...
+    fact('MS', {'entity', 'base'}, {}, 'type', term('COB:0000022')), ...
+    fact('OS', {'observation', 'interaction', 'statement', 'base'}, {'entity_id', 'MS', 'time_reference_id', 'TS'})];
+end
+
+function preset = presetUnitsFrom(units, docs, derive)
+% every document's units in UNITS, as a PRESETUNITS, except the ids in DERIVE
+preset = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for k = 1:numel(docs)
+    id = docs(k).id;
+    if ~any(strcmp(derive, id))
+        preset(id) = unique(units.unit_id(strcmp(units.document_id, id)))';
+    end
+end
+end
+
+function k = unitKeys(units)
+k = cellfun(@(d, s, v) sprintf('%s|%s|%s', d, s, v), units.document_id, units.unit_id, ...
+    units.via, 'UniformOutput', false);
+k = reshape(k, [], 1);
 end

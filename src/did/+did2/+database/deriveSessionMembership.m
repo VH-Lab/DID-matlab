@@ -1,5 +1,5 @@
-function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, stated, place)
-%DERIVESESSIONMEMBERSHIP Each document's sessions, from its stated links.
+function [rows, report, deps, units] = deriveSessionMembership(docs, passes, preset, stated, place, presetUnits)
+%DERIVESESSIONMEMBERSHIP Each document's sessions, epochs and studies, from its stated links.
 %
 %   [ROWS, REPORT, DEPS] = did2.database.deriveSessionMembership(DOCS, PASSES)
 %   derives the session membership of every document in DOCS from what the
@@ -43,6 +43,60 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   whose `places_child_in_parent_sessions` says yes, and `sessionLess`, the
 %   struct did2.database.sessionLessKinds returns). Absent or [], no row
 %   places its child and no kind is session-less.
+%
+%   [ROWS, REPORT, DEPS, UNITS] = did2.database.deriveSessionMembership(..., PLACE, PRESETUNITS)
+%   also gives each document's EPOCHS AND STUDIES (THE EXPERIMENTAL UNITS,
+%   below; STATED only). PRESETUNITS is a containers.Map from a preset
+%   document's id to its stored units (UNITS' unit_id column for it, a
+%   cellstr); a preset id with no key has none. UNITS is a struct with cell
+%   columns unit_id, document_id and via, one entry per (unit, document,
+%   via) triple: the unit_membership table of did2.database.sqlitedb.
+%
+%   THE EXPERIMENTAL UNITS (did-schema did_v2_go_forward_class_audit.md,
+%   Decided by Jess Haley, 2026-12-22 [the four experimental units], [time
+%   places statements, participation places entities], [NDI reads by
+%   dataset, with units as filters]; tenet T21 as amended; VH-Lab/DID-matlab
+%   #726). The dataset holds every document; a session, an epoch and a study
+%   are filters over it, served by a cache derived from the placing facts.
+%   ROWS keeps the session index exactly as before for everything placed
+%   before the amendment (so a session-filtered read is unchanged); UNITS
+%   adds the units ROWS does not hold, each document's DIRECT epochs and
+%   studies:
+%     * an epoch is in itself (VIA `epoch`) and a study in itself (VIA
+%       `study`), as a session is in itself;
+%     * a statement or a time framed by an epoch or a study is in it (VIA
+%       `frame`; a study frame was `unresolved` before), and one framed by a
+%       group of epochs in the group's epochs (the group follows its
+%       members, through THE WALK OF RELATIONS);
+%     * an entity that `participates in` (RO:0000056) an epoch is in the
+%       epoch (VIA `participates_in`), and in the epoch's session in ROWS
+%       (VIA `participates_in`): membership passes upward;
+%     * a subject a study names by `has participant` (RO:0000057, the
+%       study the child, the subject the parent of the relation) is in the
+%       study (VIA `has_participant`), with or without a session;
+%     * a session (or an epoch) that `isPartOf` (schema:isPartOf) a study
+%       is in it (VIA `is_part_of`): this is the link the upward closure
+%       follows;
+%     * everything else follows as the sessions do, by the same reads and
+%       the same VIA names: an entity takes the units of the interactions
+%       naming it, an assertion its entity's, a body its owner's, a
+%       supporting document its users', a relation its ends' (a timed
+%       relation keeps the epochs whose times overlap its own on a shared
+%       clock, all of them when they are not comparable, and its ends'
+%       studies, which have no extent read here), and the walk carries
+%       units along the same pairs as sessions (containment rows included,
+%       [relations place by link and by containment]).
+%   MEMBERSHIP PASSES UPWARD ONLY: being in a session puts a document in no
+%   epoch of it. UNITS is not closed: a document's units are its sessions
+%   (ROWS) and its direct units, and, upward, every study a session or an
+%   epoch among them `isPartOf` (UNITS rows VIA `is_part_of` of that unit).
+%   The closure is computed when it is read (sqlitedb unitsOf, unitMembers),
+%   never stored ([time places statements, participation places entities]:
+%   "the upward closure is computed, not stored"). Whether an entity is
+%   walked is decided by its sessions alone, as before: a study, or a
+%   subject only a study names, is walked into the sessions its relations
+%   give it, and keeps its units.
+%   With STATED false UNITS is empty and nothing above applies.
 %
 %   DOCS is a struct array, one element per document, with fields
 %     id          the document's id
@@ -288,14 +342,22 @@ function [rows, report, deps] = deriveSessionMembership(docs, passes, preset, st
 %   (`by_kind`), `with_membership`, `without_membership` by kind, `rows`,
 %   `relation_fallbacks`, `dataset_frames` (frames on the dataset, which give
 %   no session), `unresolved_frames` (a frame naming no session, epoch or
-%   dataset in DOCS) and `passes_rows` (the rows PASSES held).
+%   dataset in DOCS) and `passes_rows` (the rows PASSES held); for the
+%   experimental units, `unit_rows` (UNITS' rows), `with_unit_membership`
+%   (derived documents with a unit row other than a unit's own),
+%   `unit_only` (of those, with no session row: a subject only a study
+%   names, a statement framed by a study) and `study_frames` (frames on a
+%   study, each a unit row).
 %
 %   DEPS is a struct with cell columns document_id and dep: for each derived
 %   document, what its derivation read: the id of every document it looked
 %   up (found in DOCS or not) or whose sessions it read, and `in:<id>` for
 %   every document whose INCOMING edges it read (an epoch its included_in
 %   relations, an entity the interactions naming it, an assertion the
-%   relations from each entity it reaches, a supporting document its users).
+%   relations from each entity it reaches, a supporting document its users),
+%   and `child:<id>` for a session whose relations as their child it read
+%   (the `isPartOf` that puts it in a study; sqlitedb's upkeep gives the
+%   child_id targets of an added or removed document this key).
 %   A document whose derivation could change when D is added or removed
 %   names D, or `in:<T>` for a T that D points at, or a document that does.
 %
@@ -312,6 +374,9 @@ if nargin < 4 || isempty(stated)
 end
 if nargin < 5 || isempty(place)
     place = did2.database.relationPlacement('');
+end
+if nargin < 6 || isempty(presetUnits)
+    presetUnits = containers.Map('KeyType', 'char', 'ValueType', 'any');
 end
 stated = logical(stated);
 % The parent's own variables end in X unless a nested function is meant to
@@ -357,6 +422,27 @@ for kX = 1:n
         mem{kX} = [reshape(pX, [], 1), repmat({'preset'}, numel(pX), 1)];
     end
 end
+% the direct epochs and studies of each document (THE EXPERIMENTAL UNITS),
+% the same shape; a preset document's are its stored units
+umem = repmat({cell(0, 2)}, 1, n);
+for kX = find(~compute)
+    if isKey(presetUnits, ids{kX})
+        pX = presetUnits(ids{kX});
+        if isempty(pX)
+            pX = {};
+        end
+        pX = unique(cellstr(pX));
+        umem{kX} = [reshape(pX, [], 1), repmat({'preset'}, numel(pX), 1)];
+    end
+end
+% an entity of type study: a unit, still of kind 'entity' (a study is
+% walked into its sessions as before); shared with the nested helpers
+isStudy = false(1, n);
+if stated
+    for kX = find(strcmp(kinds, 'entity'))
+        isStudy(kX) = isVocab(docs(kX).type, 'entity_type', 'study');
+    end
+end
 reads = repmat({{}}, 1, n);   % what each derived document read (DEPS)
 % [a bare-date manipulation belongs to its entity's sessions]: its own kind,
 % derived after the entities it reads (see A BARE-DATE MANIPULATION); only
@@ -370,21 +456,35 @@ end
 report = struct('documents', sum(compute), 'preset', n - sum(compute), 'by_kind', struct(), ...
     'with_membership', 0, 'without_membership', struct(), 'rows', 0, 'relation_fallbacks', 0, ...
     'relation_walked', 0, 'link_walked', 0, 'containment_walked', 0, 'unit_probe_walked', 0, ...
-    'group_frames', 0, 'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count));
+    'group_frames', 0, 'dataset_frames', 0, 'unresolved_frames', 0, 'passes_rows', double(passes.Count), ...
+    'unit_rows', 0, 'with_unit_membership', 0, 'unit_only', 0, 'study_frames', 0);
 
 % (Step 0, a document's own `session_id` edge, read the session it stored on
 % a schema whose root declared the edge: did-schema 8f79be1d and before. It is
 % gone with that set (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
 % 2026-12-15 [configuration shape removed]).)
 
-% 1. a session is its own
+% 1. a session is its own; where membership is stated it reads the
+% relations whose child it is, for the study it `isPartOf` (THE
+% EXPERIMENTAL UNITS): `child:<id>`, not `in:<id>`, since every document a
+% session frames points at it, and adding one must not re-derive the session
 for kX = find(strcmp(kinds, 'session') & compute)
     addRow(kX, ids{kX}, 'session');
+    if stated
+        read(kX, ['child:' ids{kX}]);
+    end
 end
 
-% 2. an epoch: its included_in session
+% 2. an epoch: its included_in session; it is in itself, as a unit
 for kX = find(strcmp(kinds, 'epoch') & compute)
     read(kX, ['in:' ids{kX}]);
+    if stated
+        addUnit(kX, ids{kX}, 'epoch');
+    end
+end
+% a study is in itself, as a unit
+for kX = find(isStudy & compute)
+    addUnit(kX, ids{kX}, 'study');
 end
 for kX = find(strcmp(kinds, 'relation'))
     if isVocab(docs(kX).relation, 'relation', 'included_in')
@@ -399,7 +499,9 @@ end
 for kX = find(strcmp(kinds, 'ingestion_manifest') & compute)
     epX = edgeTargets(docs(kX), 'epoch_id');
     for iX = 1:numel(epX)
-        addSessions(kX, memOf(kX, lookupFor(kX, epX{iX})), 'epoch');
+        eX = lookupFor(kX, epX{iX});
+        addSessions(kX, memOf(kX, eX), 'epoch');
+        addUnits(kX, umemOf(kX, eX), 'epoch');   % and in the epoch itself
     end
 end
 
@@ -500,6 +602,9 @@ end
 for kX = find(strcmp(kinds, 'relation'))
     if isVocab(docs(kX).relation, 'relation', 'participates_in')
         participatesIn(kX);
+    elseif stated && isVocab(docs(kX).relation, 'relation', 'has_participant')
+        % a study's subjects (THE EXPERIMENTAL UNITS)
+        hasParticipant(kX);
     end
 end
 
@@ -517,9 +622,11 @@ for kX = find(strcmp(kinds, 'dated_manipulation') & compute)
     entX = edgeTargets(docs(kX), 'entity_id');
     for jX = 1:numel(entX)
         addSessions(kX, endSessions(kX, entX{jX}), 'bare_date_manipulation');
+        addUnits(kX, endUnits(kX, entX{jX}), 'bare_date_manipulation');
         reachedX = reach(kX, entX{jX}, logical(docs(kX).distributive));
         for rX = 1:numel(reachedX)
             addSessions(kX, endSessions(kX, reachedX{rX}), 'bare_date_manipulation');
+            addUnits(kX, endUnits(kX, reachedX{rX}), 'bare_date_manipulation');
         end
     end
 end
@@ -536,9 +643,11 @@ for kX = find(strcmp(kinds, 'assertion') & compute)
     entX = edgeTargets(docs(kX), 'entity_id');
     for jX = 1:numel(entX)
         addSessions(kX, endSessions(kX, entX{jX}), 'entity');
+        addUnits(kX, endUnits(kX, entX{jX}), 'entity');
         reachedX = reach(kX, entX{jX}, logical(docs(kX).distributive));
         for rX = 1:numel(reachedX)
             addSessions(kX, endSessions(kX, reachedX{rX}), 'passes');
+            addUnits(kX, endUnits(kX, reachedX{rX}), 'passes');
         end
     end
 end
@@ -616,6 +725,25 @@ end
 report.rows = totalX;
 depAllX = vertcat(cell(0, 2), depCellsX{:});
 deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
+% the experimental units: each derived document's direct epochs and studies
+unitCellsX = cell(1, n);
+for kX = find(compute)
+    uX = umem{kX};
+    if isempty(uX)
+        continue;
+    end
+    unitCellsX{kX} = [uX(:, 1), repmat(ids(kX), size(uX, 1), 1), uX(:, 2)];
+    if any(~ismember(uX(:, 2), {'epoch', 'study'}))
+        report.with_unit_membership = report.with_unit_membership + 1;
+        if isempty(mem{kX})
+            report.unit_only = report.unit_only + 1;
+        end
+    end
+end
+unitAllX = vertcat(cell(0, 3), unitCellsX{:});
+units = struct('unit_id', {unitAllX(:, 1)}, 'document_id', {unitAllX(:, 2)}, ...
+    'via', {unitAllX(:, 3)});
+report.unit_rows = size(unitAllX, 1);
 
 % ---- nested helpers (they share mem, docs, kinds, steps, order, compute,
 % reads, ids, byId, report, readings, children, passes, place, stated, pulls,
@@ -737,19 +865,47 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
     end
 
     function includedIn(k)
-        % an epoch (the child) takes its included_in relation K's session
+        % an epoch (the child) takes its included_in relation K's session;
+        % where membership is stated, a session or an epoch that is part of
+        % a study is in the study (VIA is_part_of: the link the upward
+        % closure follows, THE EXPERIMENTAL UNITS)
         child = edgeTargets(docs(k), 'child_id');
         parent = edgeTargets(docs(k), 'parent_id');
         for i = 1:numel(child)
             e = lookup(child{i});
-            if e == 0 || ~strcmp(kinds{e}, 'epoch')
+            if e == 0 || ~any(strcmp(kinds{e}, {'epoch', 'session'}))
+                continue;
+            end
+            if strcmp(kinds{e}, 'session') && ~stated
                 continue;
             end
             read(e, ids{k});
             for j = 1:numel(parent)
                 s = lookupFor(e, parent{j});
-                if s > 0 && strcmp(kinds{s}, 'session')
+                if s > 0 && strcmp(kinds{s}, 'session') && strcmp(kinds{e}, 'epoch')
                     addRow(e, parent{j}, 'included_in');
+                elseif s > 0 && stated && isStudy(s)
+                    addUnit(e, parent{j}, 'is_part_of');
+                end
+            end
+        end
+    end
+
+    function hasParticipant(k)
+        % a subject (the parent) of a study's (the child's) `has
+        % participant` relation K is in the study (THE EXPERIMENTAL UNITS)
+        child = edgeTargets(docs(k), 'child_id');
+        parent = edgeTargets(docs(k), 'parent_id');
+        for i = 1:numel(parent)
+            e = lookup(parent{i});
+            if e == 0 || ~strcmp(kinds{e}, 'entity')
+                continue;
+            end
+            read(e, ids{k});
+            for j = 1:numel(child)
+                s = lookupFor(e, child{j});
+                if s > 0 && isStudy(s)
+                    addUnit(e, child{j}, 'has_participant');
                 end
             end
         end
@@ -774,9 +930,18 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         for e = find(strcmp(kinds, 'entity') & compute)
             % THE WALK FILLS IN ONLY: an entity a group-framed interaction
             % names has its own sessions (from that interaction, below)
+            % (its units do not decide it: a subject a study names, with no
+            % session, is walked for its sessions as before, THE
+            % EXPERIMENTAL UNITS)
             walked(e) = isempty(mem{e}) && ~isSessionLessDoc(docs(e)) && ~groupNamed(e);
         end
         for r = find(strcmp(kinds, 'relation') & any(walked))
+            if isVocab(docs(r).relation, 'relation', 'has_participant')
+                % a study's subject is in the study, never by that in each
+                % of the study's sessions: membership passes upward only
+                % (THE EXPERIMENTAL UNITS)
+                continue;
+            end
             ch = edgeTargets(docs(r), 'child_id');
             pa = edgeTargets(docs(r), 'parent_id');
             rl = edgeTargets(docs(r), 'relatum_id');
@@ -828,12 +993,19 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             for q = 1:size(pairs, 1)
                 e = pairs(q, 1);
                 o = pairs(q, 2);
-                if isempty(mem{o})
+                % the units the end gives, as it gives its sessions (THE
+                % EXPERIMENTAL UNITS: a group follows its members, a part
+                % its whole); read within the loop, as they grow
+                u = walkUnits(o);
+                if isempty(mem{o}) && isempty(u)
                     continue;
                 end
-                before = size(mem{e}, 1);
-                addSessions(e, reshape(unique(mem{o}(:, 1)), 1, []), vias{pairs(q, 4)});
-                if size(mem{e}, 1) > before
+                before = size(mem{e}, 1) + size(umem{e}, 1);
+                if ~isempty(mem{o})
+                    addSessions(e, reshape(unique(mem{o}(:, 1)), 1, []), vias{pairs(q, 4)});
+                end
+                addUnits(e, u, vias{pairs(q, 4)});
+                if size(mem{e}, 1) + size(umem{e}, 1) > before
                     changed = true;
                 end
             end
@@ -845,6 +1017,26 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             report.link_walked = report.link_walked + any(strcmp(v, 'relation_link'));
             report.containment_walked = report.containment_walked + any(strcmp(v, 'relation_containment'));
             report.unit_probe_walked = report.unit_probe_walked + any(strcmp(v, 'unit_probe'));
+        end
+    end
+
+    function u = walkUnits(o)
+        % the units document O gives along the walk: an epoch itself, a
+        % session none (its studies are the computed closure), any other
+        % its direct units as they stand in the walk's loop
+        u = {};
+        if ~stated
+            return;
+        end
+        switch kinds{o}
+            case 'epoch'
+                u = {ids{o}};
+            case 'session'
+                u = {};
+            otherwise
+                if ~isempty(umem{o})
+                    u = reshape(unique(umem{o}(:, 1)), 1, []);
+                end
         end
     end
 
@@ -943,6 +1135,11 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 s = lookupFor(e, parent{j});
                 if s > 0 && strcmp(kinds{s}, 'session')
                     addRow(e, parent{j}, 'participates_in');
+                elseif s > 0 && stated && strcmp(kinds{s}, 'epoch')
+                    % an epoch (THE EXPERIMENTAL UNITS): the entity is in
+                    % the epoch, and, upward, in the epoch's session
+                    addUnit(e, parent{j}, 'participates_in');
+                    addSessions(e, memOf(e, s), 'participates_in');
                 end
             end
         end
@@ -974,11 +1171,65 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
     end
 
     function addFrom(k, src, via)
-        % K takes every session SRC has (by any via)
+        % K takes every session SRC has (by any via), and its units
         if src == 0 || src == k || ~compute(k)
             return;
         end
         addSessions(k, memOf(k, src), via);
+        addUnits(k, umemOf(k, src), via);
+    end
+
+    function addUnit(k, uid, via)
+        % document K is in the epoch or study UID (THE EXPERIMENTAL UNITS)
+        if ~compute(k) || ~stated
+            return;
+        end
+        m = umem{k};
+        if ~isempty(m) && any(strcmp(m(:, 1), uid) & strcmp(m(:, 2), via))
+            return;
+        end
+        umem{k} = [m; {char(uid), via}];
+    end
+
+    function addUnits(k, uids, via)
+        for i = 1:numel(uids)
+            addUnit(k, uids{i}, via);
+        end
+    end
+
+    function u = umemOf(r, y)
+        % the units document Y gives what reads it, as document R reads
+        % them (THE ORDER OF THE STEPS, as memOf): an epoch is itself (in
+        % any order: an epoch is in itself), a session gives none (its
+        % studies are the computed closure, not a row of what it holds),
+        % any other its direct units
+        u = {};
+        if y == 0 || ~stated
+            return;
+        end
+        switch kinds{y}
+            case 'epoch'
+                u = {ids{y}};
+                return;
+            case {'session', 'dataset'}
+                return;
+        end
+        if isStudy(y)
+            u = {ids{y}};
+            return;
+        end
+        if steps(y) < steps(r) || (steps(y) == steps(r) && order(y) < order(r))
+            if ~isempty(umem{y})
+                u = reshape(unique(umem{y}(:, 1)), 1, []);
+            end
+        end
+    end
+
+    function u = endUnits(r, id)
+        % the units of one end of a relation (or of an assertion's
+        % entity), read on behalf of document R; the read itself is
+        % recorded by endSessions
+        u = umemOf(r, lookup(id));
     end
 
     function addFrames(k)
@@ -990,6 +1241,13 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                     report.dataset_frames = report.dataset_frames + 1;
                 case 'unresolved'
                     report.unresolved_frames = report.unresolved_frames + 1;
+                case 'study'
+                    % a statement's time framed by a study (THE
+                    % EXPERIMENTAL UNITS): in the study, in no session
+                    report.study_frames = report.study_frames + 1;
+                    addUnit(k, f{i}, 'frame');
+                case 'epoch'
+                    addUnit(k, f{i}, 'frame');
                 case 'group'
                     % the group's sessions, once the walk has found them
                     report.group_frames = report.group_frames + 1;
@@ -1013,12 +1271,16 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
                 sids = {ids{f}};
             case 'epoch'
                 sids = memOf(r, f);
+                how = 'epoch';
             case 'dataset'
                 how = 'dataset';
             case 'entity'
                 % a group (STATED only): its sessions come from the walk
                 if stated && isVocab(docs(f).type, 'entity_type', 'group')
                     how = 'group';
+                elseif isStudy(f)
+                    % a study (STATED only; THE EXPERIMENTAL UNITS)
+                    how = 'study';
                 else
                     how = 'unresolved';
                 end
@@ -1050,22 +1312,29 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
         ep = edgeTargets(d, 'epoch_id');
         if ~isempty(ep)
             for i = 1:numel(ep)
-                addSessions(k, memOf(k, lookupFor(k, ep{i})), 'relation_epoch');
+                e = lookupFor(k, ep{i});
+                addSessions(k, memOf(k, e), 'relation_epoch');
+                addUnits(k, umemOf(k, e), 'relation_epoch');
             end
             return;
         end
         ends = [edgeTargets(d, 'child_id'), edgeTargets(d, 'parent_id'), ...
             edgeTargets(d, 'relatum_id'), edgeTargets(d, 'input_id'), edgeTargets(d, 'output_id')];
         sids = {};
+        uids = {};
         for i = 1:numel(ends)
             sids = [sids, endSessions(k, ends{i})]; %#ok<AGROW>
+            uids = [uids, endUnits(k, ends{i})]; %#ok<AGROW>
         end
         sids = unique(sids);
+        uids = unique(uids);
         times = edgeTargets(d, 'time_reference_id');
         if isempty(times)
             addSessions(k, sids, 'relation_untimed');
+            addUnits(k, uids, 'relation_untimed');
             return;
         end
+        relationUnits(k, uids, times);
         mine = readingsOf(k, times);
         keep = false(1, numel(sids));
         % a relation's time with a start and no end (a stay still open, e.g.
@@ -1107,6 +1376,44 @@ deps = struct('document_id', {depAllX(:, 1)}, 'dep', {depAllX(:, 2)});
             report.relation_fallbacks = report.relation_fallbacks + 1;
             addSessions(k, sids, 'relation_time_fallback');
         end
+    end
+
+    function relationUnits(k, uids, times)
+        % the units of a timed relation K (THE EXPERIMENTAL UNITS): of its
+        % ends' units UIDS, an epoch whose times (those framed by it, and
+        % those it names) overlap the relation's on a shared clock, every
+        % epoch when one of them is not on that clock (as the sessions fall
+        % back), and every study (a study has no extent read here)
+        if isempty(uids)
+            return;
+        end
+        mine = readingsOf(k, times);
+        comparable = ~isempty(mine) && ~anyOpenEnded(k, times);
+        isEp = false(1, numel(uids));
+        keep = false(1, numel(uids));
+        for i = 1:numel(uids)
+            s = lookup(uids{i});
+            isEp(i) = s > 0 && strcmp(kinds{s}, 'epoch');
+            if ~isEp(i) || ~comparable
+                continue;
+            end
+            own = edgeTargets(docs(s), 'time_reference_id');
+            read(k, ['in:' uids{i}]);
+            if isKey(framedBy, uids{i})
+                own = unique([own, framedBy(uids{i})], 'stable');
+            end
+            [same, over] = compareReadings(mine, readingsOf(k, own));
+            if ~same
+                comparable = false;
+            end
+            keep(i) = over;
+        end
+        if comparable
+            addUnits(k, uids(isEp & keep), 'relation_time');
+        else
+            addUnits(k, uids(isEp), 'relation_time_fallback');
+        end
+        addUnits(k, uids(~isEp), 'relation_time_fallback');
     end
 
     function out = readingsOf(r, timeIds)
