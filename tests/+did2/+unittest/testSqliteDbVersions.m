@@ -518,6 +518,38 @@ rep = db.createRelease('v1.0');
 verifyEqual(testCase, rep.documents, 3);
 end
 
+function testANodelessTermStoredWithoutANodeKeyIsStaged(testCase)
+% VH-Lab/DID-matlab#723: did2.build drops empty leaves, so a staged term
+% built as {node: "", name: <label>} is stored as {name: <label>}. Both
+% stored shapes are staged terms; a registered term and an empty name are not.
+db = testCase.TestData.db;
+withNode = demoA('dave', 'd1');
+withNode = withNode.set('multiscales', struct('node', '', 'name', 'label with empty node'));
+nameOnly = demoA('erin', 'e1');
+nameOnly = nameOnly.set('multiscales', struct('name', 'label stored without node'));
+registered = demoA('fred', 'f1');
+registered = registered.set('multiscales', struct('node', 'EMPTY:0009998', 'name', 'registered label'));
+blank = demoA('gina', 'g1');
+blank = blank.set('multiscales', struct('name', ''));
+db.add({withNode, nameOnly, registered, blank}, 'Validate', false);
+stored = jsondecode(db.get(did2.document.idOf(nameOnly)).toJSON());
+verifyFalse(testCase, isfield(stored.multiscales, 'node'), ...
+    'the fixture stores the nodeless term without a node key');
+st = db.stagedTermsInUse();
+verifyEqual(testCase, [st.documents st.scanned], [4 4], 'denominator first');
+verifyEqual(testCase, sort({st.uses.name}), sort({'label with empty node', 'label stored without node'}));
+hit = strcmp({st.uses.name}, 'label stored without node');
+verifyEqual(testCase, st.uses(hit).id, did2.document.idOf(nameOnly));
+verifyTrue(testCase, contains(st.uses(hit).path, 'multiscales'));
+verifyError(testCase, @() db.createRelease('v1.0'), 'did2:database:stagedTerms');
+try
+    db.createRelease('v1.0');
+catch err
+    verifyTrue(testCase, contains(err.message, 'label stored without node'), ...
+        'a release names the nodeless term stored without a node key');
+end
+end
+
 function testAStagedTermInACarriedV1DocumentDoesNotBlockARelease(testCase)
 db = testCase.TestData.db;
 v1 = makeV1Body('aaaa1111bbbb2222_versionsv1_00004');
