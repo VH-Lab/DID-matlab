@@ -5,7 +5,9 @@ function tests = testSqliteDbVersions
 %   the two database pieces the writer needs ([v2 writer design], 2026-12-18;
 %   did-schema docs/plans/did_v2_writer_spec.md sections 7.3 and 10):
 %   commitBatch (adds, new versions and retractions in one transaction) and
-%   createRelease refusing staged terms (stagedTermsInUse).
+%   createRelease refusing staged terms (stagedTermsInUse); and the commit
+%   log of [every write records its provenance] (Jess Haley, 2026-12-21):
+%   commits, commitOf, history's commit_id, releaseProvenance.
 %
 %   setupOnce copies the minimal fixture schema (tests/+did2/fixtures/
 %   schema_minimal) twice: as it is (a schema whose root declares no version,
@@ -524,6 +526,117 @@ verifyEqual(testCase, [st.documents st.scanned st.v1_not_scanned], [1 0 1]);
 verifyEmpty(testCase, st.uses);
 rep = db.createRelease('r');
 verifyEqual(testCase, rep.documents, 1);
+end
+
+% ---- the commit log ([every write records its provenance], Jess Haley, 2026-12-21) ----
+
+function testABatchRecordsItsCommit(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add({a});
+ida = did2.document.idOf(a);
+b = demoA('bob', 'b1');
+idb = did2.document.idOf(b);
+prov = struct('by', 'tester', 'software', 'NDI-matlab', 'software_version', 'abc123', ...
+    'input_name', 'mice.xlsx', 'input_sha256', repmat('0f', 1, 32), 'call', 'ndi.entity.create');
+rep = db.commitBatch({b}, ...
+    struct('doc', a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'typo'), [], 'Provenance', prov);
+verifyTrue(testCase, rep.committed);
+verifyNotEmpty(testCase, rep.commit_id);
+log = db.commits();
+verifyNumElements(testCase, log, 1, 'one commit row per write');
+verifyEqual(testCase, log(1).commit_id, rep.commit_id);
+verifyEqual(testCase, {log(1).by, log(1).software, log(1).software_version, ...
+    log(1).input_name, log(1).input_sha256, log(1).call}, ...
+    {prov.by, prov.software, prov.software_version, prov.input_name, prov.input_sha256, prov.call});
+verifyNotEmpty(testCase, log(1).committed_at);
+verifyEqual(testCase, log(1).versions, 2);
+verifyEqual(testCase, {log(1).written.id}, {idb, ida});
+verifyEqual(testCase, [log(1).written.version], [1 2]);
+verifyEqual(testCase, {log(1).written.operation}, {'add', 'update'});
+% every version names the write that produced it
+h = db.history(ida);
+verifyEqual(testCase, {h.commit_id}, {'', rep.commit_id}, ...
+    'version 1 was written by add (no logged commit); version 2 by the batch');
+verifyEqual(testCase, db.commitOf(ida).commit_id, rep.commit_id);
+verifyEqual(testCase, db.commitOf(idb, 1).commit_id, rep.commit_id);
+verifyEmpty(testCase, db.commitOf(ida, 1), 'a version no logged commit wrote names none');
+end
+
+function testABatchThatWritesNothingRecordsNoCommit(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add({a});
+rep = db.commitBatch({a}, [], [], 'Provenance', struct('by', 'tester'));
+verifyFalse(testCase, rep.committed, 'the add is refused (exists)');
+verifyEmpty(testCase, rep.commit_id);
+rep = db.commitBatch({}, [], [], 'Provenance', struct('by', 'tester'));
+verifyTrue(testCase, rep.committed);
+verifyEmpty(testCase, rep.commit_id, 'an empty batch writes no version, so no commit row');
+verifyEmpty(testCase, db.commits());
+end
+
+function testABatchRolledBackLeavesNoCommit(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add({a});
+ida = did2.document.idOf(a);
+bad = demoA('bob', 'b1');
+bad = bad.set('session_id', '');   % fails validation inside the transaction (base.json)
+rep = db.commitBatch({bad}, struct('doc', a.set('value', 'a2'), 'BasedOn', 1, 'Reason', 'x'), [], ...
+    'Provenance', struct('by', 'tester'));
+verifyFalse(testCase, rep.committed);
+verifyEmpty(testCase, db.commits(), 'a rolled-back batch leaves no commit row');
+verifyEqual(testCase, db.currentVersion(ida), 1);
+end
+
+function testProvenanceTakesOnlyTheLoggedFields(testCase)
+db = testCase.TestData.db;
+verifyError(testCase, @() db.commitBatch({demoA('a', 'a')}, [], [], ...
+    'Provenance', struct('user', 'x')), 'did2:database:badBatch');
+verifyError(testCase, @() db.commitBatch({demoA('a', 'a')}, [], [], ...
+    'Provenance', struct('by', 3)), 'did2:database:badBatch');
+verifyEqual(testCase, db.count(), 0);
+end
+
+function testAReleaseExportsTheLogEntriesOfItsVersions(testCase)
+db = testCase.TestData.db;
+a = demoA('alice', 'a1');
+db.add({a});                                   % not logged (as a migration writes)
+b = demoA('bob', 'b1');
+c = demoA('carol', 'c1');
+r1 = db.commitBatch({b, c}, [], [], 'Provenance', struct('by', 'tester', ...
+    'software', 'NDI-matlab', 'software_version', 'v1', 'input_name', 'in.csv', ...
+    'input_sha256', repmat('ab', 1, 32)));
+idb = did2.document.idOf(b);
+r2 = db.commitBatch({}, struct('doc', db.get(idb).set('value', 'b2'), 'BasedOn', 1, ...
+    'Reason', 'fix'), [], 'Provenance', struct('by', 'other'));
+db.createRelease('rel1');
+rep = db.releaseProvenance('rel1');
+verifyEqual(testCase, rep.versions, 3, 'denominator first');
+verifyEqual(testCase, rep.logged, 2);
+verifyEqual(testCase, rep.not_logged, 1);
+verifyEqual(testCase, {rep.commits.commit_id}, {r1.commit_id, r2.commit_id});
+verifyEqual(testCase, {rep.commits(1).written.id}, {did2.document.idOf(c)}, ...
+    'only the versions the release holds: bob''s version 1 is superseded');
+verifyEqual(testCase, rep.commits(2).written(1).version, 2);
+ents = fieldnames(rep.prov.entity);
+verifyEqual(testCase, numel(ents), 3, 'two document versions and one input file');
+verifyNumElements(testCase, fieldnames(rep.prov.activity), 2);
+verifyNumElements(testCase, fieldnames(rep.prov.wasGeneratedBy), 2);
+verifyNotEmpty(testCase, jsonencode(rep.prov), 'the summary is plain data');
+end
+
+function testEraseRemovesAnIdFromTheCommitLog(testCase)
+db = testCase.TestData.db;
+b = demoA('bob', 'b1');
+c = demoA('carol', 'c1');
+db.commitBatch({b, c}, [], [], 'Provenance', struct('by', 'tester'));
+db.erase(did2.document.idOf(b), 'Reason', 'legal');
+log = db.commits();
+verifyEqual(testCase, log(1).versions, 2, 'the commit row stays, with what it wrote');
+verifyEqual(testCase, {log(1).written.id}, {did2.document.idOf(c)}, ...
+    'the erased id is no longer listed');
 end
 
 % ---- helpers ----
