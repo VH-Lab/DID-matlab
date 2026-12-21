@@ -332,6 +332,11 @@ arguments
     options.Validate (1,1) logical = true
     options.SchemaCache = []
     options.TargetVersion (1,:) char {mustBeMember(options.TargetVersion, {'did_v2'})} = 'did_v2'
+    % baths the CALLER re-points after this pass (NDI-matlab's bath epoch
+    % anchor fold): a struct array with session_id, epoch_string and
+    % epoch_clock. Each one's epoch time on its clock is kept, as a waiting
+    % bath's is (clocksNamedByWaitingBaths).
+    options.KeepEpochTimesFor = []
 end
 % a batch pass of the migration whose output it is given: the sessions of
 % the documents it builds are noted (did2.convert.sessionLedger 'pass')
@@ -370,14 +375,25 @@ report.waiting_bath_region_parts_dropped = b.bath_region_parts_dropped_with_carr
 end
 
 function [survivor, report] = clocksNamedByWaitingBaths(result, survivor, ...
-    idsByEpoch, bodyById, producedById, epochIdByKey, report)
+    idsByEpoch, bodyById, producedById, epochIdByKey, report, callerBaths)
 % each waiting bath's epoch time on its clock, among the clock references
-% this pass minted from that epoch's ingested archive, marked as named
-if ~isfield(result, 'bath_anchors_waiting') || isempty(result.bath_anchors_waiting)
-    return;
+% this pass minted from that epoch's ingested archive, marked as named; and
+% the same for each bath the caller folds after this pass (CALLERBATHS, the
+% 'KeepEpochTimesFor' option: NDI-matlab's own bath anchors)
+w = struct('session_id', {}, 'epoch_string', {}, 'epoch_clock', {});
+if isfield(result, 'bath_anchors_waiting') && ~isempty(result.bath_anchors_waiting)
+    a = result.bath_anchors_waiting;
+    w = struct('session_id', {a.session_id}, 'epoch_string', {a.epoch_string}, ...
+        'epoch_clock', {a.epoch_clock});
 end
-w = result.bath_anchors_waiting;
+if isstruct(callerBaths) && ~isempty(callerBaths) ...
+        && all(isfield(callerBaths, {'session_id', 'epoch_string', 'epoch_clock'}))
+    w = [reshape(w, 1, []), reshape(struct('session_id', {callerBaths.session_id}, ...
+        'epoch_string', {callerBaths.epoch_string}, ...
+        'epoch_clock', {callerBaths.epoch_clock}), 1, [])];
+end
 for k = 1:numel(w)
+    if isempty(w(k).epoch_string) || isempty(w(k).epoch_clock); continue; end
     key = epochKey(char(w(k).session_id), char(w(k).epoch_string));
     if ~isKey(epochIdByKey, key) || ~isKey(idsByEpoch, epochIdByKey(key)); continue; end
     clk = regexprep(char(w(k).epoch_clock), '^approx_', '');
@@ -2036,7 +2052,8 @@ end
 % whose probe map holds only the stimulator has no recording observation to
 % name its time, and the bath would otherwise find none.
 [clockHasSurvivor, report] = clocksNamedByWaitingBaths(result, clockHasSurvivor, ...
-    clockIdsByEpoch, clockBodyById, producedById, epochIdByKey, report);
+    clockIdsByEpoch, clockBodyById, producedById, epochIdByKey, report, ...
+    options.KeepEpochTimesFor);
 clockKeys = clockHasSurvivor.keys;
 for a = 1:numel(clockKeys)
     appended{end+1} = producedById(clockKeys{a}); %#ok<AGROW>
