@@ -2901,7 +2901,9 @@ for k = 1:numel(docs)
     if isfield(b, 'epochid') && isstruct(b.epochid) && isfield(b.epochid, 'epochid')
         ep = char(b.epochid.epochid);
     end
-    sid = baseField(b, 'session_id');
+    % the session as resolveEpochProbemap reads it (did2.convert.sessionOf:
+    % a stated session is noted outside the body, [no stored session_id])
+    sid = did2.convert.sessionOf(b);
     blk = [];
     if isfield(b, 'daqreader_epochdata_ingested') && isstruct(b.daqreader_epochdata_ingested)
         blk = b.daqreader_epochdata_ingested;
