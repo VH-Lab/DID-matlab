@@ -1246,6 +1246,11 @@ POST_PASSES = [
         ("assertions_seen", "assertions"),
         ("entities_stated", "  placed by a participates in: not candidates"),
         ("entities_unnamed", "  named by no interaction in their session"),
+        # VH-Lab/DID-matlab#726 ([time places statements, participation places
+        # entities], Jess Haley 2026-12-22): placed by a participates in from
+        # the v1 session instead of carried; the rest are carried as before
+        ("entities_placed", "  PLACED by a participates in (v1 session), not carried"),
+        ("participation_written", "  participates in relations written"),
         ("entities_carried", "  CARRIED whole as v1 (carry-206)"),
         ("assertions_carried", "  assertions about them, carried"),
         ("v1_sources_carried", "  v1 sources carried"),

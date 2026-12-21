@@ -10,6 +10,14 @@ function tests = testCarryUnnamedEntities
 %   and the v1 inputs. Sessions come from a SessionOf handle, as NDI's session
 %   index (or did2.convert.sessionOf on a stated schema) gives them.
 %
+%   CHANGED 2026-12-22 (VH-Lab/DID-matlab#726; [time places statements,
+%   participation places entities], Jess Haley, 2026-12-22): by default an
+%   unnamed entity is placed by a `participates in` relation to its v1
+%   session instead of being carried. The carry these tests checked is kept
+%   under 'Unplaced', 'carry', and the tests that check it pass that option
+%   (the carry itself is checked unchanged); the default is checked by the
+%   tests at the end.
+%
 %   UNVERIFIED: written without MATLAB (none in the authoring environment).
 %
 %   Run with:  results = runtests('did2.unittest.testCarryUnnamedEntities');
@@ -27,7 +35,8 @@ end
 
 function testTheUnnamedEntityAndItsAssertionAreCarriedAsV1(testCase)
 [result, v1, sessionOf] = fixture();
-[out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+[out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf, ...
+    'Unplaced', 'carry');
 verifyEqual(testCase, rep.documents_seen, numel(result.migrated));
 verifyEqual(testCase, rep.entities_seen, 5, 'the session entity is not counted');
 verifyEqual(testCase, rep.entities_carried, 1);
@@ -59,6 +68,8 @@ verifyEqual(testCase, rep.refused_pointed_at, 2);
 verifyEqual(testCase, rep.refused_no_v1_source, 1);
 verifyEqual(testCase, rep.refused_source_shared, 0);
 verifyTrue(testCase, all(ismember({'ent_3', 'ent_4', 'ent_5'}, idsOf(out))));
+verifyFalse(testCase, any(ismember({'ent_3', 'ent_4', 'ent_5'}, rep.placed_entity_ids)), ...
+    'a refused entity is neither carried nor placed');
 end
 
 function testASharedSourceIsRefused(testCase)
@@ -115,7 +126,7 @@ for k = 1:numel(result.migrated)   % the shape is really flat, with no session
     assertEmpty(testCase, did2.schema.cache.sessionIdOf(b), ...
         'a flat fixture document stores no session');
 end
-[out, rep] = did2.convert.carryUnnamedEntities(result, v1);
+[out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'Unplaced', 'carry');
 verifyEqual(testCase, rep.documents_seen, numel(result.migrated));
 verifyEqual(testCase, rep.entities_seen, 5, 'the session entity is not counted');
 verifyEqual(testCase, rep.entities_unnamed, 4);
@@ -154,7 +165,8 @@ for flat = true
         sessions(k{1}) = 'sess_A';
     end
     sessionOf = @(d) lookup(sessions, did2.document.idOf(d));
-    [out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+    [out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf, ...
+        'Unplaced', 'carry');
     verifyEqual(testCase, rep.documents_seen, numel(result.migrated), 'the denominator');
     verifyEqual(testCase, rep.entities_seen, 7);
     verifyEqual(testCase, rep.entities_stated, 2, 'ent_6 and dev_7 state their session');
@@ -163,6 +175,63 @@ for flat = true
     ids = idsOf(out);
     verifyTrue(testCase, all(ismember({'ent_6', 'pin_6', 'dev_7', 'pin_7'}, ids)));
 end
+end
+
+function testAnUnnamedEntityStatesItsV1SessionInsteadOfBeingCarried(testCase)
+% the default ([time places statements, participation places entities]:
+% "`participates in` a session or an epoch, for any entity";
+% VH-Lab/DID-matlab#726): ent_1, which no interaction names, stays v2 with
+% its assertion asrt_1, and one `participates in` relation (RO:0000056)
+% from it to its v1 base.session_id (sess_A) is added; nothing is carried.
+% The refusals are as before. Only where the relation can be written
+% (did2.convert.writesParticipation); otherwise the carry stands.
+assumeTrue(testCase, did2.convert.writesParticipation(), ...
+    'the loaded schema does not state membership or bind "participates in"');
+[result, v1, sessionOf] = fixture();
+[out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+verifyEqual(testCase, rep.documents_seen, numel(result.migrated), 'the denominator');
+verifyEqual(testCase, rep.entities_unnamed, 4);
+verifyEqual(testCase, rep.entities_placed, 1);
+verifyEqual(testCase, rep.placed_entity_ids, {'ent_1'});
+verifyEqual(testCase, rep.participation_written, 1);
+verifyEqual(testCase, rep.entities_carried, 0, 'nothing is carried');
+verifyEqual(testCase, rep.v1_sources_carried, 0);
+verifyEqual(testCase, rep.refused_pointed_at, 2);
+verifyEqual(testCase, rep.refused_no_v1_source, 1);
+ids = idsOf(out);
+verifyTrue(testCase, all(ismember({'ent_1', 'asrt_1'}, ids)), 'the entity and its assertion stay v2');
+verifyFalse(testCase, any(strcmp(ids, 'v1_subj_1')), 'its v1 source is not carried');
+verifyEqual(testCase, numel(ids), numel(result.migrated) + 1, 'one relation is added');
+rel = out.migrated{end}.toStruct();
+verifyEqual(testCase, rel.document_class.class_name, 'directed_relation');
+e = rel.depends_on;
+verifyEqual(testCase, char(e(strcmp({e.name}, 'child_id')).document_id), 'ent_1');
+verifyEqual(testCase, char(e(strcmp({e.name}, 'parent_id')).document_id), 'sess_A');
+r = did2.document.blockOf(rel, 'directed_relation');
+verifyTrue(testCase, did2.build.isVocabulary(r.relation, 'relation', 'participates_in'));
+% the same run again mints the same relation (its id is derived)
+out2 = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+verifyEqual(testCase, did2.document.idOf(out2.migrated{end}), did2.document.idOf(out.migrated{end}));
+end
+
+function testAnUnnamedEntityWithNoV1SessionIsStillCarried(testCase)
+% [a carry kept for missing placement is reported] (Jess Haley,
+% 2026-12-22): an entity no interaction names whose v1 document names no
+% session cannot be placed; it is carried whole as v1, as before, and the
+% report lists it
+assumeTrue(testCase, did2.convert.writesParticipation(), ...
+    'the loaded schema does not state membership or bind "participates in"');
+[result, v1, sessionOf] = fixture();
+b = v1{1};
+b.base.session_id = '';
+v1{1} = b;
+[out, rep] = did2.convert.carryUnnamedEntities(result, v1, 'SessionOf', sessionOf);
+verifyEqual(testCase, rep.entities_placed, 0);
+verifyEqual(testCase, rep.entities_carried, 1);
+verifyEqual(testCase, rep.carried_entity_ids, {'ent_1'});
+ids = idsOf(out);
+verifyFalse(testCase, any(ismember({'ent_1', 'asrt_1'}, ids)));
+verifyTrue(testCase, any(strcmp(ids, 'v1_subj_1')), 'carried whole as v1');
 end
 
 % ===================== the fixture =============================================

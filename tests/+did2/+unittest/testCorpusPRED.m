@@ -268,7 +268,10 @@ result = did2.unittest.helpers.runBatchPass(result, ...
         'TargetVersion', 'did_v2'));
 % [an unnamed probe stays carried as v1] (Jess Haley, 2026-12-20): LAST, as
 % in runCorpusDiscovery and ndi.migrate.local. PRED's stimulator `rayostim` is
-% named by nothing, so it is carried whole as v1 (carry-206) with its assertion.
+% named by nothing; it is placed by a `participates in` from its v1 session
+% instead of being carried, and carried whole as v1 (carry-206) with its
+% assertion only when its v1 document names no session (VH-Lab/DID-matlab#726,
+% [time places statements, participation places entities]).
 result = did2.unittest.helpers.runBatchPass(result, ...
     'did2.convert.carryUnnamedEntities', 'unnamed_entity_carry', ...
     @(r) did2.convert.carryUnnamedEntities(r, bodies, 'WhenStated', true));

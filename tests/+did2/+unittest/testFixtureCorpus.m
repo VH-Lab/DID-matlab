@@ -1784,7 +1784,9 @@ result = did2.convert.resolveValidIntervals(result, ...
 result = did2.convert.resolveClockAlignment(result, ...
     'Validate', validate, 'TargetVersion', 'did_v2');
 % [an unnamed probe stays carried as v1] (Jess Haley, 2026-12-20): last, as
-% in runCorpusDiscovery and testCorpusPRED. CALLED BARE.
+% in runCorpusDiscovery and testCorpusPRED; an unnamed entity is placed by a
+% `participates in` from its v1 session instead of carried where it can be
+% (VH-Lab/DID-matlab#726). CALLED BARE.
 result = did2.convert.carryUnnamedEntities(result, bodies, 'WhenStated', true);
 end
 
