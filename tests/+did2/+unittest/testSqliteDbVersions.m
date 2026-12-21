@@ -612,6 +612,64 @@ verifyEqual(testCase, db.stagedTerms().listed, 0, 'a rolled-back batch stages no
 verifyEqual(testCase, db.count(), 0);
 end
 
+% ---- the staged-binding list ([a staged variable stages its binding],
+%      [bindings can be staged], Jess Haley, 2026-12-21) ----
+
+function testABatchPutsItsStagedBindingsOnTheList(testCase)
+db = testCase.TestData.db;
+verifyEqual(testCase, db.stagedBindings().listed, 0, 'denominator first');
+gram = struct('node', 'om:gram', 'name', 'gram');
+mg = struct('node', 'om:milligram', 'name', 'milligram');
+v = struct('node', '', 'name', 'tail length');
+b = struct('variable', v, 'kind', 'staged variable', 'value_kind', 'mass', ...
+    'class', {{'observation'}}, 'units', {{gram}}, 'ontologies', {{}});
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'Provenance', struct('by', 'tester'), ...
+    'StagedTerms', struct('label', 'tail length', 'definition', 'the length of the tail'), ...
+    'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+l = db.stagedBindings();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 1 0]);
+x = l.bindings(1);
+verifyEqual(testCase, x.variable, v);
+verifyEqual(testCase, {x.kind, x.value_kind, x.staged_by, x.commit_id}, ...
+    {'staged variable', 'mass', 'tester', rep.commit_id});
+verifyEqual(testCase, x.class, {'observation'});
+verifyEqual(testCase, x.units, {gram});
+verifyEmpty(testCase, did2.schema.stagedScope().labels, 'the scope is restored after the batch');
+% staged again: a widening only adds
+b.class = {'assertion'};
+b.units = {mg};
+rep = db.commitBatch({demoA('bob', 'b1')}, [], [], 'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+x = db.stagedBindings().bindings(1);
+verifyEqual(testCase, x.class, {'observation', 'assertion'});
+verifyEqual(testCase, x.units, {gram, mg});
+verifyEqual(testCase, x.staged_by, 'tester', 'the first staging is kept');
+% another value kind is refused
+b.value_kind = 'length';
+c = demoA('carol', 'c1');
+rep = db.commitBatch({c}, [], [], 'StagedBindings', b);
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, rep.refusals(1).list, 'binding');
+verifyEqual(testCase, rep.refusals(1).code, 'did2:database:stagedBindingDiffers');
+verifyFalse(testCase, db.has(did2.document.idOf(c)));
+% the variable registered: its binding follows the label to the node
+rep = db.commitBatch({}, [], [], 'ResolvedTerms', struct('label', 'tail length', 'node', 'EMPTY:0009998'));
+verifyTrue(testCase, rep.committed);
+x = db.stagedBindings().bindings(1);
+verifyEqual(testCase, x.variable.node, 'EMPTY:0009998');
+verifyEmpty(testCase, x.resolved_at, 'the binding stays staged until it is registered too');
+end
+
+function testStagedBindingsAreChecked(testCase)
+db = testCase.TestData.db;
+verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
+    struct('variable', struct('node', '', 'name', ''), 'kind', 'new')), 'did2:database:badBatch');
+verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
+    struct('variable', struct('node', 'X:1', 'name', 'x'), 'kind', 'sideways')), 'did2:database:badBatch');
+verifyEqual(testCase, db.stagedBindings().listed, 0);
+end
+
 % ---- the commit log ([every write records its provenance], Jess Haley, 2026-12-21) ----
 
 function testABatchRecordsItsCommit(testCase)

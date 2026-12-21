@@ -2678,6 +2678,17 @@ classdef cache < handle
             end
         end
 
+        function tf = isStagedLabel(name)
+            % isStagedLabel - is NAME a staged term label in the scope a
+            % write has set (did2.schema.stagedScope)?
+            tf = false;
+            if isempty(name)
+                return;
+            end
+            sc = did2.schema.stagedScope();
+            tf = any(strcmp(sc.labels, strtrim(char(name))));
+        end
+
         function checkBinding(value, binding, qualifiedName, registry)
             % checkBinding - #32 (T8). Enforce what a `constraints.binding`
             %   ACTUALLY STATES, and nothing more.
@@ -2808,7 +2819,11 @@ classdef cache < handle
                         ['Field "%s" carries a required binding and its ' ...
                          'value is blank.'], qualifiedName);
                 end
-                if hasForm && ~did2.schema.cache.isCurieToken(node)
+                if hasForm && ~did2.schema.cache.isCurieToken(node) ...
+                        && ~(isempty(node) && did2.schema.cache.isStagedLabel(name))
+                    % a staged term ({node: "", name: <label>}) passes while
+                    % a write stages it (did2.schema.stagedScope; [any field
+                    % can take a suggested term], Jess Haley, 2026-12-21)
                     error('did2:validation:bindingNodeMalformed', ...
                         ['Field "%s" is bound with node_form "curie", so ' ...
                          'its `node` must be a CURIE (prefix:local); got ' ...
