@@ -165,6 +165,9 @@ function [rows, report, deps, units] = deriveSessionMembership(docs, passes, pre
 %                             `coordinate_system_id`
 %     value                   a standalone value document: the statements and
 %                             relations naming it by `value_id`
+%     ingredient              a chemical: the formulations naming it by
+%                             `ingredient_id` ([a chemical takes its
+%                             formulations' sessions], Jess Haley, 2026-12-22)
 %     owner                   a data body: its owner's sessions (`owner_id`)
 %     base.session_id         a document carried whole as v1
 %   A migration document has no session.
@@ -330,7 +333,9 @@ function [rows, report, deps, units] = deriveSessionMembership(docs, passes, pre
 %
 %   THE ORDER OF THE STEPS. The kinds are derived in this order: sessions,
 %   epochs, times, interactions, entities, bare-date manipulations,
-%   relations, assertions, standalone values, data bodies, then methods, coordinate_systems and purposes, then
+%   relations, assertions, standalone values, chemicals (after the
+%   formulations that name them, whatever the store order: step 8b), data
+%   bodies, then methods, coordinate_systems and purposes, then
 %   v1 documents. A document reads another's
 %   sessions only when the other comes earlier: an earlier kind, or the same
 %   kind earlier in ORDER; otherwise it reads none (a relation whose end is
@@ -447,6 +452,14 @@ reads = repmat({{}}, 1, n);   % what each derived document read (DEPS)
 % [a bare-date manipulation belongs to its entity's sessions]: its own kind,
 % derived after the entities it reads (see A BARE-DATE MANIPULATION); only
 % when membership is stated
+% a chemical, a value, is derived after the other values (step 8b reads its
+% formulations, which the bath assembler writes after their chemicals:
+% did2.convert.resolveDeferredBaths makeBathVEta)
+for kX = find(strcmp(kinds, 'value'))
+    if any(strcmp(cellstr(docs(kX).chain), 'chemical'))
+        steps(kX) = 8.5;
+    end
+end
 for kX = find(strcmp(kinds, 'interaction') & stated)
     if isBareDateManipulation(kX)
         kinds{kX} = 'dated_manipulation';
@@ -657,6 +670,22 @@ for kX = find(strcmp(kinds, 'value') & compute)
     read(kX, ['in:' ids{kX}]);
 end
 usedBy('value_id', {'interaction', 'dated_manipulation', 'assertion', 'relation'}, 'value');
+% 8b. a chemical: the sessions of every formulation naming it by
+% ingredient_id ([a chemical takes its formulations' sessions], Jess Haley,
+% 2026-12-22; VH-Lab/DID-matlab#724). A formulation is a value, so it has
+% its sessions from step 8; a chemical named by nothing keeps none.
+for uX = find(strcmp(kinds, 'value'))
+    if ~any(strcmp(cellstr(docs(uX).chain), 'formulation')); continue; end
+    edX = docs(uX).edges;
+    for jX = 1:numel(edX)
+        if ~strcmp(char(edX(jX).name), 'ingredient_id'); continue; end
+        tX = lookup(char(edX(jX).target));
+        if tX > 0 && strcmp(kinds{tX}, 'value') && any(strcmp(cellstr(docs(tX).chain), 'chemical'))
+            read(tX, ids{uX});   % the formulation's sessions (and 'in:<chemical>' from step 8)
+            addFrom(tX, uX, 'ingredient');
+        end
+    end
+end
 
 % 9. a data body: its owner's (a statement, a relation, or a value); where
 % membership is stated, an owner carried whole as v1 gives its own
