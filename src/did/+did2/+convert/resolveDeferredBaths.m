@@ -244,9 +244,14 @@ closeLedgerPass = did2.convert.sessionLedger('pass'); %#ok<NASGU>
 % three chemicals with no ChEBI node (NCIm:C0069860, NCIm:C1172904,
 % NCIm:C0078080) keep their NCIm node, written under the registry's name for
 % it (the round trip gives v1's name back); a registry that does not hold one
-% leaves it unregistered and its bath is carried. The vasotocin antagonist's
-% empty node `NCIm:` ([vasotocin antagonist waits for the Dab import]) stays
-% unregistered and its bath is carried.
+% leaves it unregistered and its bath is carried. A chemical written with an
+% empty or prefix-only node, as Dab writes the vasotocin antagonist (`NCIm:`,
+% [vasotocin antagonist waits for the Dab import]), is written as the one
+% registered term whose name is v1's name exactly
+% (did2.convert.termByExactName; Decided by Jess Haley, 2026-12-22 [the Dab
+% vasotocin antagonist is a staged EMPTY term], VH-Lab/DID-matlab#730: "Once
+% registered, those baths migrate"); with no such term, or more than one, it
+% stays unregistered and its bath is carried (carry-180).
 % [V2 builder refuses retired] holds here too: strictMode 'RetiredClasses' is
 % left as the caller set it (armed by default), so no step of the migration
 % builds a document of a retire class. Its exception for the generic migration
@@ -826,7 +831,9 @@ for i = 1:numel(mixture)
     % [bath chemicals take ChEBI] (Decided by Jess Haley, 2026-11-30): a v1
     % NCIm chemical with a registered ChEBI row is written under that ChEBI
     % node and its registered name, and an NCIm-only chemical under its NCIm
-    % node and registered name (did2.convert.bathTermCorrections); any other
+    % node and registered name (did2.convert.bathTermCorrections); one with an
+    % empty or prefix-only node as the one registered term with its exact name
+    % ([the Dab vasotocin antagonist is a staged EMPTY term]); any other
     % chemical as registeredTerm gives it, and an unregistered one is refused
     % by the term check, so the bath is carried (carry-180)
     sub = did2.convert.bathTermCorrections('chemical', chem.node, chem.name);

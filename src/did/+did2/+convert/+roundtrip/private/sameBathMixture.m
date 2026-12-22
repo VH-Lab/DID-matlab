@@ -19,7 +19,11 @@ function tf = sameBathMixture(a, b)
 %   chemical by the ChEBI node the table writes for it, so v1's NCIm node and
 %   that ChEBI node are one node, and the name of a chemical the table names
 %   by its node ([term names compare by node], Jess Haley, 2026-10-29); a
-%   unit by the unit the table writes for it. A term the tables do not name
+%   chemical v1 wrote with an empty or prefix-only node under the node of
+%   the one registered term with its exact name, the node the pass writes
+%   for it ([the Dab vasotocin antagonist is a staged EMPTY term], Jess
+%   Haley, 2026-12-22), its name still compared; a unit by the unit the
+%   table writes for it. A term the tables do not name
 %   is compared as before, its name exactly.
 
 ra = viaTables(mixtureRows(a));
@@ -55,8 +59,8 @@ end
 
 function rows = viaTables(rows)
 for k = 1:numel(rows)
-    if ~isempty(rows(k).node)
-        c = did2.convert.bathTermCorrections('chemicalKey', rows(k).node);
+    if ~isempty(rows(k).node) || ~isempty(rows(k).name)
+        c = did2.convert.bathTermCorrections('chemicalKey', rows(k).node, rows(k).name);
         rows(k).node = c.node;
         if c.mapped
             rows(k).name = '';   % compared by its node

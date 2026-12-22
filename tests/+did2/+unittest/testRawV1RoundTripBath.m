@@ -74,6 +74,17 @@ function tests = testRawV1RoundTripBath
 %   that drops them fails. The "without the rows" branches #555 carried
 %   (the three carried under carry-180) are removed, not inverted: the
 %   decision makes that registry invalid.
+%   A CHEMICAL WITH AN EMPTY OR PREFIX-ONLY NODE (Decided by Jess Haley,
+%   2026-12-22 [the Dab vasotocin antagonist is a staged EMPTY term],
+%   VH-Lab/DID-matlab#730): it is written as the one registered term whose
+%   name is v1's name exactly (did2.convert.termByExactName), and the round
+%   trip compares it under that term's node; with no such term, or two, its
+%   bath is carried (carry-180). NDI's Dabrowska table misspells it (no
+%   opening bracket); that spelling is corrected to EMPTY:0000597 by the
+%   NAME CORRECTIONS table (Decided by Jess Haley, 2026-12-22 [a v1
+%   misspelling of a registered term is corrected in migration]), not by a
+%   registry synonym. The tests of the registered vasotocin antagonist
+%   require its row, EMPTY:0000597 (requireVasotocinRow).
 tests = functiontests(localfunctions);
 end
 
@@ -296,15 +307,21 @@ back = did2.convert.bathTermCorrections('v1chemical', w.node, w.name);
 verifyEqual(testCase, {back.node, back.name}, ccap, 'crustacean cardioactive peptide: v1''s term');
 key = did2.convert.bathTermCorrections('chemicalKey', ccap{1});
 verifyTrue(testCase, key.mapped, 'crustacean cardioactive peptide: not compared by its node');
-% CONTROL: the empty node of the vasotocin antagonist names no row in either
-% table, is written as given, and is not registered
+% INVERTED 2026-12-22 (was: the empty node of the vasotocin antagonist names
+% no row in either table, is written as given, and is not registered). [a v1
+% misspelling of a registered term is corrected in migration]: Dab's spelling
+% is the one NAME CORRECTIONS row, written as EMPTY:0000597
+% (testAnEmptyNodeChemicalResolvesByItsExactName checks it against the
+% registry), compared by that node; the empty node alone names no row.
 c = {'NCIm:', 'd(CH2)5(1), D-Tyr(2), Thr(4), Orn(8), des-Gly-NH2(9)]-Vasotocin trifluoroacetate salt'};
-w = did2.convert.bathTermCorrections('chemical', c{:});
-verifyEqual(testCase, w.node, c{1}, [c{2} ': changed']);
-verifyEqual(testCase, w.name, c{2}, [c{2} ': renamed']);
-verifyFalse(testCase, did2.schema.termRegistered(w, ix), [c{2} ': registered?']);
+verifyEqual(testCase, numel(t.name_corrections), 1, 'the name corrections table has one row');
+verifyEqual(testCase, {t.name_corrections.v1_node, t.name_corrections.v1_name, ...
+    t.name_corrections.node}, [c, {'EMPTY:0000597'}], 'the name corrections row');
+key = did2.convert.bathTermCorrections('chemicalKey', c{:});
+verifyTrue(testCase, key.mapped, [c{2} ': not compared by its node']);
+verifyEqual(testCase, key.node, did2.schema.curieKey('EMPTY:0000597'), [c{2} ': not EMPTY:0000597']);
 key = did2.convert.bathTermCorrections('chemicalKey', c{1});
-verifyFalse(testCase, key.mapped, [c{2} ': in a table']);
+verifyFalse(testCase, key.mapped, 'the empty node alone: in a table');
 end
 
 function testAMappedChemicalBecomesChEBIAndRoundTrips(testCase)
@@ -460,13 +477,21 @@ function testAnUnmappedChemicalCarriesCitingCarry180(testCase)
 % the Dab import]: a chemical the registry does not hold (the vasotocin
 % antagonist's empty node) is not registered, so with the check on the bath
 % is carried whole as v1, nothing lost, counted, its note citing carry-180.
+% INVERTED 2026-12-22 (was: the vasotocin antagonist as NDI's Dabrowska table
+% spells it, which now converts: [a v1 misspelling of a registered term is
+% corrected in migration], testARegisteredEmptyNodeChemicalConvertsAndRoundTrips).
+% The case is now an empty-node chemical in the same shape that no
+% registered term and no correction row names, so it still carries.
 % Dab's three NCIm-only chemicals are registered ([bath tests require the
 % NCIm rows]) and convert (testAnNCImOnlyChemicalKeepsItsNodeAndRoundTrips).
 % CONTROL: a mapped chemical in the same shape (oneDrug) converts.
 prev = did2.schema.cache.strictMode('TermRegistry', true);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 header = ['ontologyName,name,value,ontologyUnit,unitName' newline];
-cases = {{'the vasotocin antagonist (empty node)', 'NCIm:,"d(CH2)5(1), D-Tyr(2), Thr(4), Orn(8), des-Gly-NH2(9)]-Vasotocin trifluoroacetate salt",4e-07,OM:MolarVolumeUnit,Molar'}};
+cases = {{'an unregistered chemical (empty node)', 'NCIm:,"d(CH2)5(1), D-Tyr(2), Thr(4), Orn(8)]-Vasotocin test analogue",4e-07,OM:MolarVolumeUnit,Molar'}};
+[t, n] = did2.convert.termByExactName('d(CH2)5(1), D-Tyr(2), Thr(4), Orn(8)]-Vasotocin test analogue');
+verifyEqual(testCase, n, 0, 'the fixture''s chemical is a registered name');
+verifyEmpty(testCase, t, 'the fixture''s chemical resolves');
 for c = cases
     label = c{1}{1};
     row = c{1}{2};
@@ -546,6 +571,205 @@ for k = 1:numel(cases)
     verifyTrue(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), ...
         sprintf('%s: control: %s', label, describeLost(r)));
 end
+end
+
+function testTermByExactNameNeedsOneExactName(testCase)
+% [the Dab vasotocin antagonist is a staged EMPTY term] (Decided by Jess
+% Haley, 2026-12-22): a name resolves to a registered term only when it is
+% that term's registered name exactly and exactly one registered term has it.
+% The registry here is built in the test, so each case is the only cause.
+reg = struct('terms', {{ ...
+    termRow('EMPTY:0000901', 'Alpha-Compound salt'), ...
+    termRow('EMPTY:0000902', 'shared name'), ...
+    termRow('EMPTY:0000903', 'shared name'), ...
+    termRow('', 'a staged name')}});
+ix = did2.schema.termIndex(reg);
+assertTrue(testCase, ix.present, 'the test registry was not read');
+assertEqual(testCase, double(ix.byNode.Count), 3, 'denominator: three terms with a node');
+[t, n] = did2.convert.termByExactName('Alpha-Compound salt', ix);
+verifyEqual(testCase, n, 1, 'one exact name: counted');
+assertNotEmpty(testCase, t, 'one exact name: not resolved');
+verifyEqual(testCase, {t.node, t.name}, {'EMPTY:0000901', 'Alpha-Compound salt'}, 'one exact name');
+[t, n] = did2.convert.termByExactName('  Alpha-Compound salt ', ix);
+verifyEqual(testCase, n, 1, 'surrounding white space is not part of the name');
+verifyNotEmpty(testCase, t, 'surrounding white space');
+% a name the spacing-blind lookup (termNameKey) would find is not the exact name
+% (the first three are, the fixture checks); nor is a name with a bracket more
+near = {'alpha-compound salt', 'Alpha Compound salt', 'AlphaCompound salt'};
+for other = near
+    verifyTrue(testCase, isKey(ix.byName, did2.schema.termNameKey(other{1})), ...
+        [other{1} ': the fixture is not a name the spacing-blind lookup finds']);
+end
+for other = [near, {'[Alpha-Compound salt'}]
+    [t, n] = did2.convert.termByExactName(other{1}, ix);
+    verifyEqual(testCase, n, 0, [other{1} ': counted as the exact name']);
+    verifyEmpty(testCase, t, [other{1} ': resolved']);
+end
+[t, n] = did2.convert.termByExactName('shared name', ix);
+verifyEqual(testCase, n, 2, 'two terms with the name: both counted');
+verifyEmpty(testCase, t, 'two terms with the name: resolved to one');
+[t, n] = did2.convert.termByExactName('a staged name', ix);
+verifyEqual(testCase, n, 0, 'a staged term (no node) is not counted');
+verifyEmpty(testCase, t, 'a staged term: resolved');
+[t, n] = did2.convert.termByExactName('', ix);
+verifyEqual(testCase, n, 0, 'no name');
+verifyEmpty(testCase, t, 'no name');
+[t, n] = did2.convert.termByExactName('Alpha-Compound salt', did2.schema.termIndex(struct('title', 'no registry')));
+verifyEqual(testCase, n, 0, 'no registry: nothing resolves');
+verifyEmpty(testCase, t, 'no registry');
+end
+
+function r = termRow(node, name)
+r = struct('name', name, 'node', node, 'definition', 'a test term', 'status', 'decided', ...
+    'obsolete', false, 'number_unit', false, 'canonical_unit', false, 'factor', false, ...
+    'equivalent', {{}}, 'synonyms', {{}});
+end
+
+function testAnEmptyNodeChemicalResolvesByItsExactName(testCase)
+% [the Dab vasotocin antagonist is a staged EMPTY term] (Decided by Jess
+% Haley, 2026-12-22): "Once registered, those baths migrate." A mixture-table
+% chemical written with an empty node or a prefix-only node (`NCIm:`, as Dab
+% writes the vasotocin antagonist) is written as the registered term whose
+% name is its name exactly, and compares under that term's node. EMPTY:0000597
+% is also the NAME CORRECTIONS node ([a v1 misspelling of a registered term is
+% corrected in migration], Jess Haley, 2026-12-22), so it compares by its node
+% alone (K.mapped true): v1's misspelling and the registered name are one
+% chemical. A term found by its exact name that no correction row names still
+% has its name compared (K.mapped false): checked on a registered term outside
+% every table (EMPTY:0000409, the bath solution variable). CORRECTED
+% 2026-12-22: this test first said the vasotocin antagonist's name is
+% compared, which the correction row (added after it) makes false.
+ix = did2.schema.termIndex();
+requireVasotocinRow(testCase, ix);
+name = vasotocinName();
+for node = {'NCIm:', '', 'NCIm: '}
+    w = did2.convert.bathTermCorrections('chemical', node{1}, name);
+    verifyEqual(testCase, {w.node, w.name}, {'EMPTY:0000597', name}, ...
+        sprintf('node "%s": not the registered term', node{1}));
+    verifyTrue(testCase, did2.schema.termRegistered(w, ix), sprintf('node "%s": not registered', node{1}));
+    key = did2.convert.bathTermCorrections('chemicalKey', node{1}, name);
+    written = did2.convert.bathTermCorrections('chemicalKey', w.node, w.name);
+    verifyEqual(testCase, key.node, written.node, sprintf('node "%s": v1 and v2 compare apart', node{1}));
+    verifyTrue(testCase, key.mapped && written.mapped, ...
+        sprintf('node "%s": the correction node is not compared by its node', node{1}));
+end
+% an exact-name match that no correction row names: compared under its node,
+% its name still compared
+plain = did2.convert.registeredTerm('EMPTY:0000409', '');
+assertNotEmpty(testCase, plain.name, 'EMPTY:0000409 is not registered: nothing could be checked');
+tb = did2.convert.bathTermCorrections('tables');
+verifyFalse(testCase, any(strcmp({tb.name_corrections.node, tb.chemicals.node, tb.ncim_only.node}, ...
+    'EMPTY:0000409')), 'the fixture''s term is in a table');
+[t, n] = did2.convert.termByExactName(plain.name, ix);
+assertEqual(testCase, n, 1, 'the fixture''s name is not one registered term''s');
+verifyEqual(testCase, t.node, plain.node, 'the fixture''s name resolves elsewhere');
+for node = {'NCIm:', ''}
+    w = did2.convert.bathTermCorrections('chemical', node{1}, plain.name);
+    verifyEqual(testCase, {w.node, w.name}, {plain.node, plain.name}, ...
+        sprintf('exact name, node "%s": not the registered term', node{1}));
+    key = did2.convert.bathTermCorrections('chemicalKey', node{1}, plain.name);
+    written = did2.convert.bathTermCorrections('chemicalKey', w.node, w.name);
+    verifyEqual(testCase, key.node, written.node, sprintf('exact name, node "%s": compare apart', node{1}));
+    verifyFalse(testCase, key.mapped || written.mapped, ...
+        sprintf('exact name, node "%s": its name is not compared', node{1}));
+end
+% The Dabrowska table's spelling (no opening bracket) is not the registered
+% name, so the exact-name lookup alone finds nothing; the NAME CORRECTIONS
+% row ([a v1 misspelling of a registered term is corrected in migration],
+% Jess Haley, 2026-12-22) writes it as EMPTY:0000597 under the registered
+% name, compared with it by node. INVERTED 2026-12-22 (was: written as given
+% and not registered).
+v1name = name(2:end);
+verifyEqual(testCase, v1name(1:6), 'd(CH2)', 'the fixture''s v1 spelling');
+[t, n] = did2.convert.termByExactName(v1name, ix);
+verifyEqual(testCase, n, 0, 'the v1 spelling: found by the exact-name lookup alone');
+verifyEmpty(testCase, t, 'the v1 spelling: resolved by the exact-name lookup alone');
+for node = {'NCIm:', ''}
+    w = did2.convert.bathTermCorrections('chemical', node{1}, v1name);
+    verifyEqual(testCase, {w.node, w.name}, {'EMPTY:0000597', name}, ...
+        sprintf('the v1 spelling, node "%s": not corrected', node{1}));
+    verifyTrue(testCase, did2.schema.termRegistered(w, ix), ...
+        sprintf('the v1 spelling, node "%s": not registered', node{1}));
+    key = did2.convert.bathTermCorrections('chemicalKey', node{1}, v1name);
+    written = did2.convert.bathTermCorrections('chemicalKey', w.node, w.name);
+    verifyEqual(testCase, key.node, written.node, sprintf('the v1 spelling, node "%s": compare apart', node{1}));
+    verifyTrue(testCase, key.mapped && written.mapped, ...
+        sprintf('the v1 spelling, node "%s": not compared by node', node{1}));
+end
+back = did2.convert.bathTermCorrections('v1chemical', 'EMPTY:0000597', name);
+verifyEqual(testCase, {back.node, back.name}, {'NCIm:', v1name}, 'reversed: not v1''s node and spelling');
+% CONTROL: the v1 spelling with a node that has an id is not corrected
+w = did2.convert.bathTermCorrections('chemical', 'NCIm:C9999999', v1name);
+verifyEqual(testCase, w.node, 'NCIm:C9999999', 'the v1 spelling with an id''d node: corrected');
+% CONTROL: a node with an id is read by its node, not its name
+w = did2.convert.bathTermCorrections('chemical', 'NCIm:C9999999', name);
+verifyEqual(testCase, w.node, 'NCIm:C9999999', 'a node with an id: replaced by the name''s term');
+end
+
+function testARegisteredEmptyNodeChemicalConvertsAndRoundTrips(testCase)
+% [the Dab vasotocin antagonist is a staged EMPTY term], [a v1 misspelling of
+% a registered term is corrected in migration] (Jess Haley, 2026-12-22): with
+% the check on, a Dab bath naming the vasotocin antagonist with Dab's
+% prefix-only node converts (it is not carried, carry-180), under its
+% registered name and under NDI's Dabrowska table's spelling (no opening
+% bracket, the corpus's); its chemical is EMPTY:0000597 under the registered
+% name, and the round trip loses nothing but the known epochid.epochid. The
+% Dabrowska spelling's round trip rebuilds v1's node and v1's spelling.
+% CONTROL: v1 naming a different chemical in that row is reported lost.
+prev = did2.schema.cache.strictMode('TermRegistry', true);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+requireVasotocinRow(testCase, did2.schema.termIndex());
+name = vasotocinName();
+for given = {{'the registered name', name}, {'the Dabrowska spelling', name(2:end)}}
+    label = given{1}{1};
+    v1name = given{1}{2};
+    v1 = dabBath(['ontologyName,name,value,ontologyUnit,unitName' newline ...
+        'NCIm:,"' v1name '",4e-07,OM:MolarVolumeUnit,Molar' newline]);
+    [mine, out] = bathOutputs(v1);
+    rep = out.deferred_bath_resolution;
+    verifyEmpty(testCase, quarantinedBaths(out), [label ': left quarantined']);
+    verifyEqual(testCase, rep.baths_resolved, 1, [label ': not converted']);
+    verifyEqual(testCase, rep.baths_carried_unregistered_term, 0, [label ': carried (carry-180)']);
+    subs = substancesOf(mine);
+    assertEqual(testCase, numel(subs), 1, [label ': one chemical']);
+    verifyEqual(testCase, {subs{1}.node, subs{1}.name}, {'EMPTY:0000597', name}, [label ': the registered term']);
+    back = did2.convert.roundtrip.stimulus_bath(structs(mine));
+    rows = tableRows(back.stimulus_bath.mixture_table);
+    assertEqual(testCase, numel(rows), 1, [label ': rows rebuilt']);
+    verifyEqual(testCase, {rows(1).node, rows(1).name}, {'NCIm:', name(2:end)}, ...
+        [label ': not v1''s node and the Dabrowska spelling']);
+    r = did2.convert.roundtrip.check(v1, mine);
+    verifyFalse(testCase, r.carried, [label ': carried']);
+    verifyEqual(testCase, lostPaths(r), {'epochid.epochid'}, sprintf('%s: lost %s', label, describeLost(r)));
+    verifyEmpty(testCase, r.invented, strjoin(r.invented, ', '));
+    verifyEmpty(testCase, r.unplaced, strjoin(r.unplaced, '; '));
+    % CONTROL: another chemical in v1's row is lost
+    other = v1;
+    other.stimulus_bath.mixture_table = strrep(v1.stimulus_bath.mixture_table, ...
+        'Vasotocin trifluoroacetate salt', 'Vasotocin acetate salt');
+    verifyNotEqual(testCase, other.stimulus_bath.mixture_table, v1.stimulus_bath.mixture_table, ...
+        [label ': control: the fixture did not change']);
+    r = did2.convert.roundtrip.check(other, mine);
+    verifyTrue(testCase, any(strcmp(lostPaths(r), 'stimulus_bath.mixture_table')), ...
+        sprintf('%s: control: %s', label, describeLost(r)));
+end
+end
+
+function n = vasotocinName()
+% EMPTY:0000597's registered name (did-schema term registry; empty-ontology #71)
+n = '[d(CH2)5(1), D-Tyr(2), Thr(4), Orn(8), des-Gly-NH2(9)]-Vasotocin trifluoroacetate salt';
+end
+
+function requireVasotocinRow(testCase, ix)
+% the registry must hold EMPTY:0000597 under vasotocinName() ([the Dab
+% vasotocin antagonist is a staged EMPTY term]), or these tests fail
+assertTrue(testCase, ix.present, 'no term registry: nothing could be checked');
+fprintf('VASOTOCIN ROW: %d registered term(s) read\n', ix.count);
+key = did2.schema.curieKey('EMPTY:0000597');
+assertTrue(testCase, isKey(ix.byNode, key), ['the registry does not hold EMPTY:0000597 ' ...
+    '([the Dab vasotocin antagonist is a staged EMPTY term]; did-schema claude/vasotocin-term)']);
+e = ix.byNode(key);
+assertEqual(testCase, e.name, vasotocinName(), 'EMPTY:0000597 is registered under another name');
 end
 
 function c = ncimOnlyRows()
