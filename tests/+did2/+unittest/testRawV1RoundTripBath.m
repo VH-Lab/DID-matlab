@@ -630,9 +630,15 @@ function testAnEmptyNodeChemicalResolvesByItsExactName(testCase)
 % Haley, 2026-12-22): "Once registered, those baths migrate." A mixture-table
 % chemical written with an empty node or a prefix-only node (`NCIm:`, as Dab
 % writes the vasotocin antagonist) is written as the registered term whose
-% name is its name exactly, and compares under that term's node.
-% CONTROL: NDI's Dabrowska table's spelling of the name (no opening bracket)
-% is not the registered name, so it is written as given and not registered.
+% name is its name exactly, and compares under that term's node. EMPTY:0000597
+% is also the NAME CORRECTIONS node ([a v1 misspelling of a registered term is
+% corrected in migration], Jess Haley, 2026-12-22), so it compares by its node
+% alone (K.mapped true): v1's misspelling and the registered name are one
+% chemical. A term found by its exact name that no correction row names still
+% has its name compared (K.mapped false): checked on a registered term outside
+% every table (EMPTY:0000409, the bath solution variable). CORRECTED
+% 2026-12-22: this test first said the vasotocin antagonist's name is
+% compared, which the correction row (added after it) makes false.
 ix = did2.schema.termIndex();
 requireVasotocinRow(testCase, ix);
 name = vasotocinName();
@@ -644,7 +650,28 @@ for node = {'NCIm:', '', 'NCIm: '}
     key = did2.convert.bathTermCorrections('chemicalKey', node{1}, name);
     written = did2.convert.bathTermCorrections('chemicalKey', w.node, w.name);
     verifyEqual(testCase, key.node, written.node, sprintf('node "%s": v1 and v2 compare apart', node{1}));
-    verifyFalse(testCase, key.mapped, sprintf('node "%s": its name is not compared', node{1}));
+    verifyTrue(testCase, key.mapped && written.mapped, ...
+        sprintf('node "%s": the correction node is not compared by its node', node{1}));
+end
+% an exact-name match that no correction row names: compared under its node,
+% its name still compared
+plain = did2.convert.registeredTerm('EMPTY:0000409', '');
+assertNotEmpty(testCase, plain.name, 'EMPTY:0000409 is not registered: nothing could be checked');
+tb = did2.convert.bathTermCorrections('tables');
+verifyFalse(testCase, any(strcmp({tb.name_corrections.node, tb.chemicals.node, tb.ncim_only.node}, ...
+    'EMPTY:0000409')), 'the fixture''s term is in a table');
+[t, n] = did2.convert.termByExactName(plain.name, ix);
+assertEqual(testCase, n, 1, 'the fixture''s name is not one registered term''s');
+verifyEqual(testCase, t.node, plain.node, 'the fixture''s name resolves elsewhere');
+for node = {'NCIm:', ''}
+    w = did2.convert.bathTermCorrections('chemical', node{1}, plain.name);
+    verifyEqual(testCase, {w.node, w.name}, {plain.node, plain.name}, ...
+        sprintf('exact name, node "%s": not the registered term', node{1}));
+    key = did2.convert.bathTermCorrections('chemicalKey', node{1}, plain.name);
+    written = did2.convert.bathTermCorrections('chemicalKey', w.node, w.name);
+    verifyEqual(testCase, key.node, written.node, sprintf('exact name, node "%s": compare apart', node{1}));
+    verifyFalse(testCase, key.mapped || written.mapped, ...
+        sprintf('exact name, node "%s": its name is not compared', node{1}));
 end
 % The Dabrowska table's spelling (no opening bracket) is not the registered
 % name, so the exact-name lookup alone finds nothing; the NAME CORRECTIONS
