@@ -1221,9 +1221,27 @@ report.unit_rows = size(unitAllX, 1);
     end
 
     function addUnits(k, uids, via)
-        for i = 1:numel(uids)
-            addUnit(k, uids{i}, via);
+        % addUnit for each of UIDS, in order, in one step: the ones K does
+        % not already hold by VIA (and the first of each repeat) appended
+        % at once. One addUnit per id rescanned and copied K's rows each
+        % time, quadratic in the epochs a document is in: on Dab a rig, a
+        % subject and the relations and assertions that read them are each
+        % in all 1605 epochs (1,030,337 unit rows), which made every
+        % derivation, and so every incremental upkeep, take minutes
+        % (NDI-matlab run 50941409226).
+        if isempty(uids) || ~compute(k) || ~stated
+            return;
         end
+        uids = cellfun(@char, reshape(uids, [], 1), 'UniformOutput', false);
+        uids = unique(uids, 'stable');
+        m = umem{k};
+        if ~isempty(m)
+            uids = uids(~ismember(uids, m(strcmp(m(:, 2), via), 1)));
+        end
+        if isempty(uids)
+            return;
+        end
+        umem{k} = [m; uids, repmat({via}, numel(uids), 1)];
     end
 
     function u = umemOf(r, y)
