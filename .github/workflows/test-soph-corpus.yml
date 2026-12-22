@@ -281,3 +281,64 @@ jobs:
             corpus-reports/
             tests/corpus-reports/
           if-no-files-found: warn
+
+  verdict:
+    # SOPH'S GENERIC MIGRATION VERDICT. The other five corpora get
+    # "==> corpus X GENERIC MIGRATION (...): DONE / NOT DONE / NOT MEASURED"
+    # from did-schema's tools/bar2_gap.py in test-code.yml's and
+    # test-corpus.yml's census job; Soph is paused in that matrix and runs only
+    # here, so until this job its verdict was printed nowhere (Jess Haley,
+    # 2026-12-22, did-schema did_v2_go_forward_class_audit.md [generic
+    # migration done is the census verdict, settled homes included]).
+    #
+    # bar2_gap merges shard reports itself (did-schema#554): it groups the
+    # `Soph-summary.json` files by corpus, reads `sample.shard_index` /
+    # `shard_count`, sums them, and reports a corpus missing any shard as
+    # NOT MEASURED, never DONE.
+    #
+    # NO merge-multiple. Every shard writes the SAME file name
+    # (corpus-reports/Soph-summary.json), so merging the artifacts into one
+    # tree would keep one shard and silently overwrite the rest. Each artifact
+    # is downloaded into its own folder (named after the artifact), and
+    # bar2_gap searches recursively.
+    #
+    # always(): a shard that failed still reports, and the verdict must say
+    # which shards are missing rather than the job being skipped.
+    # REPORT-ONLY (no --gate), as in the other workflows.
+    needs: [select, soph_corpus]
+    if: always() && needs.select.result == 'success'
+    name: "Soph (Griswold) GENERIC MIGRATION verdict"
+    runs-on: ubuntu-latest
+    env:
+      # The same did-schema the shards validated against.
+      DID_SCHEMA_REF: ${{ inputs.did_schema_ref || 'main' }}
+    steps:
+      - name: Check out did-schema (bar2_gap.py and its coverage ledger)
+        uses: actions/checkout@v4
+        with:
+          repository: Waltham-Data-Science/did-schema
+          ref: ${{ env.DID_SCHEMA_REF }}
+          path: did-schema
+
+      - name: Download every Soph shard report (one folder per artifact)
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: soph-corpus-discovery-report*
+          path: soph-reports
+
+      - name: Soph shard reports found (expected vs found)
+        env:
+          NSHARDS: ${{ needs.select.outputs.n }}
+        run: |
+          found=$(find soph-reports -name 'Soph-summary.json' 2>/dev/null | wc -l)
+          echo "DENOMINATOR: $NSHARDS shard(s) expected; $found Soph-summary.json file(s) found"
+          find soph-reports -name 'Soph-summary.json' 2>/dev/null | sort || true
+          if [ "$found" -ne "$NSHARDS" ]; then
+            echo "::warning::$found of $NSHARDS Soph shard report(s) found: bar2_gap reports Soph NOT MEASURED"
+          fi
+
+      - name: Per-corpus done report (report-only)
+        run: |
+          echo "did-schema for bar2_gap: ${DID_SCHEMA_REF} @ $(git -C did-schema rev-parse HEAD)"
+          python3 did-schema/tools/bar2_gap.py soph-reports || true
