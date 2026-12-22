@@ -27,12 +27,20 @@ function [reference, found] = sessionReferences(action, arg)
 %       the ids of its 'SessionContext' with it, so a sharded run's reference
 %       sweep can tell an edge to a session another shard holds from an
 %       orphan (did2.validate.references 'ContextIds').
+%   MAP = did2.convert.sessionReferences('index', BODIES)
+%       a containers.Map, session id -> reference, of the v1 `session`
+%       documents in the cell BODIES, with the 'load' rule (two references
+%       for one id are not held); the persistent index is not touched.
+%       did2.convert.roundtrip.wholeBatch reads a sharded run's session
+%       context through it: a membership whose session another shard holds
+%       had its reference dropped as that session's local_identifier, and
+%       the inverse rebuilds it from there.
 %
 %   See also: did2.convert.migrators_j.session_in_a_dataset,
 %             did2.convert.stimulusPresentationSpecs.
 
 arguments
-    action (1,:) char {mustBeMember(action, {'reset', 'load', 'get', 'ids'})}
+    action (1,:) char {mustBeMember(action, {'reset', 'load', 'get', 'ids', 'index'})}
     arg = []
 end
 
@@ -46,28 +54,19 @@ switch action
     case 'reset'
         index = containers.Map('KeyType', 'char', 'ValueType', 'any');
     case 'load'
-        bodies = arg;
-        if isstruct(bodies); bodies = num2cell(bodies); end
-        for k = 1:numel(bodies)
-            b = bodies{k};
-            if (ischar(b) || (isstring(b) && isscalar(b))) && contains(b, '"session"')
-                try
-                    b = jsondecode(char(b));
-                catch
-                    continue;
-                end
-            end
-            [sid, ref, ok] = sessionOf(b);
-            if ~ok || isempty(sid); continue; end
-            if isKey(index, sid)
-                held = index(sid);
-                if ~isequal(held, ref)
-                    index(sid) = {};   % two references for one id: not comparable
-                end
-            else
-                index(sid) = ref;
+        index = loadInto(index, arg);
+    case 'index'
+        % a fresh map, the persistent index untouched; only the references
+        % that are comparable (char) are kept
+        m = loadInto(containers.Map('KeyType', 'char', 'ValueType', 'any'), arg);
+        reference = containers.Map('KeyType', 'char', 'ValueType', 'char');
+        ks = keys(m);
+        for k = 1:numel(ks)
+            if ischar(m(ks{k}))
+                reference(ks{k}) = m(ks{k});
             end
         end
+        found = true;
     case 'ids'
         bodies = arg;
         if isstruct(bodies); bodies = num2cell(bodies); end
@@ -97,6 +96,33 @@ switch action
                 found = true;
             end
         end
+end
+end
+
+function index = loadInto(index, bodies)
+% index every v1 `session` in BODIES by its session id: its reference; two
+% references for one id are held as {} (not comparable)
+if isempty(bodies); return; end
+if isstruct(bodies); bodies = num2cell(bodies); end
+for k = 1:numel(bodies)
+    b = bodies{k};
+    if (ischar(b) || (isstring(b) && isscalar(b))) && contains(b, '"session"')
+        try
+            b = jsondecode(char(b));
+        catch
+            continue;
+        end
+    end
+    [sid, ref, ok] = sessionOf(b);
+    if ~ok || isempty(sid); continue; end
+    if isKey(index, sid)
+        held = index(sid);
+        if ~isequal(held, ref)
+            index(sid) = {};   % two references for one id: not comparable
+        end
+    else
+        index(sid) = ref;
+    end
 end
 end
 

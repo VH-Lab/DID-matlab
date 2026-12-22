@@ -58,7 +58,12 @@ function [v1, spec] = session_in_a_dataset(bodies, ctx)
 %   `local_identifier` and `name` are not reported as this source's.
 %   The member SESSION entity is another source's document: with CTX, the
 %   session the relation's child names is read from the batch for
-%   `session_reference` (read, never placed). Test code run 41322059537
+%   `session_reference` (read, never placed). When no final document is
+%   that session (a sharded run: another shard holds it), its reference is
+%   read from CTX.context_session_references, the v1 sessions of the other
+%   shards (wholeBatch 'SessionContext'; Soph run 50941402390 shard 0 read
+%   29 memberships' session_reference and input1 lost without it).
+%   Test code run 41322059537
 %   (failures B 13, Dab 14, JH 2): the sample lost session_reference and
 %   session_creator_input1 and reported the dataset's identifiers unplaced.
 %
@@ -148,6 +153,13 @@ if isempty(reference) && ~isempty(linked) && ~isempty(ctx)
     if ~isempty(se) && isEntityOfType(se, 'session')
         [~, seEntity] = rebuildBase(se);
         reference = fieldText(seEntity, 'local_identifier');
+    elseif isempty(se) && isfield(ctx, 'context_session_references') ...
+            && isa(ctx.context_session_references, 'containers.Map') ...
+            && isKey(ctx.context_session_references, child)
+        % the session is in ANOTHER SHARD (wholeBatch 'SessionContext'): its
+        % entity's local_identifier is its v1 reference (migrators_j.session),
+        % the value the migrator compared before dropping session_reference
+        reference = ctx.context_session_references(child);
     end
 end
 for k = find(~used)
