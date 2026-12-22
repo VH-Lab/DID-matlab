@@ -728,6 +728,166 @@ verifyEqual(testCase, numel(db.unitMembership()), n);
 verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same);
 end
 
+function testSingleAddsAndRemovesWriteOnlyWhatChanged(testCase)
+% VH-Lab/DID-matlab #729: the upkeep of one add or remove writes only the
+% index rows that changed, and the index it keeps equals a full rebuild row
+% for row. On graph(), unitDocs() and a rig placed in eight epochs (its
+% assertions in every one: [time places statements, participation places
+% entities], Jess Haley, 2026-12-22), a scripted sequence of single adds and
+% removes (the issue's case first: removing and re-adding a manipulation
+% that names the rig), then random single steps. After each step: (1) the
+% rows the update deleted and inserted are exactly the rows that left and
+% entered the three tables (the removed document's own rows go by the
+% cascade, not by the upkeep); (2) the stored index equals a full
+% derivation (verifySessionMembership, all three tables); (3) the unit and
+% session rows equal those rebuildSessionMembership writes, row for row.
+db = testCase.TestData.db;
+db.testHookSetRebuildThreshold(Inf, Inf);   % every step is the incremental path
+docs = [graph(), unitDocs(), rigDocs(8)];
+ids = cellfun(@(d) did2.document.idOf(d), docs, 'UniformOutput', false);
+db.add(docs, 'Validate', false);
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same, 'the starting index');
+script = {'-MAN', '+MAN', '-RIG_pin_3', '-A_LEAF', '+A_LEAF', '-RIG', '+RIG', ...
+    '+RIG_pin_3', '-EP_r2', '+EP_r2', '-R_st', '+R_st', '-O1', '+O1'};
+rng(729, 'twister');
+stored = true(1, numel(docs));
+for k = 1:20
+    i = randi(numel(docs));
+    if stored(i)
+        script{end+1} = ['-' ids{i}]; %#ok<AGROW>
+    else
+        script{end+1} = ['+' ids{i}]; %#ok<AGROW>
+    end
+    stored(i) = ~stored(i);
+end
+byId = containers.Map(ids, num2cell(1:numel(docs)));
+totals = struct('examined', 0, 'deleted', 0, 'inserted', 0, 'unitRows', 0);
+for k = 1:numel(script)
+    step = script{k};
+    id = step(2:end);
+    before = indexRowKeys(db);
+    if step(1) == '-'
+        db.remove(id);
+        own = startsWith(before, strcat({'u|', 's|', 'd|'}, id, '|'));
+        before = before(~own);   % the cascade's, not the upkeep's
+    else
+        db.add(docs(byId(id)), 'Validate', false);
+    end
+    rep = db.testHookMembershipUpkeep().report;
+    after = indexRowKeys(db);
+    what = sprintf('step %d (%s)', k, step);
+    verifyEqual(testCase, rep.rows_deleted, numel(setdiff(before, after)), ...
+        [what ': the update deleted exactly the rows that left']);
+    verifyEqual(testCase, rep.rows_inserted, numel(setdiff(after, before)), ...
+        [what ': the update inserted exactly the rows that entered']);
+    verifyEqual(testCase, rep.rows_examined, ...
+        rep.session_membership.stored + rep.session_membership.derived ...
+        + rep.session_membership_deps.stored + rep.session_membership_deps.derived ...
+        + rep.unit_membership.stored + rep.unit_membership.derived, [what ': the denominator']);
+    verifyGreaterThanOrEqual(testCase, rep.seconds, 0, what);
+    verifyLessThanOrEqual(testCase, rep.documents_changed, rep.documents, what);
+    v = db.verifySessionMembership('Quiet', true);
+    verifyTrue(testCase, v.same, sprintf(['%s: rows missing {%s} extra {%s}; deps missing {%s} ' ...
+        'extra {%s}; units missing {%s} extra {%s}'], what, strjoin(v.rows_missing, ' '), ...
+        strjoin(v.rows_extra, ' '), strjoin(v.deps_missing, ' '), strjoin(v.deps_extra, ' '), ...
+        strjoin(v.units_missing, ' '), strjoin(v.units_extra, ' ')));
+    kept = {db.unitMembership(), db.sessionMembership()};
+    db.rebuildSessionMembership();
+    verifyEqual(testCase, db.unitMembership(), kept{1}, [what ': unit rows equal a rebuild, row for row']);
+    verifyEqual(testCase, db.sessionMembership(), kept{2}, [what ': session rows equal a rebuild, row for row']);
+    totals.examined = totals.examined + rep.rows_examined;
+    totals.deleted = totals.deleted + rep.rows_deleted;
+    totals.inserted = totals.inserted + rep.rows_inserted;
+    totals.unitRows = totals.unitRows + numel(kept{1});
+    fprintf(['testSingleAddsAndRemovesWriteOnlyWhatChanged %s: derived again %d documents ' ...
+        '(%d changed), %d rows examined, %d deleted, %d inserted, %.3f s; %d unit rows stored\n'], ...
+        what, rep.documents, rep.documents_changed, rep.rows_examined, rep.rows_deleted, ...
+        rep.rows_inserted, rep.seconds, numel(kept{1}));
+    if ~v.same
+        return;
+    end
+end
+fprintf(['testSingleAddsAndRemovesWriteOnlyWhatChanged: %d steps; %d rows examined, %d deleted, ' ...
+    '%d inserted in all (the unit index held %d rows summed over the steps)\n'], numel(script), ...
+    totals.examined, totals.deleted, totals.inserted, totals.unitRows);
+end
+
+function testASingleRemoveOfAnUnnamedDocumentTouchesOnlyItsOwnRows(testCase)
+% VH-Lab/DID-matlab #729: removing A_LEAF, an assertion about the rig that
+% nothing names, takes its own rows (by the cascade) and writes no other:
+% every other row of the three tables is still stored under the same rowid,
+% and the update reports nothing deleted or inserted. A_LEAF is in each of
+% the rig's eight epochs (VIA entity), so its own rows are many.
+db = testCase.TestData.db;
+db.testHookSetRebuildThreshold(Inf, Inf);
+db.add([graph(), unitDocs(), rigDocs(8)], 'Validate', false);
+before = indexRowKeys(db, true);
+own = startsWith(before, strcat({'u|', 's|', 'd|'}, 'A_LEAF', '|'));
+nOwnUnits = sum(startsWith(before, 'u|A_LEAF|'));
+verifyGreaterThanOrEqual(testCase, nOwnUnits, 8, 'A_LEAF is in every epoch of the rig');
+db.remove('A_LEAF');
+rep = db.testHookMembershipUpkeep().report;
+after = indexRowKeys(db, true);
+fprintf(['testASingleRemoveOfAnUnnamedDocumentTouchesOnlyItsOwnRows: %d rows stored before ' ...
+    '(%d of A_LEAF, %d of them unit rows), %d after; the update derived again %d documents, ' ...
+    'examined %d rows, deleted %d, inserted %d, %.3f s\n'], numel(before), sum(own), nOwnUnits, ...
+    numel(after), rep.documents, rep.rows_examined, rep.rows_deleted, rep.rows_inserted, rep.seconds);
+verifyEqual(testCase, after, before(~own), ...
+    'every other row is kept, under the same rowid: nothing was rewritten');
+verifyEqual(testCase, rep.rows_deleted, 0, 'the upkeep deleted nothing (the cascade took A_LEAF''s rows)');
+verifyEqual(testCase, rep.rows_inserted, 0, 'the upkeep inserted nothing');
+verifyEqual(testCase, rep.documents_changed, 0);
+verifyTrue(testCase, db.verifySessionMembership('Quiet', true).same);
+end
+
+function docs = rigDocs(n)
+% a rig RIG that participates in (RO:0000056) N epochs EP_r<i> of S1 (each
+% isPartOf S1), three assertions about it (A_RIG1, A_RIG2, and A_LEAF, which
+% nothing names), and a manipulation MAN naming it, timed on EP1 (T_e)
+ent = {'base'};
+rel = {'relation', 'base'};
+docs = {
+    flat('RIG', 'entity', ent, {}, 'type', term('COB:0001300', 'device'))
+    flat('A_RIG1', 'assertion', {'statement', 'base'}, {'entity_id', 'RIG'})
+    flat('A_RIG2', 'assertion', {'statement', 'base'}, {'entity_id', 'RIG'})
+    flat('A_LEAF', 'assertion', {'statement', 'base'}, {'entity_id', 'RIG'})
+    flat('MAN', 'manipulation', {'interaction', 'statement', 'base'}, ...
+        {'entity_id', 'RIG', 'time_reference_id', 'T_e'})
+    };
+docs = reshape(docs, 1, []);
+for i = 1:n
+    ep = sprintf('EP_r%d', i);
+    docs = [docs, { ...
+        flat(ep, 'entity', ent, {}, 'type', term('EMPTY:0000383', 'recording epoch')), ...
+        flat(sprintf('R_ep_r%d', i), 'directed_relation', rel, {'child_id', ep, 'parent_id', 'S1'}, ...
+            'relation', term('schema:isPartOf', 'isPartOf')), ...
+        flat(sprintf('RIG_pin_%d', i), 'directed_relation', rel, {'child_id', 'RIG', 'parent_id', ep}, ...
+            'relation', term('RO:0000056', 'participates in'))}]; %#ok<AGROW>
+end
+end
+
+function k = indexRowKeys(db, withRowid)
+% every row of the three index tables, sorted: 'u|doc|unit|via',
+% 's|doc|session|via', 'd|doc|dep', each ending '|<rowid>' when WITHROWID
+if nargin < 2
+    withRowid = false;
+end
+rid = '';
+if withRowid
+    rid = ' || ''|'' || rowid';
+end
+r = mksqlite(db.testHookDbId(), [ ...
+    'SELECT ''u|'' || document_id || ''|'' || unit_id || ''|'' || via' rid ' AS k FROM unit_membership ' ...
+    'UNION ALL SELECT ''s|'' || document_id || ''|'' || session_id || ''|'' || via' rid ' AS k ' ...
+    'FROM session_membership ' ...
+    'UNION ALL SELECT ''d|'' || document_id || ''|'' || dep' rid ' AS k FROM session_membership_deps']);
+if isempty(r)
+    k = {};
+    return;
+end
+k = sort(reshape(arrayfun(@(x) char(x.k), r, 'UniformOutput', false), 1, []));
+end
+
 function docs = unitDocs()
 % the units beside graph(): the study ST that S1 is part of (R_st), the
 % subject SU ST names by has participant (SU_hp) and an assertion about it

@@ -149,7 +149,10 @@ classdef sqlitedb < handle
     %       at, and, transitively, those that read them. They are derived
     %       again from the stored sessions of what they read (the PRESET of
     %       deriveSessionMembership), which gives the rows a full rebuild
-    %       would. A large batch rebuilds the whole index instead, with the
+    %       would. Only the rows that differ from the stored ones are
+    %       written: a recomputed document whose rows did not change keeps
+    %       them untouched (updateMembership, VH-Lab/DID-matlab #729), and
+    %       each update reports what it examined and wrote. A large batch rebuilds the whole index instead, with the
     %       same result, because that is faster (measured on DID-matlab #582):
     %       an add holding more than 1% of the database, counted after the
     %       add ([the session index rebuilds past 1% of an add], 2026-12-03),
@@ -252,7 +255,8 @@ classdef sqlitedb < handle
         placementCache = []          % the registry's session placement columns, read once (placementRules)
         rebuildFraction = 0.01       % stated mode: a batch over this share of the database rebuilds the index
         rebuildCap = 200             % stated mode: a batch remove over this many documents rebuilds it
-        membershipUpkeep = struct('incremental', 0, 'full', 0, 'derived', 0, 'widened', 0, 'last', {{}})   % test hook
+        membershipUpkeep = struct('incremental', 0, 'full', 0, 'derived', 0, 'widened', 0, 'last', {{}}, ...
+            'examined', 0, 'deleted', 0, 'inserted', 0, 'seconds', 0, 'report', [])   % test hook
     end
 
     properties (Constant, Access = private)
@@ -2574,8 +2578,12 @@ classdef sqlitedb < handle
             %   index: `incremental` (updates of part of the index),
             %   `derived` (documents those updates derived again), `widened`
             %   (times a region was widened), `full` (whole rebuilds,
-            %   including the one on open) and `last` (the documents the
-            %   last incremental update derived again). Not part of the API.
+            %   including the one on open), `last` (the documents the
+            %   last incremental update derived again), `examined`,
+            %   `deleted`, `inserted` and `seconds` (the index rows the
+            %   incremental updates compared, deleted and inserted, and the
+            %   time they took, summed) and `report` (the last incremental
+            %   update's report, updateMembership). Not part of the API.
             c = obj.membershipUpkeep;
         end
 
@@ -4388,7 +4396,7 @@ classdef sqlitedb < handle
                 strcat('child:', obj.edgeTargetsOf(ids, 'child_id'))];
         end
 
-        function updateMembership(obj, keys)
+        function report = updateMembership(obj, keys)
             % The incremental upkeep of the stated index ([the session index
             % is updated incrementally]); the caller owns the transaction.
             % KEYS are the added or removed ids and 'in:<id>' for each
@@ -4400,11 +4408,35 @@ classdef sqlitedb < handle
             % (PRESET): the region starts with what they read last time and
             % their neighbours by edge, and is widened until every id the
             % derivation read, and every document pointing at an 'in:' id it
-            % read, is in it. Their rows and recorded reads are then
-            % replaced. (Whether to rebuild the whole index instead is
+            % read, is in it. (Whether to rebuild the whole index instead is
             % decided by the caller, add or remove, from the batch size.)
+            %
+            % ONLY THE ROWS THAT CHANGED ARE WRITTEN (VH-Lab/DID-matlab
+            % #729). The derived rows of AFFECTED are compared, document by
+            % document and table by table (session_membership,
+            % session_membership_deps, unit_membership), with the rows
+            % stored for them (did2.database.membershipRowDiff), and only
+            % the stored rows the derivation no longer gives are deleted and
+            % only the derived rows not stored are inserted. A document whose
+            % rows did not change keeps them untouched. (Before, every row of
+            % AFFECTED was deleted and written again: on Dab one remove that
+            % reaches the rig rewrote ~1 M unit rows.) The index is the same
+            % as before, row for row: the rows of AFFECTED are the derived
+            % ones either way.
+            %
+            % REPORT, denominator first: `documents` (AFFECTED, derived
+            % again), `region` (the documents read), `widened`,
+            % `documents_changed` (documents with a row deleted or
+            % inserted), `rows_examined` (the stored rows of AFFECTED read
+            % and their derived rows compared, all three tables),
+            % `rows_deleted`, `rows_inserted`, `seconds`, and one struct per
+            % table (membershipRowDiff's report). It is also kept in the
+            % test hook (testHookMembershipUpkeep: `report`, and the sums).
+            t0 = tic;
+            report = did2.database.sqlitedb.emptyUpkeepReport();
             keys = unique(keys(~cellfun(@isempty, keys)));
             if isempty(keys)
+                obj.membershipUpkeep.report = report;
                 return;
             end
             a = mksqlite(obj.dbid, ['WITH RECURSIVE k(x) AS (SELECT value FROM json_each(?) ' ...
@@ -4414,6 +4446,9 @@ classdef sqlitedb < handle
             affected = did2.database.sqlitedb.textColumn(a, 'id');
             if isempty(affected)
                 obj.noteMembershipUpkeep();
+                report.seconds = toc(t0);
+                obj.membershipUpkeep.seconds = obj.membershipUpkeep.seconds + report.seconds;
+                obj.membershipUpkeep.report = report;
                 return;
             end
             aj = jsonencode(affected);
@@ -4463,26 +4498,32 @@ classdef sqlitedb < handle
                 end
                 region = [region, missing]; %#ok<AGROW>
                 obj.membershipUpkeep.widened = obj.membershipUpkeep.widened + 1;
+                report.widened = report.widened + 1;
             end
-            before = {};
-            if obj.hasDerivedRows()
+            % what to delete and insert, table by table, read before any write
+            plans = { ...
+                obj.membershipDiffPlan('session_membership', {'session_id', 'via'}, affected, aj, rows), ...
+                obj.membershipDiffPlan('session_membership_deps', {'dep'}, affected, aj, deps), ...
+                obj.membershipDiffPlan('unit_membership', {'unit_id', 'via'}, affected, aj, units)};
+            % MEMBERSHIP CHANGES DROP DERIVED ROWS (membershipChanged): a
+            % document's sessions and units can have changed only where its
+            % session or unit rows did
+            moving = unique([plans{1}.changed, plans{3}.changed]);
+            invalidate = obj.hasDerivedRows() && ~isempty(moving);
+            if invalidate
+                mj = jsonencode(moving);
                 b = mksqlite(obj.dbid, ['SELECT DISTINCT document_id || char(1) || session_id AS k ' ...
                     'FROM session_membership WHERE document_id IN (SELECT value FROM json_each(?)) ' ...
                     'UNION SELECT DISTINCT document_id || char(1) || unit_id AS k ' ...
-                    'FROM unit_membership WHERE document_id IN (SELECT value FROM json_each(?))'], aj, aj);
+                    'FROM unit_membership WHERE document_id IN (SELECT value FROM json_each(?))'], mj, mj);
                 before = did2.database.sqlitedb.textColumn(b, 'k');
             end
-            mksqlite(obj.dbid, ['DELETE FROM session_membership WHERE document_id IN ' ...
-                '(SELECT value FROM json_each(?))'], aj);
-            mksqlite(obj.dbid, ['DELETE FROM session_membership_deps WHERE document_id IN ' ...
-                '(SELECT value FROM json_each(?))'], aj);
-            mksqlite(obj.dbid, ['DELETE FROM unit_membership WHERE document_id IN ' ...
-                '(SELECT value FROM json_each(?))'], aj);
-            obj.writeMembership(rows, deps, units);
-            if obj.hasDerivedRows()
-                % MEMBERSHIP CHANGES DROP DERIVED ROWS (membershipChanged)
-                mine = ismember(rows.document_id, affected);
-                mineU = ismember(units.document_id, affected);
+            obj.applyMembershipDiff(plans{1}, rows, {'session_id', 'document_id', 'via'});
+            obj.applyMembershipDiff(plans{2}, deps, {'document_id', 'dep'});
+            obj.applyMembershipDiff(plans{3}, units, {'unit_id', 'document_id', 'via'});
+            if invalidate
+                mine = ismember(rows.document_id, moving);
+                mineU = ismember(units.document_id, moving);
                 after = unique([strcat(reshape(rows.document_id(mine), [], 1), char(1), ...
                     reshape(rows.session_id(mine), [], 1)); ...
                     strcat(reshape(units.document_id(mineU), [], 1), char(1), ...
@@ -4495,6 +4536,62 @@ classdef sqlitedb < handle
             obj.membershipUpkeep.incremental = obj.membershipUpkeep.incremental + 1;
             obj.membershipUpkeep.derived = obj.membershipUpkeep.derived + numel(affected);
             obj.membershipUpkeep.last = affected;
+            report.documents = numel(affected);
+            report.region = numel(region);
+            names = {'session_membership', 'session_membership_deps', 'unit_membership'};
+            changedDocs = {};
+            for t = 1:numel(plans)
+                r = plans{t}.report;
+                report.(names{t}) = r;
+                report.rows_examined = report.rows_examined + r.stored + r.derived;
+                report.rows_deleted = report.rows_deleted + r.deleted;
+                report.rows_inserted = report.rows_inserted + r.inserted;
+                changedDocs = [changedDocs, plans{t}.changed]; %#ok<AGROW>
+            end
+            report.documents_changed = numel(unique(changedDocs));
+            report.seconds = toc(t0);
+            obj.membershipUpkeep.examined = obj.membershipUpkeep.examined + report.rows_examined;
+            obj.membershipUpkeep.deleted = obj.membershipUpkeep.deleted + report.rows_deleted;
+            obj.membershipUpkeep.inserted = obj.membershipUpkeep.inserted + report.rows_inserted;
+            obj.membershipUpkeep.seconds = obj.membershipUpkeep.seconds + report.seconds;
+            obj.membershipUpkeep.report = report;
+        end
+
+        function plan = membershipDiffPlan(obj, table, keyCols, affected, aj, derived)
+            % the rows of TABLE to delete and insert for the documents
+            % AFFECTED (AJ, their ids as JSON) given their DERIVED rows (a
+            % struct of cell columns, document_id and KEYCOLS among them):
+            % their stored rows are read as one joined string per document
+            % (GROUP BY in SQLite, sorted), so an unchanged document's rows
+            % are compared as one string (did2.database.membershipRowDiff)
+            keySql = strjoin(keyCols, ' || char(1) || ');
+            s = mksqlite(obj.dbid, ['SELECT d, group_concat(k, char(2)) AS g, COUNT(*) AS n FROM (' ...
+                'SELECT document_id AS d, ' keySql ' AS k FROM ' table ...
+                ' WHERE document_id IN (SELECT value FROM json_each(?)) ORDER BY d, k) GROUP BY d'], aj);
+            vals = cellfun(@(c) derived.(c), keyCols, 'UniformOutput', false);
+            [del, ins, changed, r] = did2.database.membershipRowDiff(affected, s, ...
+                derived.document_id, vals);
+            plan = struct('table', table, 'keySql', keySql, 'del', {del}, 'ins', ins, ...
+                'changed', {reshape(changed, 1, [])}, 'report', r);
+        end
+
+        function applyMembershipDiff(obj, plan, derived, insertCols)
+            % delete PLAN's stored rows and insert its derived rows (the
+            % caller owns the transaction)
+            if ~isempty(plan.del)
+                mksqlite(obj.dbid, ['DELETE FROM ' plan.table ' WHERE document_id IN ' ...
+                    '(SELECT value FROM json_each(?)) AND (document_id || char(1) || ' plan.keySql ...
+                    ') IN (SELECT value FROM json_each(?))'], jsonencode(plan.changed), jsonencode(plan.del));
+            end
+            if ~isempty(plan.ins)
+                m = cell(numel(plan.ins), numel(insertCols));
+                for c = 1:numel(insertCols)
+                    col = reshape(derived.(insertCols{c}), [], 1);
+                    m(:, c) = col(plan.ins);
+                end
+                obj.insertMany(['INSERT OR IGNORE INTO ' plan.table ...
+                    '(' strjoin(insertCols, ', ') ') VALUES'], m);
+            end
         end
 
         function ids = storedIds(obj, ids)
@@ -5266,6 +5363,15 @@ classdef sqlitedb < handle
                 end
                 prov.(names{k}) = v;
             end
+        end
+
+        function r = emptyUpkeepReport()
+            % updateMembership's report when nothing was derived again
+            t = struct('documents', 0, 'stored', 0, 'derived', 0, 'deleted', 0, ...
+                'inserted', 0, 'changed', 0);
+            r = struct('documents', 0, 'region', 0, 'widened', 0, 'documents_changed', 0, ...
+                'rows_examined', 0, 'rows_deleted', 0, 'rows_inserted', 0, 'seconds', 0, ...
+                'session_membership', t, 'session_membership_deps', t, 'unit_membership', t);
         end
 
         function rows = emptyCommitRows()
