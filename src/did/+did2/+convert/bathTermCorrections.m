@@ -8,7 +8,11 @@ function out = bathTermCorrections(cmd, node, name)
 %   that node under the registry's name for it, or, when the registry does not
 %   hold it, v1's node and name unchanged; any other chemical as
 %   registeredTerm gives it (unchanged when it is not registered, so the term
-%   check then refuses it and resolveDeferredBaths carries the bath).
+%   check then refuses it and resolveDeferredBaths carries the bath). A
+%   chemical whose NODE is empty or a prefix with no id (`NCIm:`) is the one
+%   registered term whose name is NAME exactly (did2.convert.termByExactName);
+%   when no registered term, or more than one, has that name, it is v1's term
+%   unchanged, so its bath is carried.
 %
 %   T = did2.convert.bathTermCorrections('unit', NODE, NAME) is the term a v1
 %   mixture-table unit {NODE, NAME} is written as: a pair in the UNITS table
@@ -21,13 +25,16 @@ function out = bathTermCorrections(cmd, node, name)
 %   tables wrote comes back as v1's node and v1's own name (an NCIM-ONLY node
 %   keeps its node and gets v1's name back); any other term as given.
 %
-%   K = did2.convert.bathTermCorrections('chemicalKey', NODE) and
+%   K = did2.convert.bathTermCorrections('chemicalKey', NODE, NAME) and
 %   K = did2.convert.bathTermCorrections('unitKey', NODE, NAME) are the forms
 %   two mixture rows are compared in (private/sameBathMixture): a chemical's
 %   node through the table (so v1's NCIm node and the ChEBI node it is written
 %   as compare equal), K.mapped true when the node is one the table names on
 %   either side, or an NCIM-ONLY node (its name is then compared by node,
-%   [term names compare by node]); a unit's {node, name} through the table.
+%   [term names compare by node]); an empty or prefix-only NODE whose NAME
+%   is one registered term's exact name compares as that term's node (its
+%   name still compared, K.mapped false); a unit's {node, name} through the
+%   table.
 %
 %   S = did2.convert.bathTermCorrections('tables') returns the tables, as
 %   S.chemicals {v1_node, v1_name, node}, S.ncim_only {node, v1_name} and
@@ -66,7 +73,13 @@ function out = bathTermCorrections(cmd, node, name)
 %   registered, and its bath is carried ([bath with an unregistered term carry
 %   row], carry-180). The vasotocin antagonist, written with an empty node
 %   `NCIm:` ([vasotocin antagonist waits for the Dab import]), is in neither
-%   table: it is not registered, so its bath is carried.
+%   table. Decided by Jess Haley, 2026-12-22 [the Dab vasotocin antagonist is
+%   a staged EMPTY term] (VH-Lab/DID-matlab#730): it is registered as a new
+%   EMPTY term under its name, and "once registered, those baths migrate": a
+%   chemical with an empty or prefix-only node is written as the one
+%   registered term whose name is v1's name exactly (termByExactName), and
+%   compared under that term's node in the round trip ('chemicalKey'); with
+%   no such term, or two, it is v1's term as given and its bath is carried.
 %
 %   THE UNITS. Decided by Jess Haley, 2026-11-30 [bath units corrected, not
 %   synonyms]: Dab's v1 bath tables give a concentration's unit as
@@ -151,6 +164,14 @@ switch cmd
                 % refuses, so the bath is carried
                 out = struct('node', node, 'name', name);
             end
+        elseif ~namesANode(node) && ~isempty(name)
+            % an empty or prefix-only node (`NCIm:`): the one registered term
+            % whose name is v1's name exactly, else v1's term as given, which
+            % the term check refuses, so the bath is carried (carry-180)
+            out = did2.convert.termByExactName(name);
+            if isempty(out)
+                out = struct('node', node, 'name', name);
+            end
         else
             out = did2.convert.registeredTerm(node, name);
         end
@@ -189,6 +210,14 @@ switch cmd
             out = struct('node', keyOf(node), 'mapped', true);
         else
             out = struct('node', keyOf(node), 'mapped', false);
+            if ~namesANode(node) && ~isempty(name)
+                % an empty or prefix-only node: the node 'chemical' writes for
+                % it, its name still compared (it is the registered name)
+                t = did2.convert.termByExactName(name);
+                if ~isempty(t)
+                    out.node = keyOf(t.node);
+                end
+            end
         end
     case 'unitKey'
         k = unitRowOf(U(:, 1), U(:, 2), node, name);
@@ -217,6 +246,11 @@ for j = 1:numel(nodes)
         return;
     end
 end
+end
+
+function tf = namesANode(node)
+% false for an empty node or a prefix with no id ('NCIm:')
+tf = ~isempty(node) && isempty(regexp(node, '^[^:]*:\s*$', 'once'));
 end
 
 function k = unitRowOf(nodes, names, node, name)
