@@ -129,7 +129,12 @@
 %     unique across covariates and conditions; parameters carry one form and
 %     are unique; beside a `method_id` edge an inline `method` has no term
 %     (never both, on a schema without method_shared_and_own); a covariate runs along existing dimensions and its shape matches
-%     their extents; a multi-dimension array names datum_order.
+%     their extents; a multi-dimension array names datum_order; a condition
+%     whose variable has a did-schema `condition_bindings` row for a class in
+%     the chain carries the row's value form, stands beside the condition its
+%     requires_condition names, and takes its term from the row's closed
+%     list (condition_binding, did2.schema.conditionBindingProblems;
+%     did-schema#628).
 %   And every ontology term in a vocabulary slot (a variable, method, unit,
 %   condition, parameter, dimension or covariate) and every value term (term.value, a
 %   chemical's substance) must be in the schema's term registry (tenet T19;

@@ -267,6 +267,20 @@ function checkRules(cache, className, doc, chain, written)
 %                                 from that closed list (Jess Haley,
 %                                 2026-10-21); did2:build:valueOutsideSet,
 %                                 armed with strictMode('TermRegistry')
+%        condition_binding        binding_registry_meta.json
+%                                 `condition_bindings` (did-schema#628;
+%                                 [the pyramid reduction terms], Jess Haley,
+%                                 2026-12-22; the name is the builder's): a
+%                                 condition whose variable has a row for a
+%                                 class in the chain carries the row's
+%                                 value_form (a count one whole number >= 0),
+%                                 stands beside its requires_condition, and
+%                                 takes its term from the row's `values`
+%                                 (did2:build:valueOutsideSet, armed with
+%                                 strictMode('TermRegistry')); the form and
+%                                 requires_condition are armed with
+%                                 strictMode('BindingConformance')
+%                                 (did2.schema.conditionBindingProblems)
 
 arguments
     cache (1,1) did2.schema.cache
@@ -681,6 +695,40 @@ for c = 1:numel(chain)
 end
 
 valueInClosedSet(cache, doc, className);
+conditionBindings(cache, conditions, className, chain);
+end
+
+function conditionBindings(cache, conditions, className, chain)
+% condition_binding (did-schema#628; the check NAME is the builder's): each
+% condition whose variable has a did-schema `condition_bindings` row for a
+% class in CHAIN carries that row's value form, takes its term from the
+% row's closed list when it lists `values`, and stands beside the condition
+% the row's `requires_condition` names (did2.schema.conditionBindingProblems;
+% Decided by Jess Haley, 2026-12-22 [the pyramid reduction terms],
+% [anti-aliased decimation is a reduction]). The value form and
+% requires_condition are armed with strictMode('BindingConformance'); the
+% closed list with strictMode('TermRegistry'), as value_in_set, so a
+% migration that disarms the term registry disarms it too.
+if isAbsent(conditions)
+    return;
+end
+checkForm = did2.schema.cache.strictMode('BindingConformance');
+checkList = did2.schema.cache.strictMode('TermRegistry');
+if ~checkForm && ~checkList
+    return;
+end
+[formProblems, listProblems] = did2.schema.conditionBindingProblems( ...
+    conditions, chain, cache.bindingRegistry);
+if checkForm && ~isempty(formProblems)
+    violated('condition_binding', className, [strjoin(formProblems, '; ') ...
+        '. A condition binding is changed in DID-schema''s binding_registry_meta.json ' ...
+        '(`condition_bindings`), through review.']);
+end
+if checkList && ~isempty(listProblems)
+    error('did2:build:valueOutsideSet', ...
+        ['value_in_set (%s): %s. A closed value list is changed in DID-schema''s ' ...
+         'binding_registry_meta.json, through review.'], className, strjoin(listProblems, '; '));
+end
 end
 
 function valueInClosedSet(cache, doc, className)
