@@ -212,7 +212,10 @@ function body = level(testCase, conditions)
 % a reduced pyramid level: a redundant sampled body with these conditions
 reg = @did2.unittest.helpers.registeredTerm;
 dims = did2.build.dimension(reg('time'), 3);
-cov = did2.build.covariate(reg('time'), 0, 'Unit', 'second', 'Value', [0 1 2]);
+% the unit with its node: these tests arm the term registry, which refuses
+% a name-only unit
+cov = did2.build.covariate(reg('time'), 0, 'Unit', did2.build.term('om:second-Time', 'second'), ...
+    'Value', [0 1 2]);
 body = did2.build.sampledBody(did.ido.unique_id(), dims, 'Covariates', cov, ...
     'Conditions', conditions, 'Fields', struct('redundant', true), ...
     'SessionId', testCase.TestData.sid);
