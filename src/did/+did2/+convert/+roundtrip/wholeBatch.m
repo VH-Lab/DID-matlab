@@ -1,4 +1,4 @@
-function report = wholeBatch(v1Bodies, result)
+function report = wholeBatch(v1Bodies, result, options)
 %WHOLEBATCH Take a migrated batch's FINAL documents back to v1, source by
 %   source, and compare each with the v1 document it came from.
 %
