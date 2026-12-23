@@ -1,4 +1,4 @@
-function report = wholeBatch(v1Bodies, result)
+function report = wholeBatch(v1Bodies, result, options)
 %WHOLEBATCH Take a migrated batch's FINAL documents back to v1, source by
 %   source, and compare each with the v1 document it came from.
 %
@@ -278,12 +278,34 @@ function report = wholeBatch(v1Bodies, result)
 %                              characters
 %     ok                       compared sources all clean, no id lost, nothing
 %                              changed and nothing without an inverse
+%     session_context          {documents, sessions}: how many v1 session
+%                              documents of other shards were passed as
+%                              'SessionContext' (below), and how many
+%                              sessions they index; 0 and 0 for a whole-
+%                              dataset run
+%
+%   REPORT = did2.convert.roundtrip.wholeBatch(..., 'SessionContext', C).
+%   C is the cell of v1 `session` documents of OTHER shards that the batch's
+%   did2.convert.v1_to_v2 was given as its 'SessionContext' (a sharded
+%   corpus run, tools/shard_corpus.py). With it, the session_in_a_dataset
+%   inverse rebuilds the `session_reference` of a membership whose member
+%   session another shard holds: migrators_j.session_in_a_dataset dropped it
+%   because it equals that session's reference, which the other shard's
+%   session entity holds as its local_identifier ([ingested session
+%   membership], [linked session reference follows the ingested rule], Jess
+%   Haley, 2026-10-26 / 2026-10-27). Read only for a session no final
+%   document of this batch is; a session in the batch is read from its
+%   entity, as before. Without it, such a membership reads its reference
+%   (and input1, the copy of it) lost: Soph run 50941402390 shard 0, 29
+%   session_in_a_dataset failures, all 29 memberships
+%   resolveDatasetEntities kept as child in another shard.
 %
 %   See also did2.convert.roundtrip.check, did2.convert.v1_to_v2.
 
 arguments
     v1Bodies
     result (1,1) struct
+    options.SessionContext = {}
 end
 
 bodies = asCellOfStructs(v1Bodies);
@@ -317,6 +339,8 @@ notMigrated = notMigratedIds(result);
 ctx.not_migrated = notMigrated;
 % which decision listed each (an id loss is credited to its own decision)
 ctx.not_migrated_decision = notMigratedDecisions(result);
+% the references of the sessions other shards hold (option SessionContext)
+ctx.context_session_references = did2.convert.sessionReferences('index', options.SessionContext);
 passBody = passthroughBodies(result);
 passOutputs = batchPassOutputs(result);
 
@@ -351,6 +375,8 @@ report = struct('sources_inspected', numel(bodies), 'final_documents', numel(fin
     'lost_by_class_path', struct('class_name', {}, 'path', {}, 'count', {}), ...
     'failures', struct('source_id', {}, 'class_name', {}, 'lost', {}, ...
         'lost_values', {}, 'invented', {}, 'unplaced', {}, 'deferred', {}), 'ok', false);
+report.session_context = struct('documents', numel(options.SessionContext), ...
+    'sessions', double(ctx.context_session_references.Count));
 accepted = ACCEPTED_LOSSES();
 [report.accepted_id_check, idReferenced] = acceptedIdCheck(bodies, rows, accepted, ctx, notMigrated);
 sampled = struct();

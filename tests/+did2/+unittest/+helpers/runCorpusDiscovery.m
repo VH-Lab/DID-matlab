@@ -547,7 +547,11 @@ sourcesUnaccountedFailure = '';
 sourcesNotCarriedFailure = '';
 idsLostFailure = '';
 try
-    result.whole_batch_round_trip = did2.convert.roundtrip.wholeBatch(bodies, result);
+    % the other shards' sessions (THE SESSION CONTEXT above; none for a full
+    % or sampled run): a membership whose session another shard holds
+    % rebuilds its session_reference from it
+    result.whole_batch_round_trip = did2.convert.roundtrip.wholeBatch(bodies, result, ...
+        'SessionContext', sessionContext);
     wb = result.whole_batch_round_trip;
     fprintf(['[%s] WHOLE-BATCH ROUND TRIP: %d source(s), %d final document(s); ' ...
         'quarantined in pass 1 %d (resolved by a later pass %d, still %d); ' ...

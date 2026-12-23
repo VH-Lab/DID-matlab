@@ -271,6 +271,51 @@ verifyEqual(testCase, rep.membership_dropped_child_absent, 1, 'no session_contex
 verifyEqual(testCase, rep.membership_dropped_child_absent, 1);
 end
 
+function testAMembershipWhoseSessionIsInAnotherShardRoundTrips(testCase)
+% Soph run 50941402390 (DID-matlab V2 at 2d490796), shard 0: the 29
+% session_in_a_dataset documents resolveDatasetEntities kept with their
+% member session in another shard (membership_kept_child_in_another_shard
+% 29) each read session_reference and session_creator_input1 lost in the
+% whole-batch round trip, e.g. 4126962b3efefbf1_c0d064cbe2c1e59a: v1
+% "2021-04-01" rebuilt "". This fixture is the writer's membership of that
+% shape (an ingested session, reference "2021-04-01" restated in input1, the
+% session id in input3). The migrator compared the reference through the
+% SessionContext and dropped it as the session entity's local_identifier
+% ([ingested session membership]); that entity is the other shard's, so the
+% inverse had nothing to read it from. Given the same context, wholeBatch
+% rebuilds both. CONTROL: without it, the same two paths are lost, so the
+% check is not weakened.
+s = writerSession('sd_A', 'sess_A', '2021-04-01');
+m = writerMembership('sid_A', 'ds_1', 'sess_A', '2021-04-01', 0, '');
+sessionContext = {jsonencode(s)};
+out = did2.convert.v1_to_v2({m}, 'Validate', false, 'TargetVersion', 'did_v2', ...
+    'SessionContext', sessionContext);
+assertEmpty(testCase, out.passthrough, 'premise: the membership converted');
+[out, rep] = did2.convert.resolveDatasetEntities(out, 'TargetVersion', 'did_v2');
+assertEqual(testCase, rep.membership_kept_child_in_another_shard, 1, ...
+    'premise: the membership is kept with its session in another shard');
+r = did2.convert.roundtrip.wholeBatch({m}, out, 'SessionContext', sessionContext);
+verifyEqual(testCase, r.session_context.documents, 1);
+verifyEqual(testCase, r.session_context.sessions, 1);
+verifyEqual(testCase, r.sources_compared, 1);
+verifyFalse(testCase, any(strcmp({r.failures.source_id}, 'sid_A')), describeFailure(r, 'sid_A'));
+verifyEqual(testCase, r.failures_total, 0);
+% CONTROL: no context, the reference and its copy are lost, as on the corpus
+r0 = did2.convert.roundtrip.wholeBatch({m}, out);
+verifyEqual(testCase, r0.session_context.documents, 0);
+verifyEqual(testCase, r0.session_context.sessions, 0);
+k = find(strcmp({r0.failures.source_id}, 'sid_A'), 1);
+assertNotEmpty(testCase, k, 'without the context the reference was rebuilt');
+lost = r0.failures(k).lost;
+verifyTrue(testCase, any(strcmp(lost, 'session_in_a_dataset.session_reference')), strjoin(lost, ', '));
+verifyTrue(testCase, any(strcmp(lost, 'session_in_a_dataset.session_creator_input1')), strjoin(lost, ', '));
+% a context naming another session rebuilds nothing for this one
+other = writerSession('sd_B', 'sess_B', '2021-05-06');
+r1 = did2.convert.roundtrip.wholeBatch({m}, out, 'SessionContext', {jsonencode(other)});
+verifyTrue(testCase, any(strcmp({r1.failures.source_id}, 'sid_A')), ...
+    'a context session of another id rebuilt the reference');
+end
+
 function testAContextWithoutTheSessionStillCarries(testCase)
 % the context holds another session, not the membership's: it cannot be
 % compared, so it is carried under carry-069 as before; nothing is counted
