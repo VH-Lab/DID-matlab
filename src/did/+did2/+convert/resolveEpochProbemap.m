@@ -71,7 +71,7 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       result.element_type_carries, result.bath_anchors_waiting,
 %       result.batch_pass_outputs
 %   BATCH-PASS-ADDS: observation(recording per epoch),
-%       opaque_body(stimulus log), manipulation(stimulus log owner),
+%       opaque_body(stimulus log),
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
 %       opaque_body(spike train), opaque_body(ingested archive),
 %       time_reference(epoch anchor),
@@ -612,15 +612,13 @@ report = struct( ...
     'archive_dangling_references',    0, ...
     'stimulus_log_archives_seen',     0, ...
     'stimulus_log_to_presentation',   0, ...
-    'stimulus_log_to_fallback',       0, ...
     'stimulus_log_kept_no_epoch',     0, ...
     'stimulus_log_kept_no_system',    0, ...
     'stimulus_log_kept_clock',        0, ...
     'stimulus_log_kept_several_presentations', 0, ...
-    'stimulus_log_kept_no_anchor',    0, ...
-    'stimulus_log_kept_no_stimulator', 0, ...
-    'stimulus_log_kept_no_subject',   0, ...
-    'stimulus_log_kept_stimulator_several_subjects', 0, ...
+    ... % no presentation: carried as v1, carry-222 ([an unmatched stimulus
+    ... % log is carried as v1], Jess Haley, 2026-12-26)
+    'stimulus_log_kept_no_presentation', 0, ...
     'stimulus_log_kept_not_built',    0, ...
     'stimulus_log_quarantined',       0, ...
     'stimulus_log_bodies',            0, ...
@@ -2100,9 +2098,10 @@ appended = [appended, fileBodies];
 % --- [stimulus log owned by its presentation] (Jess Haley, 2026-11-19) ------
 % an archive no recording owns that holds only a stimulus system's log
 % (channel_list.bin and an evmktx file): its files become bodies of the
-% epoch's stimulus presentation, or, with none, of a manipulation of the
-% epoch's subject ([stimulus log fallback is a manipulation], 2026-11-25); the
-% archive then retires below like any other (stimulusLogOwners)
+% epoch's stimulus presentation; the archive then retires below like any
+% other. With no presentation the archive is carried as v1, carry-222 ([an
+% unmatched stimulus log is carried as v1], Jess Haley, 2026-12-26, which
+% replaces [stimulus log fallback is a manipulation]) (stimulusLogOwners)
 [logDocs, logQuarantine, archiveCarried, report, logCarryNotes] = stimulusLogOwners(bodies, classOf, kindOf, ...
     sessionIds, docIds, archiveIdxAll, archiveCarried, clockIdsByArchiveIdx, ...
     clockHasSurvivor, producedById, anchorByEpochId, anchorHasSurvivor, epochIdByKey, ...
@@ -2744,7 +2743,7 @@ for k = 1:n
 end
 result.migrated = [kept, appended];
 % [kept epoch-file documents cite carry rows]: an archive the stimulus-log
-% step already noted (carry-170) is not noted again
+% step already noted (carry-222) is not noted again
 [keptNotes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochFileKeptWhy, ...
     archiveKeptWhy, passOneCarried, {logCarryNotes.id}, report, epochFileMalformed);
 result = noteKeptCarries(result, [logCarryNotes, keptNotes]);
@@ -2755,8 +2754,8 @@ end
 function result = noteKeptCarries(result, notes)
 %NOTEKEPTCARRIES The `carried_as_v1` notes of the documents this pass keeps
 %   whole, merged into RESULT.summary.migration_notes: the stimulus-log
-%   archives kept as malformed v1 ([stimulus log fallback names the
-%   stimulator's subject], Jess Haley, 2026-11-26), and the epochfiles_ingested
+%   archives with no presentation, carried as v1 ([an unmatched stimulus log
+%   is carried as v1], Jess Haley, 2026-12-26), and the epochfiles_ingested
 %   and ingested archives kept on the keep paths ([kept epoch-file documents
 %   cite carry rows], Jess Haley, 2026-12-02; keptCarryNotes). They are
 %   recorded here, after this pass's last v1_to_v2 call, because each
@@ -2765,9 +2764,10 @@ function result = noteKeptCarries(result, notes)
 if isempty(notes); return; end
 did2.convert.reportNote('reset');
 for k = 1:numel(notes)
-    % carry-register: carry-170 carry-190 carry-191 (the `[carry-170]`
-    %   detail is written in stimulusLogOwners, the `[carry-190]` and
-    %   `[carry-191]` details in keptCarryNotes, below)
+    % carry-register: carry-170 carry-190 carry-191 carry-222 (the
+    %   `[carry-222]` detail is written in stimulusLogOwners, the
+    %   `[carry-170]`, `[carry-190]` and `[carry-191]` details in
+    %   keptCarryNotes, below)
     did2.convert.reportNote('carried_as_v1', notes(k).class, notes(k).id, notes(k).detail);
 end
 fresh = did2.convert.reportNote('collect');
@@ -2809,7 +2809,7 @@ function [notes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochF
 %                archive_kept_clock_not_carried, archive_kept_referenced)
 %   Only a source KEPTUNCHANGED(k) (kept as it came, in the final set) is
 %   noted. A source pass 1 carried as v1 already has its note, and an id in SKIPIDS
-%   (an archive the stimulus-log step noted, carry-170) is not noted again.
+%   (an archive the stimulus-log step noted, carry-222) is not noted again.
 %   Counted epochfiles_kept_carry_noted and archives_kept_carry_noted.
 %   EXCEPT: an epochfiles_ingested in EPOCHFILEMALFORMED (id -> element ids),
 %   kept only because the elements its unwirable rows name were carried as
@@ -3930,11 +3930,10 @@ end
 
 function [out, quarantine, archiveCarried, report, carryNotes] = stimulusLogOwners(bodies, classOf, kindOf, ...
         sessionIds, docIds, archiveIdxAll, archiveCarried, clockIdsByArchiveIdx, ...
-        clockHasSurvivor, producedById, anchorByEpochId, anchorHasSurvivor, epochIdByKey, ...
+        clockHasSurvivor, producedById, ~, ~, epochIdByKey, ...
         subjectIdByKey, readerIdByNavId, options, report)
 %STIMULUSLOGOWNERS A stimulus system's ingested archive files, owned by the
-%   epoch's stimulus presentation or, with none, by a manipulation of the
-%   epoch's subject.
+%   epoch's stimulus presentation; with none, the archive is carried as v1.
 %
 %   Decided by Jess Haley, 2026-11-19 [stimulus log owned by its presentation]
 %   (did-schema docs/plans/did_v2_standing_wiring_plan.md): "an epoch's
@@ -3948,7 +3947,8 @@ function [out, quarantine, archiveCarried, report, carryNotes] = stimulusLogOwne
 %   counted; the archive document then goes ([segment length is the time
 %   chunk])." NDI-matlab reads the log from both homes first (NDI-matlab
 %   #1293, ndi.vintage.ingestedStimulusLogBodies), by its key whatever owns
-%   it. The fallback owner is amended (THE FALLBACK, below).
+%   it. With no presentation the archive is carried as v1 (NO PRESENTATION,
+%   below).
 %
 %   WHICH ARCHIVES. A v1 `daqreader_*_epochdata_ingested` that no recording
 %   observation's bodies carried (mkEpochFileBodies) and whose every attached
@@ -3974,44 +3974,22 @@ function [out, quarantine, archiveCarried, report, carryNotes] = stimulusLogOwne
 %   exactly one, 0 to none, 0 to several). Several: the decision does not say
 %   which wins, so the archive is kept, counted.
 %
-%   THE FALLBACK (no presentation). Decided by Jess Haley, 2026-11-25
-%   [stimulus log fallback is a manipulation] (did-schema
-%   docs/plans/did_v2_standing_wiring_plan.md), amending the above: "where an
-%   epoch has a stimulus log and no presentation, the log is a data body of a
-%   `manipulation` of the epoch's subject, with the stimulator as
-%   `instrument_id` and variable NCIT:C41210 "Stimulus", not an observation
-%   of the rig's device with variable NCIT:C25499 "Event" ...; an epoch whose
-%   subject is not found is counted and its archive kept as v1." So the owner
-%   is a `manipulation` of value kind `time` (data_body), variable
-%   NCIT:C41210 "Stimulus", entity the epoch's subject, instrument the
-%   stimulator, acquisition_system_id the archive's system, timed by the
-%   epoch's anchor and the archive's clock references (as the observation it
-%   replaces was; NDI-matlab reads the log by its key whatever owns it,
-%   ndi.vintage.ingestedStimulusLogBodies). Both are read from the probe map
-%   of that epoch on the archive's system (the epochfiles_ingested above),
-%   amended by Jess Haley, 2026-11-26 [stimulus log fallback names the
-%   stimulator's subject] (did-schema
-%   docs/plans/did_v2_go_forward_class_audit.md): "Its subject is the
-%   stimulator's own v1 subject (its rows of the epoch's probe map), not
-%   every subject the rig's rows name ... If the stimulator's own rows name
-%   more than one subject, the case is malformed, carried as v1 citing
-%   carry-170 ([element whose probe maps name another subject is
-%   malformed]). With no single stimulator, v1 does not say who received the
-%   stimuli, so the archive is carried as v1 and counted, instead of a
-%   manipulation with no `instrument_id`." In this order:
-%   THE STIMULATOR is the probe of the map's stimulator rows (localModality
-%   'stimulator', the probe an element of the batch); not exactly one (none,
-%   or two or more) is `stimulus_log_kept_no_stimulator`, the archive kept as
-%   v1.
-%   THE SUBJECT is the one subject that stimulator's own rows name
-%   (subjectstring; rows of other probes on the rig are not read for it).
-%   Two or more distinct subject strings on its rows is malformed v1:
-%   `stimulus_log_kept_stimulator_several_subjects`, the archive kept as v1
-%   with a `carried_as_v1` note citing carry-170 (recorded after the pass's
-%   last v1_to_v2 call and merged into result.summary.migration_notes, as
-%   resolveDeferredBaths does, because each v1_to_v2 call resets the note
-%   buffer). One string that names no subject of the batch, or none, is
-%   `stimulus_log_kept_no_subject`, the archive kept as v1 (as before).
+%   NO PRESENTATION. Decided by Jess Haley, 2026-12-26 [an unmatched
+%   stimulus log is carried as v1] (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md; did-schema #644): "Yes,
+%   carry it as v1". It replaces [stimulus log fallback is a manipulation]
+%   (2026-11-25, did_v2_standing_wiring_plan.md), which made the log a data
+%   body of a `manipulation` of the stimulator's subject (variable
+%   NCIT:C41210 "Stimulus", value kind time), and with it the subject rules
+%   of [stimulus log fallback names the stimulator's subject] (2026-11-26),
+%   which only that manipulation used. An archive whose epoch has no
+%   presentation its stimulator matches is now kept whole as v1, counted
+%   `stimulus_log_kept_no_presentation`, with a `carried_as_v1` note citing
+%   carry-222 (needs_mapping: the dataset's import decides what the log
+%   means), recorded after the pass's last v1_to_v2 call and merged into
+%   result.summary.migration_notes, as resolveDeferredBaths does, because
+%   each v1_to_v2 call resets the note buffer. No corpus has the case (2,659
+%   of 2,659 logs matched one presentation, DID-matlab#487).
 %
 %   THE BODIES. One opaque_body per attached series (archiveBodies, the bytes
 %   as attached), notes opening with the key NDI's readers find them by,
@@ -4034,8 +4012,6 @@ quarantine = [];
 presBy = containers.Map('KeyType', 'char', 'ValueType', 'any');    % sid|epoch -> {id, element}
 sysBy = containers.Map('KeyType', 'char', 'ValueType', 'any');     % sid|reader -> {system ids}
 probesBy = containers.Map('KeyType', 'char', 'ValueType', 'any');  % sid|reader|epoch -> {probe ids}
-stimsBy = containers.Map('KeyType', 'char', 'ValueType', 'any');    % sid|reader|epoch -> {stimulator ids}
-stimSubjBy = containers.Map('KeyType', 'char', 'ValueType', 'any'); % sid|reader|epoch|stimulator -> {subject strings of its rows}
 carryNotes = struct('class', {}, 'id', {}, 'detail', {});
 % once rigs are stated, each converted rig (its device keeps the v1
 % daqsystem's id) stands in for its configuration (did2.convert.statedRigRows)
@@ -4054,10 +4030,9 @@ end
 % stimulator whose rows name another subject (carry-170); its rows still
 % name it, so it is the stimulator here (its v1 id, which a v1
 % presentation's stimulus_element_id names), and the rules below decide
-% what its log becomes. It is never made the instrument of a fallback
-% manipulation (a v2 statement does not point at a v1 element).
+% what its log becomes: its presentation's bodies when it has one, else
+% carried as v1 (carry-222).
 carriedProbeByKey = containers.Map('KeyType', 'char', 'ValueType', 'char');
-carriedStims = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(bodies)
     b = bodies{k};
     if isempty(b) || isempty(docIds{k}) || ~strcmp(classOf{k}, 'element') ...
@@ -4097,38 +4072,19 @@ for k = 1:numel(bodies)
             rows = parseProbemapRows(probemapCharOf(b));
             held = {};
             if isKey(probesBy, key); held = probesBy(key); end
-            stims = {};
-            if isKey(stimsBy, key); stims = stimsBy(key); end
             for r = 1:numel(rows)
                 pk = epochKey(sid, probeLocalIdentifier(rows(r).name, rows(r).reference));
                 probeId = '';
-                isCarried = false;
                 if isKey(subjectIdByKey, pk)
                     probeId = subjectIdByKey(pk);
                 elseif isKey(carriedProbeByKey, pk)
                     probeId = carriedProbeByKey(pk);   % carried as v1 (above)
-                    isCarried = true;
                 end
                 if ~isempty(probeId)
                     held{end+1} = probeId; %#ok<AGROW>
-                    [~, disposition] = localModality(rows(r).type);
-                    if strcmp(disposition, 'stimulator')
-                        % [stimulus log fallback names the stimulator's
-                        % subject]: the subjects of the stimulator's OWN rows
-                        stimId = probeId;
-                        if isCarried; carriedStims(stimId) = true; end
-                        stims{end+1} = stimId; %#ok<AGROW>
-                        ssKey = [key '|' stimId];
-                        ss = {};
-                        if isKey(stimSubjBy, ssKey); ss = stimSubjBy(ssKey); end
-                        subjStr = strtrim(char(rows(r).subjectstring));
-                        if ~isempty(subjStr); ss{end+1} = subjStr; end %#ok<AGROW>
-                        stimSubjBy(ssKey) = unique(ss);
-                    end
                 end
             end
             probesBy(key) = unique(held);
-            stimsBy(key) = unique(stims);
     end
 end
 
@@ -4170,7 +4126,7 @@ for k = 1:numel(bodies)
     end
 end
 
-plans = struct('k', {}, 'ids', {}, 'names', {}, 'clocks', {}, 'anchor', {}, 'kind', {});
+plans = struct('k', {}, 'ids', {}, 'names', {}, 'clocks', {});
 pending = {};
 for i = 1:numel(archiveIdxAll)
     k = archiveIdxAll(i);
@@ -4185,14 +4141,12 @@ for i = 1:numel(archiveIdxAll)
         report.stimulus_log_kept_no_epoch = report.stimulus_log_kept_no_epoch + 1;
         continue;
     end
-    epochDocId = epochIdByKey(epochKey(sid, es));
     sysIds = {};
     if ~isempty(rdr) && isKey(sysBy, [sid '|' rdr]); sysIds = sysBy([sid '|' rdr]); end
     if numel(sysIds) ~= 1
         report.stimulus_log_kept_no_system = report.stimulus_log_kept_no_system + 1;
         continue;
     end
-    sysId = sysIds{1};
     cids = {};
     if isKey(clockIdsByArchiveIdx, k); cids = clockIdsByArchiveIdx(k); end
     if isempty(cids) || ~all(cellfun(@(c) isKey(producedById, c), cids))
@@ -4215,83 +4169,32 @@ for i = 1:numel(archiveIdxAll)
             report.stimulus_log_kept_several_presentations + 1;
         continue;
     end
+    if isempty(match)
+        % [an unmatched stimulus log is carried as v1] (Decided by Jess
+        % Haley, 2026-12-26, did-schema
+        % docs/plans/did_v2_go_forward_class_audit.md; did-schema #644),
+        % replacing [stimulus log fallback is a manipulation]: no
+        % manipulation of the subject is written; the archive is kept as v1,
+        % a needs_mapping carry (carry-222), noted after the pass's last
+        % v1_to_v2 call
+        report.stimulus_log_kept_no_presentation = ...
+            report.stimulus_log_kept_no_presentation + 1;
+        carryNotes(end+1) = struct('class', classOf{k}, ...
+            'id', char(baseField(b, 'id')), 'detail', sprintf(['[carry-222] ' ...
+            'needs_mapping: the stimulus log of epoch %s, read by the NDI reader %s, ' ...
+            'matches no stimulus presentation, so it is carried whole as v1; what ' ...
+            'the stimulator''s event log records, and which statement owns it, is ' ...
+            'the dataset import''s to decide ([an unmatched stimulus log is carried ' ...
+            'as v1], Jess Haley, 2026-12-26)'], es, rdr)); %#ok<AGROW>
+        continue;
+    end
     ds = baseField(b, 'creation_timestamp');
     if isempty(ds); ds = baseField(b, 'datestamp'); end
     if isempty(ds); ds = did2.convert.migrationTime(); end
     sp = struct('sid', sid, 'epochString', es, 'datestamp', ds);
     made = {};
-    anchorId = '';
     try
-        if isscalar(match)
-            ownerId = match{1};
-            kind = 'presentation';
-        else
-            if ~isKey(anchorByEpochId, epochDocId) ...
-                    || ~isKey(producedById, anchorByEpochId(epochDocId))
-                report.stimulus_log_kept_no_anchor = report.stimulus_log_kept_no_anchor + 1;
-                continue;
-            end
-            anchorId = anchorByEpochId(epochDocId);
-            % [stimulus log fallback is a manipulation] (Jess Haley,
-            % 2026-11-25): a manipulation of the stimulator's subject, the
-            % stimulator its instrument, variable NCIT:C41210 "Stimulus";
-            % its subject the stimulator's own ([stimulus log fallback names
-            % the stimulator's subject], Jess Haley, 2026-11-26)
-            pmKey = [sid '|' rdr '|' es];
-            stims = {};
-            if isKey(stimsBy, pmKey); stims = stimsBy(pmKey); end
-            if ~isscalar(stims)
-                % v1 does not say who received the stimuli: kept as v1
-                report.stimulus_log_kept_no_stimulator = ...
-                    report.stimulus_log_kept_no_stimulator + 1;
-                continue;
-            end
-            stimId = stims{1};
-            named = {};
-            if isKey(stimSubjBy, [pmKey '|' stimId]); named = stimSubjBy([pmKey '|' stimId]); end
-            if numel(named) > 1
-                % malformed v1: the stimulator's own rows name several
-                % subjects ([element whose probe maps name another subject
-                % is malformed], carry-170); noted after the last v1_to_v2
-                report.stimulus_log_kept_stimulator_several_subjects = ...
-                    report.stimulus_log_kept_stimulator_several_subjects + 1;
-                carryNotes(end+1) = struct('class', classOf{k}, ...
-                    'id', char(baseField(b, 'id')), 'detail', sprintf(['[carry-170] ' ...
-                    'malformed: the stimulus log of epoch %s has no presentation, and ' ...
-                    'its stimulator %s''s own probe-map rows name %d subjects (%s), so ' ...
-                    'which animal received the stimuli is not known ([stimulus log ' ...
-                    'fallback names the stimulator''s subject], Jess Haley, ' ...
-                    '2026-11-26; [element whose probe maps name another subject is ' ...
-                    'malformed])'], es, stimId, numel(named), strjoin(named, ', '))); %#ok<AGROW>
-                continue;
-            end
-            subjectId = '';
-            if isscalar(named) && isKey(subjectIdByKey, epochKey(sid, named{1}))
-                subjectId = subjectIdByKey(epochKey(sid, named{1}));
-            end
-            if isempty(subjectId)
-                report.stimulus_log_kept_no_subject = report.stimulus_log_kept_no_subject + 1;
-                continue;
-            end
-            if isKey(carriedStims, stimId)
-                % the stimulator is carried as v1 (above): no v2 entity to be
-                % the manipulation's instrument, so no single v2 stimulator;
-                % kept as v1, counted as before the carry
-                report.stimulus_log_kept_no_stimulator = ...
-                    report.stimulus_log_kept_no_stimulator + 1;
-                continue;
-            end
-            kind = 'fallback';
-            man = did2.build.statement('manipulation', char(subjectId), ...
-                did2.convert.registeredTerm('NCIT:C41210', 'Stimulus'), [], ...
-                'ValueKind', 'time', 'DataBody', true, ...
-                'TimeReferenceIds', oneTime([{anchorId}, reshape(cids, 1, [])]), ...
-                'InstrumentId', char(stimId), 'AcquisitionSystemId', char(sysId), ...
-                'Id', did2.convert.mintId('stimulus log owner', baseField(b, 'id')), ...
-                'SessionId', sid, 'CreationTimestamp', ds, 'Validate', false);
-            ownerId = char(did2.document.idOf(man));
-            made{end+1} = man; %#ok<AGROW>
-        end
+        ownerId = match{1};
         % a log holds no digital, auxiliary or analog-output group, so
         % archiveBodies mints no group owner; its series counters are the
         % recording archives' and are left as they were (a copy is passed)
@@ -4300,7 +4203,7 @@ for i = 1:numel(archiveIdxAll)
         for m = 1:numel(files)
             files{m} = setBlockField(files{m}, 'data_body', 'notes', [key ' ' ...
                 char(did2.document.blockOf(files{m}, 'data_body').notes) ...
-                ' Owned by the epoch''s ' kindText(kind) ...
+                ' Owned by the epoch''s stimulus presentation' ...
                 ' ([stimulus log owned by its presentation], Jess Haley, 2026-11-19).']);
         end
         made = [made, files]; %#ok<AGROW>
@@ -4317,7 +4220,7 @@ for i = 1:numel(archiveIdxAll)
     end
     ids = cellfun(@(d) char(did2.document.idOf(d)), made, 'UniformOutput', false);
     plans(end+1) = struct('k', k, 'ids', {ids}, 'names', {[memberNames{:}]}, ...
-        'clocks', {cids}, 'anchor', anchorId, 'kind', kind); %#ok<AGROW>
+        'clocks', {cids}); %#ok<AGROW>
     pending = [pending, made]; %#ok<AGROW>
 end
 if isempty(pending); return; end
@@ -4344,19 +4247,8 @@ for p = 1:numel(plans)
     for j = 1:numel(pl.ids)
         out{end+1} = survived(pl.ids{j}); %#ok<AGROW>
     end
-    nBodies = numel(pl.ids);
-    switch pl.kind
-        case 'presentation'
-            report.stimulus_log_to_presentation = report.stimulus_log_to_presentation + 1;
-        otherwise
-            nBodies = nBodies - 1;   % the first is the manipulation
-            report.stimulus_log_to_fallback = report.stimulus_log_to_fallback + 1;
-            if ~(isKey(anchorHasSurvivor, pl.anchor) && anchorHasSurvivor(pl.anchor))
-                anchorHasSurvivor(pl.anchor) = true;
-                out{end+1} = producedById(pl.anchor); %#ok<AGROW>
-            end
-    end
-    report.stimulus_log_bodies = report.stimulus_log_bodies + nBodies;
+    report.stimulus_log_to_presentation = report.stimulus_log_to_presentation + 1;
+    report.stimulus_log_bodies = report.stimulus_log_bodies + numel(pl.ids);
     for c = 1:numel(pl.clocks)
         if ~isKey(clockHasSurvivor, pl.clocks{c})
             clockHasSurvivor(pl.clocks{c}) = true;
@@ -4370,14 +4262,6 @@ for p = 1:numel(plans)
 end
 end
 
-function t = kindText(kind)
-if strcmp(kind, 'presentation')
-    t = 'stimulus presentation';
-else
-    t = ['manipulation of its subject (no presentation for the epoch; [stimulus ' ...
-        'log fallback is a manipulation], Jess Haley, 2026-11-25)'];
-end
-end
 
 function key = stimulusLogKey(epochId, readerId)
 % NDI-matlab ndi.vintage.ingestedStimulusLogKey, the same text: the epoch id
