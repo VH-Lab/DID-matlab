@@ -1,9 +1,9 @@
-function [formProblems, listProblems, governed] = conditionBindingProblems(conditions, chain, registry)
+function [formProblems, listProblems, governed] = conditionBindingProblems(conditions, chain, registry, document)
 %CONDITIONBINDINGPROBLEMS What a document's `conditions` break of their
 %   variables' condition bindings.
 %
 %   [FORMPROBLEMS, LISTPROBLEMS, GOVERNED] = did2.schema.conditionBindingProblems( ...
-%       CONDITIONS, CHAIN, REGISTRY)
+%       CONDITIONS, CHAIN, REGISTRY, DOCUMENT)
 %
 %   DID-schema's binding_registry_meta.json may carry `condition_bindings`:
 %   one row per condition variable a class's `conditions` entries are checked
@@ -27,28 +27,53 @@ function [formProblems, listProblems, governed] = conditionBindingProblems(condi
 %     values              (optional, `term` only) the CLOSED list of {node,
 %                         name} terms the condition admits; an empty list
 %                         admits nothing yet
+%     values_when         (optional, only with `values`) {field, equals}:
+%                         the closed list governs only a document whose
+%                         field FIELD equals EQUALS (e.g. `redundant` true,
+%                         a reduced pyramid level); on any other document
+%                         only the value form is checked. A field the
+%                         document does not give does not equal anything.
+%                         did-schema#643 (Decided by Jess Haley, 2026-12-26,
+%                         did_v2_go_forward_class_audit.md [the statistics a
+%                         pyramid level names]: "the closed list of
+%                         statistics governs only a `redundant` body")
 %     requires_condition  (optional) {variable, values}: the same
 %                         `conditions` list holds a condition of that
 %                         variable, and, when `values` is given, its term is
 %                         one of them (a level's filter is named only beside
 %                         the reduction that uses it)
+%     required            (optional, logical, only with requires_condition)
+%                         true: a document whose `conditions` hold the
+%                         requires_condition must also give a condition of
+%                         this variable. did-schema#643 (Decided by Jess
+%                         Haley, 2026-12-26 [a decimated level names its
+%                         filter]: a level whose statistic is anti-aliased
+%                         decimation must record its filter type, filter
+%                         order and cutoff)
 %
 %   CONDITIONS is the document's `conditions` (a struct array, or a cell of
 %   structs as jsondecode gives rows of unlike shape). CHAIN is its class
 %   chain (cellstr). REGISTRY is the parsed binding_registry_meta.json ([] =
-%   the shared schema cache's).
+%   the shared schema cache's). DOCUMENT (optional) is the flat document the
+%   conditions belong to, read only for a row's `values_when`; omitted, it
+%   gives no field, so a `values_when` list governs nothing.
 %
-%   FORMPROBLEMS (cellstr) are value-form and requires_condition breaks,
+%   FORMPROBLEMS (cellstr) are value-form, requires_condition and required
+%   breaks,
 %   LISTPROBLEMS (cellstr) closed-list breaks; did2.build raises the first
 %   under strictMode('BindingConformance') (rule condition_binding) and the
 %   second under strictMode('TermRegistry') (did2:build:valueOutsideSet), as
 %   it does a statement's own closed list (did2.schema.valueInSet).
-%   GOVERNED is the number of conditions a row governed (the denominator).
+%   GOVERNED is the number of conditions a row governed (the denominator);
+%   a required condition that is missing is a problem, not a governed
+%   condition.
 %
 %   A variable is matched by node (did2.schema.curieKey: prefix by key,
 %   spelling or synonym, ignoring case), else, when the condition's variable
 %   has no node, by name ignoring case. A row naming an unknown value_form,
-%   or a `values` list on a form other than `term`, is an error
+%   a `values` list on a form other than `term`, a `values_when` that is not
+%   {field, equals} or has no `values` beside it, or a `required` that is
+%   not one logical or has no requires_condition beside it, is an error
 %   (did2:schema:badConditionBinding): a row the checker cannot read is not
 %   skipped.
 %
@@ -57,6 +82,9 @@ function [formProblems, listProblems, governed] = conditionBindingProblems(condi
 formProblems = {};
 listProblems = {};
 governed = 0;
+if nargin < 4 || ~isstruct(document) || ~isscalar(document)
+    document = struct();
+end
 if nargin < 3 || isempty(registry)
     try
         registry = did2.schema.cache.shared().bindingRegistry;
@@ -90,6 +118,10 @@ for k = 1:numel(entries)
             ['condition_bindings row "%s" names value_form "%s"; one of term, ' ...
              'numeric, count, text, logical.'], varName, form);
     end
+    if isfield(row, 'values_when') && ~hasValues
+        error('did2:schema:badConditionBinding', ...
+            'condition_bindings row "%s" has a `values_when` but no `values`.', varName);
+    end
     if hasValues && ~strcmp(form, 'term')
         error('did2:schema:badConditionBinding', ...
             'condition_bindings row "%s" lists `values` but its value_form is "%s", not term.', ...
@@ -106,7 +138,7 @@ for k = 1:numel(entries)
     elseif strcmp(form, 'count') && ~isCount(c.count)
         formProblems{end+1} = sprintf( ...
             '%s is a count: one whole number >= 0 (got %s)', where, shown(c.count)); %#ok<AGROW>
-    elseif hasValues
+    elseif hasValues && valuesApply(row, document, varName)
         [tf, reason] = did2.schema.valueInSet(row.variable, c.term, ...
             struct('subject_statement_bindings', {{struct('variable', row.variable, ...
                 'values', {row.values})}}));
@@ -123,9 +155,70 @@ for k = 1:numel(entries)
         end
     end
 end
+% a required condition: a row whose requires_condition the conditions hold
+for r = 1:numel(rows)
+    row = rows{r};
+    if ~isstruct(row) || ~isfield(row, 'variable') || ~isfield(row, 'class') ...
+            || ~any(ismember(cellstr(row.class), chain)) || ~isRequired(row)
+        continue;
+    end
+    need = row.requires_condition;
+    if ~beside(entries, need) || hasCondition(entries, row.variable)
+        continue;
+    end
+    formProblems{end+1} = sprintf('the conditions hold %s, so they must also give a "%s" condition', ...
+        describeNeed(need), textOf(row.variable, 'name')); %#ok<AGROW>
+end
 end
 
 % ===================== helpers =============================================
+
+function tf = valuesApply(row, document, varName)
+% does ROW's closed list govern DOCUMENT? Always, unless the row's
+% `values_when` names a field the document does not give with that value
+tf = true;
+if ~isfield(row, 'values_when')
+    return;
+end
+w = row.values_when;
+field = textOf(w, 'field');
+if ~isstruct(w) || ~isscalar(w) || isempty(field) || ~isfield(w, 'equals')
+    error('did2:schema:badConditionBinding', ...
+        'condition_bindings row "%s" has a `values_when` that is not {field, equals}.', varName);
+end
+tf = isfield(document, field) && isequal(document.(field), w.equals);
+end
+
+function tf = isRequired(row)
+% ROW's `required`, checked: one logical, and only beside requires_condition
+tf = false;
+if ~isfield(row, 'required')
+    return;
+end
+varName = textOf(row.variable, 'name');
+if ~islogical(row.required) || ~isscalar(row.required)
+    error('did2:schema:badConditionBinding', ...
+        'condition_bindings row "%s" has a `required` that is not true or false.', varName);
+end
+tf = row.required;
+if tf && ~(isfield(row, 'requires_condition') && isstruct(row.requires_condition) ...
+        && ~isempty(row.requires_condition))
+    error('did2:schema:badConditionBinding', ...
+        'condition_bindings row "%s" is `required` with no requires_condition beside it.', varName);
+end
+end
+
+function tf = hasCondition(entries, variable)
+% does ENTRIES hold a condition of VARIABLE (whatever its value)?
+tf = false;
+for k = 1:numel(entries)
+    e = entries{k};
+    if isstruct(e) && isfield(e, 'variable') && sameTerm(variable, e.variable)
+        tf = true;
+        return;
+    end
+end
+end
 
 function row = findRow(rows, variable, chain)
 % the first row for VARIABLE whose class is in CHAIN

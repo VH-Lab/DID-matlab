@@ -274,8 +274,13 @@ function checkRules(cache, className, doc, chain, written)
 %                                 condition whose variable has a row for a
 %                                 class in the chain carries the row's
 %                                 value_form (a count one whole number >= 0),
-%                                 stands beside its requires_condition, and
+%                                 stands beside its requires_condition, is
+%                                 given when the row is `required` and its
+%                                 requires_condition is (did-schema#643), and
 %                                 takes its term from the row's `values`
+%                                 (only on a document whose field matches
+%                                 the row's `values_when`, e.g. a redundant
+%                                 body)
 %                                 (did2:build:valueOutsideSet, armed with
 %                                 strictMode('TermRegistry')); the form and
 %                                 requires_condition are armed with
@@ -695,17 +700,22 @@ for c = 1:numel(chain)
 end
 
 valueInClosedSet(cache, doc, className);
-conditionBindings(cache, conditions, className, chain);
+conditionBindings(cache, conditions, className, chain, doc);
 end
 
-function conditionBindings(cache, conditions, className, chain)
+function conditionBindings(cache, conditions, className, chain, doc)
 % condition_binding (did-schema#628; the check NAME is the builder's): each
 % condition whose variable has a did-schema `condition_bindings` row for a
 % class in CHAIN carries that row's value form, takes its term from the
 % row's closed list when it lists `values`, and stands beside the condition
 % the row's `requires_condition` names (did2.schema.conditionBindingProblems;
 % Decided by Jess Haley, 2026-12-22 [the pyramid reduction terms],
-% [anti-aliased decimation is a reduction]). The value form and
+% [anti-aliased decimation is a reduction]). A row's closed list may govern
+% only a document whose field has a value (`values_when`: a reduced level,
+% `redundant` true), and a `required` row's condition must be given beside
+% its requires_condition (did-schema#643; Decided by Jess Haley, 2026-12-26
+% [the statistics a pyramid level names], [a decimated level names its
+% filter]); DOC is the flat document, for `values_when`. The value form and
 % requires_condition are armed with strictMode('BindingConformance'); the
 % closed list with strictMode('TermRegistry'), as value_in_set, so a
 % migration that disarms the term registry disarms it too.
@@ -718,7 +728,7 @@ if ~checkForm && ~checkList
     return;
 end
 [formProblems, listProblems] = did2.schema.conditionBindingProblems( ...
-    conditions, chain, cache.bindingRegistry);
+    conditions, chain, cache.bindingRegistry, doc);
 if checkForm && ~isempty(formProblems)
     violated('condition_binding', className, [strjoin(formProblems, '; ') ...
         '. A condition binding is changed in DID-schema''s binding_registry_meta.json ' ...
