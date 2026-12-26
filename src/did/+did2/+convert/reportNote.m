@@ -194,8 +194,11 @@ function out = reportNote(action, arg2, arg3, arg4)
 %                     longer written. The count is the denominator (Jess Haley,
 %                     2026-10-22 [covariate rules named], 6.4 "A"); v1_to_v2
 %                     prints "dropped of converted".
-%     tuning_response_variable  ONE note per tuning / contrast-sensitivity
-%                     calculator document jCalculation folds: DETAIL 'neural
+%     tuning_response_variable  ONE note per tuning calculator document
+%                     jCalculation folds (not contrast_sensitivity_calc, whose
+%                     variable is EMPTY:0000599 "contrast sensitivity" since
+%                     [contrast sensitivity is its own variable], Jess Haley,
+%                     2026-12-26): DETAIL 'neural
 %                     firing rate' or 'dF/F' when `variable` was set from v1
 %                     `response_units`; 'not stated' (source gives none) or
 %                     'unrecognised: <spelling>' when it got the general term
