@@ -133,8 +133,10 @@ function [v1, spec] = daqreader_mfdaq_epochdata_ingested(bodies, ctx)
 %   statement of another acquisition system names and, under the time model,
 %   whose clock owner (when it has one) is a device of that reader's system. A log owned by the
 %   fallback manipulation of the epoch's subject ([stimulus log fallback is
-%   a manipulation], Jess Haley, 2026-11-25) is read as above (it names the
-%   system and clocks).
+%   a manipulation], Jess Haley, 2026-11-25), in a batch migrated before
+%   [an unmatched stimulus log is carried as v1] (Jess Haley, 2026-12-26)
+%   replaced it, is read as above (it names the system and clocks); the
+%   migration no longer writes one.
 %
 %   A body that is not an opaque_body or a sampled_body, or whose v1 names
 %   cannot be rebuilt, is unplaced.

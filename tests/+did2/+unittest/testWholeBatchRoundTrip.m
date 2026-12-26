@@ -1074,18 +1074,19 @@ end
 % Decided by Jess Haley, 2026-11-19 (did-schema
 % docs/plans/did_v2_standing_wiring_plan.md): a stimulus system's archive
 % (channel_list.bin and the evmktx file, no recording owner) becomes bodies
-% of the epoch's stimulus presentation, or, with no presentation, of a
-% manipulation of the epoch's subject, the stimulator its instrument and
-% NCIT:C41210 "Stimulus" its variable ([stimulus log fallback is a
-% manipulation], Jess Haley, 2026-11-25, amending the observation of the
-% rig's device with NCIT:C25499 "Event"); the archive then goes. The round
-% trip rebuilds the archive from those bodies.
+% of the epoch's stimulus presentation; the archive then goes. The round
+% trip rebuilds the archive from those bodies. With no presentation the
+% archive is carried as v1, a needs_mapping carry citing carry-222 ([an
+% unmatched stimulus log is carried as v1], Decided by Jess Haley,
+% 2026-12-26, did-schema docs/plans/did_v2_go_forward_class_audit.md), which
+% replaces [stimulus log fallback is a manipulation] (2026-11-25: a
+% manipulation of the epoch's subject, NCIT:C41210 "Stimulus" its variable).
 
 function testAStimulusLogMovesToItsPresentation(testCase)
 [bodies, result, rep] = stimLogBatch(testCase, 'wb_sl', 'c1', 1);
 verifyEqual(testCase, rep.stimulus_log_archives_seen, 1, 'the denominator');
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 1);
-verifyEqual(testCase, rep.stimulus_log_to_fallback, 0);
+verifyEqual(testCase, rep.stimulus_log_kept_no_presentation, 0);
 verifyEqual(testCase, rep.stimulus_log_bodies, 2);
 verifyEqual(testCase, rep.stimulus_log_quarantined, 0);
 verifyEqual(testCase, rep.stimulus_log_clock_references_emitted, 1);
@@ -1113,61 +1114,43 @@ verifyEmpty(testCase, archiveFailure(r, 'wb_sl_arc'), ...
 verifyFalse(testCase, isfield(r.failures_by_class, 'stimulus_presentation'), describe(r));
 end
 
-function testAStimulusLogWithNoPresentationIsOwnedByAManipulationOfTheSubject(testCase)
+function testAStimulusLogWithNoPresentationIsCarriedAsV1CitingCarry222(testCase)
+% INVERTED 2026-12-26 for [an unmatched stimulus log is carried as v1] (Jess
+% Haley, 2026-12-26, did-schema did_v2_go_forward_class_audit.md; did-schema
+% #644). This test asserted that a log with no presentation became the
+% bodies of a manipulation of the epoch's subject, the stimulator its
+% instrument and NCIT:C41210 "Stimulus" its variable ([stimulus log fallback
+% is a manipulation], 2026-11-25). Now no manipulation is written: the
+% archive is kept as v1, counted, with one carried_as_v1 note citing
+% carry-222 (needs_mapping), and the round trip finds it unchanged
 [bodies, result, rep] = stimLogBatch(testCase, 'wb_sf', 'c2', 0);
 verifyEqual(testCase, rep.stimulus_log_archives_seen, 1, 'the denominator');
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
-verifyEqual(testCase, rep.stimulus_log_to_fallback, 1);
-verifyEqual(testCase, rep.stimulus_log_kept_no_stimulator, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_no_subject, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_stimulator_several_subjects, 0);
+verifyEqual(testCase, rep.stimulus_log_kept_no_presentation, 1);
 verifyEqual(testCase, rep.stimulus_log_quarantined, 0);
-verifyEqual(testCase, rep.archive_docs_retired, 1, 'the archive goes');
-docs = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
-logs = stimLogBodies(docs);
-assertNumElements(testCase, logs, 2);
-owner = ownerIdsOf(logs{1});
-assertNumElements(testCase, owner, 1);
-verifyEqual(testCase, ownerIdsOf(logs{2}), owner, 'one owner for the log''s files');
-k = find(cellfun(@(d) strcmp(char(did2.document.idOf(d)), owner{1}), docs), 1);
-assertNotEmpty(testCase, k, 'the owner is in the batch');
-man = docs{k};
-verifyEqual(testCase, char(man.document_class.class_name), 'manipulation', ...
-    'the log records what was done to the animal, not a measurement of the rig');
-verifyEqual(testCase, char(did2.document.blockOf(man, 'statement').variable.node), 'NCIT:C41210');
-verifyEqual(testCase, char(did2.document.blockOf(man, 'statement').variable.name), 'Stimulus');
-verifyEqual(testCase, edgeValue(man, 'entity_id'), 'wb_sf_spec', ...
-    'the manipulation is of the epoch''s subject');
-verifyEqual(testCase, edgeValue(man, 'instrument_id'), 'wb_sf_stim', ...
-    'the stimulator is the instrument');
-verifyEqual(testCase, edgeValue(man, 'acquisition_system_id'), 'wb_sf_daq', ...
-    'the manipulation names the stimulus system');
-verifyFalse(testCase, any(cellfun(@(d) strcmp(char(d.document_class.class_name), ...
-    'observation') && isfield(did2.document.blockOf(d, 'statement'), 'variable') ...
-    && strcmp(char(did2.document.blockOf(d, 'statement').variable.node), 'NCIT:C25499'), docs)), ...
-    'no Event observation of the rig is written for the log');
+verifyEqual(testCase, rep.stimulus_log_bodies, 0);
+verifyEqual(testCase, rep.archive_docs_retired, 0, 'the archive stays');
+verifyStimLogArchiveKeptAsV1(testCase, result, 'wb_sf_arc');
+verifyOneCarry222Note(testCase, result, 'wb_sf_arc');
 verifyEmpty(testCase, result.quarantine);
 r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEmpty(testCase, archiveFailure(r, 'wb_sf_arc'), describe(r));
 end
 
 function testAStimulusLogWithNoPresentationAndNoSubjectIsKept(testCase)
-% "an epoch whose subject is not found is counted and its archive kept as v1".
 % The stimulus system's probe map names no subject of the batch; a recording
 % system in the same epoch names one, so the pass has work and reaches the
-% log (with nothing to convert at all it returns before reading any log)
+% log (with nothing to convert at all it returns before reading any log).
+% UPDATED 2026-12-26 for [an unmatched stimulus log is carried as v1]: the
+% archive is still kept as v1, now as every log with no presentation is,
+% counted stimulus_log_kept_no_presentation (stimulus_log_kept_no_subject
+% before) and citing carry-222
 [~, result, rep] = stimLogBatch(testCase, 'wb_sn', 'c4', 0, 'NOBODY', true);
 verifyEqual(testCase, rep.stimulus_log_archives_seen, 1, 'the denominator');
-verifyEqual(testCase, rep.stimulus_log_kept_no_subject, 1);
-verifyEqual(testCase, rep.stimulus_log_to_fallback, 0);
+verifyEqual(testCase, rep.stimulus_log_kept_no_presentation, 1);
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
-docs = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
-ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
-k = find(strcmp(ids, 'wb_sn_arc'), 1);
-assertNotEmpty(testCase, k, 'the archive is kept');
-verifyEqual(testCase, char(docs{k}.document_class.schema_version), 'did_v1', ...
-    'the archive is kept as v1');
-verifyEmpty(testCase, stimLogBodies(docs));
+verifyStimLogArchiveKeptAsV1(testCase, result, 'wb_sn_arc');
+verifyOneCarry222Note(testCase, result, 'wb_sn_arc');
 end
 
 function testAStimulusLogWithSeveralPresentationsIsKept(testCase)
@@ -1190,12 +1173,18 @@ end
 % map), not every subject the rig's rows name; the stimulator's rows naming
 % several subjects is malformed, carried as v1 citing carry-170; with no
 % single stimulator the archive is carried as v1 and counted.
+% INVERTED 2026-12-26 for [an unmatched stimulus log is carried as v1] (Jess
+% Haley, 2026-12-26), which replaces the fallback manipulation those rules
+% chose a subject for: each of these logs has no presentation, so each is
+% now carried as v1 citing carry-222, whatever the map's stimulators and
+% subjects say. The fixtures are kept, so every shape the old rules told
+% apart is still seen to be carried.
 
-function testAStimulusLogFallbackNamesTheStimulatorsSubjectWithTwoAnimalsOnTheRig(testCase)
-% CONTROL for the change: two animals on the stimulus rig's probe map (the
-% stimulator's rows name L, another probe's row names M). #524 unioned the
-% rig's rows and kept this archive (stimulus_log_kept_several_subjects); now
-% it converts, to a manipulation of L, the stimulator's subject
+function testAStimulusLogWithTwoAnimalsOnTheRigAndNoPresentationIsCarried(testCase)
+% INVERTED 2026-12-26: two animals on the stimulus rig's probe map (the
+% stimulator's rows name L, another probe's row names M). Until
+% [an unmatched stimulus log is carried as v1] it converted to a manipulation
+% of L, the stimulator's subject; now it is carried as v1 citing carry-222
 stem = 'wb_sa';
 rows = sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
     'vis\t1\tstimulator\tvis:mk1\tL\n' 'vis\t1\tstimulator\tvis:e1\tL\n' ...
@@ -1204,34 +1193,20 @@ sid = stimLogSid('c5');
 [bodies, result, rep] = stimLogBatchRows(testCase, stem, 'c5', rows, ...
     {subjectV1([stem '_spec2'], sid, 'M')}, false);
 verifyEqual(testCase, rep.stimulus_log_archives_seen, 1, 'the denominator');
-verifyEqual(testCase, rep.stimulus_log_to_fallback, 1, ...
-    'the case #524 kept as several subjects now converts');
-verifyEqual(testCase, rep.stimulus_log_kept_stimulator_several_subjects, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_no_stimulator, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_no_subject, 0);
+verifyEqual(testCase, rep.stimulus_log_kept_no_presentation, 1);
+verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
 verifyEqual(testCase, rep.stimulus_log_quarantined, 0);
-docs = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
-logs = stimLogBodies(docs);
-assertNumElements(testCase, logs, 2);
-owner = ownerIdsOf(logs{1});
-assertNumElements(testCase, owner, 1);
-k = find(cellfun(@(d) strcmp(char(did2.document.idOf(d)), owner{1}), docs), 1);
-assertNotEmpty(testCase, k, 'the owner is in the batch');
-man = docs{k};
-verifyEqual(testCase, char(man.document_class.class_name), 'manipulation');
-verifyEqual(testCase, edgeValue(man, 'entity_id'), [stem '_spec'], ...
-    'the manipulation is of the stimulator''s own subject, not the other animal');
-verifyEqual(testCase, edgeValue(man, 'instrument_id'), [stem '_stim']);
-ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
-verifyFalse(testCase, any(strcmp(ids, [stem '_arc'])), 'the archive goes');
-verifyEmpty(testCase, stimLogCarryNotes(result, [stem '_arc']), 'no carry note');
+verifyStimLogArchiveKeptAsV1(testCase, result, [stem '_arc']);
+verifyOneCarry222Note(testCase, result, [stem '_arc']);
 r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyEmpty(testCase, archiveFailure(r, [stem '_arc']), describe(r));
 end
 
-function testAStimulusLogWhoseStimulatorNamesTwoSubjectsIsCarriedCitingCarry170(testCase)
-% the stimulator's own rows name L and M: malformed v1, the archive kept as
-% v1 with a carried_as_v1 note citing carry-170, counted
+function testAStimulusLogWhoseStimulatorNamesTwoSubjectsIsCarriedCitingCarry222(testCase)
+% INVERTED 2026-12-26: the stimulator's own rows name L and M. Until
+% [an unmatched stimulus log is carried as v1] the archive was kept as
+% malformed v1 citing carry-170; with no presentation it now cites carry-222,
+% and no carry-170 note is written for the archive
 stem = 'wb_sm';
 rows = sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
     'vis\t1\tstimulator\tvis:mk1\tL\n' 'vis\t1\tstimulator\tvis:e1\tM\n']);
@@ -1239,49 +1214,34 @@ sid = stimLogSid('c6');
 [~, result, rep] = stimLogBatchRows(testCase, stem, 'c6', rows, ...
     {subjectV1([stem '_spec2'], sid, 'M')}, true);
 verifyEqual(testCase, rep.stimulus_log_archives_seen, 1, 'the denominator');
-verifyEqual(testCase, rep.stimulus_log_kept_stimulator_several_subjects, 1);
-verifyEqual(testCase, rep.stimulus_log_to_fallback, 0);
+verifyEqual(testCase, rep.stimulus_log_kept_no_presentation, 1);
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_no_stimulator, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_no_subject, 0);
 verifyStimLogArchiveKeptAsV1(testCase, result, [stem '_arc']);
-notes = stimLogCarryNotes(result, [stem '_arc']);
-assertNumElements(testCase, notes, 1, 'one carry note for the archive');
-verifyTrue(testCase, startsWith(notes{1}, '[carry-170] malformed: '), notes{1});
-verifyTrue(testCase, contains(notes{1}, '2 subjects (L, M)'), notes{1});
+verifyOneCarry222Note(testCase, result, [stem '_arc']);
 end
 
 function testAStimulusLogWithNoStimulatorIsCarriedAndCounted(testCase)
-% the map's stimulator rows name a probe that is no element of the batch: no
-% stimulator, so v1 does not say who received the stimuli; kept as v1,
-% counted (no manipulation with no instrument_id is written)
+% the map's stimulator rows name a probe that is no element of the batch.
+% INVERTED 2026-12-02 for [kept epoch-file documents cite carry rows] (it
+% asserted no carry note; then it cited carry-191), and again 2026-12-26 for
+% [an unmatched stimulus log is carried as v1]: with no presentation the
+% archive cites carry-222, once, and no carry-191 note
 stem = 'wb_s0';
 rows = sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
     'ghost\t1\tstimulator\tvis:mk1\tL\n' 'ghost\t1\tstimulator\tvis:e1\tL\n']);
 [~, result, rep] = stimLogBatchRows(testCase, stem, 'c7', rows, {}, true);
 verifyEqual(testCase, rep.stimulus_log_archives_seen, 1, 'the denominator');
-verifyEqual(testCase, rep.stimulus_log_kept_no_stimulator, 1);
-verifyEqual(testCase, rep.stimulus_log_to_fallback, 0);
+verifyEqual(testCase, rep.stimulus_log_kept_no_presentation, 1);
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_stimulator_several_subjects, 0);
 verifyStimLogArchiveKeptAsV1(testCase, result, [stem '_arc']);
-% INVERTED 2026-12-02 for [kept epoch-file documents cite carry rows] (Jess
-% Haley, 2026-12-02, did-schema docs/plans/did_v2_go_forward_class_audit.md;
-% VH-Lab/NDI-matlab#1352): this test asserted no carry note at all. The
-% archive is still not the malformed case (no carry-170), but it is an
-% ingested archive kept whole, so it now cites carry-191, naming its files
-% with no new owner.
-notes = stimLogCarryNotes(result, [stem '_arc']);
-verifyFalse(testCase, any(contains(notes, 'carry-170')), ...
-    'no carry-170 note: this is not the malformed case');
-assertNumElements(testCase, notes, 1, 'one carry note for the archive');
-verifyTrue(testCase, startsWith(notes{1}, '[carry-191] needs_mapping: '), notes{1});
-verifyTrue(testCase, contains(notes{1}, '(archive_docs_kept_unowned_files)'), notes{1});
+verifyOneCarry222Note(testCase, result, [stem '_arc']);
 end
 
 function testAStimulusLogWithTwoStimulatorsIsCarriedAndCounted(testCase)
-% two stimulators on the map, both of L: which one delivered the logged
-% stimuli is not said; kept as v1, counted
+% two stimulators on the map, both of L, and no presentation. UPDATED
+% 2026-12-26 for [an unmatched stimulus log is carried as v1]: counted
+% stimulus_log_kept_no_presentation (stimulus_log_kept_no_stimulator before),
+% citing carry-222
 stem = 'wb_s3';
 rows = sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
     'vis\t1\tstimulator\tvis:mk1\tL\n' 'vis2\t1\tstimulator\tvis:e1\tL\n']);
@@ -1289,16 +1249,16 @@ sid = stimLogSid('c8');
 [~, result, rep] = stimLogBatchRows(testCase, stem, 'c8', rows, ...
     {elementV1([stem '_stim2'], sid, 'vis2', 1, 'stimulator', [stem '_spec'])}, true);
 verifyEqual(testCase, rep.stimulus_log_archives_seen, 1, 'the denominator');
-verifyEqual(testCase, rep.stimulus_log_kept_no_stimulator, 1);
-verifyEqual(testCase, rep.stimulus_log_to_fallback, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_stimulator_several_subjects, 0);
+verifyEqual(testCase, rep.stimulus_log_kept_no_presentation, 1);
+verifyEqual(testCase, rep.stimulus_log_to_presentation, 0);
 verifyStimLogArchiveKeptAsV1(testCase, result, [stem '_arc']);
+verifyOneCarry222Note(testCase, result, [stem '_arc']);
 end
 
 function testAStimulusLogWithOnePresentationIsUnchangedByTheStimulatorSubjectRule(testCase)
 % CONTROL: a log matching exactly one presentation (every corpus log: 2,659
-% of 2,659) is owned by it, whatever the map's subjects; no fallback counter
-% moves, even with two animals on the rig
+% of 2,659) is owned by it, whatever the map's subjects; it is not carried,
+% even with two animals on the rig
 stem = 'wb_sp';
 rows = sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
     'vis\t1\tstimulator\tvis:mk1\tL\n' 'vis\t1\tstimulator\tvis:e1\tM\n']);
@@ -1308,10 +1268,7 @@ sid = stimLogSid('c9');
     presentationV1([stem '_pres1'], sid, 't0001', [stem '_stim'])}, false);
 verifyEqual(testCase, rep.stimulus_log_archives_seen, 1, 'the denominator');
 verifyEqual(testCase, rep.stimulus_log_to_presentation, 1);
-verifyEqual(testCase, rep.stimulus_log_to_fallback, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_stimulator_several_subjects, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_no_stimulator, 0);
-verifyEqual(testCase, rep.stimulus_log_kept_no_subject, 0);
+verifyEqual(testCase, rep.stimulus_log_kept_no_presentation, 0);
 docs = cellfun(@(d) d.toStruct(), result.migrated, 'UniformOutput', false);
 logs = stimLogBodies(docs);
 assertNumElements(testCase, logs, 2);
@@ -1333,6 +1290,16 @@ verifyFalse(testCase, any(cellfun(@(d) strcmp(char(d.document_class.class_name),
     'manipulation') && isfield(did2.document.blockOf(d, 'statement'), 'variable') ...
     && strcmp(char(did2.document.blockOf(d, 'statement').variable.node), 'NCIT:C41210'), docs)), ...
     'no fallback manipulation is written');
+end
+
+function verifyOneCarry222Note(testCase, result, arcId)
+% [an unmatched stimulus log is carried as v1]: one carried_as_v1 note for
+% the archive, citing carry-222 (needs_mapping), and no other carry row
+notes = stimLogCarryNotes(result, arcId);
+assertNumElements(testCase, notes, 1, 'one carry note for the archive');
+verifyTrue(testCase, startsWith(notes{1}, '[carry-222] needs_mapping: '), notes{1});
+verifyTrue(testCase, contains(notes{1}, 'matches no stimulus presentation'), notes{1});
+verifyFalse(testCase, contains(notes{1}, 'carry-170') || contains(notes{1}, 'carry-191'), notes{1});
 end
 
 function notes = stimLogCarryNotes(result, arcId)

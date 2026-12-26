@@ -834,21 +834,17 @@ POST_PASSES = [
         ("archive_kept_clock_not_carried", "  KEPT: a clock it states is on no emitted time reference"),
         # [stimulus log owned by its presentation] (Jess Haley 2026-11-19): a
         # stimulus system's archive (channel_list.bin + evmktx, no recording
-        # owner) -> bodies of the epoch's presentation, else (2026-11-25,
-        # [stimulus log fallback is a manipulation]) of a manipulation of the
-        # epoch's subject, the stimulator its instrument; the archive then
-        # retires as above.
+        # owner) -> bodies of the epoch's presentation; the archive then
+        # retires as above. With no presentation it is carried as v1, carry-222
+        # ([an unmatched stimulus log is carried as v1], Jess Haley 2026-12-26,
+        # replacing [stimulus log fallback is a manipulation]).
         ("stimulus_log_archives_seen", "stimulus-log archives (no recording owner)  <- STIMULUS LOG DENOMINATOR"),
         ("stimulus_log_to_presentation", "  owned by the epoch's stimulus presentation"),
-        ("stimulus_log_to_fallback", "  owned by a fallback manipulation of the subject (no presentation)"),
         ("stimulus_log_kept_several_presentations", "  KEPT: several presentations match"),
         ("stimulus_log_kept_no_epoch", "  KEPT: no epoch entity"),
         ("stimulus_log_kept_no_system", "  KEPT: not exactly one acquisition system for its reader"),
         ("stimulus_log_kept_clock", "  KEPT: a clock reference not built"),
-        ("stimulus_log_kept_no_anchor", "  KEPT: no epoch anchor for the fallback manipulation"),
-        ("stimulus_log_kept_no_stimulator", "  KEPT: no presentation and not exactly one stimulator in the epoch's probe map"),
-        ("stimulus_log_kept_no_subject", "  KEPT: no presentation and the stimulator's subject not found"),
-        ("stimulus_log_kept_stimulator_several_subjects", "  KEPT: no presentation and the stimulator's rows name several subjects (malformed, carry-170)"),
+        ("stimulus_log_kept_no_presentation", "  KEPT: no presentation, carried as v1 citing carry-222 ([an unmatched stimulus log is carried as v1])"),
         ("stimulus_log_kept_not_built", "  KEPT: its bodies could not be built"),
         ("stimulus_log_quarantined", "  documents QUARANTINED"),
         ("stimulus_log_bodies", "  log bodies emitted"),
