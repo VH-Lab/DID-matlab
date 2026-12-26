@@ -5677,13 +5677,17 @@ verifyEqual(testCase, csv.significance.modulated_response, true);
 % is NCIT:C53319 Arithmetic Mean ('mean', no node, until then)
 verifyEqual(testCase, char(csv.response_type.node), 'NCIT:C53319');
 verifyEqual(testCase, char(csv.response_type.name), 'Arithmetic Mean');
-% contrast_sensitivity_calc carries no response_units, so what the response
-% measured is not stated: INVERTED 2026-10-23 (Jess Haley [unstated response
-% variable]) -- the variable is the general term EMPTY:0000398 "neural
-% response", not the calculator label 'contrast sensitivity'
+% INVERTED 2026-12-26: [contrast sensitivity is its own variable] (Decided by
+% Jess Haley, 2026-12-26, did-schema did_v2_go_forward_class_audit.md;
+% did-schema #644). Until then (INVERTED 2026-10-23, [unstated response
+% variable]) the variable was the general term EMPTY:0000398 "neural
+% response", because contrast_sensitivity_calc carries no response_units. Now
+% it is EMPTY:0000599 "contrast sensitivity" (1/threshold contrast), unit
+% om:one, whatever the source; the fits' R stays neural response
 v = did2.document.blockOf(leaf, 'statement').variable;
-verifyEqual(testCase, char(v.node), 'EMPTY:0000398');
-verifyEqual(testCase, char(v.name), 'neural response');
+verifyEqual(testCase, char(v.node), 'EMPTY:0000599');
+verifyEqual(testCase, char(v.name), 'contrast sensitivity');
+verifyEqual(testCase, char(csv.response_unit.node), 'om:one');
 sw = entityByNameJ(out, 'ndi.calc.vis.contrast_sensitivity');
 verifyEqual(testCase, depValue(leaf, 'software_id'), did2.document.idOf(sw));
 end

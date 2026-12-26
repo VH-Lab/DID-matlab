@@ -38,7 +38,9 @@ function [value, valueAxes, dropped, meanPlusF1] = jContrastSensitivityValue(blo
 %   constraints (RB n = 1 and s = 1, RBN s = 1, RBNS none), as contrast_tuning
 %   writes them (did2.convert.tuningFitModels). The variant's per-SF values
 %   go on the fit of their spatial frequency: sensitivity column j (one value
-%   per contrast), relative_max_gain, the half-maximum point and
+%   per noise threshold: row i is 1/Cthreshold for a threshold of i standard
+%   deviations of the control response, i = 1..10, NDIcalc-vis-matlab
+%   contrast_sensitivity.docs.output.txt), relative_max_gain, the half-maximum point and
 %   saturation_index element j. The value model has no per-fit spatial
 %   frequency field, so a fit's spatial frequency is its POSITION: the j-th
 %   fit of a variant is the one at the j-th position of the value's one
@@ -66,9 +68,12 @@ function [value, valueAxes, dropped, meanPlusF1] = jContrastSensitivityValue(blo
 %   the symbol's registered term (Rm "response scale", c50 "semisaturation
 %   contrast", n "contrast exponent", s "saturation exponent") with the
 %   symbol in `symbol`, and each fit names its independent variable Contrast
-%   NCIT:C70754 (`c`) and its dependent variable, the calculation's response
-%   variable (EMPTY:0000398 "neural response", as jCalculation states it for
-%   this family; `R`). Until then a fit is written as before.
+%   NCIT:C70754 (`c`) and its dependent variable, the response the fit
+%   models (EMPTY:0000398 "neural response", `R`): the source does not say
+%   what was measured. It is not the calculation's variable, which is
+%   EMPTY:0000599 "contrast sensitivity" ([contrast sensitivity is its own
+%   variable], Jess Haley, 2026-12-26; jCalculation). Until then a fit is
+%   written as before.
 %
 %   THE HALF-MAXIMUM POINT: Decided by Jess Haley, 2026-11-10 [one spelling
 %   for the half-maximum point] (did-schema did_v2_go_forward_class_audit.md):
@@ -179,7 +184,7 @@ named = jFitSymbolsDeclared(CELL_CLASS());
 % by its position in the list only
 nameFrequency = jSchemaHasPath(CELL_CLASS(), {'value', 'model_fit', 'conditions'});
 [~, contrast] = did2.convert.tuningFitModels('contrast');
-response = jResponseVariable([]);   % as jCalculation states the variable
+response = jResponseVariable([]);   % R: neural response (not the calculation's variable)
 variants = {'RB', 'RBN', 'RBNS'};
 metrics  = {'sensitivity', 'relative_max_gain', 'empirical_c50', 'saturation_index'};
 nSF = [];

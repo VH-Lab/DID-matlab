@@ -30,15 +30,14 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %               decided variable has a node (the hartley planes, [hartley
 %               plane terms], Jess Haley, 2026-11-18).
 %
-%   THE RESPONSE VARIABLE (tuning families and 'csf'; Jess Haley 2026-10-22
+%   THE RESPONSE VARIABLE (tuning families; Jess Haley 2026-10-22
 %   [response variable], [dF/F as variable], [response variable nodes],
 %   did-schema V_eta_data_body_model_plan.md): `variable` names what the
 %   response measured, read from v1 `response_units` by jTuningCurve /
 %   jResponseVariable -- wikidata:Q71762818 "neural firing rate" for a
 %   spikes-per-second spelling, EMPTY:0000397 "dF/F" for a dF/F spelling.
 %   Where the source does not say (empty response_units, an unrecognised
-%   spelling, and every contrast_sensitivity_calc, which carries no
-%   response_units), `variable` is the general term EMPTY:0000398 "neural
+%   spelling), `variable` is the general term EMPTY:0000398 "neural
 %   response" (Jess Haley 2026-10-23 [unstated response variable]): not
 %   empty, because `statement.variable` is mustBeNonEmpty and an all-blank
 %   term is refused (did2:validation:vacuousField), and not the VARIABLENAME
@@ -48,6 +47,13 @@ function bodies = jCalculation(preBody, leafClass, family, sourceBlock, variable
 %   these families leaves ONE did2.convert.reportNote('tuning_response_variable',
 %   <v1 class>, <id>, <outcome>): the count is the denominator, the DETAIL
 %   'neural firing rate' | 'dF/F' | 'not stated' | 'unrecognised: <spelling>'.
+%   THE CONTRAST-SENSITIVITY VARIABLE ('csf'; Decided by Jess Haley,
+%   2026-12-26 [contrast sensitivity is its own variable], did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md): every
+%   contrast_sensitivity_calc's `variable` is EMPTY:0000599 "contrast
+%   sensitivity", its value's `response_unit` om:one; until then it was
+%   neural response. It is read from nothing in the source, so it leaves no
+%   'tuning_response_variable' note.
 %
 %   What the calculation carries (did-schema #88):
 %     entity_id          the element (v1 element_id; subject_id as fallback)
@@ -298,6 +304,7 @@ end
 leafFields = struct();
 dropped = {};
 response = [];   % no response variable read (receptive field)
+csfVariable = [];   % the contrast-sensitivity family's own variable (EMPTY:0000599)
 csfInputs = {};  % the contrast-sensitivity family's extra input (stimulus_presentation_id)
 tuningExtra = struct('abs', struct('present', false));
 csfMeanPlusF1 = false;   % a 'mean+F1' contrast sensitivity (jContrastSensitivityValue)
@@ -314,10 +321,21 @@ if strcmp(family, 'stimulus')
 end
 if strcmp(family, 'csf')
     [value, valueAxes, dropped, csfMeanPlusF1] = jContrastSensitivityValue(srcBlk);
-    % contrast_sensitivity_calc carries no response_units (NDIcalc-vis mock):
-    % the source does not say what the response measured -> "neural response"
-    [rv, ~, ro] = jResponseVariable([]);
-    response = struct('variable', rv, 'outcome', ro);
+    % [contrast sensitivity is its own variable] (Decided by Jess Haley,
+    % 2026-12-26, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+    % did-schema #644): the calculation's variable is EMPTY:0000599
+    % "contrast sensitivity" (the reciprocal of the threshold contrast), unit
+    % om:one, not the general term EMPTY:0000398 "neural response" that
+    % [unstated response variable] gave it; the criterion and the fits stay
+    % in the document (T19). It is a constant: contrast_sensitivity_calc
+    % carries no response_units, and what it holds is a sensitivity, not a
+    % response. The fits' dependent variable R is still neural response
+    % (jContrastSensitivityValue). No tuning_response_variable note: the
+    % variable is not read from response_units.
+    csfVariable = did2.convert.registeredTerm('EMPTY:0000599', 'contrast sensitivity');
+    if isstruct(value) && ~isempty(fieldnames(value))   % a value read from the source
+        value.response_unit = did2.convert.registeredTerm('om:one', 'one');
+    end
     % the stimulus presentation the responses were measured against is an
     % input too (Jess Haley 2026-10-23 [contrast sensitivity lossless]):
     % after the responses, for the contrast-sensitivity family only
@@ -517,6 +535,9 @@ if isstruct(opts.VariableTerm)
 end
 if isstruct(response) && isstruct(response.variable)
     variable = response.variable;   % [response variable]: what was measured
+end
+if isstruct(csfVariable)
+    variable = csfVariable;   % [contrast sensitivity is its own variable]
 end
 
 anchor = jSessionAnchor(preBody, 'during');

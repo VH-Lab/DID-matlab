@@ -31,7 +31,7 @@ function [blk, bad] = csfBlock(leaf)
 %   (did2.convert.tuningFitModels, fitModelRow, fitRowCoefficients). The
 %   j-th entry of a variant is spatial frequency j. A per-SF value that is one
 %   number per fit is rebuilt as a column (as v1 JSON reads back); one that is
-%   a column per fit (sensitivity, one value per contrast) as the matrix of
+%   a column per fit (sensitivity, one value per noise threshold) as the matrix of
 %   those columns.
 %
 %   Both spellings of the half-maximum point are read: `half_maximum_below`
@@ -147,8 +147,18 @@ if isfield(value, 'model_fit') && ~isempty(value.model_fit)
         end
     end
 end
+% [contrast sensitivity is its own variable] (Decided by Jess Haley,
+% 2026-12-26): the migration writes the unit om:one, a constant with no v1
+% field, so it rebuilds nothing; any other unit is reported
+if isfield(value, 'response_unit')
+    node = termParts(value.response_unit);
+    if ~strcmpi(node, 'om:one')
+        bad{end+1} = sprintf(['contrast_sensitivity.value.response_unit is %s, ' ...
+            'not om:one: no v1 field holds it'], node);
+    end
+end
 bad = [bad, others(value, {'response_type', 'harmonic', 'interpolated_values', 'significance', ...
-    'model_fit'}, 'contrast_sensitivity.value')];
+    'model_fit', 'response_unit'}, 'contrast_sensitivity.value')];
 end
 
 function s = HALF_MAXIMUM_NAMES()
