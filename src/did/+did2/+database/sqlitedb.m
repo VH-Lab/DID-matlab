@@ -1728,7 +1728,10 @@ classdef sqlitedb < handle
             %   refused (did2:database:stagedBindingDiffers, list 'binding').
             %   A staged variable's binding follows its label: when
             %   'ResolvedTerms' resolves the label, the binding is keyed by
-            %   the node from then on.
+            %   the node from then on; and a staged value or source unit a
+            %   binding lists by that label ({node: "", name: <label>})
+            %   takes the node in `values` / `units`, so the list names
+            %   registered terms once they are registered.
             %   An entry's optional `documents` (a cellstr of ids) names the
             %   documents the writer accepted only because of this staged
             %   binding: the binding's USERS. Each (binding, id) pair goes on
@@ -4048,6 +4051,44 @@ classdef sqlitedb < handle
                     'WHERE variable_key = ?'], resolved(k).node, ['label:' resolved(k).label]);
                 mksqlite(obj.dbid, 'DELETE FROM staged_binding_uses WHERE variable_key = ?', ...
                     ['label:' resolved(k).label]);
+            end
+            if ~isempty(resolved)
+                obj.resolveStagedBindingTerms(resolved);
+            end
+        end
+
+        function resolveStagedBindingTerms(obj, resolved)
+            % a staged value or source unit a binding lists by its label
+            % ({node: '', name: <label>}) takes the node RESOLVED gives the
+            % label, so the staged-binding list names registered terms
+            % from then on (inside commitBatch's transaction)
+            rows = mksqlite(obj.dbid, ['SELECT variable_key, units_json, values_json ' ...
+                'FROM staged_bindings ORDER BY rowid']);
+            for k = 1:numel(rows)
+                key = char(rows(k).variable_key);
+                cols = {'units_json', 'values_json'};
+                for c = 1:numel(cols)
+                    txt = char(did2.database.sqlitedb.fieldOr(rows(k), cols{c}, ''));
+                    list = did2.database.sqlitedb.jsonList(txt);
+                    changed = false;
+                    for m = 1:numel(list)
+                        t = list{m};
+                        if ~isstruct(t) || ~isfield(t, 'node') || ~isfield(t, 'name') || ...
+                                ~isempty(strtrim(char(t.node)))
+                            continue;
+                        end
+                        at = find(strcmp({resolved.label}, strtrim(char(t.name))), 1);
+                        if ~isempty(at)
+                            list{m} = struct('node', resolved(at).node, 'name', char(t.name));
+                            changed = true;
+                        end
+                    end
+                    if changed
+                        mksqlite(obj.dbid, ['UPDATE staged_bindings SET ' cols{c} ...
+                            ' = ? WHERE variable_key = ?'], ...
+                            did2.database.sqlitedb.listJson(list), key);
+                    end
+                end
             end
         end
 

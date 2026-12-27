@@ -717,6 +717,32 @@ verifyEqual(testCase, cellfun(@(t) t.name, l.bindings(1).values, 'UniformOutput'
 verifyEmpty(testCase, did2.schema.stagedScope().values, 'the scope is restored after the batch');
 end
 
+function testAResolvedTermIsWrittenIntoTheBindingsThatListIt(testCase)
+% a staged value (and a staged source unit) a binding lists by its label
+% takes its node when ResolvedTerms resolves the label, so nothing reads
+% the label afterwards
+db = testCase.TestData.db;
+graft = struct('node', '', 'name', 'grafted onto');
+other = struct('node', 'BFO:0000050', 'name', 'part of');
+u = struct('node', '', 'name', 'tail unit');
+v = struct('node', 'EMPTY:0000100', 'name', 'body mass');
+b = struct('variable', {[], v}, 'field', {'relation', ''}, 'kind', 'widening', ...
+    'values', {{graft, other}, {}}, 'units', {{}, {u}});
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedBindings', b, ...
+    'StagedTerms', struct('label', {'grafted onto', 'tail unit'}, ...
+    'definition', {'a tissue grafted onto another', 'a unit not yet named'}));
+verifyTrue(testCase, rep.committed);
+rep = db.commitBatch({}, [], [], 'ResolvedTerms', struct('label', {'grafted onto', 'tail unit'}, ...
+    'node', {'EMPTY:0000200', 'EMPTY:0000201'}));
+verifyTrue(testCase, rep.committed);
+l = db.stagedBindings();
+verifyEqual(testCase, l.bindings(1).values, ...
+    {struct('node', 'EMPTY:0000200', 'name', 'grafted onto'), other}, ...
+    'the staged value takes its node; a registered one is unchanged');
+verifyEqual(testCase, l.bindings(2).units, {struct('node', 'EMPTY:0000201', 'name', 'tail unit')});
+verifyEqual(testCase, [l.open l.resolved], [2 0], 'resolving a term does not resolve its binding');
+end
+
 function testStagedBindingsAreChecked(testCase)
 db = testCase.TestData.db;
 verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
