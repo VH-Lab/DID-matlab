@@ -27,8 +27,11 @@ function [v1, spec] = lightsheetZarrLevel(bodies)
 %                                        measurement (not `redundant`) with no
 %                                        label
 %     reduction_function                 the `summary statistic` condition
-%                                        (Maximum -> max, Arithmetic Mean ->
-%                                        mean), 'none' without one
+%                                        (Maximum NCIT:C25564 or maximum
+%                                        observed value STATO:0000151 -> max,
+%                                        minimum observed value STATO:0000150
+%                                        -> min, Arithmetic Mean -> mean),
+%                                        'none' without one
 %     chunk_order                        datum_order
 %     fill_value                         fill_value, the literal read back
 %     byte_order                         byte_order
@@ -220,16 +223,25 @@ for i = 1:numel(list)
     % statistic], 2026-12-02), or the name-only 'summary statistic' before
     if ~strcmpi(vnode, 'STATO:0000039') && ~strcmpi(vname, 'summary statistic'); continue; end
     [node, name] = termParts(getIn(c, 'term'));
-    switch node
-        case 'NCIT:C25564'; r = 'max';
-        case 'NCIT:C53319'; r = 'mean';
-        otherwise
-            switch lower(name)
-                case 'maximum';         r = 'max';
-                case 'arithmetic mean'; r = 'mean';
-                case '';                r = 'none';
-                otherwise;              r = lower(name);
-            end
+    % [one term for maximum] (Decided by Jess Haley, 2026-12-27): maximum
+    % moves from NCIT:C25564 'Maximum' to STATO:0000151 'maximum observed
+    % value', minimum is STATO:0000150 'minimum observed value'. Both
+    % maximum terms are read before the migrator writes STATO
+    % (VH-Lab/DID-matlab#748).
+    if sameCurie(node, 'NCIT:C25564') || sameCurie(node, 'STATO:0000151')
+        r = 'max';
+    elseif sameCurie(node, 'STATO:0000150')
+        r = 'min';
+    elseif sameCurie(node, 'NCIT:C53319')
+        r = 'mean';
+    else
+        switch lower(name)
+            case {'maximum', 'maximum observed value'}; r = 'max';
+            case 'minimum observed value';              r = 'min';
+            case 'arithmetic mean';                     r = 'mean';
+            case '';                                    r = 'none';
+            otherwise;                                  r = lower(name);
+        end
     end
     return;
 end
