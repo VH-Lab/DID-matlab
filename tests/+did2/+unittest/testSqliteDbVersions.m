@@ -12,7 +12,10 @@ function tests = testSqliteDbVersions
 %   and ResolvedTerms, stagedTerms); and a release waiting for staged
 %   bindings in use ([adding a value to a fixed list is a widening], Jess
 %   Haley, 2026-12-21: StagedBindings `documents`, ResolvedBindings,
-%   stagedBindingsInUse).
+%   stagedBindingsInUse); and the input files of a commit ([files belong to
+%   the data they hold], [mapping tables travel with the dataset], Jess
+%   Haley, 2026-12-27; VH-Lab/DID-matlab#753): Provenance.inputs,
+%   commit_inputs, the input store and inputPath.
 %
 %   setupOnce copies the minimal fixture schema (tests/+did2/fixtures/
 %   schema_minimal) twice: as it is (a schema whose root declares no version,
@@ -1004,7 +1007,220 @@ verifyEqual(testCase, {log(1).written.id}, {did2.document.idOf(c)}, ...
     'the erased id is no longer listed');
 end
 
+% ---- the input files of a commit ([files belong to the data they hold],
+% [mapping tables travel with the dataset], Jess Haley, 2026-12-27;
+% VH-Lab/DID-matlab#753) ----
+%
+% The SHA-256 values below are fixed vectors, computed outside MATLAB (not
+% by the code under test): 'abc', the empty file, and the 256 bytes 0..255.
+
+function testACommitListsItsInputsInOrder(testCase)
+[db, ~] = freshDb(testCase);
+in = struct('name', {'mice.csv', 'probe_map.tsv', 'reshape.json'}, ...
+    'sha256', {shaAbc(), upper(shaEmpty()), shaBytes()}, ...
+    'path', {'/lab/mice.csv', '/lab/probe_map.tsv', ''}, 'copy', {false, false, false});
+b = demoA('bob', 'b1');
+rep = db.commitBatch({b}, [], [], 'Provenance', struct('by', 'tester', 'inputs', in));
+verifyTrue(testCase, rep.committed);
+log = db.commits();
+verifyNumElements(testCase, log, 1);
+L = log(1).inputs;
+verifyEqual(testCase, {L.name}, {'mice.csv', 'probe_map.tsv', 'reshape.json'}, 'in the order given');
+verifyEqual(testCase, {L.sha256}, {shaAbc(), shaEmpty(), shaBytes()}, 'the hash, lowercase');
+verifyEqual(testCase, {L.path}, {'/lab/mice.csv', '/lab/probe_map.tsv', ''});
+verifyEqual(testCase, [L.copy], [false false false], 'nothing asked to be kept');
+verifyEqual(testCase, {log(1).input_name, log(1).input_sha256}, {'mice.csv', shaAbc()}, ...
+    'the one-file columns hold the first input, for older readers');
+verifyEqual(testCase, db.commitOf(did2.document.idOf(b)).inputs, L, 'commitOf reads the same list');
+verifyFalse(testCase, isfolder(db.inputDir), 'no input store when nothing is kept');
+% the release's PROV summary: one entity and one `used` per input
+db.createRelease('rel1');
+pr = db.releaseProvenance('rel1');
+verifyNumElements(testCase, fieldnames(pr.prov.used), 3);
+ents = struct2cell(pr.prov.entity);
+shas = cellfun(@(e) fieldOrEmpty(e, 'sha256'), ents, 'UniformOutput', false);
+verifyEqual(testCase, sort(shas(~cellfun('isempty', shas)))', sort({shaAbc(), shaEmpty(), shaBytes()}));
+verifyNotEmpty(testCase, jsonencode(pr.prov), 'the summary is plain data');
+end
+
+function testAKeptInputIsStoredByItsHashAndShared(testCase)
+[db, dir_] = freshDb(testCase);
+f1 = writeBytes(fullfile(dir_, 'map_a.tsv'), uint8('abc'));
+f2 = writeBytes(fullfile(dir_, 'map_b.tsv'), uint8('abc'));   % the same bytes, another file
+f3 = writeBytes(fullfile(dir_, 'bytes.bin'), uint8(0:255));    % bytes above 127 hash right
+in = struct('name', {'mice.csv', 'map_a.tsv', 'bytes.bin'}, ...
+    'sha256', {shaEmpty(), shaAbc(), shaBytes()}, 'path', {'/lab/mice.csv', f1, f3}, ...
+    'copy', {false, true, true});
+r1 = db.commitBatch({demoA('bob', 'b1')}, [], [], 'Provenance', struct('inputs', in));
+verifyTrue(testCase, r1.committed);
+verifyEmpty(testCase, r1.refusals);
+p = db.inputPath(shaAbc());
+verifyEqual(testCase, p, fullfile(db.inputDir, shaAbc()), 'kept at <db folder>/inputs/<sha256>');
+verifyEqual(testCase, readBytes(p), uint8('abc'), 'the copy is the file''s bytes');
+verifyEqual(testCase, readBytes(db.inputPath(upper(shaBytes()))), uint8(0:255));
+verifyEqual(testCase, [db.commits().inputs.copy], [false true true]);
+verifyError(testCase, @() db.inputPath(shaEmpty()), 'did2:database:noSuchInput', ...
+    'an input listed but not kept has no copy');
+% a second commit keeping the same bytes shares the copy
+in2 = struct('name', 'map_b.tsv', 'sha256', shaAbc(), 'path', f2, 'copy', true);
+r2 = db.commitBatch({demoA('carol', 'c1')}, [], [], 'Provenance', struct('inputs', in2));
+verifyTrue(testCase, r2.committed);
+verifyEqual(testCase, db.inputPath(shaAbc()), p);
+stored = dir(db.inputDir);
+stored = sort({stored(~[stored.isdir]).name});
+verifyEqual(testCase, stored, sort({shaAbc(), shaBytes()}), ...
+    'one file per hash, and no partial copy left behind');
+log = db.commits();
+verifyTrue(testCase, log(2).inputs.copy);
+% the release's PROV entities say which inputs were kept
+db.createRelease('rel1');
+ents = struct2cell(db.releaseProvenance('rel1').prov.entity);
+kept = ents(cellfun(@(e) isfield(e, 'kept') && e.kept, ents));
+verifyNumElements(testCase, kept, 3, 'two kept in the first commit, one in the second');
+end
+
+function testAnInputHashMismatchRefusesAndWritesNothing(testCase)
+[db, dir_] = freshDb(testCase);
+a = demoA('alice', 'a1');
+db.add({a});
+ida = did2.document.idOf(a);
+good = writeBytes(fullfile(dir_, 'good.tsv'), uint8(0:255));
+bad = writeBytes(fullfile(dir_, 'bad.tsv'), uint8('abc'));
+in = struct('name', {'good.tsv', 'bad.tsv'}, 'sha256', {shaBytes(), shaEmpty()}, ...
+    'path', {good, bad}, 'copy', {true, true});
+rep = db.commitBatch({demoA('bob', 'b1')}, struct('doc', a.set('value', 'a2'), 'BasedOn', 1, ...
+    'Reason', 'x'), [], 'Provenance', struct('by', 'tester', 'inputs', in));
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, {rep.refusals.code}, {'did2:database:inputHashDiffers'});
+verifyEqual(testCase, {rep.refusals.list}, {'input'});
+verifyEqual(testCase, [rep.refusals.index], 2, 'the second input');
+verifyEqual(testCase, db.count(), 1, 'the add was not written');
+verifyEqual(testCase, db.currentVersion(ida), 1, 'the update was not written');
+verifyEmpty(testCase, db.commits(), 'no commit row');
+verifyEmpty(testCase, storedInputs(db), 'the good input''s copy is not kept either');
+verifyError(testCase, @() db.inputPath(shaBytes()), 'did2:database:noSuchInput');
+% a file asked to be kept that is not there
+in = struct('name', 'gone.tsv', 'sha256', shaAbc(), 'path', fullfile(dir_, 'gone.tsv'), 'copy', true);
+rep = db.commitBatch({demoA('bob', 'b1')}, [], [], 'Provenance', struct('inputs', in));
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, {rep.refusals.code}, {'did2:database:inputSourceMissing'});
+verifyEqual(testCase, db.count(), 1);
+% a copy made, then the transaction rolled back: the copy is deleted again
+in = struct('name', 'good.tsv', 'sha256', shaBytes(), 'path', good, 'copy', true);
+badDoc = demoA('bob', 'b1');
+badDoc = badDoc.set('session_id', '');   % fails validation inside the transaction (base.json)
+rep = db.commitBatch({badDoc}, [], [], 'Provenance', struct('inputs', in));
+verifyFalse(testCase, rep.committed);
+verifyEmpty(testCase, db.commits());
+verifyEmpty(testCase, storedInputs(db), 'a rolled-back commit keeps no copy');
+end
+
+function testAnOldDatabaseReadsItsOneFileRowsAsAListOfOne(testCase)
+[db, ~, file] = freshDb(testCase);
+b = demoA('bob', 'b1');
+rep = db.commitBatch({b}, [], [], 'Provenance', struct('by', 'tester', ...
+    'input_name', 'mice.xlsx', 'input_sha256', shaAbc()));
+verifyTrue(testCase, rep.committed);
+% as a database written before the input list: no commit_inputs table
+mksqlite(db.testHookDbId(), 'DROP TABLE commit_inputs');
+db.close();
+db = did2.database.sqlitedb(file);
+testCase.addTeardown(@() db.close());
+L = db.commits().inputs;
+verifyEqual(testCase, L, struct('name', 'mice.xlsx', 'sha256', shaAbc(), 'path', '', 'copy', false), ...
+    'the one-file columns, as a list of one');
+verifyEqual(testCase, db.commitOf(did2.document.idOf(b)).inputs, L);
+t = mksqlite(db.testHookDbId(), ...
+    'SELECT name FROM sqlite_master WHERE type = ''table'' AND name = ''commit_inputs''');
+verifyNumElements(testCase, t, 1, 'the table is created on open');
+% a commit that names no input lists none
+db.commitBatch({demoA('carol', 'c1')}, [], [], 'Provenance', struct('by', 'tester'));
+log = db.commits();
+verifyEmpty(testCase, log(2).inputs);
+% and the upgraded database records a list
+in = struct('name', {'x.csv', 'y.csv'}, 'sha256', {shaEmpty(), shaBytes()});
+db.commitBatch({demoA('dave', 'd1')}, [], [], 'Provenance', struct('inputs', in));
+log = db.commits();
+verifyEqual(testCase, {log(3).inputs.name}, {'x.csv', 'y.csv'});
+end
+
+function testInputPathOfAnUnknownHashErrors(testCase)
+[db, ~] = freshDb(testCase);
+verifyError(testCase, @() db.inputPath(repmat('c', 1, 64)), 'did2:database:noSuchInput');
+verifyError(testCase, @() db.inputPath('abc'), 'did2:database:badInput');
+verifyError(testCase, @() db.inputPath(''), 'did2:database:badInput');
+end
+
+function testProvenanceInputsAreChecked(testCase)
+[db, ~] = freshDb(testCase);
+d = demoA('a', 'a');
+verifyError(testCase, @() db.commitBatch({d}, [], [], 'Provenance', ...
+    struct('inputs', struct('name', 'x', 'sha256', 'abc'))), 'did2:database:badBatch', ...
+    'a SHA-256 is 64 hexadecimal digits');
+verifyError(testCase, @() db.commitBatch({d}, [], [], 'Provenance', ...
+    struct('inputs', struct('name', 'x'))), 'did2:database:badBatch', 'an input needs its hash');
+verifyError(testCase, @() db.commitBatch({d}, [], [], 'Provenance', ...
+    struct('inputs', struct('name', 'x', 'sha256', shaAbc(), 'role', 'map'))), 'did2:database:badBatch');
+verifyError(testCase, @() db.commitBatch({d}, [], [], 'Provenance', ...
+    struct('inputs', struct('name', 'x', 'sha256', shaAbc(), 'copy', 'yes'))), 'did2:database:badBatch');
+verifyError(testCase, @() db.commitBatch({d}, [], [], 'Provenance', ...
+    struct('input_name', 'other.csv', 'inputs', struct('name', 'x', 'sha256', shaAbc()))), ...
+    'did2:database:badBatch', 'the one-file columns are the first input''s');
+verifyEqual(testCase, db.count(), 0);
+end
+
 % ---- helpers ----
+
+function [db, folder, file] = freshDb(testCase)
+% a database in a folder of its own, so its input store is its own
+folder = tempname;
+mkdir(folder);
+file = fullfile(folder, 'db.sqlite');
+db = did2.database.sqlitedb(file);
+testCase.addTeardown(@() rmdir(folder, 's'));
+testCase.addTeardown(@() db.close());
+end
+
+function f = writeBytes(f, bytes)
+fid = fopen(f, 'w');
+fwrite(fid, bytes, 'uint8');
+fclose(fid);
+end
+
+function b = readBytes(f)
+fid = fopen(f, 'r');
+b = fread(fid, Inf, '*uint8')';
+fclose(fid);
+end
+
+function names = storedInputs(db)
+% every file in the input store, partial copies included
+names = {};
+if isfolder(db.inputDir)
+    d = dir(db.inputDir);
+    names = {d(~[d.isdir]).name};
+end
+end
+
+function v = fieldOrEmpty(s, f)
+v = '';
+if isfield(s, f)
+    v = s.(f);
+end
+end
+
+function h = shaAbc()
+h = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+end
+
+function h = shaEmpty()
+h = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+end
+
+function h = shaBytes()
+% uint8(0:255)
+h = '40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880';
+end
 
 function [docs, queries] = fixtureDocs()
 a = demoA('alice', 'a1');

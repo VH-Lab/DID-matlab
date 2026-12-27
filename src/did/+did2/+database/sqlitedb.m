@@ -59,6 +59,7 @@ classdef sqlitedb < handle
     %       erasures     - the erasure log
     %       commits      - the commit log: one row per commitBatch that wrote
     %       commitOf     - the commit that wrote a version of a document
+    %       inputPath    - the kept copy of a commit's input file, by its SHA-256
     %       releaseProvenance - the commit log entries of a release's versions (and a PROV summary)
     %
     %   VERSIONS (did-schema docs/plans/did_v2_go_forward_class_audit.md,
@@ -118,6 +119,20 @@ classdef sqlitedb < handle
     %   releaseProvenance exports a release's entries. A version written by
     %   add, update or retract alone (a migration, a direct call) names no
     %   commit, and the readers say so ('' / not logged), never a guess.
+    %
+    %   THE INPUT FILES OF A COMMIT ([files belong to the data they hold],
+    %   [mapping tables travel with the dataset], Jess Haley, 2026-12-27;
+    %   VH-Lab/DID-matlab#753): commitBatch's Provenance.inputs lists every
+    %   input file the write read (`name`, `sha256`, `path`, `copy`), one
+    %   `commit_inputs (commit_id, position, name, sha256, path, kept)` row
+    %   each, in the order given; commits and commitOf rows carry them as
+    %   `inputs`. An input with `copy` true is checked against its SHA-256
+    %   and kept, by that hash, in the input store beside the commit log
+    %   (inputDir, <db folder>/inputs/<sha256>), not as a v2 document;
+    %   inputPath reads a kept copy back. The one-file columns
+    %   (`input_name`, `input_sha256`) stay, filled from the first input,
+    %   for older readers; a commit written before the list existed reads
+    %   them as a list of one.
     %
     %   QUERYING BY MEMBERSHIP (Proposed (not decided); did-schema #414, step
     %   6): `did2.query('', 'member_of_session', SID)` matches the documents
@@ -233,6 +248,7 @@ classdef sqlitedb < handle
     properties (SetAccess = private)
         filename (1,:) char = ''
         fileDir (1,:) char = ''     % where ingested files are stored: <db folder>/files
+        inputDir (1,:) char = ''    % where kept copies of commit inputs are stored: <db folder>/inputs
     end
 
     properties (Access = private)
@@ -288,6 +304,7 @@ classdef sqlitedb < handle
             folder = fileparts(filename);
             if isempty(folder), folder = pwd; end
             obj.fileDir = fullfile(folder, 'files');
+            obj.inputDir = fullfile(folder, 'inputs');
             obj.schemaCache = opts.SchemaCache;
             obj.bootstrapQueryableColumns();
             isNew = ~isfile(filename);
@@ -1691,6 +1708,28 @@ classdef sqlitedb < handle
             %   names it ('' when nothing was written). Any other field is
             %   did2:database:badBatch.
             %
+            %   Provenance.inputs ([files belong to the data they hold],
+            %   [mapping tables travel with the dataset], Jess Haley,
+            %   2026-12-27): every input file the write read, a struct array
+            %   (or a cell array of structs, or a table) of any of `name`,
+            %   `path` (text), `sha256` (64 hexadecimal digits, required)
+            %   and `copy` (true or false; default false). The commit writes
+            %   one `commit_inputs` row per input, in the order given, in
+            %   the same transaction. For each input with `copy` true, the
+            %   file at `path` is checked against `sha256` and kept in the
+            %   input store (inputDir/<sha256>) before the transaction
+            %   begins, and the copies made are deleted again if it rolls
+            %   back: a missing file (did2:database:inputSourceMissing) or
+            %   bytes that hash otherwise (did2:database:inputHashDiffers)
+            %   is a refusal (list 'input', its position) and nothing is
+            %   written. A copy already stored with those bytes is shared;
+            %   one stored with other bytes is refused
+            %   (did2:database:inputStoreDiffers). The one-file columns
+            %   take the first input's name and SHA-256 when they are not
+            %   given; given, they must be the first input's
+            %   (did2:database:badBatch otherwise). A batch that writes no
+            %   version keeps no copy and writes no input rows.
+            %
             %   'StagedTerms' (a struct array or table: `label`, `definition`,
             %   optionally `ontology`, `node`; did-schema
             %   docs/plans/did_v2_writer_spec.md section 10, [v2 writer
@@ -1897,9 +1936,19 @@ classdef sqlitedb < handle
             for k = 1:numel(verPlans)
                 allPlan = [allPlan, verPlans{k}]; %#ok<AGROW>
             end
+            % the inputs to keep, checked against their SHA-256 and copied
+            % into the input store ([mapping tables travel with the
+            % dataset], Jess Haley, 2026-12-27); deleted again below if the
+            % transaction rolls back
+            [newlyKept, inputRefusals] = obj.keepInputs(prov.inputs);
+            if ~isempty(inputRefusals)
+                report.refusals = [report.refusals, inputRefusals];
+                return;
+            end
             try
                 newlyCopied = obj.copyIngested(allPlan);
             catch err
+                obj.deleteFiles(newlyKept);
                 report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('batch', 0, '', err);
                 return;
             end
@@ -1952,6 +2001,7 @@ classdef sqlitedb < handle
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
                 obj.deleteFiles(newlyCopied);
+                obj.deleteFiles(newlyKept);
                 % the cached state the writes touched is re-read
                 obj.presentClassMap = [];
                 report.refusals(end+1) = did2.database.sqlitedb.batchRefusal(where{1}, where{2}, where{3}, err);
@@ -2532,9 +2582,14 @@ classdef sqlitedb < handle
             % per commitBatch that wrote, with `commit_id`, `committed_at`,
             % `by`, `software`, `software_version`, `input_name`,
             % `input_sha256`, `call`, `notes`, `versions` (how many versions
-            % it wrote) and `written` (struct array: `id`, `version`,
+            % it wrote), `written` (struct array: `id`, `version`,
             % `operation`; an erased id's rows are gone, so `written` can be
-            % shorter than `versions`).
+            % shorter than `versions`) and `inputs` (struct array: `name`,
+            % `sha256`, `path`, `copy`, true when the database keeps a copy
+            % (inputPath), in the order the write gave them; a commit
+            % written before the input list existed lists its one-file
+            % columns as one input, path '' and copy false; none when it
+            % names no input).
             obj.ensureConnection();
             r = mksqlite(obj.dbid, ['SELECT commit_id, committed_at, by_, software, ' ...
                 'software_version, input_name, input_sha256, call, notes, versions ' ...
@@ -2570,6 +2625,36 @@ classdef sqlitedb < handle
             end
         end
 
+        function path = inputPath(obj, sha256)
+            % inputPath - the kept copy of a commit's input file, by its
+            % SHA-256 ([mapping tables travel with the dataset], Jess Haley,
+            % 2026-12-27: "the database keeps a copy of each, stored by its
+            % SHA-256 beside the commit log").
+            %
+            %   PATH = db.inputPath(SHA256) is the file in inputDir holding
+            %   the bytes of an input a commit kept (Provenance.inputs with
+            %   `copy` true). SHA256 is 64 hexadecimal digits, in any case.
+            %   An error, never an empty path: did2:database:badInput for a
+            %   SHA256 that is not one; did2:database:noSuchInput when no
+            %   commit kept a copy with that hash; did2:database:inputNotHere
+            %   when one did but the file is not in the input store.
+            obj.ensureConnection();
+            sha = did2.database.sqlitedb.checkedSha256(sha256, 'inputPath''s SHA256', ...
+                'did2:database:badInput');
+            hit = mksqlite(obj.dbid, ...
+                'SELECT 1 AS hit FROM commit_inputs WHERE sha256 = ? AND kept = 1 LIMIT 1', sha);
+            if isempty(hit)
+                error('did2:database:noSuchInput', ...
+                    'No commit kept a copy of an input file with SHA-256 %s.', sha);
+            end
+            path = fullfile(obj.inputDir, sha);
+            if ~isfile(path)
+                error('did2:database:inputNotHere', ...
+                    ['A commit kept a copy of the input file with SHA-256 %s, but there is no ' ...
+                     'file %s.'], sha, path);
+            end
+        end
+
         function report = releaseProvenance(obj, release)
             % releaseProvenance - the commit log entries of the versions a
             % release holds ([every write records its provenance], Jess
@@ -2590,7 +2675,10 @@ classdef sqlitedb < handle
             %                 `activity` (one per commit), `agent` (one per
             %                 `by` and per software at its version),
             %                 `wasGeneratedBy`, `wasAssociatedWith`, `used`
-            %                 (the input file, by name and SHA-256)
+            %                 (one per input file of each commit, its entity
+            %                 by name, SHA-256, original path and `kept`,
+            %                 true when inputPath reads a copy; [files belong
+            %                 to the data they hold], Jess Haley, 2026-12-27)
             obj.ensureConnection();
             obj.requireRelease(release);
             release = char(release);
@@ -3964,6 +4052,18 @@ classdef sqlitedb < handle
                 'commit_id TEXT NOT NULL REFERENCES commits(commit_id), ' ...
                 'operation TEXT NOT NULL, PRIMARY KEY (id, version))']);
             mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS commit_writes_commit ON commit_writes(commit_id)');
+            % THE INPUT FILES OF A COMMIT ([files belong to the data they
+            % hold], [mapping tables travel with the dataset], Jess Haley,
+            % 2026-12-27): one row per input file, in the order the write
+            % gave them; `kept` 1 when the input store holds its copy. A
+            % database whose commit log predates it gains it here, on open,
+            % and its commits read their one-file columns as one input
+            % (commitRowOf).
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS commit_inputs (' ...
+                'commit_id TEXT NOT NULL REFERENCES commits(commit_id), ' ...
+                'position INTEGER NOT NULL, name TEXT, sha256 TEXT NOT NULL, path TEXT, ' ...
+                'kept INTEGER NOT NULL, PRIMARY KEY (commit_id, position))']);
+            mksqlite(obj.dbid, 'CREATE INDEX IF NOT EXISTS commit_inputs_sha256 ON commit_inputs(sha256)');
             % THE STAGED-TERM LIST (did-schema docs/plans/did_v2_writer_spec.md
             % section 10): one row per staged label; database state, not a
             % v2 document
@@ -4282,6 +4382,87 @@ classdef sqlitedb < handle
                     'VALUES(?, ?, ?, ?)'], written(k).id, written(k).version, commitId, ...
                     written(k).operation);
             end
+            for k = 1:numel(prov.inputs)
+                in = prov.inputs(k);
+                mksqlite(obj.dbid, ['INSERT INTO commit_inputs(commit_id, position, name, ' ...
+                    'sha256, path, kept) VALUES(?, ?, ?, ?, ?, ?)'], commitId, k, in.name, ...
+                    in.sha256, in.path, double(in.copy));
+            end
+        end
+
+        function [newlyKept, refusals] = keepInputs(obj, inputs)
+            % commitBatch's input store ([mapping tables travel with the
+            % dataset], Jess Haley, 2026-12-27): every input with `copy`
+            % true is checked against its SHA-256 and kept at
+            % inputDir/<sha256>. The bytes are copied to a temporary name in
+            % inputDir, hashed there, and only then renamed into place, so a
+            % failed or interrupted copy never leaves a file under a hash it
+            % does not have. A copy already stored with the same bytes is
+            % shared. NEWLYKEPT lists the files this call created (the
+            % caller deletes them if its transaction rolls back); REFUSALS
+            % are commitBatch refusals (list 'input', the input's position),
+            % and when there is any, every file this call created is deleted
+            % again and NEWLYKEPT is empty.
+            newlyKept = {};
+            refusals = struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {});
+            for k = 1:numel(inputs)
+                in = inputs(k);
+                if ~in.copy
+                    continue;
+                end
+                try
+                    if isempty(in.path) || ~isfile(in.path)
+                        error('did2:database:inputSourceMissing', ...
+                            ['Input %d (%s) asks the database to keep a copy, but there is no ' ...
+                             'file at "%s".'], k, in.name, in.path);
+                    end
+                    h = did2.database.sqlitedb.fileSha256(in.path);
+                    if ~strcmp(h, in.sha256)
+                        error('did2:database:inputHashDiffers', ...
+                            ['Input %d (%s) gives SHA-256 %s, but the bytes of "%s" hash to %s: ' ...
+                             'a copy is kept only under the hash of its bytes.'], ...
+                            k, in.name, in.sha256, in.path, h);
+                    end
+                    dest = fullfile(obj.inputDir, in.sha256);
+                    if isfile(dest)
+                        if ~strcmp(did2.database.sqlitedb.fileSha256(dest), in.sha256)
+                            error('did2:database:inputStoreDiffers', ...
+                                ['Input %d (%s): the input store already holds %s, and its ' ...
+                                 'bytes do not hash to that name.'], k, in.name, dest);
+                        end
+                        continue;   % kept already: shared
+                    end
+                    if ~isfolder(obj.inputDir)
+                        mkdir(obj.inputDir);
+                    end
+                    tmp = fullfile(obj.inputDir, ['.partial_' in.sha256 '_' char(did.ido.unique_id())]);
+                    [ok, msg] = copyfile(in.path, tmp, 'f');
+                    if ~ok
+                        obj.deleteFiles({tmp});
+                        error('did2:database:inputCopyFailed', ...
+                            'Could not copy input %d (%s) into %s: %s', k, in.name, obj.inputDir, msg);
+                    end
+                    if ~strcmp(did2.database.sqlitedb.fileSha256(tmp), in.sha256)
+                        obj.deleteFiles({tmp});
+                        error('did2:database:inputHashDiffers', ...
+                            ['Input %d (%s): the copy of "%s" does not hash to %s (the file ' ...
+                             'changed while it was copied).'], k, in.name, in.path, in.sha256);
+                    end
+                    [ok, msg] = movefile(tmp, dest, 'f');
+                    if ~ok
+                        obj.deleteFiles({tmp});
+                        error('did2:database:inputCopyFailed', ...
+                            'Could not store input %d (%s) as %s: %s', k, in.name, dest, msg);
+                    end
+                    newlyKept{end+1} = dest; %#ok<AGROW>
+                catch err
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('input', k, '', err); %#ok<AGROW>
+                end
+            end
+            if ~isempty(refusals)
+                obj.deleteFiles(newlyKept);
+                newlyKept = {};
+            end
         end
 
         function row = commitRowOf(obj, r)
@@ -4294,11 +4475,26 @@ classdef sqlitedb < handle
                 written(end+1) = struct('id', char(w(k).id), 'version', double(w(k).version), ...
                     'operation', char(w(k).operation)); %#ok<AGROW>
             end
+            ins = mksqlite(obj.dbid, ['SELECT name, sha256, path, kept FROM commit_inputs ' ...
+                'WHERE commit_id = ? ORDER BY position ASC'], char(r.commit_id));
+            inputs = did2.database.sqlitedb.emptyInputRows();
+            for k = 1:numel(ins)
+                inputs(end+1) = struct('name', char(did2.database.sqlitedb.fieldOr(ins(k), 'name', '')), ...
+                    'sha256', char(ins(k).sha256), ...
+                    'path', char(did2.database.sqlitedb.fieldOr(ins(k), 'path', '')), ...
+                    'copy', logical(ins(k).kept)); %#ok<AGROW>
+            end
+            if isempty(inputs) && (~isempty(txt('input_name')) || ~isempty(txt('input_sha256')))
+                % a commit written before the input list: its one-file
+                % columns, as a list of one (its path was not recorded)
+                inputs = struct('name', txt('input_name'), 'sha256', txt('input_sha256'), ...
+                    'path', '', 'copy', false);
+            end
             row = struct('commit_id', txt('commit_id'), 'committed_at', txt('committed_at'), ...
                 'by', txt('by_'), 'software', txt('software'), ...
                 'software_version', txt('software_version'), 'input_name', txt('input_name'), ...
                 'input_sha256', txt('input_sha256'), 'call', txt('call'), 'notes', txt('notes'), ...
-                'versions', double(r.versions), 'written', written);
+                'versions', double(r.versions), 'written', written, 'inputs', inputs);
         end
 
         function requireRelease(obj, release)
@@ -5595,15 +5791,22 @@ classdef sqlitedb < handle
 
         function prov = provenanceRow(given)
             % commitBatch's 'Provenance', checked: every allowed field as
-            % text ('' when not given); did2:database:badBatch for any other
-            allowed = {'by', 'software', 'software_version', 'input_name', ...
+            % text ('' when not given), and `inputs` as a checked struct
+            % array (inputEntries); did2:database:badBatch for any other
+            textFields = {'by', 'software', 'software_version', 'input_name', ...
                 'input_sha256', 'call', 'notes'};
-            prov = cell2struct(repmat({''}, numel(allowed), 1), allowed, 1);
+            allowed = [textFields, {'inputs'}];
+            prov = cell2struct(repmat({''}, numel(textFields), 1), textFields, 1);
+            prov.inputs = did2.database.sqlitedb.emptyInputRows();
             names = fieldnames(given);
             for k = 1:numel(names)
                 if ~any(strcmp(names{k}, allowed))
                     error('did2:database:badBatch', ...
                         'Provenance has no field "%s" (it takes: %s).', names{k}, strjoin(allowed, ', '));
+                end
+                if strcmp(names{k}, 'inputs')
+                    prov.inputs = did2.database.sqlitedb.inputEntries(given.inputs);
+                    continue;
                 end
                 v = given.(names{k});
                 if isstring(v)
@@ -5614,6 +5817,125 @@ classdef sqlitedb < handle
                 end
                 prov.(names{k}) = v;
             end
+            if ~isempty(prov.inputs)
+                % the one-file columns stay, for older readers: the first input
+                first = prov.inputs(1);
+                if isempty(prov.input_name)
+                    prov.input_name = first.name;
+                elseif ~strcmp(prov.input_name, first.name)
+                    error('did2:database:badBatch', ...
+                        ['Provenance.input_name is "%s" but the first of Provenance.inputs is ' ...
+                         '"%s": the one-file columns record the first input.'], ...
+                        prov.input_name, first.name);
+                end
+                if isempty(prov.input_sha256)
+                    prov.input_sha256 = first.sha256;
+                elseif ~strcmpi(prov.input_sha256, first.sha256)
+                    error('did2:database:badBatch', ...
+                        ['Provenance.input_sha256 is %s but the first of Provenance.inputs has ' ...
+                         '%s: the one-file columns record the first input.'], ...
+                        prov.input_sha256, first.sha256);
+                end
+            end
+        end
+
+        function L = inputEntries(given)
+            % commitBatch's Provenance.inputs, checked: a struct array of
+            % `name`, `sha256` (lowercase), `path`, `copy` (logical), in the
+            % order given; did2:database:badBatch for anything malformed
+            L = did2.database.sqlitedb.emptyInputRows();
+            if isempty(given)
+                return;
+            end
+            if isa(given, 'table')
+                given = table2struct(given);
+            end
+            if iscell(given)
+                if ~all(cellfun(@(x) isstruct(x) && isscalar(x), given))
+                    error('did2:database:badBatch', ...
+                        'Provenance.inputs given as a cell array must hold one struct per input.');
+                end
+                list = given(:)';
+            elseif isstruct(given)
+                list = arrayfun(@(x) x, given(:)', 'UniformOutput', false);
+            else
+                error('did2:database:badBatch', ...
+                    'Provenance.inputs is a struct array (or table) of name, sha256, path, copy.');
+            end
+            known = {'name', 'sha256', 'path', 'copy'};
+            for k = 1:numel(list)
+                e = list{k};
+                extra = setdiff(fieldnames(e), known);
+                if ~isempty(extra)
+                    error('did2:database:badBatch', ...
+                        'Provenance.inputs(%d) has a field "%s" (it takes: %s).', ...
+                        k, extra{1}, strjoin(known, ', '));
+                end
+                out = struct('name', '', 'sha256', '', 'path', '', 'copy', false);
+                for f = {'name', 'path'}
+                    if isfield(e, f{1}) && ~isempty(e.(f{1}))
+                        v = e.(f{1});
+                        if isstring(v) && isscalar(v)
+                            v = char(v);
+                        end
+                        if ~(ischar(v) && isrow(v))
+                            error('did2:database:badBatch', ...
+                                'Provenance.inputs(%d).%s must be text.', k, f{1});
+                        end
+                        out.(f{1}) = v;
+                    end
+                end
+                if ~isfield(e, 'sha256')
+                    error('did2:database:badBatch', ...
+                        'Provenance.inputs(%d) has no sha256: an input is recorded by its bytes'' hash.', k);
+                end
+                out.sha256 = did2.database.sqlitedb.checkedSha256(e.sha256, ...
+                    sprintf('Provenance.inputs(%d).sha256', k), 'did2:database:badBatch');
+                if isfield(e, 'copy') && ~isempty(e.copy)
+                    c = e.copy;
+                    if ~(islogical(c) || isnumeric(c)) || ~isscalar(c)
+                        error('did2:database:badBatch', ...
+                            'Provenance.inputs(%d).copy must be true or false.', k);
+                    end
+                    out.copy = logical(c);
+                end
+                L(end+1) = out; %#ok<AGROW>
+            end
+        end
+
+        function sha = checkedSha256(v, what, code)
+            % V as a lowercase SHA-256 hex string; error CODE otherwise
+            if isstring(v) && isscalar(v)
+                v = char(v);
+            end
+            if ~(ischar(v) && isrow(v)) || isempty(regexp(v, '^[0-9a-fA-F]{64}$', 'once'))
+                error(code, '%s must be 64 hexadecimal digits.', what);
+            end
+            sha = lower(v);
+        end
+
+        function h = fileSha256(path)
+            % the SHA-256 of a file's bytes, lowercase hex
+            fid = fopen(path, 'r');
+            if fid < 0
+                error('did2:database:inputSourceMissing', 'Cannot read "%s".', path);
+            end
+            closer = onCleanup(@() fclose(fid));
+            md = java.security.MessageDigest.getInstance('SHA-256');
+            while true
+                chunk = fread(fid, 4 * 1024 * 1024, '*uint8');
+                if isempty(chunk)
+                    break;
+                end
+                md.update(typecast(chunk, 'int8'));   % Java's byte is signed
+            end
+            bytes = md.digest();
+            h = lower(reshape(dec2hex(typecast(bytes(:)', 'uint8'), 2).', 1, []));
+            clear closer
+        end
+
+        function rows = emptyInputRows()
+            rows = struct('name', {}, 'sha256', {}, 'path', {}, 'copy', {});
         end
 
         function r = emptyUpkeepReport()
@@ -5628,7 +5950,7 @@ classdef sqlitedb < handle
         function rows = emptyCommitRows()
             rows = struct('commit_id', {}, 'committed_at', {}, 'by', {}, 'software', {}, ...
                 'software_version', {}, 'input_name', {}, 'input_sha256', {}, 'call', {}, ...
-                'notes', {}, 'versions', {}, 'written', {});
+                'notes', {}, 'versions', {}, 'written', {}, 'inputs', {});
         end
 
         function rows = emptyBindingRows()
@@ -5930,9 +6252,15 @@ classdef sqlitedb < handle
                     p.wasAssociatedWith.(sprintf('assoc_%d', n)) = struct( ...
                         'prov_activity', act, 'prov_agent', agents{a}.key);
                 end
-                if ~isempty(c.input_name) || ~isempty(c.input_sha256)
-                    inKey = matlab.lang.makeValidName(['input_' c.commit_id]);
-                    p.entity.(inKey) = struct('prov_label', c.input_name, 'sha256', c.input_sha256);
+                % one entity and one `used` per input file ([files belong to
+                % the data they hold], Jess Haley, 2026-12-27); c.inputs
+                % holds a commit's one-file columns as a list of one when it
+                % predates the list (commitRowOf)
+                for i = 1:numel(c.inputs)
+                    in = c.inputs(i);
+                    inKey = matlab.lang.makeValidName(sprintf('input_%s_%d', c.commit_id, i));
+                    p.entity.(inKey) = struct('prov_label', in.name, 'sha256', in.sha256, ...
+                        'path', in.path, 'kept', in.copy);
                     n = n + 1;
                     p.used.(sprintf('used_%d', n)) = struct('prov_activity', act, 'prov_entity', inKey);
                 end
