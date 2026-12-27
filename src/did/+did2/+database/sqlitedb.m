@@ -96,7 +96,13 @@ classdef sqlitedb < handle
     %   staged-term list (`staged_terms`: label, definition, optional
     %   ontology and node, who staged it, when, and its resolution) is
     %   written by commitBatch's 'StagedTerms' and 'ResolvedTerms' and read
-    %   by stagedTerms; it is database state, not a v2 document.
+    %   by stagedTerms; it is database state, not a v2 document. A release
+    %   also waits for staged bindings ([adding a value to a fixed list is
+    %   a widening], Jess Haley, 2026-12-21): createRelease refuses while an
+    %   open staged binding (`staged_bindings`, not resolved by
+    %   commitBatch's 'ResolvedBindings') has a current, not retracted user,
+    %   a document recorded at write time in `staged_binding_uses` by
+    %   StagedBindings `documents` (stagedBindingsInUse lists them).
     %
     %   THE COMMIT LOG (did-schema docs/plans/did_v2_go_forward_class_audit.md,
     %   Jess Haley, 2026-12-21 [every write records its provenance]): "every
@@ -1722,7 +1728,38 @@ classdef sqlitedb < handle
             %   refused (did2:database:stagedBindingDiffers, list 'binding').
             %   A staged variable's binding follows its label: when
             %   'ResolvedTerms' resolves the label, the binding is keyed by
-            %   the node from then on.
+            %   the node from then on; and a staged value or source unit a
+            %   binding lists by that label ({node: "", name: <label>})
+            %   takes the node in `values` / `units`, so the list names
+            %   registered terms once they are registered.
+            %   An entry's optional `documents` (a cellstr of ids) names the
+            %   documents the writer accepted only because of this staged
+            %   binding: the binding's USERS. Each (binding, id) pair goes on
+            %   `staged_binding_uses` in the same transaction (recorded at
+            %   write time, never inferred later; a pair already there is
+            %   kept once). Each id is a document this batch adds, updates
+            %   or retracts, or one already stored; any other is refused
+            %   (did2:database:noSuchBindingUser, list 'binding'). An entry
+            %   for a binding already on the list with nothing new to stage
+            %   records its users and changes nothing else (except that a
+            %   resolved binding staged again is open again, as before).
+            %   createRelease refuses while an open staged binding has a
+            %   current, not retracted user (stagedBindingsInUse; [adding a
+            %   value to a fixed list is a widening], Jess Haley,
+            %   2026-12-21: "a release waits for it like any staged term").
+            %
+            %   'ResolvedBindings' (a struct array: `variable` {node, name},
+            %   or `field` for a fixed list, as in StagedBindings): staged
+            %   bindings this batch marks resolved, now that the binding
+            %   registry admits them (the writer's resolveStagedBindings);
+            %   each row gets `resolved_at` (now) and `resolved_commit_id`
+            %   (this batch's commit; '' when it writes no version), the
+            %   way 'ResolvedTerms' marks a term. A binding not on the list
+            %   (after this batch's StagedBindings, and keyed by the node a
+            %   ResolvedTerms entry of this batch gives its label) is
+            %   refused (did2:database:noSuchStagedBinding, list
+            %   'resolvedBinding'). Its users stay recorded; a resolved
+            %   binding does not hold a release.
             %
             %   WHILE IT VALIDATES, commitBatch sets did2.schema.stagedScope to
             %   the open staged terms and bindings (the lists, and what the
@@ -1739,6 +1776,7 @@ classdef sqlitedb < handle
                 opts.StagedTerms = []
                 opts.ResolvedTerms = []
                 opts.StagedBindings = []
+                opts.ResolvedBindings = []
             end
             obj.ensureConnection();
             if isempty(adds)
@@ -1752,6 +1790,7 @@ classdef sqlitedb < handle
             resolved = did2.database.sqlitedb.termEntries(opts.ResolvedTerms, 'ResolvedTerms', ...
                 {'label', 'node'}, {});
             bindings = did2.database.sqlitedb.bindingEntries(opts.StagedBindings);
+            resolvedBindings = did2.database.sqlitedb.resolvedBindingEntries(opts.ResolvedBindings);
             prevScope = did2.schema.stagedScope('-set', obj.stagedScopeFor(staged, bindings));
             restoreScope = onCleanup(@() did2.schema.stagedScope('-set', prevScope)); %#ok<NASGU>
             ups = did2.database.sqlitedb.batchEntries(updates, 'doc', 'UPDATES');
@@ -1808,19 +1847,23 @@ classdef sqlitedb < handle
                     report.refusals(end+1) = did2.database.sqlitedb.batchRefusal('retract', k, id, err);
                 end
             end
+            batchIds = [addIds, {vers.id}];
             report.refusals = [report.refusals, obj.stagedTermRefusals(staged, resolved), ...
-                obj.stagedBindingRefusals(bindings)];
+                obj.stagedBindingRefusals(bindings), obj.bindingUserRefusals(bindings, batchIds), ...
+                obj.resolvedBindingRefusals(resolvedBindings, bindings, resolved)];
             if ~isempty(report.refusals)
                 return;
             end
             total = numel(addList) + numel(vers);
             if total == 0
-                if ~isempty(staged) || ~isempty(resolved) || ~isempty(bindings)
+                if ~isempty(staged) || ~isempty(resolved) || ~isempty(bindings) ...
+                        || ~isempty(resolvedBindings)
                     % only the staged lists change: their own transaction
                     mksqlite(obj.dbid, 'BEGIN');
                     try
                         obj.writeStagedTerms(staged, resolved, prov.by, '');
                         obj.writeStagedBindings(bindings, prov.by, '');
+                        obj.writeResolvedBindings(resolvedBindings, '');
                         mksqlite(obj.dbid, 'COMMIT');
                     catch err
                         try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -1904,6 +1947,7 @@ classdef sqlitedb < handle
                 commitId = obj.logCommit(prov, written);
                 obj.writeStagedTerms(staged, resolved, prov.by, commitId);
                 obj.writeStagedBindings(bindings, prov.by, commitId);
+                obj.writeResolvedBindings(resolvedBindings, commitId);
                 mksqlite(obj.dbid, 'COMMIT');
             catch err
                 try mksqlite(obj.dbid, 'ROLLBACK'); catch, end
@@ -2168,6 +2212,71 @@ classdef sqlitedb < handle
                 'resolved', nResolved, 'bindings', b);
         end
 
+        function report = stagedBindingsInUse(obj)
+            % stagedBindingsInUse - the open staged bindings current documents use.
+            %
+            %   REPORT = db.stagedBindingsInUse() reads the users commitBatch
+            %   recorded for each staged binding (StagedBindings
+            %   `documents`: the documents the writer accepted only because
+            %   of it, recorded at write time) and keeps those of OPEN
+            %   bindings (not resolved) that are current and not retracted.
+            %   A release refuses while any is held ([adding a value to a
+            %   fixed list is a widening], Jess Haley, 2026-12-21: "a release
+            %   waits for it like any staged term"; createRelease). An open
+            %   binding with no such user does not hold a release (as [an
+            %   unused staged term is not submitted]).
+            %
+            %   REPORT, denominators first:
+            %     listed     how many bindings the staged-binding list holds
+            %     open       how many are not resolved
+            %     users      how many (binding, document) pairs are recorded
+            %                for open bindings
+            %     not_stored how many of those name a document no longer
+            %                stored (removed or erased): not counted
+            %     retracted  how many name a retracted document: not counted
+            %     bindings   struct array, one per open binding with at
+            %                least one current, not retracted user, in the
+            %                order staged: `key`, `variable` ({node, name}),
+            %                `field`, `kind`, `documents` (how many), `ids`
+            %   Builder's choice: a user is a document, not a version; a
+            %   document written again stays a user of the binding it was
+            %   recorded with until the binding is resolved.
+            obj.ensureConnection();
+            nb = mksqlite(obj.dbid, ['SELECT COUNT(*) AS n, ' ...
+                'COALESCE(SUM(CASE WHEN resolved_at IS NULL OR resolved_at = '''' THEN 1 ELSE 0 END), 0) AS o ' ...
+                'FROM staged_bindings']);
+            openB = 'b.resolved_at IS NULL OR b.resolved_at = ''''';
+            from = ['FROM staged_binding_uses u JOIN staged_bindings b ' ...
+                'ON b.variable_key = u.variable_key WHERE (' openB ')'];
+            nu = mksqlite(obj.dbid, ['SELECT COUNT(*) AS n ' from]);
+            ng = mksqlite(obj.dbid, ['SELECT COUNT(*) AS n ' from ...
+                ' AND u.id NOT IN (SELECT id FROM documents)']);
+            nr = mksqlite(obj.dbid, ['SELECT COUNT(*) AS n ' from ...
+                ' AND u.id IN (SELECT id FROM documents) AND u.id IN (SELECT id FROM retracted_ids)']);
+            rows = mksqlite(obj.dbid, ['SELECT u.variable_key AS variable_key, u.id AS id, ' ...
+                'b.variable_node AS variable_node, b.variable_name AS variable_name, ' ...
+                'b.field AS field, b.kind AS kind ' from ...
+                ' AND u.id IN (SELECT id FROM documents) ' ...
+                'AND u.id NOT IN (SELECT id FROM retracted_ids) ORDER BY b.rowid, u.rowid']);
+            b = struct('key', {}, 'variable', {}, 'field', {}, 'kind', {}, 'documents', {}, 'ids', {});
+            for k = 1:numel(rows)
+                txt = @(x) char(did2.database.sqlitedb.fieldOr(rows(k), x, ''));
+                key = txt('variable_key');
+                at = find(strcmp({b.key}, key), 1);
+                if isempty(at)
+                    b(end+1) = struct('key', key, 'variable', struct('node', txt('variable_node'), ...
+                        'name', txt('variable_name')), 'field', txt('field'), 'kind', txt('kind'), ...
+                        'documents', 0, 'ids', {{}}); %#ok<AGROW>
+                    at = numel(b);
+                end
+                b(at).ids{end+1} = txt('id');
+                b(at).documents = numel(b(at).ids);
+            end
+            report = struct('listed', double(nb(1).n), 'open', double(nb(1).o), ...
+                'users', double(nu(1).n), 'not_stored', double(ng(1).n), ...
+                'retracted', double(nr(1).n), 'bindings', b);
+        end
+
         function report = createRelease(obj, name, opts)
             % createRelease - freeze the current documents as a named release.
             %
@@ -2181,7 +2290,13 @@ classdef sqlitedb < handle
             %   message names every term and the documents holding it;
             %   stagedTermsInUse returns the same as data): [v2 writer
             %   design], Jess Haley, 2026-12-18, "a release refuses staged
-            %   terms". Nothing is recorded then.
+            %   terms". It is also refused while an open staged binding has
+            %   a current, not retracted user (did2:database:stagedBindings;
+            %   the message names every binding and how many documents use
+            %   it; stagedBindingsInUse returns the same as data): [adding a
+            %   value to a fixed list is a widening], Jess Haley,
+            %   2026-12-21, "a release waits for it like any staged term".
+            %   Nothing is recorded then.
             %   REPORT: `release`, `documents` (the denominator), `created_at`.
             arguments
                 obj
@@ -2206,6 +2321,17 @@ classdef sqlitedb < handle
                          'write the documents again, then make the release. %s'], name, ...
                         numel(unique({st.uses.id})), numel(st.terms), ...
                         did2.database.sqlitedb.stagedTermsMessage(st));
+                end
+                % and waits for staged bindings in use ([adding a value to a
+                % fixed list is a widening], Jess Haley, 2026-12-21)
+                sb = obj.stagedBindingsInUse();
+                if ~isempty(sb.bindings)
+                    error('did2:database:stagedBindings', ...
+                        ['Release "%s" is refused: %d open staged binding(s) are used by %d ' ...
+                         'current document(s). Register each binding (and resolve it), then ' ...
+                         'make the release. %s'], name, numel(sb.bindings), ...
+                        numel(unique([sb.bindings.ids])), ...
+                        did2.database.sqlitedb.stagedBindingsMessage(sb));
                 end
                 n = mksqlite(obj.dbid, 'SELECT COUNT(*) AS n FROM documents');
                 n = double(n(1).n);
@@ -3860,6 +3986,14 @@ classdef sqlitedb < handle
                     mksqlite(obj.dbid, ['ALTER TABLE staged_bindings ADD COLUMN ' c{1} ' TEXT']);
                 end
             end
+            % THE USERS OF A STAGED BINDING ([adding a value to a fixed list
+            % is a widening], Jess Haley, 2026-12-21: "a release waits for it
+            % like any staged term"): one row per (binding, document) the
+            % writer accepted only because of the staged binding, recorded
+            % at write time by commitBatch's StagedBindings `documents`
+            mksqlite(obj.dbid, ['CREATE TABLE IF NOT EXISTS staged_binding_uses (' ...
+                'variable_key TEXT NOT NULL, id TEXT NOT NULL, commit_id TEXT, ' ...
+                'PRIMARY KEY (variable_key, id))']);
         end
 
         function refusals = stagedTermRefusals(obj, staged, resolved)
@@ -3912,6 +4046,49 @@ classdef sqlitedb < handle
                 mksqlite(obj.dbid, ['UPDATE staged_bindings SET variable_key = ?, variable_node = ? ' ...
                     'WHERE variable_key = ?'], resolved(k).node, resolved(k).node, ...
                     ['label:' resolved(k).label]);
+                % and so do its users (a pair already under the node is kept once)
+                mksqlite(obj.dbid, ['UPDATE OR IGNORE staged_binding_uses SET variable_key = ? ' ...
+                    'WHERE variable_key = ?'], resolved(k).node, ['label:' resolved(k).label]);
+                mksqlite(obj.dbid, 'DELETE FROM staged_binding_uses WHERE variable_key = ?', ...
+                    ['label:' resolved(k).label]);
+            end
+            if ~isempty(resolved)
+                obj.resolveStagedBindingTerms(resolved);
+            end
+        end
+
+        function resolveStagedBindingTerms(obj, resolved)
+            % a staged value or source unit a binding lists by its label
+            % ({node: '', name: <label>}) takes the node RESOLVED gives the
+            % label, so the staged-binding list names registered terms
+            % from then on (inside commitBatch's transaction)
+            rows = mksqlite(obj.dbid, ['SELECT variable_key, units_json, values_json ' ...
+                'FROM staged_bindings ORDER BY rowid']);
+            for k = 1:numel(rows)
+                key = char(rows(k).variable_key);
+                cols = {'units_json', 'values_json'};
+                for c = 1:numel(cols)
+                    txt = char(did2.database.sqlitedb.fieldOr(rows(k), cols{c}, ''));
+                    list = did2.database.sqlitedb.jsonList(txt);
+                    changed = false;
+                    for m = 1:numel(list)
+                        t = list{m};
+                        if ~isstruct(t) || ~isfield(t, 'node') || ~isfield(t, 'name') || ...
+                                ~isempty(strtrim(char(t.node)))
+                            continue;
+                        end
+                        at = find(strcmp({resolved.label}, strtrim(char(t.name))), 1);
+                        if ~isempty(at)
+                            list{m} = struct('node', resolved(at).node, 'name', char(t.name));
+                            changed = true;
+                        end
+                    end
+                    if changed
+                        mksqlite(obj.dbid, ['UPDATE staged_bindings SET ' cols{c} ...
+                            ' = ? WHERE variable_key = ?'], ...
+                            did2.database.sqlitedb.listJson(list), key);
+                    end
+                end
             end
         end
 
@@ -3964,6 +4141,56 @@ classdef sqlitedb < handle
             end
         end
 
+        function refusals = bindingUserRefusals(obj, bindings, batchIds)
+            % each user a StagedBindings entry names is a document this
+            % batch writes, or one already stored
+            refusals = struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {});
+            for k = 1:numel(bindings)
+                for m = 1:numel(bindings(k).documents)
+                    id = bindings(k).documents{m};
+                    if any(strcmp(batchIds, id)) || obj.has(id)
+                        continue;
+                    end
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('binding', k, id, ...
+                        MException('did2:database:noSuchBindingUser', ...
+                        ['The staged binding for "%s" names document "%s" as a user, but this ' ...
+                         'batch writes no such document and none is stored.'], ...
+                        did2.database.sqlitedb.bindingKey(bindings(k).variable, bindings(k).field), ...
+                        id)); %#ok<AGROW>
+                end
+            end
+        end
+
+        function refusals = resolvedBindingRefusals(obj, resolvedBindings, bindings, resolved)
+            % each ResolvedBindings entry names a binding on the list: one
+            % stored, one this batch stages, or a staged variable's binding
+            % under the node a ResolvedTerms entry of this batch gives it
+            refusals = struct('list', {}, 'index', {}, 'id', {}, 'code', {}, 'message', {});
+            known = {};
+            for k = 1:numel(bindings)
+                known{end+1} = did2.database.sqlitedb.bindingKey(bindings(k).variable, bindings(k).field); %#ok<AGROW>
+            end
+            for k = 1:numel(resolved)
+                r = mksqlite(obj.dbid, 'SELECT 1 AS hit FROM staged_bindings WHERE variable_key = ?', ...
+                    ['label:' resolved(k).label]);
+                if ~isempty(r) || any(strcmp(known, ['label:' resolved(k).label]))
+                    known{end+1} = resolved(k).node; %#ok<AGROW>
+                end
+            end
+            for k = 1:numel(resolvedBindings)
+                key = resolvedBindings(k).key;
+                if any(strcmp(known, key))
+                    continue;
+                end
+                r = mksqlite(obj.dbid, 'SELECT 1 AS hit FROM staged_bindings WHERE variable_key = ?', key);
+                if isempty(r)
+                    refusals(end+1) = did2.database.sqlitedb.batchRefusal('resolvedBinding', k, key, ...
+                        MException('did2:database:noSuchStagedBinding', ...
+                        '"%s" is not on this database''s staged-binding list.', key)); %#ok<AGROW>
+                end
+            end
+        end
+
         function writeStagedBindings(obj, bindings, by, commitId)
             % the staged-binding list rows of one commitBatch, inside its
             % transaction: a new variable gets a row; a staged one gains the
@@ -3984,6 +4211,7 @@ classdef sqlitedb < handle
                         key, char(b.variable.node), char(b.variable.name), b.kind, b.value_kind, ...
                         enc(b.class), enc(b.units), enc(b.ontologies), char(by), at, char(commitId), ...
                         b.field, enc(b.values));
+                    obj.writeBindingUsers(key, b.documents, commitId);
                     continue;
                 end
                 old = did2.database.sqlitedb.decodeBindingRow(r(1));
@@ -4009,6 +4237,29 @@ classdef sqlitedb < handle
                     'units_json = ?, ontologies_json = ?, values_json = ?, resolved_at = NULL, ' ...
                     'resolved_commit_id = NULL WHERE variable_key = ?'], vk, enc(cls), enc(units), ...
                     enc(ont), enc(vals), key);
+                obj.writeBindingUsers(key, b.documents, commitId);
+            end
+        end
+
+        function writeBindingUsers(obj, key, ids, commitId)
+            % the (binding, document) pairs of one StagedBindings entry,
+            % inside commitBatch's transaction; a pair already recorded is
+            % kept once (with the commit that first recorded it)
+            for m = 1:numel(ids)
+                mksqlite(obj.dbid, ['INSERT OR IGNORE INTO staged_binding_uses(variable_key, id, ' ...
+                    'commit_id) VALUES(?, ?, ?)'], key, ids{m}, char(commitId));
+            end
+        end
+
+        function writeResolvedBindings(obj, resolvedBindings, commitId)
+            % commitBatch's ResolvedBindings, inside its transaction (checked
+            % by resolvedBindingRefusals first, and written after
+            % writeStagedTerms, so a key re-keyed from a label is found)
+            at = did2.database.sqlitedb.utcNow();
+            for k = 1:numel(resolvedBindings)
+                mksqlite(obj.dbid, ['UPDATE staged_bindings SET resolved_at = ?, ' ...
+                    'resolved_commit_id = ? WHERE variable_key = ?'], at, char(commitId), ...
+                    resolvedBindings(k).key);
             end
         end
 
@@ -5501,7 +5752,19 @@ classdef sqlitedb < handle
                 end
                 e = struct('variable', struct('node', strtrim(char(v.node)), 'name', strtrim(char(v.name))), ...
                     'kind', kind, 'value_kind', '', 'class', {{}}, 'units', {{}}, 'ontologies', {{}}, ...
-                    'field', field, 'values', {{}});
+                    'field', field, 'values', {{}}, 'documents', {{}});
+                if isfield(g, 'documents') && ~isempty(g.documents)
+                    d = g.documents;
+                    if ischar(d) || isstring(d)
+                        d = cellstr(d);
+                    end
+                    if ~iscell(d) || ~all(cellfun(@(x) (ischar(x) || isstring(x)) && ...
+                            ~isempty(strtrim(char(x))), d))
+                        error('did2:database:badBatch', 'StagedBindings(%d).documents must be document ids (text).', k);
+                    end
+                    d = cellfun(@(x) strtrim(char(x)), d, 'UniformOutput', false);
+                    e.documents = unique(reshape(d, 1, []), 'stable');
+                end
                 if isfield(g, 'values') && ~isempty(g.values)
                     u = g.values;
                     if isstruct(u)
@@ -5541,7 +5804,47 @@ classdef sqlitedb < handle
 
         function out = emptyBindingEntries()
             out = struct('variable', {}, 'kind', {}, 'value_kind', {}, 'class', {}, ...
-                'units', {}, 'ontologies', {}, 'field', {}, 'values', {});
+                'units', {}, 'ontologies', {}, 'field', {}, 'values', {}, 'documents', {});
+        end
+
+        function out = resolvedBindingEntries(given)
+            % commitBatch's ResolvedBindings, checked: each a `variable`
+            % {node, name} or a `field`, as its list key;
+            % did2:database:badBatch for a malformed one. A key given twice
+            % is kept once.
+            out = struct('key', {});
+            if isempty(given)
+                return;
+            end
+            if isa(given, 'table')
+                given = table2struct(given);
+            end
+            if iscell(given)
+                given = [given{:}];
+            end
+            if ~isstruct(given) || ~(isfield(given, 'variable') || isfield(given, 'field'))
+                error('did2:database:badBatch', 'ResolvedBindings must be a struct array with variable or field.');
+            end
+            for k = 1:numel(given)
+                g = given(k);
+                field = '';
+                if isfield(g, 'field') && ~isempty(g.field)
+                    field = strtrim(char(g.field));
+                end
+                v = struct('node', '', 'name', '');
+                if isfield(g, 'variable') && ~isempty(g.variable)
+                    v = g.variable;
+                end
+                if isempty(field) && (~isstruct(v) || ~isfield(v, 'node') || ~isfield(v, 'name') || ...
+                        (isempty(strtrim(char(v.node))) && isempty(strtrim(char(v.name)))))
+                    error('did2:database:badBatch', ...
+                        'ResolvedBindings(%d).variable must be a {node, name} term (or give its field).', k);
+                end
+                key = did2.database.sqlitedb.bindingKey(v, field);
+                if ~any(strcmp({out.key}, key))
+                    out(end+1).key = key; %#ok<AGROW>
+                end
+            end
         end
 
         function rows = emptyStagedRows()
@@ -5703,6 +6006,21 @@ classdef sqlitedb < handle
                 end
                 parts{k} = sprintf('"%s" (%s) in %d document(s): %s%s', t.name, t.registry, ...
                     t.documents, strjoin(shown, ', '), more);
+            end
+            msg = strjoin(parts, '; ');
+        end
+
+        function msg = stagedBindingsMessage(sb)
+            % createRelease's refusal text: every open staged binding in use
+            % and how many documents use it
+            parts = cell(1, numel(sb.bindings));
+            for k = 1:numel(sb.bindings)
+                x = sb.bindings(k);
+                what = x.key;
+                if ~isempty(x.variable.name) && isempty(x.field)
+                    what = sprintf('%s (%s)', x.variable.name, x.key);
+                end
+                parts{k} = sprintf('%s, %s, in %d document(s)', what, x.kind, x.documents);
             end
             msg = strjoin(parts, '; ');
         end

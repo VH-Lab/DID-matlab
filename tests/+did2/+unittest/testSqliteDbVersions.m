@@ -9,7 +9,10 @@ function tests = testSqliteDbVersions
 %   log of [every write records its provenance] (Jess Haley, 2026-12-21):
 %   commits, commitOf, history's commit_id, releaseProvenance; and the
 %   staged-term list of writer spec section 10 (commitBatch's StagedTerms
-%   and ResolvedTerms, stagedTerms).
+%   and ResolvedTerms, stagedTerms); and a release waiting for staged
+%   bindings in use ([adding a value to a fixed list is a widening], Jess
+%   Haley, 2026-12-21: StagedBindings `documents`, ResolvedBindings,
+%   stagedBindingsInUse).
 %
 %   setupOnce copies the minimal fixture schema (tests/+did2/fixtures/
 %   schema_minimal) twice: as it is (a schema whose root declares no version,
@@ -714,6 +717,32 @@ verifyEqual(testCase, cellfun(@(t) t.name, l.bindings(1).values, 'UniformOutput'
 verifyEmpty(testCase, did2.schema.stagedScope().values, 'the scope is restored after the batch');
 end
 
+function testAResolvedTermIsWrittenIntoTheBindingsThatListIt(testCase)
+% a staged value (and a staged source unit) a binding lists by its label
+% takes its node when ResolvedTerms resolves the label, so nothing reads
+% the label afterwards
+db = testCase.TestData.db;
+graft = struct('node', '', 'name', 'grafted onto');
+other = struct('node', 'BFO:0000050', 'name', 'part of');
+u = struct('node', '', 'name', 'tail unit');
+v = struct('node', 'EMPTY:0000100', 'name', 'body mass');
+b = struct('variable', {[], v}, 'field', {'relation', ''}, 'kind', 'widening', ...
+    'values', {{graft, other}, {}}, 'units', {{}, {u}});
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedBindings', b, ...
+    'StagedTerms', struct('label', {'grafted onto', 'tail unit'}, ...
+    'definition', {'a tissue grafted onto another', 'a unit not yet named'}));
+verifyTrue(testCase, rep.committed);
+rep = db.commitBatch({}, [], [], 'ResolvedTerms', struct('label', {'grafted onto', 'tail unit'}, ...
+    'node', {'EMPTY:0000200', 'EMPTY:0000201'}));
+verifyTrue(testCase, rep.committed);
+l = db.stagedBindings();
+verifyEqual(testCase, l.bindings(1).values, ...
+    {struct('node', 'EMPTY:0000200', 'name', 'grafted onto'), other}, ...
+    'the staged value takes its node; a registered one is unchanged');
+verifyEqual(testCase, l.bindings(2).units, {struct('node', 'EMPTY:0000201', 'name', 'tail unit')});
+verifyEqual(testCase, [l.open l.resolved], [2 0], 'resolving a term does not resolve its binding');
+end
+
 function testStagedBindingsAreChecked(testCase)
 db = testCase.TestData.db;
 verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
@@ -721,6 +750,147 @@ verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
 verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
     struct('variable', struct('node', 'X:1', 'name', 'x'), 'kind', 'sideways')), 'did2:database:badBatch');
 verifyEqual(testCase, db.stagedBindings().listed, 0);
+end
+
+% ---- a release waits for staged bindings in use ([adding a value to a fixed
+%      list is a widening], Jess Haley, 2026-12-21: "a release waits for it
+%      like any staged term") ----
+
+function testAReleaseWaitsForAStagedBindingInUse(testCase)
+db = testCase.TestData.db;
+mg = struct('node', 'om:milligram', 'name', 'milligram');
+v = struct('node', 'EMPTY:0000100', 'name', 'body mass');
+a = demoA('alice', 'a1');
+ida = did2.document.idOf(a);
+b = struct('variable', v, 'kind', 'widening', 'units', {{mg}}, 'documents', {{ida}});
+rep = db.commitBatch({a, demoA('bob', 'b1')}, [], [], 'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+u = db.stagedBindingsInUse();
+verifyEqual(testCase, [u.listed u.open u.users u.not_stored u.retracted], [1 1 1 0 0], ...
+    'denominators first');
+verifyNumElements(testCase, u.bindings, 1);
+verifyEqual(testCase, {u.bindings.key, u.bindings.kind}, {'EMPTY:0000100', 'widening'});
+verifyEqual(testCase, u.bindings.variable, v);
+verifyEqual(testCase, [u.bindings.documents], 1);
+verifyEqual(testCase, u.bindings.ids, {ida});
+verifyError(testCase, @() db.createRelease('v1.0'), 'did2:database:stagedBindings');
+verifyEmpty(testCase, db.releases(), 'a refused release records nothing');
+try
+    db.createRelease('v1.0');
+catch err
+    verifyTrue(testCase, contains(err.message, 'body mass'), 'the message names the binding');
+    verifyTrue(testCase, contains(err.message, '1 document(s)'), 'and how many documents use it');
+end
+% the binding registered: resolved, and the release goes ahead
+rep = db.commitBatch({}, [], [], 'ResolvedBindings', struct('variable', v));
+verifyTrue(testCase, rep.committed);
+l = db.stagedBindings();
+verifyEqual(testCase, [l.listed l.open l.resolved], [1 0 1]);
+verifyNotEmpty(testCase, l.bindings(1).resolved_at);
+verifyEqual(testCase, l.bindings(1).resolved_commit_id, '', 'a batch writing no version has no commit');
+u = db.stagedBindingsInUse();
+verifyEqual(testCase, [u.listed u.open u.users], [1 0 0], 'a resolved binding''s users are not counted');
+verifyEmpty(testCase, u.bindings);
+rep = db.createRelease('v1.0');
+verifyEqual(testCase, rep.documents, 2);
+end
+
+function testAnUnusedStagedBindingDoesNotHoldARelease(testCase)
+% the analogue of [an unused staged term is not submitted]
+db = testCase.TestData.db;
+graft = struct('node', 'EMPTY:0000200', 'name', 'grafted onto');
+b = struct('variable', [], 'field', 'relation', 'kind', 'widening', 'values', {{graft}});
+rep = db.commitBatch({demoA('alice', 'a1')}, [], [], 'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+u = db.stagedBindingsInUse();
+verifyEqual(testCase, [u.listed u.open u.users], [1 1 0]);
+verifyEmpty(testCase, u.bindings);
+rep = db.createRelease('v1.0');
+verifyEqual(testCase, rep.documents, 1);
+end
+
+function testARetractedUserDoesNotHoldARelease(testCase)
+db = testCase.TestData.db;
+graft = struct('node', 'EMPTY:0000200', 'name', 'grafted onto');
+a = demoA('alice', 'a1');
+ida = did2.document.idOf(a);
+b = struct('variable', [], 'field', 'relation', 'kind', 'widening', 'values', {{graft}}, ...
+    'documents', {{ida}});
+verifyTrue(testCase, db.commitBatch({a}, [], [], 'StagedBindings', b).committed);
+verifyError(testCase, @() db.createRelease('v1.0'), 'did2:database:stagedBindings');
+db.retract(ida, 'BasedOn', 1, 'Reason', 'withdrawn', 'Validate', false);
+u = db.stagedBindingsInUse();
+verifyEqual(testCase, [u.open u.users u.retracted], [1 1 1], 'a retracted user is counted, not held');
+verifyEmpty(testCase, u.bindings);
+rep = db.createRelease('v1.0');
+verifyEqual(testCase, rep.documents, 1);
+end
+
+function testStagingAgainAddsUsersAndAnUnknownUserIsRefused(testCase)
+db = testCase.TestData.db;
+graft = struct('node', 'EMPTY:0000200', 'name', 'grafted onto');
+a = demoA('alice', 'a1');
+c = demoA('carol', 'c1');
+ida = did2.document.idOf(a);
+idc = did2.document.idOf(c);
+b = struct('variable', [], 'field', 'relation', 'kind', 'widening', 'values', {{graft}}, ...
+    'documents', {{ida}});
+verifyTrue(testCase, db.commitBatch({a}, [], [], 'StagedBindings', b).committed);
+% the same binding again, with another user (and the first again: kept once)
+b.documents = {ida, idc};
+verifyTrue(testCase, db.commitBatch({c}, [], [], 'StagedBindings', b).committed);
+u = db.stagedBindingsInUse();
+verifyEqual(testCase, u.users, 2);
+verifyEqual(testCase, u.bindings(1).ids, {ida, idc});
+verifyEqual(testCase, db.stagedBindings().listed, 1, 'still one row per field');
+% a user that is neither in the batch nor stored
+b.documents = {'no_such_document_id'};
+rep = db.commitBatch({demoA('dave', 'd1')}, [], [], 'StagedBindings', b);
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, rep.refusals(1).list, 'binding');
+verifyEqual(testCase, rep.refusals(1).code, 'did2:database:noSuchBindingUser');
+verifyEqual(testCase, db.stagedBindingsInUse().users, 2, 'a refused batch records no user');
+verifyError(testCase, @() db.commitBatch({}, [], [], 'StagedBindings', ...
+    struct('variable', [], 'field', 'relation', 'kind', 'widening', 'documents', {{3}})), ...
+    'did2:database:badBatch');
+end
+
+function testResolvingABindingNotOnTheListIsRefused(testCase)
+db = testCase.TestData.db;
+rep = db.commitBatch({}, [], [], 'ResolvedBindings', ...
+    struct('variable', struct('node', 'EMPTY:0000100', 'name', 'body mass')));
+verifyFalse(testCase, rep.committed);
+verifyEqual(testCase, rep.refusals(1).list, 'resolvedBinding');
+verifyEqual(testCase, rep.refusals(1).code, 'did2:database:noSuchStagedBinding');
+verifyError(testCase, @() db.commitBatch({}, [], [], 'ResolvedBindings', struct('kind', 'x')), ...
+    'did2:database:badBatch');
+end
+
+function testAStagedVariablesUsersFollowItsLabel(testCase)
+% a staged variable's binding (and its users) follow the label to the node
+db = testCase.TestData.db;
+gram = struct('node', 'om:gram', 'name', 'gram');
+v = struct('node', '', 'name', 'tail length');
+a = demoA('alice', 'a1');
+ida = did2.document.idOf(a);
+b = struct('variable', v, 'kind', 'staged variable', 'value_kind', 'mass', ...
+    'class', {{'observation'}}, 'units', {{gram}}, 'ontologies', {{}}, 'documents', {{ida}});
+rep = db.commitBatch({a}, [], [], ...
+    'StagedTerms', struct('label', 'tail length', 'definition', 'the length of the tail'), ...
+    'StagedBindings', b);
+verifyTrue(testCase, rep.committed);
+verifyEqual(testCase, db.stagedBindingsInUse().bindings(1).key, 'label:tail length');
+% the term and its binding resolved in one batch: the binding by its new node
+rep = db.commitBatch({}, [], [], ...
+    'ResolvedTerms', struct('label', 'tail length', 'node', 'EMPTY:0009998'), ...
+    'ResolvedBindings', struct('variable', struct('node', 'EMPTY:0009998', 'name', 'tail length')));
+verifyTrue(testCase, rep.committed);
+l = db.stagedBindings();
+verifyEqual(testCase, l.bindings(1).variable.node, 'EMPTY:0009998');
+verifyNotEmpty(testCase, l.bindings(1).resolved_at);
+u = db.stagedBindingsInUse();
+verifyEqual(testCase, [u.open u.users], [0 0]);
+verifyEmpty(testCase, u.bindings);
 end
 
 % ---- the commit log ([every write records its provenance], Jess Haley, 2026-12-21) ----
