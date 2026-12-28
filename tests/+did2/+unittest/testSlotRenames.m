@@ -195,8 +195,10 @@ testCase.addTeardown(@() did2.schema.cache.setSchemaPath(testCase.TestData.src))
 end
 
 function obs = labelStatement(testCase, cell)
+% a shared time, as real writers give one (rule interaction_has_time)
 obs = did2.build.statement('observation', did.ido.unique_id(), ...
     did2.unittest.helpers.registeredTerm('time'), cell, ...
+    'TimeReferenceIds', {did.ido.unique_id()}, ...
     'SessionId', testCase.TestData.sid, 'ValueKind', 'label', 'Validate', false);
 if isa(obs, 'did2.document'); obs = obs.documentProperties; end
 end
