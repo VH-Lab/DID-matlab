@@ -8,6 +8,10 @@ function P = rigPlan(systemId)
 %     device_id    the rig's device entity id: the daqsystem's own id
 %     name, session_id, navigator_id, reader_id, metadata_reader_ids
 %                  as the v1 daqsystem names them
+%     navigator_class  v1's ndi_filenavigator_class, for the migration's
+%                  placing of epoch files under their kinds only (an epochdir
+%                  navigator's files are matched by their last two path parts,
+%                  did2.convert.rigfiles.corpusCheck); never written (T22)
 %     found        false when the daqsystem or its navigator is not in the
 %                  batch (every other field is then empty)
 %     kinds        one entry per v1 navigator pattern (fileparameters), in
@@ -15,8 +19,10 @@ function P = rigPlan(systemId)
 %                  did2.convert.rigfiles.translate), format (the {node, name}
 %                  format term, did2.convert.rigFileFormat), stated (both
 %                  found), why (when not stated), owner ('', 'navigator',
-%                  'reader' or 'metadata') and id (the v1 id the assertion
-%                  takes; '' for a kind whose assertion takes a new id)
+%                  'reader' or 'metadata'), id (the v1 id the assertion
+%                  takes; '' for a kind whose assertion takes a new id) and
+%                  role (the {node, name} epoch file role the assertion
+%                  states; [] when not stated)
 %     unplaced     struct array {id, role, why}: a v1 id no stated kind takes
 %     released     struct array {id, role, why}: a v1 id a decision lets go
 %
@@ -32,19 +38,29 @@ function P = rigPlan(systemId)
 %     [PRED rigs settled] (1): the v1 `RayoLabStims` metadata reader "keeps no
 %       id under [a rebuilt document may lose its id]".
 %   Proposed (not decided), where a line does not say how the kind is found:
-%     - the RECORDED-DATA kind is the first kind, in v1's order, whose format
-%       is a recording's: Intan RHD format (EMPTY:0000549), the Spike2 SON
-%       content type, or Dabrowska lab MAT layout (EMPTY:0000556);
+%     - the RECORDED-DATA kind is the first kind, in v1's order, whose role
+%       (did2.convert.rigFileFormat) is recorded signals;
 %     - the PROBE-MAP kind is the kind whose v1 pattern is one of the
 %       navigator's epochprobemap_fileparameters; when none is, the one kind
-%       whose format is a probe list format (VH-Lab channel grouping format,
-%       EMPTY:0000551, or NDI epoch probe map format, EMPTY:0000552);
+%       whose role is probe map;
 %     - a metadata reader's kind is the kind whose v1 pattern is its
 %       tab_separated_file_parameter;
 %     - a kind two ids would take goes to the first of them (reader, then
 %       navigator, then the metadata readers); the other is unplaced.
 %   An unplaced id has no successor: the migrators that own it carry their
 %   document whole as v1 and report it (rig_v1_id_not_placed).
+%
+%   THE ROLE EACH KIND STATES. Decided by Jess Haley, 2026-12-27 [rig file
+%   kinds state their role]: each epoch file format assertion carries an
+%   "epoch file role" condition, and "the format lists in DID-matlab
+%   `rigPlan.m` (`isRecordedData`, `isProbeList`) ... go". A kind whose
+%   assertion keeps a v1 id takes the role of that v1 document: the
+%   reader's kind is recorded signals, the navigator's probe-map kind probe
+%   map, a metadata reader's kind stimulus parameters (VH-Lab/DID-matlab#741:
+%   "rigPlan writes each file-format assertion's role condition from the
+%   file's owner"); every other kind keeps its own role from
+%   did2.convert.rigFileFormat. The kinds are found by role, so no format
+%   list is kept here.
 %
 %   See also did2.convert.rigFileKinds,
 %   did2.convert.rigFileFormat, did2.convert.rigfiles.translate.
@@ -54,7 +70,8 @@ arguments
 end
 
 P = struct('device_id', '', 'name', '', 'session_id', '', 'navigator_id', '', ...
-    'reader_id', '', 'metadata_reader_ids', {{}}, 'system_class', '', 'found', false, ...
+    'reader_id', '', 'metadata_reader_ids', {{}}, 'system_class', '', 'navigator_class', '', ...
+    'found', false, ...
     'kinds', emptyKinds(), ...
     'unplaced', struct('id', {}, 'role', {}, 'why', {}), ...
     'released', struct('id', {}, 'role', {}, 'why', {}));
@@ -76,25 +93,28 @@ if isempty(K)
     return;
 end
 P.found = true;
+P.navigator_class = char(K.navigator_class);   % transient: never written (T22)
 kinds = emptyKinds();
 for k = 1:numel(K.patterns)
     [pattern, ok, why] = did2.convert.rigfiles.translate(K.patterns{k}, K.navigator_class);
-    [format, found] = did2.convert.rigFileFormat(K.patterns{k}, K.ndr_reader);
+    [format, found, role] = did2.convert.rigFileFormat(K.patterns{k}, K.ndr_reader);
     if ok && ~found
         why = 'no decided format term';
     end
     if ~ok || ~found
         pattern = '';
         format = [];
+        role = [];
     end
     kinds(end+1) = struct('v1_pattern', char(K.patterns{k}), 'pattern', char(pattern), ...
         'format', format, 'stated', ok && found, 'why', char(why), ...
-        'owner', '', 'id', ''); %#ok<AGROW>
+        'owner', '', 'id', '', 'role', role); %#ok<AGROW>
 end
+R = did2.convert.rigFileRoles();
 
-% the reader: the first recorded-data kind
+% the reader: the first recorded-signals kind
 if ~isempty(S.reader_id)
-    k = find(arrayfun(@(x) x.stated && isRecordedData(x.format), kinds), 1);
+    k = find(arrayfun(@(x) x.stated && isRole(x.role, R.recorded), kinds), 1);
     [kinds, P] = place(kinds, P, k, S.reader_id, 'reader', ...
         'no stated kind is in a recorded-data format');
 end
@@ -106,7 +126,7 @@ if ~isempty(S.navigator_id)
         if ~isempty(k); break; end
     end
     if isempty(k)
-        hits = find(arrayfun(@(x) x.stated && isProbeList(x.format), kinds));
+        hits = find(arrayfun(@(x) x.stated && isRole(x.role, R.probeMap), kinds));
         if isscalar(hits); k = hits; end
     end
     [kinds, P] = place(kinds, P, k, S.navigator_id, 'navigator', ...
@@ -143,20 +163,21 @@ if ~isempty(kinds(k).id)
 end
 kinds(k).id = char(id);
 kinds(k).owner = role;
+% the kind states the role of the v1 document whose id it keeps
+% ([rig file kinds state their role]; VH-Lab/DID-matlab#741)
+R = did2.convert.rigFileRoles();
+switch role
+    case 'reader',    kinds(k).role = R.recorded;
+    case 'navigator', kinds(k).role = R.probeMap;
+    case 'metadata',  kinds(k).role = R.stimulusParameters;
+end
 end
 
 function k = emptyKinds()
 k = struct('v1_pattern', {}, 'pattern', {}, 'format', {}, 'stated', {}, 'why', {}, ...
-    'owner', {}, 'id', {});
+    'owner', {}, 'id', {}, 'role', {});
 end
 
-function tf = isRecordedData(format)
-tf = isstruct(format) && any(strcmp(char(format.node), { ...
-    'EMPTY:0000549', ...                                            % Intan RHD format
-    'openminds:contentTypes/application_vnd.spike2.sonpy.son', ...  % Spike2 SON
-    'EMPTY:0000556'}));                                             % Dabrowska lab MAT layout
-end
-
-function tf = isProbeList(format)
-tf = isstruct(format) && any(strcmp(char(format.node), {'EMPTY:0000551', 'EMPTY:0000552'}));
+function tf = isRole(role, want)
+tf = isstruct(role) && isfield(role, 'node') && strcmp(char(role.node), want.node);
 end

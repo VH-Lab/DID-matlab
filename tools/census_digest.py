@@ -767,6 +767,17 @@ POST_PASSES = [
         ("archive_members_carried", "  archive members carried as attached"),
         ("bodies_by_location", "opaque_bodies by location (files named, presence NOT checked)"),
         ("bodies_size_and_checksum_omitted", "  of which size + checksum omitted (no disk read in this pass)"),
+        # [a file takes its rig file kind's format] (Jess Haley, 2026-12-27,
+        # did-schema did_v2_go_forward_class_audit.md): each file by location
+        # takes the format of the one rig file kind whose pattern matches it;
+        # a file placed under no single kind keeps its extension guess and is
+        # listed (epoch_file_kind_not_placed). The four rows below the first
+        # sum to it.
+        ("epoch_files_inspected", "epoch files by location inspected  <- FILE FORMAT DENOMINATOR"),
+        ("epoch_files_format_of_kind", "  in the format of the one rig file kind matching it"),
+        ("epoch_files_no_rig_kinds", "  its rig states no file kinds (extension guess, listed)"),
+        ("epoch_files_no_kind_matched", "  no rig file kind matches it (extension guess, listed)"),
+        ("epoch_files_several_kinds", "  several rig file kinds match it (extension guess, listed)"),
         ("body_owner_links", "  owner_id links (body x observation; shared bodies)"),
         # [non-specimen channel groups get their own owner] (Jess Haley
         # 2026-11-17, did-schema did_v2_go_forward_class_audit.md): a digital,

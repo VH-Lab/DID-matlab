@@ -23,11 +23,15 @@ function [v1, spec] = statedRigInverse(className, bodies, ctx)
 %   spelling': [one defined file pattern syntax], [epochs are equal stems],
 %   whose corpus check proves the translated patterns' file and epoch sets).
 %   The daqsystem's edges are read from its device's format assertions in
-%   CTX: its reader's is the first in a recorded-data format, its navigator's
-%   the one in a probe list or stimulus trigger times format, its metadata
-%   readers' those in the NewStim stimulus record MAT layout (the formats
-%   did2.convert.rigPlan places them on in the corpora; Proposed, not
-%   decided).
+%   CTX by the role each states (Decided by Jess Haley, 2026-12-27 [rig file
+%   kinds state their role]; private/rigRoleOf): its reader's is the first
+%   recorded-signals kind, its navigator's the probe-map kind, its metadata
+%   readers' the stimulus-parameters kinds, as did2.convert.rigPlan places
+%   them. A device none of whose assertions states a role (migrated before
+%   the roles) is read by format: its reader's is the first in a
+%   recorded-data format, its navigator's the one in a probe list or
+%   stimulus trigger times format, its metadata readers' those in the
+%   NewStim stimulus record MAT layout (Proposed, not decided).
 %
 %   See also did2.convert.roundtrip.daqsystem, did2.convert.rigPlan.
 
@@ -52,10 +56,20 @@ if strcmp(className, 'daqsystem')
     end
     base = rebuildBase(dev);
     A = deviceAssertions(devId, bodies, ctx);
-    nav = pick(A, {'EMPTY:0000551', 'EMPTY:0000552', 'EMPTY:0000553'});
-    rdr = pick(A, {'EMPTY:0000549', 'openminds:contentTypes/application_vnd.spike2.sonpy.son', ...
-        'EMPTY:0000556'});
-    md = A(strcmp({A.node}, 'EMPTY:0000585'));
+    if any(~cellfun(@isempty, {A.role}))
+        % the roles the assertions state ([rig file kinds state their role]):
+        % rigPlan gives the reader's id to the recorded-signals kind, the
+        % navigator's to the probe-map kind, a metadata reader's to a
+        % stimulus-parameters kind
+        nav = pickRole(A, 'EMPTY:0000602');
+        rdr = pickRole(A, 'EMPTY:0000601');
+        md = A(strcmp({A.role}, 'EMPTY:0000603'));
+    else
+        nav = pick(A, {'EMPTY:0000551', 'EMPTY:0000552', 'EMPTY:0000553'});
+        rdr = pick(A, {'EMPTY:0000549', 'openminds:contentTypes/application_vnd.spike2.sonpy.son', ...
+            'EMPTY:0000556'});
+        md = A(strcmp({A.node}, 'EMPTY:0000585'));
+    end
     names = {'filenavigator_id', 'daqreader_id', 'daqmetadatareader_id'};
     values = {nav, rdr, ''};
     for j = 1:numel(md)
@@ -98,7 +112,7 @@ end
 
 function A = deviceAssertions(devId, bodies, ctx)
 % the device's "epoch file format" assertions, from BODIES and CTX: {id, node}
-A = struct('id', {}, 'node', {});
+A = struct('id', {}, 'node', {}, 'role', {});
 seen = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 cands = bodies;
 if ~isempty(ctx)
@@ -119,8 +133,14 @@ for j = 1:numel(cands)
     if isKey(seen, id); continue; end
     seen(id) = true;
     [~, value] = statementTerm(b);
-    A(end+1) = struct('id', id, 'node', value); %#ok<AGROW>
+    A(end+1) = struct('id', id, 'node', value, 'role', rigRoleOf(b)); %#ok<AGROW>
 end
+end
+
+function id = pickRole(A, roleNode)
+id = '';
+hit = find(strcmp({A.role}, roleNode), 1);
+if ~isempty(hit); id = A(hit).id; end
 end
 
 function id = pick(A, nodes)

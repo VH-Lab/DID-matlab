@@ -319,7 +319,11 @@ function testTwoProbesInOneFileShareItsBodyAndEachKeepsItsChannels(testCase)
 % file. Formats by extension: .rhd Binary format, .txt Textual format
 % ([text epoch files take their own format], Jess Haley, 2026-11-30: a .txt
 % file stays EDAM:format_2330; .csv and .tsv:
-% testTextEpochFilesTakeTheirOwnFormat).
+% testTextEpochFilesTakeTheirOwnFormat). The epoch's navigator (nav_1) is not
+% its rig's (nav_acqsys_f), so no rig file kind places these files and each
+% keeps the extension guess, reported ([a file takes its rig file kind's
+% format], Jess Haley, 2026-12-27; the files of a stated rig:
+% testAnEpochFileTakesItsRigFileKindsFormat).
 subj = subjectBody('spec_f', 'sess_f', 'L');
 elA  = elementBody('el_fa', 'sess_f', 'a', '1', 'n-trode', 1, 'spec_f');
 elB  = elementBody('el_fb', 'sess_f', 'b', '1', 'n-trode', 1, 'spec_f');
@@ -350,6 +354,55 @@ verifyEqual(testCase, sort(fmts), sort({'EDAM:format_2333', 'EDAM:format_2330'})
 ch1 = channelsOf(out, obs{1}); ch2 = channelsOf(out, obs{2});
 verifyNotEmpty(testCase, ch1); verifyNotEmpty(testCase, ch2);
 verifyNotEqual(testCase, double(ch1(1).numeric(:))', double(ch2(1).numeric(:))');
+end
+
+function testAnEpochFileTakesItsRigFileKindsFormat(testCase)
+% Decided by Jess Haley, 2026-12-27 [a file takes its rig file kind's format]
+% (did-schema docs/plans/did_v2_go_forward_class_audit.md): "every file body
+% of an epoch ... takes the format term of the rig file kind (epoch file
+% format assertion) whose pattern matched it ... No extension guessing for
+% epoch files ... in migration a file that cannot be placed under one kind is
+% listed in the migration report with its extension guess shown." INVERTED:
+% an Intan .rhd file was Binary format (EDAM:format_2333) and a probe-map
+% .txt file Textual format. The rig is withStatedRigParts' vhintan rig on the
+% epoch's own navigator (nav_1, ndi.file.navigator.epochdir: reference.txt,
+% .rhd, vhintan_channelgrouping.txt), so a file is matched by its last two
+% path parts. notes.dat matches no kind: it keeps the extension guess and is
+% reported, with the denominator (files inspected) first.
+subj = subjectBody('spec_k', 'sess_k', 'L');
+el   = elementBody('el_k', 'sess_k', 'a', '1', 'n-trode', 1, 'spec_k');
+daq  = daqsystemOnNavigator('acqsys_k', 'sess_k', 'intan1', 'nav_1');
+ing  = ingestedWithDeviceRows('ing_k', 'sess_k', 't0k', { ...
+    {'a', '1', 'n-trode', 'intan1:ai1-4', 'L'}}, ...
+    {'/data/t0k/t0k.rhd', '/data/t0k/vhintan_channelgrouping.txt', ...
+     '/data/t0k/reference.txt', '/data/t0k/notes.dat'});
+[out, rep] = decompose({sessionBody('sd_k', 'sess_k', 'ref'), subj, el, daq, ing});
+verifyEqual(testCase, rep.bodies_quarantined, 0);
+verifyEqual(testCase, rep.epoch_files_inspected, 4, 'the denominator: every file by location');
+verifyEqual(testCase, rep.epoch_files_format_of_kind, 3);
+verifyEqual(testCase, rep.epoch_files_no_kind_matched, 1);
+verifyEqual(testCase, rep.epoch_files_several_kinds, 0);
+verifyEqual(testCase, rep.epoch_files_no_rig_kinds, 0);
+want = containers.Map({'t0k.rhd', 'vhintan_channelgrouping.txt', 'reference.txt', 'notes.dat'}, ...
+    {'EMPTY:0000549', 'EMPTY:0000551', 'EMPTY:0000550', 'EDAM:format_2333'});
+bodies = bodiesOfClass(out, 'opaque_body');
+seen = {};
+for i = 1:numel(bodies)
+    loc = char(bodies{i}.files.file_info(1).locations.location);
+    [~, n, e] = fileparts(loc);
+    key = [n e];
+    if ~isKey(want, key); continue; end
+    seen{end+1} = key; %#ok<AGROW>
+    verifyEqual(testCase, char(did2.document.blockOf(bodies{i}, 'data_body').format.node), ...
+        want(key), key);
+end
+verifyEqual(testCase, sort(seen), sort(want.keys), 'every file has its body');
+assertTrue(testCase, isfield(out.summary.migration_notes, 'epoch_file_kind_not_placed'), ...
+    'the file placed under no kind is in the migration report');
+note = out.summary.migration_notes.epoch_file_kind_not_placed;
+verifyEqual(testCase, note.count, 1);
+verifyTrue(testCase, contains(note.details{1}, 'notes.dat'));
+verifyTrue(testCase, contains(note.details{1}, 'extension guess Binary format'));
 end
 
 function testTextEpochFilesTakeTheirOwnFormat(testCase)
