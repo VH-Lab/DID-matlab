@@ -884,7 +884,8 @@ end
 % RELATION ENDPOINT TYPES, a batch census (VH-Lab/DID-matlab#642): every
 % directed and undirected relation in the FINAL set, its child and parent (or
 % relata) looked up in the same set and checked against the did-schema
-% relation_bindings row (child_types / parent_types, relatum_types). REPORT
+% relation_bindings row (child_types / parent_types, relatum_types, or the
+% split <side>_entity_types / <side>_classes of did-schema#685). REPORT
 % ONLY: strictMode 'RelationEndpointTypes' (armed by default since [relation
 % endpoints checked on build], Jess Haley, 2026-12-15) refuses where
 % did2.build is handed the endpoints; this counts the whole final set.

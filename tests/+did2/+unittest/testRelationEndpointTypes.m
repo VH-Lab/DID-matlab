@@ -96,7 +96,8 @@ end
 
 function testUndirectedBuilderRefusesAViolatingRelationWhenArmed(testCase)
 % owl:sameAs relates entities (the checked-out schema's row: relatum_types
-% ['entity']); a chemical is not one
+% ['entity'], or relatum_classes ['entity'] once the columns are split,
+% did-schema#685); a chemical is not one
 did2.schema.cache.strictMode('RelationEndpointTypes', true);
 x = ent('x', 'COB:0000022', 'organism');
 z = nonEntity('z', 'chemical');

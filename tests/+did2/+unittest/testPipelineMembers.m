@@ -10,7 +10,8 @@ function tests = testPipelineMembers
 %   programs, and did2.validate.pipelineMembers counts the rule over a batch.
 %   Every document here is built by did2.build and validated against the
 %   loaded schema, so the builders accept a `member of` with a software
-%   parent (did-schema main 3d1aae9+, the binding row's parent_types).
+%   parent (did-schema main 3d1aae9+, the binding row's parent_types, or
+%   parent_entity_types once the columns are split, did-schema#685).
 %
 %   Run with:  results = runtests('did2.unittest.testPipelineMembers');
 
