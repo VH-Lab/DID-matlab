@@ -1033,8 +1033,11 @@ verifyEqual(testCase, numel(cond), 1);
 % [lightsheet level statistic is STATO statistic] (Jess Haley, 2026-12-02)
 verifyEqual(testCase, cond(1).variable.name, 'statistic');
 verifyEqual(testCase, cond(1).variable.node, 'STATO:0000039');
-verifyEqual(testCase, termName(cond(1).term), 'Maximum');
-verifyEqual(testCase, termNode(cond(1).term), 'NCIT:C25564', 'point 10');
+% [one term for maximum] (Decided by Jess Haley, 2026-12-27, did-schema
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#748): maximum is
+% STATO:0000151 'maximum observed value' (point 10 wrote NCIT:C25564 'Maximum')
+verifyEqual(testCase, termName(cond(1).term), 'maximum observed value');
+verifyEqual(testCase, termNode(cond(1).term), 'STATO:0000151', '[one term for maximum]');
 
 out = runJ(levelV1(1, 'mean', 'blosc-zstd', 4, 'manifest'));
 b = onlyBody(testCase, out);
@@ -1042,6 +1045,16 @@ cond = did2.document.blockOf(b, 'data_body').conditions;
 if iscell(cond); cond = cond{1}; end
 verifyEqual(testCase, termName(cond(1).term), 'Arithmetic Mean');
 verifyEqual(testCase, termNode(cond(1).term), 'NCIT:C53319', 'point 10');
+
+% [one term for maximum]: minimum is STATO:0000150 'minimum observed value'
+% (it was the name-only 'minimum')
+out = runJ(levelV1(1, 'min', 'blosc-zstd', 4, 'manifest'));
+verifyEqual(testCase, numel(out.quarantine), 0, reasonsOf(out));
+b = onlyBody(testCase, out);
+cond = did2.document.blockOf(b, 'data_body').conditions;
+if iscell(cond); cond = cond{1}; end
+verifyEqual(testCase, termName(cond(1).term), 'minimum observed value');
+verifyEqual(testCase, termNode(cond(1).term), 'STATO:0000150', '[one term for maximum]');
 end
 
 function testLevelZeroOfASingleReductionStoreIsStillTheMeasurement(testCase)
