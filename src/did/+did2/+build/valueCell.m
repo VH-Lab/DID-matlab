@@ -189,7 +189,12 @@ if isCell && isNew
     % in the new shape 'SourceValue' fills `source_numeric`
     requireDeclared('SourceValue', 'source_numeric', source, shapedNames, typeName);
 else
-    requireDeclared('SourceValue', 'source_value', source, names, typeName);
+    % [three renames finished] (Decided by Jess Haley, 2026-12-28, did-schema
+    % did_v2_go_forward_class_audit.md): a datetime's source text is
+    % `source_value` before the rename and `source_text` after; the name the
+    % loaded schema declares is written (did2.schema.slotName)
+    sourceName = did2.schema.slotName(typeName, 'source_value', names);
+    requireDeclared('SourceValue', sourceName, source, names, typeName);
 end
 requireDeclared('SourceUnit', 'source_unit', unit, names, typeName);
 requireDeclared('Approximate', 'approximate', approx, names, typeName);
@@ -222,7 +227,7 @@ for k = 1:n
         end
     end
     s.(canonName) = canon{k};
-    if ~isempty(source); s.source_value = pick(source, k); end
+    if ~isempty(source); s.(sourceName) = pick(source, k); end
     if ~isempty(unit);   s.source_unit  = pick(unit, k);   end
     a = [];
     if ~isempty(approx); a = pick(approx, k); end

@@ -48,7 +48,10 @@ function value = timeValue(options)
 %     'StartSourceValue', 'EndSourceValue'
 %                                         a datetime end's source text, as
 %                                         the source wrote it (need not be
-%                                         ISO: '5/2/19 2:30pm')
+%                                         ISO: '5/2/19 2:30pm'); written as
+%                                         `source_value`, or `source_text`
+%                                         where the loaded schema has renamed
+%                                         it ([three renames finished])
 %     'StartSourceUnit', 'EndSourceUnit'  a seconds end's source unit, as
 %                                         the schema declares it (a term
 %                                         {node, name} where it is one)
@@ -158,11 +161,16 @@ if ~isempty(wrong)
         '''%s%s'' belongs to a %s reading; the %s is a %s reading.', ...
         opt, wrong{1}, other{1}, lower(opt), kind);
 end
-slotOf = struct('Approximate', 'approximate', 'Tolerance', 'tolerance', ...
-    'SourceValue', 'source_value', 'SourceUnit', 'source_unit', ...
-    'SourceNumeric', 'source_numeric');
 declared = did2.build.timeSlots(kind, 'For', options.For, 'End', lower(opt), ...
     'SchemaCache', options.SchemaCache);
+% [three renames finished] (Decided by Jess Haley, 2026-12-28, did-schema
+% did_v2_go_forward_class_audit.md): a datetime cell's source text is
+% `source_value` before the rename and `source_text` after; the cell is
+% written with the name the loaded schema declares (did2.schema.slotName),
+% as timeSlots decides every other slot
+slotOf = struct('Approximate', 'approximate', 'Tolerance', 'tolerance', ...
+    'SourceValue', did2.schema.slotName('datetime', 'source_value', declared), ...
+    'SourceUnit', 'source_unit', 'SourceNumeric', 'source_numeric');
 for g = 1:numel(given)
     if ~any(strcmp(declared, slotOf.(given{g})))
         error('did2:build:undeclaredTimeSlot', ...
@@ -189,7 +197,7 @@ if ~isempty(approximate)
     c.approximate = logical(approximate);
 end
 if ~isempty(options.([opt 'SourceValue']))
-    c.source_value = char(options.([opt 'SourceValue']));
+    c.(slotOf.SourceValue) = char(options.([opt 'SourceValue']));
 end
 if ~isempty(options.([opt 'SourceUnit']))
     c.source_unit = options.([opt 'SourceUnit']);

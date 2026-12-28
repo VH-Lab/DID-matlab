@@ -320,7 +320,7 @@ else
 end
 
 % ---- the observation (the signal is in the per-level bodies) -----------------
-[datumType, sourceDatumType] = jDatumType(dataType);
+[datumType, sourceDatumType, statedOrder] = jDatumType(dataType);
 % [variable terms batch 1] (Decided by Jess Haley, 2026-11-19, did-schema
 % did_v2_go_forward_class_audit.md): the variable is AFO:AFR_0001916
 % "voltage", looked up by node, and the v1 `label` (the signal's own name,
@@ -406,7 +406,13 @@ for k = 1:numel(fileList)
     if numel(dims) > 1; orderOpt = {'DatumOrder', 'C'}; end
     % no method_id on a body: the filter is the observation's ([filter is on
     % the statement, not the body])
-    o = jOpts(preBody, orderOpt{:});
+    % BYTE ORDER ([an unstated byte order is a gap], Decided by Jess Haley,
+    % 2026-12-28, did-schema did_v2_go_forward_class_audit.md): the v1
+    % pyraview document does not state the byte order of its level files, so
+    % a multi-byte level leaves `byte_order` out and lists it as a gap of the
+    % body; no 'little' is assumed (jByteOrderGap)
+    gapOpt = jByteOrderGap(datumType, statedOrder);
+    o = jOpts(preBody, orderOpt{:}, gapOpt{:});
     b = did2.build.sampledBody(obsId, dims, 'Covariates', covs, o{:});
     b.files = struct('file_list', {fileList(k)});
     % THE LEVEL KEEPS ITS FILE INFO (Decided by Jess Haley, 2026-10-27
@@ -423,6 +429,9 @@ for k = 1:numel(fileList)
     end
     bodies{end+1} = b; %#ok<AGROW>
 end
+% rule `byte_order_multibyte` ([one consistency batch], Jess Haley,
+% 2026-12-27): the levels against the observation's data_type, counted
+jByteOrderCheck(preBody, obs, bodies(2:end));
 bodies{end+1} = anchor;
 if ~isempty(filterDoc)
     bodies{end+1} = filterDoc;

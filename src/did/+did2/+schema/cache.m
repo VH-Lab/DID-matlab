@@ -3476,8 +3476,9 @@ classdef cache < handle
                         continue;
                     end
                     subType = char(subDef.type);
+                    subList = isfield(subDef, 'mustBeScalar') && ~logical(subDef.mustBeScalar);
                     try
-                        obj.validateTypeShape(v, subType, subPath);
+                        obj.validateTypeShape(v, subType, subPath, subList);
                     catch err
                         error('did2:validation:quantityShape', ...
                             '%s (in a %s value cell)', err.message, typeName);
@@ -4001,7 +4002,8 @@ classdef cache < handle
                 qualifiedName = [qualifiedName '.logical'];
                 fieldType = 'boolean';
             end
-            obj.validateTypeShape(value, fieldType, qualifiedName);
+            isList = isfield(fieldDef, 'mustBeScalar') && ~logical(fieldDef.mustBeScalar);
+            obj.validateTypeShape(value, fieldType, qualifiedName, isList);
 
             mustBeScalar   = logical(fieldDef.mustBeScalar);
             mustNotHaveNaN = logical(fieldDef.mustNotHaveNaN);
@@ -4258,7 +4260,17 @@ classdef cache < handle
             end
         end
 
-        function validateTypeShape(~, value, fieldType, qualifiedName)
+        function validateTypeShape(~, value, fieldType, qualifiedName, isList)
+            % ISLIST (default false): the field is mustBeScalar false. A
+            % `char` list is a list of text, checked as `string` is: did-schema
+            % types its lists of text `char` with mustBeScalar false, as every
+            % other list is its primitive (Decided by Jess Haley, 2026-12-27
+            % [one consistency batch], did_v2_go_forward_class_audit.md; the
+            % 2026-12-27 v2 schema review's D7; VH-Lab/DID-matlab#750), and
+            % `string` until then. Both spellings accept the same values.
+            if nargin >= 5 && isList && strcmp(fieldType, 'char')
+                fieldType = 'string';
+            end
             switch fieldType
                 case {'char', 'did_uid', 'timestamp', 'date'}
                     if ~(ischar(value) || (isstring(value) && isscalar(value)))

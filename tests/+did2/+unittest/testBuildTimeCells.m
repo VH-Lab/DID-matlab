@@ -61,9 +61,14 @@ switch shape
         verifyEqual(testCase, sort(s), ...
             sort({'seconds', 'source_unit', 'source_numeric', 'approximate', 'tolerance'}), ...
             'a seconds end is a `time` cell');
-        verifyEqual(testCase, sort(d), ...
-            sort({'datetime', 'zone', 'source_value', 'approximate', 'tolerance'}), ...
-            'a date-time end is a `datetime` cell');
+        % [three renames finished] (Jess Haley, 2026-12-28): the source text
+        % is `source_value` before the rename and `source_text` after; the
+        % set is exact under either
+        verifyTrue(testCase, isequal(sort(d), ...
+            sort({'datetime', 'zone', 'source_value', 'approximate', 'tolerance'})) ...
+            || isequal(sort(d), ...
+            sort({'datetime', 'zone', 'source_text', 'approximate', 'tolerance'})), ...
+            ['a date-time end is a `datetime` cell; got ' strjoin(d, ', ')]);
 end
 verifyEqual(testCase, did2.build.timeSlots('datetime', 'End', 'end'), d, ...
     'the end declares what the start does');
@@ -88,9 +93,9 @@ switch endShape()
         verifyEqual(testCase, v.start.datetime, '2019-05-02T14:30', 'written as the source had it');
         verifyEqual(testCase, v.start.tolerance, struct('minus', 60, 'plus', 60));
         verifyTrue(testCase, v.start.approximate, 'a non-zero bound sets approximate');
-        verifyEqual(testCase, v.start.source_value, '5/2/19 2:30pm');
+        verifyEqual(testCase, did2.schema.slotOf(v.start, 'datetime', 'source_value'), '5/2/19 2:30pm');
         verifyEqual(testCase, v.end.tolerance, struct('minus', 60, 'plus', 60));
-        verifyEqual(testCase, v.end.source_value, '5/2/19 3:10pm');
+        verifyEqual(testCase, did2.schema.slotOf(v.end, 'datetime', 'source_value'), '5/2/19 3:10pm');
         verifyTrue(testCase, v.end.approximate);
 end
 end
@@ -199,10 +204,13 @@ function testTheInlineTimeWritesWhatTheInteractionDeclares(testCase)
 declared = did2.build.timeSlots('datetime', 'For', 'interaction');
 build = @() did2.build.timeValue('StartDatetime', '2019-05-02T14:30', ...
     'StartTolerance', [60 60], 'StartSourceValue', '5/2/19 2:30pm', 'For', 'interaction');
-if all(ismember({'tolerance', 'source_value', 'approximate'}, declared))
+if all(ismember({'tolerance', 'approximate'}, declared)) ...
+        && any(ismember({'source_value', 'source_text'}, declared))
     v = build();
     verifyEqual(testCase, v.start.tolerance, struct('minus', 60, 'plus', 60));
-    verifyEqual(testCase, v.start.source_value, '5/2/19 2:30pm');
+    verifyEqual(testCase, did2.schema.slotOf(v.start, 'datetime', 'source_value'), '5/2/19 2:30pm');
+    verifyTrue(testCase, isfield(v.start, did2.schema.slotName('datetime', 'source_value', declared)), ...
+        'the source text is written under the name the schema declares');
 else
     verifyError(testCase, build, 'did2:build:undeclaredTimeSlot');
 end
@@ -229,8 +237,11 @@ testCase.addTeardown(@() rmdir(tmp, 's'));
 giveInlineEndsTheLeafChoice(classFileIn(tmp, 'interaction'));
 did2.schema.cache.setSchemaPath(tmp);
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
-verifyEqual(testCase, sort(did2.build.timeSlots('datetime', 'For', 'interaction')), ...
-    sort({'datetime', 'zone', 'source_value', 'approximate', 'tolerance'}));
+inl = did2.build.timeSlots('datetime', 'For', 'interaction');
+verifyTrue(testCase, isequal(sort(inl), ...
+    sort({'datetime', 'zone', 'source_value', 'approximate', 'tolerance'})) ...
+    || isequal(sort(inl), ...
+    sort({'datetime', 'zone', 'source_text', 'approximate', 'tolerance'})), strjoin(inl, ', '));
 v = did2.build.timeValue('StartDatetime', '2019-05-02T14:30', ...
     'StartTolerance', [60 60], 'StartSourceValue', '5/2/19 2:30pm', 'For', 'interaction');
 obs = did2.build.statement('observation', did.ido.unique_id(), 'voltage', ...
@@ -243,7 +254,7 @@ if isfield(p, 'interaction'); p = p.interaction; end
 s = p.time_reference.value.start;
 verifyEqual(testCase, s.datetime, '2019-05-02T14:30');
 verifyEqual(testCase, s.tolerance, struct('minus', 60, 'plus', 60));
-verifyEqual(testCase, s.source_value, '5/2/19 2:30pm');
+verifyEqual(testCase, did2.schema.slotOf(s, 'datetime', 'source_value'), '5/2/19 2:30pm');
 verifyTrue(testCase, s.approximate);
 end
 

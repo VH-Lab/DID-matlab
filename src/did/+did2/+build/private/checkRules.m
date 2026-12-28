@@ -259,6 +259,20 @@ function checkRules(cache, className, doc, chain, written)
 %   with no inline time is refused. It lands here before did-schema declares
 %   it on `interaction` (siblings first).
 %
+%   byte_order_multibyte (Decided by Jess Haley, 2026-12-27 [one consistency
+%   batch], did-schema did_v2_go_forward_class_audit.md, the 2026-12-27 v2
+%   schema review's D10; VH-Lab/DID-matlab#750): a sampled_body whose owner's
+%   `data_type` is multi-byte states `byte_order`. The type is on the owner,
+%   not the body, so nothing is checked per body here; the rule is KNOWN (a
+%   schema that declares it builds) and the pair is checked by
+%   did2.build.checkByteOrderMultibyte(owner, bodies), run by a caller
+%   holding both. It lands here before did-schema declares it on sampled_body
+%   (siblings first). A multi-byte body whose source never states its byte
+%   order passes when the run's migration report lists `byte_order` as a gap
+%   of the body ([an unstated byte order is a gap], Jess Haley, 2026-12-28);
+%   a one-byte body that gives one is refused once the schema declares the
+%   rule.
+%
 %   (Schema rules ingredients_match_edges and ingredient_in_formulation, did-schema
 %   dose.json 2026-10-21: the first is checked; the second needs the formulation
 %   document and is left to a batch check, by name.)
@@ -530,6 +544,19 @@ for c = 1:numel(chain)
                 % fact of the ORIGIN document, which did2.build never has at
                 % hand. KNOWN, and left to the caller that holds it (a
                 % migrator, an import): did2.build.checkTimeOrigins(time, docs).
+                continue;
+            case 'byte_order_multibyte'
+                % Decided by Jess Haley, 2026-12-27 [one consistency batch]
+                % (did-schema did_v2_go_forward_class_audit.md; the 2026-12-27
+                % v2 schema review's D10; VH-Lab/DID-matlab#750): a
+                % sampled_body of a multi-byte `data_type` states its
+                % `byte_order`. The type is the OWNER's `data_type` (a
+                % sampled_body never repeats it, did-schema value.json), which
+                % did2.build never has at hand while building the body.
+                % KNOWN, and left to the caller holding the owner and its
+                % bodies: did2.build.checkByteOrderMultibyte(owner, bodies).
+                % It lands here before did-schema declares it on
+                % sampled_body (siblings first).
                 continue;
             otherwise
                 error('did2:build:unknownRule', ...

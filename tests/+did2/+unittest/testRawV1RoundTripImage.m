@@ -193,6 +193,53 @@ verifyTrue(testCase, any(strcmp('image.format', r.matched)), ...
 verifyTrue(testCase, any(strcmp('image.label', r.matched)), 'the label comes back');
 end
 
+function testAMultiByteImageListsItsUnstatedByteOrderAsAGap(testCase)
+% [an unstated byte order is a gap] (Decided by Jess Haley, 2026-12-28,
+% did-schema did_v2_go_forward_class_audit.md): a v1 image states its
+% data_type but never the byte order of its binary, so a multi-byte image's
+% body leaves `byte_order` out and the run's migration report lists it as a
+% gap of the body; rule `byte_order_multibyte` accepts it and the run counts
+% the body (note kind 'byte_order', the bodies checked first).
+% UNVERIFIED: written without MATLAB.
+v1 = imageDoc('im_u16', 'tiff');
+v1.imageStack_parameters.data_type = 'uint16';
+v1.imageStack_parameters.data_limits = [0 65535];
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine);
+body = [];
+for k = 1:numel(out.migrated)
+    if strcmp(out.migrated{k}.className(), 'sampled_body'); body = out.migrated{k}.toStruct(); end
+end
+assertNotEmpty(testCase, body);
+blk = did2.document.blockOf(body, 'sampled_body');
+if isempty(blk); blk = body; end
+verifyTrue(testCase, ~isfield(blk, 'byte_order') || isempty(blk.byte_order), ...
+    'no byte order is assumed');
+g = out.migration_report.gaps;
+mine = g(strcmp({g.document_id}, char(did2.document.idOf(body))));
+verifyEqual(testCase, sum(contains({mine.field}, 'byte_order')), 1, ...
+    'the body lists its byte order as a gap');
+n = out.summary.migration_notes;
+assertTrue(testCase, isfield(n, 'byte_order'), 'the body checked is counted');
+c = did2.convert.byteOrderCounts(n.byte_order);
+verifyEqual(testCase, c.bodies_checked, 1);
+verifyEqual(testCase, c.gap_listed, 1);
+end
+
+function testAOneByteImageListsNoByteOrderGap(testCase)
+% uint8 is one byte per datum: no byte order, and no gap for it
+v1 = imageDoc('im_u8', 'tiff');
+out = runRaw(v1);
+verifyEmpty(testCase, out.quarantine);
+g = out.migration_report.gaps;
+verifyFalse(testCase, ~isempty(g) && any(contains({g.field}, 'byte_order')), ...
+    'a one-byte image lists no byte order gap');
+n = out.summary.migration_notes;
+assertTrue(testCase, isfield(n, 'byte_order'));
+c = did2.convert.byteOrderCounts(n.byte_order);
+verifyEqual(testCase, [c.bodies_checked, c.single_byte_none, c.gap_listed], [1 1 0]);
+end
+
 function testAnImageWhoseLabelSaysItIsDerivedIsCarried(testCase)
 % Code audit batch 1 (C16) (Jess Haley, 2026-11-26): a v1 image whose own
 % `image.label` says it is derived is carried whole as v1, untouched; the

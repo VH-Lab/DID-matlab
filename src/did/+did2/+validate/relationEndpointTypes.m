@@ -35,6 +35,17 @@ function res = relationEndpointTypes(relation, endpoints, opts)
 %                              name (`term`, `method`, `formulation`, ...)
 %   An empty list leaves that end unconstrained.
 %
+%   THE SPLIT COLUMNS (D1, did2.validate.relationEndpointRules): a row may
+%   also give, per side, `<side>_entity_types` (entity types by handle,
+%   matched only against an entity's `type`, by node: the registry's
+%   entity_type_bindings row of that handle or label, else
+%   did2.build.vocabulary('entity_type', HANDLE)) and `<side>_classes`
+%   (classes, matched only against the endpoint's class chain; `entity` is
+%   any entity). An endpoint is allowed when any of the side's lists allows
+%   it; a side is unconstrained only when all of them are empty. Messages
+%   and `violations.allowed` list them together, the class list's entries
+%   as they are and the entity types after them.
+%
 %   RES fields:
 %     status          'no_row'         not a directed or undirected relation
 %                                      the registry has a row for (also when
@@ -106,20 +117,19 @@ end
 lookup = endpointLookup(endpoints);
 missing = false;
 if res.directed
-    sides = {'child', 'child_id', row.child_types; 'parent', 'parent_id', row.parent_types};
-    if isempty(row.child_types) && isempty(row.parent_types)
-        res.status = 'unconstrained';
-    end
+    sides = {'child', 'child_id', sideSpec(row, 'child'); ...
+             'parent', 'parent_id', sideSpec(row, 'parent')};
 else
-    sides = {'relatum', 'relatum_id', row.relatum_types};
-    if isempty(row.relatum_types)
-        res.status = 'unconstrained';
-    end
+    sides = {'relatum', 'relatum_id', sideSpec(row, 'relatum')};
+end
+if all(cellfun(@(x) isempty(x.all), sides(:, 3)))
+    res.status = 'unconstrained';
 end
 types = cell(1, size(sides, 1));   % per side, the endpoint types
 for s = 1:size(sides, 1)
     ids = edgeIds(rel, sides{s, 2});
-    allowed = sides{s, 3};
+    spec = sides{s, 3};
+    allowed = spec.all;
     types{s} = {};
     if isempty(ids)
         types{s} = {'(none)'};
@@ -135,7 +145,7 @@ for s = 1:size(sides, 1)
         ep = lookup(ids{i});
         ty = typeLabel(ep, rules);
         types{s}{end+1} = ty;
-        if ~isempty(allowed) && ~isAllowed(ep, allowed, rules)
+        if ~isempty(allowed) && ~isAllowedBySpec(ep, spec, rules)
             res.violations(end+1) = struct('role', sides{s, 1}, 'id', ids{i}, ...
                 'type', ty, 'allowed', {allowed});
         end
@@ -161,12 +171,12 @@ if ~isempty(res.violations)
             'parent types [%s]'], termText(res.relation), cls, did2.document.idOf(rel), ...
             strjoin(edgeIds(rel, 'child_id'), ', '), res.child_type, ...
             strjoin(edgeIds(rel, 'parent_id'), ', '), res.parent_type, ...
-            listText(row.child_types), listText(row.parent_types));
+            listText(sides{1, 3}.all), listText(sides{2, 3}.all));
     else
         res.message = sprintf(['relation %s (%s) %s: relata [%s] of types [%s]; ' ...
             'the binding allows relatum types [%s]'], termText(res.relation), cls, ...
             did2.document.idOf(rel), strjoin(edgeIds(rel, 'relatum_id'), ', '), ...
-            strjoin(res.relatum_types, ', '), listText(row.relatum_types));
+            strjoin(res.relatum_types, ', '), listText(sides{1, 3}.all));
     end
 elseif missing
     res.status = 'endpoint_missing';
@@ -225,7 +235,10 @@ for k = 1:numel(rules.rows)
     if ~strcmp(r.class, cls)
         continue;
     end
-    if (~isempty(n) && strcmp(r.node, n)) || (isempty(n) && ~isempty(m) && strcmp(r.name, m))
+    % a node-less relation's name may be the row's label or, once the row
+    % has one, its handle ([one consistency batch] D1)
+    if (~isempty(n) && strcmp(r.node, n)) || (isempty(n) && ~isempty(m) ...
+            && (strcmp(r.name, m) || (isfield(r, 'handle') && strcmp(r.handle, m))))
         row = r;
         return;
     end
@@ -297,6 +310,71 @@ elseif ~isempty(tnode)
     ty = tnode;
 else
     ty = '(untyped entity)';
+end
+end
+
+function spec = sideSpec(row, side)
+% one side's allowed lists: the old mixed list, the split entity-type and
+% class lists ({} where the row has no such column), and all of them together
+% for messages (D1)
+spec = struct('types', {fieldList(row, [side '_types'])}, ...
+    'entity_types', {fieldList(row, [side '_entity_types'])}, ...
+    'classes', {fieldList(row, [side '_classes'])});
+spec.all = [spec.types, spec.classes, spec.entity_types];
+end
+
+function list = fieldList(row, f)
+list = {};
+if isfield(row, f) && ~isempty(row.(f))
+    list = reshape(cellstr(row.(f)), 1, []);
+end
+end
+
+function tf = isAllowedBySpec(ep, spec, rules)
+tf = isAllowed(ep, spec.types, rules) ...
+    || entityTypeAllowed(ep, spec.entity_types, rules) ...
+    || classAllowed(ep, spec.classes);
+end
+
+function tf = entityTypeAllowed(ep, allowed, rules)
+% an entity whose `type` is one of ALLOWED (handles or labels), by node; a
+% type with no node anywhere is compared by name, ignoring case
+tf = false;
+if isempty(allowed); return; end
+[isEnt, tnode, tname] = entityType(ep);
+if ~isEnt; return; end
+for k = 1:numel(allowed)
+    a = lower(strtrim(allowed{k}));
+    want = '';
+    if isKey(rules.type_node, a)
+        want = rules.type_node(a);
+    else
+        try
+            want = lower(char(did2.build.vocabulary('entity_type', a)));
+        catch
+            want = '';
+        end
+    end
+    if ~isempty(tnode) && ~isempty(want)
+        if strcmp(tnode, want); tf = true; return; end
+    elseif strcmpi(tname, a) || strcmpi(strrep(tname, ' ', '_'), a)
+        tf = true;
+        return;
+    end
+end
+end
+
+function tf = classAllowed(ep, allowed)
+% an endpoint whose class chain names one of ALLOWED; `entity` is any entity
+tf = false;
+if isempty(allowed); return; end
+chain = chainOf(ep);
+for k = 1:numel(allowed)
+    a = lower(strtrim(allowed{k}));
+    if any(strcmpi(chain, a))
+        tf = true;
+        return;
+    end
 end
 end
 

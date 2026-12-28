@@ -529,6 +529,16 @@ if schemaDeclaresRule('receptive_field_calculation', 'receptive_field_planes')
     did2.build.checkReceptiveFieldPlanes(leaf, bodies);
     did2.build.checkReceptiveFieldPlanes(pValue, bodies);
 end
+% rule `byte_order_multibyte` ([one consistency batch], Jess Haley,
+% 2026-12-27) and [an unstated byte order is a gap] (Jess Haley, 2026-12-28):
+% each plane's bytes are the v1 ngrid file, whose byte order v1 does not
+% state, so jNgridBody lists it as a gap of a multi-byte plane; checked here,
+% where both statements and their planes are held, and counted. Only the
+% plane bodies are handed in: the hartley numbers and the windowed spike
+% times are sampled bodies of the first statement whose values are their
+% covariates, with no v1 binary behind them (open with VH-Lab/DID-matlab#750).
+jByteOrderCheck(preBody, leaf, planeBodies);
+jByteOrderCheck(preBody, pValue, planeBodies);
 end
 
 function tf = schemaDeclaresRule(className, ruleName)

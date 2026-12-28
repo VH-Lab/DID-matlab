@@ -197,7 +197,191 @@ verifyError(testCase, ...
     'did2:validation:relationEndpointType');
 end
 
+% ===================== a handle column (D1) =================================
+% Decided by Jess Haley, 2026-12-27 [one consistency batch] (did-schema
+% did_v2_go_forward_class_audit.md; the 2026-12-27 v2 schema review's D1;
+% VH-Lab/DID-matlab#750): did-schema gives entity_type_bindings and
+% relation_bindings a `handle` column. DID-matlab reads it first (siblings
+% first), so the tables can then change.
+
+function testARowWithNoHandleReadsAsBefore(testCase)
+% the stub has no handle column: every row's handle is ''
+rules = did2.validate.relationEndpointRules(stubCache());
+verifyNotEmpty(testCase, rules.rows);
+verifyTrue(testCase, all(cellfun(@isempty, {rules.rows.handle})));
+verifyEqual(testCase, sort(rules.type_node.keys()), ...
+    sort({'session', 'data set', 'study', 'protocol', 'organism', 'person'}));
+end
+
+function testATypeListNamingAHandleMatchesByNode(testCase)
+% a parent list naming the type by its handle ('dataset'), on a registry
+% whose entity row has that handle, matches the Data Set by node
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+c = handleCache({'session'}, {'dataset'});
+sess = ent('s1', 'NCIT:C67447', 'Session');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r1', 's1', 'd1', 'schema:isPartOf', 'isPartOf');
+did2.build.checkRelationEndpoints(rel, {sess, ds}, 'SchemaCache', c);
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'conforming');
+% the type is still reported in the registry's own spelling
+verifyEqual(testCase, r.type_pair, 'Session -> Data Set');
+end
+
+function testAHandleStillRefusesAnotherType(testCase)
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+c = handleCache({'session'}, {'dataset'});
+e1 = ent('e1', 'EMPTY:0000999', 'recording epoch');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r1', 'e1', 'd1', 'schema:isPartOf', 'isPartOf');
+verifyError(testCase, ...
+    @() did2.build.checkRelationEndpoints(rel, {e1, ds}, 'SchemaCache', c), ...
+    'did2:validation:relationEndpointType');
+end
+
+function testANodelessRelationNamedByItsHandleFindsItsRow(testCase)
+% a relation stored with no node and its handle as name ('included_in')
+% finds the row whose `handle` is that
+c = handleCache({'Session'}, {'Data Set'});
+sess = ent('s1', 'NCIT:C67447', 'Session');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r1', 's1', 'd1', '', 'included_in');
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'conforming');
+% without the handle column it has no row, as before
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', stubCache());
+verifyEqual(testCase, r.status, 'no_row');
+end
+
 % ===================== the census ===========================================
+
+% ===================== the split columns (D1) ==============================
+% Decided by Jess Haley, 2026-12-27 [one consistency batch] (the 2026-12-27 v2
+% schema review's D1; VH-Lab/DID-matlab#750); the column names
+% `<side>_entity_types` / `<side>_classes`, with entity types listed by
+% handle, are the builder's choice of 2026-12-28. Both the old `<side>_types`
+% and the split columns are read while the schema switches.
+% UNVERIFIED: written without MATLAB.
+
+function testTheSplitEntityTypeColumnsAreRead(testCase)
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+c = splitCache({'session'}, {}, {'dataset'}, {});
+sess = ent('s1', 'NCIT:C67447', 'Session');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r1', 's1', 'd1', 'schema:isPartOf', 'isPartOf');
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'conforming');
+did2.build.checkRelationEndpoints(rel, {sess, ds}, 'SchemaCache', c);
+% another entity type is refused, and the message lists the split column
+org = ent('o1', 'COB:0000022', 'organism');
+bad = directed('r2', 'o1', 'd1', 'schema:isPartOf', 'isPartOf');
+r = did2.validate.relationEndpointTypes(bad, {org, ds}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'violating');
+verifySubstring(testCase, r.message, 'session');
+verifyEqual(testCase, r.violations(1).allowed, {'session'});
+verifyError(testCase, @() did2.build.checkRelationEndpoints(bad, {org, ds}, 'SchemaCache', c), ...
+    'did2:validation:relationEndpointType');
+end
+
+function testAnEntityTypeEntryMatchesOnlyAnEntity(testCase)
+% `protocol` in the entity-type column is an entity's type, never a class:
+% a document of class `protocol` that is not an entity is refused; in the
+% class column it is the class, and is allowed
+p = nonEntity('p', 'protocol');
+pr = ent('pr', 'OBI:0000272', 'protocol');
+rel = directed('r1', 'p', 'pr', 'schema:subjectOf', 'subjectOf');
+asType = splitCache3({'protocol'}, {}, {}, {});
+r = did2.validate.relationEndpointTypes(rel, {p, pr}, 'SchemaCache', asType);
+verifyEqual(testCase, r.status, 'violating');
+asClass = splitCache3({}, {'protocol'}, {}, {});
+r = did2.validate.relationEndpointTypes(rel, {p, pr}, 'SchemaCache', asClass);
+verifyEqual(testCase, r.status, 'conforming');
+end
+
+function testAClassEntryMatchesOnlyTheChain(testCase)
+% `protocol` in the class column is not an entity of type protocol
+pr = ent('pr', 'OBI:0000272', 'protocol');
+pub = ent('pub', 'NCIT:C25190', 'Person');
+rel = directed('r1', 'pr', 'pub', 'schema:subjectOf', 'subjectOf');
+r = did2.validate.relationEndpointTypes(rel, {pr, pub}, ...
+    'SchemaCache', splitCache3({}, {'protocol'}, {}, {}));
+verifyEqual(testCase, r.status, 'violating');
+% `entity` in the class column is any entity
+r = did2.validate.relationEndpointTypes(rel, {pr, pub}, ...
+    'SchemaCache', splitCache3({}, {'entity'}, {}, {}));
+verifyEqual(testCase, r.status, 'conforming');
+end
+
+function testAHandleTheRegistryRowsLackIsReadFromTheVocabulary(testCase)
+% the stub's entity rows carry labels only ('Data Set'): `dataset` is read
+% through did2.build.vocabulary('entity_type', 'dataset'), by node
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+sess = ent('s1', 'NCIT:C67447', 'Session');
+rel = directed('r1', 's1', 'd1', 'schema:isPartOf', 'isPartOf');
+c = stubCache();
+rb = c.bindingRegistry.relation_bindings;
+rb{1}.child_types = [];
+rb{1}.parent_types = [];
+rb{1}.parent_entity_types = {'dataset'};
+c.bindingRegistry.relation_bindings = rb;
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'conforming');
+other = ent('d2', 'NCIT:C63536', 'Study');
+rel2 = directed('r2', 's1', 'd2', 'schema:isPartOf', 'isPartOf');
+r = did2.validate.relationEndpointTypes(rel2, {sess, other}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'violating');
+end
+
+function testTheOldAndTheSplitColumnsAreReadTogether(testCase)
+% a row mid-switch: the old list allows Study, the split column session
+c = stubCache();
+rb = c.bindingRegistry.relation_bindings;
+rb{1}.child_types = {'Study'};
+rb{1}.parent_types = [];
+rb{1}.child_entity_types = {'session'};
+c.bindingRegistry.relation_bindings = rb;
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+for e = {ent('s1', 'NCIT:C67447', 'Session'), ent('s1', 'NCIT:C63536', 'Study')}
+    rel = directed('r1', 's1', 'd1', 'schema:isPartOf', 'isPartOf');
+    r = did2.validate.relationEndpointTypes(rel, {e{1}, ds}, 'SchemaCache', c);
+    verifyEqual(testCase, r.status, 'conforming', r.type_pair);
+end
+org = ent('s1', 'COB:0000022', 'organism');
+r = did2.validate.relationEndpointTypes(directed('r1', 's1', 'd1', 'schema:isPartOf', ...
+    'isPartOf'), {org, ds}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'violating');
+verifyEqual(testCase, r.violations(1).allowed, {'Study', 'session'});
+end
+
+function testASideIsUnconstrainedOnlyWhenEveryListIsEmpty(testCase)
+c = splitCache({}, {}, {}, {});
+sess = ent('s1', 'NCIT:C67447', 'Session');
+org = ent('o1', 'COB:0000022', 'organism');
+rel = directed('r1', 'o1', 's1', 'schema:isPartOf', 'isPartOf');
+r = did2.validate.relationEndpointTypes(rel, {org, sess}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'unconstrained');
+c = splitCache({}, {'entity'}, {}, {});
+r = did2.validate.relationEndpointTypes(rel, {org, sess}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'conforming');
+end
+
+function testTheUndirectedSplitColumnsAreRead(testCase)
+c = stubCache();
+rb = c.bindingRegistry.relation_bindings;
+rb{4}.relatum_types = [];
+rb{4}.relatum_entity_types = {'organism'};
+c.bindingRegistry.relation_bindings = rb;
+x = ent('x', 'COB:0000022', 'organism');
+y = ent('y', 'COB:0000022', 'organism');
+z = ent('z', 'NCIT:C25190', 'Person');
+r = did2.validate.relationEndpointTypes(undirected('u1', {'x', 'y'}, 'owl:sameAs', 'sameAs'), ...
+    {x, y}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'conforming');
+r = did2.validate.relationEndpointTypes(undirected('u2', {'x', 'z'}, 'owl:sameAs', 'sameAs'), ...
+    {x, z}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'violating');
+verifySubstring(testCase, r.message, 'organism');
+end
 
 function testCensusCountsByRelationAndTypePairDenominatorFirst(testCase)
 % REPORT ONLY: it counts with the switch armed or not and raises nothing.
@@ -264,6 +448,51 @@ et = struct('type', {'Session', 'Data Set', 'Study', 'protocol', 'organism', 'Pe
              'COB:0000022', 'NCIT:C25190'});
 c = struct('bindingRegistry', struct('relation_bindings', {rb}, ...
     'entity_type_bindings', et));
+end
+
+function c = splitCache(childEnt, childCls, parentEnt, parentCls)
+% the stub registry with the handle column (handleCache), its isPartOf row
+% giving only the split columns ([] in the old ones)
+c = handleCache({}, {});
+rb = c.bindingRegistry.relation_bindings;
+rb{1}.child_types = [];
+rb{1}.parent_types = [];
+rb{1}.child_entity_types = childEnt;
+rb{1}.child_classes = childCls;
+rb{1}.parent_entity_types = parentEnt;
+rb{1}.parent_classes = parentCls;
+c.bindingRegistry.relation_bindings = rb;
+end
+
+function c = splitCache3(childEnt, childCls, parentEnt, parentCls)
+% as splitCache, on the subjectOf row (the stub's third)
+c = handleCache({}, {});
+rb = c.bindingRegistry.relation_bindings;
+rb{3}.child_types = [];
+rb{3}.parent_types = [];
+rb{3}.child_entity_types = childEnt;
+rb{3}.child_classes = childCls;
+rb{3}.parent_entity_types = parentEnt;
+rb{3}.parent_classes = parentCls;
+c.bindingRegistry.relation_bindings = rb;
+end
+
+function c = handleCache(childTypes, parentTypes)
+% the stub registry with a `handle` column on the isPartOf row and on every
+% entity type row (the did2.build.vocabulary handles), its isPartOf row
+% allowing CHILDTYPES -> PARENTTYPES
+c = stubCache();
+rb = c.bindingRegistry.relation_bindings;
+rb{1}.handle = 'included_in';
+rb{1}.child_types = childTypes(:);
+rb{1}.parent_types = parentTypes(:);
+c.bindingRegistry.relation_bindings = rb;
+et = c.bindingRegistry.entity_type_bindings;
+handles = {'session', 'dataset', 'study', 'protocol', 'organism', 'person'};
+for k = 1:numel(et)
+    et(k).handle = handles{k};
+end
+c.bindingRegistry.entity_type_bindings = et;
 end
 
 function [rel, ends] = epochIsPartOfSession()
