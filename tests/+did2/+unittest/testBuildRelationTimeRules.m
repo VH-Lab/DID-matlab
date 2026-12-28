@@ -32,8 +32,8 @@ function tests = testBuildRelationTimeRules
 %                                   `origin_relation`, or one with neither and
 %                                   an `origin_relation`
 %     clock_owner_with_inline_time  a `clock_owner_id` with no inline time
-%                                   (the rule NAME is Proposed (not decided),
-%                                   as on `interaction`)
+%                                   (its name kept by Jess Haley, 2026-12-11
+%                                   [rule and keyword names kept])
 %
 %   interaction_has_time and assertion_no_time are not declared on a
 %   relation: a relation may be timeless (part_of), so a relation with no
