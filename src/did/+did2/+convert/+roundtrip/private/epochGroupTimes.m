@@ -5,7 +5,8 @@ function ids = epochGroupTimes(ctx, epochId)
 %   the batch context CTX framed by a group entity that EPOCHID is `member_of`
 %   (RO:0002350). [a wiring names its epoch group through its time] and [one
 %   epoch group per distinct epoch set] (Decided by Jess Haley, 2026-12-02;
-%   DID-matlab #484 W1, W2): a wiring recorded once for several epochs is timed
+%   DID-matlab #484 W1, W2; since 2026-12-27 [one epoch group per rig setup],
+%   one group per rig setup): a wiring recorded once for several epochs is timed
 %   by such a time, so a reader looking for an epoch's wirings looks through
 %   these times as well as the epoch's own anchor. {} when there are none
 %   (today's schema, or a wiring held for one epoch).
