@@ -98,6 +98,15 @@ function out = reportNote(action, arg2, arg3, arg4)
 %   did2:convert:reportNote:truncateBeforeMark rather than miscount.
 %
 %   KINDS IN USE:
+%     byte_order      ONE note per sampled body of a v1 binary checked for rule
+%                     `byte_order_multibyte` (+migrators_j/private/
+%                     jByteOrderCheck: hartley_calc, image_stack,
+%                     ontology_image, pyraview); DETAIL is the outcome
+%                     ('stated', 'gap_listed', 'single_byte_none',
+%                     'single_byte_stated', 'not_checked'). [an unstated byte
+%                     order is a gap] (Jess Haley, 2026-12-28);
+%                     did2.convert.byteOrderCounts. The count is the
+%                     denominator.
 %     carried_as_v1   a v1 document the generic stage could place only in part,
 %                     so it was returned UNCHANGED and is carried whole as v1
 %                     (pass 1 records it as a passthrough; ndi.migrate.local

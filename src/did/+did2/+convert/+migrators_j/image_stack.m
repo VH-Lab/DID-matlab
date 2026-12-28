@@ -510,7 +510,7 @@ else
     timeOpt = {'TimeReferenceIds', {did2.document.idOf(anchor)}};
     anchorBodies = {anchor};
 end
-[datumType, sourceDatumType] = jDatumType(dataType);
+[datumType, sourceDatumType, statedOrder] = jDatumType(dataType);
 extra = {};
 software = {};
 % the statement's notes: an imageStack's `label`; for a v1 `image`, its own
@@ -588,9 +588,17 @@ stackName = jBaseName(preBody);
 if ~isempty(stackName)
     o = [o, {'Notes', stackName}];
 end
+% BYTE ORDER ([an unstated byte order is a gap], Decided by Jess Haley,
+% 2026-12-28, did-schema did_v2_go_forward_class_audit.md): the v1 imageStack
+% and image documents do not state the byte order of their binary, so a
+% multi-byte stack leaves `byte_order` out and lists it as a gap of the body;
+% no 'little' is assumed (jByteOrderGap). Rule `byte_order_multibyte` is
+% checked here, where the observation and its body are both held, and counted.
+o = [o, jByteOrderGap(datumType, statedOrder)];
 body = did2.build.sampledBody(stackId, dims, 'Covariates', covs, o{:});
 if isfield(preBody, 'files'); body.files = preBody.files; end
 if isfield(preBody, 'file');  body.file  = preBody.file;  end
+jByteOrderCheck(preBody, obs, {body});
 bodies = [{obs, body}, anchorBodies, software];
 end
 

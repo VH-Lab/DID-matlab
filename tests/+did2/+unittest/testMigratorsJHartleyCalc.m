@@ -395,6 +395,50 @@ for k = 1:numel(planes)
 end
 end
 
+function testEachPlaneListsItsUnstatedByteOrderAsAGap(testCase)
+% [an unstated byte order is a gap] (Decided by Jess Haley, 2026-12-28,
+% did-schema did_v2_go_forward_class_audit.md): the planes are float64 (a
+% multi-byte type) and v1 does not state their byte order, so each plane
+% leaves `byte_order` out (above) AND the run's migration report lists it as
+% a gap of that plane, with a reason; rule `byte_order_multibyte` accepts the
+% listed gap for both statements, and each plane is counted once per owner
+% check (kind 'byte_order', outcome 'gap_listed').
+% UNVERIFIED: written without MATLAB.
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
+did2.convert.reportNote('reset');
+testCase.addTeardown(@() did2.convert.reportNote('reset'));
+out = hartleyOut();
+leaves = allOf(out, 'receptive_field_calculation');
+planes = planeBodies(out);
+assertEqual(testCase, numel(planes), 2);
+for k = 1:numel(planes)
+    fields = did2.schema.reportedGaps(planes{k});
+    verifyTrue(testCase, any(strcmp(fields, 'byte_order') ...
+        | strcmp(fields, 'sampled_body.byte_order')), ...
+        sprintf('plane %d: byte_order is not listed as a gap (listed: %s)', k, strjoin(fields, ', ')));
+    g = did2.convert.migrationReport('gaps', char(did2.document.idOf(planes{k})));
+    hit = g(contains({g.field}, 'byte_order'));
+    verifyNumElements(testCase, hit, 1);
+    if ~isempty(hit)
+        verifyNotEmpty(testCase, strtrim(hit(1).reason), 'the gap gives a reason');
+    end
+end
+% the pair check, as the migrator ran it, passes for both statements
+for k = 1:numel(leaves)
+    r = did2.build.checkByteOrderMultibyte(leaves{k}, planes);
+    verifyEqual(testCase, r.bodies_inspected, 1, 'one plane per statement');
+    verifyEqual(testCase, r.gap_listed, 1);
+end
+n = did2.convert.reportNote('collect');
+assertTrue(testCase, isfield(n, 'byte_order'), 'the planes checked are counted');
+c = did2.convert.byteOrderCounts(n.byte_order);
+verifyEqual(testCase, c.bodies_checked, 2, 'the denominator: one plane per statement');
+verifyEqual(testCase, c.gap_listed, 2);
+verifyEqual(testCase, c.stated + c.single_byte_none + c.single_byte_stated + ...
+    c.not_checked + c.no_detail + c.unread, 0);
+end
+
 function testEveryBodyIsBoundToTheCalculationByItsOwnerEdge(testCase)
 % `owner_id` is the ONE required edge on a body (`statement` before #88), and
 % it is what makes the volume findable from the subject side.

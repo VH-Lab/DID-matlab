@@ -490,7 +490,7 @@ end
 if isnumeric(clusterIndex) && isscalar(clusterIndex) && isfinite(clusterIndex)
     bodies{end+1} = jStatement(preBody, 'calculation', neuronId, ...
         did2.convert.registeredTerm('AFO:AFR_0003339', 'cluster identifier'), ...
-        struct('name', sprintf('%d', round(double(clusterIndex)))), ...
+        struct(labelSlot(), sprintf('%d', round(double(clusterIndex)))), ...
         calcOpt{:}, idOpt{:}, 'ValueKind', 'label');
     nCalc = nCalc + 1;
     idOpt = {};
@@ -502,7 +502,7 @@ qualityLabel = getField(blk, 'quality_label');
 if (ischar(qualityLabel) || isstring(qualityLabel)) && ~isempty(strtrim(char(qualityLabel)))
     bodies{end+1} = jStatement(preBody, 'calculation', neuronId, ...
         unitIsolationQuality(), ...
-        struct('name', strtrim(char(qualityLabel))), ...
+        struct(labelSlot(), strtrim(char(qualityLabel))), ...
         calcOpt{:}, idOpt{:}, 'ValueKind', 'label');
     nCalc = nCalc + 1;
     idOpt = {};
@@ -857,4 +857,12 @@ if isfield(bodyStruct, 'base') && isstruct(bodyStruct.base) ...
         && isfield(bodyStruct.base, name) && ~isempty(bodyStruct.base.(name))
     v = bodyStruct.base.(name);
 end
+end
+
+function name = labelSlot()
+%LABELSLOT The field a `label` cell writes its text in: `name` before
+%   [three renames finished] (Decided by Jess Haley, 2026-12-28, did-schema
+%   did_v2_go_forward_class_audit.md: label.name -> label.label), `label`
+%   after; the one the loaded schema declares (did2.schema.slotName).
+name = did2.schema.slotName('label', 'name', did2.build.cellSlotNames('label'));
 end

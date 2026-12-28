@@ -2254,6 +2254,7 @@ printDimensionTerms(result);
 printStimulusControlEdges(result);
 printTuningResponseVariable(result);
 printTuningAxisNaming(result);
+printByteOrder(result);
 printTuningFitModels(result);
 printMigrationNotes(result);
 printLegacyNdiDocument(result);
@@ -2437,6 +2438,27 @@ fprintf('  tuning fits by model: %d fit(s) written with a model row\n', n.count)
 for k = 1:numel(n.distinct_details)
     fprintf('    %-45s %d\n', n.distinct_details{k}, n.distinct_detail_counts(k));
 end
+end
+
+function printByteOrder(result)
+%PRINTBYTEORDER Rule `byte_order_multibyte` ([one consistency batch], Jess
+%   Haley, 2026-12-27) and [an unstated byte order is a gap] (Jess Haley,
+%   2026-12-28, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
+%   sampled bodies of v1 binaries checked (one 'byte_order' note each,
+%   did2.convert.byteOrderCounts), DENOMINATOR FIRST, then how many state
+%   their byte order and how many list it as a gap. No note at all reads
+%   "not measured", never 0.
+if ~isfield(result.summary, 'migration_notes') ...
+        || ~isfield(result.summary.migration_notes, 'byte_order')
+    fprintf('  byte order: not measured (no sampled body of a v1 binary checked)\n');
+    return;
+end
+c = did2.convert.byteOrderCounts(result.summary.migration_notes.byte_order);
+fprintf(['  byte order: %d sampled body(ies) checked; multi-byte, stated: %d; ' ...
+    'multi-byte, listed as a gap: %d; one-byte, none: %d; one-byte, stated: %d; ' ...
+    'owner states no data type: %d; no reason recorded: %d; unread: %d\n'], ...
+    c.bodies_checked, c.stated, c.gap_listed, c.single_byte_none, ...
+    c.single_byte_stated, c.not_checked, c.no_detail, c.unread);
 end
 
 function printTuningAxisNaming(result)

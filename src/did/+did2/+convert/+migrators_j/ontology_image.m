@@ -497,6 +497,10 @@ imgObs = jStatement(preBody, 'observation', subjectId, ...
     'DataBody', true, 'DatumType', dataType, 'SourceDatumType', sourceDataType, ...
     'Conditions', cond, ...
     'TimeReferenceIds', {did2.document.idOf(anchor)}, 'Id', imgId);
+% rule `byte_order_multibyte` ([one consistency batch], Jess Haley,
+% 2026-12-27): jNgridBody lists an unstated byte order of a multi-byte raster
+% as a gap ([an unstated byte order is a gap], 2026-12-28); checked and counted
+jByteOrderCheck(preBody, imgObs, {imgBody});
 v2Body = {imgObs, imgBody, anchor};
 end
 

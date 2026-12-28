@@ -116,9 +116,11 @@ for c = 1:numel(calcs)
     b = calcs(c).body;
     switch [calcs(c).kind '|' calcs(c).variable]
         case 'label|cluster identifier'
-            ne.cluster_index = str2double(char(getIn(kindCellOf(b, 'label'), 'name')));
+            % [three renames finished] (Jess Haley, 2026-12-28): label.name
+            % is label.label after the rename; either is read
+            ne.cluster_index = str2double(char(did2.schema.slotOf(kindCellOf(b, 'label'), 'label', 'name', '')));
         case 'label|unit isolation quality'
-            ne.quality_label = char(getIn(kindCellOf(b, 'label'), 'name'));
+            ne.quality_label = char(did2.schema.slotOf(kindCellOf(b, 'label'), 'label', 'name', ''));
         case 'score|unit isolation quality'
             ne.quality_number = numberOf(getIn(kindCellOf(b, 'score'), 'score'));
         case 'voltage|spike waveform'

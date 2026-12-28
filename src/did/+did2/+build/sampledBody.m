@@ -30,7 +30,10 @@ function doc = sampledBody(ownerId, varargin)
 %                     declares it on: `data`, beside `dimensions`, since
 %                     did-schema #88 (D-5); `sampled_body` before
 %                     (did2.schema.cache/datumOrderBlock).
-%     'ByteOrder'     'little' or 'big'; give it for any multi-byte datum type
+%     'ByteOrder'     'little' or 'big'; give it for any multi-byte datum type.
+%                     When the source never states it, leave it out and list
+%                     it in 'Gaps' ([an unstated byte order is a gap], Jess
+%                     Haley, 2026-12-28; did2.build.checkByteOrderMultibyte)
 %     'FillValue'     char literal read by the owner's data_type ("NaN",
 %                     "-32768"): what a missing chunk holds
 %     'Conditions'    one-value facts true of THIS body only
@@ -43,6 +46,9 @@ function doc = sampledBody(ownerId, varargin)
 %                     Settings beyond the codec name: build the block with
 %                     did2.build.compression(codec, 'Settings', s) and pass it
 %     'Fields'        any other declared field, as a struct
+%     'Gaps'          struct array {field, reason}: the facts the source never
+%                     stated, as did2.build.document 'Gaps' (listed in the
+%                     run's migration report under this body's id)
 %   Options (edges):
 %     (no 'MethodId': Decided by Jess Haley, 2026-12-01 [filter is on the
 %                     statement, not the body]: `sampled_body.method_id` is
@@ -96,6 +102,7 @@ arguments
     options.HashAlgorithm = ''
     options.Notes = ''
     options.Fields (1,1) struct = struct()
+    options.Gaps = struct('field', {}, 'reason', {})
     options.KeyIds = {}
     options.Edges = struct()
     options.Chunks (1,1) double {mustBeInteger, mustBePositive} = 1

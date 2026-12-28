@@ -235,6 +235,38 @@ verifyEqual(testCase, nLevels, numel(v1.files.file_list), 'one level body per fi
 verifyEqual(testCase, nWithInfo, numel(fi), 'every file_info entry is on its level');
 end
 
+function testEachLevelListsItsUnstatedByteOrderAsAGap(testCase)
+% [an unstated byte order is a gap] (Decided by Jess Haley, 2026-12-28,
+% did-schema did_v2_go_forward_class_audit.md): the writer's levels are
+% `double` (float64, multi-byte) and the v1 document never states their byte
+% order, so each level body leaves `byte_order` out and the run's migration
+% report lists it as a gap of that body; the run counts every level checked.
+% UNVERIFIED: written without MATLAB.
+v1 = writerShape('high');
+out = runRaw(stamped(v1));
+assertEmpty(testCase, out.quarantine);
+g = out.migration_report.gaps;
+nLevels = 0;
+for k = 1:numel(out.migrated)
+    b = out.migrated{k}.toStruct();
+    if ~strcmp(b.document_class.class_name, 'sampled_body'); continue; end
+    nLevels = nLevels + 1;
+    blk = did2.document.blockOf(b, 'sampled_body');
+    if isempty(blk); blk = b; end
+    verifyTrue(testCase, ~isfield(blk, 'byte_order') || isempty(blk.byte_order), ...
+        'no byte order is assumed');
+    mine = g(strcmp({g.document_id}, char(did2.document.idOf(b))));
+    verifyEqual(testCase, sum(contains({mine.field}, 'byte_order')), 1, ...
+        sprintf('level %d does not list its byte order as a gap', nLevels));
+end
+assertGreaterThan(testCase, nLevels, 0);
+n = out.summary.migration_notes;
+assertTrue(testCase, isfield(n, 'byte_order'), 'the levels checked are counted');
+c = did2.convert.byteOrderCounts(n.byte_order);
+verifyEqual(testCase, c.bodies_checked, nLevels, 'the denominator: every level');
+verifyEqual(testCase, c.gap_listed, nLevels);
+end
+
 function testTheCarriesNameTheirReason(testCase)
 v1 = writerShape('high');
 v1.pyraview.gain = 2;

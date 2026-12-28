@@ -272,7 +272,7 @@ end
 %   kind  -> the axis COUNT, which axes[] states directly
 %   shape -> [axes.n] in array order
 %   unit  -> the value's unit comes from `variable`
-[datumType, sourceDatumType] = jDatumType(dataType);
+[datumType, sourceDatumType, statedOrder] = jDatumType(dataType);
 
 % `sample_time` IS NO LONGER WRITTEN. It was already vestigial here and said so
 % in its own words -- "an ngrid declares no time axis at all, so t0 and dt are
@@ -293,7 +293,15 @@ end
 % (rule datum_order_multidimensional, Jess Haley 2026-10-22 6.3a).
 orderOpt = {};
 if numel(dims) > 1; orderOpt = {'DatumOrder', 'F'}; end
-o = jOpts(preBody, orderOpt{:}, opts.BodyOptions{:});
+% BYTE ORDER: the ngrid's bytes are MATLAB's fwrite on the producing machine,
+% and the v1 document does not record its endianness, so a multi-byte grid
+% leaves `byte_order` out and lists it as a gap ([an unstated byte order is a
+% gap], Jess Haley, 2026-12-28; jByteOrderGap), unless the caller states it
+gapOpt = {};
+if ~any(strcmp(opts.BodyOptions(1:2:end), 'ByteOrder'))
+    gapOpt = jByteOrderGap(datumType, statedOrder);
+end
+o = jOpts(preBody, orderOpt{:}, opts.BodyOptions{:}, gapOpt{:});
 body = did2.build.sampledBody(char(statementId), dims, 'Covariates', covs, o{:});
 end
 

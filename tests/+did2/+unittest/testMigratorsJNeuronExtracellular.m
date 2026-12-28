@@ -479,7 +479,11 @@ function testTheClusterIndexGetsAQueryableHomeAndNotOnlyAName(testCase)
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 cidx = labelCalc(out, 'cluster identifier');
 verifyEqual(testCase, depValueOf(cidx, 'entity_id'), 'rec_sub_1');
-verifyEqual(testCase, did2.unittest.helpers.valueCell(cidx).name, '7');
+% [three renames finished] (Jess Haley, 2026-12-28): label.name, or
+% label.label once the schema renames it, under the name the schema declares
+verifyEqual(testCase, did2.schema.slotOf(did2.unittest.helpers.valueCell(cidx), 'label', 'name'), '7');
+verifyTrue(testCase, isfield(did2.unittest.helpers.valueCell(cidx), ...
+    did2.schema.slotName('label', 'name', did2.build.cellSlotNames('label'))));
 end
 
 function testTheClusterIndexVariableIsTheAfoClusterIdentifier(testCase)
@@ -502,7 +506,7 @@ function testTheQualityLabelIsALabelCalculationNotDropped(testCase)
 % 48; it is now a label calculation about the unit.
 out = did2.convert.migrators_j.neuron_extracellular(neuronExtracellularV1());
 q = labelCalc(out, 'unit isolation quality');   % 'spike sort quality' until 2026-11-12
-verifyEqual(testCase, did2.unittest.helpers.valueCell(q).name, 'multi');
+verifyEqual(testCase, did2.schema.slotOf(did2.unittest.helpers.valueCell(q), 'label', 'name'), 'multi');
 verifyEqual(testCase, depValueOf(q, 'entity_id'), 'rec_sub_1');
 end
 

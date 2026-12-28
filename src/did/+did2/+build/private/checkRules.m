@@ -267,7 +267,11 @@ function checkRules(cache, className, doc, chain, written)
 %   schema that declares it builds) and the pair is checked by
 %   did2.build.checkByteOrderMultibyte(owner, bodies), run by a caller
 %   holding both. It lands here before did-schema declares it on sampled_body
-%   (siblings first).
+%   (siblings first). A multi-byte body whose source never states its byte
+%   order passes when the run's migration report lists `byte_order` as a gap
+%   of the body ([an unstated byte order is a gap], Jess Haley, 2026-12-28);
+%   a one-byte body that gives one is refused once the schema declares the
+%   rule.
 %
 %   (Schema rules ingredients_match_edges and ingredient_in_formulation, did-schema
 %   dose.json 2026-10-21: the first is checked; the second needs the formulation

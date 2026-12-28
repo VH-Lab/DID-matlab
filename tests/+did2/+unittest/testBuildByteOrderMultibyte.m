@@ -16,7 +16,13 @@ function tests = testBuildByteOrderMultibyte
 %       `data_type` and a sampled_body never repeats it (value.json).
 %     * did2.build.checkByteOrderMultibyte(OWNER, BODIES) checks the pair: a
 %       sampled_body owned by an owner of a multi-byte `data_type` with no
-%       `byte_order` is refused (did2:build:ruleViolated, naming the rule).
+%       `byte_order` is refused (did2:build:ruleViolated, naming the rule),
+%       unless the run's migration report lists `byte_order` as a gap of that
+%       body ([an unstated byte order is a gap], Decided by Jess Haley,
+%       2026-12-28: "the rule accepts a listed gap (no assumed 'little')");
+%       a body of one-byte data that gives a `byte_order` is refused once the
+%       schema declares the rule (the builder's choice of 2026-12-28, with
+%       VH-Lab/DID-matlab#750), counted and not refused before.
 %
 %   setupOnce copies the loaded schema set and, in the COPY only, adds the
 %   rule to sampled_body's `rules` unless the class already declares it (the
@@ -95,9 +101,141 @@ end
 function testASingleByteBodyNeedsNoByteOrder(testCase)
 for t = {'uint8', 'int8', 'bool', 'utf8'}
     o = owner(t{1});
-    did2.build.checkByteOrderMultibyte(o, {body(testCase, o.id, '')});
+    r = did2.build.checkByteOrderMultibyte(o, {body(testCase, o.id, '')});
+    verifyEqual(testCase, r.bodies_inspected, 1, t{1});
+    verifyEqual(testCase, r.single_byte_none, 1, t{1});
 end
-verifyTrue(testCase, true);
+end
+
+% ===================== an unstated byte order is a gap ======================
+
+function testAMultiByteBodyWhoseGapIsListedPasses(testCase)
+% [an unstated byte order is a gap]: the source never states it, so the body
+% leaves it out and the run's migration report lists it; no 'little' assumed
+beginRun(testCase);
+for t = {'uint16', 'float64', 'complex128'}
+    o = owner(t{1});
+    b = gapBody(testCase, o.id);
+    verifyTrue(testCase, ~isfield(b, 'byte_order') || isempty(b.byte_order), ...
+        'no byte order is written for the gap');
+    r = did2.build.checkByteOrderMultibyte(o, {b});
+    verifyEqual(testCase, r.bodies_inspected, 1, t{1});
+    verifyEqual(testCase, r.gap_listed, 1, t{1});
+    verifyEqual(testCase, r.stated, 0, t{1});
+end
+end
+
+function testAGapListedForAnotherBodyDoesNotExcuseThisOne(testCase)
+% the gap is the body's own: one listed under another document's id is not
+beginRun(testCase);
+o = owner('float32');
+listed = gapBody(testCase, o.id);
+verifyRule(testCase, @() did2.build.checkByteOrderMultibyte(o, ...
+    {listed, body(testCase, o.id, '')}));
+end
+
+function testAGapForAnotherFieldDoesNotExcuseTheByteOrder(testCase)
+beginRun(testCase);
+o = owner('int32');
+b = body(testCase, o.id, '');
+did2.convert.migrationReport('gap', char(did2.document.idOf(b)), 'sampled_body', ...
+    'datum_order', 'a gap for another field');
+verifyRule(testCase, @() did2.build.checkByteOrderMultibyte(o, {b}));
+end
+
+function testTheRefusalNamesTheGapRoute(testCase)
+o = owner('float64');
+try
+    did2.build.checkByteOrderMultibyte(o, {body(testCase, o.id, '')});
+    verifyFail(testCase, 'no error');
+catch err
+    verifyEqual(testCase, err.identifier, 'did2:build:ruleViolated');
+    verifySubstring(testCase, err.message, 'gap');
+    verifySubstring(testCase, err.message, 'float64');
+end
+end
+
+function testAStatedByteOrderIsNeverAGap(testCase)
+% a body that gives its byte order AND lists it as a gap says something
+% false: did2.build.document refuses the gap (did2:build:badGap)
+beginRun(testCase);
+o = owner('float64');
+verifyError(testCase, @() did2.build.sampledBody(o.id, oneDim(), 'ByteOrder', 'little', ...
+    'Gaps', struct('field', did2.build.gapPath('sampled_body.byte_order', 'sampled_body'), ...
+        'reason', 'unstated'), ...
+    'SessionId', testCase.TestData.sid, 'Validate', false), 'did2:build:badGap');
+end
+
+% ===================== the one-byte half ====================================
+
+function testAOneByteBodyWithAByteOrderIsRefusedWhenTheRuleIsDeclared(testCase)
+% the copy declares the rule: a byte order on one-byte data is "meaningless,
+% and left empty" (sampled_body.json), so giving one is refused
+for t = {'uint8', 'int8', 'bool', 'utf8'}
+    o = owner(t{1});
+    try
+        did2.build.checkByteOrderMultibyte(o, {body(testCase, o.id, 'little')});
+        verifyFail(testCase, sprintf('%s: no error', t{1}));
+    catch err
+        verifyEqual(testCase, err.identifier, 'did2:build:ruleViolated', err.message);
+        verifySubstring(testCase, err.message, 'byte_order_multibyte');
+        verifySubstring(testCase, err.message, 'one byte');
+    end
+end
+end
+
+function testAOneByteBodyWithAByteOrderIsCountedWhenTheRuleIsNotDeclared(testCase)
+% before the schema declares the rule (siblings first) the one-byte half is
+% counted, never refused: a schema whose sampled_body declares no rules
+undeclared = struct('classChain', @(c) {c}, ...
+    'getClass', @(c) struct('rules', {{}}));
+o = owner('uint8');
+r = did2.build.checkByteOrderMultibyte(o, {body(testCase, o.id, 'big')}, ...
+    'SchemaCache', undeclared);
+verifyFalse(testCase, r.rule_declared);
+verifyEqual(testCase, r.bodies_inspected, 1);
+verifyEqual(testCase, {r.outcomes.outcome}, {'single_byte_stated'});
+% ... and the multi-byte half is refused all the same: it is the rule's
+% decided half, which the migrators' gaps already meet
+o = owner('uint16');
+verifyRule(testCase, @() did2.build.checkByteOrderMultibyte(o, ...
+    {body(testCase, o.id, '')}, 'SchemaCache', undeclared));
+end
+
+function testTheReportGivesItsDenominatorFirst(testCase)
+beginRun(testCase);
+o = owner('float32');
+other = owner('float32');
+r = did2.build.checkByteOrderMultibyte(o, {body(testCase, o.id, 'big'), ...
+    gapBody(testCase, o.id), body(testCase, other.id, '')});
+names = fieldnames(r);
+verifyEqual(testCase, names{1}, 'bodies_inspected');
+verifyEqual(testCase, r.bodies_inspected, 2, 'another owner''s body is not inspected');
+verifyEqual(testCase, [r.stated, r.gap_listed, r.single_byte_none, r.not_checked], [1 1 0 0]);
+verifyEqual(testCase, numel(r.outcomes), 2);
+end
+
+function testTheRunCountsReadTheNotes(testCase)
+% did2.convert.byteOrderCounts: the bodies checked first, then each outcome
+did2.convert.reportNote('reset');
+testCase.addTeardown(@() did2.convert.reportNote('reset'));
+for d = {'stated', 'gap_listed', 'gap_listed', 'single_byte_none'}
+    did2.convert.reportNote('byte_order', 'imageStack', newId(), d{1});
+end
+n = did2.convert.reportNote('collect');
+c = did2.convert.byteOrderCounts(n.byte_order);
+names = fieldnames(c);
+verifyEqual(testCase, names{1}, 'bodies_checked');
+verifyEqual(testCase, c.bodies_checked, 4);
+verifyEqual(testCase, [c.stated, c.gap_listed, c.single_byte_none, c.single_byte_stated, ...
+    c.not_checked, c.no_detail, c.unread], [1 2 1 0 0 0 0]);
+end
+
+function testAnUnknownDataTypeIsCountedNotChecked(testCase)
+o = owner('');
+r = did2.build.checkByteOrderMultibyte(o, {body(testCase, o.id, '')});
+verifyEqual(testCase, r.bodies_inspected, 1);
+verifyEqual(testCase, r.not_checked, 1);
 end
 
 function testAnOwnerWithNoDataTypeIsNotThisRulesQuestion(testCase)
@@ -136,11 +274,27 @@ o = struct('id', newId(), ...
     'data_type', dataType);
 end
 
-function b = body(testCase, ownerId, byteOrder)
+function dims = oneDim()
 dims = did2.build.list(did2.build.dimension( ...
     did2.unittest.helpers.registeredTerm('time'), 100));
-b = did2.build.sampledBody(ownerId, dims, 'ByteOrder', byteOrder, ...
+end
+
+function b = body(testCase, ownerId, byteOrder)
+b = did2.build.sampledBody(ownerId, oneDim(), 'ByteOrder', byteOrder, ...
     'SessionId', testCase.TestData.sid, 'Validate', false);
+end
+
+function b = gapBody(testCase, ownerId)
+% a body with no byte order, listed as a gap of the body in the run's report
+b = did2.build.sampledBody(ownerId, oneDim(), ...
+    'Gaps', struct('field', did2.build.gapPath('sampled_body.byte_order', 'sampled_body'), ...
+        'reason', 'the source does not state its byte order'), ...
+    'SessionId', testCase.TestData.sid, 'Validate', false);
+end
+
+function beginRun(testCase)
+did2.convert.migrationReport('begin');
+testCase.addTeardown(@() did2.convert.migrationReport('end'));
 end
 
 function verifyRule(testCase, fn)

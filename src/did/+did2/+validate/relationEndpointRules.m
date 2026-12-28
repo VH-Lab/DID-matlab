@@ -29,13 +29,31 @@ function rules = relationEndpointRules(cache)
 %   document's node-less relation may carry. A row without one reads as
 %   before.
 %
+%   SPLIT COLUMNS (Decided by Jess Haley, 2026-12-27 [one consistency
+%   batch], the review's D1; the column names and their reading are the
+%   builder's choice of 2026-12-28, with VH-Lab/DID-matlab#750): each side's
+%   one list, which mixes entity types and classes, is split in two:
+%     <side>_entity_types   entity types, by handle ('session', 'group'),
+%                           matched only against an entity's `type`, by node
+%     <side>_classes        classes ('entity' = any entity, 'term',
+%                           'method', ...), matched only against the
+%                           endpoint's class chain
+%   for <side> child, parent and relatum. Both shapes are read while the
+%   schema switches (siblings first): an endpoint is allowed when the old
+%   `<side>_types` list, the entity-type list or the class list allows it;
+%   a side is unconstrained only when all three are empty.
+%
 %   RULES fields:
 %     registry_unavailable  true when no registry could be read (a check then
 %                           measures nothing; it never reads as a pass)
 %     rows                  struct array {node, name, handle, class,
-%                           child_types, parent_types, relatum_types} (node,
+%                           child_types, parent_types, relatum_types,
+%                           child_entity_types, child_classes,
+%                           parent_entity_types, parent_classes,
+%                           relatum_entity_types, relatum_classes} (node,
 %                           name and handle lower-cased and trimmed, for
-%                           matching; handle '' where the row has none)
+%                           matching; handle '' where the row has none; a
+%                           list {} where the row has no such column)
 %     type_node             containers.Map: lower-cased entity type name,
 %                           and the row's handle when it has one ->
 %                           lower-cased node ('' where the row has none)
@@ -50,7 +68,10 @@ if nargin < 1
 end
 rules = struct('registry_unavailable', false, ...
     'rows', struct('node', {}, 'name', {}, 'handle', {}, 'class', {}, 'child_types', {}, ...
-                   'parent_types', {}, 'relatum_types', {}), ...
+                   'parent_types', {}, 'relatum_types', {}, ...
+                   'child_entity_types', {}, 'child_classes', {}, ...
+                   'parent_entity_types', {}, 'parent_classes', {}, ...
+                   'relatum_entity_types', {}, 'relatum_classes', {}), ...
     'type_node', containers.Map('KeyType', 'char', 'ValueType', 'char'), ...
     'type_by_node', containers.Map('KeyType', 'char', 'ValueType', 'char'));
 
@@ -77,7 +98,13 @@ for k = 1:numel(rb)
         'class', fieldText(r, 'class'), ...
         'child_types', {typeList(r, 'child_types')}, ...
         'parent_types', {typeList(r, 'parent_types')}, ...
-        'relatum_types', {typeList(r, 'relatum_types')});
+        'relatum_types', {typeList(r, 'relatum_types')}, ...
+        'child_entity_types', {typeList(r, 'child_entity_types')}, ...
+        'child_classes', {typeList(r, 'child_classes')}, ...
+        'parent_entity_types', {typeList(r, 'parent_entity_types')}, ...
+        'parent_classes', {typeList(r, 'parent_classes')}, ...
+        'relatum_entity_types', {typeList(r, 'relatum_entity_types')}, ...
+        'relatum_classes', {typeList(r, 'relatum_classes')});
     rules.rows(end+1) = row;
 end
 

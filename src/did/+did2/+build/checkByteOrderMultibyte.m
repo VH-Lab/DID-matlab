@@ -1,52 +1,85 @@
-function checkByteOrderMultibyte(owner, bodies)
-%CHECKBYTEORDERMULTIBYTE A sampled body of multi-byte data states its byte order.
+function report = checkByteOrderMultibyte(owner, bodies, options)
+%CHECKBYTEORDERMULTIBYTE A sampled body states its byte order when its data is multi-byte.
 %
-%   did2.build.checkByteOrderMultibyte(OWNER, BODIES) raises
-%   did2:build:ruleViolated when OWNER's `data_type` is a multi-byte type and
-%   a `sampled_body` of BODIES whose `owner_id` names OWNER leaves
-%   `byte_order` empty. OWNER is the document whose value the bodies hold
-%   (a statement, or a standalone value document); BODIES is a cell of
-%   documents, of which only the `sampled_body` documents owned by OWNER are
-%   read. Each is a built document struct (did2.build.*) or a did2.document.
+%   REPORT = did2.build.checkByteOrderMultibyte(OWNER, BODIES) checks the
+%   `sampled_body` documents of BODIES (a cell of documents) whose `owner_id`
+%   names OWNER, against OWNER's `data_type`, and raises
+%   did2:build:ruleViolated (naming rule `byte_order_multibyte`) when
+%     * the type is MULTI-BYTE (did2.build.isMultibyteDataType) and a body
+%       leaves `byte_order` empty while the run's migration report does not
+%       list `byte_order` as a gap of that body; or
+%     * the type is ONE byte (did2.build.isSingleByteDataType) and a body
+%       gives a `byte_order`, once the loaded schema declares the rule on
+%       sampled_body (before that it is counted, not refused).
+%   OWNER is the document whose value the bodies hold (a statement, or a
+%   standalone value document); each document is a built document struct
+%   (did2.build.*) or a did2.document. An OWNER that names no `data_type`, or
+%   one that is neither, is not this rule's question (`data_type_when_bytes`
+%   is): its bodies are counted and not checked.
 %
-%   MULTI-BYTE are the did-schema value.json `data_type` values whose datum is
-%   more than one byte: uint16, uint32, uint64, int16, int32, int64, float16,
-%   float32, float64, complex64, complex128. uint8, int8 and bool are one
-%   byte; utf8 is a byte stream. For those, and for an OWNER that names no
-%   `data_type` (rule `data_type_when_bytes`'s question, not this one's),
-%   nothing is checked.
+%   Options:
+%     'SchemaCache'  the schema asked whether it declares the rule (default:
+%                    the migration's, did2.schema.migrationCache, else the
+%                    shared cache; a schema that cannot be read declares
+%                    nothing)
 %
-%   This is the rule `byte_order_multibyte` (Decided by Jess Haley,
-%   2026-12-27 [one consistency batch], did-schema
-%   docs/plans/did_v2_go_forward_class_audit.md, item D10 of the 2026-12-27
-%   v2 schema review: did-schema sampled_body.json says `byte_order` is
-%   "REQUIRED in practice whenever `data_type` is multi-byte" in prose only;
-%   VH-Lab/DID-matlab#750, Waltham-Data-Science/did-schema#670). The element
-%   type is on the OWNER, never on the body ("a sampled_body never repeats
-%   it", value.json `data_type`), so a check of one body cannot see it:
-%   checkRules knows the rule by name and leaves it to a caller holding the
-%   owner and its bodies, which calls this (as did2.build.checkTimeOrigins
-%   and did2.build.checkReceptiveFieldPlanes).
+%   REPORT, denominator first:
+%     bodies_inspected   the owned sampled bodies read
+%     data_type          OWNER's `data_type` ('' when it names none)
+%     stated             bodies that give a byte_order
+%     gap_listed         multi-byte bodies with none, listed as a gap
+%     single_byte_none   one-byte bodies with none (as the field asks)
+%     not_checked        bodies of an owner with no or an unknown data_type
+%     rule_declared      the loaded schema declares the rule on sampled_body
+%     outcomes           struct array {id, outcome}, one per body inspected:
+%                        'stated', 'gap_listed', 'single_byte_none',
+%                        'single_byte_stated' (counted only while the rule is
+%                        not declared), 'not_checked'
 %
-%   NOT CHECKED HERE (Proposed (not decided), listed in VH-Lab/DID-matlab#750's
-%   PR): that a ONE-byte body leaves `byte_order` empty (the field text says
-%   it is "meaningless, and left empty"), and whether a body whose source
-%   never states its byte order (hartley_calc's ngrid planes, which leave it
-%   out on purpose) is excused by the run's migration report.
+%   THE DECISIONS (did-schema docs/plans/did_v2_go_forward_class_audit.md):
+%     Decided by Jess Haley, 2026-12-27 [one consistency batch] (the
+%       2026-12-27 v2 schema review's D10; VH-Lab/DID-matlab#750,
+%       Waltham-Data-Science/did-schema#670): did-schema sampled_body.json
+%       says `byte_order` is "REQUIRED in practice whenever `data_type` is
+%       multi-byte; meaningless, and left empty, for single-byte data" in
+%       prose only; the fix is the rule `byte_order_multibyte`.
+%     Decided by Jess Haley, 2026-12-28 [an unstated byte order is a gap]:
+%       multi-byte data whose source never states its byte order leaves
+%       `byte_order` out and lists it as a gap in the migration report; the
+%       rule accepts a listed gap (no assumed 'little'). The gap is listed on
+%       the BODY, the document whose field it is (did2.build.sampledBody
+%       'Gaps'), as every gap names a field of its own document
+%       (did2.schema.reportedGaps).
+%     The one-byte half refused only once the schema declares the rule is
+%       the builder's choice of 2026-12-28 (recorded with VH-Lab/DID-matlab#750).
 %
-%   See also did2.build.sampledBody, did2.build.checkReceptiveFieldPlanes.
+%   The element type is on the OWNER, never on the body ("a sampled_body
+%   never repeats it", value.json `data_type`), so a check of one body cannot
+%   see it: checkRules knows the rule by name and a caller holding the owner
+%   and its bodies calls this (as did2.build.checkTimeOrigins and
+%   did2.build.checkReceptiveFieldPlanes). The migrators that write sampled
+%   bodies of v1 binaries call it through +migrators_j/private/jByteOrderCheck,
+%   which counts each outcome in the run's notes (kind 'byte_order';
+%   did2.convert.byteOrderCounts).
+%
+%   See also did2.build.sampledBody, did2.build.isMultibyteDataType,
+%   did2.convert.byteOrderCounts.
 
 arguments
     owner
     bodies = {}
+    options.SchemaCache = []
 end
 
 owner = asStruct(owner);
 oid = char(did2.document.idOf(owner));
 dataType = ownerDataType(owner);
-if ~any(strcmp(dataType, MULTIBYTE()))
-    return;
-end
+multi = did2.build.isMultibyteDataType(dataType);
+oneByte = did2.build.isSingleByteDataType(dataType);
+declared = ruleDeclared(options.SchemaCache);
+report = struct('bodies_inspected', 0, 'data_type', dataType, 'stated', 0, ...
+    'gap_listed', 0, 'single_byte_none', 0, 'not_checked', 0, ...
+    'rule_declared', declared, 'outcomes', struct('id', {}, 'outcome', {}));
 if ~iscell(bodies)
     if isstruct(bodies); bodies = num2cell(bodies(:)'); else; bodies = {bodies}; end
 end
@@ -55,26 +88,80 @@ for k = 1:numel(bodies)
     if ~isSampledBody(b) || ~any(strcmp(edgeIds(b, 'owner_id'), oid))
         continue;
     end
-    blk = did2.document.blockOf(b, 'sampled_body');
-    if isempty(blk); blk = b; end
-    order = '';
-    if isstruct(blk) && isfield(blk, 'byte_order') ...
-            && (ischar(blk.byte_order) || isstring(blk.byte_order))
-        order = strtrim(char(blk.byte_order));
+    bid = char(did2.document.idOf(b));
+    report.bodies_inspected = report.bodies_inspected + 1;
+    order = byteOrderOf(b);
+    if ~multi && ~oneByte
+        outcome = 'not_checked';
+        report.not_checked = report.not_checked + 1;
+    elseif multi && ~isempty(order)
+        outcome = 'stated';
+        report.stated = report.stated + 1;
+    elseif multi
+        if ~listsGap(b)
+            error('did2:build:ruleViolated', ...
+                ['byte_order_multibyte (sampled_body %s of %s): the owner''s ' ...
+                 '`data_type` is %s, a multi-byte type, so `byte_order` ' ...
+                 '(''little'' or ''big'') must be given, or listed as a gap of ' ...
+                 'the body in the run''s migration report when the source never ' ...
+                 'states it ([an unstated byte order is a gap]).'], bid, oid, dataType);
+        end
+        outcome = 'gap_listed';
+        report.gap_listed = report.gap_listed + 1;
+    elseif isempty(order)
+        outcome = 'single_byte_none';
+        report.single_byte_none = report.single_byte_none + 1;
+    else
+        if declared
+            error('did2:build:ruleViolated', ...
+                ['byte_order_multibyte (sampled_body %s of %s): the owner''s ' ...
+                 '`data_type` is %s, one byte per datum, so `byte_order` is ' ...
+                 'meaningless and left empty (got ''%s'').'], bid, oid, dataType, order);
+        end
+        outcome = 'single_byte_stated';
+        report.stated = report.stated + 1;
     end
-    if isempty(order)
-        error('did2:build:ruleViolated', ...
-            ['byte_order_multibyte (sampled_body %s of %s): the owner''s ' ...
-             '`data_type` is %s, a multi-byte type, so `byte_order` ' ...
-             '(''little'' or ''big'') must be given.'], ...
-            char(did2.document.idOf(b)), oid, dataType);
-    end
+    report.outcomes(end+1) = struct('id', bid, 'outcome', outcome);
 end
 end
 
-function t = MULTIBYTE()
-t = {'uint16', 'uint32', 'uint64', 'int16', 'int32', 'int64', ...
-    'float16', 'float32', 'float64', 'complex64', 'complex128'};
+function order = byteOrderOf(b)
+order = '';
+blk = did2.document.blockOf(b, 'sampled_body');
+if isempty(blk); blk = b; end
+if isstruct(blk) && isfield(blk, 'byte_order') ...
+        && (ischar(blk.byte_order) || isstring(blk.byte_order))
+    order = strtrim(char(blk.byte_order));
+end
+end
+
+function tf = listsGap(b)
+% the run's migration report lists `byte_order` as a gap of body B, under
+% either layout's path ('byte_order', 'sampled_body.byte_order')
+fields = did2.schema.reportedGaps(b);
+tf = any(strcmp(fields, 'byte_order') | strcmp(fields, 'sampled_body.byte_order'));
+end
+
+function tf = ruleDeclared(cache)
+tf = false;
+try
+    if isempty(cache); cache = did2.schema.migrationCache(); end
+    if isempty(cache); cache = did2.schema.cache.shared(); end
+    chain = [{'sampled_body'}, reshape(cellstr(cache.classChain('sampled_body')), 1, [])];
+    for c = 1:numel(chain)
+        s = cache.getClass(chain{c});
+        if ~isfield(s, 'rules') || isempty(s.rules); continue; end
+        rules = s.rules;
+        if isstruct(rules); rules = num2cell(rules); end
+        if any(cellfun(@(r) isstruct(r) && isfield(r, 'name') ...
+                && strcmp(char(r.name), 'byte_order_multibyte'), rules))
+            tf = true;
+            return;
+        end
+    end
+catch
+    tf = false;
+end
 end
 
 function t = ownerDataType(owner)
