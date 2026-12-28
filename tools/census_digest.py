@@ -715,8 +715,13 @@ POST_PASSES = [
         # THE TIME MODEL (DID-matlab #484 W1, W2; Jess Haley 2026-12-02): wirings recorded
         # once for several epochs, the standing epoch groups and their memberships (0 today)
         ("wiring_relations_grouped", "  wiring relations timed by a standing epoch group"),
-        ("wiring_epoch_groups_minted", "  epoch groups minted (one per distinct epoch set)"),
+        ("wiring_epoch_groups_minted", "  epoch groups minted (one per rig setup held in 2+ epochs)"),
         ("wiring_group_memberships", "  member_of relations of epochs to their groups"),
+        # [one epoch group per rig setup] (Jess Haley, 2026-12-27): a rig's
+        # setup is the set of wirings it holds in an epoch; the setups are the
+        # groups' denominator (a one-epoch setup makes no group)
+        ("wiring_rig_setups", "  rig setups seen (session, rig, set of wirings)  <- GROUP DENOMINATOR"),
+        ("wiring_relations_per_setup", "  relations added for a wiring held across a rewiring (one per further setup)"),
         # [acquisition system is a device entity] (Jess Haley 2026-11-19,
         # did-schema did_v2_standing_wiring_plan.md): the wiring's parent is
         # the rig's device entity, the only parent ([unnamed rig is malformed],

@@ -522,12 +522,18 @@ report = struct( ...
     'archives_kept_carry_noted',      0, ...
     'wiring_relations_minted',        0, ...
     ... % THE TIME MODEL (#484 W1, W2): [a wiring names its epoch group
-    ... % through its time], [one epoch group per distinct epoch set] (Jess
-    ... % Haley, 2026-12-02): wirings held for two or more epochs, the group
-    ... % entities made for them, and the epochs' member_of relations
+    ... % through its time] (Jess Haley, 2026-12-02), [one epoch group per
+    ... % rig setup] (Jess Haley, 2026-12-27): wirings timed by a group, the
+    ... % group entities (one per rig setup held in two or more epochs), the
+    ... % epochs' member_of relations, the rig setups seen (the denominator of
+    ... % the groups: every (session, rig, set of wirings), one-epoch ones too)
+    ... % and the relations a wiring held across a rewiring adds, one per
+    ... % further setup (also counted in wiring_relations_minted)
     'wiring_relations_grouped',       0, ...
     'wiring_epoch_groups_minted',     0, ...
     'wiring_group_memberships',       0, ...
+    'wiring_rig_setups',              0, ...
+    'wiring_relations_per_setup',     0, ...
     'wiring_parent_device',           0, ...
     'rig_devices_indexed',            0, ...
     'rows_unwirable',                 0, ...
@@ -1017,13 +1023,19 @@ retire30AnchorCand = containers.Map('KeyType', 'char', 'ValueType', 'any');
 renameBodyBySrcId = containers.Map('KeyType', 'char', 'ValueType', 'any');
 acIdByKey   = containers.Map('KeyType', 'char', 'ValueType', 'char');
 acBodyById  = containers.Map('KeyType', 'char', 'ValueType', 'any');
+% [one epoch group per rig setup] (Jess Haley, 2026-12-27): each wiring's
+% rig device and its wiring key (session, probe, rig, channels), the setup a
+% rig holds in an epoch being the set of its wirings' keys (groupWirings)
+acRigById   = containers.Map('KeyType', 'char', 'ValueType', 'char');
+acKeyById   = containers.Map('KeyType', 'char', 'ValueType', 'char');
 % THE TIME MODEL (did-schema #306; DID-matlab #484 W1, W2): [wiring recorded
 % once] -- identical wirings (session, probe, system, channels) are one
 % relation whatever the epoch, and [a wiring names its epoch group through
-% its time] / [one epoch group per distinct epoch set] (Decided by Jess
-% Haley, 2026-12-02, did-schema did_v2_go_forward_class_audit.md): a wiring
-% held for two or more epochs is timed by a time framed by the standing
-% group of those epochs (groupWirings).
+% its time] (Decided by Jess Haley, 2026-12-02, did-schema
+% did_v2_go_forward_class_audit.md) / [one epoch group per rig setup]
+% (Decided by Jess Haley, 2026-12-27): a wiring is timed by a time framed by
+% the standing group of the epochs in which its rig holds the same wirings
+% (groupWirings).
 acEpochsById = containers.Map('KeyType', 'char', 'ValueType', 'any');   % wiring -> epoch ids
 acSidById = containers.Map('KeyType', 'char', 'ValueType', 'char');     % wiring -> session id
 epochStringById = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -1389,6 +1401,8 @@ for k = 1:n
                     acId = did2.document.idOf(acBody);
                     acIdByKey(ak) = acId;
                     acBodyById(acId) = acBody;
+                    acRigById(acId) = char(wiringParent);
+                    acKeyById(acId) = ak;
                     acSubjectById(acId) = char(subjectId);
                     report.wiring_relations_minted = ...
                         report.wiring_relations_minted + 1;
@@ -1875,11 +1889,37 @@ groupDocsOfTime = containers.Map('KeyType', 'char', 'ValueType', 'any');
 if acEpochsById.Count > 0
     % validated with the wirings below, and emitted with a wiring that
     % survives (not in newBodies, which is indexed alike with newGroupAnchor)
-    [acBodyById, groupBodies, gStats, groupTimeOfAc, groupDocsOfTime] = groupWirings( ...
-        acBodyById, acEpochsById, acSidById, epochStringById);
+    [acBodyById, groupBodies, gStats, groupTimeOfAc, groupDocsOfTime, acOfEpoch, cloneOrigin, ...
+        acEpochsById, acSidById] = groupWirings(acBodyById, acEpochsById, acSidById, ...
+        epochStringById, acRigById, acKeyById, anchorByEpochId);
     report.wiring_relations_grouped = report.wiring_relations_grouped + gStats.grouped;
     report.wiring_epoch_groups_minted = report.wiring_epoch_groups_minted + gStats.groups;
     report.wiring_group_memberships = report.wiring_group_memberships + gStats.members;
+    report.wiring_rig_setups = report.wiring_rig_setups + gStats.setups;
+    report.wiring_relations_per_setup = report.wiring_relations_per_setup + gStats.split;
+    report.wiring_relations_minted = report.wiring_relations_minted + gStats.split;
+    % a wiring held across a rewiring is one relation per rig setup
+    % (groupWirings): each body, and each wiring-only row, names the relation
+    % of its own epoch's setup, so it survives with that relation
+    epochOfAnchorId = containers.Map('KeyType', 'char', 'ValueType', 'char');
+    aks = anchorByEpochId.keys;
+    for a = 1:numel(aks)
+        if ~startsWith(aks{a}, 'element_epoch|')
+            epochOfAnchorId(anchorByEpochId(aks{a})) = aks{a};
+        end
+    end
+    for j = 1:numel(newGroupAc)
+        newGroupAc{j} = setupWiringOf(newGroupAc{j}, newGroupAnchor{j}, epochOfAnchorId, acOfEpoch);
+    end
+    for j = 1:size(wiringOnlyRows, 1)
+        wiringOnlyRows{j, 1} = setupWiringOf(wiringOnlyRows{j, 1}, wiringOnlyRows{j, 2}, ...
+            epochOfAnchorId, acOfEpoch);
+    end
+    cks = cloneOrigin.keys;
+    for c = 1:numel(cks)
+        orig = cloneOrigin(cks{c});
+        if isKey(acSubjectById, orig); acSubjectById(cks{c}) = acSubjectById(orig); end
+    end
 end
 producedById = containers.Map('KeyType', 'char', 'ValueType', 'any');
 if ~isempty(newBodies) || ~isempty(wiringOnlyRows) || haveClockRefs
@@ -3309,8 +3349,9 @@ for i = 1:numel(channels)
 end
 end
 
-function [acBodyById, out, stats, timeOfAc, docsOfTime] = groupWirings(acBodyById, ...
-        acEpochsById, acSidById, epochStringById)
+function [acBodyById, out, stats, timeOfAc, docsOfTime, acOfEpoch, cloneOrigin, ...
+        acEpochsById, acSidById] = groupWirings(acBodyById, acEpochsById, acSidById, ...
+        epochStringById, acRigById, acKeyById, anchorByEpochId)
 %GROUPWIRINGS THE TIME MODEL (DID-matlab #484 W1, W2). Decided by Jess
 %   Haley, 2026-12-02 (did-schema did_v2_go_forward_class_audit.md):
 %   [a wiring names its epoch group through its time]: a wiring recorded once
@@ -3318,65 +3359,168 @@ function [acBodyById, out, stats, timeOfAc, docsOfTime] = groupWirings(acBodyByI
 %   time's frame_id is the standing group entity of epochs (T20, [group of
 %   epochs frames a statement]), origin_relation RO:0002092 "happens during",
 %   no reading; no new field on the relation.
-%   [one epoch group per distinct epoch set]: one standing group entity per
-%   distinct set of epochs a wiring holds for, per migrated session; its id
-%   is a content id of the sorted epoch ids (a re-run gives the same id);
-%   epochs join it by member_of.
-%   A wiring held for ONE epoch keeps that epoch's anchor as its time, as
-%   today (Claude's reading: a set of one is the epoch itself). OUT holds
-%   each group entity, its member_of relations and its time, once per
-%   (session, epoch set). The wiring bodies in ACBODYBYID are rewritten to
-%   name the group's time. TIMEOFAC: wiring id -> its group's time id;
-%   DOCSOFTIME: group time id -> the ids of the group, its memberships and
-%   its time (emitted with a surviving wiring).
-stats = struct('grouped', 0, 'groups', 0, 'members', 0);
+%   ONE GROUP PER RIG SETUP. Decided by Jess Haley, 2026-12-27 [one epoch
+%   group per rig setup], which revisits [one epoch group per distinct epoch
+%   set] ("a content id of the sorted epoch ids"): "the wirings a rig holds
+%   together share one standing epoch group per rig setup in a session; each
+%   new epoch adds one `member of` to its rig setup's group; a rewiring
+%   starts a new group." A rig's SETUP in an epoch is the set of its wirings
+%   that hold in that epoch, each by its wiring key (session, probe, rig,
+%   channels; wiringKey), so the epochs of one session in which a rig holds
+%   the same wirings share one group, whose id is a content id of that
+%   setup (session, rig, wiring keys), not of its epochs; epochs join it by
+%   member_of. A wiring that holds across a rewiring (its rig holds it in
+%   epochs of two setups) is one relation per setup, each timed by its
+%   setup's group: the first (by setup key) keeps the wiring's id, each other
+%   takes a content id of (wiring, group) (CLONEORIGIN: clone id -> the
+%   wiring's id). Proposed (not decided): that split, which the decision
+%   implies ("a rewiring starts a new group") but does not spell out.
+%   A SETUP HELD IN ONE EPOCH. A wiring held for ONE epoch keeps that epoch's
+%   anchor as its time, as today ([a one-epoch wiring keeps its epoch's
+%   time]); a setup held in one epoch is read the same way, so its wirings
+%   keep that epoch's anchor and it makes no group. Proposed (not decided):
+%   applying that rule to a one-epoch setup.
+%   OUT holds each group entity, its member_of relations and its time, once
+%   per (session, rig, setup). The wiring bodies in ACBODYBYID are rewritten
+%   to name their time (and each split adds its relation). TIMEOFAC: wiring
+%   id -> its group's time id; DOCSOFTIME: group time id -> the ids of the
+%   group, its memberships and its time (emitted with a surviving wiring);
+%   ACOFEPOCH: '<wiring id>|<epoch id>' -> the relation of that wiring that
+%   holds in that epoch. ACEPOCHSBYID and ACSIDBYID are returned with each
+%   relation's own epochs and session.
+stats = struct('grouped', 0, 'groups', 0, 'members', 0, 'setups', 0, 'split', 0);
 out = {};
 timeOfAc = containers.Map('KeyType', 'char', 'ValueType', 'char');
 docsOfTime = containers.Map('KeyType', 'char', 'ValueType', 'any');
-made = containers.Map('KeyType', 'char', 'ValueType', 'char');   % group key -> time id
+acOfEpoch = containers.Map('KeyType', 'char', 'ValueType', 'char');
+cloneOrigin = containers.Map('KeyType', 'char', 'ValueType', 'char');
+made = containers.Map('KeyType', 'char', 'ValueType', 'char');   % setup key -> group time id
 groupType = did2.convert.registeredTerm(did2.build.vocabulary('entity_type', 'group'), 'Group');
 memberOf = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member of');
 ids = acEpochsById.keys;
+% each (session, rig, epoch): the keys of the rig's wirings that hold in it
+keysOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
 for k = 1:numel(ids)
     acId = ids{k};
+    if ~isKey(acBodyById, acId) || ~isKey(acRigById, acId); continue; end
+    epochs = acEpochsById(acId);
+    for e = 1:numel(epochs)
+        ek = [acSidById(acId) '|' acRigById(acId) '|' epochs{e}];
+        held = {};
+        if isKey(keysOf, ek); held = keysOf(ek); end
+        held{end+1} = acKeyById(acId); %#ok<AGROW>
+        keysOf(ek) = held;
+    end
+end
+% the setup of each (session, rig, epoch), and each setup's epochs
+setupOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
+epochsOfSetup = containers.Map('KeyType', 'char', 'ValueType', 'any');
+ek = keysOf.keys;
+for i = 1:numel(ek)
+    parts = strsplit(ek{i}, '|');
+    epochId = parts{end};
+    sr = strjoin(parts(1:end-1), '|');
+    sk = [sr '|' strjoin(sort(unique(keysOf(ek{i}))), char(1))];
+    setupOf(ek{i}) = sk;
+    held = {};
+    if isKey(epochsOfSetup, sk); held = epochsOfSetup(sk); end
+    held{end+1} = epochId; %#ok<AGROW>
+    epochsOfSetup(sk) = held;
+end
+stats.setups = double(epochsOfSetup.Count);
+for k = 1:numel(ids)
+    acId = ids{k};
+    if ~isKey(acBodyById, acId); continue; end
     epochs = sort(acEpochsById(acId));
-    if numel(epochs) < 2 || ~isKey(acBodyById, acId)
+    sid = acSidById(acId);
+    if ~isKey(acRigById, acId)
+        for e = 1:numel(epochs); acOfEpoch([acId '|' epochs{e}]) = acId; end
         continue;
     end
-    sid = acSidById(acId);
-    gKey = [sid '|' strjoin(epochs, ',')];
-    if ~isKey(made, gKey)
-        first = numel(out) + 1;
-        what = struct('session_id', sid, 'epoch_ids', {reshape(epochs, 1, [])});
-        groupId = did2.convert.contentId('epoch group', what);
-        labels = cellfun(@(e) epochLabel(epochStringById, e), epochs, 'UniformOutput', false);
-        groupDoc = did2.build.document('entity', ...
-            struct('type', groupType, 'name', ['epochs ' strjoin(sort(labels), ', ')]), ...
-            'Id', groupId, 'SessionId', sid, 'Validate', false);
-        out{end+1} = groupDoc; %#ok<AGROW>
-        stats.groups = stats.groups + 1;
-        for e = 1:numel(epochs)
-            % [relation endpoints checked on build]: the group is at hand
-            % (the epochs are ids here)
-            out{end+1} = did2.build.directedRelation(epochs{e}, groupId, memberOf, ...
-                'Id', did2.convert.contentId('epoch group membership', ...
-                    struct('epoch_id', epochs{e}, 'group_id', groupId)), ...
-                'SessionId', sid, 'Validate', false, 'Endpoints', {groupDoc}); %#ok<AGROW>
-            stats.members = stats.members + 1;
+    rig = acRigById(acId);
+    % the wiring's epochs, by the setup its rig holds in each
+    sks = cellfun(@(e) setupOf([sid '|' rig '|' e]), epochs, 'UniformOutput', false);
+    [uks, ~, which] = unique(sks);
+    body0 = acBodyById(acId);
+    for u = 1:numel(uks)
+        sk = uks{u};
+        mine = epochs(which == u);
+        setupEpochs = sort(epochsOfSetup(sk));
+        relId = acId;
+        if u > 1
+            % a wiring held across a rewiring: its relation for this setup
+            relId = did2.convert.contentId('wiring per rig setup', ...
+                struct('wiring_id', acId, 'setup', strrep(sk, char(1), char(10))));
+            cloneOrigin(relId) = acId;
+            stats.split = stats.split + 1;
         end
-        t = did2.build.timeReference('Frame', groupId, ...
-            'OriginRelation', did2.convert.originRelation('within'), ...
-            'Id', did2.convert.contentId('epoch group time', struct('group_id', groupId)), ...
-            'SessionId', sid, 'Validate', false);
-        if isa(t, 'did2.document'); t = t.toStruct(); end
-        out{end+1} = t; %#ok<AGROW>
-        made(gKey) = char(did2.document.idOf(t));
-        docsOfTime(char(did2.document.idOf(t))) = cellfun(@docIdOf, out(first:end), 'UniformOutput', false);
+        b = body0;
+        if numel(setupEpochs) < 2
+            % a setup held in one epoch: the wiring keeps that epoch's anchor
+            if isKey(anchorByEpochId, setupEpochs{1})
+                b = withTime(b, anchorByEpochId(setupEpochs{1}));
+            end
+        else
+            if ~isKey(made, sk)
+                first = numel(out) + 1;
+                what = struct('session_id', sid, 'rig_id', rig, ...
+                    'wirings', {reshape(sort(unique(strrep(strsplit( ...
+                        sk(numel([sid '|' rig '|'])+1:end), char(1)), char(0), char(10)))), 1, [])});
+                groupId = did2.convert.contentId('rig setup epoch group', what);
+                labels = cellfun(@(e) epochLabel(epochStringById, e), setupEpochs, 'UniformOutput', false);
+                groupDoc = did2.build.document('entity', ...
+                    struct('type', groupType, 'name', ['epochs ' strjoin(sort(labels), ', ')]), ...
+                    'Id', groupId, 'SessionId', sid, 'Validate', false);
+                out{end+1} = groupDoc; %#ok<AGROW>
+                stats.groups = stats.groups + 1;
+                for e = 1:numel(setupEpochs)
+                    % [relation endpoints checked on build]: the group is at
+                    % hand (the epochs are ids here)
+                    out{end+1} = did2.build.directedRelation(setupEpochs{e}, groupId, memberOf, ...
+                        'Id', did2.convert.contentId('epoch group membership', ...
+                            struct('epoch_id', setupEpochs{e}, 'group_id', groupId)), ...
+                        'SessionId', sid, 'Validate', false, 'Endpoints', {groupDoc}); %#ok<AGROW>
+                    stats.members = stats.members + 1;
+                end
+                t = did2.build.timeReference('Frame', groupId, ...
+                    'OriginRelation', did2.convert.originRelation('within'), ...
+                    'Id', did2.convert.contentId('epoch group time', struct('group_id', groupId)), ...
+                    'SessionId', sid, 'Validate', false);
+                if isa(t, 'did2.document'); t = t.toStruct(); end
+                out{end+1} = t; %#ok<AGROW>
+                made(sk) = char(did2.document.idOf(t));
+                docsOfTime(char(did2.document.idOf(t))) = cellfun(@docIdOf, out(first:end), 'UniformOutput', false);
+            end
+            b = withTime(b, made(sk));
+            timeOfAc(relId) = made(sk);
+            stats.grouped = stats.grouped + 1;
+        end
+        if u > 1
+            b = withId(b, relId);
+        end
+        acBodyById(relId) = b;
+        acEpochsById(relId) = reshape(mine, 1, []);
+        acSidById(relId) = sid;
+        for e = 1:numel(mine); acOfEpoch([acId '|' mine{e}]) = relId; end
     end
-    acBodyById(acId) = withTime(acBodyById(acId), made(gKey));
-    timeOfAc(acId) = made(gKey);
-    stats.grouped = stats.grouped + 1;
 end
+end
+
+function relId = setupWiringOf(acId, anchorId, epochOfAnchorId, acOfEpoch)
+% the relation of wiring ACID that holds in the epoch of ANCHORID (groupWirings:
+% one relation per rig setup); ACID itself when it is not split or unknown
+relId = acId;
+if isempty(acId) || isempty(anchorId) || ~isKey(epochOfAnchorId, anchorId); return; end
+k = [char(acId) '|' epochOfAnchorId(anchorId)];
+if isKey(acOfEpoch, k); relId = acOfEpoch(k); end
+end
+
+function b = withId(b, id)
+% the wiring body B with base.id ID (a wiring's relation for another rig setup)
+isDoc = isa(b, 'did2.document');
+if isDoc; b = b.toStruct(); end
+b = did2.document.setIdOf(b, char(id));
+if isDoc; b = did2.document(b); end
 end
 
 function id = docIdOf(d)

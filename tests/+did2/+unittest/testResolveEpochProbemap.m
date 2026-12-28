@@ -3139,12 +3139,14 @@ end
 function testIdenticalWiringsInTwoEpochsAreOneWiringOfAnEpochGroup(testCase)
 % DID-matlab #484 W1, W2 (Decided by Jess Haley, 2026-12-02, did-schema
 % did_v2_go_forward_class_audit.md): [a wiring names its epoch group through
-% its time], [one epoch group per distinct epoch set]. One probe wired alike in
-% two epochs of one session. THE TIME MODEL: one `connected to` relation, its
-% time framed by the standing group of the two epochs (origin_relation
-% RO:0002092, no reading); the group is an entity of type Group (NCIT:C43359);
-% each epoch is member_of it; the group's id is a content id of the sorted
-% epoch ids, so a re-run gives the same id; both manifests round trip.
+% its time], [one epoch group per distinct epoch set], revisited 2026-12-27 by
+% [one epoch group per rig setup]. One probe wired alike in two epochs of one
+% session. THE TIME MODEL: one `connected to` relation, its time framed by the
+% standing group of the two epochs (origin_relation RO:0002092, no reading);
+% the group is an entity of type Group (NCIT:C43359); each epoch is member_of
+% it; the group's id is a content id (of the rig setup since 2026-12-27:
+% testAGroupIsOneRigSetupAndARewiringStartsANewGroup), so a re-run gives the
+% same id; both manifests round trip.
 v1 = twoEpochWiring({'p'});
 [out, rep] = decompose(v1);
 verifyEqual(testCase, rep.wiring_relations_minted, 1, '[wiring recorded once]');
@@ -3204,6 +3206,101 @@ verifyEqual(testCase, rep.wiring_relations_minted, 1);
 verifyEqual(testCase, rep.wiring_relations_grouped, 0);
 verifyEqual(testCase, rep.wiring_epoch_groups_minted, 0);
 verifyEmpty(testCase, groupEntities(out));
+end
+
+function testAGroupIsOneRigSetupAndARewiringStartsANewGroup(testCase)
+% Decided by Jess Haley, 2026-12-27 [one epoch group per rig setup] (did-schema
+% docs/plans/did_v2_go_forward_class_audit.md), revisiting [one epoch group per
+% distinct epoch set] ("a content id of the sorted epoch ids"): "the wirings a
+% rig holds together share one standing epoch group per rig setup in a
+% session; each new epoch adds one `member of` to its rig setup's group; a
+% rewiring starts a new group." Probe p is wired in t0s1..t0s4; probe q is
+% added in t0s3 (a rewiring). INVERTED: one group per distinct epoch set gave
+% two groups ({t0s1..t0s4} for p, {t0s3, t0s4} for q) and six memberships.
+% Now the rig has two setups, {p} in t0s1-t0s2 and {p, q} in t0s3-t0s4: two
+% groups, four memberships, and p (held across the rewiring) is one relation
+% per setup (Proposed, not decided: that split). A fifth epoch with the second
+% setup adds one membership to the same group: its id is a content id of the
+% setup, not of its epochs.
+v1 = setupWiring({{'p'}, {'p'}, {'p', 'q'}, {'p', 'q'}});
+[out, rep] = decompose(v1);
+verifyEqual(testCase, rep.wiring_rig_setups, 2, 'the denominator: the rig''s setups');
+verifyEqual(testCase, rep.wiring_epoch_groups_minted, 2);
+verifyEqual(testCase, rep.wiring_group_memberships, 4);
+verifyEqual(testCase, rep.wiring_relations_per_setup, 1, 'p is held across the rewiring');
+verifyEqual(testCase, rep.wiring_relations_minted, 3);
+verifyEqual(testCase, rep.wiring_relations_grouped, 3);
+verifyEqual(testCase, rep.fold_quarantined, 0);
+g = groupEntities(out);
+assertNumElements(testCase, g, 2);
+names = sort(cellfun(@(x) char(did2.document.blockOf(x, 'entity').name), g, 'UniformOutput', false));
+verifyEqual(testCase, names, {'epochs t0s1, t0s2', 'epochs t0s3, t0s4'});
+w = rawWirings(out);
+assertNumElements(testCase, w, 3);
+frames = cell(1, numel(w));
+for k = 1:numel(w)
+    t = rawDoc(out, depVal(w{k}, 'time_reference_id'));
+    assertNotEmpty(testCase, t, 'each wiring names a time in the batch');
+    frames{k} = depVal(t, 'frame_id');
+end
+gids = cellfun(@(x) char(did2.document.idOf(x)), g, 'UniformOutput', false);
+verifyTrue(testCase, all(ismember(frames, gids)), 'every wiring is timed by its setup''s group');
+verifyEqual(testCase, sort(cellfun(@(x) numel(membersOf(out, x)), gids)), [2 2]);
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(v1), out);
+for e = 1:4
+    id = sprintf('ing_s%d', e);
+    verifyFalse(testCase, failedSource(r, id), failureText(r, id));
+end
+% a further epoch in the second setup joins its group
+[out5, rep5] = decompose(setupWiring({{'p'}, {'p'}, {'p', 'q'}, {'p', 'q'}, {'p', 'q'}}));
+verifyEqual(testCase, rep5.wiring_epoch_groups_minted, 2);
+verifyEqual(testCase, rep5.wiring_group_memberships, 5, 'one more member_of');
+g5 = groupEntities(out5);
+gids5 = cellfun(@(x) char(did2.document.idOf(x)), g5, 'UniformOutput', false);
+verifyEqual(testCase, sort(gids5), sort(gids), 'the setups'' groups keep their ids');
+end
+
+function testASetupHeldInOneEpochKeepsItsEpochAnchor(testCase)
+% [one epoch group per rig setup] with [a one-epoch wiring keeps its epoch's
+% time]: a rig setup held in one epoch makes no group, and its wirings keep
+% that epoch's anchor (Proposed, not decided: the one-epoch rule read for a
+% setup). p is wired in t0s1 and t0s2, q only in t0s2: two one-epoch setups,
+% no group; p is one relation per setup, each timed by its epoch's anchor.
+v1 = setupWiring({{'p'}, {'p', 'q'}});
+[out, rep] = decompose(v1);
+verifyEqual(testCase, rep.wiring_rig_setups, 2);
+verifyEqual(testCase, rep.wiring_epoch_groups_minted, 0);
+verifyEqual(testCase, rep.wiring_relations_grouped, 0);
+verifyEqual(testCase, rep.wiring_relations_per_setup, 1);
+verifyEmpty(testCase, groupEntities(out));
+w = rawWirings(out);
+verifyNumElements(testCase, w, 3);
+times = cellfun(@(x) depVal(x, 'time_reference_id'), w, 'UniformOutput', false);
+verifyNumElements(testCase, unique(times), 2, 'each wiring is timed by its own epoch''s anchor');
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(v1), out);
+for e = 1:2
+    id = sprintf('ing_s%d', e);
+    verifyFalse(testCase, failedSource(r, id), failureText(r, id));
+end
+end
+
+function v1 = setupWiring(probesByEpoch)
+% a session with one rig (intan1) and, in epoch t0s<e>, the probes
+% PROBESBYEPOCH{e} (n-trodes of subject L), each on its own channels (p on
+% ai1-4, q on ai5-8), as twoEpochWiring builds them
+v1 = {sessionBody('sd_s', 'sess_s', 'ref'), subjectBody('spec_s', 'sess_s', 'L'), ...
+    daqsystemBody('acqsys_s', 'sess_s', 'intan1')};
+chans = containers.Map({'p', 'q'}, {'intan1:ai1-4', 'intan1:ai5-8'});
+probes = unique([probesByEpoch{:}]);
+for k = 1:numel(probes)
+    v1{end+1} = elementBody(['el_s_' probes{k}], 'sess_s', probes{k}, '1', 'n-trode', 1, 'spec_s'); %#ok<AGROW>
+end
+for e = 1:numel(probesByEpoch)
+    rows = cellfun(@(p) {p, '1', 'n-trode', chans(p), 'L'}, probesByEpoch{e}, 'UniformOutput', false);
+    ing = ingestedWithDeviceRows(sprintf('ing_s%d', e), 'sess_s', sprintf('t0s%d', e), rows);
+    ing.depends_on.value = 'nav_acqsys_s';
+    v1{end+1} = ing; %#ok<AGROW>
+end
 end
 
 function v1 = twoEpochWiring(probes)
