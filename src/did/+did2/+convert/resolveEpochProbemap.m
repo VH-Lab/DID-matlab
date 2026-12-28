@@ -553,6 +553,11 @@ report = struct( ...
     'archive_members_carried',        0, ...
     'bodies_by_location',             0, ...
     'bodies_size_and_checksum_omitted',0, ...
+    'epoch_files_inspected',          0, ...
+    'epoch_files_format_of_kind',     0, ...
+    'epoch_files_no_rig_kinds',       0, ...
+    'epoch_files_no_kind_matched',    0, ...
+    'epoch_files_several_kinds',      0, ...
     'body_owner_links',               0, ...
     'archive_series_seen',            0, ...
     'archive_series_specimen',        0, ...
@@ -768,6 +773,10 @@ for r = 1:numel(statedRigs)
     deviceOfSystem(statedRigs(r).device_id) = statedRigs(r).device_id;
     rigDeviceIds(statedRigs(r).device_id) = true;
 end
+% [a file takes its rig file kind's format] (Jess Haley, 2026-12-27): each
+% v1 navigator's stated rig file kinds (did2.convert.rigPlan), the kinds an
+% epoch file by location is placed under (epochFileFormat)
+rigKindsByNav = rigKindsByNavigator(result);
 report.rig_devices_indexed = double(rigDeviceIds.Count);
 % (d) #30 observations keyed by the (subject_id, instrument_id, class_name)
 %     TRIPLE -- NOT instrument_id alone. jRecordingObservation stamps
@@ -2130,9 +2139,9 @@ for a = 1:numel(acAlive)
         groupOwnerCtx.wirings{end+1} = acBodyById(acAlive{a});
     end
 end
-[fileBodies, report, newQuarantine, archiveCarried] = mkEpochFileBodies(epochSpecs, ...
+[fileBodies, report, newQuarantine, archiveCarried, kindNotes] = mkEpochFileBodies(epochSpecs, ...
     emittedNewIds, bodies, docIds, readerIdByNavId, archiveIdxByKey, options, report, ...
-    groupOwnerCtx);
+    groupOwnerCtx, rigKindsByNav);
 appended = [appended, fileBodies];
 
 % --- [stimulus log owned by its presentation] (Jess Haley, 2026-11-19) ------
@@ -2787,6 +2796,7 @@ result.migrated = [kept, appended];
 [keptNotes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochFileKeptWhy, ...
     archiveKeptWhy, passOneCarried, {logCarryNotes.id}, report, epochFileMalformed);
 result = noteKeptCarries(result, [logCarryNotes, keptNotes]);
+result = noteEpochFileKinds(result, kindNotes);
 result.summary = recountSummary(result);
 result.epoch_probemap_fold = report;
 end
@@ -3941,18 +3951,22 @@ end
 
 % ===================== the epoch files as bodies (2026-10-21) ==========
 
-function [out, report, quarantine, archiveCarried] = mkEpochFileBodies(specs, emittedIds, bodies, ...
-        docIds, readerIdByNavId, archiveIdxByKey, options, report, ownerCtx)
+function [out, report, quarantine, archiveCarried, kindNotes] = mkEpochFileBodies(specs, emittedIds, bodies, ...
+        docIds, readerIdByNavId, archiveIdxByKey, options, report, ownerCtx, rigKindsByNav)
 %MKEPOCHFILEBODIES One opaque_body per epoch file, owned by every surviving
 %   recording observation of that epoch (owner_id repeats). Ingested: the
 %   archive's attached series, carried as attached; a digital, auxiliary or
 %   analog output channel group is owned by its own statement instead
 %   (groupOwner, [non-specimen channel groups get their own owner]).
-%   Otherwise: the files the cache names, by location. Validated here; a
-%   quarantine is a real defect.
+%   Otherwise: the files the cache names, by location, each in the format of
+%   the rig file kind it is placed under (epochFileFormat; KINDNOTES, one
+%   per file placed under no single kind, for the migration report).
+%   Validated here; a quarantine is a real defect.
 out = {};
 quarantine = [];
 pending = {};
+kindNotes = struct('class', {}, 'id', {}, 'detail', {});
+rootOf = epochFileRoots(specs, bodies, rigKindsByNav);
 archiveCarried = containers.Map('KeyType', 'double', 'ValueType', 'any');
 carriedById = containers.Map('KeyType', 'char', 'ValueType', 'any');  % body id -> {archive idx, names}
 ownerIdOfBody = containers.Map('KeyType', 'char', 'ValueType', 'logical');  % the channel-group owners minted
@@ -3990,7 +4004,31 @@ for s = 1:numel(specs)
             end
         end
         if isempty(made)
-            made = locationBodies(src, owners, sp);
+            kindCtx = [];
+            if ~isempty(sp.navId) && isKey(rigKindsByNav, sp.navId)
+                kindCtx = rigKindsByNav(sp.navId);
+                kindCtx.root = '';
+                rk = [char(sp.sid) '|' char(sp.navId)];
+                if isKey(rootOf, rk); kindCtx.root = rootOf(rk); end
+            end
+            [made, placed] = locationBodies(src, owners, sp, kindCtx);
+            report.epoch_files_inspected = report.epoch_files_inspected + numel(placed);
+            for pi_ = 1:numel(placed)
+                switch placed(pi_).status
+                    case 'kind'
+                        report.epoch_files_format_of_kind = report.epoch_files_format_of_kind + 1;
+                    case 'no rig kinds'
+                        report.epoch_files_no_rig_kinds = report.epoch_files_no_rig_kinds + 1;
+                    case 'no kind'
+                        report.epoch_files_no_kind_matched = report.epoch_files_no_kind_matched + 1;
+                    case 'several kinds'
+                        report.epoch_files_several_kinds = report.epoch_files_several_kinds + 1;
+                end
+                if ~strcmp(placed(pi_).status, 'kind')
+                    kindNotes(end+1) = struct('class', 'epochfiles_ingested', ...
+                        'id', char(baseField(src, 'id')), 'detail', placed(pi_).detail); %#ok<AGROW>
+                end
+            end
             if ~isempty(made)
                 report.epochs_by_location = report.epochs_by_location + 1;
                 report.bodies_by_location = report.bodies_by_location + numel(made);
@@ -4498,7 +4536,14 @@ for L = 1:numel(list)
     else
         report.archive_series_other = report.archive_series_other + 1;
     end
-    body = did2.build.opaqueBody(bodyOwners, binaryFormat(), ...
+    % an ingested segment series (`<prefix>_group<g>_seg.nbf_#`, NDI-compress
+    % .nbf.tgz files) is NDI binary format (Decided by Jess Haley, 2026-12-28
+    % [ingested segments are NDI binary format]); any other slot
+    % (`channel_list.bin`, written by ndi.file.type.mfdaq_epoch_channel) stays
+    % Binary format
+    fmt = binaryFormat();
+    if isSegmentSlot(slot); fmt = ndiBinaryFormat(); end
+    body = did2.build.opaqueBody(bodyOwners, fmt, ...
         'Chunks', numel(idx), ...
         'Fields', flds, 'Compression', comp, ...
         'Notes', sprintf(['The ingested recording of epoch %s: v1 attached ' ...
@@ -4748,13 +4793,17 @@ for w = 1:numel(wirings)
 end
 end
 
-function made = locationBodies(src, owners, sp)
+function [made, placed] = locationBodies(src, owners, sp, kindCtx)
 %LOCATIONBODIES One opaque_body per file the epochfiles_ingested cache names,
 %   recorded BY LOCATION (ingest 0, never copied), exactly as
 %   ndi.setup.V2.recordingDocuments / ndi.document/add_file record a file they
 %   do not take in. `epochid://` entries name the epoch, not a file. No size, no
-%   checksum: this pass reads documents, not a disk.
+%   checksum: this pass reads documents, not a disk. Each body's format is
+%   the format of the rig file kind it is placed under (epochFileFormat,
+%   KINDCTX the epoch's rig kinds or []); PLACED says, per file, how
+%   ({status, detail}).
 made = {};
+placed = struct('status', {}, 'detail', {});
 files = ingestedFilesOf(src);
 for f = 1:numel(files)
     path = char(files{f});
@@ -4762,7 +4811,9 @@ for f = 1:numel(files)
     [~, stem, ext] = fileparts(path);
     flds = struct(did2.schema.renamedField('data_body', 'filename'), [stem ext]);   % file_name on a flat schema
     comp = compressionOf([stem ext]);
-    body = did2.build.opaqueBody(owners, formatForExtension(ext), ...
+    [fmt, status, detail] = epochFileFormat(path, ext, kindCtx);
+    placed(end+1) = struct('status', status, 'detail', detail); %#ok<AGROW>
+    body = did2.build.opaqueBody(owners, fmt, ...
         'Fields', flds, 'Compression', comp, ...
         'Notes', sprintf(['A raw recording file of epoch %s, recorded by ' ...
             'location where the source keeps it (named by the v1 ' ...
@@ -5268,19 +5319,188 @@ end
 function f = ndiBinaryFormat()
 %NDIBINARYFORMAT EMPTY:0000367 "NDI binary format" (Jess Haley, 2026-10-22
 %   [NDI binary format]; minted in empty-ontology draft PR #23, registered in
-%   did-schema dad8567).
+%   did-schema dad8567): the format of an ingested segment series
+%   (archiveBodies; Decided by Jess Haley, 2026-12-28 [ingested segments are
+%   NDI binary format]).
 f = struct('node', 'EMPTY:0000367', 'name', 'NDI binary format');
+end
+
+function tf = isSegmentSlot(slot)
+% an archive slot of NDI-compress segments: `<...>.nbf_#` or `<...>.nbf_<n>`
+% (mfdaq.m names them `<prefix>_group<g>_seg.nbf_<seg>`)
+tf = ~isempty(regexp(char(slot), '\.nbf_(#|\d+)$', 'once'));
 end
 
 function f = binaryFormat()
 f = struct('node', 'EDAM:format_2333', 'name', 'Binary format');
 end
 
+function [fmt, status, detail] = epochFileFormat(path, ext, kindCtx)
+%EPOCHFILEFORMAT The format of one epoch file recorded by location.
+%
+%   Decided by Jess Haley, 2026-12-27 [a file takes its rig file kind's
+%   format] (did-schema docs/plans/did_v2_go_forward_class_audit.md): "every
+%   file body of an epoch (`opaque_body` / `sampled_body` `format`) takes the
+%   format term of the rig file kind (epoch file format assertion) whose
+%   pattern matched it ... No extension guessing for epoch files ... in
+%   migration a file that cannot be placed under one kind is listed in the
+%   migration report with its extension guess shown."
+%
+%   PATH is the file's v1 path; KINDCTX the epoch's rig (rigKindsByNavigator:
+%   its stated kinds, its v1 navigator class and ROOT, the folder below which
+%   its non-epochdir files lie), or [] when the epoch's navigator states no
+%   rig. The file is matched by its path relative to the session folder
+%   ([epochs are equal stems]): an epochdir navigator's file by its last two
+%   path parts, any other by its path below ROOT, as
+%   did2.convert.rigfiles.corpusCheck rebuilds them. A hidden file matches no
+%   kind (did2.convert.rigfiles.isHidden).
+%
+%   FMT is the kind's format when exactly one kind's pattern matches (STATUS
+%   'kind'). Otherwise STATUS is 'no rig kinds', 'no kind' or 'several kinds',
+%   DETAIL names the file, the kinds and the extension guess
+%   (formatForExtension), and FMT is that guess. Proposed (not decided): the
+%   body of a file placed under no single kind keeps the extension guess as
+%   its format, so the file is still carried (lossless), and the report says
+%   so.
+guess = formatForExtension(ext);
+fmt = guess;
+detail = '';
+norm = strrep(char(path), '\', '/');
+if isempty(kindCtx) || ~isstruct(kindCtx) || isempty(kindCtx.kinds)
+    status = 'no rig kinds';
+    detail = sprintf('%s: its rig states no epoch file kinds; extension guess %s (%s)', ...
+        norm, guess.name, guess.node);
+    return;
+end
+if strcmp(kindCtx.navigator_class, 'ndi.file.navigator.epochdir')
+    parts = strsplit(norm, '/');
+    rel = strjoin(parts(max(1, end-1):end), '/');
+elseif ~isempty(kindCtx.root) && startsWith(norm, [kindCtx.root '/'])
+    rel = norm(numel(kindCtx.root)+2:end);
+else
+    parts = strsplit(norm, '/');
+    rel = parts{end};
+end
+hits = [];
+if ~did2.convert.rigfiles.isHidden(rel)
+    for k = 1:numel(kindCtx.kinds)
+        if did2.convert.rigfiles.fullMatch(rel, kindCtx.kinds(k).pattern)
+            hits(end+1) = k; %#ok<AGROW>
+        end
+    end
+end
+if isscalar(hits)
+    f = kindCtx.kinds(hits).format;
+    fmt = struct('node', char(f.node), 'name', char(f.name));
+    status = 'kind';
+    return;
+end
+if isempty(hits)
+    status = 'no kind';
+    detail = sprintf('%s (matched as %s): no rig file kind''s pattern matches it; extension guess %s (%s)', ...
+        norm, rel, guess.name, guess.node);
+else
+    status = 'several kinds';
+    detail = sprintf('%s (matched as %s): %d rig file kinds match it (%s); extension guess %s (%s)', ...
+        norm, rel, numel(hits), strjoin({kindCtx.kinds(hits).pattern}, ', '), guess.name, guess.node);
+end
+end
+
+function m = rigKindsByNavigator(result)
+%RIGKINDSBYNAVIGATOR v1 navigator id -> {kinds, navigator_class}: the stated
+%   rig file kinds (pattern, format) of the rig whose v1 navigator it is
+%   (did2.convert.rigPlans; the first rig when two name one navigator).
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+plans = did2.convert.rigPlans(result);
+for p = 1:numel(plans)
+    P = plans(p);
+    if ~P.found || isempty(P.navigator_id) || isKey(m, char(P.navigator_id))
+        continue;
+    end
+    kinds = P.kinds;
+    if ~isempty(kinds)
+        kinds = kinds([kinds.stated]);
+    end
+    navClass = '';
+    if isfield(P, 'navigator_class'); navClass = char(P.navigator_class); end
+    m(char(P.navigator_id)) = struct('kinds', kinds, 'navigator_class', navClass);
+end
+end
+
+function rootOf = epochFileRoots(specs, bodies, rigKindsByNav)
+%EPOCHFILEROOTS (session|navigator) -> the folder all that navigator's epoch
+%   files in that session lie below, '/'-separated: the session folder the
+%   rig's patterns are matched under, rebuilt as
+%   did2.convert.rigfiles.corpusCheck does (relativeEpochs) for a navigator
+%   that is not an epochdir one.
+rootOf = containers.Map('KeyType', 'char', 'ValueType', 'char');
+filesOf = containers.Map('KeyType', 'char', 'ValueType', 'any');
+for s = 1:numel(specs)
+    sp = specs(s);
+    if isempty(sp.navId) || ~isKey(rigKindsByNav, sp.navId); continue; end
+    k = [char(sp.sid) '|' char(sp.navId)];
+    fs = ingestedFilesOf(bodies{sp.src});
+    keep = {};
+    for f = 1:numel(fs)
+        x = strrep(char(fs{f}), '\', '/');
+        if isempty(strtrim(x)) || contains(x, '://'); continue; end
+        keep{end+1} = x; %#ok<AGROW>
+    end
+    prev = {};
+    if isKey(filesOf, k); prev = filesOf(k); end
+    filesOf(k) = [prev, keep];
+end
+ks = filesOf.keys;
+for i = 1:numel(ks)
+    paths = filesOf(ks{i});
+    if isempty(paths); continue; end
+    parts = strsplit(paths{1}, '/');
+    n = numel(parts) - 1;
+    for j = 2:numel(paths)
+        q = strsplit(paths{j}, '/');
+        mm = min(n, numel(q) - 1);
+        c = 0;
+        while c < mm && strcmp(parts{c+1}, q{c+1})
+            c = c + 1;
+        end
+        n = c;
+    end
+    rootOf(ks{i}) = strjoin(parts(1:n), '/');
+end
+end
+
+function result = noteEpochFileKinds(result, notes)
+%NOTEEPOCHFILEKINDS One `epoch_file_kind_not_placed` note per epoch file
+%   recorded by location that is placed under no single rig file kind ([a
+%   file takes its rig file kind's format]: "listed in the migration report
+%   with its extension guess shown"), merged into
+%   RESULT.summary.migration_notes as noteKeptCarries merges its notes. The
+%   denominator is the pass report's epoch_files_inspected.
+if isempty(notes); return; end
+did2.convert.reportNote('reset');
+for k = 1:numel(notes)
+    did2.convert.reportNote('epoch_file_kind_not_placed', notes(k).class, notes(k).id, notes(k).detail);
+end
+fresh = did2.convert.reportNote('collect');
+did2.convert.reportNote('reset');
+if ~isfield(result, 'summary') || ~isstruct(result.summary)
+    result.summary = struct();
+end
+old = struct();
+if isfield(result.summary, 'migration_notes')
+    old = result.summary.migration_notes;
+end
+result.summary.migration_notes = did2.convert.reportNote('merge', old, fresh);
+end
+
 function f = formatForExtension(ext)
 %FORMATFOREXTENSION An EDAM file-format term for a raw file, by extension, as
 %   the native v2 Haley import chooses one (sessionDocuments.m: .mp4 MPEG-4,
-%   .tif TIFF); every other acquisition format (Intan .rhd, Spike2 .smr, .dat,
-%   .mat, ...) has no EDAM term and is Binary format.
+%   .tif TIFF); every other extension is Binary format. Since [a file takes
+%   its rig file kind's format] (Jess Haley, 2026-12-27) an epoch file takes
+%   its rig file kind's format (epochFileFormat), and this is only the guess
+%   shown for a file placed under no single kind (an Intan .rhd file has its
+%   own term, EMPTY:0000549, [Intan RHD format term]).
 %   TEXT FILES TAKE THEIR OWN FORMAT (Decided by Jess Haley, 2026-11-30 [text
 %   epoch files take their own format], did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md): a .csv file is

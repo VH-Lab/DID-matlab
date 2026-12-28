@@ -87,9 +87,9 @@ end
 % [rig output file format assertions], [epoch file format variable], [terms
 % owed by today's decisions] (1) (Jess Haley, 2026-12-11): one assertion per
 % kind of file the rig's epochs hold, variable "epoch file format", term the
-% format, one condition, variable "Regular expression" (EDAM:data_1352),
+% format, a condition, variable "Regular expression" (EDAM:data_1352),
 % holding the translated file pattern ([file patterns are I-Regexp], [epochs
-% are equal stems]).
+% are equal stems]); its role condition is testEachRigFileKindStatesItsRole.
 function testTheRigStatesItsEpochFileFormats(testCase)
 nav = navigatorV1('nav_id_1', 'ndi.file.navigator.epochdir', ...
     '{ ''reference.txt'', ''.*\.rhd\>'', ''vhintan_channelgrouping.txt'', ''vhintan_intan2spike2time.txt'' }', ...
@@ -119,6 +119,87 @@ for k = 1:numel(alone.migrated)
     verifyFalse(testCase, contains(jsonencode(alone.migrated{k}.toStruct()), '"epoch file format"'));
 end
 verifyEqual(testCase, char(alone.migrated{1}.get('document_class.schema_version')), 'did_v1');
+end
+
+% [rig file kinds state their role] (Jess Haley, 2026-12-27): each epoch file
+% format assertion carries a second condition, "epoch file role"
+% (EMPTY:0000600), one term of did-schema's closed list (condition_bindings
+% `epoch file role`). [a file's role is what it holds] (Jess Haley,
+% 2026-12-28): the role names what the file holds, not which v1 document
+% opens it, so a kind that keeps a v1 id keeps its own role:
+% reference.txt probe map, vhintan_intan2spike2time.txt clock
+% synchronization, verticalblanking.txt and stimtimes.txt stimulus events
+% (did2.convert.rigFileFormat). The Intan rig holds two probe-map kinds.
+% The navigator's id still goes to v1's own probe-map pattern's kind ([rig v1
+% ids by own file; syncgraph rebuilt] (1)): on the visual stimulus rig,
+% stimtimes.txt, whose role is stimulus events.
+function testEachRigFileKindStatesItsRole(testCase)
+nav = navigatorV1('nav_id_1', 'ndi.file.navigator.epochdir', ...
+    '{ ''reference.txt'', ''.*\.rhd\>'', ''vhintan_channelgrouping.txt'', ''vhintan_intan2spike2time.txt'' }', ...
+    'ndi.setup.epoch.epochprobemap_daqsystem_vhlab', '{ ''vhintan_channelgrouping.txt'' }');
+out = runJ({nav, readerV1('reader_id_1', 'ndi.daq.reader.mfdaq.intan'), daqsystemV1('ndi.daq.system.mfdaq')});
+texts = assertionsAbout(out, 'system_id_1');
+verifyRoles(testCase, texts, {
+    'VH-Lab reference list format',     'EMPTY:0000602', 'probe map'
+    'Intan RHD format',                 'EMPTY:0000601', 'recorded signals'
+    'VH-Lab channel grouping format',   'EMPTY:0000602', 'probe map'
+    'linear clock mapping text format', 'EMPTY:0000605', 'clock synchronization'});
+verifyIdOn(testCase, texts, 'nav_id_1', 'VH-Lab channel grouping format');
+verifyIdOn(testCase, texts, 'reader_id_1', 'Intan RHD format');
+
+% the VH-Lab visual stimulus rig: v1's navigator names stimtimes.txt as its
+% probe-map file only as a hook (given it, v1 returns seven stimulator
+% channels without reading it), so that kind is stimulus events; its
+% metadata reader reads stims.mat
+nav = navigatorV1('nav_id_1', 'ndi.file.navigator.epochdir', ...
+    '{ ''reference.txt'', ''stimtimes.txt'', ''verticalblanking.txt'', ''stims.mat'', ''spike2data.smr'' }', ...
+    'ndi.setup.epoch.epochprobemap_daqsystem_vhlab', '{ ''stimtimes.txt'' }');
+out = runJ({nav, readerV1('reader_id_1', 'ndi.setup.daq.reader.mfdaq.stimulus.vhlabvisspike2'), ...
+    metadataReaderV1('ndi.daq.metadatareader.NewStimStims', 'stims.mat'), ...
+    daqsystemV1('ndi.daq.system.mfdaq', {'mdreader_id_1'})});
+texts = assertionsAbout(out, 'system_id_1');
+verifyRoles(testCase, texts, {
+    'VH-Lab reference list format',          'EMPTY:0000602', 'probe map'
+    'VH-Lab stimulus trigger times format',  'EMPTY:0000604', 'stimulus events'
+    'VH-Lab vertical blanking times format', 'EMPTY:0000604', 'stimulus events'
+    'NewStim stimulus record MAT layout',    'EMPTY:0000603', 'stimulus parameters'
+    'sonpy',                                 'EMPTY:0000601', 'recorded signals'});
+verifyIdOn(testCase, texts, 'nav_id_1', 'VH-Lab stimulus trigger times format');
+verifyIdOn(testCase, texts, 'mdreader_id_1', 'NewStim stimulus record MAT layout');
+end
+
+function verifyIdOn(testCase, texts, id, formatText)
+% the v1 id ID is kept by exactly one assertion, the one in FORMATTEXT
+hit = texts(contains(texts, ['"' id '"']) & contains(texts, '"epoch file format"'));
+verifyNumElements(testCase, hit, 1, id);
+if isscalar(hit)
+    verifyTrue(testCase, contains(hit{1}, ['"' formatText '"']), sprintf('%s is on %s', id, formatText));
+end
+end
+
+function verifyRoles(testCase, texts, expect)
+% each row: a text the kind's assertion holds (its format), its role's node
+% and name; every epoch file format assertion states exactly one role
+n = 0;
+for k = 1:numel(texts)
+    if contains(texts{k}, '"epoch file format"')
+        n = n + 1;
+        verifyEqual(testCase, numel(strfind(texts{k}, '"EMPTY:0000600"')), 1, ...
+            'one "epoch file role" condition per format assertion');
+    end
+end
+verifyEqual(testCase, n, size(expect, 1), 'one assertion per file kind');
+for e = 1:size(expect, 1)
+    hit = texts(contains(texts, expect{e, 1}) & contains(texts, '"epoch file format"'));
+    verifyNumElements(testCase, hit, 1, expect{e, 1});
+    if isscalar(hit)
+        verifyTrue(testCase, contains(hit{1}, '"epoch file role"'), expect{e, 1});
+        verifyTrue(testCase, contains(hit{1}, ['"' expect{e, 2} '"']), ...
+            sprintf('%s: role %s', expect{e, 1}, expect{e, 3}));
+        verifyTrue(testCase, contains(hit{1}, ['"' expect{e, 3} '"']), ...
+            sprintf('%s: role %s', expect{e, 1}, expect{e, 3}));
+    end
+end
 end
 
 % [PRED rigs settled] (1)-(3) and [stimulus marker signal terms] (Jess Haley,
