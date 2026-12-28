@@ -129,17 +129,20 @@ end
 function testALevelReadsEitherMaximumTerm(testCase)
 % [one term for maximum] (Decided by Jess Haley, 2026-12-27; the read-both
 % step of VH-Lab/DID-matlab#748): maximum moves from NCIT:C25564 'Maximum'
-% to STATO:0000151 'maximum observed value'. The inverse reads a level
-% labelled with either term the same, before the migrator writes STATO.
+% to STATO:0000151 'maximum observed value'. The migrator writes STATO (the
+% writer step of #748); the inverse still reads a level labelled with either
+% term the same, so a level migrated before the switch reads back.
 v1 = level(1, 'max', 2, 'members');
 out = runRaw({v1});
 verifyEmpty(testCase, out.quarantine);
 b = out.migrated{1}.toStruct();
-% the migrator still writes NCIT:C25564 (the writers switch in a later wave)
-verifyEqual(testCase, statisticTerm(b), struct('node', 'NCIT:C25564', 'name', 'Maximum'));
+% the migrator writes STATO:0000151
+verifyEqual(testCase, statisticTerm(b), struct('node', 'STATO:0000151', 'name', 'maximum observed value'));
 ref = did2.convert.roundtrip.lightsheetZarrLevel({b});
 verifyEqual(testCase, ref.lightsheetZarrLevel.reduction_function, 'max');
-terms = {'STATO:0000151', 'maximum observed value', 'by node and name'; ...
+terms = {'NCIT:C25564', 'Maximum', 'the NCIT term, by node and name'; ...
+    'NCIT:C25564', '', 'the NCIT term, by node alone'; ...
+    '', 'Maximum', 'the NCIT term, by name alone'; ...
     'STATO:0000151', '', 'by node alone'; ...
     'stato:0000151', 'maximum observed value', 'the prefix in another case'; ...
     '', 'maximum observed value', 'by name alone'};
@@ -147,20 +150,23 @@ for k = 1:size(terms, 1)
     relabelled = withStatistic(testCase, b, terms{k, 1}, terms{k, 2});
     verifyEqual(testCase, statisticTerm(relabelled).node, terms{k, 1}, terms{k, 3});
     got = did2.convert.roundtrip.lightsheetZarrLevel({relabelled});
-    verifyEqual(testCase, got, ref, ['STATO:0000151 reads as NCIT:C25564 does, ' terms{k, 3}]);
+    verifyEqual(testCase, got, ref, ['NCIT:C25564 and STATO:0000151 read the same, ' terms{k, 3}]);
 end
-% and the whole round trip still matches with the NCIT term the migrator writes
+% and the whole round trip matches with the STATO term the migrator writes
 r = did2.convert.roundtrip.check(v1, out.migrated);
 verifyTrue(testCase, any(strcmp('lightsheetZarrLevel.reduction_function', r.matched)));
 end
 
 function testALevelWhoseMinimumIsSTATO0000150Reads(testCase)
 % [one term for maximum]: minimum is STATO:0000150 'minimum observed value'.
-% A level whose statistic is that term reads back as v1's 'min'.
+% A level whose statistic is that term reads back as v1's 'min'. The
+% migrator writes it (the writer step of VH-Lab/DID-matlab#748; it was the
+% name-only 'minimum').
 v1 = level(1, 'min', 2, 'members');
 out = runRaw({v1});
 verifyEmpty(testCase, out.quarantine);
 b = out.migrated{1}.toStruct();
+verifyEqual(testCase, statisticTerm(b), struct('node', 'STATO:0000150', 'name', 'minimum observed value'));
 for k = 1:3
     switch k
         case 1; t = {'STATO:0000150', 'minimum observed value', 'by node and name'};
@@ -171,6 +177,9 @@ for k = 1:3
     verifyEqual(testCase, got.lightsheetZarrLevel.reduction_function, 'min', t{3});
     verifyEqual(testCase, got.lightsheetZarrLevel.level, 1, t{3});
 end
+% and the whole round trip matches with the STATO term the migrator writes
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyTrue(testCase, any(strcmp('lightsheetZarrLevel.reduction_function', r.matched)));
 end
 
 function testALevelWhoseLabelDoesNotFollowTheWriterIsCarried(testCase)

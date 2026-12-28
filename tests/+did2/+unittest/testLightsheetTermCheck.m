@@ -56,10 +56,13 @@ function testAReducedLevelsStatisticIsTheRegisteredTerm(testCase)
 % [lightsheet level statistic is STATO statistic] (Decided by Jess Haley,
 % 2026-12-02): a reduced level's body condition has the variable
 % STATO:0000039 "statistic" (the name-only "summary statistic" was refused,
-% NDI-matlab #1348 No Cloud run, job 143295818000); its value stays NCIT
-% Arithmetic Mean or Maximum
+% NDI-matlab #1348 No Cloud run, job 143295818000); its value is NCIT
+% Arithmetic Mean, or ([one term for maximum], Decided by Jess Haley,
+% 2026-12-27, did-schema did_v2_go_forward_class_audit.md;
+% VH-Lab/DID-matlab#748) STATO:0000151 maximum observed value (it was
+% NCIT:C25564 Maximum) or STATO:0000150 minimum observed value
 p = writerPyramidV1();
-cases = {'mean', 'NCIT:C53319'; 'max', 'NCIT:C25564'};
+cases = {'mean', 'NCIT:C53319'; 'max', 'STATO:0000151'; 'min', 'STATO:0000150'};
 for k = 1:size(cases, 1)
     lvl = levelV1(k, cases{k, 1}, 'raw', 4, 'manifest');
     out = did2.convert.v1_to_v2({p, lvl}, 'Validate', false, 'TargetVersion', 'did_v2');
