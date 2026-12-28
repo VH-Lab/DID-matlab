@@ -197,6 +197,62 @@ verifyError(testCase, ...
     'did2:validation:relationEndpointType');
 end
 
+% ===================== a handle column (D1) =================================
+% Decided by Jess Haley, 2026-12-27 [one consistency batch] (did-schema
+% did_v2_go_forward_class_audit.md; the 2026-12-27 v2 schema review's D1;
+% VH-Lab/DID-matlab#750): did-schema gives entity_type_bindings and
+% relation_bindings a `handle` column. DID-matlab reads it first (siblings
+% first), so the tables can then change.
+
+function testARowWithNoHandleReadsAsBefore(testCase)
+% the stub has no handle column: every row's handle is ''
+rules = did2.validate.relationEndpointRules(stubCache());
+verifyNotEmpty(testCase, rules.rows);
+verifyTrue(testCase, all(cellfun(@isempty, {rules.rows.handle})));
+verifyEqual(testCase, sort(rules.type_node.keys()), ...
+    sort({'session', 'data set', 'study', 'protocol', 'organism', 'person'}));
+end
+
+function testATypeListNamingAHandleMatchesByNode(testCase)
+% a parent list naming the type by its handle ('dataset'), on a registry
+% whose entity row has that handle, matches the Data Set by node
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+c = handleCache({'session'}, {'dataset'});
+sess = ent('s1', 'NCIT:C67447', 'Session');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r1', 's1', 'd1', 'schema:isPartOf', 'isPartOf');
+did2.build.checkRelationEndpoints(rel, {sess, ds}, 'SchemaCache', c);
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'conforming');
+% the type is still reported in the registry's own spelling
+verifyEqual(testCase, r.type_pair, 'Session -> Data Set');
+end
+
+function testAHandleStillRefusesAnotherType(testCase)
+did2.schema.cache.strictMode('RelationEndpointTypes', true);
+c = handleCache({'session'}, {'dataset'});
+e1 = ent('e1', 'EMPTY:0000999', 'recording epoch');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r1', 'e1', 'd1', 'schema:isPartOf', 'isPartOf');
+verifyError(testCase, ...
+    @() did2.build.checkRelationEndpoints(rel, {e1, ds}, 'SchemaCache', c), ...
+    'did2:validation:relationEndpointType');
+end
+
+function testANodelessRelationNamedByItsHandleFindsItsRow(testCase)
+% a relation stored with no node and its handle as name ('included_in')
+% finds the row whose `handle` is that
+c = handleCache({'Session'}, {'Data Set'});
+sess = ent('s1', 'NCIT:C67447', 'Session');
+ds = ent('d1', 'NCIT:C47824', 'Data Set');
+rel = directed('r1', 's1', 'd1', '', 'included_in');
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', c);
+verifyEqual(testCase, r.status, 'conforming');
+% without the handle column it has no row, as before
+r = did2.validate.relationEndpointTypes(rel, {sess, ds}, 'SchemaCache', stubCache());
+verifyEqual(testCase, r.status, 'no_row');
+end
+
 % ===================== the census ===========================================
 
 function testCensusCountsByRelationAndTypePairDenominatorFirst(testCase)
@@ -264,6 +320,24 @@ et = struct('type', {'Session', 'Data Set', 'Study', 'protocol', 'organism', 'Pe
              'COB:0000022', 'NCIT:C25190'});
 c = struct('bindingRegistry', struct('relation_bindings', {rb}, ...
     'entity_type_bindings', et));
+end
+
+function c = handleCache(childTypes, parentTypes)
+% the stub registry with a `handle` column on the isPartOf row and on every
+% entity type row (the did2.build.vocabulary handles), its isPartOf row
+% allowing CHILDTYPES -> PARENTTYPES
+c = stubCache();
+rb = c.bindingRegistry.relation_bindings;
+rb{1}.handle = 'included_in';
+rb{1}.child_types = childTypes(:);
+rb{1}.parent_types = parentTypes(:);
+c.bindingRegistry.relation_bindings = rb;
+et = c.bindingRegistry.entity_type_bindings;
+handles = {'session', 'dataset', 'study', 'protocol', 'organism', 'person'};
+for k = 1:numel(et)
+    et(k).handle = handles{k};
+end
+c.bindingRegistry.entity_type_bindings = et;
 end
 
 function [rel, ends] = epochIsPartOfSession()

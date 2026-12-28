@@ -274,6 +274,17 @@ end
 end
 
 function out = fillLeaf(def, value, fieldType, isArray, path)
+if isArray && strcmp(fieldType, 'char')
+    % A LIST OF TEXT is `char` with mustBeScalar false, as every other list is
+    % its primitive with mustBeScalar false (Decided by Jess Haley, 2026-12-27
+    % [one consistency batch], did-schema did_v2_go_forward_class_audit.md;
+    % the 2026-12-27 v2 schema review's D7; VH-Lab/DID-matlab#750). The three
+    % fields did-schema types `string` today (entity.global_identifiers,
+    % ingestion_manifest.file_paths, a covariate's `text`) become that. Both
+    % spellings are filled the same way, so the schema's switch changes no
+    % document this builder writes.
+    fieldType = 'string';
+end
 switch fieldType
     case {'char', 'did_uid', 'timestamp', 'date'}
         if isstring(value) && isscalar(value)

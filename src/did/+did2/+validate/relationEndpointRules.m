@@ -18,13 +18,26 @@ function rules = relationEndpointRules(cache)
 %                           2026-10-22 [vocabulary nodes]: "code matches a
 %                           relation or an entity type by its node").
 %
+%   A HANDLE COLUMN (Decided by Jess Haley, 2026-12-27 [one consistency
+%   batch], did-schema did_v2_go_forward_class_audit.md; the 2026-12-27 v2
+%   schema review's D1; VH-Lab/DID-matlab#750): did-schema will give both
+%   tables a `handle` column, the code handle of the row ('group',
+%   'member_of'; did2.build.vocabulary), beside its node and label. Read
+%   when a row has one, so a list that names an entity type by its handle
+%   ('group', 'culture') matches as one naming it by its label ('Group',
+%   'cell culture') does, by node; a relation row's handle is a name a
+%   document's node-less relation may carry. A row without one reads as
+%   before.
+%
 %   RULES fields:
 %     registry_unavailable  true when no registry could be read (a check then
 %                           measures nothing; it never reads as a pass)
-%     rows                  struct array {node, name, class, child_types,
-%                           parent_types, relatum_types} (node and name
-%                           lower-cased and trimmed, for matching)
-%     type_node             containers.Map: lower-cased entity type name ->
+%     rows                  struct array {node, name, handle, class,
+%                           child_types, parent_types, relatum_types} (node,
+%                           name and handle lower-cased and trimmed, for
+%                           matching; handle '' where the row has none)
+%     type_node             containers.Map: lower-cased entity type name,
+%                           and the row's handle when it has one ->
 %                           lower-cased node ('' where the row has none)
 %     type_by_node          containers.Map: lower-cased node -> the registry's
 %                           spelling of the type name
@@ -36,7 +49,7 @@ if nargin < 1
     cache = [];
 end
 rules = struct('registry_unavailable', false, ...
-    'rows', struct('node', {}, 'name', {}, 'class', {}, 'child_types', {}, ...
+    'rows', struct('node', {}, 'name', {}, 'handle', {}, 'class', {}, 'child_types', {}, ...
                    'parent_types', {}, 'relatum_types', {}), ...
     'type_node', containers.Map('KeyType', 'char', 'ValueType', 'char'), ...
     'type_by_node', containers.Map('KeyType', 'char', 'ValueType', 'char'));
@@ -60,6 +73,7 @@ for k = 1:numel(rb)
     end
     row = struct('node', key(fieldText(r.relation, 'node')), ...
         'name', key(fieldText(r.relation, 'name')), ...
+        'handle', key(fieldText(r, 'handle')), ...
         'class', fieldText(r, 'class'), ...
         'child_types', {typeList(r, 'child_types')}, ...
         'parent_types', {typeList(r, 'parent_types')}, ...
@@ -77,6 +91,10 @@ if isfield(reg, 'entity_type_bindings')
         t = fieldText(e, 'type');
         n = key(fieldText(e, 'node'));
         rules.type_node(lower(t)) = n;
+        h = key(fieldText(e, 'handle'));
+        if ~isempty(h) && ~isKey(rules.type_node, h)
+            rules.type_node(h) = n;   % a row's handle names it too (D1)
+        end
         if ~isempty(n)
             rules.type_by_node(n) = t;
         end

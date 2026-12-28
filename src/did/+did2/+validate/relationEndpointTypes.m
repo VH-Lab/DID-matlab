@@ -225,7 +225,10 @@ for k = 1:numel(rules.rows)
     if ~strcmp(r.class, cls)
         continue;
     end
-    if (~isempty(n) && strcmp(r.node, n)) || (isempty(n) && ~isempty(m) && strcmp(r.name, m))
+    % a node-less relation's name may be the row's label or, once the row
+    % has one, its handle ([one consistency batch] D1)
+    if (~isempty(n) && strcmp(r.node, n)) || (isempty(n) && ~isempty(m) ...
+            && (strcmp(r.name, m) || (isfield(r, 'handle') && strcmp(r.handle, m))))
         row = r;
         return;
     end
