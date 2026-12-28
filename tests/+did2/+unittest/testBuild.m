@@ -1516,7 +1516,10 @@ if any(strcmp(did2.build.timeSlots('datetime'), 'approximate'))
         'StartApproximate', true, 'EndDatetime', '2024-03-01T10:00:00.000Z', ...
         'EndSourceValue', '1 Mar 2024 11:00', 'SessionId', sid);
     verifyTrue(testCase, did2.document.blockOf(t, 'time_reference').value.start.approximate);
-    verifyEqual(testCase, did2.document.blockOf(t, 'time_reference').value.end.source_value, '1 Mar 2024 11:00');
+    % [three renames finished] (Jess Haley, 2026-12-28): the source text is
+    % read under either name (`source_value`, or `source_text` once renamed)
+    verifyEqual(testCase, did2.schema.slotOf(did2.document.blockOf(t, 'time_reference').value.end, ...
+        'datetime', 'source_value'), '1 Mar 2024 11:00');
     verifyFalse(testCase, isfield(did2.document.blockOf(t, 'time_reference').value.end, 'approximate') ...
         && isequal(did2.document.blockOf(t, 'time_reference').value.end.approximate, true), 'the end is exact');
 else

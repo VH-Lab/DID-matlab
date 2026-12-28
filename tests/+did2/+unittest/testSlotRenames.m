@@ -22,10 +22,13 @@ function tests = testSlotRenames
 %
 %   setupOnce copies the loaded schema set and, in the COPY only, renames
 %   datetime's `source_value` to `source_text` and label's `name` to `label`,
-%   as did-schema will; the tests run the writers on both the loaded set and
-%   the copy. formulation.type has no writer or reader in DID (none builds a
-%   formulation cell by hand), so only the table and the helpers are tested
-%   for it.
+%   as did-schema does (Waltham-Data-Science/did-schema#685); the tests run
+%   the writers on both the loaded set and the copy. On a loaded set that
+%   already declares a new name (and not the old), that field is not renamed
+%   in the copy: the copy then declares what the loaded set does, and every
+%   test still runs, on both. formulation.type has no writer or reader in
+%   DID (none builds a formulation cell by hand), so only the table and the
+%   helpers are tested for it.
 %
 %   UNVERIFIED: written without MATLAB (none in the authoring environment);
 %   test-builder.yml is the first place these run.
@@ -45,10 +48,8 @@ tmp = tempname;
 mkdir(tmp);
 did2.schema.cache.copySchemaSet(src, tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
-n = renameSubField(fullfile(tmp, 'datetime.json'), 'source_value', 'source_text');
-fprintf('testSlotRenames: datetime.json, %d sub-field(s) renamed source_value -> source_text\n', n);
-n = renameSubField(fullfile(tmp, 'label.json'), 'name', 'label');
-fprintf('testSlotRenames: label.json, %d sub-field(s) renamed name -> label\n', n);
+renameInCopy(fullfile(tmp, 'datetime.json'), 'datetime', 'source_value', 'source_text');
+renameInCopy(fullfile(tmp, 'label.json'), 'label', 'name', 'label');
 testCase.TestData.renamed = tmp;
 testCase.TestData.sid = did.ido.unique_id();
 end
@@ -201,6 +202,30 @@ obs = did2.build.statement('observation', did.ido.unique_id(), ...
     'TimeReferenceIds', {did.ido.unique_id()}, ...
     'SessionId', testCase.TestData.sid, 'ValueKind', 'label', 'Validate', false);
 if isa(obs, 'did2.document'); obs = obs.documentProperties; end
+end
+
+function renameInCopy(file, className, oldName, newName)
+% rename CLASSNAME's cell sub-field OLDNAME to NEWNAME in the copy FILE,
+% unless the loaded schema set already declares NEWNAME and not OLDNAME
+% (did-schema#685 and later): then the copy already holds the renamed field,
+% which is checked, and is left as it is
+declared = did2.build.cellSlotNames(className);
+[~, f, e] = fileparts(file);
+if any(strcmp(declared, newName)) && ~any(strcmp(declared, oldName))
+    txt = fileread(file);
+    nOld = numel(regexp(txt, ['"name":(\s*)"' oldName '"']));
+    nNew = numel(regexp(txt, ['"name":(\s*)"' newName '"']));
+    if nOld ~= 0 || nNew < 1
+        error('testSlotRenames:anchor', ['the loaded set declares %s.%s, yet the copy %s ' ...
+            'names "%s" %d times and "%s" %d times.'], className, newName, file, ...
+            oldName, nOld, newName, nNew);
+    end
+    fprintf('testSlotRenames: %s%s already declares %s (not %s); not renamed\n', ...
+        f, e, newName, oldName);
+    return;
+end
+n = renameSubField(file, oldName, newName);
+fprintf('testSlotRenames: %s%s, %d sub-field(s) renamed %s -> %s\n', f, e, n, oldName, newName);
 end
 
 function n = renameSubField(file, oldName, newName)
