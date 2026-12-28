@@ -3417,7 +3417,7 @@ for i = 1:numel(ek)
     held{end+1} = epochId; %#ok<AGROW>
     epochsOfSetup(sk) = held;
 end
-stats.setups = epochsOfSetup.Count;
+stats.setups = double(epochsOfSetup.Count);
 for k = 1:numel(ids)
     acId = ids{k};
     if ~isKey(acBodyById, acId); continue; end
