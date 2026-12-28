@@ -58,14 +58,26 @@ function bodies = probe_geometry(preBody)
 %   positive is back (PATO:0001901). The axes are STATO x-axis (0000006),
 %   y-axis (0000008) and z-axis (0000012). v1 states neither where zero is
 %   (the template has no field for it; site_locations_depth is documented only
-%   as "Depth of site positions") nor which way depth runs, so
-%   `reference_point` and the z axis's `positive_direction` are left out and
-%   named in the migration report, as gaps of the coordinate system ([missing facts are
-%   needs info], Jess Haley, 2026-10-29), one `gap` report note each.
+%   as "Depth of site positions") nor which way depth runs. The zero point is
+%   STATED AS UNKNOWN: `reference_point` is NCIT:C179711 "Cannot Be
+%   Determined" ([an unknown zero point is stated], Decided by Jess Haley,
+%   2026-12-27, did-schema did_v2_go_forward_class_audit.md: the field "stays
+%   required; when the source never states it, it is NCIT:C179711 Cannot Be
+%   Determined (as T14 states an unknown), not left out"; it was left out and
+%   listed as a gap before). As it is given, it is no gap of the document (a
+%   gap for a field the document gives says something false,
+%   did2.schema.reportedGaps); the report still says the source never stated
+%   it, with one `reference_point` report note per coordinate system, DETAIL
+%   'stated unknown: NCIT:C179711 Cannot Be Determined', which v1_to_v2
+%   counts against every coordinate system written (denominator first). The
+%   z axis's `positive_direction` is still left out and named in the
+%   migration report, as a gap of the coordinate system ([missing facts are
+%   needs info], Jess Haley, 2026-10-29), with one `gap` report note.
 %   The coordinate system is written for every converted document, with all
-%   three axes, whichever axes the document populates. z-axis, right and back
-%   (STATO:0000012, PATO:0000367, PATO:0001901) are rows of did-schema's term
-%   registry, so the migration writes them with the TermRegistry check on.
+%   three axes, whichever axes the document populates. z-axis, right, back
+%   and Cannot Be Determined (STATO:0000012, PATO:0000367, PATO:0001901,
+%   NCIT:C179711) are rows of did-schema's term registry, so the migration
+%   writes them with the TermRegistry check on.
 %
 %   `unit` (e.g. 'um') applies to all three axes. `ndim` says how many axes are
 %   meaningful, but it is not trusted over the data: an axis is emitted iff it is
@@ -292,10 +304,14 @@ function frame = probeCoordinateSystem(preBody, probeId)
 %PROBECOORDINATESYSTEM The probe's own coordinate system ([site frame is a
 %   coordinate system], Jess Haley, 2026-10-27): referent the probe's device
 %   entity; axes x (positive right), y (positive back) and z, in that order.
-%   What v1 never states -- where zero is, and which way depth runs -- is left
-%   out and listed as a gap in the migration report ([missing facts are needs info], Jess
-%   Haley, 2026-10-29), with a `gap` report note per entry.
+%   Where zero is, which v1 never states, is stated as unknown: NCIT:C179711
+%   "Cannot Be Determined" ([an unknown zero point is stated], Jess Haley,
+%   2026-12-27), with one `reference_point` report note. Which way depth runs,
+%   which v1 never states either, is left out and listed as a gap in the
+%   migration report ([missing facts are needs info], Jess Haley, 2026-10-29),
+%   with a `gap` report note.
 term = @(node, name) did2.convert.registeredTerm(node, name);
+unknownZero = term('NCIT:C179711', 'Cannot Be Determined');
 ax = { ...
     struct('axis', term('STATO:0000006', 'x-axis'), ...
         'positive_direction', term('PATO:0000367', 'right')), ...
@@ -303,20 +319,21 @@ ax = { ...
         'positive_direction', term('PATO:0001901', 'back')), ...
     struct('axis', term('STATO:0000012', 'z-axis'))};
 missing = struct( ...
-    'field', {'coordinate_system.reference_point', ...
-        'coordinate_system.axes(3).positive_direction'}, ...
+    'field', {'coordinate_system.axes(3).positive_direction'}, ...
     'reason', { ...
-        ['v1 probe_geometry does not state where a probe''s coordinates are ' ...
-         'zero: its template has no field for the reference point'], ...
         ['v1 probe_geometry does not state which way site_locations_depth ' ...
          'is positive: the template documents it only as "Depth of site ' ...
          'positions"']});
 o = jOpts(preBody, 'Edges', struct('referent_id', char(probeId)), ...
     'Gaps', did2.build.gapPath(missing, 'coordinate_system'));
-frame = did2.build.document('coordinate_system', struct('axes', {ax}), o{:});
+frame = did2.build.document('coordinate_system', ...
+    struct('axes', {ax}, 'reference_point', unknownZero), o{:});
+srcId = char(did2.document.idOf(preBody));
+% the zero point v1 never states, stated as unknown: counted, not a gap
+did2.convert.reportNote('reference_point', 'probe_geometry', srcId, ...
+    sprintf('stated unknown: %s %s', unknownZero.node, unknownZero.name));
 for k = 1:numel(missing)
-    did2.convert.reportNote('gap', 'probe_geometry', char(did2.document.idOf(preBody)), ...
-        missing(k).field);
+    did2.convert.reportNote('gap', 'probe_geometry', srcId, missing(k).field);
 end
 end
 

@@ -6464,10 +6464,12 @@ function testProbeGeometryWritesOneCoordinateSystem(testCase)
 % y and z in that order with NDI's positive directions (probe_geometry_schema.json:
 % left negative / right positive, front negative / back positive, "from facing
 % the electrode"), and every site X/Y/Z value names it by coordinate_system_id.
-% [missing facts are needs info] (Jess Haley, 2026-10-29): v1 states neither the
-% zero point nor depth's sign, so reference_point and axes(3).positive_direction
-% are absent, each listed as a gap in the migration report, with one report
-% note each.
+% v1 states neither the zero point nor depth's sign. [an unknown zero point is
+% stated] (Jess Haley, 2026-12-27): reference_point is NCIT:C179711 "Cannot Be
+% Determined", no gap, with one `reference_point` report note. [missing facts
+% are needs info] (Jess Haley, 2026-10-29): axes(3).positive_direction is
+% absent, listed as a gap in the migration report, with one `gap` note. This
+% INVERTS the earlier assertion that reference_point is absent and a gap.
 v1 = struct();
 v1.document_class = struct('class_name', 'probe_geometry', 'class_version', '1.0.0', ...
     'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
@@ -6501,22 +6503,36 @@ verifyEqual(testCase, ax(1).positive_direction.node, 'PATO:0000367');   % right
 verifyEqual(testCase, ax(2).positive_direction.node, 'PATO:0001901');   % back
 verifyTrue(testCase, ~isfield(ax, 'positive_direction') || isempty(ax(3).positive_direction), ...
     'depth''s positive direction is not stated in v1');
-verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'coordinate_system'), 'reference_point'), ...
-    'the zero point is not stated in v1');
+% the zero point v1 never states is stated as unknown, not left out
+csBlk = did2.document.blockOf(cs, 'coordinate_system');
+assertTrue(testCase, isfield(csBlk, 'reference_point'), ...
+    'the unknown zero point is stated, not left out');
+verifyEqual(testCase, csBlk.reference_point.node, 'NCIT:C179711');
+verifyEqual(testCase, csBlk.reference_point.name, 'Cannot Be Determined');
 
-% the two gaps in the run's migration report, and nothing else; the
-% document itself says nothing about them ([migration record])
+% the one gap in the run's migration report, and nothing else (the stated
+% zero point is no gap); the document itself says nothing about it
+% ([migration record])
 verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'base'), 'needs_info'));
 [fields, reasons] = gapFieldsJ(cs);
-verifyEqual(testCase, sort(fields), sort({gapJ(cs, 'coordinate_system.reference_point'), ...
-    gapJ(cs, 'coordinate_system.axes(3).positive_direction')}));
+verifyEqual(testCase, fields, {gapJ(cs, 'coordinate_system.axes(3).positive_direction')});
+verifyFalse(testCase, any(strcmp(fields, gapJ(cs, 'coordinate_system.reference_point'))), ...
+    'a stated zero point is not a gap');
 verifyTrue(testCase, all(~cellfun(@isempty, reasons)), 'each gap gives a reason');
 [~, problems] = did2.schema.reportedGaps(cs);
 verifyEmpty(testCase, problems);
-% ... and the report notes count them
+% ... and the report notes count them: one gap, one zero point stated unknown
 verifyTrue(testCase, isfield(notes, 'gap'), 'no gap report note');
 if isfield(notes, 'gap')
-    verifyEqual(testCase, notes.gap.count, 2);
+    verifyEqual(testCase, notes.gap.count, 1);
+    verifyEqual(testCase, notes.gap.distinct_details, ...
+        {'coordinate_system.axes(3).positive_direction'});
+end
+verifyTrue(testCase, isfield(notes, 'reference_point'), 'no reference_point report note');
+if isfield(notes, 'reference_point')
+    verifyEqual(testCase, notes.reference_point.count, 1);
+    verifyEqual(testCase, notes.reference_point.distinct_details, ...
+        {'stated unknown: NCIT:C179711 Cannot Be Determined'});
 end
 
 % every site observation names it

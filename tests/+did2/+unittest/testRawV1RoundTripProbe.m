@@ -233,8 +233,11 @@ end
 function testTheConvertedGeometryHasOneCoordinateSystem(testCase)
 % [site frame is a coordinate system] (Jess Haley, 2026-10-27) and [missing
 % facts are needs info] (2026-10-29), through v1_to_v2 WITH validation: one
-% coordinate_system about the probe, its two gaps listed and counted in the
-% report, and every site observation naming it.
+% coordinate_system about the probe, its one gap (depth's sign) listed and
+% counted in the report, its zero point stated as NCIT:C179711 Cannot Be
+% Determined ([an unknown zero point is stated], 2026-12-27) and counted
+% against the coordinate systems written, and every site observation naming
+% it.
 v1 = convertedGeometry();
 out = did2.convert.v1_to_v2({v1}, 'Validate', true, 'TargetVersion', 'did_v2');
 verifyEmpty(testCase, out.quarantine, quarantineText(out));
@@ -248,20 +251,61 @@ verifyEqual(testCase, edgeOf(cs, 'referent_id'), probe);
 verifyFalse(testCase, isfield(did2.document.blockOf(cs, 'base'), 'needs_info'));
 gaps = out.migration_report.gaps;
 mine = gaps(strcmp({gaps.document_id}, char(did2.document.idOf(cs))));
-verifyEqual(testCase, sort({mine.field}), sort({ ...
-    gapNamed(cs, 'coordinate_system.reference_point'), ...
-    gapNamed(cs, 'coordinate_system.axes(3).positive_direction')}));
+verifyEqual(testCase, {mine.field}, { ...
+    gapNamed(cs, 'coordinate_system.axes(3).positive_direction')});
+csBlk = did2.document.blockOf(cs, 'coordinate_system');
+assertTrue(testCase, isfield(csBlk, 'reference_point'), ...
+    'the unknown zero point is stated, not left out');
+verifyEqual(testCase, csBlk.reference_point.node, 'NCIT:C179711');
+verifyEqual(testCase, csBlk.reference_point.name, 'Cannot Be Determined');
 notes = out.summary.migration_notes;
 verifyTrue(testCase, isfield(notes, 'gap'));
 if isfield(notes, 'gap')
-    verifyEqual(testCase, notes.gap.count, 2);
+    verifyEqual(testCase, notes.gap.count, 1);
 end
+% the counter: denominator (coordinate systems written) first, then how many
+% state their zero point as unknown
+R = out.summary.reference_points;
+verifyTrue(testCase, R.measured);
+verifyEqual(testCase, R.coordinate_systems_written, 1);
+verifyEqual(testCase, R.stated_unknown, 1);
+verifyEqual(testCase, R.not_noted_unknown, 0);
 nObs = 0;
 for k = find(strcmp(cls, 'observation'))
     nObs = nObs + 1;
     verifyEqual(testCase, edgeOf(docs{k}, 'coordinate_system_id'), char(did2.document.idOf(cs)));
 end
 verifyEqual(testCase, nObs, 3, 'X-, Y- and Z-Coordinate');
+end
+
+function testTheUnknownZeroPointCountIsPrintedDenominatorFirst(testCase)
+% [an unknown zero point is stated] (Jess Haley, 2026-12-27): the summary
+% prints the coordinate systems written first, then how many state their zero
+% point as NCIT:C179711 Cannot Be Determined
+v1 = convertedGeometry();
+txt = evalc(['did2.convert.v1_to_v2({v1}, ''Validate'', false, ' ...
+    '''TargetVersion'', ''did_v2'', ''Verbose'', true);']);
+verifySubstring(testCase, txt, ['coordinate system reference_point: 1 ' ...
+    'coordinate system(s) written; stated unknown (NCIT:C179711 Cannot Be ' ...
+    'Determined): 1; other: 0']);
+end
+
+function testNoCoordinateSystemWrittenIsNotMeasured(testCase)
+% a carried geometry (shank_id set, [probe contact geometry carried]) writes no
+% coordinate system: the counter reads "not measured", never 0 of 0 as clean
+v1 = writerGeometry();
+out = runRaw(v1);
+docs = structs(out.migrated);
+verifyFalse(testCase, any(cellfun(@(d) strcmp(char(d.document_class.class_name), ...
+    'coordinate_system'), docs)), 'the fixture writes no coordinate system');
+R = out.summary.reference_points;
+verifyFalse(testCase, R.measured);
+verifyEqual(testCase, R.coordinate_systems_written, 0);
+verifyEqual(testCase, R.stated_unknown, 0);
+txt = evalc(['did2.convert.v1_to_v2({v1}, ''Validate'', false, ' ...
+    '''TargetVersion'', ''did_v2'', ''Verbose'', true);']);
+verifySubstring(testCase, txt, ['coordinate system reference_point: not ' ...
+    'measured (no coordinate system written)']);
 end
 
 function testASiteThatNamesNoCoordinateSystemIsUnplaced(testCase)

@@ -1292,10 +1292,11 @@ d.probe_geometry = struct( ...
 % no `manufacturer` (2026-10-26): one that is set carries the document whole as
 % v1 ([probe contact geometry carried]), and this fixture exercises the fold
 batch = { sub, d };
-% 2026-10-30: the fold writes the probe's coordinate system with two gaps
+% 2026-10-30: the fold writes the probe's coordinate system with a gap
 % ([site frame is a coordinate system], [missing facts are needs info]),
 % listed in the run's migration report since [migration record] (2026-11-01),
-% so any schema holds it
+% so any schema holds it; its zero point is NCIT:C179711 Cannot Be Determined
+% since [an unknown zero point is stated] (2026-12-27), a gap before
 end
 
 % ---- position_metadata (element_id) ----------------------------------------

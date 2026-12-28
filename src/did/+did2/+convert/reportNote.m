@@ -152,13 +152,25 @@ function out = reportNote(action, arg2, arg3, arg4)
 %                     [gap accepted when the report lists it], 2026-11-01: the
 %                     gap is listed in the run's report, not in the document).
 %                     DETAIL is the gap's field path
-%                     ('coordinate_system.reference_point'). Written by
-%                     probe_geometry (two per converted document, and one per
-%                     site observation with no unit), image_stack,
+%                     ('coordinate_system.axes(3).positive_direction').
+%                     Written by probe_geometry (one per converted document,
+%                     and one per site observation with no unit;
+%                     `coordinate_system.reference_point` was a second until
+%                     [an unknown zero point is stated], Jess Haley,
+%                     2026-12-27: now a `reference_point` note), image_stack,
 %                     virus_injection, neuron_extracellular, the measurement
 %                     fold and treatment (a number with no unit or not finite,
 %                     jQuantity), and the dose and formulation writers.
 %                     Called `needs_info` until 2026-11-01.
+%     reference_point  ONE note per coordinate system probe_geometry writes:
+%                     its zero point, which v1 never states, is written as
+%                     NCIT:C179711 "Cannot Be Determined" ([an unknown zero
+%                     point is stated], Decided by Jess Haley, 2026-12-27,
+%                     did-schema did_v2_go_forward_class_audit.md), not left
+%                     out as a gap. DETAIL 'stated unknown: NCIT:C179711
+%                     Cannot Be Determined'. v1_to_v2 counts these against
+%                     every coordinate system written, denominator first
+%                     (summary.reference_points).
 %     modality_unresolved  ONE note per element whose recording modality
 %                     jRecordingObservation cannot resolve (Guard A's
 %                     worklist); DETAIL is the label (the element type or the
