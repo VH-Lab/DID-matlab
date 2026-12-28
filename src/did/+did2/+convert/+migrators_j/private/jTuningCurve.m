@@ -308,9 +308,15 @@ if ischar(co) && ~isempty(co)
     % [one type per value slot path] V1 (Decided by Jess Haley, 2026-12-02,
     % did-schema did_v2_go_forward_class_audit.md): the closed list
     % compass | cartesian is `angle_convention` once the schema in use
-    % declares it (did-schema #414); `coordinates` before
-    if jSchemaHasPath('tuning_curve', {'value', 'angle_convention'})
-        value.angle_convention = co;
+    % declares it (did-schema #414); `coordinates` before. [enum values are
+    % terms] (Decided by Jess Haley, 2026-12-28): the value is written as
+    % the schema in use declares the field, the char while it is `char`,
+    % the term (EMPTY "compass angle convention", ...) once it is an
+    % `ontology_term` (did2.schema.enumValue)
+    acDef = jSchemaField('tuning_curve', {'value', 'angle_convention'});
+    if ~isempty(acDef)
+        value.angle_convention = did2.schema.enumValue('angle_convention', co, ...
+            jDeclaredType(acDef));
     else
         value.coordinates = co;
     end
@@ -341,22 +347,29 @@ for k = 1:numel(axesNames)
     end
 end
 valueAxes = makeAxes(labelTerms(present), cols);
+% [abbreviations spelled out] (Decided by Jess Haley, 2026-12-28): each
+% statistic is written under the name the schema in use declares where it is
+% written (statNames: stddev / stderr, then standard_deviation /
+% standard_error)
+[sdV, seV] = statNames({'value'});
+[sdC, seC] = statNames({'value', 'control'});
+[sdP, seP] = statNames({'value', 'control', 'pooled'});
 [value, used] = takeArr(value, used, 'mean', tc, {'mean'}, false);
-[value, used] = takeArr(value, used, 'stddev', tc, {'stddev'}, false);
-[value, used] = takeArr(value, used, 'stderr', tc, {'stderr'}, false);
+[value, used] = takeArr(value, used, sdV, tc, {'stddev'}, false);
+[value, used] = takeArr(value, used, seV, tc, {'stderr'}, false);
 [value, used] = takeArr(value, used, 'individual', tc, {'individual'}, true);
 [value, used] = takeArr(value, used, 'raw_individual', tc, {'raw_individual'}, true);
 ctl = struct();
 [ctl, used] = takeArr(ctl, used, 'mean', tc, {'control_mean'}, false);
-[ctl, used] = takeArr(ctl, used, 'stddev', tc, {'control_stddev'}, false);
-[ctl, used] = takeArr(ctl, used, 'stderr', tc, {'control_stderr'}, false);
+[ctl, used] = takeArr(ctl, used, sdC, tc, {'control_stddev'}, false);
+[ctl, used] = takeArr(ctl, used, seC, tc, {'control_stderr'}, false);
 [ctl, used] = takeArr(ctl, used, 'individual', tc, {'control_individual'}, true);
 % the pooled control statistics (SF / TF writers): control_mean_stddev /
 % control_mean_stderr -> control.pooled.stddev / .stderr (Jess Haley,
 % 2026-10-21, "b"); camelCase read through getfn
 pooled = struct();
-[pooled, used] = takeArr(pooled, used, 'stddev', tc, {'control_mean_stddev'}, false);
-[pooled, used] = takeArr(pooled, used, 'stderr', tc, {'control_mean_stderr'}, false);
+[pooled, used] = takeArr(pooled, used, sdP, tc, {'control_mean_stddev'}, false);
+[pooled, used] = takeArr(pooled, used, seP, tc, {'control_mean_stderr'}, false);
 if ~isempty(fieldnames(pooled)); ctl.pooled = pooled; end
 if ~isempty(fieldnames(ctl)); value.control = ctl; end
 value = toGrid(value, valueAxes);
@@ -517,15 +530,17 @@ valueAxes = makeAxes(terms, cols);
 used = {};   % the field names AS SPELLED in the document (snake or camelCase)
 [~, nm] = getfn(st, {'independent_variable_label'}); used{end+1} = nm;
 [~, nm] = getfn(st, {'independent_variable_value'}); used{end+1} = nm;
+[sdV, seV] = statNames({'value'});   % [abbreviations spelled out]
+[sdC, seC] = statNames({'value', 'control'});
 [value, used] = takeArr(value, used, 'mean', st, {'response_mean'}, false);
-[value, used] = takeArr(value, used, 'stddev', st, {'response_stddev'}, false);
-[value, used] = takeArr(value, used, 'stderr', st, {'response_stderr'}, false);
+[value, used] = takeArr(value, used, sdV, st, {'response_stddev'}, false);
+[value, used] = takeArr(value, used, seV, st, {'response_stderr'}, false);
 [value, used] = takeTrials(value, used, 'individual', st, ...
     {'individual_responses_real', 'individual_responses'}, {'individual_responses_imaginary'});
 ctl = struct();
 [ctl, used] = takeArr(ctl, used, 'mean', st, {'control_response_mean'}, false);
-[ctl, used] = takeArr(ctl, used, 'stddev', st, {'control_response_stddev'}, false);
-[ctl, used] = takeArr(ctl, used, 'stderr', st, {'control_response_stderr'}, false);
+[ctl, used] = takeArr(ctl, used, sdC, st, {'control_response_stddev'}, false);
+[ctl, used] = takeArr(ctl, used, seC, st, {'control_response_stderr'}, false);
 [ctl, used] = takeTrials(ctl, used, 'individual', st, ...
     {'control_individual_responses_real'}, {'control_individual_responses_imaginary'});
 if ~isempty(fieldnames(ctl)); value.control = ctl; end
@@ -735,15 +750,18 @@ function value = toGrid(value, valueAxes)
 %   per-condition when it is a vector of n (mean, stddev, stderr, the
 %   control's) or has n rows (individual, raw_individual: n x trials, then
 %   [real, imaginary]); anything else (a pooled scalar) is left as it is.
+%   The statistics under either name ([abbreviations spelled out]: the one
+%   the schema in use declares was written, statNames).
 if ~isstruct(valueAxes) || ~isfield(valueAxes, 'grid')
     return;
 end
 g = valueAxes.grid;
-for f = {'mean', 'stddev', 'stderr', 'individual', 'raw_individual'}
+stats = {'stddev', 'standard_deviation', 'stderr', 'standard_error'};
+for f = [{'mean'}, stats, {'individual', 'raw_individual'}]
     if isfield(value, f{1}); value.(f{1}) = gridArray(value.(f{1}), g); end
 end
 if isfield(value, 'control') && isstruct(value.control)
-    for f = {'mean', 'stddev', 'stderr', 'individual'}
+    for f = [{'mean'}, stats, {'individual'}]
         if isfield(value.control, f{1})
             value.control.(f{1}) = gridArray(value.control.(f{1}), g);
         end
@@ -957,9 +975,20 @@ else
     end
 end
 gd = struct();
+% [abbreviations spelled out] (Decided by Jess Haley, 2026-12-28): r2 and sse
+% are written under the names the schema in use declares on the fit entry's
+% `goodness` (r_squared, sum_squared_error once it renames)
+leaf = '';
+if nargin >= 6 && isstruct(ctx) && isfield(ctx, 'leafClass')
+    leaf = ctx.leafClass;
+end
+gdNames = jDeclaredNames(jFitField(leaf, {'goodness'}));
 for f = {{'r2', {'r2', 'r_squared'}}, {'sse', {'sse'}}, {'sse_per_point', {'sse_per_point', 'sse_perpoint'}}}
     [x, nm] = getfn(s, f{1}{2});
-    if isnumeric(x) && isscalar(x); gd.(f{1}{1}) = double(x); used{end+1} = nm; end %#ok<AGROW>
+    if isnumeric(x) && isscalar(x)
+        gd.(did2.schema.slotName('goodness', f{1}{1}, gdNames)) = double(x);
+        used{end+1} = nm; %#ok<AGROW>
+    end
 end
 if ~isempty(fieldnames(gd)); e.goodness = gd; end
 mmap = {'preferred_value', {'pref'}; 'half_maximum_below', {'l50', 'empirical_c50'}; ...
@@ -1318,4 +1347,16 @@ for p = 1:17
         return;
     end
 end
+end
+
+function [sd, se] = statNames(steps)
+%STATNAMES The names the schema in use declares for a tuning curve's
+%   standard deviation and standard error at STEPS ({'value'}, {'value',
+%   'control'}, {'value', 'control', 'pooled'}): stddev / stderr until
+%   did-schema renames them, standard_deviation / standard_error after
+%   ([abbreviations spelled out], Decided by Jess Haley, 2026-12-28, did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md; did2.schema.slotName).
+declared = jDeclaredNames(jSchemaField('tuning_curve', steps));
+sd = did2.schema.slotName('tuning_curve', 'stddev', declared);
+se = did2.schema.slotName('tuning_curve', 'stderr', declared);
 end

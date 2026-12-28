@@ -504,14 +504,27 @@ for conv = {'compass', 'cartesian'}
     if declared
         assertTrue(testCase, isfield(v, 'angle_convention'), sprintf( ...
             'the schema declares tuning_curve angle_convention; the migrator did not write it (%s)', conv{1}));
-        verifyEqual(testCase, char(v.angle_convention), conv{1});
+        % the char, or its term once the schema makes the field an
+        % ontology_term ([enum values are terms], Decided by Jess Haley,
+        % 2026-12-28; did2.schema.enumText reads either)
+        [text, known] = did2.schema.enumText(v.angle_convention, 'angle_convention');
+        verifyEqual(testCase, text, conv{1});
+        verifyTrue(testCase, known, 'the written angle_convention is one of the closed list''s values');
         verifyFalse(testCase, isfield(v, 'coordinates'), ...
             'coordinates is renamed angle_convention ([one type per value slot path] V1); never both');
-        allowed = angleConventionList();
-        verifyEqual(testCase, sort(allowed(:)'), {'cartesian', 'compass'}, ...
-            'angle_convention is the closed list compass | cartesian');
-        verifyTrue(testCase, any(strcmp(allowed, char(v.angle_convention))), ...
-            'the written angle_convention is on the schema''s closed list');
+        if strcmp(did2.build.declaredField('tuning_curve', 'value.angle_convention').type, ...
+                'ontology_term')
+            verifyTrue(testCase, isstruct(v.angle_convention) && isfield(v.angle_convention, 'name'), ...
+                'the schema declares angle_convention an ontology_term; a term is written');
+        else
+            verifyTrue(testCase, ischar(v.angle_convention), ...
+                'the schema declares angle_convention a char; the char is written');
+            allowed = angleConventionList();
+            verifyEqual(testCase, sort(allowed(:)'), {'cartesian', 'compass'}, ...
+                'angle_convention is the closed list compass | cartesian');
+            verifyTrue(testCase, any(strcmp(allowed, char(v.angle_convention))), ...
+                'the written angle_convention is on the schema''s closed list');
+        end
     else
         assertTrue(testCase, isfield(v, 'coordinates'), sprintf( ...
             'the schema has no angle_convention; coordinates must still be written (%s)', conv{1}));
@@ -840,7 +853,7 @@ function testFlatRawCurveControlRepairDoesNotDisturbTheEmpiricalCurve(testCase)
 % from the control assertions because a regression here would otherwise be reported as
 % a control-block failure and looked for in the wrong place.
 leaf = tuningLeaf(did2.convert.migrators_j.stimulus_tuningcurve(flatRawBody(flatRawCurve())));
-v = did2.unittest.helpers.valueCell(leaf);
+v = statsAsOld(did2.unittest.helpers.valueCell(leaf));
 verifyEqual(testCase, keyValues(leaf), [0.1 0.2 0.4 0.8], 'AbsTol', 1e-12);
 verifyEqual(testCase, v.mean,   [1 5 9 12], 'AbsTol', 1e-12);
 verifyEqual(testCase, v.stddev, [0.1 0.2 0.3 0.4], 'AbsTol', 1e-12);
@@ -910,7 +923,7 @@ verifyEqual(testCase, reshape(ax(2).cov.numeric, 1, []), [1 2 4], 'AbsTol', 1e-1
 verifyEqual(testCase, [ax.nCov], [1 1], 'one covariate along each, nothing else');
 verifyEqual(testCase, numel(did2.document.blockOf(leaf, 'data').covariates), 2);
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').datum_order, 'F', 'the grid states its order');
-v = did2.unittest.helpers.valueCell(leaf);
+v = statsAsOld(did2.unittest.helpers.valueCell(leaf));
 expect = 10 * S + T;
 verifyEqual(testCase, v.mean, expect, 'AbsTol', 1e-12, 'mean(i, j) is condition (sf_i, tf_j)');
 verifyEqual(testCase, v.stddev, expect / 2, 'AbsTol', 1e-12);
@@ -1149,7 +1162,7 @@ end
 function v = flatFoldedValue(tc)
 %FLATFOLDEDVALUE Run the raw curve's own migrator and return the tuning_curve `value`.
 leaf = tuningLeaf(did2.convert.migrators_j.stimulus_tuningcurve(flatRawBody(tc)));
-v = did2.unittest.helpers.valueCell(leaf);
+v = statsAsOld(did2.unittest.helpers.valueCell(leaf));
 end
 
 function v = foldedValue(className, tc, props)
@@ -1159,7 +1172,16 @@ function v = foldedValue(className, tc, props)
 %   what the migrator emits.
 fn = str2func(['did2.convert.migrators_j.' className]);
 leaf = tuningLeaf(fn(tuningBody(className, tc, props)));
-v = did2.unittest.helpers.valueCell(leaf);
+v = statsAsOld(did2.unittest.helpers.valueCell(leaf));
+end
+
+function v = statsAsOld(v)
+%STATSASOLD The value with its statistics read under either name, as stddev /
+%   stderr ([abbreviations spelled out], Decided by Jess Haley, 2026-12-28:
+%   standard_deviation / standard_error once did-schema renames;
+%   did2.unittest.helpers.oldSlotNames). The name written is tested in
+%   testSpelledOutNames.
+v = did2.unittest.helpers.oldSlotNames(v, 'tuning_curve');
 end
 
 function leaf = tuningLeaf(out)

@@ -6804,7 +6804,8 @@ verifyEqual(testCase, char(did2.document.blockOf(leaf, 'interaction').method.ter
 mf = did2.unittest.helpers.tuningSummary(leaf, 'model_fit');   % [one fit entry], Jess Haley 2026-10-22
 verifyEqual(testCase, numel(mf), 1);
 verifyEqual(testCase, char(mf(1).model.node), 'EMPTY:0000442');   % [tuning fit coefficients named by symbol]
-verifyEqual(testCase, mf(1).goodness.r2, 0.95, 'AbsTol', 1e-9);
+verifyEqual(testCase, did2.schema.slotOf(mf(1).goodness, 'goodness', 'r2'), 0.95, ...
+    'AbsTol', 1e-9);   % r2 or r_squared ([abbreviations spelled out])
 verifyEqual(testCase, mf(1).metrics.preferred_value, 0.13, 'AbsTol', 1e-9);
 verifyEqual(testCase, did2.unittest.helpers.tuningSummary(leaf, 'significance').visual_response_anova_p, ...
     0.01, 'AbsTol', 1e-9);
@@ -7043,7 +7044,9 @@ verifyEqual(testCase, paramTextJ(leaf, 'function'), '');
 
 verifyEqual(testCase, did2.document.blockOf(leaf, 'data').covariates(1).numeric, [1 2 4 8]);
 verifyEqual(testCase, lower(did2.document.blockOf(leaf, 'data').dimensions(1).term.name), 'temporal frequency');
-v = did2.unittest.helpers.valueCell(leaf);
+% the statistics under either name ([abbreviations spelled out], Decided by
+% Jess Haley, 2026-12-28; the name written: testSpelledOutNames)
+v = did2.unittest.helpers.oldSlotNames(did2.unittest.helpers.valueCell(leaf), 'tuning_curve');
 verifyEqual(testCase, v.mean, [1; 5; 9; 3]);
 verifyEqual(testCase, v.stddev, [0.1; 0.2; 0.3; 0.4]);
 verifyEqual(testCase, v.stderr, [0.05; 0.1; 0.15; 0.2]);
@@ -7063,7 +7066,8 @@ ivList = did2.unittest.helpers.tuningSummary(leaf, 'interpolated_values');
 if iscell(ivList); ivList = [ivList{:}]; end
 verifyTrue(testCase, ~isfield(ivList, 'response_transform') ...
     || isempty(ivList(1).response_transform), 'the first entry is as stated');
-verifyEqual(testCase, char(ivList(2).response_transform), 'absolute value');
+verifyEqual(testCase, did2.schema.enumText(ivList(2).response_transform, 'response_transform'), ...
+    'absolute value');   % the char or its term ([enum values are terms])
 verifyEqual(testCase, ivAbs.preferred_value, 4.2, 'AbsTol', 1e-12);
 
 mfAll = did2.unittest.helpers.tuningSummary(leaf, 'model_fit');   % [one fit entry], Jess Haley 2026-10-22
@@ -7090,7 +7094,8 @@ byNode = @(node, held) mf(arrayfun(@(e) strcmp(char(e.model.node), node) ...
     && strcmp(constraintTextJ(e), held), mf));
 mv = byNode('EMPTY:0000443', 'C=0');
 assertEqual(testCase, numel(mv), 1, 'expected exactly one movshon entry');
-verifyEqual(testCase, mv.goodness.r2, 0.83, 'AbsTol', 1e-12);
+verifyEqual(testCase, did2.schema.slotOf(mv.goodness, 'goodness', 'r2'), 0.83, ...
+    'AbsTol', 1e-12);   % r2 or r_squared ([abbreviations spelled out])
 verifyEqual(testCase, mv.metrics.preferred_value, 4.0, 'AbsTol', 1e-12);
 verifyEqual(testCase, nCoeffJ(mv), 4);   % [k fc fh B]
 mvc = byNode('EMPTY:0000443', '');
@@ -7125,7 +7130,9 @@ function t = fitTransformJ(e)
 % a model_fit entry's response_transform ('' when absent or empty)
 t = '';
 if isfield(e, 'response_transform') && ~isempty(e.response_transform)
-    t = strtrim(char(e.response_transform));
+    % the char or its term ([enum values are terms], Decided by Jess Haley,
+    % 2026-12-28; did2.schema.enumText reads either)
+    t = did2.schema.enumText(e.response_transform, 'response_transform');
 end
 end
 

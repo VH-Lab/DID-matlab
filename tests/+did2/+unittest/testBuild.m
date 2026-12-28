@@ -731,7 +731,9 @@ f = did2.build.fitEntry('von Mises', ...
 verifyEqual(testCase, f.model.name, 'von Mises');
 verifyEqual(testCase, size(f.coefficients), [1 2]);
 verifyEqual(testCase, f.coefficients(2).variable.name, 'preferred direction');
-verifyEqual(testCase, f.goodness.r2, 0.91);
+% under the name the schema declares ([abbreviations spelled out], Decided by
+% Jess Haley, 2026-12-28): r2, or r_squared once did-schema renames
+verifyEqual(testCase, did2.schema.slotOf(f.goodness, 'goodness', 'r2'), 0.91);
 verifyError(testCase, @() did2.build.fitEntry('m', 'Goodness', struct('chi2', 1)), ...
     'did2:build:unknownField');
 end

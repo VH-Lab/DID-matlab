@@ -29,7 +29,10 @@ function r = canonical(x, options)
 %   migrated database is kept], Jess Haley, 2026-11-19).
 %
 %   Options:
-%     'Field'        the canonical field to read, when it is known.
+%     'Field'        the canonical field to read, when it is known. A field
+%                    the value class renames (did2.schema.slotRenames:
+%                    pressure's mmhg -> millimeters_of_mercury) is read
+%                    under either name, the new one first.
 %     'Class'        the value class (e.g. 'concentration'); its canonical
 %                    fields are then read from its schema: the fields its
 %                    `canonical` list names (plan section 2), else the
@@ -90,6 +93,11 @@ if ~isempty(options.Field)
 elseif ~isempty(className)
     canonNames = classCanonical(className, options.SchemaCache);
 end
+% a canonical field the class renames is read under either name, the new
+% one first (did2.schema.slotOf; [abbreviations spelled out], Decided by
+% Jess Haley, 2026-12-28: pressure's mmhg -> millimeters_of_mercury), so a
+% value written before or after did-schema renames reads the same
+canonNames = withRenamed(canonNames, className);
 
 if isfield(value, 'source_value') && any(arrayfun(@(e) isnumeric(e.source_value) ...
         && ~isempty(e.source_value), value))
@@ -219,6 +227,27 @@ end
 if isempty(names) && ~isempty(defs)
     names = {char(defs{1}.name)};
 end
+end
+
+function names = withRenamed(names, className)
+% NAMES with, for each field CLASSNAME renames (did2.schema.slotRenames), both
+% its names: the new name, then the old, where either is in NAMES
+if isempty(className) || isempty(names)
+    return;
+end
+t = did2.schema.slotRenames();
+t = t(strcmp({t.class}, className));
+out = {};
+for k = 1:numel(names)
+    hit = find(strcmp({t.old}, names{k}) | strcmp({t.new}, names{k}), 1);
+    if isempty(hit)
+        out{end+1} = names{k}; %#ok<AGROW>
+    else
+        out = [out, {t(hit).new, t(hit).old}]; %#ok<AGROW>
+    end
+end
+[~, first] = unique(out, 'stable');
+names = out(sort(first));
 end
 
 function f = pickField(e, canonNames)

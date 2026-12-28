@@ -614,7 +614,12 @@ if (hasMain || hasAbs) ...
     end
     if hasAbs
         e = absLeafFields.interpolated_values;
-        e.response_transform = 'absolute value';
+        % [enum values are terms] (Decided by Jess Haley, 2026-12-28): the
+        % char while the schema declares the field `char`, STATO:0000668
+        % "absolute value" once it is an `ontology_term`
+        e.response_transform = did2.schema.enumValue('response_transform', ...
+            'absolute value', jDeclaredType(summaryField(leafClass, ...
+            'interpolated_values', 'response_transform')));
         entries{end+1} = e;
     end
     f.interpolated_values = did2.build.list(entries{:});
@@ -650,9 +655,13 @@ if noCurve && ~strcmp(family, 'rf')
 end
 if ~isempty(absFits)
     % [absolute-value fits are fit entries] (Decided by Jess Haley,
-    % 2026-10-28): after the fits as stated, each marked 'absolute value'
+    % 2026-10-28): after the fits as stated, each marked 'absolute value',
+    % as the schema in use declares the field ([enum values are terms],
+    % Decided by Jess Haley, 2026-12-28: the char, or its term)
+    absMark = did2.schema.enumValue('response_transform', 'absolute value', ...
+        jDeclaredType(jFitField(leafClass, {'response_transform'})));
     for k = 1:numel(absFits)
-        absFits(k).response_transform = 'absolute value';
+        absFits(k).response_transform = absMark;
     end
     if isfield(value, 'model_fit') && ~isempty(value.model_fit)
         value.model_fit = did2.build.list(value.model_fit, absFits);
@@ -915,15 +924,22 @@ function tf = summaryDeclares(leafClass, name, sub)
 %SUMMARYDECLARES Does the loaded schema declare field SUB of the tuning
 %   summary NAME where it declares NAME: in tuning_curve.value once it is
 %   there ([tuning summaries in the value]), else on LEAFCLASS's own block.
+tf = ~isempty(summaryField(leafClass, name, sub));
+end
+
+function def = summaryField(leafClass, name, sub)
+%SUMMARYFIELD The declaration of field SUB of the tuning summary NAME where
+%   the loaded schema declares NAME (summaryDeclares), [] when none: a writer
+%   reads its `type` ([enum values are terms], did2.schema.enumValue).
 b = jResultBlock(leafClass);
 if ~isempty(b)
     % [one real class per calculator] (Decided by Jess Haley, 2026-12-11):
     % in the calculator's own block
-    tf = jSchemaHasPath(leafClass, {b, name, sub});
+    def = jSchemaField(leafClass, {b, name, sub});
 elseif summaryInValue(name)
-    tf = jSchemaHasPath('tuning_curve', {'value', name, sub});
+    def = jSchemaField('tuning_curve', {'value', name, sub});
 else
-    tf = jSchemaHasPath(leafClass, {name, sub});
+    def = jSchemaField(leafClass, {name, sub});
 end
 end
 

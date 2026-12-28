@@ -55,7 +55,9 @@ for k = 1:n
     end
     t = '';
     if isfield(e, 'response_transform') && ~isempty(e.response_transform)
-        t = strtrim(char(e.response_transform));
+        % the char or its term ([enum values are terms], Decided by Jess
+        % Haley, 2026-12-28; did2.schema.enumText reads either)
+        t = did2.schema.enumText(e.response_transform, 'response_transform');
     end
     if isfield(e, 'response_transform')
         e = rmfield(e, 'response_transform');

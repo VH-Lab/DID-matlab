@@ -50,6 +50,9 @@ function [blk, bad] = speedBlock(leaf)
 bad = {};
 blk = struct();
 value = kindCellOf(leaf, 'tuning_curve');
+% the statistics under either name ([abbreviations spelled out], Decided by
+% Jess Haley, 2026-12-28): read as stddev / stderr below
+value = tuningStatsAsOld(value);
 if ~isstruct(value)
     bad{end+1} = 'the calculation has no tuning_curve.value';
     return;
@@ -255,9 +258,12 @@ if isfield(e, 'metrics') && isstruct(e.metrics)
     bad = [bad, others(e.metrics, mmap(:, 1)', 'model_fit.metrics')];
 end
 if isfield(e, 'goodness') && isstruct(e.goodness)
-    if isfield(e.goodness, 'sse'); b.sse = e.goodness.sse; end
-    if isfield(e.goodness, 'r2'); b.r_squared = e.goodness.r2; end
-    bad = [bad, others(e.goodness, {'sse', 'r2'}, 'model_fit.goodness')];
+    % r_squared / sum_squared_error read as r2 / sse ([abbreviations spelled
+    % out], Decided by Jess Haley, 2026-12-28)
+    g = slotsAsOld(e.goodness, 'goodness');
+    if isfield(g, 'sse'); b.sse = g.sse; end
+    if isfield(g, 'r2'); b.r_squared = g.r2; end
+    bad = [bad, others(g, {'sse', 'r2'}, 'model_fit.goodness')];
 end
 bad = [bad, others(e, [{'model', 'coefficients', 'sampled_fit', 'metrics', 'goodness', ...
     'constraints'}, alsoKnown], 'model_fit')];

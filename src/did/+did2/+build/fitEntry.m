@@ -15,7 +15,13 @@ function f = fitEntry(model, options)
 %   Options:
 %     'Coefficients'   an N x 2 cell {variable, value; ...} (variable a term or
 %                      a name), or a struct array {variable, value}
-%     'Goodness'       struct, e.g. struct('r2', 0.93, 'sse', 1.2)
+%     'Goodness'       struct, e.g. struct('r2', 0.93, 'sse', 1.2). A name
+%                      the fit entry renames ([abbreviations spelled out],
+%                      Decided by Jess Haley, 2026-12-28: r2 -> r_squared,
+%                      sse -> sum_squared_error; did2.schema.slotRenames)
+%                      is written under the name the target's `goodness`
+%                      declares (did2.schema.slotName): either name may be
+%                      given, and the schema in use decides.
 %     'Metrics'        struct of the fit's derived metrics (tuning curves)
 %     'SampledFit'     struct {independent_values, response}
 %     'Fields'         any other field the target declares (a struct)
@@ -53,6 +59,7 @@ arguments
     options.Shape (1,:) char = ''
     options.SchemaCache = []
 end
+cache = schemaCache(options.SchemaCache);
 shape = options.Shape;
 if isempty(shape)
     shape = did2.build.numericShape();
@@ -88,7 +95,9 @@ if strcmp(shape, 'new') && isstruct(coef) && isfield(coef, 'value') && ~isfield(
     coef = rmfield(coef, 'value');
 end
 if ~isempty(coef);               s.coefficients = coef;               end
-if ~isempty(options.Goodness);   s.goodness = options.Goodness;       end
+if ~isempty(options.Goodness)
+    s.goodness = declaredGoodness(options.Goodness, cache, className, fieldPath);
+end
 if ~isempty(options.Metrics);    s.metrics = options.Metrics;         end
 if ~isempty(options.SampledFit); s.sampled_fit = options.SampledFit;  end
 f = did2.build.composite(className, fieldPath, s, 'SchemaCache', options.SchemaCache);
@@ -117,6 +126,38 @@ if isstruct(def) && isfield(def, 'fields') && ~isempty(def.fields)
     names = cellfun(@(x) char(x.name), fs, 'UniformOutput', false);
     if any(strcmp(names, 'model_fit'))
         t = 'tuning_curve_calculation.tuning_curve.value.model_fit';
+    end
+end
+end
+
+function g = declaredGoodness(g, cache, className, fieldPath)
+% Each field of the goodness struct G under the name the target's `goodness`
+% declares ([abbreviations spelled out]): an old name (r2, sse) becomes the
+% new one once the schema declares only the new, and a new name given to a
+% schema that still declares only the old is written under the old. Any
+% other name is left for did2.build.composite to check.
+if ~isstruct(g) || ~isscalar(g)
+    return;
+end
+try
+    def = fieldDef(cache, className, [fieldPath '.goodness']);
+    declared = cellfun(@(x) char(x.name), asDefs(def.fields), 'UniformOutput', false);
+catch
+    return;
+end
+t = did2.schema.slotRenames();
+t = t(strcmp({t.class}, 'goodness'));
+fn = fieldnames(g);
+for k = 1:numel(fn)
+    name = fn{k};
+    hit = find(strcmp({t.old}, name) | strcmp({t.new}, name), 1);
+    if isempty(hit)
+        continue;
+    end
+    want = did2.schema.slotName('goodness', t(hit).old, declared);
+    if ~strcmp(want, name) && any(strcmp(declared, want)) && ~isfield(g, want)
+        g.(want) = g.(name);
+        g = rmfield(g, name);
     end
 end
 end

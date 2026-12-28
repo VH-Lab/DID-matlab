@@ -61,11 +61,16 @@ end
 % ===================== the table and the helpers ============================
 
 function testTheTableHoldsTheThreeRenames(testCase)
+% the three D8 renames and, since [abbreviations spelled out] (Decided by Jess
+% Haley, 2026-12-28), the five spelled-out names (testSpelledOutNames): eight
 t = did2.schema.slotRenames();
-verifyEqual(testCase, numel(t), 3);
+verifyEqual(testCase, numel(t), 8);
 rows = strcat({t.class}, '.', {t.old}, '->', {t.new});
 verifyEqual(testCase, sort(rows), sort({'datetime.source_value->source_text', ...
-    'formulation.type->formulation_type', 'label.name->label'}));
+    'formulation.type->formulation_type', 'label.name->label', ...
+    'goodness.r2->r_squared', 'goodness.sse->sum_squared_error', ...
+    'tuning_curve.stddev->standard_deviation', 'tuning_curve.stderr->standard_error', ...
+    'pressure.mmhg->millimeters_of_mercury'}));
 end
 
 function testTheWriterNameFollowsWhatIsDeclared(testCase)

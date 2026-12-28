@@ -75,6 +75,9 @@ if nargin < 3; responseId = ''; end
 bad = {};
 blk = struct();
 value = kindCellOf(leaf, 'tuning_curve');
+% the statistics under either name ([abbreviations spelled out], Decided by
+% Jess Haley, 2026-12-28): read as stddev / stderr below
+value = tuningStatsAsOld(value);
 if ~isstruct(value)
     bad{end+1} = 'the calculation has no tuning_curve.value';
     return;

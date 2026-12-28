@@ -48,7 +48,9 @@ for k = 1:numel(entries)
     end
     t = '';
     if isfield(e, 'response_transform') && ~isempty(e.response_transform)
-        t = strtrim(char(e.response_transform));
+        % the char or its term ([enum values are terms], Decided by Jess
+        % Haley, 2026-12-28): STATO:0000668 reads as 'absolute value'
+        t = did2.schema.enumText(e.response_transform, 'response_transform');
     end
     if isempty(transform) && ~any(strcmp(t, {'', 'absolute value'}))
         bad{end+1} = sprintf('%s(%d).response_transform "%s" has no place in v1', ...

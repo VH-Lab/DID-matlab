@@ -1524,7 +1524,8 @@ for cls = {'spatial_frequency_tuning_calc', 'temporal_frequency_tuning_calc'}
     assertEqual(testCase, numel(mainIv), 2, [cls{1} ': as stated, then |response|']);
     verifyTrue(testCase, ~isfield(mainIv, 'response_transform') ...
         || isempty(mainIv(1).response_transform), cls{1});
-    verifyEqual(testCase, char(mainIv(2).response_transform), 'absolute value', cls{1});
+    verifyEqual(testCase, did2.schema.enumText(mainIv(2).response_transform, ...
+        'response_transform'), 'absolute value', cls{1});   % the char or its term
     [asStated, absEntry, n] = did2.unittest.helpers.interpolatedEntries(mainIv);
     verifyEqual(testCase, n, 2, cls{1});
     verifyNotEmpty(testCase, fieldnames(asStated), cls{1});
@@ -1611,7 +1612,9 @@ function t = fitTransform(e)
 % a model_fit entry's response_transform ('' when absent or empty)
 t = '';
 if isstruct(e) && isfield(e, 'response_transform') && ~isempty(e.response_transform)
-    t = strtrim(char(e.response_transform));
+    % the char or its term ([enum values are terms], Decided by Jess Haley,
+    % 2026-12-28; did2.schema.enumText reads either)
+    t = did2.schema.enumText(e.response_transform, 'response_transform');
 end
 end
 
