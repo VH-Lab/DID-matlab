@@ -18,8 +18,9 @@ function names = timeSlots(kind, options)
 %   0e44ba95) gives that structure's slots, whatever KIND.
 %
 %   Options:
-%     'For'          'time_reference' (default) or 'interaction' (its inline
-%                    `time_reference`)
+%     'For'          'time_reference' (default), 'interaction' or
+%                    'directed_relation' (its inline `time_reference`:
+%                    did-schema#677, [a relation carries its own time])
 %     'End'          'start' (default) or 'end'
 %     'SchemaCache'  a did2.schema.cache (default: the shared one)
 %
@@ -36,7 +37,7 @@ function names = timeSlots(kind, options)
 
 arguments
     kind (1,:) char {mustBeMember(kind, {'seconds', 'datetime'})}
-    options.For (1,:) char {mustBeMember(options.For, {'time_reference', 'interaction'})} = 'time_reference'
+    options.For (1,:) char {mustBeMember(options.For, {'time_reference', 'interaction', 'directed_relation'})} = 'time_reference'
     options.End (1,:) char {mustBeMember(options.End, {'start', 'end'})} = 'start'
     options.SchemaCache = []
 end
@@ -49,7 +50,8 @@ names = {};
 if ~cache.hasClass(options.For)
     return;
 end
-if strcmp(options.For, 'interaction')
+if any(strcmp(options.For, {'interaction', 'directed_relation'}))
+    % a document carrying the time inline: its own `time_reference` block
     path = ['time_reference.value.' options.End];
 else
     path = ['value.' options.End];

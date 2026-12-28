@@ -93,6 +93,14 @@ classdef epochIndex < handle
 %       directed_relation           optional        -> epoch
 %       method_parameters           optional        -> epoch
 %
+%   (`directed_relation.epoch_id` retires: Decided by Jess Haley, 2026-12-27
+%   [the epoch of a relation is its time's frame]; a relation's epoch is the
+%   frame of its own inline time. This list and `stampEpochEdge`, which only
+%   tests call, are left as they are until did-schema retires the edge
+%   (Waltham-Data-Science/did-schema#652 step 4; VH-Lab/DID-matlab#740). As
+%   the stamp reads the declaration from the schema, it stops writing the
+%   edge on a relation once the schema drops it.)
+%
 %   -- against NINETEEN did_v1 classes that inherit the `epochid` superclass
 %   (15 directly, plus daqreader_image_/mfdaq_epochdata_ingested, oneepoch and
 %   pyraview transitively). Stamping the other fifteen is not a smaller version

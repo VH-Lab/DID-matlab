@@ -331,6 +331,60 @@ for stated = [false, true]
 end
 end
 
+function testARelationsOwnTimeNamesItsFrame(testCase)
+% [a relation carries its own time], [the epoch of a relation is its
+% time's frame] (Jess Haley, 2026-12-27; did-schema#652, #677,
+% VH-Lab/DID-matlab#740): a relation's inline time names its frame by the
+% relation's own `frame_id`, and the relation is in that frame alone, as one
+% with the retiring `epoch_id` is in its epoch. M is in S1 and S2, M2 in
+% S1 (through E1). RF (M2 located in M), framed by the epoch E1 of S1, is
+% in S1 only (VIA frame) and, where membership is stated, in E1; RE, the
+% same in the retiring shape, in S1 (VIA relation_epoch) and E1; RS, framed
+% by the session S2, in S2 only. RI, M located in M with its own inline time
+% on no frame on day 2, is compared with its ends' sessions as R (a shared
+% time on day 2) is: S2 only. RN, untimed, is in every session of its ends.
+loc = term('RO:0001025');
+rel = {'directed_relation', 'relation', 'base'};
+docs = [unitGraph(), ...
+    fact('RF', rel, {'child_id', 'M2', 'parent_id', 'M', 'frame_id', 'E1'}, 'relation', loc, ...
+        'timeValue', struct('start', struct('seconds', 1), 'end', struct('seconds', 2))), ...
+    fact('RE', rel, {'child_id', 'M2', 'parent_id', 'M', 'epoch_id', 'E1'}, 'relation', loc), ...
+    fact('RS', rel, {'child_id', 'M2', 'parent_id', 'M', 'frame_id', 'S2'}, 'relation', loc, ...
+        'timeValue', struct('start', struct('seconds', 1))), ...
+    fact('RI', rel, {'child_id', 'M', 'parent_id', 'M'}, 'relation', loc, ...
+        'timeValue', dates('2024-01-02T10:30:00Z', '2024-01-02T10:40:00Z')), ...
+    fact('RN', rel, {'child_id', 'M2', 'parent_id', 'M'}, 'relation', loc)];
+for stated = [false, true]
+    [rows, report, ~, units] = did2.database.deriveSessionMembership(docs, passes(), [], stated);
+    got = keysOf(rows);
+    msg = sprintf(' (stated %d)', stated);
+    verifyEqual(testCase, got(strcmp(rows.document_id, 'RF')), {'RF|S1|frame'}, ['an epoch frame' msg]);
+    verifyEqual(testCase, got(strcmp(rows.document_id, 'RE')), {'RE|S1|relation_epoch'}, ...
+        ['the retiring epoch_id, read as well' msg]);
+    verifyEqual(testCase, got(strcmp(rows.document_id, 'RS')), {'RS|S2|frame'}, ['a session frame' msg]);
+    verifyEqual(testCase, got(strcmp(rows.document_id, 'RI')), {'RI|S2|relation_time'}, ...
+        ['its own time on no frame is compared' msg]);
+    verifyEqual(testCase, sort(got(strcmp(rows.document_id, 'RN'))), ...
+        sort({'RN|S1|relation_untimed'; 'RN|S2|relation_untimed'}), ['CONTROL: untimed' msg]);
+    verifyEqual(testCase, report.relation_fallbacks, 0);
+    u = unitKeys(units);
+    if stated
+        verifyEqual(testCase, u(startsWith(u, 'RF|')), {'RF|E1|frame'});
+        verifyEqual(testCase, u(startsWith(u, 'RE|')), {'RE|E1|relation_epoch'});
+        verifyEmpty(testCase, u(startsWith(u, 'RS|')), 'a session frame puts it in no epoch');
+    else
+        verifyEmpty(testCase, u, 'no units unless membership is stated');
+    end
+    % derived alone, given the rest as stored, each gives the same rows
+    for one = {'RF', 'RE', 'RS', 'RI'}
+        alone = did2.database.deriveSessionMembership(docs, passes(), ...
+            presetFrom(rows, docs, one), stated);
+        verifyEqual(testCase, sort(keysOf(alone)), sort(got(strcmp(rows.document_id, one{1}))), ...
+            [one{1} msg]);
+    end
+end
+end
+
 function testARelationReadsTheSessionsOfABareDateManipulationItNames(testCase)
 % the order of the steps: a bare-date manipulation is derived before the
 % relations, so an untimed relation whose end is one (RD: child MX) takes its

@@ -108,7 +108,8 @@ function [rows, report, deps, units] = deriveSessionMembership(docs, passes, pre
 %     relation    a relation's `relation` term, else []
 %     distributive  a statement's `distributive` flag (false when absent)
 %     timeValue   the reading of a time_reference document, or of an
-%                 interaction's inline time: a struct with `start` and,
+%                 interaction's or a directed relation's inline time
+%                 ([a relation carries its own time]): a struct with `start` and,
 %                 optionally, `end` (each holding `seconds` or `datetime`),
 %                 else []
 %     order       OPTIONAL: the document's place in the store (sqlitedb
@@ -125,7 +126,11 @@ function [rows, report, deps, units] = deriveSessionMembership(docs, passes, pre
 %     included_in             an epoch, by its `included_in` relation to a session
 %     frame                   a time's (or an inline time's) `frame_id`: a session,
 %                             an epoch's session, or (STATED only) a group's
-%                             sessions; the dataset gives none
+%                             sessions; the dataset gives none. A relation
+%                             whose inline time names a frame is placed by it
+%                             alone, as one with an `epoch_id` is by its
+%                             epoch ([the epoch of a relation is its time's
+%                             frame])
 %     time_reference          an interaction, through its shared time
 %     interaction             an entity, through an interaction that names it
 %     v1_link                 an entity, through a document carried whole as
@@ -147,9 +152,11 @@ function [rows, report, deps, units] = deriveSessionMembership(docs, passes, pre
 %                             interaction that names it by `method_id`; a
 %                             method also through a data body or a
 %                             standalone value naming it
-%     relation_epoch          a relation with an `epoch_id`: that epoch's session
-%     relation_time           a timed relation: the sessions of its ends whose
-%                             time overlaps the relation's
+%     relation_epoch          a relation with an `epoch_id` (retiring: did-schema#652):
+%                             that epoch's session
+%     relation_time           a timed relation (a shared time, or its own
+%                             inline time on no frame): the sessions of its
+%                             ends whose time overlaps the relation's
 %     relation_time_fallback  a timed relation whose time is not on a clock
 %                             shared with every session of its ends: all of them
 %     relation_untimed        a relation with no time: every session of its ends
@@ -1356,13 +1363,20 @@ report.unit_rows = size(unitAllX, 1);
 
     function relationSessions(k)
         d = docs(k);
+        % a relation scoped to a recording: the retiring `epoch_id`, or its
+        % own inline time's frame, the shape that replaces it (Jess Haley,
+        % 2026-12-27 [the epoch of a relation is its time's frame], [a
+        % relation carries its own time]; did-schema#652, #677). Both
+        % shapes are read while the change is made
         ep = edgeTargets(d, 'epoch_id');
-        if ~isempty(ep)
+        fr = edgeTargets(d, 'frame_id');
+        if ~isempty(ep) || ~isempty(fr)
             for i = 1:numel(ep)
                 e = lookupFor(k, ep{i});
                 addSessions(k, memOf(k, e), 'relation_epoch');
                 addUnits(k, umemOf(k, e), 'relation_epoch');
             end
+            relationFrames(k);
             return;
         end
         ends = [edgeTargets(d, 'child_id'), edgeTargets(d, 'parent_id'), ...
@@ -1376,6 +1390,11 @@ report.unit_rows = size(unitAllX, 1);
         sids = unique(sids);
         uids = unique(uids);
         times = edgeTargets(d, 'time_reference_id');
+        if isempty(times) && ~isempty(d.timeValue)
+            % its own inline time, on no frame ([a relation carries its own
+            % time]): compared with its ends' sessions as a shared one is
+            times = ids(k);
+        end
         if isempty(times)
             addSessions(k, sids, 'relation_untimed');
             addUnits(k, uids, 'relation_untimed');
@@ -1422,6 +1441,32 @@ report.unit_rows = size(unitAllX, 1);
         elseif ~isempty(sids)
             report.relation_fallbacks = report.relation_fallbacks + 1;
             addSessions(k, sids, 'relation_time_fallback');
+        end
+    end
+
+    function relationFrames(k)
+        % the frame of relation K's inline time, as an interaction's
+        % (addFrames), except that a group frame's sessions and units are
+        % read here: the relations come after the walk that finds them
+        f = edgeTargets(docs(k), 'frame_id');
+        for i = 1:numel(f)
+            [sids, how, g] = frameSessions(k, f{i});
+            switch how
+                case 'dataset'
+                    report.dataset_frames = report.dataset_frames + 1;
+                case 'unresolved'
+                    report.unresolved_frames = report.unresolved_frames + 1;
+                case 'study'
+                    report.study_frames = report.study_frames + 1;
+                    addUnit(k, f{i}, 'frame');
+                case 'epoch'
+                    addUnit(k, f{i}, 'frame');
+                case 'group'
+                    report.group_frames = report.group_frames + 1;
+                    sids = memOf(k, g);
+                    addUnits(k, umemOf(k, g), 'frame');
+            end
+            addSessions(k, sids, 'frame');
         end
     end
 

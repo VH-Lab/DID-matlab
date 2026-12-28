@@ -589,6 +589,33 @@ inS1 = db.searchIds(did2.query('', 'member_of_session', 'S1'));
 verifyTrue(testCase, any(strcmp(inS1, 'O5')), 'the session query finds it too');
 end
 
+function testARelationsInlineTimeIsReadFromTheStore(testCase)
+% [a relation carries its own time], [the epoch of a relation is its
+% time's frame] (Jess Haley, 2026-12-27; did-schema#677,
+% VH-Lab/DID-matlab#740): the store reads a directed relation's inline time
+% (membershipFacts) as it reads an interaction's. M and C are each in S1
+% and S2. R_f, M located in C with its own time framed by the epoch EP1, is
+% in EP1's session S1 only, as R_e (the retiring `epoch_id` EP1) is; R_i,
+% its own time 50-60 s from DS on no frame, is compared with the sessions'
+% times (on the same clock) as R_timed's shared time is: S1 only. Without
+% the relation's own time each would be in S1 and S2, as R_part is
+db = testCase.TestData.db;
+rel = {'relation', 'base'};
+db.add([graph(), { ...
+    flat('R_f', 'directed_relation', rel, {'child_id', 'M', 'parent_id', 'C', 'frame_id', 'EP1'}, ...
+        'relation', term('RO:0001025', 'located in'), 'time_reference', struct('value', reading(1, 2))), ...
+    flat('R_i', 'directed_relation', rel, {'child_id', 'M', 'parent_id', 'C', 'origin_id', 'DS'}, ...
+        'relation', term('RO:0001025', 'located in'), 'time_reference', struct('value', reading(50, 60)))}], ...
+    'Validate', false);
+verifyEqual(testCase, db.sessionsOf('R_part'), {'S1', 'S2'}, 'premise: the ends are in S1 and S2');
+verifyEqual(testCase, db.sessionsOf('R_e'), {'S1'}, 'the retiring epoch_id shape');
+verifyEqual(testCase, db.sessionsOf('R_f'), {'S1'}, 'an epoch frame: the epoch''s session');
+verifyEqual(testCase, db.sessionsOf('R_timed'), {'S1'}, 'premise: a shared time 50-60 s is in S1');
+verifyEqual(testCase, db.sessionsOf('R_i'), {'S1'}, 'its own time, read from the store, is compared');
+onEp = sort(db.searchIds(did2.query('', 'depends_on', 'frame_id', 'EP1')));
+verifyEqual(testCase, rowSorted(onEp), {'R_f', 'T_e'}, 'a frame query finds the relation');
+end
+
 % ---- report only ----
 
 function testTheCheckComparesWithSessionId(testCase)

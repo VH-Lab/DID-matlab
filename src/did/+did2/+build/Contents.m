@@ -24,12 +24,14 @@
 %     timeValue              a time's value {start, end}, each end a `time`
 %                            or `datetime` cell with its own approximate,
 %                            tolerance and source record where the schema
-%                            declares them; for timeReference or an
-%                            interaction's inline time
+%                            declares them; for timeReference, or an
+%                            interaction's or a directed relation's
+%                            inline time
 %     timeSlots              the slots the loaded schema declares on a
 %                            time's start or end cell ([a time's start and
 %                            end are time or datetime cells])
-%     directedRelation       child <relation> parent
+%     directedRelation       child <relation> parent, with one time: shared
+%                            or inline ([a relation carries its own time])
 %     pipelineMembership     a pipeline's programs `member of` it, ordered
 %                            from 0 ([pipeline steps use member of])
 %     method                 a named, shared method: {term, parameters} with an
