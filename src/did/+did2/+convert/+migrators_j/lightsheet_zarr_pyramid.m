@@ -171,8 +171,10 @@ function bodies = lightsheet_zarr_pyramid(preBody)
 %     om:metre; Jess 2026-10-21, replacing the UO nodes); an unrecognised
 %     unit carries the pyramid whole as v1 (carry-155, [canonical absent
 %     only as needs info]; it stayed name-only until #653); the levels'
-%     `summary statistic` values carry NCIT nodes (Maximum NCIT:C25564,
-%     Arithmetic Mean NCIT:C53319). The axis names (time, channel, z, y, x)
+%     `summary statistic` values carry nodes (Arithmetic Mean NCIT:C53319;
+%     maximum observed value STATO:0000151 and minimum observed value
+%     STATO:0000150 since [one term for maximum], Jess Haley, 2026-12-27,
+%     Maximum NCIT:C25564 before). The axis names (time, channel, z, y, x)
 %     and the variable 'summary statistic' stay names with no node (term
 %     worksheet).
 %
