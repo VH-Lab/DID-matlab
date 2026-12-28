@@ -46,9 +46,11 @@ function doc = directedRelation(childId, parentId, relation, options)
 %                         the frame of the relation's time instead
 %                         ('TimeReference' and 'FrameIds'; [the epoch of a
 %                         relation is its time's frame]). Still written
-%                         while the schema declares the edge; the option is
-%                         removed when did-schema retires it
-%                         (Waltham-Data-Science/did-schema#652, step 4)
+%                         while the loaded schema declares the edge; once
+%                         did-schema retires it
+%                         (Waltham-Data-Science/did-schema#652, step 4) it is
+%                         refused (did2:build:retiredOption), never passed on
+%                         as an edge the class does not declare
 %     'ValueId'           a data_type document qualifying the relation
 %     'Endpoints'         the child and parent documents, where the caller
 %                         holds them (a cell of documents, or a
@@ -127,7 +129,16 @@ end
 if ~isAbsent(options.EpochId)
     % [the epoch of a relation is its time's frame] (Jess Haley,
     % 2026-12-27): `directed_relation.epoch_id` retires; did-schema#652 has
-    % DID-matlab stop writing it before the schema drops the edge (step 4)
+    % DID-matlab stop writing it before the schema drops the edge (step 4).
+    % Once the loaded schema no longer declares the edge, the option is
+    % refused with the replacement named (not did2:build:unknownEdge, which
+    % would not say what to give instead)
+    if ~declaresEdge(schemaCache(options.SchemaCache), 'directed_relation', 'epoch_id')
+        error('did2:build:retiredOption', ...
+            ['''EpochId'' is retired: the loaded schema''s directed_relation declares no ' ...
+             '`epoch_id` (did-schema [the epoch of a relation is its time''s frame]). ' ...
+             'Give ''TimeReference'' with ''FrameIds'' naming the epoch instead.']);
+    end
     warning('did2:build:deprecatedOption', ...
         ['''EpochId'' is deprecated: the epoch of a relation is its time''s frame. ' ...
          'Give ''TimeReference'' with ''FrameIds'' naming the epoch instead ' ...
@@ -195,4 +206,23 @@ end
 function tf = hasInlineTime(t)
 % a filled inline time: a non-empty scalar struct with at least one field
 tf = isstruct(t) && isscalar(t) && ~isempty(fieldnames(t));
+end
+
+function tf = declaresEdge(cache, className, edgeName)
+% does CLASSNAME, or a class in its chain, declare the edge EDGENAME
+tf = false;
+chain = cache.classChain(className);
+for c = 1:numel(chain)
+    s = cache.getClass(chain{c});
+    if ~isstruct(s) || ~isfield(s, 'depends_on') || isempty(s.depends_on)
+        continue;
+    end
+    deps = asDefs(s.depends_on);
+    for k = 1:numel(deps)
+        if isfield(deps{k}, 'name') && strcmp(char(deps{k}.name), edgeName)
+            tf = true;
+            return;
+        end
+    end
+end
 end

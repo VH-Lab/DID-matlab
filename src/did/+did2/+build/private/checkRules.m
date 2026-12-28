@@ -110,7 +110,8 @@ function checkRules(cache, className, doc, chain, written)
 %                                     `origin_id` naming the document itself
 %                                     here; a longer loop in
 %                                     did2.build.checkTimeOrigins
-%        time_shared_or_inline        an interaction's time is shared
+%        time_shared_or_inline        an interaction's (or a directed
+%                                     relation's) time is shared
 %                                     (`time_reference_id`) or inline
 %                                     (`time_reference`), never both
 %        assertion_no_time            an assertion carries no time: no
@@ -258,6 +259,19 @@ function checkRules(cache, className, doc, chain, written)
 %   `time_reference` document). An interaction naming a `clock_owner_id`
 %   with no inline time is refused. It lands here before did-schema declares
 %   it on `interaction` (siblings first).
+%
+%   A directed relation's inline time (Decided by Jess Haley, 2026-12-27 [a
+%   relation carries its own time]: "a `directed_relation` can carry an
+%   inline time as an interaction does"; did-schema#677) is read by the
+%   same time-model rules: private/timeReading reads a relation's inline
+%   `time_reference` and its `frame_id` / `origin_id` / `clock_owner_id`
+%   edges as it reads an interaction's, and the two rules whose messages
+%   named "the interaction" (time_shared_or_inline,
+%   clock_owner_with_inline_time) name the document's class. They are
+%   confirmed on a directed_relation document (tests testBuildRelationTimeRules)
+%   before did-schema declares them on `directed_relation` (siblings first;
+%   Waltham-Data-Science/did-schema#652). interaction_has_time and
+%   assertion_no_time are not for relations: a relation may be timeless.
 %
 %   byte_order_multibyte (Decided by Jess Haley, 2026-12-27 [one consistency
 %   batch], did-schema did_v2_go_forward_class_audit.md, the 2026-12-27 v2
@@ -1461,11 +1475,13 @@ switch ruleName
         end
     case 'time_shared_or_inline'
         % [shared time for a moment in its own right]: "inline in the
-        % interaction for a record's own moment, never both"
+        % interaction for a record's own moment, never both"; a directed
+        % relation likewise has one time ([a directed relation has one
+        % time], [a relation carries its own time], Jess Haley, 2026-12-27)
         if t.inline && hasEdge(doc, 'time_reference_id')
-            violated(ruleName, className, ...
-                ['the interaction names a shared time (`time_reference_id`) and carries ' ...
-                 'an inline `time_reference`; give one.']);
+            violated(ruleName, className, sprintf( ...
+                ['the %s names a shared time (`time_reference_id`) and carries ' ...
+                 'an inline `time_reference`; give one.'], className));
         end
     case 'assertion_no_time'
         % #306 case 15: "every interaction has exactly one time, an
@@ -1493,15 +1509,15 @@ switch ruleName
                  'or an inline `time_reference`.']);
         end
     case 'clock_owner_with_inline_time'
-        % did-schema interaction.json `clock_owner_id`: "For an inline
-        % `time_reference` only" ([frame lives on the time]); a shared time
-        % names its owner on its own document. The rule name is Proposed (not
-        % decided).
+        % did-schema interaction.json and directed_relation.json
+        % `clock_owner_id`: "For an inline `time_reference` only" ([frame
+        % lives on the time]); a shared time names its owner on its own
+        % document. The rule name is Proposed (not decided).
         if ~t.inline && hasEdge(doc, 'clock_owner_id')
-            violated(ruleName, className, ...
-                ['the interaction names a `clock_owner_id` but has no inline ' ...
+            violated(ruleName, className, sprintf( ...
+                ['the %s names a `clock_owner_id` but has no inline ' ...
                  '`time_reference`: the owner of a shared time is an edge of the ' ...
-                 'shared `time_reference` document.']);
+                 'shared `time_reference` document.'], className));
         end
     case 'origin_relation_with_frame_or_origin'
         % Decided by Jess Haley, 2026-12-02 [a bare date-time has no frame and
