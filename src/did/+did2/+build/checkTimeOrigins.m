@@ -26,7 +26,8 @@ function checkTimeOrigins(time, docs)
 %
 %   TIME is a document carrying a time: a shared `time_reference` (a block
 %   holding `value.start` / `value.end`, [time fields are value start and
-%   end]) or an interaction with an inline `time_reference`; both name
+%   end]) or an interaction or a directed relation with an inline
+%   `time_reference` ([a relation carries its own time]); each names
 %   `frame_id`, `origin_id` and `clock_owner_id` as their own edges
 %   (private/timeReading has the field names). DOCS holds the documents those edges name:
 %   every document on TIME's origin chain and, when TIME has a reading, its

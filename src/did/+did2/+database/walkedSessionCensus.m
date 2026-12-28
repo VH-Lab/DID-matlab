@@ -434,8 +434,11 @@ f.relation = firstField(p, {'relation'}, chain, {'relation', 'directed_relation'
 dv = firstField(p, {'distributive'}, chain, 'statement');
 if any(strcmp(chain, 'time_reference'))
     f.timeValue = firstField(p, {'value'}, chain, 'time_reference');
-elseif any(strcmp(chain, 'interaction')) && isfield(p, 'time_reference') && isstruct(p.time_reference) ...
-        && isfield(p.time_reference, 'value')
+elseif any(ismember({'interaction', 'directed_relation'}, chain)) && isfield(p, 'time_reference') ...
+        && isstruct(p.time_reference) && isscalar(p.time_reference) && isfield(p.time_reference, 'value')
+    % an inline time: an interaction's, or a relation's own ([a relation
+    % carries its own time], Jess Haley, 2026-12-27; did-schema#677), read
+    % as did2.database.sqlitedb/membershipFacts reads it from the store
     f.timeValue = p.time_reference.value;
 end
 f.distributive = (isnumeric(dv) || islogical(dv)) && isscalar(dv) && dv ~= 0;

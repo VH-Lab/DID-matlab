@@ -199,6 +199,49 @@ verifyEqual(testCase, so.checked, so.with_membership + so.session_less + so.orph
 verifyTrue(testCase, any(strcmp(so.orphan_ids, 'RM')));
 end
 
+function testTheCensusCountsARelationsFrame(testCase)
+% [a relation carries its own time], [the epoch of a relation is its
+% time's frame] (Jess Haley, 2026-12-27; did-schema#677, VH-Lab/DID-matlab#740):
+% the epoch E1 is part of S1. Uf relates U1 and U2, which have no session,
+% and its own inline time is framed by E1: it is in S1, not an orphan, as
+% Ue, the same relation in the retiring shape (`epoch_id` E1), is. Ul, the
+% fixture's U1 located in U2 with no time, is still an orphan. Pt, P
+% located in PL with its own inline time on no frame, open-ended, is read
+% as a timed relation: it cannot be compared, so it falls back to its ends'
+% sessions (S1), and the derivation counts the fallback
+memberOf = term('RO:0002350', 'member of');
+inc = term(did2.build.vocabulary('relation', 'included_in'), 'isPartOf');
+uf = struct('id', 'Uf', 'document_class', docClass('directed_relation', {'relation'}), ...
+    'relation', memberOf, 'time_reference', struct('value', ...
+        struct('start', struct('seconds', 1), 'end', struct('seconds', 2))), ...
+    'depends_on', struct('name', {'child_id', 'parent_id', 'frame_id'}, ...
+        'value', {'U1', 'U2', 'E1'}));
+ue = struct('id', 'Ue', 'document_class', docClass('directed_relation', {'relation'}), ...
+    'relation', memberOf, 'depends_on', struct('name', {'child_id', 'parent_id', 'epoch_id'}, ...
+        'value', {'U1', 'U2', 'E1'}));
+pt = struct('id', 'Pt', 'document_class', docClass('directed_relation', {'relation'}), ...
+    'relation', term('RO:0001025', 'located in'), 'time_reference', struct('value', ...
+        struct('start', struct('datetime', '2024-01-02T10:30:00Z'))), ...
+    'depends_on', struct('name', {'child_id', 'parent_id'}, 'value', {'P', 'PL'}));
+base = census({});
+verifyEqual(testCase, base.derivation.relation_fallbacks, 0, 'premise: the fixture has no timed relation');
+d = [docs(), {entity('E1', did2.build.vocabulary('entity_type', 'epoch'), 'epoch'), ...
+    relation('E1i', 'E1', 'S1', inc), uf, ue, pt}];
+r = did2.database.walkedSessionCensus(d, {}, [], [], 'Stated', true, ...
+    'Passes', containers.Map({'RO:0002350'}, {'distributive'}), 'Placement', placement());
+so = r.session_orphans;
+verifyEqual(testCase, so.documents, 21, 'the denominator: the fixture''s 16 and E1, E1i, Uf, Ue, Pt');
+verifyFalse(testCase, any(strcmp(so.orphan_ids, 'Uf')), 'a relation framed by an epoch is in its session');
+verifyFalse(testCase, any(strcmp(so.orphan_ids, 'Ue')), 'the retiring epoch_id shape, read as well');
+verifyFalse(testCase, any(strcmp(so.orphan_ids, 'Pt')));
+verifyTrue(testCase, any(strcmp(so.orphan_ids, 'Ul')), 'CONTROL: the untimed relation of unplaced ends');
+verifyEqual(testCase, so.with_membership, 11, 'the fixture''s 6 and E1, E1i, Uf, Ue, Pt');
+verifyEqual(testCase, so.orphans, 8, 'the fixture''s 8');
+verifyEqual(testCase, so.checked, so.with_membership + so.session_less + so.orphans);
+verifyEqual(testCase, r.derivation.relation_fallbacks, 1, ...
+    'Pt''s own time was read (an untimed relation is no fallback)');
+end
+
 % ---- fixtures ----
 
 function r = census(ctx)

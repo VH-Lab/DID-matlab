@@ -4,8 +4,9 @@ function value = timeValue(options)
 %   VALUE = did2.build.timeValue('StartSeconds', S, 'EndSeconds', E, ...)
 %   builds the `value` struct ({start, end}) of a time of the time model
 %   (did-schema #306), for a `time_reference` document
-%   (did2.build.timeReference) or for an interaction's inline
-%   `time_reference` ('For', 'interaction'):
+%   (did2.build.timeReference), for an interaction's inline
+%   `time_reference` ('For', 'interaction') or for a directed relation's
+%   ('For', 'directed_relation'; did2.build.directedRelation 'TimeReference'):
 %
 %     t = did2.build.timeValue('StartDatetime', '2019-05-02T14:30', ...
 %         'StartTolerance', [60 60], 'StartSourceValue', '5/2/19 2:30pm', ...
@@ -54,8 +55,10 @@ function value = timeValue(options)
 %     'StartSourceNumeric', 'EndSourceNumeric'
 %                                         a seconds end's number in its
 %                                         source unit
-%     'For'          'time_reference' (default) or 'interaction': whose
-%                    `value.start` / `value.end` declare the slots
+%     'For'          'time_reference' (default), 'interaction' or
+%                    'directed_relation' (a relation's inline time,
+%                    did-schema#677): whose `value.start` / `value.end`
+%                    declare the slots
 %     'SchemaCache'  a did2.schema.cache (default: the shared one)
 %
 %   Errors: did2:build:ruleViolated (a seconds and a datetime reading
@@ -83,7 +86,7 @@ arguments
     options.EndSourceUnit = []
     options.StartSourceNumeric = []
     options.EndSourceNumeric = []
-    options.For (1,:) char {mustBeMember(options.For, {'time_reference', 'interaction'})} = 'time_reference'
+    options.For (1,:) char {mustBeMember(options.For, {'time_reference', 'interaction', 'directed_relation'})} = 'time_reference'
     options.SchemaCache = []
 end
 
@@ -199,6 +202,8 @@ end
 function w = whose(target)
 if strcmp(target, 'interaction')
     w = 'the interaction''s inline `time_reference`';
+elseif strcmp(target, 'directed_relation')
+    w = 'the relation''s inline `time_reference`';
 else
     w = '`time_reference`';
 end
