@@ -1241,6 +1241,9 @@ result.summary = struct( ...
     'unnamed_rigs', unnamedRigSummary(srcIsRig, srcRigUnnamed, srcDone, ...
         srcCarried, srcId), ...
     'migration_notes', did2.convert.reportNote('collect'));
+% [an unknown zero point is stated] (Jess Haley, 2026-12-27): of the
+% coordinate systems written, how many state their zero point as unknown
+result.summary.reference_points = referencePointSummary(result.summary);
 % the report of this call's documents (gaps, carries, counts); a run writer
 % collects the whole run's instead (did2.convert.migrationRecord)
 result.migration_report = did2.convert.migrationReport('collect', migrated);
@@ -2255,6 +2258,7 @@ printStimulusControlEdges(result);
 printTuningResponseVariable(result);
 printTuningAxisNaming(result);
 printTuningFitModels(result);
+printReferencePoints(result);
 printMigrationNotes(result);
 printLegacyNdiDocument(result);
 printUnnamedRigs(result);
@@ -2465,6 +2469,54 @@ for k = 1:numel(c.not_in_name_table)
     fprintf('    not in the name table: %s (%d)\n', c.not_in_name_table{k}, ...
         c.not_in_name_table_counts(k));
 end
+end
+
+function s = referencePointSummary(summary)
+%REFERENCEPOINTSUMMARY [an unknown zero point is stated] (Decided by Jess
+%   Haley, 2026-12-27, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#746): `coordinate_system.reference_point` is required,
+%   and where the source never states where zero is it is NCIT:C179711
+%   "Cannot Be Determined", not left out. Of the coordinate systems this call
+%   wrote (`coordinate_systems_written`, summary.by_class, the DENOMINATOR,
+%   reported first and whatever it is), how many a migrator noted as stated
+%   unknown (`stated_unknown`: 'reference_point' report notes whose DETAIL
+%   starts 'stated unknown:', written by +migrators_j/probe_geometry.m), and
+%   the rest (`not_noted_unknown`: a reference point the source states, or a
+%   coordinate system no migrator noted). `measured` is false when no
+%   coordinate system was written: then the counts say nothing ("not
+%   measured", never 0 of 0 read as clean).
+written = 0;
+if isfield(summary, 'by_class') && isfield(summary.by_class, 'coordinate_system')
+    written = summary.by_class.coordinate_system;
+end
+unknown = 0;
+if isfield(summary, 'migration_notes') ...
+        && isfield(summary.migration_notes, 'reference_point')
+    n = summary.migration_notes.reference_point;
+    hit = startsWith(n.distinct_details, 'stated unknown:');
+    unknown = sum(n.distinct_detail_counts(hit));
+end
+s = struct('coordinate_systems_written', written, ...
+    'stated_unknown', unknown, ...
+    'not_noted_unknown', written - unknown, ...
+    'measured', written > 0);
+end
+
+function printReferencePoints(result)
+%PRINTREFERENCEPOINTS [an unknown zero point is stated] (Jess Haley,
+%   2026-12-27): the coordinate systems written, DENOMINATOR FIRST, then how
+%   many state their zero point as NCIT:C179711 Cannot Be Determined
+%   (referencePointSummary). None written reads "not measured", never 0.
+if ~isfield(result.summary, 'reference_points'); return; end
+R = result.summary.reference_points;
+if ~R.measured
+    fprintf(['  coordinate system reference_point: not measured (no coordinate ' ...
+        'system written)\n']);
+    return;
+end
+fprintf(['  coordinate system reference_point: %d coordinate system(s) written; ' ...
+    'stated unknown (NCIT:C179711 Cannot Be Determined): %d; other: %d\n'], ...
+    R.coordinate_systems_written, R.stated_unknown, R.not_noted_unknown);
 end
 
 function printMigrationNotes(result)
