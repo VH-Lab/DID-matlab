@@ -126,6 +126,53 @@ for k = 1:numel(L)
 end
 end
 
+function testALevelReadsEitherMaximumTerm(testCase)
+% [one term for maximum] (Decided by Jess Haley, 2026-12-27; the read-both
+% step of VH-Lab/DID-matlab#748): maximum moves from NCIT:C25564 'Maximum'
+% to STATO:0000151 'maximum observed value'. The inverse reads a level
+% labelled with either term the same, before the migrator writes STATO.
+v1 = level(1, 'max', 2, 'members');
+out = runRaw({v1});
+verifyEmpty(testCase, out.quarantine);
+b = out.migrated{1}.toStruct();
+% the migrator still writes NCIT:C25564 (the writers switch in a later wave)
+verifyEqual(testCase, statisticTerm(b), struct('node', 'NCIT:C25564', 'name', 'Maximum'));
+ref = did2.convert.roundtrip.lightsheetZarrLevel({b});
+verifyEqual(testCase, ref.lightsheetZarrLevel.reduction_function, 'max');
+terms = {'STATO:0000151', 'maximum observed value', 'by node and name'; ...
+    'STATO:0000151', '', 'by node alone'; ...
+    'stato:0000151', 'maximum observed value', 'the prefix in another case'; ...
+    '', 'maximum observed value', 'by name alone'};
+for k = 1:size(terms, 1)
+    relabelled = withStatistic(testCase, b, terms{k, 1}, terms{k, 2});
+    verifyEqual(testCase, statisticTerm(relabelled).node, terms{k, 1}, terms{k, 3});
+    got = did2.convert.roundtrip.lightsheetZarrLevel({relabelled});
+    verifyEqual(testCase, got, ref, ['STATO:0000151 reads as NCIT:C25564 does, ' terms{k, 3}]);
+end
+% and the whole round trip still matches with the NCIT term the migrator writes
+r = did2.convert.roundtrip.check(v1, out.migrated);
+verifyTrue(testCase, any(strcmp('lightsheetZarrLevel.reduction_function', r.matched)));
+end
+
+function testALevelWhoseMinimumIsSTATO0000150Reads(testCase)
+% [one term for maximum]: minimum is STATO:0000150 'minimum observed value'.
+% A level whose statistic is that term reads back as v1's 'min'.
+v1 = level(1, 'min', 2, 'members');
+out = runRaw({v1});
+verifyEmpty(testCase, out.quarantine);
+b = out.migrated{1}.toStruct();
+for k = 1:3
+    switch k
+        case 1; t = {'STATO:0000150', 'minimum observed value', 'by node and name'};
+        case 2; t = {'STATO:0000150', '', 'by node alone'};
+        case 3; t = {'', 'minimum observed value', 'by name alone'};
+    end
+    got = did2.convert.roundtrip.lightsheetZarrLevel({withStatistic(testCase, b, t{1}, t{2})});
+    verifyEqual(testCase, got.lightsheetZarrLevel.reduction_function, 'min', t{3});
+    verifyEqual(testCase, got.lightsheetZarrLevel.level, 1, t{3});
+end
+end
+
 function testALevelWhoseLabelDoesNotFollowTheWriterIsCarried(testCase)
 % [light-sheet level label is a note] (Decided by Jess Haley, 2026-10-27,
 % did-schema V_eta_go_forward_class_audit.md): "a level whose label does not
@@ -362,6 +409,44 @@ v1 = jsondecode(jsonencode(v1));
 end
 
 % ===================== helpers =========================================
+
+function t = statisticTerm(b)
+% the term of a level body's STATO:0000039 'statistic' condition
+c = conditionsOf(b);
+k = statisticIndex(c);
+t = c{k}.term;
+if iscell(t); t = t{1}; end
+t = struct('node', char(t.node), 'name', char(t.name));
+end
+
+function b = withStatistic(testCase, b, node, name)
+% the level body B with its statistic condition's term set to {NODE, NAME}
+c = conditionsOf(b);
+k = statisticIndex(c);
+assertNotEmpty(testCase, k, 'the level body has no statistic condition');
+c{k}.term = struct('node', node, 'name', name);
+if isfield(b, 'data_body') && isstruct(b.data_body)
+    b.data_body.conditions = c;   % a nested body
+else
+    b.conditions = c;             % a flat body (did-schema #414)
+end
+end
+
+function c = conditionsOf(b)
+c = did2.document.blockOf(b, 'data_body').conditions;
+if isstruct(c); c = num2cell(reshape(c, 1, [])); end
+end
+
+function k = statisticIndex(c)
+k = [];
+for j = 1:numel(c)
+    v = c{j}.variable;
+    if isstruct(v) && isfield(v, 'node') && strcmpi(char(v.node), 'STATO:0000039')
+        k = j;
+        return;
+    end
+end
+end
 
 function out = runRaw(batch)
 out = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
