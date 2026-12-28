@@ -418,21 +418,27 @@ end
 % ===================== helpers =============================================
 
 function t = statisticName(reduction)
-% The writer's reduction labels -> the `summary statistic` condition's term
-% (L1: "summary statistic: mean|maximum"), with its NCIT node (point 10, Jess
-% 2026-10-14, checked on OLS): max -> NCIT:C25564 'Maximum', mean ->
-% NCIT:C53319 'Arithmetic Mean'. Any other label stays NAME-ONLY, as given,
-% rather than guessed at. The condition's variable is STATO:0000039
-% 'statistic' ([lightsheet level statistic is STATO statistic], Jess Haley,
-% 2026-12-02; the name-only 'summary statistic' before).
+% The writer's reduction labels -> the `statistic` condition's term (L1:
+% "summary statistic: mean|maximum"): mean -> NCIT:C53319 'Arithmetic Mean'
+% (point 10, Jess 2026-10-14, checked on OLS). [one term for maximum]
+% (Decided by Jess Haley, 2026-12-27, did-schema
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#748): max ->
+% STATO:0000151 'maximum observed value' (it was NCIT:C25564 'Maximum', a
+% limit, not the largest observed; point 10) and min -> STATO:0000150
+% 'minimum observed value' (it was the name-only 'minimum'). The roundtrip
+% still reads NCIT:C25564, which levels migrated before this carry. Any
+% other label stays NAME-ONLY, as given, rather than guessed at. The
+% condition's variable is STATO:0000039 'statistic' ([lightsheet level
+% statistic is STATO statistic], Jess Haley, 2026-12-02; the name-only
+% 'summary statistic' before).
 arguments
     reduction {mustBeText}
 end
 
 switch reduction
-    case 'max';  t = struct('node', 'NCIT:C25564', 'name', 'Maximum');
+    case 'max';  t = struct('node', 'STATO:0000151', 'name', 'maximum observed value');
     case 'mean'; t = struct('node', 'NCIT:C53319', 'name', 'Arithmetic Mean');
-    case 'min';  t = struct('node', '', 'name', 'minimum');
+    case 'min';  t = struct('node', 'STATO:0000150', 'name', 'minimum observed value');
     otherwise;   t = struct('node', '', 'name', reduction);
 end
 end
