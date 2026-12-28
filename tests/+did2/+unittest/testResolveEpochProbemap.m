@@ -556,9 +556,17 @@ for i = 1:numel(bodies)
         case 'ai_group1_seg.nbf_#'
             verifyEqual(testCase, {fi.name}, {'body_data_0', 'body_data_1'});
             verifyEqual(testCase, {fi(1).locations.uid, fi(2).locations.uid}, {'u1', 'u2'});
+            % [ingested segments are NDI binary format] (Jess Haley,
+            % 2026-12-28): the NDI-compress .nbf.tgz segments
+            verifyEqual(testCase, bodyFormatNode(bodies{i}), 'EMPTY:0000367', ...
+                'an ingested segment series is NDI binary format');
         case 'channel_list.bin'
             verifyEqual(testCase, numel(fi), 1);
             verifyEqual(testCase, char(fi(1).locations.uid), 'uc');
+            % CONTROL: the channel list is no NDI-compress segment
+            % (ndi.file.type.mfdaq_epoch_channel writes it)
+            verifyEqual(testCase, bodyFormatNode(bodies{i}), 'EDAM:format_2333', ...
+                'channel_list.bin stays Binary format');
         otherwise
             verifyFail(testCase, 'an unexpected archive body');
     end
@@ -3534,4 +3542,11 @@ end
 function k = kindOf(b)
 % the value kind of the statement B (did2.convert.statementKind), either layout
 [~, k] = did2.convert.statementKind(b);
+end
+
+function n = bodyFormatNode(b)
+% the node of a data body's `format` ('' when it has none)
+n = '';
+f = did2.document.blockOf(b, 'data_body').format;
+if isstruct(f) && isfield(f, 'node'); n = char(f.node); end
 end

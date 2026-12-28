@@ -4392,7 +4392,14 @@ for L = 1:numel(list)
     else
         report.archive_series_other = report.archive_series_other + 1;
     end
-    body = did2.build.opaqueBody(bodyOwners, binaryFormat(), ...
+    % an ingested segment series (`<prefix>_group<g>_seg.nbf_#`, NDI-compress
+    % .nbf.tgz files) is NDI binary format (Decided by Jess Haley, 2026-12-28
+    % [ingested segments are NDI binary format]); any other slot
+    % (`channel_list.bin`, written by ndi.file.type.mfdaq_epoch_channel) stays
+    % Binary format
+    fmt = binaryFormat();
+    if isSegmentSlot(slot); fmt = ndiBinaryFormat(); end
+    body = did2.build.opaqueBody(bodyOwners, fmt, ...
         'Chunks', numel(idx), ...
         'Fields', flds, 'Compression', comp, ...
         'Notes', sprintf(['The ingested recording of epoch %s: v1 attached ' ...
@@ -5168,8 +5175,16 @@ end
 function f = ndiBinaryFormat()
 %NDIBINARYFORMAT EMPTY:0000367 "NDI binary format" (Jess Haley, 2026-10-22
 %   [NDI binary format]; minted in empty-ontology draft PR #23, registered in
-%   did-schema dad8567).
+%   did-schema dad8567): the format of an ingested segment series
+%   (archiveBodies; Decided by Jess Haley, 2026-12-28 [ingested segments are
+%   NDI binary format]).
 f = struct('node', 'EMPTY:0000367', 'name', 'NDI binary format');
+end
+
+function tf = isSegmentSlot(slot)
+% an archive slot of NDI-compress segments: `<...>.nbf_#` or `<...>.nbf_<n>`
+% (mfdaq.m names them `<prefix>_group<g>_seg.nbf_<seg>`)
+tf = ~isempty(regexp(char(slot), '\.nbf_(#|\d+)$', 'once'));
 end
 
 function f = binaryFormat()

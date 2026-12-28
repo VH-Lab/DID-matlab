@@ -4,11 +4,14 @@ function node = rigRoleOf(b)
 %   NODE = rigRoleOf(B) is the node of the term held by B's "epoch file
 %   role" condition (EMPTY:0000600), or '' when B states no role (a rig
 %   written before the roles). did-schema did_v2_go_forward_class_audit.md,
-%   Decided by Jess Haley, 2026-12-27 [rig file kinds state their role]; the
-%   migration writes the role from the v1 document whose id the assertion
-%   keeps (did2.convert.rigPlan): the reader's kind is recorded signals
-%   (EMPTY:0000601), the navigator's probe map (EMPTY:0000602), a metadata
-%   reader's stimulus parameters (EMPTY:0000603).
+%   Decided by Jess Haley, 2026-12-27 [rig file kinds state their role] and
+%   2026-12-28 [a file's role is what it holds]: the role is what the kind's
+%   file holds (did2.convert.rigFileFormat), whichever v1 id the assertion
+%   keeps; the reader's id is on the first recorded-signals (EMPTY:0000601)
+%   kind and a metadata reader's on a stimulus-parameters (EMPTY:0000603)
+%   kind, but the navigator's kind is not singled out by its role (a rig may
+%   hold several probe-map kinds, and the VH-Lab visual stimulus rig's
+%   navigator id is on its stimulus-events kind).
 %
 %   See also private/rigReaderOf, private/rigNavigatorOf,
 %   private/statedRigInverse, did2.convert.rigFileRoles.

@@ -23,15 +23,19 @@ function [v1, spec] = statedRigInverse(className, bodies, ctx)
 %   spelling': [one defined file pattern syntax], [epochs are equal stems],
 %   whose corpus check proves the translated patterns' file and epoch sets).
 %   The daqsystem's edges are read from its device's format assertions in
-%   CTX by the role each states (Decided by Jess Haley, 2026-12-27 [rig file
-%   kinds state their role]; private/rigRoleOf): its reader's is the first
-%   recorded-signals kind, its navigator's the probe-map kind, its metadata
-%   readers' the stimulus-parameters kinds, as did2.convert.rigPlan places
-%   them. A device none of whose assertions states a role (migrated before
-%   the roles) is read by format: its reader's is the first in a
-%   recorded-data format, its navigator's the one in a probe list or
-%   stimulus trigger times format, its metadata readers' those in the
-%   NewStim stimulus record MAT layout (Proposed, not decided).
+%   CTX. Its reader's is the first recorded-signals kind and its metadata
+%   readers' the stimulus-parameters kinds, by the role each states (Decided
+%   by Jess Haley, 2026-12-27 [rig file kinds state their role];
+%   private/rigRoleOf), as did2.convert.rigPlan places them. Its navigator's
+%   is read by format whether or not roles are stated, the one in a probe
+%   list or stimulus trigger times format (the first), else the first in the VH-Lab
+%   reference list format: since [a file's role is what it holds] (Jess
+%   Haley, 2026-12-28) a role names what the file holds, so no role singles
+%   out the kind v1's own probe-map pattern names (private/rigNavigatorOf).
+%   A device none of whose assertions states a role (migrated before the
+%   roles) is read by format throughout: its reader's is the first in a
+%   recorded-data format, its metadata readers' those in the NewStim
+%   stimulus record MAT layout (Proposed, not decided).
 %
 %   See also did2.convert.roundtrip.daqsystem, did2.convert.rigPlan.
 
@@ -58,17 +62,20 @@ if strcmp(className, 'daqsystem')
     A = deviceAssertions(devId, bodies, ctx);
     if any(~cellfun(@isempty, {A.role}))
         % the roles the assertions state ([rig file kinds state their role]):
-        % rigPlan gives the reader's id to the recorded-signals kind, the
-        % navigator's to the probe-map kind, a metadata reader's to a
-        % stimulus-parameters kind
-        nav = pickRole(A, 'EMPTY:0000602');
+        % rigPlan gives the reader's id to the first recorded-signals kind, a
+        % metadata reader's to a stimulus-parameters kind
         rdr = pickRole(A, 'EMPTY:0000601');
         md = A(strcmp({A.role}, 'EMPTY:0000603'));
     else
-        nav = pick(A, {'EMPTY:0000551', 'EMPTY:0000552', 'EMPTY:0000553'});
         rdr = pick(A, {'EMPTY:0000549', 'openminds:contentTypes/application_vnd.spike2.sonpy.son', ...
             'EMPTY:0000556'});
         md = A(strcmp({A.node}, 'EMPTY:0000585'));
+    end
+    % the navigator's: by format, with or without roles ([a file's role is
+    % what it holds])
+    nav = pick(A, {'EMPTY:0000551', 'EMPTY:0000552', 'EMPTY:0000553'});
+    if isempty(nav)
+        nav = pick(A, {'EMPTY:0000550'});
     end
     names = {'filenavigator_id', 'daqreader_id', 'daqmetadatareader_id'};
     values = {nav, rdr, ''};

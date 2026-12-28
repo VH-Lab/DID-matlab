@@ -9,22 +9,25 @@ function id = rigNavigatorOf(deviceIds, ctx)
 %   navigator's id to in the corpora ([rig v1 ids by own file; syncgraph
 %   rebuilt] (1), did-schema did_v2_go_forward_class_audit.md, Jess Haley,
 %   2026-12-11: "a v1 `filenavigator`'s id goes to the format assertion of its
-%   probe-map file"). '' when there is no single such assertion. An
-%   assertion that states its role ([rig file kinds state their role], Jess
-%   Haley, 2026-12-27; private/rigRoleOf) is the navigator's when its role is
-%   probe map (EMPTY:0000602), which is how rigPlan places the id; the
-%   formats are read only for a device none of whose assertions states a
-%   role (a rig migrated before the roles). Proposed (not decided): that
-%   fallback, reading the probe-map kind by format, as NDI-matlab's
-%   ndi.daq.rigClasses does with no role.
+%   probe-map file"). '' when there is no single such assertion. A role
+%   does not single it out: since [a file's role is what it holds] (Jess
+%   Haley, 2026-12-28) a kind states what its file holds, so a rig may hold
+%   several probe-map kinds (reference.txt and a channel grouping file) and
+%   the VH-Lab visual stimulus rig's navigator id is on stimtimes.txt, whose
+%   role is stimulus events. So the formats are read, with or without roles:
+%   a channel grouping, NDI epoch probe map or stimulus trigger times format
+%   first, and only when the device has none of those, the VH-Lab reference
+%   list format. Proposed (not decided): this order.
+%
+%   See also private/rigRoleOf, private/rigReaderOf.
+
 id = '';
 if isempty(deviceIds) || isempty(ctx)
     return;
 end
 dev = char(deviceIds{1});
 hits = {};
-byRole = {};
-anyRole = false;
+refs = {};
 for k = ctxReferrers(ctx, dev)
     b = ctx.docs{k};
     if ~strcmp(classNameOf(b), 'assertion') || ~any(strcmp(edgeIds(b, 'entity_id'), dev))
@@ -34,19 +37,14 @@ for k = ctxReferrers(ctx, dev)
     if ~contains(txt, 'EMPTY:0000548')
         continue;
     end
-    r = rigRoleOf(b);
-    if ~isempty(r)
-        anyRole = true;
-        if strcmp(r, 'EMPTY:0000602')   % probe map
-            byRole{end+1} = char(did2.document.idOf(b)); %#ok<AGROW>
-        end
-    end
     if contains(txt, 'EMPTY:0000551') || contains(txt, 'EMPTY:0000552') || contains(txt, 'EMPTY:0000553')
         hits{end+1} = char(did2.document.idOf(b)); %#ok<AGROW>
+    elseif contains(txt, 'EMPTY:0000550')
+        refs{end+1} = char(did2.document.idOf(b)); %#ok<AGROW>
     end
 end
-if anyRole
-    hits = byRole;
+if isempty(hits)
+    hits = refs;
 end
 if isscalar(hits)
     id = hits{1};

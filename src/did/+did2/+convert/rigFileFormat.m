@@ -16,19 +16,22 @@ function [term, found, role] = rigFileFormat(v1pattern, ndrReader)
 %   ... the format lists in DID-matlab `rigPlan.m` (`isRecordedData`,
 %   `isProbeList`) ... go". The terms are did-schema condition_bindings
 %   `epoch file role` (EMPTY:0000600; values EMPTY:0000601-0000605 and
-%   NCIT:C17649 Other). The role here is the kind's role on its own, what the
-%   file holds; did2.convert.rigPlan replaces it with the role of the v1
-%   document whose id the kind's assertion keeps (the reader's kind is
-%   recorded signals, the navigator's probe map, a metadata reader's
-%   stimulus parameters), so on the VH-Lab visual stimulus rig, whose v1
-%   navigator reads stimtimes.txt as its probe map, that kind is probe map.
-%   Proposed (not decided), the role of each row below where no v1 document
-%   owns the kind: reference.txt (read only beside a channel grouping file)
-%   Other; vhintan_intan2spike2time.txt clock synchronization;
-%   stimtimes.txt and verticalblanking.txt stimulus events; stims.mat
-%   stimulus parameters. These are the roles NDI-matlab's
-%   TestRigClasses (VH-Lab/NDI-matlab#1516) states for the corpus rigs.
-%
+%   NCIT:C17649 Other).
+%   Decided by Jess Haley, 2026-12-28 [a file's role is what it holds]: a
+%   kind's role names what the file holds, not which v1 document opens it,
+%   so the role below is the kind's own on every rig (did2.convert.rigPlan
+%   does not replace it): reference.txt probe map (v1's
+%   ndi.setup.epoch.epochprobemap_daqsystem_vhlab reads it as a probe list);
+%   vhintan_intan2spike2time.txt clock synchronization; verticalblanking.txt
+%   stimulus events; stimtimes.txt stimulus events, not probe map (v1's
+%   epochprobemap_daqsystem_vhlab, given stimtimes.txt, returns a fixed list
+%   of seven stimulator channels without reading the file: v1 names it only
+%   as a hook, and the stimulator channels are wiring relations). A rig's
+%   probe map may be read from several probe-map kinds (reference.txt and a
+%   *_channelgrouping.txt) by one probe-map reader. Proposed (not decided):
+%   stims.mat stimulus parameters, and the recorded-signals and probe-map
+%   rows of the other kinds (what each file holds; no line names them).
+
 %   The rows are the file kinds of the B, Dab, 20211116 and Soph corpora's
 %   rigs, with the terms decided in did-schema
 %   did_v2_go_forward_class_audit.md (Decided by Jess Haley, 2026-12-11):
@@ -68,7 +71,7 @@ end
 spike2 = {'openminds:contentTypes/application_vnd.spike2.sonpy.son', 'application/vnd.spike2.sonpy.son'};
 R = did2.convert.rigFileRoles();
 T = {
-    'reference.txt',                   '',          {'EMPTY:0000550', 'VH-Lab reference list format'},          R.other
+    'reference.txt',                   '',          {'EMPTY:0000550', 'VH-Lab reference list format'},          R.probeMap
     '.*\.rhd\>',                       '',          {'EMPTY:0000549', 'Intan RHD format'},                      R.recorded
     'vhintan_channelgrouping.txt',     '',          {'EMPTY:0000551', 'VH-Lab channel grouping format'},        R.probeMap
     'vhspike2_channelgrouping.txt',    '',          {'EMPTY:0000551', 'VH-Lab channel grouping format'},        R.probeMap

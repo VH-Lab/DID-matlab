@@ -40,9 +40,10 @@ function P = rigPlan(systemId)
 %   Proposed (not decided), where a line does not say how the kind is found:
 %     - the RECORDED-DATA kind is the first kind, in v1's order, whose role
 %       (did2.convert.rigFileFormat) is recorded signals;
-%     - the PROBE-MAP kind is the kind whose v1 pattern is one of the
-%       navigator's epochprobemap_fileparameters; when none is, the one kind
-%       whose role is probe map;
+%     - the navigator's kind is the kind whose v1 pattern is one of the
+%       navigator's epochprobemap_fileparameters (whatever its role); when
+%       none is, the one kind whose role is probe map (none, or several:
+%       unplaced);
 %     - a metadata reader's kind is the kind whose v1 pattern is its
 %       tab_separated_file_parameter;
 %     - a kind two ids would take goes to the first of them (reader, then
@@ -53,14 +54,18 @@ function P = rigPlan(systemId)
 %   THE ROLE EACH KIND STATES. Decided by Jess Haley, 2026-12-27 [rig file
 %   kinds state their role]: each epoch file format assertion carries an
 %   "epoch file role" condition, and "the format lists in DID-matlab
-%   `rigPlan.m` (`isRecordedData`, `isProbeList`) ... go". A kind whose
-%   assertion keeps a v1 id takes the role of that v1 document: the
-%   reader's kind is recorded signals, the navigator's probe-map kind probe
-%   map, a metadata reader's kind stimulus parameters (VH-Lab/DID-matlab#741:
-%   "rigPlan writes each file-format assertion's role condition from the
-%   file's owner"); every other kind keeps its own role from
-%   did2.convert.rigFileFormat. The kinds are found by role, so no format
-%   list is kept here.
+%   `rigPlan.m` (`isRecordedData`, `isProbeList`) ... go". Decided by Jess
+%   Haley, 2026-12-28 [a file's role is what it holds]: the role names what
+%   the file holds, so every kind states its own role from
+%   did2.convert.rigFileFormat, whichever v1 id its assertion keeps; placing
+%   an id never changes a role. The reader is found by role (the first
+%   recorded-signals kind). A rig whose kinds hold no probe map (no
+%   probe-map kind) has no probe-map kind for the navigator's id to fall
+%   back to; v1's own probe-map pattern still names the kind that keeps it
+%   ([rig v1 ids by own file; syncgraph rebuilt] (1)), whatever that kind's
+%   role: on the VH-Lab visual stimulus rig the navigator's id stays on
+%   stimtimes.txt, whose role is stimulus events. No format list is kept
+%   here.
 %
 %   See also did2.convert.rigFileKinds,
 %   did2.convert.rigFileFormat, did2.convert.rigfiles.translate.
@@ -163,14 +168,8 @@ if ~isempty(kinds(k).id)
 end
 kinds(k).id = char(id);
 kinds(k).owner = role;
-% the kind states the role of the v1 document whose id it keeps
-% ([rig file kinds state their role]; VH-Lab/DID-matlab#741)
-R = did2.convert.rigFileRoles();
-switch role
-    case 'reader',    kinds(k).role = R.recorded;
-    case 'navigator', kinds(k).role = R.probeMap;
-    case 'metadata',  kinds(k).role = R.stimulusParameters;
-end
+% the kind keeps its own role, what the file holds ([a file's role is what it
+% holds], Jess Haley, 2026-12-28): placing an id does not change it
 end
 
 function k = emptyKinds()

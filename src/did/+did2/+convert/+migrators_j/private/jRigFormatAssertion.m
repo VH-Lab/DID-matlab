@@ -6,8 +6,9 @@ function doc = jRigFormatAssertion(preBody, deviceId, kind, id)
 %   is in KIND.format: `variable` "epoch file format" (EMPTY:0000548), `term`
 %   the format, and its conditions: variable "Regular expression"
 %   (EDAM:data_1352), holding KIND.pattern, and variable "epoch file role"
-%   (EMPTY:0000600), holding KIND.role (did2.convert.rigPlan; Decided by Jess
-%   Haley, 2026-12-27 [rig file kinds state their role]). Its id is
+%   (EMPTY:0000600), holding KIND.role, what the kind's file holds
+%   (did2.convert.rigFileFormat; Decided by Jess Haley, 2026-12-27 [rig file
+%   kinds state their role], 2026-12-28 [a file's role is what it holds]). Its id is
 %   ID, a v1 id the assertion keeps (did2.convert.rigPlan places it), or a
 %   new one derived from PREBODY's context when ID is ''. Session and
 %   creation timestamp are PREBODY's (jOpts).
