@@ -76,8 +76,8 @@ end
 
 function testTwoInputsWithDifferentTimesOnOneEpochAreDuringTheEpoch(testCase)
 % two inputs on epoch E1, one during it and one on its device clock with a
-% reading: the calculation is framed during E1 (a time added once), and the
-% readings are counted as not combined
+% reading: the calculation is framed during E1 (the batch's one time during
+% E1, not added again), and the readings are counted as not combined
 clockTime = did2.convert.epochTime(EP1(), 'dev_local_time', 0, 12, ...
     'SessionId', SID(), 'CreationTimestamp', TS());
 assert(~isempty(clockTime), 'the epoch clock time fixture did not build');
@@ -94,15 +94,18 @@ verifyEqual(testCase, rep.not_found, 2);
 verifyEqual(testCase, rep.not_found_no_input, 1);
 verifyEqual(testCase, rep.not_found_input_unresolved, 1);
 verifyEqual(testCase, timesOf(find1(testCase, out, 'calc_1')), {idOf(sessionTimeDoc())});
-% now with in_2 during E1: calc_1 is framed during E1
+% now with in_2 during E1 (its time in the batch, as a migrated input's time
+% is; an input whose time is not in the batch is not found): calc_1 is
+% framed during E1
 docs{end - 1} = calc('in_2', {}, idOf(duringEpoch(EP1())));
+docs{end + 1} = duringEpoch(EP1());
 did2.convert.migrationReport('begin');
 [out, rep] = runPass(testCase, docs);
 verifyEqual(testCase, rep.on_session_time, 1);
 verifyEqual(testCase, rep.reframed, 1);
 verifyEqual(testCase, rep.reframed_epoch_during, 1);
 verifyEqual(testCase, rep.epoch_readings_not_combined, 1);
-verifyEqual(testCase, rep.times_added, 1);
+verifyEqual(testCase, rep.times_added, 0, 'the time during E1 is already in the batch');
 verifyEqual(testCase, timesOf(find1(testCase, out, 'calc_1')), {idOf(duringEpoch(EP1()))});
 verifyEqual(testCase, countId(out, idOf(duringEpoch(EP1()))), 1, ...
     'the epoch''s time is in the batch once');

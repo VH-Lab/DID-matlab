@@ -179,10 +179,14 @@ for k = 1:n
 end
 
 % --- the calculations, and which of them are on the session's time -----------
+kindCache = options.SchemaCache;   % a named calculator is read by its superclasses
+if isempty(kindCache)
+    kindCache = did2.schema.cache.shared();
+end
 isCalc = false(1, n);
 sessionOfCalc = repmat({''}, 1, n);   % the session the session time frames
 for k = 1:n
-    if ~isCalculation(bodies{k}); continue; end
+    if ~isCalculation(bodies{k}, kindCache); continue; end
     isCalc(k) = true;
     report.calculations_seen = report.calculations_seen + 1;
     sid = sessionTimeFrame(bodies{k}, bodies, byId);
@@ -504,9 +508,11 @@ end
 
 % ===================== reading documents ===================================
 
-function tf = isCalculation(b)
+function tf = isCalculation(b, cache)
 % a `calculation` (any value kind) or a named calculator
-% (tuning_curve_calculation, ...), read by did2.convert.statementKind
+% (tuning_curve_calculation, ...): did2.convert.statementKind's class is
+% `calculation` or has it among its superclasses in the schema in use (read
+% by the schema, never by the class name's spelling)
 tf = false;
 if ~isstruct(b); return; end
 try
@@ -514,7 +520,16 @@ try
 catch
     return;
 end
-tf = strcmp(d, 'calculation') || endsWith(d, '_calculation');
+if strcmp(d, 'calculation')
+    tf = true;
+    return;
+end
+if isempty(d); return; end
+try
+    tf = any(strcmp(cache.superclasses(d), 'calculation'));
+catch
+    tf = false;
+end
 end
 
 function sid = sessionTimeFrame(b, bodies, byId)
