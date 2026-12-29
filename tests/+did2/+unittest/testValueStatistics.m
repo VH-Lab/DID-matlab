@@ -50,10 +50,16 @@ testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 testCase.TestData.sid = did.ido.unique_id();
 src = did2.schema.cache.shared().schemaPath;
 testCase.TestData.src = src;
-kinds = quantityKinds(src);
-fprintf('testValueStatistics: %d quantity kind(s) in the loaded set: %s\n', ...
-    numel(kinds), strjoin(kinds, ', '));
-assert(numel(kinds) > 0, 'testValueStatistics:anchor', 'the loaded set has no quantity kind');
+[kinds, inspected] = quantityKinds(src);
+% the denominators first, unconditionally
+fprintf(['testValueStatistics: loaded set %s: %d class file(s) read, %d with `value` ' ...
+    'in their chain, %d declaring their own cell; %d quantity kind(s): %s\n'], src, ...
+    inspected.class_files, inspected.in_value_chain, inspected.own_cell, numel(kinds), ...
+    strjoin(kinds, ', '));
+assert(numel(kinds) > 0, 'testValueStatistics:anchor', ...
+    ['the loaded set (%s) has no quantity kind: %d class file(s) read, %d with `value` ' ...
+     'in their chain, %d declaring their own cell'], src, inspected.class_files, ...
+    inspected.in_value_chain, inspected.own_cell);
 assert(any(strcmp(kinds, 'voltage')) && any(strcmp(kinds, 'count')), ...
     'testValueStatistics:anchor', 'the loaded set has no voltage or no count kind');
 testCase.TestData.kinds = kinds;
@@ -528,21 +534,52 @@ else
 end
 end
 
-function kinds = quantityKinds(src)
-% the value kinds whose own cell is a quantity cell: a numeric cell (a
-% `source_unit` and a `source_numeric`), or a count's
+function [kinds, inspected] = quantityKinds(src)
+% the value kinds whose OWN cell is a quantity cell: a numeric cell (a
+% `source_unit` and a `source_numeric`), or a count's. Read from each
+% class's chain and own fields, never from the folder a file is in: CI loads
+% a flat assembled set (tools/assemble_schema_set.py), with no `value/`
+% folder. INSPECTED: the class files read, those whose chain holds `value`,
+% and those that declare their own cell (the denominators)
+cache = did2.schema.cache.shared();
 files = did2.schema.cache.classFilesIn(src);
 names = sort(files.keys());
+inspected = struct('class_files', numel(names), 'in_value_chain', 0, 'own_cell', 0);
 kinds = {};
 for k = 1:numel(names)
-    p = files(names{k});
-    if ~contains(p, [filesep 'value' filesep])
+    name = names{k};
+    try
+        chain = cache.classChain(name);
+    catch
         continue;
     end
-    slots = did2.build.cellSlotNames(names{k});
+    if ~any(strcmp(cellstr(chain), 'value')) || strcmp(name, 'value')
+        continue;
+    end
+    inspected.in_value_chain = inspected.in_value_chain + 1;
+    own = asCell(cache.ownFields(name));
+    def = [];
+    for j = 1:numel(own)
+        if isstruct(own{j}) && isfield(own{j}, 'name') && strcmp(char(own{j}.name), name)
+            def = own{j};
+        end
+    end
+    if isempty(def)
+        for j = 1:numel(own)
+            if isstruct(own{j}) && isfield(own{j}, 'name') && strcmp(char(own{j}.name), 'value')
+                def = own{j};
+            end
+        end
+    end
+    if isempty(def) || ~isfield(def, 'fields') || isempty(def.fields)
+        continue;
+    end
+    inspected.own_cell = inspected.own_cell + 1;
+    subs = asCell(def.fields);
+    slots = cellfun(@(d) char(d.name), subs, 'UniformOutput', false);
     if (any(strcmp(slots, 'source_unit')) && any(strcmp(slots, 'source_numeric'))) ...
-            || (strcmp(names{k}, 'count') && any(strcmp(slots, 'count')))
-        kinds{end+1} = names{k}; %#ok<AGROW>
+            || (strcmp(name, 'count') && any(strcmp(slots, 'count')))
+        kinds{end+1} = name; %#ok<AGROW>
     end
 end
 end
