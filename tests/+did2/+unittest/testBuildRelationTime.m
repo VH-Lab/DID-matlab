@@ -15,7 +15,8 @@ function tests = testBuildRelationTime
 %   is the builder's half: did2.build.directedRelation takes the inline time
 %   ('TimeReference', 'FrameIds', 'OriginId', 'ClockOwnerId', or 'Fields' /
 %   'Edges' as a statement's inline time), refuses two shared times and an
-%   inline time beside a shared one, and warns on the deprecated 'EpochId'.
+%   inline time beside a shared one, and warns on the deprecated 'EpochId'
+%   (refused once did-schema retires `epoch_id`, did-schema#652 step 4).
 %
 %   Built and validated against the loaded schema (did-schema `main`): no
 %   test here is filtered on what the schema declares. A schema without the
@@ -153,29 +154,56 @@ end
 
 % ===================== the deprecated EpochId ================================
 
-function testEpochIdWarnsAndIsStillWritten(testCase)
-% [the epoch of a relation is its time's frame]: 'EpochId' is deprecated
-% and warns; until did-schema retires `epoch_id` (did-schema#652 step 4) it
-% is still written, so a caller is not broken
+function testEpochIdWarnsWhileDeclaredAndIsRefusedOnceRetired(testCase)
+% [the epoch of a relation is its time's frame]: 'EpochId' is deprecated.
+% While the loaded schema declares `directed_relation.epoch_id` it warns
+% and is still written, so a caller is not broken; once did-schema retires
+% the edge (did-schema#652 step 4) it is refused with the replacement
+% named (did2:build:retiredOption). Which arm runs is read from the loaded
+% class file itself, not from the builder, so both arms test the builder.
 sid = testCase.TestData.sid;
 child = did.ido.unique_id(); parent = did.ido.unique_id(); ep = did.ido.unique_id();
 build = @() did2.build.directedRelation(child, parent, memberOf(), ...
     'EpochId', ep, 'SessionId', sid);
-verifyWarning(testCase, build, 'did2:build:deprecatedOption');
-prev = warning('off', 'did2:build:deprecatedOption');
-restore = onCleanup(@() warning(prev));
-rel = build();
-verifyEqual(testCase, edgeIds(rel, 'epoch_id'), {ep}, 'still written while the schema declares it');
-clear restore
-% CONTROL: the epoch as the time's frame does not warn
+if schemaDeclaresEpochId()
+    verifyWarning(testCase, build, 'did2:build:deprecatedOption');
+    prev = warning('off', 'did2:build:deprecatedOption');
+    restore = onCleanup(@() warning(prev));
+    rel = build();
+    verifyEqual(testCase, edgeIds(rel, 'epoch_id'), {ep}, 'still written while the schema declares it');
+    clear restore
+else
+    verifyError(testCase, build, 'did2:build:retiredOption');
+    try
+        build();
+    catch err
+        verifySubstring(testCase, err.message, 'FrameIds', 'the refusal names the replacement');
+    end
+end
+% CONTROL: the epoch as the time's frame does not warn and builds either way
 lastwarn('', '');
-did2.build.directedRelation(child, parent, memberOf(), ...
+rel = did2.build.directedRelation(child, parent, memberOf(), ...
     'TimeReference', inlineTime(0, 1), 'FrameIds', {ep}, 'SessionId', sid);
 [~, lastId] = lastwarn();
 verifyNotEqual(testCase, lastId, 'did2:build:deprecatedOption');
+verifyEqual(testCase, edgeIds(rel, 'frame_id'), {ep});
 end
 
 % ---- helpers ----
+
+function tf = schemaDeclaresEpochId()
+% does the loaded directed_relation class file declare an `epoch_id` edge
+% (read from the file's own `depends_on`, not through did2.build)
+s = did2.schema.cache.shared().getClass('directed_relation');
+tf = false;
+deps = s.depends_on;
+if isstruct(deps); deps = num2cell(deps); end
+for k = 1:numel(deps)
+    if strcmp(char(deps{k}.name), 'epoch_id')
+        tf = true;
+    end
+end
+end
 
 function t = memberOf()
 t = did2.build.term('RO:0002350', 'member of');
