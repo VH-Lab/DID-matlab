@@ -12,9 +12,9 @@ function tests = testSpelledOutNames
 %       pressure.mmhg       -> millimeters_of_mercury (the canonical field)
 %     [enum values are terms]
 %       response_transform 'absolute value' -> STATO:0000668 "absolute value"
-%       angle_convention   'compass' / 'cartesian' -> EMPTY "compass angle
-%         convention" / "cartesian angle convention" (nodes being minted; read
-%         by label until they are known)
+%       angle_convention   'compass' / 'cartesian' -> EMPTY:0000606 "compass
+%         angle convention" / EMPTY:0000607 "cartesian angle convention"
+%         (read by node, and by label)
 %
 %   Code first (did-schema CLAUDE.md §3), the pattern of VH-Lab/DID-matlab#760
 %   and #761:
@@ -120,6 +120,8 @@ verifyEqual(testCase, sort(rows), sort({'response_transform:absolute value->abso
     'angle_convention:compass->compass angle convention', ...
     'angle_convention:cartesian->cartesian angle convention'}));
 verifyEqual(testCase, t(strcmp({t.field}, 'response_transform')).node, 'STATO:0000668');
+verifyEqual(testCase, t(strcmp({t.value}, 'compass')).node, 'EMPTY:0000606');
+verifyEqual(testCase, t(strcmp({t.value}, 'cartesian')).node, 'EMPTY:0000607');
 % a char field: the char
 verifyEqual(testCase, did2.schema.enumValue('angle_convention', 'compass', 'char'), 'compass');
 verifyEqual(testCase, did2.schema.enumValue('response_transform', 'absolute value', ''), ...
@@ -129,6 +131,7 @@ v = did2.schema.enumValue('response_transform', 'absolute value', 'ontology_term
 verifyEqual(testCase, did2.schema.curieKey(v.node), did2.schema.curieKey('STATO:0000668'));
 verifyEqual(testCase, lower(v.name), 'absolute value');
 v = did2.schema.enumValue('angle_convention', 'Compass', 'ontology_term');
+verifyEqual(testCase, did2.schema.curieKey(v.node), did2.schema.curieKey('EMPTY:0000606'));
 verifyEqual(testCase, lower(v.name), 'compass angle convention');
 % no term is invented for a value the list does not hold
 verifyError(testCase, @() did2.schema.enumValue('angle_convention', 'polar', 'ontology_term'), ...
@@ -144,7 +147,10 @@ verifyEqual(testCase, {x, k}, {'compass', true});
 [x, k] = did2.schema.enumText(struct('node', 'STATO:0000668', 'name', 'anything'), ...
     'response_transform');
 verifyEqual(testCase, {x, k}, {'absolute value', true});
-% by label (the EMPTY nodes are not known yet), whatever node the term has
+[x, k] = did2.schema.enumText(struct('node', 'EMPTY:0000607', 'name', 'anything'), ...
+    'angle_convention');
+verifyEqual(testCase, {x, k}, {'cartesian', true});
+% by label too (a term written before its node was known), whatever node it has
 [x, k] = did2.schema.enumText(struct('node', 'EMPTY:9999990', 'name', 'Cartesian angle convention'), ...
     'angle_convention');
 verifyEqual(testCase, {x, k}, {'cartesian', true});
@@ -267,8 +273,14 @@ function testTheAngleConventionIsWrittenAsTheSchemaDeclaresIt(testCase)
 for useCopy = [false true]
     if useCopy; useRenamed(testCase); end
     d = did2.build.declaredField('tuning_curve', 'value.angle_convention');
-    if ~d.declared
-        continue;   % a schema with `coordinates` (testTuningCurveLevels covers it)
+    if useCopy
+        % the copy is made to declare it an ontology_term: never skipped there
+        assertTrue(testCase, d.declared, 'the copy declares no tuning_curve angle_convention');
+        verifyEqual(testCase, d.type, 'ontology_term');
+    elseif ~d.declared
+        % a loaded set with `coordinates` (testTuningCurveLevels covers it)
+        fprintf('testSpelledOutNames: the loaded set declares no angle_convention\n');
+        continue;
     end
     leaf = oridirLeaf(testCase, 'compass');
     v = did2.unittest.helpers.valueCell(leaf);
@@ -276,6 +288,8 @@ for useCopy = [false true]
     if strcmp(d.type, 'ontology_term')
         assertTrue(testCase, isstruct(v.angle_convention), [label ': a term is written']);
         verifyEqual(testCase, lower(char(v.angle_convention.name)), 'compass angle convention', label);
+        verifyEqual(testCase, did2.schema.curieKey(char(v.angle_convention.node)), ...
+            did2.schema.curieKey('EMPTY:0000606'), label);
     else
         verifyEqual(testCase, v.angle_convention, 'compass', label);
     end
@@ -505,8 +519,11 @@ txt = regexprep(txt, pat, ['"name":$1"' newName '"']);
 end
 
 function [txt, n] = toTerm(txt, fieldName)
-% make every declared field FIELDNAME an ontology_term: its type, its blank
-% and default values a term, its enum dropped; the count changed
+% make every declared field FIELDNAME an ontology_term as the schema declares
+% one (e.g. a statistic's `variable`): its type, its blank and default values
+% a term, its enum dropped, and its two sub-fields `node` and `name` (the
+% builder builds an ontology_term from its declared sub-fields, and refuses
+% one that declares none: did2:build:unknownType); the count changed
 pat = ['("name":\s*"' fieldName '",\s*"type":\s*)"char"(,\s*"blank_value":\s*)""' ...
     '(,\s*"default_value":\s*)""'];
 n = numel(regexp(txt, pat));
@@ -516,8 +533,17 @@ txt = regexprep(txt, pat, '$1"ontology_term"$2{"node": "", "name": ""}$3{"node":
 % (never past it: the match may not cross another "constraints")
 if n > 0
     txt = regexprep(txt, ['("name":\s*"' fieldName '",\s*"type":\s*"ontology_term"' ...
-        '(?:(?!"constraints").)*"constraints":\s*)\{\s*"enum":\s*\[[^\]]*\]\s*\}'], '$1{}');
+        '(?:(?!"constraints").)*"constraints":\s*)\{\s*"enum":\s*\[[^\]]*\]\s*\}'], ...
+        ['$1{}, "fields": [' termSubField('node', 'The CURIE.') ', ' ...
+         termSubField('name', 'The human-readable label.') ']']);
 end
+end
+
+function s = termSubField(name, doc)
+% one char sub-field of an ontology_term, as did-schema declares `node` / `name`
+s = ['{"name": "' name '", "type": "char", "blank_value": "", "default_value": "", ' ...
+    '"mustBeNonEmpty": false, "mustBeScalar": true, "mustNotHaveNaN": false, ' ...
+    '"queryable": true, "ontology": null, "documentation": "' doc '", "constraints": {}}'];
 end
 
 function writeText(file, txt)

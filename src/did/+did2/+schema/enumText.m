@@ -8,9 +8,9 @@ function [text, known] = enumText(x, field)
 %                         spelling);
 %     a term {node, name} TEXT is the value of the row whose node is the
 %                         term's (when both are known), else whose label is
-%                         the term's name (ignoring case): the EMPTY terms'
-%                         nodes are not known yet, so a term is read by its
-%                         label too. KNOWN is true. A term that matches no
+%                         the term's name (ignoring case): a term written
+%                         before its node was known (node '') is read by
+%                         its label too. KNOWN is true. A term that matches no
 %                         row gives TEXT its name and KNOWN false, so a
 %                         reader can say what it cannot place;
 %     empty               TEXT '' and KNOWN false.

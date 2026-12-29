@@ -11,6 +11,8 @@ function d = declaredField(className, fieldPath, options)
 %     D.names      the names of the sub-fields it declares (a cellstr; {}
 %                  when it declares none or is not declared)
 %   A field the schema does not declare is D.declared false, never an error.
+%   A FIELDPATH that starts 'value' starts at the class's value cell, under
+%   whatever name the schema gives it (did2.schema.cache/valueCellField).
 %
 %   A writer of a renamed sub-field passes D.names to did2.schema.slotName
 %   ([three renames finished], [abbreviations spelled out]), and a writer of
@@ -32,9 +34,48 @@ end
 d = struct('declared', false, 'type', '', 'names', {{}});
 try
     cache = schemaCache(options.SchemaCache);
-    def = fieldDef(cache, className, fieldPath);
 catch
     return;
+end
+parts = strsplit(fieldPath, '.');
+if strcmp(parts{1}, 'value')
+    % the value cell, under the name the schema gives it, then the path
+    % below it. Not fieldDef(CACHE, CLASSNAME, 'value.<sub>'): `value` is
+    % also a class in every value kind's chain, so fieldDef reads a first
+    % segment `value` followed by more as the class qualifier
+    % ('interaction.method') and looks for <sub> on class `value`
+    def = [];
+    try
+        [~, def] = cache.valueCellField(className);
+    catch
+        def = [];
+    end
+    if ~isstruct(def)
+        try
+            def = fieldDef(cache, className, 'value');
+        catch
+            return;
+        end
+    end
+    rest = parts(2:end);
+else
+    try
+        def = fieldDef(cache, className, fieldPath);
+    catch
+        return;
+    end
+    rest = {};
+end
+for k = 1:numel(rest)
+    if ~isstruct(def) || ~isfield(def, 'fields') || isempty(def.fields)
+        return;
+    end
+    subs = asDefs(def.fields);
+    hit = find(cellfun(@(x) strcmp(char(x.name), rest{k}), subs), 1);
+    if isempty(hit)
+        return;
+    end
+    def = subs{hit};
 end
 if ~isstruct(def)
     return;

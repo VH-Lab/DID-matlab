@@ -4,7 +4,7 @@ function t = enumTerms()
 %   T = did2.schema.enumTerms() is a struct array, one row per value:
 %     T(k).field   the field whose closed list it is
 %     T(k).value   the value as a char, as the schema's enum lists it today
-%     T(k).node    the term's node ('' while the term is not yet minted)
+%     T(k).node    the term's node
 %     T(k).name    the term's label
 %
 %   Decided by Jess Haley, 2026-12-28 [enum values are terms] (did-schema
@@ -12,12 +12,12 @@ function t = enumTerms()
 %   VH-Lab/DID-matlab#750):
 %     response_transform  'absolute value' -> STATO:0000668 "absolute value"
 %       (a tuning calculator's interpolated_values entry and model_fit entry)
-%     angle_convention    'compass'   -> EMPTY "compass angle convention"
-%                         'cartesian' -> EMPTY "cartesian angle convention"
-%       (tuning_curve's value)
-%   The two EMPTY terms are being minted in empty-ontology: their nodes are
-%   '' here until they are known, and a term is matched by its label as well
-%   as by its node (did2.schema.enumText), so nothing waits on the IDs.
+%     angle_convention    'compass'   -> EMPTY:0000606 "compass angle convention"
+%                         'cartesian' -> EMPTY:0000607 "cartesian angle convention"
+%       (tuning_curve's value; minted in empty-ontology V2, 9a20ffb9)
+%   A term is matched by its label as well as by its node
+%   (did2.schema.enumText), so a term written before its node was known
+%   (node '') still reads.
 %
 %   The two field names are each declared in one place in the schema (their
 %   classes' copies of one shape), so the table is keyed by the field.
@@ -33,6 +33,6 @@ function t = enumTerms()
 t = struct( ...
     'field', {'response_transform', 'angle_convention', 'angle_convention'}, ...
     'value', {'absolute value', 'compass', 'cartesian'}, ...
-    'node', {'STATO:0000668', '', ''}, ...
+    'node', {'STATO:0000668', 'EMPTY:0000606', 'EMPTY:0000607'}, ...
     'name', {'absolute value', 'compass angle convention', 'cartesian angle convention'});
 end

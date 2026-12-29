@@ -139,12 +139,13 @@ function g = declaredGoodness(g, cache, className, fieldPath)
 if ~isstruct(g) || ~isscalar(g)
     return;
 end
-try
-    def = fieldDef(cache, className, [fieldPath '.goodness']);
-    declared = cellfun(@(x) char(x.name), asDefs(def.fields), 'UniformOutput', false);
-catch
+% did2.build.declaredField, not fieldDef: a FIELDPATH 'value' followed by
+% '.goodness' is read there from the value cell ('value' is also a class)
+d = did2.build.declaredField(className, [fieldPath '.goodness'], 'SchemaCache', cache);
+if ~d.declared
     return;
 end
+declared = d.names;
 t = did2.schema.slotRenames();
 t = t(strcmp({t.class}, 'goodness'));
 fn = fieldnames(g);
