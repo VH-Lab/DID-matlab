@@ -435,6 +435,10 @@ for sset = testCase.TestData.sets
     end
     prev = did2.schema.cache.strictMode('TermRegistry', true);
     restore = onCleanup(@() did2.schema.cache.strictMode('TermRegistry', prev));
+    % the control: a registered aggregate builds with the check armed
+    v = did2.build.valueCell('voltage', 0.012, 'Shape', 'new', 'Aggregate', mean_());
+    verifyEqual(testCase, did2.schema.curieKey(v.aggregate.node), ...
+        did2.schema.curieKey('NCIT:C53319'), [sset.name ' set']);
     verifyError(testCase, @() did2.build.valueCell('voltage', 0.012, 'Shape', 'new', ...
         'Aggregate', did2.build.term('NCIT:C0000000', 'not a statistic')), ...
         'did2:build:unregisteredTerm', [sset.name ' set']);

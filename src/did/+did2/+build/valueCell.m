@@ -245,6 +245,7 @@ extra = withStatistics(extra, options.Aggregate, options.Statistics, names, ...
 if oneCell
     cells = fillField(def, seriesCell(canonName, canon, source, unit, approx, tol, extra), ...
         [typeName '.value']);
+    aggregateRegistered(cells, typeName);
     return;
 end
 
@@ -270,6 +271,36 @@ for k = 1:n
     elems{k} = s;
 end
 cells = fillField(def, elems, [typeName '.value']);
+aggregateRegistered(cells, typeName);
+end
+
+% -------------------------------------------------------------------------
+
+function aggregateRegistered(cells, typeName)
+% The aggregate is a registered term (T19), checked where every term the
+% builder writes is (private/checkTerm: strictMode('TermRegistry') refuses,
+% did2.build.unregisteredTerms collects). fillField's own check skips it:
+% checkTerm exempts a field whose binding lists values, because a closed
+% list governs such a field; `aggregate`'s list is `preferred` (an open
+% list of the usual statistics: Decided by Jess Haley, 2026-12-27 [a value
+% carries its statistics], "a term ... drawing on the same statistic
+% terms"), so nothing else would refuse an unregistered aggregate. Checked
+% here against a definition without the list; the other fields that
+% checkTerm exempts are unchanged (VH-Lab/DID-matlab#745).
+if ~isstruct(cells) || ~isfield(cells, 'aggregate')
+    return;
+end
+plain = struct('name', 'aggregate', 'type', 'ontology_term');
+for k = 1:numel(cells)
+    a = cells(k).aggregate;
+    if isstruct(a) && isscalar(a) && ~isempty(fieldnames(a))
+        where = [typeName '.value.aggregate'];
+        if numel(cells) > 1
+            where = sprintf('%s.value(%d).aggregate', typeName, k);
+        end
+        checkTerm(plain, a, where);
+    end
+end
 end
 
 % -------------------------------------------------------------------------
