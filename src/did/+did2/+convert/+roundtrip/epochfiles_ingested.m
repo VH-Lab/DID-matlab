@@ -35,6 +35,17 @@ function [v1, spec] = epochfiles_ingested(bodies, ctx)
 %                                      [probe in several rows is one
 %                                      wiring], Jess Haley, 2026-11-03)
 %
+%   THE RETIRED SOURCE, the documents did2.convert.resolveEpochProbemap made
+%   of an epochfiles_ingested it RETIRED (Decided by Jess Haley, 2026-12-29
+%   [ingested epochs keep their source files]: no ingestion_manifest is
+%   written, and the original files are by-location bodies of the epoch),
+%   as the whole-batch round trip finds them from the pass's record (the
+%   bodies of its files in v1 order, its epoch entity and its rig's
+%   device): read back into the manifest's shape (private/retiredManifest)
+%   and rebuilt as a manifest is. Its base.id cannot be rebuilt (released:
+%   Proposed, not decided, [a rebuilt document may lose its id] applied to
+%   epochfiles_ingested; did2.convert.roundtrip.wholeBatch).
+%
 %   With no CTX the epoch string and the probe map cannot be read, and say so
 %   (unplaced). Anything else is unplaced.
 %
@@ -56,7 +67,36 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), CLASS)
 end
 if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
     m = bodies{1};
-    base = rebuildBase(m);
+    [v1, spec] = fromManifest(m, rebuildBase(m), ownBlockOf(m, 'ingestion_manifest'), ctx, spec);
+    return;
+end
+if ~isempty(bodies) && ~any(ismember(cellfun(@classNameOf, bodies, 'UniformOutput', false), ...
+        {CLASS, 'ingestion_manifest'}))
+    % THE RETIRED SOURCE: its bodies, epoch and rig device
+    [m, base, blk, why] = retiredManifest(bodies);
+    if ~isempty(m)
+        [v1, spec] = fromManifest(m, base, blk, ctx, spec);
+        spec.unplaced = [spec.unplaced, why];
+        return;
+    end
+    spec.unplaced = [spec.unplaced, why];
+    return;
+end
+for k = 1:numel(bodies)
+    spec.unplaced{end+1} = sprintf(['emitted document %d (%s) is neither the pass-1 ' ...
+        'passthrough nor its ingestion_manifest'], k, classNameOf(bodies{k}));
+end
+if isempty(bodies)
+    spec.unplaced{end+1} = 'nothing was emitted';
+end
+end
+
+function [v1, spec] = fromManifest(m, base, blk, ctx, spec)
+% the v1 document rebuilt from a manifest M (stored, or read back from a
+% retired source's documents), its v1 base block BASE and its file list
+% block BLK
+CLASS = 'epochfiles_ingested';
+v1 = struct();
     nav = {};
     if ~isempty(edgeIds(m, 'acquisition_system_id'))
         % the manifest names its rig's device (no configuration file pattern
@@ -68,7 +108,6 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
         nav = {rigNavigatorOf(edgeIds(m, 'acquisition_system_id'), ctx)};
     end
     if isempty(nav); nav = {''}; end
-    blk = ownBlockOf(m, 'ingestion_manifest');
     spec.unplaced = [spec.unplaced, others(blk, {'files', 'file_paths'}, 'ingestion_manifest')];
     [pm, why, epochString, deferredRows] = manifestProbemap(m, ctx);
     % the file list, under `file_paths` (v1's leading 'epochid://<epoch_id>'
@@ -118,15 +157,6 @@ if isscalar(bodies) && strcmp(classNameOf(bodies{1}), 'ingestion_manifest')
         'datestamp', base.datestamp);
     v1.epochfiles_ingested = struct('epoch_id', epochString, 'files', {files}, ...
         'epochprobemap', pm);
-    return;
-end
-for k = 1:numel(bodies)
-    spec.unplaced{end+1} = sprintf(['emitted document %d (%s) is neither the pass-1 ' ...
-        'passthrough nor its ingestion_manifest'], k, classNameOf(bodies{k}));
-end
-if isempty(bodies)
-    spec.unplaced{end+1} = 'nothing was emitted';
-end
 end
 
 function c = asColumn(v)

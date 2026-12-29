@@ -12,10 +12,12 @@ function [result, report] = resolveEpochProbemap(result, options)
 %        splits into an `acquisition_system_id` edge (device name resolved
 %        against `acquisition_system.base.name`) and a structured `channels`
 %        field ({type, numbers} per group) on the observation.
-%     3  RENAME-THIN: the source `epochfiles_ingested` becomes `ingestion_manifest`
-%        (filenavigator_id RESTORED, epoch_id an EDGE, the char `epoch_id` dropped;
-%        the serialized `epochprobemap` KEPT VERBATIM for lossless read-back)
-%        once the probemap has been decomposed off it. STIMULATOR rows ALSO
+%     3  RETIRE: the source `epochfiles_ingested` retires once its probemap
+%        has been decomposed off it and every original file it lists is a
+%        by-location body of its epoch (retireDecision). Until 2026-12-29 it
+%        was renamed to `ingestion_manifest`; no manifest is written since
+%        [ingested epochs keep their source files] (Jess Haley, 2026-12-29)
+%        and [files belong to the data they hold] (2026-12-27). STIMULATOR rows ALSO
 %        decompose as of the 2026-08-21 increment -- one `manipulation` (value kind `term`) each
 %        (T3, mkManipulation) -- so only IMAGING rows still ride the string alone.
 %
@@ -43,7 +45,7 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   whole with a carry row when any of that fails (carry-191).
 %
 %   BATCH-PASS-CONSUMES: epochfiles_ingested, element_epoch, acquisition_epoch, pyraview, element, daqreader_mfdaq_epochdata_ingested
-%   BATCH-PASS-EMITS: epochfiles_ingested -> document: observation+voltage, observation+current, observation+time, observation+acceleration, observation+temperature, manipulation+term, ingestion_manifest, time_reference, opaque_body, observation+intensity, directed_relation, observation+logical, manipulation+voltage
+%   BATCH-PASS-EMITS: epochfiles_ingested -> document: observation+voltage, observation+current, observation+time, observation+acceleration, observation+temperature, manipulation+term, time_reference, opaque_body, observation+intensity, directed_relation, observation+logical, manipulation+voltage
 %   BATCH-PASS-EMITS: element_epoch -> document: observation+time, opaque_body, time_reference
 %   BATCH-PASS-EMITS: acquisition_epoch -> document: observation+time, opaque_body, time_reference
 %   BATCH-PASS-EMITS: pyraview -> nothing: its level bodies (minted by
@@ -75,7 +77,8 @@ function [result, report] = resolveEpochProbemap(result, options)
 %       manipulation(stimulator per epoch), opaque_body(epoch file by location),
 %       opaque_body(spike train), opaque_body(ingested archive),
 %       time_reference(epoch anchor),
-%       ingestion_manifest, directed_relation(wiring),
+%       opaque_body(ingested epoch's source file by location),
+%       directed_relation(wiring),
 %       observation(channel group owner), manipulation(channel group owner)
 %   BATCH-PASS-CHANGES: sampled_body(pyraview level), calculation(spike sorter),
 %       calculation(spike times), calculation(spike waveforms),
@@ -191,9 +194,12 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   is kept as a counter and now reads 0.
 %
 %   `epochfiles_ingested` IS now consumed: after its probemap is decomposed into
-%   observations, the document itself is rewritten to `ingestion_manifest`
-%   (increment 3), GUARDED -- a document that cannot supply the manifest's two
-%   required edges (filenavigator_id, a resolvable epoch) is left as the
+%   observations, the document itself RETIRES once every original file it
+%   lists is a by-location body of its epoch (retireDecision; until
+%   2026-12-29 it was rewritten to `ingestion_manifest`), GUARDED -- a
+%   document with no filenavigator_id, no resolvable epoch, a row without a
+%   home, a file entry that is not a path, no rig device, or a file no
+%   surviving body holds is left as the
 %   `epochfiles_ingested` tombstone rather than quarantined, with a
 %   `carried_as_v1` note citing carry-190 that says which keep path held
 %   ([kept epoch-file documents cite carry rows], Jess Haley, 2026-12-02,
@@ -268,10 +274,11 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   ([no stimulator manipulation on a carried row], Jess Haley, 2026-11-30,
 %   did-schema docs/plans/did_v2_go_forward_class_audit.md;
 %   VH-Lab/DID-matlab#486). The document is carried whole when it is not
-%   renamed: a row without a home, or no filenavigator_id
-%   (stimulator_manipulations_not_written_row_carried), or a manifest that
-%   fails validation (stimulator_manipulations_withheld_manifest_kept, after
-%   validation). The stimulator_manipulations_kept_* counters count the
+%   retired: a row without a home, or no filenavigator_id
+%   (stimulator_manipulations_not_written_row_carried), or, found after
+%   validation, a file of it that no surviving body holds
+%   (stimulator_manipulations_withheld_manifest_kept, retireDecision; the
+%   name is the one it had when the cause was a manifest failing validation). The stimulator_manipulations_kept_* counters count the
 %   manipulations written (before validation). A manipulation that is
 %   written takes as its term the row type's registered device kind
 %   (did2.convert.elementDeviceKind), else SNOMEDCT:36645008 "Stimulator"
@@ -517,6 +524,26 @@ report = struct( ...
     'rename_skipped_rows_without_home',0, ...
     'rename_skipped_non_path_entry', 0, ...
     'rename_skipped_no_rig_device',   0, ...
+    ... % [ingested epochs keep their source files] (Jess Haley, 2026-12-29):
+    ... % no ingestion_manifest is written (manifests_renamed stays 0); an
+    ... % epochfiles_ingested every row of which has a home RETIRES once every
+    ... % original file it lists is on a surviving by-location body of its
+    ... % epoch, else it is kept whole (carry-190), counted by why
+    'epochfiles_retire_candidates',   0, ...
+    'epochfiles_retired',             0, ...
+    'retire_kept_files_not_carried',  0, ...
+    'retire_kept_nothing_made',       0, ...
+    ... % the original files of INGESTED epochs (denominator first), each a
+    ... % by-location body beside the archive's bodies, by the role of the
+    ... % rig file kind it is placed under
+    'source_files_inspected',         0, ...
+    'ingested_epochs_source_files',   0, ...
+    'ingested_source_file_bodies',    0, ...
+    'source_file_bodies_by_presentation', 0, ...
+    'source_file_bodies_role_recorded', 0, ...
+    'source_file_bodies_role_probe_map', 0, ...
+    'source_file_bodies_role_other',  0, ...
+    'source_file_bodies_role_not_placed', 0, ...
     'epochfiles_kept_carry_noted',    0, ...
     'epochfiles_kept_malformed_noted',0, ...
     'archives_kept_carry_noted',      0, ...
@@ -1018,9 +1045,12 @@ retire30Ids = {};     % #30 observation base.ids to remove, once replacements la
 retireReplacementIds = containers.Map('KeyType', 'char', 'ValueType', 'any');
 % #30 anchor id -> {retired-obs-id, ...}: candidate for removal once its obs go.
 retire30AnchorCand = containers.Map('KeyType', 'char', 'ValueType', 'any');
-% INCREMENT 3: source epochfiles_ingested docId -> its ingestion_manifest body.
-% Applied in the rebuild, GUARDED on the manifest surviving validation.
-renameBodyBySrcId = containers.Map('KeyType', 'char', 'ValueType', 'any');
+% [ingested epochs keep their source files] (Jess Haley, 2026-12-29): source
+% epochfiles_ingested docId -> {k, epoch_id, device_id, paths, statement_ids}
+% of a document every row of which has a home: it retires in the rebuild,
+% GUARDED on its original files being on surviving bodies (retireDecision).
+% No ingestion_manifest is written (it was until 2026-12-29).
+retireCandBySrcId = containers.Map('KeyType', 'char', 'ValueType', 'any');
 acIdByKey   = containers.Map('KeyType', 'char', 'ValueType', 'char');
 acBodyById  = containers.Map('KeyType', 'char', 'ValueType', 'any');
 % [one epoch group per rig setup] (Jess Haley, 2026-12-27): each wiring's
@@ -1083,8 +1113,8 @@ epochFileMalformed = containers.Map('KeyType', 'char', 'ValueType', 'char');
 % manipulations it minted -- the owners of that epoch's metadata archive.
 stimSpecs = struct('manipIds', {}, 'sid', {}, 'epochString', {}, 'navId', {});
 % [no stimulator manipulation on a carried row]: manipulation id -> the
-% epochfiles_ingested it was minted from, so a manipulation whose source's
-% manifest fails validation (the source is then carried whole) is withheld
+% epochfiles_ingested it was minted from, so a manipulation whose source is
+% found, after validation, to be kept whole (retireDecision) is withheld
 manipSrcById = containers.Map('KeyType', 'char', 'ValueType', 'char');
 obsPairById = containers.Map('KeyType', 'char', 'ValueType', 'char');
 modeNodeByObsId = containers.Map('KeyType', 'char', 'ValueType', 'char');   % obs id -> its mode node ('' none)
@@ -1536,9 +1566,10 @@ for k = 1:n
     % VH-Lab/DID-matlab#486): "When a stimulator probe-map row's
     % epochfiles_ingested document is carried whole as v1, ... writes no
     % stimulator manipulation for it, because the carried document already
-    % holds the row." The document is carried whole when it is not renamed
-    % (the rename guard below: no filenavigator_id, or a row without a
-    % home); a manifest that fails validation is handled after validation.
+    % holds the row." The document is carried whole when it is not retired
+    % (the guard below: no filenavigator_id, or a row without a home); a
+    % file no surviving body holds is found after validation
+    % (retireDecision).
     srcCarried = isempty(fnId) || rowsWithoutHome > 0;
     for pmi = 1:size(pendingManips, 1)
         if srcCarried
@@ -1604,8 +1635,16 @@ for k = 1:n
             ['epoch "%s": no converted rig names its filenavigator %s, so no ' ...
             'device is its acquisition system (rename_skipped_no_rig_device)'], es, fnId));
     else
-        renameBodyBySrcId(docIds{k}) = ...
-            mkIngestionManifest(b, epochDocId, sid, datestamp, systemIdByNavId(fnId));
+        % [ingested epochs keep their source files] (Decided by Jess Haley,
+        % 2026-12-29, did-schema docs/plans/did_v2_go_forward_class_audit.md;
+        % [files belong to the data they hold]): no ingestion_manifest is
+        % written. Every row has a home, so the document is a candidate to
+        % RETIRE: it goes once every original file it lists is on a
+        % surviving by-location body of its epoch (retireDecision, below)
+        report.epochfiles_retire_candidates = report.epochfiles_retire_candidates + 1;
+        retireCandBySrcId(docIds{k}) = struct('k', k, 'epoch_id', epochDocId, ...
+            'device_id', char(systemIdByNavId(fnId)), ...
+            'paths', {originalPaths(b)}, 'statement_ids', {[specObsIds, specManipIds]});
     end
 end
 did2.convert.mintId('-popto', mintDepth + 1);   % back to the run's context
@@ -1823,7 +1862,6 @@ for k = 1:n
 end
 report.spike_calculations_seen = numel(spikeCalcIdx);
 
-renameBodies = renameBodyBySrcId.values;
 % An archive's clock references are minted whenever its epochtable is read;
 % the stimulus-log owners (stimulusLogOwners, below) need them validated even
 % when no statement or wiring was made, e.g. an epoch whose v1
@@ -1831,8 +1869,7 @@ renameBodies = renameBodyBySrcId.values;
 % ([no stimulator manipulation on a carried row], Jess Haley, 2026-11-30).
 % Before that decision such an epoch's manipulations kept this pass running.
 haveClockRefs = clockBodyById.Count > 0;
-if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies) ...
-        && ~haveClockRefs
+if isempty(newBodies) && isempty(wiringOnlyRows) && ~haveClockRefs
     % nothing emitted: no archive file has a new owner, and no pyraview has a
     % recording observation to move to -- both kept, and counted as such
     report.archive_docs_kept_unowned_files = report.archive_docs_inspected;
@@ -1864,8 +1901,17 @@ if isempty(newBodies) && isempty(wiringOnlyRows) && isempty(renameBodies) ...
         end
     end
     [report, result] = quarantineNotCarried(keptEarly, report, result);
-    % [kept epoch-file documents cite carry rows]: nothing was renamed or
-    % retired, so every epochfiles_ingested and archive is kept as it came
+    % [ingested epochs keep their source files]: with nothing made, no body
+    % or statement of its epoch holds a retire candidate, so it is kept
+    candIds = retireCandBySrcId.keys;
+    for i = 1:numel(candIds)
+        report.retire_kept_nothing_made = report.retire_kept_nothing_made + 1;
+        epochFileKeptWhy = keepWhy(epochFileKeptWhy, candIds{i}, ...
+            ['no body or statement of its epoch was made of it, so nothing ' ...
+            'holds its epoch''s files (retire_kept_nothing_made)']);
+    end
+    % [kept epoch-file documents cite carry rows]: nothing was retired, so
+    % every epochfiles_ingested and archive is kept as it came
     [keptNotes, report] = keptCarryNotes(true(1, n), docIds, classOf, epochFileKeptWhy, ...
         archiveKeptWhy, passOneCarried, {}, report, epochFileMalformed);
     result = noteKeptCarries(result, keptNotes);
@@ -1948,27 +1994,6 @@ if ~isempty(newBodies) || ~isempty(wiringOnlyRows) || haveClockRefs
     end
 end
 
-% --- validate the RENAMES SEPARATELY: a manifest quarantine is NOT a gate ---
-% failure. Renaming epochfiles_ingested -> ingestion_manifest is a step toward
-% done (formerly "Bar-2"); the source tombstone is a valid integrity fallback
-% (formerly "Bar-1"), so a manifest that cannot
-% validate leaves the source unchanged (guarded) and is counted
-% (rename_quarantined), never added to result.quarantine. Same idiom as every
-% guarded passthrough (fitcurve, openminds_stimulus, image_stack).
-manifestById = containers.Map('KeyType', 'char', 'ValueType', 'any');
-if ~isempty(renameBodies)
-    outRen = did2.convert.v1_to_v2(renameBodies(:)', ...
-        'Validate',      options.Validate, ...
-        'SchemaCache',   options.SchemaCache, ...
-        'TargetVersion', options.TargetVersion);
-    for k = 1:numel(outRen.migrated)
-        try
-            manifestById(did2.document.idOf(outRen.migrated{k})) = outRen.migrated{k};
-        catch
-        end
-    end
-end
-
 % --- carry ALL-OR-NOTHING per epoch group ---------------------------------
 % An observation references its anchor; if the anchor quarantined, its whole
 % group is withheld (mirror epochMint's carry). An observation that quarantined
@@ -2009,17 +2034,6 @@ for j = 1:numel(newBodies)
         % owner and the v1 archive (which states the clock) is kept
         report.observations_withheld_clock = report.observations_withheld_clock + 1;
         continue;
-    end
-    if isKey(manipSrcById, id)
-        manipSrc = manipSrcById(id);
-        if isKey(renameBodyBySrcId, manipSrc) && ~isKey(manifestById, manipSrc)
-            % [no stimulator manipulation on a carried row]: its source's
-            % manifest failed validation, so the v1 epochfiles_ingested is
-            % carried whole and already holds the row
-            report.stimulator_manipulations_withheld_manifest_kept = ...
-                report.stimulator_manipulations_withheld_manifest_kept + 1;
-            continue;
-        end
     end
     for c = 1:numel(cids); clockHasSurvivor(cids{c}) = true; end
     appended{end+1} = producedById(id); %#ok<AGROW>
@@ -2139,7 +2153,7 @@ for a = 1:numel(acAlive)
         groupOwnerCtx.wirings{end+1} = acBodyById(acAlive{a});
     end
 end
-[fileBodies, report, newQuarantine, archiveCarried, kindNotes] = mkEpochFileBodies(epochSpecs, ...
+[fileBodies, report, newQuarantine, archiveCarried, kindNotes, sourceBodies] = mkEpochFileBodies(epochSpecs, ...
     emittedNewIds, bodies, docIds, readerIdByNavId, archiveIdxByKey, options, report, ...
     groupOwnerCtx, rigKindsByNav);
 appended = [appended, fileBodies];
@@ -2151,12 +2165,13 @@ appended = [appended, fileBodies];
 % other. With no presentation the archive is carried as v1, carry-222 ([an
 % unmatched stimulus log is carried as v1], Jess Haley, 2026-12-26, which
 % replaces [stimulus log fallback is a manipulation]) (stimulusLogOwners)
-[logDocs, logQuarantine, archiveCarried, report, logCarryNotes] = stimulusLogOwners(bodies, classOf, kindOf, ...
+[logDocs, logQuarantine, archiveCarried, report, logCarryNotes, logKindNotes] = stimulusLogOwners(bodies, classOf, kindOf, ...
     sessionIds, docIds, archiveIdxAll, archiveCarried, clockIdsByArchiveIdx, ...
     clockHasSurvivor, producedById, anchorByEpochId, anchorHasSurvivor, epochIdByKey, ...
-    subjectIdByKey, readerIdByNavId, options, report);
+    subjectIdByKey, readerIdByNavId, options, report, rigKindsByNav, sourceBodies);
 appended = [appended, logDocs];
 newQuarantine = [newQuarantine, logQuarantine];
+kindNotes = [kindNotes, logKindNotes];
 
 % the spike-train bodies: one per surviving spike observation
 [spikeBodies, spikeQ] = mkSpikeBodies(seriesGroups, emittedNewIds, bodies, ...
@@ -2747,10 +2762,21 @@ for i = 1:numel(spikeCalcIdx)
     report.spike_calculation_input_edges = report.spike_calculation_input_edges + numel(ins);
 end
 
-% --- rebuild the migrated set: drop retired obs + removable anchors, append -
-% and REPLACE each renamed epochfiles_ingested with its ingestion_manifest
-% (increment 3), id-preserved. A manifest that quarantined leaves the source
-% doc unchanged (guarded, counted rename_quarantined above).
+% --- [ingested epochs keep their source files]: retire or keep each candidate
+% (Decided by Jess Haley, 2026-12-29, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md; [files belong to the data they
+% hold], 2026-12-27: `ingestion_manifest` retires). An epochfiles_ingested
+% every row of which has a home RETIRES when every original file it lists is
+% on a surviving by-location body of its epoch, and something made of it
+% survives (a body, else a statement of the rows). Otherwise it is kept whole
+% (carry-190) and the stimulator manipulations of its rows are withheld, as
+% the carried document holds the rows ([no stimulator manipulation on a
+% carried row]).
+[result, report, retiredSrc, epochFileKeptWhy, appended] = retireDecision(result, ...
+    report, retireCandBySrcId, sourceBodies, appended, manipSrcById, epochFileKeptWhy);
+
+% --- rebuild the migrated set: drop retired obs + removable anchors and the
+% retired epochfiles_ingested, append
 kept = {};
 keptUnchanged = false(1, n);   % source k is kept as it came (keptCarryNotes)
 for k = 1:n
@@ -2775,17 +2801,8 @@ for k = 1:n
         kept{end+1} = metaReplace(id); %#ok<AGROW>
         continue;
     end
-    if ~isempty(id) && isKey(renameBodyBySrcId, id)
-        if isKey(manifestById, id)   % manifest survived (it preserves the id)
-            kept{end+1} = manifestById(id); %#ok<AGROW>
-            report.manifests_renamed = report.manifests_renamed + 1;
-            continue;
-        else
-            report.rename_quarantined = report.rename_quarantined + 1;
-            epochFileKeptWhy = keepWhy(epochFileKeptWhy, id, ...
-                'its ingestion_manifest fails validation (rename_quarantined)');
-            % fall through: keep the source epochfiles_ingested unchanged
-        end
+    if ~isempty(id) && isKey(retiredSrc, id)
+        continue;   % retired: its files, rows and epoch are held elsewhere
     end
     kept{end+1} = docs{k}; %#ok<AGROW>
     keptUnchanged(k) = true;
@@ -2799,6 +2816,130 @@ result = noteKeptCarries(result, [logCarryNotes, keptNotes]);
 result = noteEpochFileKinds(result, kindNotes);
 result.summary = recountSummary(result);
 result.epoch_probemap_fold = report;
+end
+
+function [result, report, retired, keptWhy, appended] = retireDecision(result, report, ...
+        cands, sourceBodies, appended, manipSrcById, keptWhy)
+%RETIREDECISION Which retire candidates go, and the record of what each became.
+%
+%   Decided by Jess Haley, 2026-12-29 [ingested epochs keep their source
+%   files] (did-schema docs/plans/did_v2_go_forward_class_audit.md): an
+%   ingested epoch keeps every original file it was ingested from as a
+%   by-location body of its epoch, "which lets `ingestion_manifest` retire
+%   ([files belong to the data they hold])". So no manifest is written.
+%
+%   CANDS: source id -> {k, epoch_id, device_id, paths, statement_ids}, each
+%   an epochfiles_ingested every row of which has a home. SOURCEBODIES:
+%   source id -> {ids, paths} of the by-location bodies made of its files.
+%   APPENDED: the documents this pass emits (validated). A candidate
+%     RETIRES (epochfiles_retired) when every path it lists is a location of
+%       a surviving body made of it, and at least one document made of it
+%       survives (a body; with no path, a statement of its rows);
+%     is KEPT whole (carry-190), with its why, otherwise:
+%       retire_kept_files_not_carried  a listed file is on no surviving body
+%       retire_kept_nothing_made       no listed file, and no statement of its
+%                                      rows survives
+%   and a kept candidate's stimulator manipulations are withheld from
+%   APPENDED (stimulator_manipulations_withheld_manifest_kept: the carried v1
+%   document holds the rows, [no stimulator manipulation on a carried row]).
+%
+%   THE RECORD. Each retired source is recorded in RESULT.batch_pass_outputs
+%   ({id, pass, output_ids, context_ids}, as did2.convert.epochMint records a
+%   re-migrated source): OUTPUT_IDS the bodies of its files in the order the
+%   v1 list names them (with no file, the surviving statements of its rows),
+%   CONTEXT_IDS its epoch entity and its rig's device. The whole-batch round
+%   trip (did2.convert.roundtrip.wholeBatch) rebuilds the v1 document from
+%   those documents; its id is released (Proposed, not decided: [a rebuilt
+%   document may lose its id], Jess Haley, 2026-10-27, applied to
+%   epochfiles_ingested; did2.convert.roundtrip.wholeBatch
+%   RELEASED_ID_CLASSES). The denominator, epochfiles_retire_candidates, is
+%   counted where the candidates are found.
+retired = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+present = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+for j = 1:numel(appended)
+    try
+        present(char(did2.document.idOf(appended{j}))) = true;
+    catch
+    end
+end
+if ~isfield(result, 'batch_pass_outputs') || isempty(result.batch_pass_outputs)
+    result.batch_pass_outputs = struct('id', {}, 'pass', {}, 'output_ids', {}, ...
+        'context_ids', {});
+end
+keptCand = containers.Map('KeyType', 'char', 'ValueType', 'logical');
+ids = cands.keys;
+for i = 1:numel(ids)
+    id = ids{i};
+    c = cands(id);
+    bodyIds = {};
+    bodyPaths = {};
+    if isKey(sourceBodies, id)
+        sb = sourceBodies(id);
+        for j = 1:numel(sb.ids)
+            if isKey(present, sb.ids{j})
+                bodyIds{end+1} = sb.ids{j}; %#ok<AGROW>
+                bodyPaths{end+1} = sb.paths{j}; %#ok<AGROW>
+            end
+        end
+    end
+    paths = reshape(cellstr(c.paths), 1, []);
+    if isempty(c.paths); paths = {}; end
+    missing = paths(~ismember(paths, bodyPaths));
+    stIds = {};
+    for j = 1:numel(c.statement_ids)
+        if isKey(present, c.statement_ids{j}); stIds{end+1} = c.statement_ids{j}; end %#ok<AGROW>
+    end
+    if ~isempty(missing)
+        report.retire_kept_files_not_carried = report.retire_kept_files_not_carried + 1;
+        keptWhy = keepWhy(keptWhy, id, sprintf(['%d of the %d original file(s) it ' ...
+            'lists are on no surviving body of its epoch, e.g. %s ' ...
+            '(retire_kept_files_not_carried)'], numel(missing), numel(paths), missing{1}));
+        keptCand(id) = true;
+        continue;
+    end
+    if isempty(bodyIds) && isempty(stIds)
+        report.retire_kept_nothing_made = report.retire_kept_nothing_made + 1;
+        keptWhy = keepWhy(keptWhy, id, ['it lists no original file and no statement ' ...
+            'of its rows survives, so nothing holds it (retire_kept_nothing_made)']);
+        keptCand(id) = true;
+        continue;
+    end
+    retired(id) = true;
+    report.epochfiles_retired = report.epochfiles_retired + 1;
+    outIds = bodyIds;
+    if isempty(outIds); outIds = stIds; end
+    result.batch_pass_outputs(end+1) = struct('id', id, ...
+        'pass', 'did2.convert.resolveEpochProbemap', ...
+        'output_ids', {outIds}, 'context_ids', {{c.epoch_id, c.device_id}});
+end
+if keptCand.Count == 0; return; end
+keep = true(1, numel(appended));
+for j = 1:numel(appended)
+    try
+        aid = char(did2.document.idOf(appended{j}));
+    catch
+        continue;
+    end
+    if isKey(manipSrcById, aid) && isKey(keptCand, manipSrcById(aid))
+        keep(j) = false;
+        report.stimulator_manipulations_withheld_manifest_kept = ...
+            report.stimulator_manipulations_withheld_manifest_kept + 1;
+        report.manipulations_emitted = report.manipulations_emitted - 1;
+    end
+end
+appended = appended(keep);
+end
+
+function paths = originalPaths(body)
+%ORIGINALPATHS The original paths an epochfiles_ingested lists: its `files`
+%   without v1's leading 'epochid://<epoch_id>' entry and without an empty
+%   entry (an entry naming no file).
+paths = {};
+for f = manifestPaths(ingestedFilesOf(body))
+    e = char(f{1});
+    if isempty(strtrim(e)) || contains(e, '://'); continue; end
+    paths{end+1} = e; %#ok<AGROW>
+end
 end
 
 function result = noteKeptCarries(result, notes)
@@ -2851,9 +2992,11 @@ function [notes, report] = keptCarryNotes(keptUnchanged, docIds, classOf, epochF
 %   carry register row of its keep ([kept epoch-file documents cite carry
 %   rows], Jess Haley, 2026-12-02, did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md; VH-Lab/NDI-matlab#1352):
-%     carry-190  an epochfiles_ingested not renamed to ingestion_manifest
-%                (refused_no_epoch, rename_skipped_no_filenavigator,
-%                rename_skipped_rows_without_home, rename_quarantined)
+%     carry-190  an epochfiles_ingested not retired (refused_no_epoch,
+%                rename_skipped_no_filenavigator,
+%                rename_skipped_rows_without_home, rename_skipped_non_path_entry,
+%                rename_skipped_no_rig_device, retire_kept_files_not_carried,
+%                retire_kept_nothing_made)
 %     carry-191  an ingested archive (daqreader_*_epochdata_ingested) kept
 %                (archive_docs_kept_unowned_files,
 %                archive_kept_clock_not_carried, archive_kept_referenced)
@@ -2892,8 +3035,8 @@ for k = 1:numel(docIds)
         report.epochfiles_kept_malformed_noted = report.epochfiles_kept_malformed_noted + 1;
     elseif strcmp(classOf{k}, 'epochfiles_ingested') && isKey(epochFileWhy, id)
         notes(end+1) = struct('class', classOf{k}, 'id', id, 'detail', sprintf( ...
-            ['[carry-190] needs_mapping: not renamed to ingestion_manifest, so ' ...
-            'kept whole: %s %s'], epochFileWhy(id), tag)); %#ok<AGROW>
+            ['[carry-190] needs_mapping: not retired, so kept whole: %s %s'], ...
+            epochFileWhy(id), tag)); %#ok<AGROW>
         report.epochfiles_kept_carry_noted = report.epochfiles_kept_carry_noted + 1;
     elseif isArchiveClass(classOf{k}) && isKey(archiveWhy, id)
         notes(end+1) = struct('class', classOf{k}, 'id', id, 'detail', sprintf( ...
@@ -3578,45 +3721,6 @@ if isempty(key)
 end
 end
 
-function m = mkIngestionManifest(srcBody, epochDocId, sessionId, datestamp, rigDeviceId)
-% did-schema #88: ingestion_manifest {files} with the epoch_id edge. No
-% serialized epochprobemap (#73 review item 39): the caller only renames when
-% every row has decomposed. Its rig edge is `acquisition_system_id`, the rig's
-% device RIGDEVICEID (did-schema did_v2_go_forward_class_audit.md, Jess Haley,
-% 2026-12-11 [clock alignment edge names] (2), [rig v1 ids by own file;
-% syncgraph rebuilt] (1): "each migrated epoch file list
-% (`epochfiles_ingested`) points at the rig `device` entity, not at the
-% navigator's successor").
-srcId = baseField(srcBody, 'id');
-if isempty(srcId)
-    % no id stated: derived from the document's content ([ids from content
-    % when v1 states none], Jess Haley, 2026-11-12)
-    srcId = did2.convert.contentId('ingestion_manifest', srcBody);
-end
-% The `epoch_file_pattern_id` edge it had while the schema kept the
-% configuration classes is gone (2026-12-15 [configuration shape removed]).
-edges = struct('acquisition_system_id', char(rigDeviceId), 'epoch_id', char(epochDocId));
-m = did2.build.document('ingestion_manifest', ...
-    manifestFileFields(srcBody), ...
-    'Edges', edges, ...
-    'Id', srcId, 'SessionId', char(sessionId), ...
-    'CreationTimestamp', char(datestamp), 'Validate', false);
-end
-
-function f = manifestFileFields(srcBody)
-%MANIFESTFILEFIELDS The manifest's file list field.
-%   [manifest file list is file_paths] (Decided by Jess Haley, 2026-12-01,
-%   did-schema did_v2_go_forward_class_audit.md, #414): the file list is
-%   `file_paths`, the files' original paths at ingestion, and v1's leading
-%   'epochid://<epoch_id>' entry is dropped (it repeats `epoch_id`; NDI's
-%   reader, ndi.vintage.manifestFiles, restores it in memory). The `files`
-%   form written while did-schema did not yet declare `file_paths` is gone:
-%   did-schema main and the configuration set (8f79be1d) both declare it,
-%   and the set is gone too (did-schema did_v2_go_forward_class_audit.md,
-%   Jess Haley, 2026-12-15 [configuration shape removed]).
-f = struct('file_paths', {manifestPaths(ingestedFilesOf(srcBody))});
-end
-
 function paths = manifestPaths(files)
 % FILES without v1's leading 'epochid://<epoch_id>' entry
 paths = files;
@@ -3951,7 +4055,7 @@ end
 
 % ===================== the epoch files as bodies (2026-10-21) ==========
 
-function [out, report, quarantine, archiveCarried, kindNotes] = mkEpochFileBodies(specs, emittedIds, bodies, ...
+function [out, report, quarantine, archiveCarried, kindNotes, sourceBodies] = mkEpochFileBodies(specs, emittedIds, bodies, ...
         docIds, readerIdByNavId, archiveIdxByKey, options, report, ownerCtx, rigKindsByNav)
 %MKEPOCHFILEBODIES One opaque_body per epoch file, owned by every surviving
 %   recording observation of that epoch (owner_id repeats). Ingested: the
@@ -3961,8 +4065,19 @@ function [out, report, quarantine, archiveCarried, kindNotes] = mkEpochFileBodie
 %   Otherwise: the files the cache names, by location, each in the format of
 %   the rig file kind it is placed under (epochFileFormat; KINDNOTES, one
 %   per file placed under no single kind, for the migration report).
+%   An INGESTED epoch ALSO keeps every original file its v1 cache lists as
+%   a by-location body, beside the archive's bodies (Decided by Jess Haley,
+%   2026-12-29 [ingested epochs keep their source files], did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md: "Should ingested epochs
+%   keep their original .mat/.smr files as by-location bodies, as
+%   non-ingested epochs already do?" "Ok"), each in the format, and so the
+%   role, of the rig file kind it is placed under (sourceFileBodies).
+%   SOURCEBODIES: source epochfiles_ingested id -> {ids, paths} of the
+%   by-location bodies made of its files (both kinds of epoch), for the
+%   retire guard (retireDecision).
 %   Validated here; a quarantine is a real defect.
 out = {};
+sourceBodies = containers.Map('KeyType', 'char', 'ValueType', 'any');
 quarantine = [];
 pending = {};
 kindNotes = struct('class', {}, 'id', {}, 'detail', {});
@@ -4003,15 +4118,29 @@ for s = 1:numel(specs)
                 report.archive_members_carried = report.archive_members_carried + nMembers;
             end
         end
-        if isempty(made)
-            kindCtx = [];
-            if ~isempty(sp.navId) && isKey(rigKindsByNav, sp.navId)
-                kindCtx = rigKindsByNav(sp.navId);
-                kindCtx.root = '';
-                rk = [char(sp.sid) '|' char(sp.navId)];
-                if isKey(rootOf, rk); kindCtx.root = rootOf(rk); end
+        kindCtx = [];
+        if ~isempty(sp.navId) && isKey(rigKindsByNav, sp.navId)
+            kindCtx = rigKindsByNav(sp.navId);
+            kindCtx.root = '';
+            rk = [char(sp.sid) '|' char(sp.navId)];
+            if isKey(rootOf, rk); kindCtx.root = rootOf(rk); end
+        end
+        if ~isempty(made)
+            % [ingested epochs keep their source files]: the original files
+            % too, by location, beside the archive's bodies NDI reads
+            [srcMade, srcPaths, report, srcNotes] = sourceFileBodies(src, owners, sp, ...
+                kindCtx, report, false);
+            kindNotes = [kindNotes, srcNotes]; %#ok<AGROW>
+            if ~isempty(srcMade)
+                report.ingested_epochs_source_files = report.ingested_epochs_source_files + 1;
+                noteSourceBodies(sourceBodies, char(docIds{sp.src}), srcMade, srcPaths);
             end
-            [made, placed] = locationBodies(src, owners, sp, kindCtx);
+            made = [made, srcMade]; %#ok<AGROW>
+        else
+            [made, placed, paths] = locationBodies(src, owners, sp, kindCtx);
+            if ~isempty(made)
+                noteSourceBodies(sourceBodies, char(docIds{sp.src}), made, paths);
+            end
             report.epoch_files_inspected = report.epoch_files_inspected + numel(placed);
             for pi_ = 1:numel(placed)
                 switch placed(pi_).status
@@ -4039,6 +4168,9 @@ for s = 1:numel(specs)
     catch err
         made = {};
         groupOwners = {};
+        if ~isempty(docIds{sp.src}) && isKey(sourceBodies, char(docIds{sp.src}))
+            remove(sourceBodies, char(docIds{sp.src}));   % none of it is emitted
+        end
         report.body_build_refused = report.body_build_refused + 1;
         if isempty(report.body_build_first_error)
             report.body_build_first_error = sprintf('%s: %s', err.identifier, err.message);
@@ -4110,12 +4242,22 @@ for i = 1:numel(out)
 end
 end
 
-function [out, quarantine, archiveCarried, report, carryNotes] = stimulusLogOwners(bodies, classOf, kindOf, ...
+function [out, quarantine, archiveCarried, report, carryNotes, logKindNotes] = stimulusLogOwners(bodies, classOf, kindOf, ...
         sessionIds, docIds, archiveIdxAll, archiveCarried, clockIdsByArchiveIdx, ...
         clockHasSurvivor, producedById, ~, ~, epochIdByKey, ...
-        subjectIdByKey, readerIdByNavId, options, report)
+        subjectIdByKey, readerIdByNavId, options, report, rigKindsByNav, sourceBodies)
 %STIMULUSLOGOWNERS A stimulus system's ingested archive files, owned by the
 %   epoch's stimulus presentation; with none, the archive is carried as v1.
+%
+%   THE SOURCE FILES. Decided by Jess Haley, 2026-12-29 [ingested epochs
+%   keep their source files]: the original files the stimulus system's v1
+%   epochfiles_ingested of that epoch lists (session, the archive's reader,
+%   epoch) are by-location bodies of the same presentation, beside its log
+%   (sourceFileBodies), made and kept with the log's bodies, all or none;
+%   those that survive are noted in SOURCEBODIES (a handle Map, as
+%   mkEpochFileBodies notes them) for the retire guard. A source whose
+%   files mkEpochFileBodies already made (a recording owns them) is not made
+%   again.
 %
 %   Decided by Jess Haley, 2026-11-19 [stimulus log owned by its presentation]
 %   (did-schema docs/plans/did_v2_standing_wiring_plan.md): "an epoch's
@@ -4195,6 +4337,9 @@ presBy = containers.Map('KeyType', 'char', 'ValueType', 'any');    % sid|epoch -
 sysBy = containers.Map('KeyType', 'char', 'ValueType', 'any');     % sid|reader -> {system ids}
 probesBy = containers.Map('KeyType', 'char', 'ValueType', 'any');  % sid|reader|epoch -> {probe ids}
 carryNotes = struct('class', {}, 'id', {}, 'detail', {});
+logKindNotes = struct('class', {}, 'id', {}, 'detail', {});   % sourceFileBodies' kind notes
+efiBy = containers.Map('KeyType', 'char', 'ValueType', 'any');     % sid|reader|epoch -> epochfiles_ingested positions
+efiSpecs = struct('src', {}, 'sid', {}, 'navId', {});              % every epochfiles_ingested (epochFileRoots)
 % once rigs are stated, each converted rig (its device keeps the v1
 % daqsystem's id) stands in for its configuration (did2.convert.statedRigRows)
 statedRigs = did2.convert.statedRigRows([], docIds);
@@ -4251,6 +4396,10 @@ for k = 1:numel(bodies)
             es = epochStringOf(b);
             if isempty(navId) || isempty(es) || ~isKey(readerIdByNavId, navId); continue; end
             key = [sid '|' readerIdByNavId(navId) '|' es];
+            efiSpecs(end+1) = struct('src', k, 'sid', sid, 'navId', navId); %#ok<AGROW>
+            heldE = [];
+            if isKey(efiBy, key); heldE = efiBy(key); end
+            efiBy(key) = [heldE, k];
             rows = parseProbemapRows(probemapCharOf(b));
             held = {};
             if isKey(probesBy, key); held = probesBy(key); end
@@ -4308,8 +4457,9 @@ for k = 1:numel(bodies)
     end
 end
 
-plans = struct('k', {}, 'ids', {}, 'names', {}, 'clocks', {});
+plans = struct('k', {}, 'ids', {}, 'names', {}, 'clocks', {}, 'sources', {});
 pending = {};
+rootOf = epochFileRoots(efiSpecs, bodies, rigKindsByNav);
 for i = 1:numel(archiveIdxAll)
     k = archiveIdxAll(i);
     if isKey(archiveCarried, k); continue; end
@@ -4389,6 +4539,35 @@ for i = 1:numel(archiveIdxAll)
                 ' ([stimulus log owned by its presentation], Jess Haley, 2026-11-19).']);
         end
         made = [made, files]; %#ok<AGROW>
+        % [ingested epochs keep their source files]: the stimulus system's
+        % original files of this epoch, owned by the same presentation
+        srcOf = struct('id', {}, 'ids', {}, 'paths', {});
+        efiKey = [sid '|' rdr '|' es];
+        if ~isempty(files) && isKey(efiBy, efiKey)
+            for e = efiBy(efiKey)
+                srcId = char(docIds{e});
+                if isempty(srcId) || isKey(sourceBodies, srcId); continue; end
+                navId = depValueOf(bodies{e}, 'filenavigator_id');
+                kindCtx = [];
+                if isKey(rigKindsByNav, navId)
+                    kindCtx = rigKindsByNav(navId);
+                    kindCtx.root = '';
+                    if isKey(rootOf, [sid '|' navId]); kindCtx.root = rootOf([sid '|' navId]); end
+                end
+                es2 = baseField(bodies{e}, 'creation_timestamp');
+                if isempty(es2); es2 = baseField(bodies{e}, 'datestamp'); end
+                if isempty(es2); es2 = did2.convert.migrationTime(); end
+                spE = struct('sid', sid, 'epochString', es, 'datestamp', es2);
+                [srcMade, srcPaths, report, srcNotes] = sourceFileBodies(bodies{e}, ...
+                    {ownerId}, spE, kindCtx, report, true);
+                logKindNotes = [logKindNotes, srcNotes]; %#ok<AGROW>
+                if isempty(srcMade); continue; end
+                report.ingested_epochs_source_files = report.ingested_epochs_source_files + 1;
+                srcOf(end+1) = struct('id', srcId, 'ids', {cellfun(@(d) char(did2.document.idOf(d)), ...
+                    srcMade, 'UniformOutput', false)}, 'paths', {srcPaths}); %#ok<AGROW>
+                made = [made, srcMade]; %#ok<AGROW>
+            end
+        end
     catch err
         report.stimulus_log_kept_not_built = report.stimulus_log_kept_not_built + 1;
         if isempty(report.body_build_first_error)
@@ -4402,7 +4581,7 @@ for i = 1:numel(archiveIdxAll)
     end
     ids = cellfun(@(d) char(did2.document.idOf(d)), made, 'UniformOutput', false);
     plans(end+1) = struct('k', k, 'ids', {ids}, 'names', {[memberNames{:}]}, ...
-        'clocks', {cids}); %#ok<AGROW>
+        'clocks', {cids}, 'sources', {srcOf}); %#ok<AGROW>
     pending = [pending, made]; %#ok<AGROW>
 end
 if isempty(pending); return; end
@@ -4441,6 +4620,11 @@ for p = 1:numel(plans)
         end
     end
     archiveCarried(pl.k) = pl.names;
+    for e = 1:numel(pl.sources)
+        if isKey(sourceBodies, pl.sources(e).id); continue; end
+        sourceBodies(pl.sources(e).id) = struct('ids', {pl.sources(e).ids}, ...
+            'paths', {pl.sources(e).paths});
+    end
 end
 end
 
@@ -4793,7 +4977,7 @@ for w = 1:numel(wirings)
 end
 end
 
-function [made, placed] = locationBodies(src, owners, sp, kindCtx)
+function [made, placed, paths, roles] = locationBodies(src, owners, sp, kindCtx, ingested)
 %LOCATIONBODIES One opaque_body per file the epochfiles_ingested cache names,
 %   recorded BY LOCATION (ingest 0, never copied), exactly as
 %   ndi.setup.V2.recordingDocuments / ndi.document/add_file record a file they
@@ -4801,9 +4985,18 @@ function [made, placed] = locationBodies(src, owners, sp, kindCtx)
 %   checksum: this pass reads documents, not a disk. Each body's format is
 %   the format of the rig file kind it is placed under (epochFileFormat,
 %   KINDCTX the epoch's rig kinds or []); PLACED says, per file, how
-%   ({status, detail}).
+%   ({status, detail}); PATHS the v1 path of each body made, in order; ROLES
+%   the role ({node, name}, or [] when the file is placed under no single
+%   kind) of the kind each is placed under ([a file's role is what it
+%   holds], Jess Haley, 2026-12-28). INGESTED (default false) is true for an
+%   ingested epoch's original files ([ingested epochs keep their source
+%   files], Jess Haley, 2026-12-29): the notes then say the file is the
+%   source the epoch was ingested from, read from the database's archive.
+if nargin < 5; ingested = false; end
 made = {};
 placed = struct('status', {}, 'detail', {});
+paths = {};
+roles = {};
 files = ingestedFilesOf(src);
 for f = 1:numel(files)
     path = char(files{f});
@@ -4811,20 +5004,108 @@ for f = 1:numel(files)
     [~, stem, ext] = fileparts(path);
     flds = struct(did2.schema.renamedField('data_body', 'filename'), [stem ext]);   % file_name on a flat schema
     comp = compressionOf([stem ext]);
-    [fmt, status, detail] = epochFileFormat(path, ext, kindCtx);
+    [fmt, status, detail, role] = epochFileFormat(path, ext, kindCtx);
     placed(end+1) = struct('status', status, 'detail', detail); %#ok<AGROW>
     body = did2.build.opaqueBody(owners, fmt, ...
         'Fields', flds, 'Compression', comp, ...
-        'Notes', sprintf(['A raw recording file of epoch %s, recorded by ' ...
-            'location where the source keeps it (named by the v1 ' ...
-            'epochfiles_ingested cache; not ingested, never copied).'], sp.epochString), ...
+        'Notes', locationNotes(sp.epochString, role, ingested), ...
         'Id', did2.convert.mintId('recording file body', baseField(src, 'id')), ...
         'SessionId', sp.sid, 'CreationTimestamp', sp.datestamp, 'Validate', false);
     body.files.file_info = struct('name', 'body_data_0', 'locations', struct( ...
         'delete_original', 0, 'uid', did2.convert.mintId('file_uid', baseField(src, 'id')), 'location', path, ...
         'parameters', '', 'location_type', 'file', 'ingest', 0));
     made{end+1} = body; %#ok<AGROW>
+    paths{end+1} = path; %#ok<AGROW>
+    roles{end+1} = role; %#ok<AGROW>
 end
+end
+
+function t = locationNotes(epochString, role, ingested)
+%LOCATIONNOTES The notes of a body recorded by location: what the file holds
+%   (the role of the rig file kind it is placed under; a file placed under
+%   no single kind is "a file"), and how the epoch keeps it.
+R = did2.convert.rigFileRoles();
+if isRoleOf(role, R.recorded)
+    what = 'A raw recording file';
+elseif isRoleOf(role, R.probeMap)
+    what = 'The probe-map file';
+elseif isstruct(role) && isfield(role, 'name') && ~isempty(role.name)
+    what = sprintf('A file holding %s', char(role.name));
+else
+    what = 'A file';
+end
+if ingested
+    t = sprintf(['%s of epoch %s, recorded by location where the source keeps ' ...
+        'it (named by the v1 epochfiles_ingested cache; never copied). The ' ...
+        'epoch was ingested: NDI reads its data from the archive''s bodies ' ...
+        '([ingested epochs keep their source files], Jess Haley, 2026-12-29).'], ...
+        what, epochString);
+else
+    t = sprintf(['%s of epoch %s, recorded by location where the source keeps ' ...
+        'it (named by the v1 epochfiles_ingested cache; not ingested, never ' ...
+        'copied).'], what, epochString);
+end
+end
+
+function tf = isRoleOf(role, want)
+% ROLE ({node, name} or []) is the role WANT
+tf = isstruct(role) && isscalar(role) && isfield(role, 'node') ...
+    && strcmp(char(role.node), char(want.node));
+end
+
+function [made, paths, report, kindNotes] = sourceFileBodies(src, owners, sp, kindCtx, report, byPresentation)
+%SOURCEFILEBODIES The original files of an INGESTED epoch, by location
+%   (locationBodies, INGESTED true), with the counters: files inspected
+%   first (source_files_inspected), then bodies made and their roles, and a
+%   KINDNOTES entry per file placed under no single kind, as for an epoch
+%   recorded by location ([a file takes its rig file kind's format]).
+%   BYPRESENTATION: the owner is the epoch's stimulus presentation.
+[made, placed, paths, roles] = locationBodies(src, owners, sp, kindCtx, true);
+kindNotes = struct('class', {}, 'id', {}, 'detail', {});
+R = did2.convert.rigFileRoles();
+report.source_files_inspected = report.source_files_inspected + numel(placed);
+report.epoch_files_inspected = report.epoch_files_inspected + numel(placed);
+for i = 1:numel(placed)
+    switch placed(i).status
+        case 'kind'
+            report.epoch_files_format_of_kind = report.epoch_files_format_of_kind + 1;
+        case 'no rig kinds'
+            report.epoch_files_no_rig_kinds = report.epoch_files_no_rig_kinds + 1;
+        case 'no kind'
+            report.epoch_files_no_kind_matched = report.epoch_files_no_kind_matched + 1;
+        case 'several kinds'
+            report.epoch_files_several_kinds = report.epoch_files_several_kinds + 1;
+    end
+    if ~strcmp(placed(i).status, 'kind')
+        kindNotes(end+1) = struct('class', 'epochfiles_ingested', ...
+            'id', char(baseField(src, 'id')), 'detail', placed(i).detail); %#ok<AGROW>
+    end
+    if isRoleOf(roles{i}, R.recorded)
+        report.source_file_bodies_role_recorded = report.source_file_bodies_role_recorded + 1;
+    elseif isRoleOf(roles{i}, R.probeMap)
+        report.source_file_bodies_role_probe_map = report.source_file_bodies_role_probe_map + 1;
+    elseif isstruct(roles{i}) && ~isempty(roles{i})
+        report.source_file_bodies_role_other = report.source_file_bodies_role_other + 1;
+    else
+        report.source_file_bodies_role_not_placed = report.source_file_bodies_role_not_placed + 1;
+    end
+end
+report.ingested_source_file_bodies = report.ingested_source_file_bodies + numel(made);
+report.bodies_size_and_checksum_omitted = report.bodies_size_and_checksum_omitted + numel(made);
+if byPresentation
+    report.source_file_bodies_by_presentation = ...
+        report.source_file_bodies_by_presentation + numel(made);
+end
+end
+
+function noteSourceBodies(sourceBodies, srcId, made, paths)
+% SOURCEBODIES (a handle Map) srcId -> {ids, paths} of the by-location bodies
+% made of a source's files, appended
+if isempty(srcId) || isempty(made); return; end
+ids = cellfun(@(d) char(did2.document.idOf(d)), made, 'UniformOutput', false);
+prev = struct('ids', {{}}, 'paths', {{}});
+if isKey(sourceBodies, srcId); prev = sourceBodies(srcId); end
+sourceBodies(srcId) = struct('ids', {[prev.ids, ids]}, 'paths', {[prev.paths, paths]});
 end
 
 function t = SPIKE_TRAIN_VARIABLE()
@@ -5335,7 +5616,7 @@ function f = binaryFormat()
 f = struct('node', 'EDAM:format_2333', 'name', 'Binary format');
 end
 
-function [fmt, status, detail] = epochFileFormat(path, ext, kindCtx)
+function [fmt, status, detail, role] = epochFileFormat(path, ext, kindCtx)
 %EPOCHFILEFORMAT The format of one epoch file recorded by location.
 %
 %   Decided by Jess Haley, 2026-12-27 [a file takes its rig file kind's
@@ -5358,13 +5639,16 @@ function [fmt, status, detail] = epochFileFormat(path, ext, kindCtx)
 %   FMT is the kind's format when exactly one kind's pattern matches (STATUS
 %   'kind'). Otherwise STATUS is 'no rig kinds', 'no kind' or 'several kinds',
 %   DETAIL names the file, the kinds and the extension guess
-%   (formatForExtension), and FMT is that guess. Proposed (not decided): the
+%   (formatForExtension), and FMT is that guess. ROLE is the kind's role
+%   ({node, name}; [a file's role is what it holds]) when one kind matches,
+%   else []. Proposed (not decided): the
 %   body of a file placed under no single kind keeps the extension guess as
 %   its format, so the file is still carried (lossless), and the report says
 %   so.
 guess = formatForExtension(ext);
 fmt = guess;
 detail = '';
+role = [];
 norm = strrep(char(path), '\', '/');
 if isempty(kindCtx) || ~isstruct(kindCtx) || isempty(kindCtx.kinds)
     status = 'no rig kinds';
@@ -5393,6 +5677,9 @@ if isscalar(hits)
     f = kindCtx.kinds(hits).format;
     fmt = struct('node', char(f.node), 'name', char(f.name));
     status = 'kind';
+    if isfield(kindCtx.kinds(hits), 'role')
+        role = kindCtx.kinds(hits).role;
+    end
     return;
 end
 if isempty(hits)

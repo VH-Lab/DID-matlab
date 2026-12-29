@@ -13,8 +13,11 @@ function tests = testResolveEpochProbemap
 %     1  (observation) attributes each to its subject + instrument;
 %     2  (device half) splits the row's devicestring into an acquisition_system_id
 %        edge + a grouped `channels` field;
-%     3  (rename-thin) rewrites the source epochfiles_ingested to
-%        ingestion_manifest, guarded on filenavigator_id + a resolved epoch;
+%     3  (retire) retires the source epochfiles_ingested, guarded on
+%        filenavigator_id + a resolved epoch + every row with a home + every
+%        original file on a surviving by-location body (no ingestion_manifest
+%        is written since [ingested epochs keep their source files], Jess
+%        Haley, 2026-12-29);
 %   and RETIRES #30's coarse session observation for a probe, matched on the
 %   (subject, instrument, class) TRIPLE so a spike-sorted probe's neuron trains
 %   (same instrument, different subject) are left intact.
@@ -118,6 +121,7 @@ verifyEqual(testCase, rep.device_channels_parsed, 2);
 verifyEqual(testCase, rep.manifests_renamed, 0);
 verifyEqual(testCase, rep.rename_skipped_rows_without_home, 1);
 verifyEqual(testCase, rep.rename_quarantined, 0);
+verifyEqual(testCase, [rep.epochfiles_retire_candidates, rep.epochfiles_retired], [0 0]);
 refused = rep.rows_no_subjectstring + rep.refused_no_subject;
 deferred = rep.rows_unresolved_modality + rep.rows_image_deferred;
 verifyEqual(testCase, rep.probe_rows_total, ...
@@ -514,8 +518,12 @@ function testAnIngestedEpochTakesItsArchiveAsAttached(testCase)
 % system (epoch_file_pattern_id = the epochfiles' filenavigator_id, reader_id =
 % the archive's daqreader_id) at the same epoch. One opaque_body per attached
 % series, members in segment order as body_data_0..N-1 with their locations
-% VERBATIM; a declared series with no attached member is skipped; the raw file
-% paths the cache names are NOT used.
+% VERBATIM; a declared series with no attached member is skipped.
+% UPDATED 2026-12-29 for [ingested epochs keep their source files] (Jess
+% Haley, 2026-12-29, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% the raw file paths the cache names were NOT used; now each is ALSO a
+% by-location body of the epoch, beside the archive's bodies (which are
+% unchanged), and the epochfiles_ingested retires: no ingestion_manifest.
 subj = subjectBody('spec_i', 'sess_i', 'L');
 daq  = struct();
 daq.document_class = struct('class_name', 'daqsystem', 'class_version', '1.0.0', ...
@@ -546,10 +554,34 @@ verifyEqual(testCase, rep.observations_emitted, 1);
 verifyEqual(testCase, rep.epochs_from_archive, 1);
 verifyEqual(testCase, rep.bodies_from_archive, 2);
 verifyEqual(testCase, rep.archive_members_carried, 3);
-verifyEqual(testCase, rep.bodies_by_location, 0);
+verifyEqual(testCase, rep.bodies_by_location, 0, ...
+    'bodies_by_location counts the epochs NOT ingested');
 verifyEqual(testCase, rep.bodies_quarantined, 0);
-bodies = bodiesOfClass(out, 'opaque_body');
-verifyEqual(testCase, numel(bodies), 2);
+% the original file, by location ([ingested epochs keep their source files])
+verifyEqual(testCase, rep.source_files_inspected, 1, 'denominator: the one path the cache lists');
+verifyEqual(testCase, rep.ingested_epochs_source_files, 1);
+verifyEqual(testCase, rep.ingested_source_file_bodies, 1);
+allBodies = bodiesOfClass(out, 'opaque_body');
+verifyEqual(testCase, numel(allBodies), 3, 'two archive bodies and one source file body');
+byLoc = cellfun(@isByLocationBody, allBodies);
+src = allBodies(byLoc);
+assertNumElements(testCase, src, 1, 'one body records the original file by location');
+sfi = src{1}.files.file_info;
+verifyEqual(testCase, char(sfi(1).locations.location), '/raw/t0i/t0i.rhd', ...
+    'the original path is the body''s location, verbatim');
+verifyEqual(testCase, double(sfi(1).locations.ingest), 0, 'recorded by location, not ingested');
+verifyEqual(testCase, sort(depVals(src{1}, 'owner_id')), sort(cellfun(@(o) char(did2.document.idOf(o)), ...
+    bodiesNamed(out, 'migrated_probemap_observation'), 'UniformOutput', false)), ...
+    'the source file is owned by the epoch''s recording observation');
+verifyTrue(testCase, contains(char(did2.document.blockOf(src{1}, 'data_body').notes), 'ingested'), ...
+    'the notes say the epoch was ingested');
+% no manifest: the epochfiles_ingested retires
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'), 'no ingestion_manifest is written');
+verifyEmpty(testCase, docById(out, 'ing_i'), 'the epochfiles_ingested retires');
+verifyEqual(testCase, [rep.epochfiles_retire_candidates, rep.epochfiles_retired, ...
+    rep.manifests_renamed], [1 1 0]);
+bodies = allBodies(~byLoc);
+verifyEqual(testCase, numel(bodies), 2, 'the archive''s bodies are unchanged');
 for i = 1:numel(bodies)
     fi = bodies{i}.files.file_info;
     switch char(did2.document.blockOf(bodies{i}, 'data_body').(did2.schema.renamedField('data_body', 'filename')))
@@ -584,8 +616,8 @@ verifyEmpty(testCase, docById(out, 'arc_i'), 'the fully-owned archive is retired
 verifyEqual(testCase, rep.archives_kept_carry_noted, 0);
 verifyEqual(testCase, carryNoteOf(out, 'arc_i'), '');
 verifyEqual(testCase, rep.epochfiles_kept_carry_noted, ...
-    rep.epochfiles_ingested_seen - rep.manifests_renamed, ...
-    'every epochfiles_ingested not renamed has a carry note');
+    rep.epochfiles_ingested_seen - rep.epochfiles_retired, ...
+    'every epochfiles_ingested not retired has a carry note');
 % [clock only on the time reference] (Jess Haley, 2026-11-01): the archive
 % was the only record of the epoch's clock and t0_t1, so before it retires
 % they go on the recording observation's time references: one
@@ -1730,8 +1762,11 @@ function testStimConvertedRowWithNoWiringKeepsItsManipulation(testCase)
 % row whose epoch is converted ..., keep writing the manipulation"
 [out, rep, manips] = stimConvertedDecompose('stimulator');
 verifyEqual(testCase, rep.rows_stimulator, 1, 'denominator');
-assertEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1, ...
-    'premise: the epoch converts');
+% UPDATED 2026-12-29 ([ingested epochs keep their source files]): the epoch
+% converts by RETIRING its epochfiles_ingested (it lists no file, and the
+% manipulation made of its row survives); no ingestion_manifest is written
+assertEqual(testCase, rep.epochfiles_retired, 1, 'premise: the epoch converts');
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
 verifyEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'));
 verifyEqual(testCase, rep.stimulator_manipulations_kept_no_wiring, 1);
 verifyEqual(testCase, rep.stimulator_manipulations_not_written_row_carried, 0);
@@ -1740,29 +1775,83 @@ verifyEqual(testCase, rep.manipulations_emitted, 1);
 verifyEqual(testCase, numel(manips), 1);
 end
 
-function testAConvertedManifestWritesItsFileListAsTheSchemaNamesIt(testCase)
+function testAnEpochsFileListIsItsByLocationBodiesAndTheSourceRetires(testCase)
 % [manifest file list is file_paths] (Jess Haley, 2026-12-01, did-schema
-% #414): the list is written as ingestion_manifest.file_paths WITHOUT v1's
-% leading 'epochid://<epoch_id>' entry. UPDATED 2026-12-15: the `files`
-% form, for a schema that did not yet declare file_paths, is gone (every
-% schema in use declares it; [configuration shape removed])
+% #414) wrote the list as ingestion_manifest.file_paths WITHOUT v1's leading
+% 'epochid://<epoch_id>' entry. REPLACED 2026-12-29 by [ingested epochs keep
+% their source files] (Jess Haley, 2026-12-29, did-schema
+% docs/plans/did_v2_go_forward_class_audit.md) and [files belong to the data
+% they hold]: no manifest is written; every path of the list is a
+% by-location body of the epoch (the 'epochid://' entry names the epoch, not
+% a file, and is none), the source retires, and the pass records, in the
+% list's order, the bodies it became, with its epoch and rig device, for the
+% round trip (result.batch_pass_outputs). Was: the stimulator row only; a
+% recording row is added so a statement of the epoch owns its files (a
+% stimulator-only epoch with no presentation keeps its document: see
+% testAStimulatorOnlyEpochWithFilesAndNoPresentationIsKeptWhole).
 subj = subjectBody('spec_fp', 'sess_fp', 'L');
 stim = elementBody('stim_fp', 'sess_fp', 'stim', '1', 'stimulator', 1, 'spec_fp');
-ing  = ingestedWithDeviceRows('ing_fp', 'sess_fp', 't0fp', {{'stim', '1', 'stimulator', '', 'L'}});
+el   = elementBody('el_fp', 'sess_fp', 'p', '1', 'n-trode', 1, 'spec_fp');
+ing  = ingestedWithDeviceRows('ing_fp', 'sess_fp', 't0fp', { ...
+    {'stim', '1', 'stimulator', '', 'L'}, {'p', '1', 'n-trode', 'intan1:ai1-4', 'L'}});
 ing.epochfiles_ingested.files = {'epochid://t0fp', '/data/t0fp/a.rhd', '/data/t0fp/a.dat'};
 % the rig that ingested the epoch (its navigator nav_1), as in
 % stimConvertedDecompose
 daq  = daqsystemOnNavigator('acqsys_fp', 'sess_fp', 'intan1', 'nav_1');
-[out, rep] = decompose({sessionBody('sd_fp', 'sess_fp', 'ref'), subj, stim, daq, ing});
+[out, rep] = decompose({sessionBody('sd_fp', 'sess_fp', 'ref'), subj, stim, el, daq, ing});
 verifyEqual(testCase, rep.rename_skipped_non_path_entry, 0);
 verifyEqual(testCase, [rep.manifest_entries_epochid, rep.manifest_entries_path, ...
-    rep.manifest_entries_not_a_path], [1 2 0]);
-ms = bodiesOfClass(out, 'ingestion_manifest');
-assertEqual(testCase, numel(ms), 1, 'premise: the epoch converts');
-m = did2.document.blockOf(ms{1}, 'ingestion_manifest');
-verifyEqual(testCase, reshape(cellstr(m.file_paths), 1, []), ...
-    {'/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'the epoch entry is dropped');
-verifyFalse(testCase, isfield(m, 'files'));
+    rep.manifest_entries_not_a_path], [1 2 0], 'denominator: the list''s entries');
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'), 'no ingestion_manifest is written');
+assertEqual(testCase, [rep.epochfiles_retire_candidates, rep.epochfiles_retired], [1 1], ...
+    'premise: the epoch converts');
+verifyEmpty(testCase, docById(out, 'ing_fp'), 'the source retires');
+bodies = bodiesOfClass(out, 'opaque_body');
+locs = cellfun(@(b) char(b.files.file_info(1).locations.location), bodies, 'UniformOutput', false);
+verifyEqual(testCase, sort(locs), sort({'/data/t0fp/a.rhd', '/data/t0fp/a.dat'}), ...
+    'every path of the list is a by-location body; the epoch entry is none');
+% the record the round trip reads: the bodies in the list's order, then
+% the epoch and the rig device
+assertTrue(testCase, isfield(out, 'batch_pass_outputs'));
+recs = out.batch_pass_outputs(strcmp({out.batch_pass_outputs.id}, 'ing_fp'));
+assertNumElements(testCase, recs, 1, 'one record of what the retired source became');
+verifyEqual(testCase, recs.pass, 'did2.convert.resolveEpochProbemap');
+recLocs = cellfun(@(i) char(docById(out, i).files.file_info(1).locations.location), ...
+    recs.output_ids, 'UniformOutput', false);
+verifyEqual(testCase, recLocs, {'/data/t0fp/a.rhd', '/data/t0fp/a.dat'}, 'in the list''s order');
+assertNumElements(testCase, recs.context_ids, 2);
+ep = docById(out, recs.context_ids{1});
+verifyEqual(testCase, char(did2.document.blockOf(ep, 'entity').local_identifier), 't0fp', ...
+    'the first context document is the epoch');
+verifyEqual(testCase, recs.context_ids{2}, rigDeviceOf(out, 'acqsys_fp'), ...
+    'the second context document is the rig device');
+end
+
+function testAStimulatorOnlyEpochWithFilesAndNoPresentationIsKeptWhole(testCase)
+% [ingested epochs keep their source files] (Jess Haley, 2026-12-29): an
+% epoch's files are bodies of the statements whose data they hold. A
+% stimulator-only epoch whose stimulus log matches no presentation has no
+% statement to own its files (as [an unmatched stimulus log is carried as v1],
+% Jess Haley, 2026-12-26, keeps such a log), so its v1 document is kept
+% whole (carry-190, retire_kept_files_not_carried) rather than lose the
+% paths; its manipulation is withheld, as the kept document holds the row
+% ([no stimulator manipulation on a carried row]).
+subj = subjectBody('spec_fq', 'sess_fq', 'L');
+stim = elementBody('stim_fq', 'sess_fq', 'stim', '1', 'stimulator', 1, 'spec_fq');
+ing  = ingestedWithDeviceRows('ing_fq', 'sess_fq', 't0fq', {{'stim', '1', 'stimulator', '', 'L'}});
+ing.epochfiles_ingested.files = {'epochid://t0fq', '/data/t0fq/a.rhd'};
+daq  = daqsystemOnNavigator('acqsys_fq', 'sess_fq', 'intan1', 'nav_1');
+[out, rep] = decompose({sessionBody('sd_fq', 'sess_fq', 'ref'), subj, stim, daq, ing});
+verifyEqual(testCase, rep.epochfiles_retire_candidates, 1, 'denominator: every row has a home');
+verifyEqual(testCase, [rep.epochfiles_retired, rep.retire_kept_files_not_carried], [0 1]);
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
+verifyNotEmpty(testCase, docById(out, 'ing_fq'), 'the v1 document is kept whole');
+verifyEqual(testCase, rep.stimulator_manipulations_withheld_manifest_kept, 1);
+verifyEqual(testCase, rep.manipulations_emitted, 0);
+verifyEmpty(testCase, bodiesNamed(out, 'migrated_probemap_manipulation'));
+d = carryNoteOf(out, 'ing_fq');
+verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: not retired, so kept whole: '), d);
+verifyTrue(testCase, contains(d, '(retire_kept_files_not_carried)'), d);
 end
 
 function testANonPathFileEntryKeepsTheEpochFileAndCitesCarry190(testCase)
@@ -1780,7 +1869,7 @@ verifyEqual(testCase, rep.rename_skipped_non_path_entry, 1);
 % scan reports every entry kind")
 verifyEqual(testCase, [rep.manifest_entries_epochid, rep.manifest_entries_path, ...
     rep.manifest_entries_not_a_path], [1 1 1]);
-verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'), 'not renamed');
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'), 'no manifest');
 verifyEqual(testCase, numel(bodiesOfClass(out, 'epochfiles_ingested')), 1, 'kept whole');
 d = carryNoteOf(out, 'ing_np');
 verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: '), d);
@@ -2018,8 +2107,12 @@ verifyEqual(testCase, char(ch(1).variable.node), 'EMPTY:0000370');   % ai ([chan
 verifyEqual(testCase, double(ch(1).numeric(:))', [27 28 45]);
 verifyEqual(testCase, char(ch(2).variable.node), 'EMPTY:0000372');   % di
 verifyEqual(testCase, double(ch(2).numeric(:))', [0 1 2]);
-% every row decomposed, so the source is renamed to the manifest
-verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
+% every row decomposed, so the source retires (UPDATED 2026-12-29: it was
+% renamed to the manifest; [ingested epochs keep their source files]: no
+% manifest is written, and it lists no file, so its observation holds it)
+verifyEqual(testCase, [rep.epochfiles_retire_candidates, rep.epochfiles_retired], [1 1]);
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
+verifyEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'));
 end
 
 % ===================== the rename-thin guard (increment 3) =============
@@ -2058,8 +2151,11 @@ verifyEqual(testCase, char(ch(1).variable.node), 'EMPTY:0000370');   % ai
 verifyEqual(testCase, double(ch(1).numeric(:))', [2 1], 'row order, never sorted');
 verifyEqual(testCase, char(ch(2).variable.node), 'EMPTY:0000372');   % di
 verifyEqual(testCase, double(ch(2).numeric(:))', 4);
-% every row has its home, so the source is renamed to the manifest
-verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
+% every row has its home, so the source retires (UPDATED 2026-12-29: it was
+% renamed to the manifest; no manifest is written since [ingested epochs
+% keep their source files])
+verifyEqual(testCase, [rep.epochfiles_retire_candidates, rep.epochfiles_retired], [1 1]);
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
 verifyEmpty(testCase, bodiesOfClass(out, 'epochfiles_ingested'));
 end
 
@@ -2067,7 +2163,11 @@ function testAStimulatorOncePerMarkerChannelIsOneWiringAndNoManipulation(testCas
 % B and Dab: a stimulator listed once per channel (mk1, mk2, mk3, e1, md1).
 % [stimulator manipulation dropped] (Jess Haley, 2026-11-09): its rows are one
 % wiring relation and write no manipulation; the wiring and its epoch anchor
-% are kept for them, and the source is renamed (every row has its home)
+% are kept for them, and every row has its home. UPDATED 2026-12-29 ([ingested
+% epochs keep their source files]): the source was renamed to the manifest;
+% no manifest is written now, and as it lists no file and no statement is
+% made of its rows (the wiring holds them, timed for the epoch), nothing
+% holds its own record, so it is kept whole (retire_kept_nothing_made)
 subj = subjectBody('spec_k', 'sess_k', 'L');
 stim = elementBody('stim_k', 'sess_k', 'vis', '1', 'stimulator', 1, 'spec_k');
 daq  = daqsystemBody('acqsys_k', 'sess_k', 'vis');
@@ -2097,7 +2197,10 @@ ch = did2.document.blockOf(w{1}, 'directed_relation').conditions;
 verifyEqual(testCase, arrayfun(@(c) char(c.variable.node), ch, 'UniformOutput', false), ...
     {'EMPTY:0000377', 'EMPTY:0000376', 'NCIT:C52095'});   % mk, e, md
 verifyEqual(testCase, double(ch(1).numeric(:))', [1 2 3]);
-verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
+verifyEqual(testCase, rep.epochfiles_retire_candidates, 1, 'every row has its home');
+verifyEqual(testCase, [rep.epochfiles_retired, rep.retire_kept_nothing_made], [0 1]);
+verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
+verifyNumElements(testCase, bodiesOfClass(out, 'epochfiles_ingested'), 1, 'kept whole');
 end
 
 function testAStimulatorRowOfAnotherTypeIsCarriedWithNoManipulation(testCase)
@@ -2193,7 +2296,10 @@ bodies = {sessionBody('sd_w', 'sess_w', 'ref'), subj, stim, rec, daq, ing};
 [out, rep] = decompose(bodies);
 assertEqual(testCase, rep.stimulator_manipulations_not_written, 1);
 assertEqual(testCase, rep.manipulations_emitted, 0);
-assertEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 1);
+% UPDATED 2026-12-29 ([ingested epochs keep their source files]): the source
+% retires (it was renamed to the manifest); its recording observation holds it
+assertEqual(testCase, rep.epochfiles_retired, 1);
+assertEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'));
 nManip = 0;
 for k = 1:numel(out.migrated)
     b = out.migrated{k};
@@ -2693,7 +2799,7 @@ end
 verifyEqual(testCase, rep.epochfiles_kept_malformed_noted, 2);
 verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 0);
 verifyEqual(testCase, rep.epochfiles_kept_carry_noted + rep.epochfiles_kept_malformed_noted, ...
-    rep.epochfiles_ingested_seen - rep.manifests_renamed, 'the counters partition');
+    rep.epochfiles_ingested_seen - rep.epochfiles_retired, 'the counters partition');
 end
 
 function testAnEpochFileOfAnElementCarriedForAnotherReasonCitesCarry190(testCase)
@@ -2837,6 +2943,7 @@ verifyEqual(testCase, rep.refused_no_epoch, 0);              % epoch DOES resolv
 verifyEqual(testCase, rep.rename_skipped_no_filenavigator, 1);
 verifyEqual(testCase, rep.manifests_renamed, 0);
 verifyEqual(testCase, rep.rename_quarantined, 0);
+verifyEqual(testCase, rep.epochfiles_retired, 0);
 % the source document is preserved unchanged as the tombstone class
 verifyEqual(testCase, numel(bodiesOfClass(out, 'ingestion_manifest')), 0);
 verifyEqual(testCase, numel(bodiesOfClass(out, 'epochfiles_ingested')), 1);
@@ -2882,8 +2989,7 @@ ing  = ingestedWithRows('ing_cn', 'sess_cn', 't0cn', {{'tet', '1', 'n-trode', 'L
 verifyEqual(testCase, rep.refused_no_epoch, 1, 'premise');
 verifyEqual(testCase, numel(bodiesOfClass(out, 'epochfiles_ingested')), 1, 'premise: kept whole');
 d = carryNoteOf(out, 'ing_cn');
-verifyTrue(testCase, startsWith(d, ['[carry-190] needs_mapping: not renamed to ' ...
-    'ingestion_manifest, so kept whole: ']), d);
+verifyTrue(testCase, startsWith(d, '[carry-190] needs_mapping: not retired, so kept whole: '), d);
 verifyTrue(testCase, contains(d, ['its epoch string "t0cn" names no epoch of its ' ...
     'session (refused_no_epoch)']), d);
 verifyTrue(testCase, contains(d, '[kept epoch-file documents cite carry rows]'), d);
@@ -2925,7 +3031,7 @@ verifyEqual(testCase, rep.refused_no_subject + rep.rows_unwirable, 3, 'premise')
 verifyTrue(testCase, contains(d, ['3 of the 3 probe-map row(s) of epoch "t0cr" have ' ...
     'no home (rename_skipped_rows_without_home)']), d);
 verifyEqual(testCase, rep.epochfiles_kept_carry_noted, ...
-    rep.epochfiles_ingested_seen - rep.manifests_renamed);
+    rep.epochfiles_ingested_seen - rep.epochfiles_retired);
 verifyEqual(testCase, rep.epochfiles_kept_carry_noted, 1);
 end
 
@@ -2967,7 +3073,7 @@ verifyTrue(testCase, contains(d, ['1 of the 2 file(s) it holds are carried by no
     'surviving data body (stray.bin) (archive_docs_kept_unowned_files)']), d);
 verifyEqual(testCase, rep.archives_kept_carry_noted, 1);
 verifyEqual(testCase, rep.epochfiles_kept_carry_noted, ...
-    rep.epochfiles_ingested_seen - rep.manifests_renamed);
+    rep.epochfiles_ingested_seen - rep.epochfiles_retired);
 end
 
 function testAnArchiveWithAClockNotCarriedCitesCarry191(testCase)
@@ -3639,6 +3745,19 @@ end
 function k = kindOf(b)
 % the value kind of the statement B (did2.convert.statementKind), either layout
 [~, k] = did2.convert.statementKind(b);
+end
+
+function tf = isByLocationBody(b)
+% B records its first file by location (location_type 'file', ingest 0)
+tf = false;
+if ~isfield(b, 'files') || ~isstruct(b.files) || ~isfield(b.files, 'file_info')
+    return;
+end
+fi = b.files.file_info;
+if isempty(fi) || ~isfield(fi(1), 'locations') || isempty(fi(1).locations)
+    return;
+end
+tf = strcmp(char(fi(1).locations(1).location_type), 'file');
 end
 
 function n = bodyFormatNode(b)
