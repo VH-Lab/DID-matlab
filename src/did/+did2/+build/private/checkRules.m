@@ -123,7 +123,41 @@ function checkRules(cache, className, doc, chain, written)
 %                                     Jess Haley, 2026-12-02 [an
 %                                     interaction has a time]; once the
 %                                     shared edge is optional, nothing
-%                                     else refuses neither)
+%                                     else refuses neither); an inline
+%                                     time names its frame (`frame_id`)
+%                                     unless its reading is a date
+%                                     (`datetime`) (Decided by Jess Haley,
+%                                     2026-12-27 [every time names its
+%                                     frame]; VH-Lab/DID-matlab#742). A
+%                                     shared time's frame is on the shared
+%                                     `time_reference` document, checked
+%                                     there by time_names_frame_unless_date
+%        time_names_frame_unless_date
+%                                     a time names its frame (`frame_id`)
+%                                     unless its reading is a date: every
+%                                     `value.start` / `value.end` given is
+%                                     a `datetime` cell (a calendar date or
+%                                     date-time, with or without a zone). On
+%                                     a `time_reference` document the time
+%                                     is the document itself (a time with
+%                                     no reading is refused with no frame);
+%                                     on any other class it is the
+%                                     document's inline `time_reference`,
+%                                     when it has one: a document with no
+%                                     inline time passes (a timeless
+%                                     relation; a shared time is checked on
+%                                     its own document). Decided by Jess
+%                                     Haley, 2026-12-27 [every time names
+%                                     its frame] (the `time_reference`
+%                                     half) and 2026-12-29 [a relation's
+%                                     time names its frame] (a directed
+%                                     relation's inline time); the rule
+%                                     NAME is the builder's
+%                                     (VH-Lab/DID-matlab#742,
+%                                     Waltham-Data-Science/did-schema#656).
+%                                     It lands here before did-schema
+%                                     declares it on `time_reference` and
+%                                     `directed_relation` (siblings first)
 %        origin_relation_with_frame_or_origin
 %                                     a time with a `frame_id` or an
 %                                     `origin_id` states its
@@ -272,6 +306,9 @@ function checkRules(cache, className, doc, chain, written)
 %   before did-schema declares them on `directed_relation` (siblings first;
 %   Waltham-Data-Science/did-schema#652). interaction_has_time and
 %   assertion_no_time are not for relations: a relation may be timeless.
+%   A relation's inline time, when it has one, names its frame unless it is
+%   a date: time_names_frame_unless_date (part 1 above; Decided by Jess
+%   Haley, 2026-12-29 [a relation's time names its frame]).
 %
 %   byte_order_multibyte (Decided by Jess Haley, 2026-12-27 [one consistency
 %   batch], did-schema did_v2_go_forward_class_audit.md, the 2026-12-27 v2
@@ -535,10 +572,10 @@ for c = 1:numel(chain)
                     'reading_end_not_before_start', 'origin_acyclic', ...
                     'time_shared_or_inline', 'assertion_no_time', ...
                     'interaction_has_time', 'origin_relation_with_frame_or_origin', ...
-                    'clock_owner_with_inline_time'}
+                    'clock_owner_with_inline_time', 'time_names_frame_unless_date'}
                 % Jess Haley 2026-11-30 [time combinations refused by rule]:
                 % the per-document halves (see the header and timeRule)
-                timeRule(doc, ruleName, className);
+                timeRule(doc, ruleName, className, chain);
             case 'one_kind_cell'
                 % [a quantity cell is named for its kind] (Jess Haley,
                 % 2026-12-02): see the header
@@ -1436,12 +1473,14 @@ for k = 1:numel(values)
 end
 end
 
-function timeRule(doc, ruleName, className)
+function timeRule(doc, ruleName, className, chain)
 %TIMERULE The per-document halves of the time-model rules (Decided by Jess
 %   Haley, 2026-11-30 [time combinations refused by rule], did-schema
 %   did_v2_go_forward_class_audit.md; #306). The time and its reading are
 %   read by private/timeReading; the edges and the id are the flat DOC's own.
 %   The halves that need another document are did2.build.checkTimeOrigins.
+%   CHAIN is the document's class chain: a `time_reference` document is
+%   itself a time (time_names_frame_unless_date).
 t = timeReading(doc);
 switch ruleName
     case 'absolute_reading_no_origin'
@@ -1508,6 +1547,26 @@ switch ruleName
                 ['the interaction has no time: give a shared time (`time_reference_id`) ' ...
                  'or an inline `time_reference`.']);
         end
+        % Decided by Jess Haley, 2026-12-27 [every time names its frame]: "a
+        % time with no frame is refused unless its reading is a calendar
+        % date", here a statement's inline time (did-schema interaction.json
+        % states it: "The time names its frame (`frame_id`), except a bare
+        % calendar date"). A shared time names its frame on its own
+        % document (time_names_frame_unless_date there).
+        if t.inline
+            frameUnlessDate(doc, t, ruleName, className, 'inline ');
+        end
+    case 'time_names_frame_unless_date'
+        % [every time names its frame] (a `time_reference` document) and
+        % [a relation's time names its frame] (Jess Haley, 2026-12-29: a
+        % directed relation's inline time, when it has one): see the
+        % header. A document with no inline time, that is not itself a
+        % time, has no time to name a frame for (a timeless relation).
+        if any(strcmp(chain, 'time_reference'))
+            frameUnlessDate(doc, t, ruleName, className, '');
+        elseif t.inline
+            frameUnlessDate(doc, t, ruleName, className, 'inline ');
+        end
     case 'clock_owner_with_inline_time'
         % did-schema interaction.json and directed_relation.json
         % `clock_owner_id`: "For an inline `time_reference` only" ([frame
@@ -1538,6 +1597,31 @@ switch ruleName
                  'no origin to relate to: leave `origin_relation` out (a bare date-time).']);
         end
 end
+end
+
+function frameUnlessDate(doc, t, ruleName, className, which)
+% [every time names its frame]: the time T (DOC's own, or its inline time,
+% whose edges are DOC's) names a `frame_id`, unless its reading is a date:
+% at least one end is given and every end given is a `datetime` cell
+% (private/timeReading's 'absolute'). A time with no reading, or with a
+% `seconds` reading, has nothing but its frame to place it.
+if hasEdge(doc, 'frame_id')
+    return;
+end
+if t.hasReading && all(strcmp(t.kinds, 'absolute'))
+    return;
+end
+if any(strcmp(t.kinds, 'relative'))
+    got = 'a relative reading (`seconds`)';
+elseif t.hasReading
+    got = 'a reading that is not a date';
+else
+    got = 'no reading';
+end
+violated(ruleName, className, sprintf( ...
+    ['the %s''s %stime names no frame (`frame_id`) and has %s: a time names ' ...
+     'its frame (an epoch, the session, a study or the dataset) unless its ' ...
+     'reading is a date (`datetime`).'], className, which, got));
 end
 
 function tf = hasOriginRelation(doc)

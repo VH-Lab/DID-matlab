@@ -117,8 +117,12 @@ end
 
 function testAnOwnerBesideAnInlineTimeBuilds(testCase)
 o = newId();
-doc = observation(testCase, 'Edges', struct('clock_owner_id', o), ...
-    'Fields', struct('time_reference', struct('value', struct('start', struct('seconds', 0)))));
+% framed: a seconds reading names its frame ([every time names its frame],
+% Jess Haley, 2026-12-27)
+doc = observation(testCase, 'Edges', struct('clock_owner_id', o, 'frame_id', newId()), ...
+    'Fields', struct('time_reference', struct('origin_relation', ...
+    struct('node', 'RO:0002092', 'name', 'happens during'), ...
+    'value', struct('start', struct('seconds', 0)))));
 verifyEqual(testCase, edge(doc, 'clock_owner_id'), {o});
 end
 
