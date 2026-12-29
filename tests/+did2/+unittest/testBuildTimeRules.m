@@ -311,21 +311,27 @@ verifyEqual(testCase, numel(edge(doc, 'time_reference_id')), 1);
 end
 
 function testAnInlineTimeBuilds(testCase)
-doc = observation(testCase, 'Fields', struct('time_reference', ...
-    struct('value', reading(secs(2), secs(2)))));
+% framed: a seconds reading names its frame ([every time names its frame],
+% Jess Haley, 2026-12-27; testBuildTimeNamesFrame)
+doc = observation(testCase, 'Edges', struct('frame_id', newId()), ...
+    'Fields', struct('time_reference', ...
+    struct('origin_relation', within(), 'value', reading(secs(2), secs(2)))));
 verifyEqual(testCase, did2.document.blockOf(doc, 'interaction').time_reference.value.start.seconds, 2);
 end
 
 function testASharedAndAnInlineTimeAreRefused(testCase)
 verifyRule(testCase, @() observation(testCase, 'TimeReferenceIds', {newId()}, ...
-    'Fields', struct('time_reference', struct('value', reading(secs(2), [])))), ...
+    'Edges', struct('frame_id', newId()), 'Fields', struct('time_reference', ...
+    struct('origin_relation', within(), 'value', reading(secs(2), [])))), ...
     'time_shared_or_inline');
 end
 
 function testAnInlineTimeIsCheckedForItsEnd(testCase)
 % reading_end_not_before_start reads an inline time as it reads a shared one
-verifyRule(testCase, @() observation(testCase, 'Fields', struct('time_reference', ...
-    struct('value', reading(secs(2), secs(1))))), 'reading_end_not_before_start');
+% (framed, so the end is its only fault)
+verifyRule(testCase, @() observation(testCase, 'Edges', struct('frame_id', newId()), ...
+    'Fields', struct('time_reference', struct('origin_relation', within(), ...
+    'value', reading(secs(2), secs(1))))), 'reading_end_not_before_start');
 end
 
 % ===================== interaction_has_time =================================
@@ -344,8 +350,9 @@ end
 function testEitherTimeSatisfiesInteractionHasTime(testCase)
 shared = observation(testCase, 'TimeReferenceIds', {newId()});
 verifyEqual(testCase, numel(edge(shared, 'time_reference_id')), 1);
-inline = observation(testCase, 'Fields', struct('time_reference', ...
-    struct('value', reading(secs(0), []))));
+inline = observation(testCase, 'Edges', struct('frame_id', newId()), ...
+    'Fields', struct('time_reference', ...
+    struct('origin_relation', within(), 'value', reading(secs(0), []))));
 verifyEmpty(testCase, edge(inline, 'time_reference_id'));
 end
 
