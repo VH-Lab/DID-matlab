@@ -116,7 +116,7 @@ end
 function testASecondsTimeWithAnOriginButNoFrameIsRefused(testCase)
 % the decision as written: an origin is not a frame. NDI-matlab writes this
 % shape today (+ndi/+setup/+conv/+dabrowska/sliceTetanus.m, a window after
-% an epoch's end), reported on VH-Lab/DID-matlab#742 for the team
+% an epoch's end), a question for the team in VH-Lab/DID-matlab#764
 verifyFrameRule(testCase, @() did2.build.timeReference('Origin', newId(), ...
     'OriginRelation', within(), 'StartSeconds', 0, 'EndSeconds', 1, ...
     'SessionId', testCase.TestData.sid, 'Validate', false), ruleName());
