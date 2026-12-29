@@ -239,8 +239,10 @@ for renamed = [false true]
     if isstruct(fits); fits = num2cell(fits); end
     verifyNotEmpty(testCase, fits, label);
     for k = 1:numel(fits)
-        verifyTrue(testCase, isfield(fits{k}, want), sprintf('%s: model_fit %d has no %s', label, k, want));
-        verifyFalse(testCase, isfield(fits{k}, other), sprintf('%s: model_fit %d has %s', label, k, other));
+        % the metrics where the schema declares them ([the shared fit entry])
+        met = did2.unittest.helpers.contrastFitMetrics(fits{k});
+        verifyTrue(testCase, isfield(met, want), sprintf('%s: model_fit %d has no %s', label, k, want));
+        verifyFalse(testCase, isfield(met, other), sprintf('%s: model_fit %d has %s', label, k, other));
     end
     roundTripCases(testCase, {label, v1, false});
 end

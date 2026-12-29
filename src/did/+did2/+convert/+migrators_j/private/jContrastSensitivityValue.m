@@ -82,6 +82,19 @@ function [value, valueAxes, dropped, meanPlusF1] = jContrastSensitivityValue(blo
 %   follows first, so the name written is the one the LOADED schema declares
 %   (jSchemaHasPath): `half_maximum_below` once did-schema
 %   renames the two fields, `c50` until then. halfMaximumName below.
+%
+%   THE SHARED FIT ENTRY: Decided by Jess Haley, 2026-12-29 [the shared fit
+%   entry] (did-schema docs/plans/did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#741 D4): the six fitted calculators share one fit
+%   entry, `model_fit.json`'s fields with `power` kept, plus optional
+%   `response_transform` and `conditions`; each calculator keeps its own
+%   `metrics` with its own types, and contrast sensitivity's metrics
+%   (sensitivity, relative_max_gain, the half-maximum point,
+%   saturation_index) move under `metrics`, still `matrix`. DID-matlab
+%   follows first: the four are written under `model_fit.metrics` once the
+%   loaded schema declares contrast_sensitivity's
+%   `value.model_fit.metrics.sensitivity` (metricsNested below), and flat on
+%   the fit entry, as before, until then.
 
 arguments
     block struct
@@ -160,11 +173,19 @@ end
 function name = halfMaximumName(block)
 % the name the loaded schema declares for contrast_sensitivity.value.<BLOCK>'s
 % half-maximum point ([one spelling for the half-maximum point]):
-% `half_maximum_below` once did-schema renames it, else `c50`
+% `half_maximum_below` once did-schema renames it, else `c50`. BLOCK is a
+% name, or a cell path under `value` ({'model_fit', 'metrics'}).
+if ischar(block); block = {block}; end
 name = 'c50';
-if jSchemaHasPath(CELL_CLASS(), {'value', block, 'half_maximum_below'})
+if jSchemaHasPath(CELL_CLASS(), [{'value'}, block, {'half_maximum_below'}])
     name = 'half_maximum_below';
 end
+end
+
+function tf = metricsNested()
+% [the shared fit entry] (Decided by Jess Haley, 2026-12-29): does the loaded
+% schema declare contrast sensitivity's fit metrics under model_fit.metrics?
+tf = jSchemaHasPath(CELL_CLASS(), {'value', 'model_fit', 'metrics', 'sensitivity'});
 end
 
 function [fits, dropped] = collectVariantFits(block, sf)
@@ -173,7 +194,14 @@ function [fits, dropped] = collectVariantFits(block, sf)
 % split one value (or column) per spatial frequency
 fits = {};
 dropped = {};
-fitC50 = halfMaximumName('model_fit');
+% [the shared fit entry] (Decided by Jess Haley, 2026-12-29): the metrics
+% go under `metrics` once the loaded schema declares them there
+nested = metricsNested();
+if nested
+    fitC50 = halfMaximumName({'model_fit', 'metrics'});
+else
+    fitC50 = halfMaximumName('model_fit');
+end
 % [fit symbols need term nodes] (Decided by Jess Haley, 2026-12-03): see
 % NAMED BY TERM in the header
 named = jFitSymbolsDeclared(CELL_CLASS());
@@ -269,12 +297,23 @@ for i = 1:numel(variants)
                 'numeric', double(sf(j)), ...
                 'unit', did2.convert.registeredTerm('', 'cycles per degree')));
         end
+        met = struct();
         for m = 1:numel(metrics)
             if isempty(pieces{m}); continue; end
             % v1 empirical_c50_<variant> -> c50 (Jess Haley 2026-10-22
             % [significance with results]), half_maximum_below once the schema
             % declares it ([one spelling for the half-maximum point])
-            entry.(strrep(metrics{m}, 'empirical_c50', fitC50)) = pieces{m}{j};
+            met.(strrep(metrics{m}, 'empirical_c50', fitC50)) = pieces{m}{j};
+        end
+        if nested
+            % [the shared fit entry]: under `metrics`, still matrices
+            if ~isempty(fieldnames(met))
+                entry.metrics = met;
+            end
+        else
+            for f = reshape(fieldnames(met), 1, [])
+                entry.(f{1}) = met.(f{1});
+            end
         end
         fits{end+1} = entry; %#ok<AGROW>
     end

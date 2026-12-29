@@ -39,6 +39,14 @@ function [blk, bad] = csfBlock(leaf)
 %   point]) and `c50`, which did-schema declares until it renames the two
 %   fields and which documents migrated before then carry. One entry holding
 %   both is reported, not chosen.
+%
+%   BOTH PLACES OF THE METRICS (Decided by Jess Haley, 2026-12-29 [the shared
+%   fit entry], did-schema docs/plans/did_v2_go_forward_class_audit.md): a fit's
+%   metrics (sensitivity, relative_max_gain, the half-maximum point,
+%   saturation_index) are read under `model_fit.metrics`, where the migration
+%   writes them once the schema declares them there, or flat on the fit entry,
+%   where documents migrated before carry them. A fit holding metrics in both
+%   places is reported, and the `metrics` ones are read.
 
 bad = {};
 blk = struct();
@@ -111,9 +119,13 @@ if isfield(value, 'model_fit') && ~isempty(value.model_fit)
             bad = [bad, b]; %#ok<AGROW>
             acc.parameters{j} = p;
         end
+        % [the shared fit entry]: the metrics under `metrics`, or flat on a
+        % fit migrated before
+        [met, metWhere, b] = metricsOf(e, [map(:, 1)', HALF_MAXIMUM_NAMES()], where);
+        bad = [bad, b]; %#ok<AGROW>
         for m = 1:size(map, 1)
-            if isfield(e, map{m, 1})
-                acc.(map{m, 2}){j} = nanIfEmpty(e.(map{m, 1}));
+            if isfield(met, map{m, 1})
+                acc.(map{m, 2}){j} = nanIfEmpty(met.(map{m, 1}));
             end
         end
         % [contrast fits name their frequency] (Decided by Jess Haley,
@@ -123,14 +135,17 @@ if isfield(value, 'model_fit') && ~isempty(value.model_fit)
         if isfield(e, 'conditions') && ~isempty(e.conditions)
             bad = [bad, frequencyConditionBad(e.conditions, blk, j, where)]; %#ok<AGROW>
         end
-        [hm, b] = halfMaximum(e, where);
+        [hm, b] = halfMaximum(met, metWhere);
         bad = [bad, b]; %#ok<AGROW>
         if ~isempty(hm); acc.empirical_c50{j} = nanIfEmpty(hm{1}); end
+        if isfield(e, 'metrics')
+            bad = [bad, others(met, [map(:, 1)', HALF_MAXIMUM_NAMES()], metWhere)]; %#ok<AGROW>
+        end
         % [fit symbols need term nodes] (2026-12-03): the variables are
         % restated, checked by fitVariablesBad
         bad = [bad, fitVariablesBad(e, row, 'contrast', where)]; %#ok<AGROW>
         bad = [bad, others(e, [{'model', 'equation', 'coefficients', 'constraints', ...
-            'independent_variables', 'dependent_variable', 'conditions'}, ...
+            'independent_variables', 'dependent_variable', 'conditions', 'metrics'}, ...
             map(:, 1)', HALF_MAXIMUM_NAMES()], where)]; %#ok<AGROW>
         perV.(V) = acc;
     end
@@ -181,6 +196,30 @@ if numel(present) > 1
     bad{end+1} = sprintf('%s holds both half_maximum_below and c50', where);
 end
 hm = {st.(present{1})};
+end
+
+function [met, where, bad] = metricsOf(e, names, where)
+% A fit's metrics ([the shared fit entry], Jess Haley, 2026-12-29): its
+% `metrics` structure when it has one (WHERE gains '.metrics'), else the fit
+% entry itself (a fit migrated before, its metrics flat). A fit with a
+% `metrics` structure that also holds any of NAMES flat is reported.
+bad = {};
+met = e;
+if ~isfield(e, 'metrics')
+    return;
+end
+flat = names(isfield(e, names));
+if ~isempty(flat)
+    bad{end+1} = sprintf('%s holds metrics both under metrics and flat (%s); metrics is read', ...
+        where, strjoin(flat, ', '));
+end
+met = e.metrics;
+if iscell(met) && isscalar(met); met = met{1}; end
+where = [where '.metrics'];
+if ~(isstruct(met) && isscalar(met))
+    bad{end+1} = sprintf('%s is not one structure', where);
+    met = struct();
+end
 end
 
 function [x, bad] = joinPieces(pieces, n, name)
