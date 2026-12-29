@@ -115,9 +115,10 @@
 %
 %   Batch post-passes (run over a migrated batch, after v1_to_v2; each
 %   carries a BATCH-PASS declaration read by tools/batch_pass_declarations.py)
-%     epochMint, foldGenericFiles, resolveClockAlignment, resolveDatasetEntities,
-%     resolveDeferredBaths, resolveEpochProbemap, resolveOpenmindsCitations,
-%     resolveRegionParts, resolveResponseParameters, resolveValidIntervals
+%     epochMint, foldGenericFiles, resolveCalculationTimes, resolveClockAlignment,
+%     resolveDatasetEntities, resolveDeferredBaths, resolveEpochProbemap,
+%     resolveOpenmindsCitations, resolveRegionParts, resolveResponseParameters,
+%     resolveValidIntervals
 %     (census only)
 %     citationGraphDifferences - where an openMINDS dataset graph's v2
 %                        documents differ from its metadata_editor form's
