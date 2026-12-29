@@ -52,15 +52,14 @@ function [result, report] = resolveCalculationTimes(result, options)
 %     - an input has no time and names no epoch it can be resolved to
 %                                                       (not_found_input_no_time)
 %     - an input calculation's own extent was not found (not_found_input_unresolved)
-%     - its inputs name several epochs                  (not_found_several_epochs)
 %     - its inputs loop back to it                      (not_found_cycle)
-%   SEVERAL EPOCHS ARE NOT GUESSED. The decision line says "the epoch(s) its
-%   inputs come from"; the review recommendation it answered (the v2 schema
-%   review, F4) said "framed by their epochs (or the session or study when
-%   they span several)". Which of the two frames a calculation over several
-%   epochs (a time whose `frame_id` lists the epochs, or the session) is a
-%   question for the team (Proposed (not decided)); until it is answered such
-%   a calculation keeps the session's time and is listed.
+%   SEVERAL EPOCHS. When the inputs name several epochs (and do not all share
+%   one time), the calculation is framed by one time whose `frame_id` lists them all, sorted ("framed by
+%   the epoch(s) its inputs come from"; time_reference.json `frame_id` is
+%   `multiple`), with no reading: rule reading_one_epoch_frame refuses a
+%   reading on a time framed by several epochs, so the inputs' readings are
+%   not carried onto it (counted in `epoch_readings_not_combined`). Its id
+%   is a pure function of the sorted epoch ids (`reframed_several_epochs`).
 %
 %   A calculation that is not on the session's time (a stimulus response
 %   framed by its epoch, spike times) is not touched (`already_framed`).
@@ -81,7 +80,8 @@ function [result, report] = resolveCalculationTimes(result, options)
 %   BATCH-PASS-READS: calculation, observation(input of a calculation),
 %       time_reference, entity(epoch), entity(session),
 %       did_v1(input of a calculation)
-%   BATCH-PASS-ADDS: time_reference(epoch during)
+%   BATCH-PASS-ADDS: time_reference(epoch during),
+%       time_reference(during several epochs)
 %   BATCH-PASS-CHANGES: calculation(time_reference_id edge re-pointed)
 %   BATCH-PASS-REMOVES: NONE -- the session's shared time stays (other
 %       documents name it)
@@ -90,10 +90,11 @@ function [result, report] = resolveCalculationTimes(result, options)
 %     documents_inspected, documents_unreadable, calculations_seen,
 %     already_framed, on_session_time (the denominator of what follows),
 %     reframed, reframed_input_time, reframed_epoch_during,
+%     reframed_several_epochs,
 %     epoch_readings_not_combined, not_found, not_found_no_input,
 %     not_found_input_absent, not_found_input_session,
 %     not_found_input_other_frame, not_found_input_no_time,
-%     not_found_input_unresolved, not_found_several_epochs, not_found_cycle,
+%     not_found_input_unresolved, not_found_cycle,
 %     rebuild_quarantined, times_added, reframed_ids and not_found_ids (each
 %     at most 50), migrated_before, migrated_after, time_model, ran.
 %
@@ -119,6 +120,7 @@ report = struct( ...
     'reframed',                    0, ...
     'reframed_input_time',         0, ...
     'reframed_epoch_during',       0, ...
+    'reframed_several_epochs',     0, ...
     'epoch_readings_not_combined', 0, ...
     'not_found',                   0, ...
     'not_found_no_input',          0, ...
@@ -127,7 +129,6 @@ report = struct( ...
     'not_found_input_other_frame', 0, ...
     'not_found_input_no_time',     0, ...
     'not_found_input_unresolved',  0, ...
-    'not_found_several_epochs',    0, ...
     'not_found_cycle',             0, ...
     'rebuild_quarantined',         0, ...
     'times_added',                 0, ...
@@ -283,7 +284,9 @@ for j = 1:numel(editedIdx)
         docs{k} = cout.migrated{producedById(ids{k})};
         p = plans{k};
         report.reframed = report.reframed + 1;
-        if p.reusedInputTime
+        if p.severalEpochs
+            report.reframed_several_epochs = report.reframed_several_epochs + 1;
+        elseif p.reusedInputTime
             report.reframed_input_time = report.reframed_input_time + 1;
         else
             report.reframed_epoch_during = report.reframed_epoch_during + 1;
@@ -362,18 +365,22 @@ end
 remove(st.visiting, id);
 epochs = unique(epochs);
 times = unique(times);
-if numel(epochs) > 1
-    p.cat = 'several_epochs';
-    p.why = sprintf(['its inputs come from %d epochs (%s); whether several epochs ' ...
-        'or the session frame it is not decided'], numel(epochs), strjoin(epochs, ', '));
-    st.memo(id) = p;
-    return;
-end
 p.ok = true;
 p.epochs = epochs;
 if allHaveTime && numel(times) == 1
+    % every input has the same time: the extent of the data is that time
     p.timeId = times{1};
     p.reusedInputTime = true;
+elseif numel(epochs) > 1
+    % [a calculation's time is its data's extent]: "framed by the epoch(s)
+    % its inputs come from": one time framed by every one of them, sorted,
+    % with no reading (rule reading_one_epoch_frame: a reading belongs on
+    % one epoch's time)
+    t = duringEpochs(epochs, st.sessionOfCalc{k}, st.cache);
+    p.timeId = char(did2.document.idOf(t));
+    p.newTime = t;
+    p.severalEpochs = true;
+    p.readingsNotCombined = anyReading;
 else
     t = did2.convert.epochDuringTime(epochs{1}, st.sessionOfCalc{k}, ...
         'SchemaCache', st.cache);
@@ -471,7 +478,20 @@ end
 function p = emptyPlan()
 p = struct('ok', false, 'cat', '', 'why', '', 'epochs', {{}}, 'times', {{}}, ...
     'hasReading', false, 'timeId', '', 'newTime', [], 'reusedInputTime', false, ...
-    'readingsNotCombined', false);
+    'readingsNotCombined', false, 'severalEpochs', false);
+end
+
+function t = duringEpochs(epochs, sessionId, cache)
+%DURINGEPOCHS The one time of several epochs with no reading, "during these
+%   epochs": frame_id lists them, sorted; shared by id (a pure function of
+%   the sorted epoch ids, as did2.convert.epochDuringTime's is of its epoch).
+epochs = sort(epochs);
+id = did2.convert.contentId('epochs during', ...
+    struct('base', struct('id', strjoin(epochs, '|'))));
+t = did2.build.timeReference('Frame', epochs, 'Id', id, 'SessionId', sessionId, ...
+    'CreationTimestamp', did2.convert.migrationTime(), 'Validate', false, ...
+    'OriginRelation', did2.convert.originRelation('within', cache), ...
+    'SchemaCache', cache);
 end
 
 function report = countNotFound(report, cat)

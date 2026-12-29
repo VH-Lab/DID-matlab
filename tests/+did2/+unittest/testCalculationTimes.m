@@ -140,20 +140,43 @@ verifyEqual(testCase, listed.input, 'the extent of its inputs'' data');
 verifySubstring(testCase, listed.reason, 'framed during the session');
 end
 
-function testInputsFromTwoEpochsAreListedNotGuessed(testCase)
+function testInputsFromTwoEpochsAreFramedByBoth(testCase)
+% [a calculation's time is its data's extent]: "framed by the epoch(s) its
+% inputs come from": one time whose frame lists both epochs, sorted, with no
+% reading (rule reading_one_epoch_frame), shared by the calculations over them
 docs = [base(), {epochEntity(EP1(), 't00001'), epochEntity(EP2(), 't00002'), ...
     duringEpoch(EP1()), duringEpoch(EP2()), ...
     calc('in_1', {}, idOf(duringEpoch(EP1()))), ...
     calc('in_2', {}, idOf(duringEpoch(EP2()))), ...
-    calc('calc_1', {'in_1', 'in_2'}, idOf(sessionTimeDoc()))}];
+    calc('calc_1', {'in_2', 'in_1'}, idOf(sessionTimeDoc())), ...
+    calc('calc_2', {'in_1', 'in_2'}, idOf(sessionTimeDoc())), ...
+    calc('calc_3', {'calc_1'}, idOf(sessionTimeDoc()))}];
 [out, rep] = runPass(testCase, docs);
-verifyEqual(testCase, rep.on_session_time, 1);
-verifyEqual(testCase, rep.reframed, 0);
-verifyEqual(testCase, rep.not_found_several_epochs, 1);
-verifyEqual(testCase, timesOf(find1(testCase, out, 'calc_1')), {idOf(sessionTimeDoc())});
-listed = did2.convert.migrationReport('inputsNotFound', 'calc_1');
-verifyNumElements(testCase, listed, 1);
-verifySubstring(testCase, listed.reason, '2 epochs');
+verifyEqual(testCase, rep.on_session_time, 3);
+verifyEqual(testCase, rep.reframed, 3);
+verifyEqual(testCase, rep.reframed_several_epochs, 2);
+verifyEqual(testCase, rep.reframed_input_time, 1, 'calc_3 takes its input''s time');
+verifyEqual(testCase, rep.not_found, 0);
+verifyEqual(testCase, rep.times_added, 1, 'one time for the two epochs, shared');
+verifyFalse(testCase, isfield(rep, 'not_found_several_epochs'));
+t1 = timesOf(find1(testCase, out, 'calc_1'));
+verifyNumElements(testCase, t1, 1);
+verifyEqual(testCase, timesOf(find1(testCase, out, 'calc_2')), t1);
+verifyEqual(testCase, timesOf(find1(testCase, out, 'calc_3')), t1);
+tm = find1(testCase, out, t1{1});
+verifyEqual(testCase, depsOf(tm, 'frame_id'), sort({EP1(), EP2()}), 'the frame lists both, sorted');
+blk = did2.document.blockOf(tm, 'time_reference');
+verifyFalse(testCase, isfield(blk, 'value') && isstruct(blk.value) && ...
+    ((isfield(blk.value, 'start') && isstruct(blk.value.start) && ~isempty(fieldnames(blk.value.start))) || ...
+     (isfield(blk.value, 'end') && isstruct(blk.value.end) && ~isempty(fieldnames(blk.value.end)))), ...
+    'a time framed by several epochs carries no reading');
+verifyEmpty(testCase, did2.convert.migrationReport('inputsNotFound', 'calc_1'));
+% run again: nothing on the session's time, nothing added
+[~, rep2] = did2.convert.resolveCalculationTimes(out, 'Validate', false, ...
+    'TargetVersion', 'did_v2');
+verifyEqual(testCase, rep2.on_session_time, 0);
+verifyEqual(testCase, rep2.already_framed, 5);
+verifyEqual(testCase, rep2.times_added, 0);
 end
 
 function testNoInputAndAnAbsentInputAreListed(testCase)
@@ -291,13 +314,17 @@ end
 end
 
 function t = timesOf(b)
+t = depsOf(b, 'time_reference_id');
+end
+
+function t = depsOf(b, name)
 t = {};
 if ~isstruct(b) || ~isfield(b, 'depends_on'); return; end
 d = b.depends_on;
 if isstruct(d); d = num2cell(d(:)'); end
 for k = 1:numel(d)
     e = d{k};
-    if ~isstruct(e) || ~strcmp(char(e.name), 'time_reference_id'); continue; end
+    if ~isstruct(e) || ~strcmp(char(e.name), name); continue; end
     for f = {'document_id', 'value'}
         if isfield(e, f{1}) && ~isempty(e.(f{1}))
             t{end+1} = char(e.(f{1})); %#ok<AGROW>
