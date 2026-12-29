@@ -8,18 +8,11 @@ function tf = jFitPath(leafClass, steps)
 %   block (jResultBlock, [one real class per calculator], Decided by Jess
 %   Haley, 2026-12-11) when the schema declares it on LEAFCLASS, else
 %   tuning_curve.value.model_fit, as before. LEAFCLASS '' asks the second.
+%   TF is ~isempty(jFitField(LEAFCLASS, STEPS)).
 
 arguments
     leafClass (1,:) char
     steps cell
 end
-b = '';
-if ~isempty(leafClass)
-    b = jResultBlock(leafClass);
-end
-if isempty(b)
-    tf = jSchemaHasPath('tuning_curve', [{'value', 'model_fit'}, reshape(steps, 1, [])]);
-else
-    tf = jSchemaHasPath(leafClass, [{b, 'model_fit'}, reshape(steps, 1, [])]);
-end
+tf = ~isempty(jFitField(leafClass, steps));
 end

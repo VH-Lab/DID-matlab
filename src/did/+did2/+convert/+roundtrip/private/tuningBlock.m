@@ -69,6 +69,9 @@ blk = struct();
 absFitless = struct();
 absFits = struct();
 value = kindCellOf(leaf, 'tuning_curve');
+% the statistics under either name ([abbreviations spelled out], Decided by
+% Jess Haley, 2026-12-28): read as stddev / stderr below
+value = tuningStatsAsOld(value);
 if ~isstruct(value)
     bad{end+1} = 'the calculation has no tuning_curve.value';
     return;
@@ -87,7 +90,9 @@ if isfield(value, 'response_type')
     props.response_type = responseTypeBack(value.response_type, harmonicOf(value));   % [harmonic is a field beside the response type]
 end
 if isfield(value, 'angle_convention')   % [one type per value slot path] V1
-    props.coordinates = char(value.angle_convention);
+    % the char or its term ([enum values are terms], Decided by Jess Haley,
+    % 2026-12-28): a term is read by its node, else its label
+    props.coordinates = did2.schema.enumText(value.angle_convention, 'angle_convention');
 elseif isfield(value, 'coordinates')
     props.coordinates = char(value.coordinates);
 end
@@ -237,9 +242,9 @@ for k = 1:numel(c)
     e = c{k};
     t = '';
     if isstruct(e) && isscalar(e) && isfield(e, 'response_transform')
-        if ~isempty(e.response_transform)
-            t = strtrim(char(e.response_transform));
-        end
+        % the char or its term ([enum values are terms], Decided by Jess
+        % Haley, 2026-12-28): STATO:0000668 reads as 'absolute value'
+        t = did2.schema.enumText(e.response_transform, 'response_transform');
         e = rmfield(e, 'response_transform');
     end
     switch t

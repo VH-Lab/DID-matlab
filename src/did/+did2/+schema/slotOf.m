@@ -11,7 +11,8 @@ function [value, name] = slotOf(s, className, oldName, default)
 %
 %   An OLDNAME that CLASSNAME does not rename is read as OLDNAME.
 %
-%   [three renames finished] (Decided by Jess Haley, 2026-12-28, did-schema
+%   [three renames finished] and [abbreviations spelled out] (Decided by Jess
+%   Haley, 2026-12-28, did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md).
 %
 %   See also did2.schema.slotRenames, did2.schema.slotName.

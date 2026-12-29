@@ -118,10 +118,13 @@ for k = 1:numel(modelFit)
         b.(names{1, 2}) = reshape([vals{:}], [], 1);
     end
     if isfield(e, 'goodness') && isstruct(e.goodness)
-        if isfield(e.goodness, 'r2')
-            b.(names{4, 2}) = e.goodness.r2;
+        % r_squared read as r2 ([abbreviations spelled out], Decided by Jess
+        % Haley, 2026-12-28)
+        g = slotsAsOld(e.goodness, 'goodness');
+        if isfield(g, 'r2')
+            b.(names{4, 2}) = g.r2;
         end
-        bad = [bad, others(e.goodness, {'r2'}, [where '.goodness'])]; %#ok<AGROW>
+        bad = [bad, others(g, {'r2'}, [where '.goodness'])]; %#ok<AGROW>
     end
     if isfield(e, 'sampled_fit') && isstruct(e.sampled_fit)
         sf = e.sampled_fit;
