@@ -17,6 +17,20 @@ function r = canonical(x, options)
 %     approximate     true/false, one for the series
 %     tolerance       {minus, plus}, [] when none
 %     n               how many readings
+%     aggregate       what the value is when it summarises several
+%                     measurements, a term {node, name} (Arithmetic Mean,
+%                     Median, ...); [] when the cell gives none: a single
+%                     measurement
+%     statistics      what is reported alongside the value: a 1xN cell of
+%                     entries {variable, numeric, unit, source_numeric,
+%                     source_unit, approximate, tolerance} or {variable,
+%                     count, approximate}, as the cell holds them (an
+%                     absent slot left out); {} when none
+%   `aggregate` and `statistics` are read where a cell gives them, whether
+%   or not the schema in use declares them ([a value carries its
+%   statistics], Decided by Jess Haley, 2026-12-27, did-schema
+%   did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#745), so a value
+%   written before or after did-schema declares them reads the same.
 %
 %   A series is ONE cell whose canonical field and `source_numeric` are
 %   arrays, and logical's value is the block {logical}. A value in the OLD
@@ -68,7 +82,7 @@ if isstruct(x) && isscalar(x) && isfield(x, 'document_class')
 end
 
 r = struct('field', '', 'numbers', [], 'source_numbers', [], 'source_unit', [], ...
-    'approximate', [], 'tolerance', [], 'n', 0);
+    'approximate', [], 'tolerance', [], 'n', 0, 'aggregate', [], 'statistics', {{}});
 if isempty(value)
     return;
 end
@@ -133,6 +147,14 @@ end
 if isfield(e, 'tolerance') && isstruct(e.tolerance) && ~isempty(e.tolerance) ...
         && ~isempty(fieldnames(e.tolerance))
     r.tolerance = e.tolerance;
+end
+if isfield(e, 'aggregate') && isstruct(e.aggregate) && ~isempty(e.aggregate) ...
+        && ~isempty(fieldnames(e.aggregate)) && (hasText(e.aggregate, 'node') ...
+        || hasText(e.aggregate, 'name'))
+    r.aggregate = e.aggregate;
+end
+if isfield(e, 'statistics') && ~isempty(e.statistics)
+    r.statistics = statisticsOf(e.statistics);
 end
 nSource = 0;
 if isnumeric(r.source_numbers) || islogical(r.source_numbers)
@@ -261,7 +283,8 @@ if ~isempty(canonNames)
     end
     return;
 end
-skip = {'source_value', 'source_numeric', 'source_unit', 'approximate', 'tolerance'};
+skip = {'source_value', 'source_numeric', 'source_unit', 'approximate', 'tolerance', ...
+    'aggregate', 'statistics'};
 fn = fieldnames(e);
 for k = 1:numel(fn)
     if any(strcmp(fn{k}, skip))
@@ -273,6 +296,44 @@ for k = 1:numel(fn)
         return;
     end
 end
+end
+
+function out = statisticsOf(st)
+% the statistics entries as a 1xN cell, each with only the slots it gives (a
+% decoded struct array fills an absent slot with [], so those are left out)
+if isstruct(st)
+    st = num2cell(reshape(st, 1, []));
+elseif ~iscell(st)
+    error('did2:read:badInput', 'A value''s statistics are a list of entries, got %s.', class(st));
+end
+out = cell(1, numel(st));
+for k = 1:numel(st)
+    e = st{k};
+    if ~isstruct(e) || ~isscalar(e)
+        error('did2:read:badInput', 'A statistics entry is one struct, got %s.', class(e));
+    end
+    fn = fieldnames(e);
+    keep = struct();
+    for f = 1:numel(fn)
+        v = e.(fn{f});
+        if isempty(v)
+            continue;
+        end
+        if isstruct(v) && isscalar(v) && isempty(fieldnames(v))
+            continue;
+        end
+        if any(strcmp(fn{f}, {'numeric', 'source_numeric', 'count'})) && isnumeric(v)
+            v = reshape(v, 1, []);
+        end
+        keep.(fn{f}) = v;
+    end
+    out{k} = keep;
+end
+end
+
+function tf = hasText(s, name)
+tf = isfield(s, name) && (ischar(s.(name)) || isstring(s.(name))) ...
+    && strlength(string(s.(name))) > 0;
 end
 
 function tf = isNumericClass(className, value, cacheArg)

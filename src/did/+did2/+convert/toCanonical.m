@@ -61,6 +61,38 @@ function [canonicalValue, canonicalUnit, conversion] = toCanonical(value, source
 %   CANONICALUNIT are [], CONVERSION.factor is [], CONVERSION.reason says
 %   why and CONVERSION.identifier gives the error identifier above.
 %
+%   STATISTICS ([a value carries its statistics], Decided by Jess Haley,
+%   2026-12-27, did-schema did_v2_go_forward_class_audit.md;
+%   VH-Lab/DID-matlab#745). With 'Statistics', ENTRIES (a statistics entry,
+%   a struct array or a cell of them: did2.build.statistic's fields, the
+%   number as the source wrote it in `source_numeric`, its unit in
+%   `source_unit`) CONVERSION also holds:
+%     statistics          a 1xN cell, each entry converted:
+%                         - a `count` (a sample size) is a count: it is not
+%                           converted and carries no unit;
+%                         - an entry with a `source_numeric` and a
+%                           `source_unit` converts by the rule above, for
+%                           VALUEKIND, so a statistic in the value's unit
+%                           converts with the value's factor (a standard
+%                           deviation in mV goes to volts, x0.001); its
+%                           `numeric` and `unit` are written, and its
+%                           `source_unit` becomes the registered term. A unit
+%                           that is registered and converts, but not to one
+%                           of VALUEKIND's canonical units, converts to its
+%                           own canonical unit (the entry's unit is its own);
+%                         - an entry with a `source_numeric` and no unit is
+%                           a unitless statistic: `numeric` is the number as
+%                           written, with no `unit`;
+%                         - an entry that already gives `numeric` (and no
+%                           source number) is kept as given.
+%                         A `tolerance` is kept as given (it is in `unit`).
+%     statistics_reasons  a 1xN cellstr, '' for each entry converted or kept,
+%                         else why it was not (an entry left with no
+%                         `numeric`, its source kept).
+%   A refused entry is an error with the identifier of the refusal above,
+%   unless 'OnRefusal' is 'empty'. The value's own refusal does not stop the
+%   entries: each is converted (or refused) on its own unit.
+%
 %   Example:
 %     [v, u, c] = did2.convert.toCanonical(250, ...
 %         did2.build.term('om:millisecond-Time', 'millisecond'), 'time');
@@ -74,7 +106,18 @@ arguments
     sourceUnit
     valueKind = ''
     options.OnRefusal {mustBeMember(options.OnRefusal, {'error', 'empty'})} = 'error'
+    options.Statistics = []
 end
+
+[canonicalValue, canonicalUnit, conversion] = convertValue(value, sourceUnit, valueKind, options);
+if ~isempty(options.Statistics)
+    [conversion.statistics, conversion.statistics_reasons] = convertStatistics( ...
+        options.Statistics, valueKind, options);
+end
+end
+
+function [canonicalValue, canonicalUnit, conversion] = convertValue(value, sourceUnit, valueKind, options)
+% the value's conversion (THE RULE in the header)
 
 canonicalValue = [];
 canonicalUnit = [];
@@ -159,6 +202,76 @@ if isempty(hit)
 end
 [canonicalValue, canonicalUnit, conversion] = converted(value, row.factor, ...
     canon(hit).unit, canon(hit).field, conversion);
+end
+
+% ===================== statistics ==========================================
+
+function [out, reasons] = convertStatistics(entries, valueKind, options)
+% each statistics entry converted on its own unit (see STATISTICS above)
+if isstruct(entries)
+    entries = num2cell(reshape(entries, 1, []));
+elseif ~iscell(entries)
+    error('did2:convert:toCanonical:badStatistics', ...
+        'toCanonical: ''Statistics'' is an entry (a struct), a struct array or a cell of them.');
+end
+entries = reshape(entries, 1, []);
+out = entries;
+reasons = repmat({''}, 1, numel(entries));
+for k = 1:numel(entries)
+    e = entries{k};
+    if ~isstruct(e) || ~isscalar(e)
+        error('did2:convert:toCanonical:badStatistics', ...
+            'toCanonical: statistic %d is not one struct (%s).', k, class(e));
+    end
+    if given(e, 'count')
+        continue;   % a count is a count: never converted, no unit
+    end
+    if ~given(e, 'source_numeric')
+        if ~given(e, 'numeric')
+            reasons{k} = 'the entry gives no number (no numeric, source_numeric or count)';
+        end
+        continue;   % already canonical: kept as given
+    end
+    src = e.source_numeric;
+    if ~(isnumeric(src) || islogical(src))
+        reasons{k} = 'its source_numeric is not a number';
+        if strcmp(options.OnRefusal, 'error')
+            error('did2:convert:toCanonical:badStatistics', 'toCanonical: statistic %d: %s.', k, reasons{k});
+        end
+        continue;
+    end
+    if ~given(e, 'source_unit')
+        % a unitless statistic: the number as written, no unit
+        e.numeric = double(src);
+        out{k} = e;
+        continue;
+    end
+    quiet = options;
+    quiet.OnRefusal = 'empty';
+    [v, u, c] = convertValue(src, e.source_unit, valueKind, quiet);
+    if isempty(c.factor) && strcmp(c.identifier, 'did2:convert:toCanonical:wrongKind')
+        % registered and convertible, but not to the value kind's unit: the
+        % entry's unit is its own
+        [v, u, c] = convertValue(src, e.source_unit, '', quiet);
+    end
+    if isempty(c.factor)
+        reasons{k} = c.reason;
+        if strcmp(options.OnRefusal, 'error')
+            error(c.identifier, 'toCanonical: statistic %d: %s.', k, c.reason);
+        end
+        continue;
+    end
+    e.numeric = v;
+    e.unit = u;
+    e.source_unit = c.source_unit;
+    out{k} = e;
+end
+end
+
+function tf = given(e, name)
+% E gives NAME (an absent JSON key decodes as [])
+tf = isfield(e, name) && ~isempty(e.(name)) ...
+    && ~(isstruct(e.(name)) && isscalar(e.(name)) && isempty(fieldnames(e.(name))));
 end
 
 % ===================== helpers =============================================

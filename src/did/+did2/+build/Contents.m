@@ -42,7 +42,11 @@
 %                            migrator that writes a document's header itself
 %
 %   Parts of documents
-%     valueCell              a data_type's `value` cells (volts, seconds, count, ...)
+%     valueCell              a data_type's `value` cells (volts, seconds, count, ...),
+%                            with its `aggregate` and `statistics` where the
+%                            schema declares them
+%     statistic              one `statistics` entry of a quantity value (a
+%                            standard deviation, a sample size, ...)
 %     dimension              one axis of a value's array (`dimensions` entry;
 %                            `keys` until did-schema data_body AMENDMENT 6)
 %     covariate              what is known along one or more dimensions

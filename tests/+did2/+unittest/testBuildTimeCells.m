@@ -58,9 +58,14 @@ switch shape
         verifyEqual(testCase, sort(s), sort({'seconds', 'datetime', 'zone'}));
         verifyEqual(testCase, sort(d), sort({'seconds', 'datetime', 'zone'}));
     case 'cells'
-        verifyEqual(testCase, sort(s), ...
-            sort({'seconds', 'source_unit', 'source_numeric', 'approximate', 'tolerance'}), ...
-            'a seconds end is a `time` cell');
+        % [a value carries its statistics] (Jess Haley, 2026-12-27): once
+        % did-schema declares `aggregate` and `statistics` on the `time`
+        % cell (Waltham-Data-Science/did-schema#663), an end that is a time
+        % cell declares them too; the set is exact in either state
+        timeCell = {'seconds', 'source_unit', 'source_numeric', 'approximate', 'tolerance'};
+        verifyTrue(testCase, isequal(sort(s), sort(timeCell)) ...
+            || isequal(sort(s), sort([timeCell, {'aggregate', 'statistics'}])), ...
+            ['a seconds end is a `time` cell; got ' strjoin(s, ', ')]);
         % [three renames finished] (Jess Haley, 2026-12-28): the source text
         % is `source_value` before the rename and `source_text` after; the
         % set is exact under either
