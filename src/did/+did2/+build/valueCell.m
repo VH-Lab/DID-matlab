@@ -77,6 +77,32 @@ function cells = valueCell(typeName, canonical, options)
 %                    by did2.schema.numericShapeFields, from its
 %                    `source_value` or `source_numeric` or its class's
 %                    `canonical` list (did2.schema.classCanonical).
+%     'Aggregate'    a term saying what the value is when it summarises
+%                    several measurements: Arithmetic Mean (NCIT:C53319),
+%                    Median (NCIT:C28007), maximum / minimum observed value
+%                    (STATO:0000151 / STATO:0000150), ... Absent (the
+%                    default) means a single measurement. One for the whole
+%                    value, a series included.
+%     'Statistics'   what is reported alongside the value: one entry, or a
+%                    cell of them, from did2.build.statistic (a standard
+%                    deviation, a standard error, a range, a sample size,
+%                    ...). Each holds one number per reading (one for a
+%                    single value).
+%                    Both follow [a value carries its statistics] (Decided
+%                    by Jess Haley, 2026-12-27, did-schema
+%                    did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#745)
+%                    and are written only where the LOADED schema declares
+%                    `aggregate` / `statistics` on the kind's cell
+%                    (did2.build.cellSlotNames); elsewhere they are refused
+%                    (did2:build:unknownField), never dropped. The entries
+%                    are checked by did2.schema.statisticsProblems
+%                    (did2:build:ruleViolated) and their terms against the
+%                    term registry, as any term the builder writes. The
+%                    same two fields given through 'Fields' are checked the
+%                    same way. They go in the one cell of a series (the new
+%                    shape), or in the one cell of a single reading; with
+%                    several cells (the old shape) they are refused
+%                    (did2:build:badOption).
 %     'SchemaCache'  a did2.schema.cache; default the shared one.
 %   An option the type does not declare (e.g. 'SourceUnit' for count) is an
 %   error, as is any required cell field left unfilled (date.precision).
@@ -97,6 +123,8 @@ arguments
     options.Tolerance = []
     options.Fields = struct([])
     options.Shape (1,:) char = ''
+    options.Aggregate = []
+    options.Statistics = []
     options.SchemaCache = []
 end
 shape = options.Shape;
@@ -210,7 +238,11 @@ if ~isempty(tol)
     end
 end
 
-if isNew && (isCell || isCount)
+oneCell = isNew && (isCell || isCount);
+extra = withStatistics(extra, options.Aggregate, options.Statistics, names, ...
+    typeName, n, oneCell || n == 1);
+
+if oneCell
     cells = fillField(def, seriesCell(canonName, canon, source, unit, approx, tol, extra), ...
         [typeName '.value']);
     return;
@@ -287,6 +319,67 @@ if ~isempty(tol)
     [s, a] = toleranceCell(s, tol(1, :), a, 'Tolerance');
 end
 if ~isempty(a); s.approximate = a; end
+end
+
+function extra = withStatistics(extra, agg, stats, names, typeName, n, oneCell)
+% 'Aggregate' and 'Statistics' into the cell's other fields, checked
+% ([a value carries its statistics], Jess Haley, 2026-12-27)
+given = {};
+if ~isempty(agg); given{end+1} = 'aggregate'; end
+if ~isempty(stats); given{end+1} = 'statistics'; end
+if isempty(given)
+    if isempty(extra) || ~any(isfield(extra, {'aggregate', 'statistics'}))
+        return;   % nothing to check
+    end
+else
+    for f = given
+        if ~any(strcmp(names, f{1}))
+            % the builder writes only what the loaded schema declares
+            error('did2:build:unknownField', ...
+                ['valueCell: the loaded schema declares no "%s" on the "%s" cell ' ...
+                 '(declared: %s), so ''%s'' does not apply. did-schema declares it on ' ...
+                 'the quantity cells ([a value carries its statistics]).'], ...
+                f{1}, typeName, strjoin(names, ', '), [upper(f{1}(1)) f{1}(2:end)]);
+        end
+    end
+    if isempty(extra)
+        extra = struct();
+    elseif ~isscalar(extra)
+        error('did2:build:sizeMismatch', ...
+            'valueCell: with ''Aggregate'' or ''Statistics'', ''Fields'' is one struct.');
+    end
+    if ~isempty(agg)
+        if ischar(agg) || isstring(agg)
+            agg = struct('node', '', 'name', char(agg));   % a name, as fillField reads one
+        end
+        extra.aggregate = agg;
+    end
+    if ~isempty(stats)
+        if isstruct(stats)
+            stats = num2cell(reshape(stats, 1, []));
+        elseif ~iscell(stats)
+            error('did2:build:typeMismatch', ...
+                'valueCell: ''Statistics'' is an entry (did2.build.statistic) or a cell of them.');
+        end
+        extra.statistics = reshape(stats, 1, []);
+    end
+end
+if ~oneCell
+    error('did2:build:badOption', ...
+        ['valueCell: `aggregate` and `statistics` are one for the whole value; a value ' ...
+         'of %d cells (the old shape) has no one cell to hold them.'], n);
+end
+for k = 1:numel(extra)
+    st = [];
+    if isfield(extra(k), 'statistics'); st = extra(k).statistics; end
+    ag = [];
+    if isfield(extra(k), 'aggregate'); ag = extra(k).aggregate; end
+    problems = did2.schema.statisticsProblems(struct('aggregate', {ag}, ...
+        'statistics', {st}), n, [typeName '.value']);
+    if ~isempty(problems)
+        error('did2:build:ruleViolated', 'valueCell: %s', strjoin(problems, ' '));
+    end
+end
 end
 
 function v = one(c, optName)

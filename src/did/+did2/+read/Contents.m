@@ -15,7 +15,8 @@
 %     numeric    - the number a list item states (a covariate, condition,
 %                  method or compression parameter, model_fit coefficient)
 %     canonical  - a value's number(s): a value class's value, logical's
-%                  value, or a whole document's
+%                  value, or a whole document's; with its aggregate and
+%                  statistics
 %     oldNumericForm        - which old-shape form a list item holds
 %     refuseOldNumericShape - the error for a number in the old shape
 %

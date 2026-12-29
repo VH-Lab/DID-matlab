@@ -1781,6 +1781,37 @@ classdef cache < handle
             end
         end
 
+        function n = readingsOf(el, subs, canonNames, shapeKind)
+            % readingsOf - how many readings the value cell EL holds: the
+            %   numbers in its canonical field (the fields CANONNAMES lists,
+            %   else those did2.schema.numericShapeFields marks `series`, a
+            %   count's `count`), else in its source_numeric; 1 for a cell
+            %   embedded elsewhere, whose fields hold one number each; 0 when
+            %   it states no number. A statistic holds one number per reading
+            %   ([a value carries its statistics], Jess Haley, 2026-12-27).
+            n = 0;
+            names = cellfun(@(d) char(d.name), subs, 'UniformOutput', false);
+            isSeries = cellfun(@(d) isfield(d, 'series') && isequal(d.series, true), subs);
+            if strcmp(shapeKind, 'count')
+                canon = {'count'};
+            elseif ~isempty(canonNames)
+                canon = cellstr(canonNames);
+            else
+                canon = setdiff(names(isSeries), {'source_numeric'}, 'stable');
+            end
+            for k = 1:numel(canon)
+                if isfield(el, canon{k}) && ~isempty(el.(canon{k})) ...
+                        && (isnumeric(el.(canon{k})) || islogical(el.(canon{k})))
+                    n = numel(el.(canon{k}));
+                    return;
+                end
+            end
+            if isfield(el, 'source_numeric') && isnumeric(el.source_numeric) ...
+                    && ~isempty(el.source_numeric)
+                n = numel(el.source_numeric);
+            end
+        end
+
         function tf = declaresLogicalBlock(fieldDef)
             % declaresLogicalBlock - true when FIELDDEF (a `value` field
             %   definition) declares the block {logical: boolean} and nothing
@@ -3497,6 +3528,22 @@ classdef cache < handle
                     % block], Jess Haley, 2026-12-16)
                     obj.seriesShape(el, subs, elPath, typeName, numel(elems));
                 end
+                if strict && any(isfield(el, {'aggregate', 'statistics'}))
+                    % [a value carries its statistics] (Decided by Jess
+                    % Haley, 2026-12-27, did-schema
+                    % did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#745):
+                    % one aggregate term; each statistics entry one value
+                    % form, numeric or count, one number per position. Only
+                    % a cell whose class declares the fields gets here with
+                    % them: an undeclared field is refused above
+                    problems = did2.schema.statisticsProblems(el, ...
+                        did2.schema.cache.readingsOf(el, subs, canonNames, shapeKind), ...
+                        elPath, excused);
+                    if ~isempty(problems)
+                        error('did2:validation:quantityShape', '%s (in a %s value cell)', ...
+                            strjoin(problems, ' '), typeName);
+                    end
+                end
             end
         end
 
@@ -3554,8 +3601,14 @@ classdef cache < handle
             if ~any(strcmp(names, 'source_unit'))
                 return;
             end
+            % `aggregate` and `statistics` say what the value is and what is
+            % reported beside it ([a value carries its statistics], Decided
+            % by Jess Haley, 2026-12-27; VH-Lab/DID-matlab#745): neither is a
+            % canonical, so a cell with a source number and an aggregate but
+            % no canonical is still refused
             canon = setdiff(names, {'source_unit', 'source_value', ...
-                'source_numeric', 'approximate', 'tolerance'}, 'stable');
+                'source_numeric', 'approximate', 'tolerance', ...
+                'aggregate', 'statistics'}, 'stable');
             if isempty(canon)
                 return;
             end
