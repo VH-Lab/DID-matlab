@@ -1079,6 +1079,71 @@ kept = ents(cellfun(@(e) isfield(e, 'kept') && e.kept, ents));
 verifyNumElements(testCase, kept, 3, 'two kept in the first commit, one in the second');
 end
 
+function testAReleaseExportCarriesItsKeptInputs(testCase)
+% [every write records its provenance] (Jess Haley, 2026-12-21: "a release
+% exports the log entries of the versions it holds") and [mapping tables
+% travel with the dataset] (2026-12-27): the export writes the release's
+% provenance and a copy of every input a listed version's commit kept
+[db, dir_] = freshDb(testCase);
+f1 = writeBytes(fullfile(dir_, 'map_a.tsv'), uint8('abc'));
+f2 = writeBytes(fullfile(dir_, 'map_b.tsv'), uint8('abc'));
+f3 = writeBytes(fullfile(dir_, 'bytes.bin'), uint8(0:255));
+in = struct('name', {'mice.csv', 'map_a.tsv', 'bytes.bin'}, ...
+    'sha256', {shaEmpty(), shaAbc(), shaBytes()}, 'path', {'/lab/mice.csv', f1, f3}, ...
+    'copy', {false, true, true});
+verifyTrue(testCase, db.commitBatch({demoA('bob', 'b1')}, [], [], ...
+    'Provenance', struct('by', 'tester', 'inputs', in)).committed);
+in2 = struct('name', 'map_b.tsv', 'sha256', shaAbc(), 'path', f2, 'copy', true);
+verifyTrue(testCase, db.commitBatch({demoA('carol', 'c1')}, [], [], ...
+    'Provenance', struct('inputs', in2)).committed);
+db.createRelease('rel1');
+out = fullfile(dir_, 'export1');
+rep = db.exportReleaseProvenance('rel1', out);
+% denominators first
+verifyEqual(testCase, rep.versions, 2);
+verifyEqual(testCase, rep.logged, 2);
+verifyEqual(testCase, rep.commits, 2);
+verifyEqual(testCase, rep.inputs_listed, 4);
+verifyEqual(testCase, rep.inputs_distinct, 3);
+verifyEqual(testCase, rep.inputs_kept, 2, 'the same bytes kept twice are one file');
+verifyEqual(testCase, rep.inputs_not_kept, 1, 'mice.csv was recorded without a copy');
+verifyEqual(testCase, rep.copies_written, 2);
+verifyEqual(testCase, rep.copies_already_there, 0);
+files = dir(fullfile(out, 'inputs'));
+verifyEqual(testCase, sort({files(~[files.isdir]).name}), sort({shaAbc(), shaBytes()}));
+verifyEqual(testCase, readBytes(fullfile(out, 'inputs', shaAbc())), uint8('abc'));
+verifyEqual(testCase, readBytes(fullfile(out, 'inputs', shaBytes())), uint8(0:255));
+j = jsondecode(fileread(rep.provenance_file));
+verifyEqual(testCase, j.release, 'rel1');
+verifyEqual(testCase, j.versions, 2);
+verifyNumElements(testCase, j.commits, 2);
+verifyNotEmpty(testCase, fieldnames(j.prov.used), 'the PROV summary is in the file');
+% written once: a second export into the same folder is refused
+verifyError(testCase, @() db.exportReleaseProvenance('rel1', out), ...
+    'did2:database:exportExists');
+% a copy already in the folder with the same bytes is left as it is
+out2 = fullfile(dir_, 'export2');
+mkdir(fullfile(out2, 'inputs'));
+writeBytes(fullfile(out2, 'inputs', shaAbc()), uint8('abc'));
+rep2 = db.exportReleaseProvenance('rel1', out2);
+verifyEqual(testCase, rep2.copies_already_there, 1);
+verifyEqual(testCase, rep2.copies_written, 1);
+% one with other bytes under that name refuses, and nothing is written
+out3 = fullfile(dir_, 'export3');
+mkdir(fullfile(out3, 'inputs'));
+writeBytes(fullfile(out3, 'inputs', shaAbc()), uint8('xyz'));
+verifyError(testCase, @() db.exportReleaseProvenance('rel1', out3), ...
+    'did2:database:exportDiffers');
+verifyFalse(testCase, isfile(fullfile(out3, 'provenance.json')));
+verifyFalse(testCase, isfile(fullfile(out3, 'inputs', shaBytes())));
+% a kept copy missing from the input store refuses, and nothing is written
+delete(db.inputPath(shaBytes()));
+out4 = fullfile(dir_, 'export4');
+verifyError(testCase, @() db.exportReleaseProvenance('rel1', out4), ...
+    'did2:database:inputNotHere');
+verifyFalse(testCase, isfolder(out4));
+end
+
 function testAnInputHashMismatchRefusesAndWritesNothing(testCase)
 [db, dir_] = freshDb(testCase);
 a = demoA('alice', 'a1');
