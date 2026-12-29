@@ -575,11 +575,13 @@ verifyEqual(testCase, sort(depVals(src{1}, 'owner_id')), sort(cellfun(@(o) char(
     'the source file is owned by the epoch''s recording observation');
 verifyTrue(testCase, contains(char(did2.document.blockOf(src{1}, 'data_body').notes), 'ingested'), ...
     'the notes say the epoch was ingested');
-% no manifest: the epochfiles_ingested retires
+% no manifest is written. This epoch file list is kept whole for a guard of
+% its own, as before (it is no retire candidate: none was renamed before
+% either); its file is a body all the same, as the files of a kept list are
 verifyEmpty(testCase, bodiesOfClass(out, 'ingestion_manifest'), 'no ingestion_manifest is written');
-verifyEmpty(testCase, docById(out, 'ing_i'), 'the epochfiles_ingested retires');
+verifyNotEmpty(testCase, docById(out, 'ing_i'), 'the epochfiles_ingested is kept whole');
 verifyEqual(testCase, [rep.epochfiles_retire_candidates, rep.epochfiles_retired, ...
-    rep.manifests_renamed], [1 1 0]);
+    rep.manifests_renamed], [0 0 0]);
 bodies = allBodies(~byLoc);
 verifyEqual(testCase, numel(bodies), 2, 'the archive''s bodies are unchanged');
 for i = 1:numel(bodies)

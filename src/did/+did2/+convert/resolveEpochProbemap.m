@@ -4609,7 +4609,13 @@ for p = 1:numel(plans)
         out{end+1} = survived(pl.ids{j}); %#ok<AGROW>
     end
     report.stimulus_log_to_presentation = report.stimulus_log_to_presentation + 1;
-    report.stimulus_log_bodies = report.stimulus_log_bodies + numel(pl.ids);
+    % the log's own bodies: pl.ids also holds the epoch's source-file bodies
+    % ([ingested epochs keep their source files]), counted by sourceFileBodies
+    nSourceBodies = 0;
+    for e = 1:numel(pl.sources)
+        nSourceBodies = nSourceBodies + numel(pl.sources(e).ids);
+    end
+    report.stimulus_log_bodies = report.stimulus_log_bodies + numel(pl.ids) - nSourceBodies;
     for c = 1:numel(pl.clocks)
         if ~isKey(clockHasSurvivor, pl.clocks{c})
             clockHasSurvivor(pl.clocks{c}) = true;
