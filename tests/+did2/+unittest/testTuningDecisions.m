@@ -338,8 +338,10 @@ for V = {'RB', 'RBN', 'RBNS'}
     G = blk.(['relative_max_gain_' V{1}]);
     for j = 1:nSF
         verifyNamedFit(testCase, e{j}, 'EMPTY:0000416', want.(V{1}), P(:, j), held.(V{1}), true);
-        verifyEqual(testCase, e{j}.sensitivity(:), S(:, j), sprintf('%s fit %d', V{1}, j));
-        verifyEqual(testCase, e{j}.relative_max_gain, G(j), sprintf('%s fit %d', V{1}, j));
+        % the metrics where the schema declares them ([the shared fit entry])
+        met = did2.unittest.helpers.contrastFitMetrics(e{j});
+        verifyEqual(testCase, met.sensitivity(:), S(:, j), sprintf('%s fit %d', V{1}, j));
+        verifyEqual(testCase, met.relative_max_gain, G(j), sprintf('%s fit %d', V{1}, j));
     end
 end
 r = did2.convert.roundtrip.check(v1, out.migrated);

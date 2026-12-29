@@ -5647,16 +5647,18 @@ rbFits = mfc(strcmp(held, 'n=1;s=1'));
 verifyEqual(testCase, numel(rbFits), 4);
 verifyEqual(testCase, nnz(strcmp(held, '')), 4);   % rbns
 verifyEqual(testCase, nnz(strcmp(held, 's=1')), 0);   % no rbn
-hmFit = halfMaximumNameJ('model_fit');
 sens = [10 20 15 5];
 c50s = [0.2 0.3 0.4 0.5];
 P = [12 13 14 15; 0.25 0.26 0.27 0.28];
 for j = 1:4
     rb = rbFits{j};
-    verifyEqual(testCase, rb.sensitivity, sens(j));       % metric rides INSIDE its fit
+    % the metrics where the schema declares them: flat, or under `metrics`
+    % ([the shared fit entry], Jess Haley, 2026-12-29)
+    [met, hmFit] = did2.unittest.helpers.contrastFitMetrics(rb);
+    verifyEqual(testCase, met.sensitivity, sens(j));       % metric rides INSIDE its fit
     % [one spelling for the half-maximum point] (Jess Haley, 2026-11-10): the name
     % the loaded schema declares, half_maximum_below once did-schema renames c50
-    verifyEqual(testCase, rb.(hmFit), c50s(j));
+    verifyEqual(testCase, met.(hmFit), c50s(j));
     co = rb.coefficients;
     if iscell(co); co = [co{:}]; end
     verifyEqual(testCase, arrayfun(@fitSymbolT, co, 'UniformOutput', false), {'Rm', 'c50'});
