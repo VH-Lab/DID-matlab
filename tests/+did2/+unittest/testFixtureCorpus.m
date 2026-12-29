@@ -1784,6 +1784,10 @@ result = did2.convert.resolveValidIntervals(result, ...
 % above, for the identical reason.
 result = did2.convert.resolveClockAlignment(result, ...
     'Validate', validate, 'TargetVersion', 'did_v2');
+% [a calculation's time is its data's extent] (Jess Haley, 2026-12-27): in
+% the SAME ORDER as runCorpusDiscovery and testCorpusPRED. CALLED BARE.
+result = did2.convert.resolveCalculationTimes(result, ...
+    'Validate', validate, 'TargetVersion', 'did_v2');
 % [an unnamed probe stays carried as v1] (Jess Haley, 2026-12-20): last, as
 % in runCorpusDiscovery and testCorpusPRED; an unnamed entity is placed by a
 % `participates in` from its v1 session instead of carried where it can be

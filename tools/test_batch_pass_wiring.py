@@ -165,6 +165,15 @@ NO_REPORT_YET = {}
 # Seven real counters that reached the artifact and stopped there. The debt
 # list shrank; it did not get a longer set of excuses.
 NOT_RENDERED_YET = {
+    "calculation_time_fold": {
+        # reframed_ids, not_found_ids ([a calculation's time is its data's
+        #     extent], Jess Haley, 2026-12-27) -- NOT COUNTERS: the ids (at
+        #     most 50) of the calculations re-framed and of those listed.
+        #     Their counts are rendered as `reframed` and `not_found`; a
+        #     rollup cannot sum ids, which are read from the artifact.
+        "reframed_ids",
+        "not_found_ids",
+    },
     "unnamed_entity_carry": {
         # carried_entity_ids, carry_row ([an unnamed probe stays carried as
         #     v1], Jess Haley, 2026-12-20) -- NOT COUNTERS: the ids behind
