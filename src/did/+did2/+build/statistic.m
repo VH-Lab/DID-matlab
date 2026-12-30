@@ -32,6 +32,25 @@ function e = statistic(variable, options)
 %     'Tolerance'      [minus plus] in 'Unit', for the whole entry
 %   Either form:
 %     'Approximate'    logical, for the whole entry
+%     'Conditions'     what the statistic is qualified by: one entry, a struct
+%                      array, or a cell of entries, each in the shared
+%                      condition-entry shape of T6 (the shape a statement's
+%                      `conditions` take: build each with did2.build.condition,
+%                      join several with did2.build.list). A confidence limit's
+%                      level is one: Decided by Jess Haley, 2026-12-29 [a
+%                      confidence interval is two entries], did-schema
+%                      docs/plans/did_v2_go_forward_class_audit.md: an
+%                      interval is two entries, lower confidence limit
+%                      (STATO:0000315) and upper confidence limit
+%                      (STATO:0000314), and the interval's level (95%, ...) is
+%                      a condition on each limit (VH-Lab/DID-matlab#770).
+%                      Written as `conditions` on the entry; did2.build.valueCell
+%                      writes it only where the LOADED schema declares
+%                      `conditions` on the statistics entry, and refuses it
+%                      elsewhere as any undeclared field (did2:build:unknownField),
+%                      never dropping it. Each condition is checked there by
+%                      did2.schema.statisticsProblems: a `variable`, exactly
+%                      one value form, ONE value, a variable at most once.
 %
 %   The numbers are written as given: convert first with
 %   did2.convert.toCanonical(..., 'Statistics', ...), which converts an entry
@@ -49,13 +68,17 @@ function e = statistic(variable, options)
 %         'Numeric', 0.002, 'Unit', did2.build.term('om:volt', 'volt'), ...
 %         'SourceNumeric', 2, 'SourceUnit', did2.build.term('om:millivolt', 'millivolt'));
 %     n = did2.build.statistic(did2.build.term('STATO:0000088', 'sample size'), 'Count', 12);
+%     level = did2.build.condition(did2.build.term('STATO:0000561', 'confidence level'), ...
+%         'Value', 0.95);
+%     lo = did2.build.statistic(did2.build.term('STATO:0000315', 'lower confidence limit'), ...
+%         'Numeric', 0.010, 'Unit', did2.build.term('om:volt', 'volt'), 'Conditions', level);
 %     v = did2.build.valueCell('voltage', 0.012, 'SourceValue', 12, ...
 %         'SourceUnit', did2.build.term('om:millivolt', 'millivolt'), ...
 %         'Aggregate', did2.build.term('NCIT:C53319', 'Arithmetic Mean'), ...
 %         'Statistics', {sd, n});
 %
-%   See also did2.build.valueCell, did2.convert.toCanonical,
-%   did2.schema.statisticsProblems.
+%   See also did2.build.valueCell, did2.build.condition, did2.build.list,
+%   did2.convert.toCanonical, did2.schema.statisticsProblems.
 
 arguments
     variable
@@ -66,6 +89,7 @@ arguments
     options.SourceUnit = []
     options.Approximate = []
     options.Tolerance = []
+    options.Conditions = []
 end
 if isempty(variable) || iscell(variable) || (isstruct(variable) && ~isscalar(variable)) ...
         || (isstring(variable) && ~isscalar(variable))
@@ -123,5 +147,15 @@ if ~isempty(options.Approximate)
         error('did2:build:typeMismatch', 'statistic: ''Approximate'' is one true/false.');
     end
     e.approximate = logical(a);
+end
+if ~isempty(options.Conditions)
+    c = options.Conditions;
+    if ~(isstruct(c) || (iscell(c) && all(cellfun(@(x) isstruct(x) && isscalar(x), c(:)))))
+        error('did2:build:typeMismatch', ...
+            ['statistic: ''Conditions'' is a condition entry (did2.build.condition), ' ...
+             'a struct array of them, or a cell of them.']);
+    end
+    % one 1xN struct array, as a statement's conditions (did2.build.list)
+    e.conditions = did2.build.list(c);
 end
 end
