@@ -41,6 +41,16 @@ function f = fitEntry(model, options)
 %         'Coefficients', {'amplitude', 12.1; 'preferred direction', 90}, ...
 %         'Goodness', struct('r2', 0.91));
 %
+%   A coefficient may carry `statistics` where the loaded schema declares
+%   them (did-schema value/model_fit.json `coefficients.statistics`: a
+%   standard error, a sample size, a confidence limit with its level as a
+%   condition, each built with did2.build.statistic): give 'Coefficients' as
+%   a struct array with a `statistics` field. Each coefficient's statistics
+%   are checked by did2.schema.entryStatisticsProblems, the rules a value
+%   cell's statistics are checked by (did2.schema.statisticsProblems;
+%   did2:build:ruleViolated): one value form, numeric or count, one number
+%   per number of the coefficient, and the conditions' shape where declared.
+%
 %   'Shape' 'old' or 'new' (default did2.build.numericShape(), 'new' since
 %   step 2 of did-schema did_v2_numeric_shape_plan.md [one shape for measured
 %   numbers]): 'new' writes each coefficient {variable, value} as the list
@@ -101,6 +111,48 @@ end
 if ~isempty(options.Metrics);    s.metrics = options.Metrics;         end
 if ~isempty(options.SampledFit); s.sampled_fit = options.SampledFit;  end
 f = did2.build.composite(className, fieldPath, s, 'SchemaCache', options.SchemaCache);
+checkCoefficientStatistics(f, cache, className, fieldPath);
+end
+
+function checkCoefficientStatistics(f, cache, className, fieldPath)
+% Each written coefficient's `statistics`, checked by the rules a value
+% cell's statistics are ([a value carries its statistics], Decided by Jess
+% Haley, 2026-12-27, did-schema did_v2_go_forward_class_audit.md: "Fit
+% coefficients take the same `statistics`"; Waltham-Data-Science/did-schema#663),
+% with the coefficient's declaration, so a confidence limit's `conditions`
+% are checked where the schema declares them ([a confidence interval is two
+% entries], 2026-12-29). Only where the loaded schema declares
+% `coefficients.statistics`; elsewhere a coefficient's `statistics` is an
+% undeclared field and did2.build.composite has already refused it
+% (did2:build:unknownField). A fit with no coefficient statistics is
+% unchanged.
+if ~isstruct(f) || isempty(f) || ~isfield(f, 'coefficients')
+    return;
+end
+d = did2.build.declaredField(className, [fieldPath '.coefficients'], 'SchemaCache', cache);
+if ~d.declared || ~any(strcmp(d.names, 'statistics'))
+    return;
+end
+problems = {};
+for j = 1:numel(f)
+    c = f(j).coefficients;
+    if isstruct(c)
+        c = num2cell(reshape(c, 1, []));
+    elseif ~iscell(c)
+        continue;
+    end
+    for k = 1:numel(c)
+        where = sprintf('%s.%s.coefficients(%d)', className, fieldPath, k);
+        if numel(f) > 1
+            where = sprintf('%s.%s(%d).coefficients(%d)', className, fieldPath, j, k);
+        end
+        problems = [problems, did2.schema.entryStatisticsProblems(c{k}, d.fields, ...
+            where, {})]; %#ok<AGROW>
+    end
+end
+if ~isempty(problems)
+    error('did2:build:ruleViolated', 'fitEntry: %s', strjoin(problems, ' '));
+end
 end
 
 function t = defaultTarget(c)
