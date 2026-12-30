@@ -433,9 +433,17 @@ verifyTrue(testCase, any(contains(r.failures(1).lost_values, 'someone else')), .
 end
 
 function testAnIngestedManifestRoundTripsThroughItsDecomposition(testCase)
-% resolveEpochProbemap renames the manifest to an ingestion_manifest and
-% decomposes its probe map into statements no source became; the inverse reads
-% them from the whole batch
+% resolveEpochProbemap decomposes the epoch file list's probe map into
+% statements no source became; the inverse reads them from the whole batch.
+% UPDATED 2026-12-29 for [ingested epochs keep their source files] (Jess
+% Haley, 2026-12-29, did-schema docs/plans/did_v2_go_forward_class_audit.md):
+% the list was renamed to an ingestion_manifest, which kept its id; no
+% manifest is written now. The list RETIRES, its file a by-location body of
+% the epoch, and the round trip rebuilds it from the documents the pass
+% recorded it became (that body, the epoch, the rig device) and the batch:
+% it is COMPARED (not counted CHANGED BY A BATCH PASS) and round trips,
+% and its id is released, not lost (Proposed, not decided: [a rebuilt
+% document may lose its id] applied to epochfiles_ingested).
 prev = did2.schema.cache.strictMode('TermRegistry', false);
 testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 sid = '41268b6f5c6a3d4e_00000000000000b2';
@@ -450,11 +458,42 @@ result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies),
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
-verifyEqual(testCase, rep.manifests_renamed, 1, 'the manifest is renamed');
+verifyEqual(testCase, [rep.manifests_renamed, rep.epochfiles_retired], [0 1], ...
+    'no manifest is written; the list retires');
 r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 verifyFalse(testCase, isfield(r.changed_by_class, 'epochfiles_ingested'), describe(r));
 verifyFalse(testCase, isfield(r.no_inverse_by_class, 'epochfiles_ingested'), describe(r));
 verifyFalse(testCase, isfield(r.failures_by_class, 'epochfiles_ingested'), describe(r));
+verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, 'epochfiles_ingested'), ...
+    ['the retired list was not compared: ' describe(r)]);
+verifyEqual(testCase, r.compared_after_batch_pass_by_class.epochfiles_ingested, 1);
+verifyTrue(testCase, isfield(r.ids_released_by_class, 'epochfiles_ingested'), describe(r));
+verifyEqual(testCase, r.ids_lost, 0, describe(r));
+end
+
+function testARetiredListWhoseFileIsChangedDoesNotRoundTrip(testCase)
+% CONTROL for the test above: the rebuilt list's files are read from the
+% by-location bodies, so a v1 list naming another file than its body records
+% fails the comparison (the round trip does not just echo the v1 list)
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+sid = '41268b6f5c6a3d4e_00000000000000b9';
+bodies = {sessionV1('wb_x_sess_doc', sid), subjectV1('wb_x_spec', sid, 'L'), ...
+    elementV1('wb_x_probe', sid, 'p', 1, 'n-trode', 'wb_x_spec'), ...
+    daqsystemV1('wb_x_daq', sid, 'intan1', 'wb_x_nav'), ...
+    manifestV1('wb_x_efi', sid, 't0001', 'wb_x_nav', ...
+        sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
+        'p\t1\tn-trode\tintan1:ai27-28,45;di0-2\tL\n']))};
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
+result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
+[result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
+    'TargetVersion', 'did_v2');
+assertEqual(testCase, rep.epochfiles_retired, 1, 'premise: the list retires');
+k = find(cellfun(@(b) strcmp(b.document_class.class_name, 'epochfiles_ingested'), bodies));
+bodies{k}.epochfiles_ingested.files{2} = '/data/t0001/another.rhd';
+r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
+verifyTrue(testCase, isfield(r.failures_by_class, 'epochfiles_ingested'), describe(r));
 end
 
 function testASessionDocumentIdIsAnAcceptedLoss(testCase)
@@ -824,6 +863,7 @@ testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
 sid = ['41268b6f5c6a3d4e_00000000000000' tail];
 bodies = {sessionV1([stem '_sess'], sid), subjectV1([stem '_spec'], sid, 'L'), ...
     elementV1([stem '_stim'], sid, 'vis', 1, 'stimulator', [stem '_spec']), ...
+    elementV1([stem '_rec'], sid, 'cortex', 1, 'n-trode', [stem '_spec']), ...
     daqsystemV1([stem '_daq'], sid, 'vis', [stem '_nav']), ...
     manifestV1([stem '_efi'], sid, 't0001', [stem '_nav'], ...
         sprintf(['name\treference\ttype\tdevicestring\tsubjectstring\n' ...
@@ -831,14 +871,21 @@ bodies = {sessionV1([stem '_sess'], sid), subjectV1([stem '_spec'], sid, 'L'), .
         'vis\t1\tstimulator\tvis:mk2\tL\n' ...
         'vis\t1\tstimulator\tvis:mk3\tL\n' ...
         'vis\t1\tstimulator\tvis:e1\tL\n' ...
-        'vis\t1\tstimulator\tvis:md1\tL\n']))};
+        'vis\t1\tstimulator\tvis:md1\tL\n' ...
+        'cortex\t1\tn-trode\tvis:ai1-4\tL\n']))};
+% UPDATED 2026-12-29 ([ingested epochs keep their source files], Jess Haley,
+% 2026-12-29): a recording row is added. The list's file is a by-location
+% body of a statement of the epoch, so the list retires and its probe map is
+% rebuilt from the batch; with only the stimulator (no presentation), no
+% statement would own the file and the list would be kept whole as v1
+% (retire_kept_files_not_carried), which these tests do not test.
 bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
 result = did2.convert.v1_to_v2(did2.unittest.helpers.withStatedRigParts(bodies), 'Validate', false, 'TargetVersion', 'did_v2');
 result = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
 [result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
     'TargetVersion', 'did_v2');
-assert(rep.manifests_renamed == 1 && rep.wiring_several_rows_merged == 1, ...
-    'premise: the five rows merged and the manifest was renamed');
+assert(rep.epochfiles_retired == 1 && rep.wiring_several_rows_merged == 1, ...
+    'premise: the five rows merged and the list retired');
 end
 
 function testARetiredIngestedArchiveIsComparedOnTheBodiesItBecame(testCase)
@@ -1106,12 +1153,36 @@ end
 verifyEqual(testCase, sort(cellfun(@(b) char(did2.document.blockOf(b, 'data_body').(did2.schema.renamedField('data_body', 'filename'))), logs, ...
     'UniformOutput', false)), {'channel_list.bin', 'evmktx_group1_seg.nbf_#'});
 verifyEmpty(testCase, result.quarantine);
+% [ingested epochs keep their source files] (Jess Haley, 2026-12-29): the
+% stimulus system's original file of the epoch (its epochfiles_ingested's
+% one path) is a by-location body of the same presentation, beside its log;
+% the epochfiles_ingested retires, and no ingestion_manifest is written
+verifyEqual(testCase, rep.source_files_inspected, 1, 'denominator: the list''s one path');
+verifyEqual(testCase, rep.source_file_bodies_by_presentation, 1);
+src = {};
+for k = 1:numel(docs)
+    d = docs{k};
+    if strcmp(char(d.document_class.class_name), 'opaque_body') && isfield(d, 'files') ...
+            && strcmp(char(d.files.file_info(1).locations(1).location_type), 'file')
+        src{end+1} = d; %#ok<AGROW>
+    end
+end
+assertNumElements(testCase, src, 1, 'one body records the original file by location');
+verifyEqual(testCase, char(src{1}.files.file_info(1).locations(1).location), '/data/t0001/a.rhd');
+verifyEqual(testCase, ownerIdsOf(src{1}), {'wb_sl_pres1'}, 'the presentation owns it');
+verifyFalse(testCase, any(strcmp(cellfun(@(d) char(d.document_class.class_name), docs, ...
+    'UniformOutput', false), 'ingestion_manifest')), 'no ingestion_manifest is written');
+verifyFalse(testCase, any(strcmp(ids, 'wb_sl_efi')), 'the epochfiles_ingested retires');
+verifyEqual(testCase, rep.epochfiles_retired, 1);
 r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(bodies), result);
 cls = 'daqreader_mfdaq_epochdata_ingested';
 verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, cls), describe(r));
 verifyEmpty(testCase, archiveFailure(r, 'wb_sl_arc'), ...
     ['the archive is rebuilt from its presentation''s bodies: ' describe(r)]);
 verifyFalse(testCase, isfield(r.failures_by_class, 'stimulus_presentation'), describe(r));
+% the retired list is rebuilt from its body, its epoch, its rig and the batch
+verifyTrue(testCase, isfield(r.compared_after_batch_pass_by_class, 'epochfiles_ingested'), describe(r));
+verifyFalse(testCase, isfield(r.failures_by_class, 'epochfiles_ingested'), describe(r));
 end
 
 function testAStimulusLogWithNoPresentationIsCarriedAsV1CitingCarry222(testCase)

@@ -343,6 +343,14 @@ ctx.not_migrated_decision = notMigratedDecisions(result);
 ctx.context_session_references = did2.convert.sessionReferences('index', options.SessionContext);
 passBody = passthroughBodies(result);
 passOutputs = batchPassOutputs(result);
+% [ingested epochs keep their source files] (Jess Haley, 2026-12-29): the
+% epochfiles_ingested did2.convert.resolveEpochProbemap RETIRED, by v1 id,
+% with what it recorded each became; the manifest each would have been is
+% read back from those documents into the batch index, for the inverses
+% that read an epoch's manifest (syncrule_mapping, the stimulus log clocks of
+% daqreader_mfdaq_epochdata_ingested)
+retiredOutputs = retiredEpochFiles(result);
+ctx = withRetiredManifests(ctx, retiredOutputs, finalIds, finalBodies);
 
 report = struct('sources_inspected', numel(bodies), 'final_documents', numel(final), ...
     'sources_quarantined', 0, 'sources_resolved_by_batch_pass', 0, ...
@@ -470,6 +478,13 @@ for r = 1:numel(rows)
                 uidIndexBuilt = true;
             end
             located = locatedAfterPass(cls, v1, uidIndex);
+            if strcmp(cls, 'epochfiles_ingested') && isKey(retiredOutputs, row.id)
+                % a RETIRED epochfiles_ingested: the documents the pass
+                % recorded it became, and its epoch and rig device
+                rec = retiredOutputs(row.id);
+                [inBatch, at] = ismember([rec.output_ids, rec.context_ids], finalIds);
+                located = at(inBatch);
+            end
         end
         if ~any(strcmp(cls, BATCH_PASS_INVERSES())) || (~any(present) && isempty(located))
             report.sources_changed_by_batch_pass = report.sources_changed_by_batch_pass + 1;
@@ -644,7 +659,8 @@ function c = BATCH_PASS_INVERSES()
 % the classes whose inverse reads, from the whole batch, what a batch pass did
 % to their documents (AN INVERSE FOR A BATCH PASS, above)
 c = {'element', ...   % the subject is on resolveEpochProbemap's observations; roundtrip.element
-    'daqreader_mfdaq_epochdata_ingested'};   % resolveEpochProbemap retires the archive
+    'daqreader_mfdaq_epochdata_ingested', ...   % resolveEpochProbemap retires the archive
+    'epochfiles_ingested'};   % resolveEpochProbemap retires it ([ingested epochs keep their source files])
 end
 
 function idx = locatedAfterPass(cls, v1, uidIndex)
@@ -1553,7 +1569,63 @@ function c = RELEASED_ID_CLASSES()
 %                         may lose its id] unless something links to it"
 %                         (did2.convert.resolveEpochProbemap retires it only
 %                         then)
-c = {'dataset_session_info', 'daqreader_mfdaq_epochdata_ingested'};
+%   epochfiles_ingested  Proposed (not decided): [a rebuilt document may
+%                         lose its id] applied to it. Since [ingested epochs
+%                         keep their source files] (Jess Haley, 2026-12-29)
+%                         resolveEpochProbemap writes no ingestion_manifest
+%                         (the document that held this id until then); a
+%                         retired one is rebuilt from its epoch, its rows'
+%                         statements and wirings, and the by-location bodies
+%                         of its files (roundtrip.epochfiles_ingested, THE
+%                         RETIRED SOURCE). One kept whole keeps its id.
+c = {'dataset_session_info', 'daqreader_mfdaq_epochdata_ingested', 'epochfiles_ingested'};
+end
+
+function m = retiredEpochFiles(result)
+% v1 id -> {output_ids, context_ids} of each epochfiles_ingested
+% did2.convert.resolveEpochProbemap retired (its RESULT.batch_pass_outputs
+% rows, pass 'did2.convert.resolveEpochProbemap'; retireDecision)
+m = containers.Map('KeyType', 'char', 'ValueType', 'any');
+if ~isfield(result, 'batch_pass_outputs') || ~isstruct(result.batch_pass_outputs)
+    return;
+end
+for k = 1:numel(result.batch_pass_outputs)
+    r = result.batch_pass_outputs(k);
+    if isempty(r.id) || ~strcmp(char(r.pass), 'did2.convert.resolveEpochProbemap')
+        continue;
+    end
+    o = r.output_ids;
+    if ischar(o); o = {o}; end
+    c = r.context_ids;
+    if ischar(c); c = {c}; end
+    m(char(r.id)) = struct('output_ids', {reshape(o, 1, [])}, ...
+        'context_ids', {reshape(c, 1, [])});
+end
+end
+
+function ctx = withRetiredManifests(ctx, retired, finalIds, finalBodies)
+% CTX with, for each retired epochfiles_ingested, the manifest it would have
+% been (private/retiredManifest) appended to ctx.docs and indexed by its edges
+% in ctx.referrers, as batchContext indexes a stored document. Not added to
+% ctx.byId (it has no id) and never written anywhere.
+ids = retired.keys;
+for i = 1:numel(ids)
+    rec = retired(ids{i});
+    [inBatch, at] = ismember([rec.output_ids, rec.context_ids], finalIds);
+    [m, ~, ~, ~] = retiredManifest(finalBodies(at(inBatch)));
+    if isempty(m); continue; end
+    ctx.docs{end+1} = m;
+    pos = numel(ctx.docs);
+    for e = {'acquisition_system_id', 'epoch_id'}
+        for t = edgeIds(m, e{1})
+            if isKey(ctx.referrers, t{1})
+                ctx.referrers(t{1}) = [ctx.referrers(t{1}), pos];
+            else
+                ctx.referrers(t{1}) = pos;
+            end
+        end
+    end
+end
 end
 
 function reloadBatchIndexes(bodies)

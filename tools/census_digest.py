@@ -678,7 +678,7 @@ POST_PASSES = [
         ("stimulator_manipulations_kept_no_wiring", "  manipulation kept: the row has no wiring relation"),
         ("stimulator_manipulations_kept_other_subject", "  manipulation kept: the row names another subject than its element's"),
         ("stimulator_manipulations_not_written_row_carried", "  no manipulation: the row's v1 epochfiles_ingested is carried whole and holds it"),
-        ("stimulator_manipulations_withheld_manifest_kept", "  manipulation withheld: the row's manifest failed validation, so its v1 document is carried"),
+        ("stimulator_manipulations_withheld_manifest_kept", "  manipulation withheld: the row's v1 document is kept whole (a file on no surviving body), so it holds the row"),
         ("instrument_resolved", "  with an instrument_id edge (probe resolved)"),
         ("instrument_omitted", "  instrument_id OMITTED (probe unresolved; edge optional)"),
         # device half (increment 2): the devicestring -> acq system + channels.
@@ -692,11 +692,25 @@ POST_PASSES = [
         ("session30_anchors_removed", "  #30 session anchors removed (now unreferenced)"),
         ("retire_skipped_ambiguous", "  retire SKIPPED: >1 #30 obs of the same triple"),
         ("retire_no_match", "  no #30 obs matched the probe's (subject, instrument, class)"),
-        # rename-thin (increment 3): epochfiles_ingested -> ingestion_manifest.
-        ("manifests_renamed", "ingestion_manifests renamed (epochfiles_ingested consumed)"),
+        # [ingested epochs keep their source files] (Jess Haley, 2026-12-29): no
+        # ingestion_manifest is written; an epochfiles_ingested whose rows all have
+        # a home retires once its original files are by-location bodies of its epoch.
+        ("manifests_renamed", "ingestion_manifests written (0 since 2026-12-29: none is written)"),
+        ("epochfiles_retire_candidates", "epochfiles_ingested whose every probe-map row has a home (retire candidates)"),
+        ("epochfiles_retired", "  RETIRED: every original file on a surviving by-location body of its epoch"),
+        ("retire_kept_files_not_carried", "  kept whole: an original file is on no surviving body (carry-190)"),
+        ("retire_kept_nothing_made", "  kept whole: no file listed and no statement of its rows survives (carry-190)"),
+        ("source_files_inspected", "original files of ingested epochs inspected ([ingested epochs keep their source files])"),
+        ("ingested_epochs_source_files", "  ingested epochs given by-location bodies of their original files"),
+        ("ingested_source_file_bodies", "  by-location bodies of ingested epochs' original files made"),
+        ("source_file_bodies_by_presentation", "    of these, owned by the epoch's stimulus presentation"),
+        ("source_file_bodies_role_recorded", "    placed under a recorded-signals rig file kind"),
+        ("source_file_bodies_role_probe_map", "    placed under a probe-map rig file kind"),
+        ("source_file_bodies_role_other", "    placed under a rig file kind of another role"),
+        ("source_file_bodies_role_not_placed", "    placed under no single rig file kind (extension guess)"),
         ("rename_skipped_no_filenavigator", "  rename SKIPPED: no filenavigator_id (tombstone kept)"),
         ("rename_skipped_no_epoch", "  rename SKIPPED: no resolved epoch (tombstone kept)"),
-        ("rename_quarantined", "  rename QUARANTINED (tombstone kept, integrity fallback)"),
+        ("rename_quarantined", "  manifest QUARANTINED (0 since 2026-12-29: no manifest is written)"),
         # did-schema #88 (#73 item 39): no serialized probemap on the manifest,
         # so a document with ANY row that did not decompose keeps its tombstone.
         ("rename_skipped_rows_without_home", "  rename SKIPPED: a probemap row has no home (tombstone kept)"),

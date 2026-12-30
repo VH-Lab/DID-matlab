@@ -1,6 +1,15 @@
 function bodies = epochfiles_ingested(preBody)
 %EPOCHFILES_INGESTED Brainstorm-J migrator: DELIBERATE GUARDED PASSTHROUGH.
 %
+%   SINCE 2026-12-29 NO STAGE WRITES `ingestion_manifest`. Decided by Jess
+%   Haley, 2026-12-29 [ingested epochs keep their source files] (did-schema
+%   docs/plans/did_v2_go_forward_class_audit.md), with [files belong to the
+%   data they hold] (2026-12-27: "`ingestion_manifest` retires"): the batch
+%   pass did2.convert.resolveEpochProbemap decomposes the probe map, makes
+%   every original file a by-location body of the epoch, and then RETIRES
+%   this document (or keeps it whole, carry-190). The rename described below
+%   is history: it was the batch pass's until that date, never this one's.
+%
 %   The signed model (#60, V_eta_epoch_plan.md, TEAM-SIGN-OFF [epoch] 2026-08-08)
 %   renames this class to `ingestion_manifest`:
 %
