@@ -3338,6 +3338,13 @@ verifyEqual(testCase, rep.wiring_rig_setups, 2, 'the denominator: the rig''s set
 verifyEqual(testCase, rep.wiring_setup_epochs, 4, 'four epochs of the rig');
 verifyEqual(testCase, rep.wiring_setups_multi_epoch, 2, 'both setups held in 2+ epochs');
 verifyEqual(testCase, rep.wiring_setup_epochs_shared, 4, 'the epochs those setups hold');
+% the census counters on the REAL emitted epochs, groups and memberships
+% (epochMint, then this pass): the epoch index is not empty, and the output's
+% groups and epoch memberships match what was minted (run 52772209320 read 0)
+cc = did2.unittest.helpers.censusCounters(out.migrated, out);
+verifyGreaterThanOrEqual(testCase, cc.epoch_entities_indexed, 4, 'the four epochs are indexed');
+verifyEqual(testCase, cc.epoch_groups.after.epoch_groups_in_output, 2);
+verifyEqual(testCase, cc.epoch_groups.after.epoch_memberships_in_output, 4);
 verifyEqual(testCase, rep.wiring_epoch_groups_minted, 2);
 verifyEqual(testCase, rep.wiring_group_memberships, 4);
 verifyEqual(testCase, rep.wiring_relations_per_setup, 1, 'p is held across the rewiring');

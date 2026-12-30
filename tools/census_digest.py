@@ -6514,6 +6514,10 @@ def render_census_counters(r, out):
          cc.get("documents_count_failed", "?")))
     if cc.get("documents_inspected") == 0:
         p("    *** 0 documents inspected: every count below is vacuous")
+    p("    epoch entities indexed: %s  <- what [1]'s framing and [3]'s output counts key on"
+      % cc.get("epoch_entities_indexed", "NOT MEASURED"))
+    if cc.get("epoch_entities_indexed") == 0 and cc.get("documents_inspected"):
+        p("    *** 0 epochs indexed: the epoch-keyed counts below are vacuous, not 0")
     rel = cc.get("relation_epoch_id")
     p("    [1] directed_relation carrying epoch_id: %s"
       % _cc_frac(rel, "with_epoch_id", "directed_relations_inspected"))

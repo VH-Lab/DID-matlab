@@ -10,6 +10,8 @@ function c = censusCounters(migrated, result)
 %   REPORT ONLY: nothing here fails a run or changes a verdict.
 %
 %   C.documents_inspected / documents_unreadable  the denominator of all.
+%   C.epoch_entities_indexed  epochs found (entity of type EMPTY:0000383, or
+%                            class `epoch`): what the epoch-keyed counts key on.
 %   C.relation_epoch_id      directed_relation documents carrying an
 %                            `epoch_id` edge, out of those inspected; and
 %                            the `member of` (RO:0002350) relations, those
@@ -63,8 +65,13 @@ for k = 1:numel(migrated)
         if ~isstruct(d) || ~isscalar(d); error('not a struct'); end
         bodies{k} = d;
         c.documents_inspected = c.documents_inspected + 1;
+        % an epoch: an `entity` whose type node is EMPTY:0000383 (what
+        % epochMint emits; flat, type in `entity_type` or `type`), or a
+        % document of class `epoch` (the pre-#88 class)
         t = did2.document.entityTypeOf(d);
-        if isstruct(t) && isfield(t, 'node') && strcmp(strtrim(char(t.node)), 'EMPTY:0000383')
+        ch0 = chainOf(d);
+        if (isstruct(t) && isfield(t, 'node') && strcmp(strtrim(char(t.node)), 'EMPTY:0000383')) ...
+                || (~isempty(ch0) && strcmp(ch0{1}, 'epoch'))
             epochIds{end+1} = char(did2.document.idOf(d)); %#ok<AGROW>
         end
     catch
@@ -75,6 +82,9 @@ isEpoch = containers.Map('KeyType', 'char', 'ValueType', 'logical');
 for k = 1:numel(epochIds)
     if ~isempty(epochIds{k}); isEpoch(epochIds{k}) = true; end
 end
+% the index's own denominator: a zero here makes every epoch-keyed count
+% below vacuous, and is printed beside documents_inspected
+c.epoch_entities_indexed = double(isEpoch.Count);
 
 groupParents = {};
 epochMemberships = 0;
@@ -190,17 +200,24 @@ end
 end
 
 function v = dep(d, name)
+% the first non-empty value of edge NAME. A v2 edge is {name, document_id}
+% (did2.build.document); `value` is read too (a v1 or older shape). Each
+% entry is read on its own, so entries with different fields never meet.
 v = '';
-if ~isfield(d, 'depends_on'); return; end
+if ~isfield(d, 'depends_on') || isempty(d.depends_on); return; end
 deps = d.depends_on;
-if iscell(deps); deps = [deps{:}]; end
-for k = 1:numel(deps)
-    if isfield(deps(k), 'name') && strcmp(char(deps(k).name), name)
-        if isfield(deps(k), 'value') && ~isempty(deps(k).value)
-            v = char(deps(k).value);
-        end
-        if ~isempty(v); return; end
+if iscell(deps); items = deps(:)';
+elseif isstruct(deps); items = num2cell(deps(:)');
+else; return; end
+for k = 1:numel(items)
+    e = items{k};
+    if ~isstruct(e) || ~isfield(e, 'name') || ~strcmp(char(e.name), name); continue; end
+    if isfield(e, 'document_id') && ~isempty(e.document_id)
+        v = char(e.document_id);
+    elseif isfield(e, 'value') && ~isempty(e.value)
+        v = char(e.value);
     end
+    if ~isempty(v); return; end
 end
 end
 
