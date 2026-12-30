@@ -175,11 +175,20 @@ end
 end
 
 function tf = isCountCell(defs, names)
-% a count's value cell: a numeric `count` beside at most `approximate` and
-% `tolerance`, no `variable` and no `source_unit` (did-schema value/count.json)
+% a count's value cell: a numeric `count` beside at most `approximate`,
+% `tolerance`, `aggregate` and `statistics`, no `variable` and no
+% `source_unit` (did-schema value/count.json). `aggregate` and `statistics`
+% are the quantity cell's two optional fields (Decided by Jess Haley,
+% 2026-12-27 [a value carries its statistics], did-schema
+% did_v2_go_forward_class_audit.md; VH-Lab/DID-matlab#745): a count cell
+% that declares them is still a count cell, so count.json can declare them
+% (Waltham-Data-Science/did-schema#663) without the count's series being
+% read as something else. A statistics ENTRY declares `count` too, beside
+% `variable`, `numeric` and the unit slots, so it is not a count cell.
 tf = false;
 j = find(strcmp(names, 'count'), 1);
-if isempty(j) || ~all(ismember(names, {'count', 'approximate', 'tolerance'}))
+if isempty(j) || ~all(ismember(names, ...
+        {'count', 'approximate', 'tolerance', 'aggregate', 'statistics'}))
     return;
 end
 tf = any(strcmp(typeOf(defs{j}), {'integer', 'double'}));

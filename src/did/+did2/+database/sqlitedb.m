@@ -2710,6 +2710,141 @@ classdef sqlitedb < handle
             end
             report.prov = did2.database.sqlitedb.provSummary(report.commits);
         end
+
+        function report = exportReleaseProvenance(obj, release, folder)
+            % exportReleaseProvenance - write a release's provenance and the
+            % kept copies of its inputs into FOLDER, so they leave the
+            % database with the release.
+            %
+            %   REPORT = db.exportReleaseProvenance(RELEASE, FOLDER) writes
+            %     FOLDER/provenance.json   the release's log entries
+            %                              (releaseProvenance: `release`,
+            %                              `versions`, `logged`,
+            %                              `not_logged`, `commits`, `prov`)
+            %     FOLDER/inputs/<sha256>   one file per input file a
+            %                              listed version's commit kept
+            %                              (inputPath), named by its SHA-256,
+            %                              as the database's own input store
+            %                              names it
+            %   Decided by Jess Haley, 2026-12-21 [every write records its
+            %   provenance]: "a release exports the log entries of the
+            %   versions it holds (for example as a PROV summary), so a
+            %   published dataset carries its provenance"; 2026-12-27
+            %   [mapping tables travel with the dataset]: "the database keeps
+            %   a copy of each ... so a later user adding sessions reuses
+            %   exactly what the lab used". An input a commit recorded
+            %   without a copy is named in provenance.json (name, SHA-256,
+            %   path) and has no file.
+            %
+            %   Nothing is written when any check fails: FOLDER/provenance.json
+            %   already exists (did2:database:exportExists); a kept copy is
+            %   not in the input store (did2:database:inputNotHere, from
+            %   inputPath) or its bytes do not hash to its name
+            %   (did2:database:inputStoreDiffers); FOLDER/inputs already
+            %   holds a file of that name with other bytes
+            %   (did2:database:exportDiffers). A file there with the same
+            %   bytes is left as it is.
+            %
+            %   REPORT, denominators first: `release`, `versions` (how many
+            %   (id, version) pairs it lists), `logged`, `not_logged`,
+            %   `commits` (how many commits wrote a listed version),
+            %   `inputs_listed` (input rows of those commits),
+            %   `inputs_distinct` (distinct SHA-256), `inputs_kept` (of
+            %   those, the ones a commit kept a copy of), `inputs_not_kept`,
+            %   `copies_written`, `copies_already_there`, `folder`,
+            %   `provenance_file`.
+            arguments
+                obj
+                release {mustBeTextScalar, mustBeNonzeroLengthText}
+                folder {mustBeTextScalar, mustBeNonzeroLengthText}
+            end
+            obj.ensureConnection();
+            folder = char(folder);
+            prov = obj.releaseProvenance(release);
+            provFile = fullfile(folder, 'provenance.json');
+            report = struct('release', prov.release, 'versions', prov.versions, ...
+                'logged', prov.logged, 'not_logged', prov.not_logged, ...
+                'commits', numel(prov.commits), 'inputs_listed', 0, ...
+                'inputs_distinct', 0, 'inputs_kept', 0, 'inputs_not_kept', 0, ...
+                'copies_written', 0, 'copies_already_there', 0, ...
+                'folder', folder, 'provenance_file', provFile);
+            if isfile(provFile)
+                error('did2:database:exportExists', ...
+                    ['%s already exists: a release''s provenance is written once, into a ' ...
+                     'folder that does not hold one.'], provFile);
+            end
+            % the distinct inputs, in the order the commits list them, kept
+            % when any commit kept a copy
+            shas = {};
+            kept = false(1, 0);
+            for c = 1:numel(prov.commits)
+                ins = prov.commits(c).inputs;
+                for i = 1:numel(ins)
+                    report.inputs_listed = report.inputs_listed + 1;
+                    sha = lower(char(ins(i).sha256));
+                    at = find(strcmp(shas, sha), 1);
+                    if isempty(at)
+                        shas{end+1} = sha; %#ok<AGROW>
+                        kept(end+1) = logical(ins(i).copy); %#ok<AGROW>
+                    else
+                        kept(at) = kept(at) || logical(ins(i).copy);
+                    end
+                end
+            end
+            report.inputs_distinct = numel(shas);
+            report.inputs_kept = nnz(kept);
+            report.inputs_not_kept = numel(shas) - nnz(kept);
+            % every check before anything is written
+            sources = cell(1, numel(shas));
+            dests = cell(1, numel(shas));
+            present = false(1, numel(shas));
+            outDir = fullfile(folder, 'inputs');
+            for k = find(kept)
+                sources{k} = obj.inputPath(shas{k});
+                if ~strcmp(did2.database.sqlitedb.fileSha256(sources{k}), shas{k})
+                    error('did2:database:inputStoreDiffers', ...
+                        'The input store''s %s does not hash to its name.', sources{k});
+                end
+                dests{k} = fullfile(outDir, shas{k});
+                if isfile(dests{k})
+                    if ~strcmp(did2.database.sqlitedb.fileSha256(dests{k}), shas{k})
+                        error('did2:database:exportDiffers', ...
+                            ['%s already exists and its bytes do not hash to its name: it is ' ...
+                             'not overwritten.'], dests{k});
+                    end
+                    present(k) = true;
+                end
+            end
+            if ~isfolder(folder)
+                mkdir(folder);
+            end
+            written = {};
+            try
+                for k = find(kept & ~present)
+                    if ~isfolder(outDir)
+                        mkdir(outDir);
+                    end
+                    [ok, msg] = copyfile(sources{k}, dests{k}, 'f');
+                    if ~ok
+                        error('did2:database:inputCopyFailed', ...
+                            'Could not copy %s to %s: %s', sources{k}, dests{k}, msg);
+                    end
+                    written{end+1} = dests{k}; %#ok<AGROW>
+                end
+                fid = fopen(provFile, 'w');
+                if fid < 0
+                    error('did2:database:inputCopyFailed', 'Cannot write %s.', provFile);
+                end
+                closer = onCleanup(@() fclose(fid));
+                fwrite(fid, jsonencode(prov, 'PrettyPrint', true), 'char');
+                clear closer
+            catch err
+                obj.deleteFiles(written);
+                rethrow(err);
+            end
+            report.copies_written = numel(written);
+            report.copies_already_there = nnz(present);
+        end
     end
 
     methods (Static)

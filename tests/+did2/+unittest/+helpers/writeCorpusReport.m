@@ -685,6 +685,14 @@ end
 if isfield(result, 'clock_alignment_fold')
     report.clock_alignment_fold = result.clock_alignment_fold;
 end
+% `calculation_time_fold` (Jess Haley, 2026-12-27 [a calculation's time is
+% its data's extent]). PERSISTED BECAUSE it is the record of which
+% calculations left "during the session": read `reframed` and `not_found`
+% with `on_session_time` beside them (the denominator), and the not_found_*
+% reasons; `not_found_ids` lists the calculations the migration report lists.
+if isfield(result, 'calculation_time_fold')
+    report.calculation_time_fold = result.calculation_time_fold;
+end
 
 % FAILURE DOCUMENTS: the ids behind the failure counters, so
 % tools/extract_failure_fixtures.py can turn a red corpus run into a quick-suite

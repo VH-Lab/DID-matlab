@@ -16,6 +16,9 @@ function halfMaximumSchema(testCase)
 %   the copy's contrast_sensitivity.json (as text, so nothing else moves; a
 %   copy already renamed is left as it is), points the schema cache at the
 %   copy, and registers the teardowns that point it back and delete the copy.
+%   It then asserts the copy declares `half_maximum_below` in both places:
+%   the fit's one is under `model_fit.metrics` when the schema nests the fit
+%   metrics there ([the shared fit entry]), else flat on the fit entry.
 
 src = did2.schema.cache.shared().schemaPath;
 tmp = tempname;
@@ -40,9 +43,17 @@ fclose(fid);
 did2.schema.cache.setSchemaPath(tmp);
 % (added after the rmdir, so it runs before it)
 testCase.addTeardown(@() did2.schema.cache.setSchemaPath(src));
-for b = {'interpolated_values', 'model_fit'}
-    assertTrue(testCase, did2.unittest.helpers.schemaDeclares('contrast_sensitivity_calculation', ...
-        {'value', b{1}, 'half_maximum_below'}), ...
-        ['the copy does not declare value.' b{1} '.half_maximum_below']);
+% the fit's half-maximum point is under model_fit.metrics once the schema
+% nests contrast sensitivity's fit metrics there ([the shared fit entry],
+% Decided by Jess Haley, 2026-12-29; contrastFitMetrics), else flat on the fit
+cls = 'contrast_sensitivity_calculation';
+fitPlace = {'model_fit'};
+if did2.unittest.helpers.schemaDeclares(cls, {'value', 'model_fit', 'metrics', 'sensitivity'})
+    fitPlace = {'model_fit', 'metrics'};
+end
+for b = {{'interpolated_values'}, fitPlace}
+    assertTrue(testCase, did2.unittest.helpers.schemaDeclares(cls, ...
+        [{'value'}, b{1}, {'half_maximum_below'}]), ...
+        ['the copy does not declare value.' strjoin(b{1}, '.') '.half_maximum_below']);
 end
 end

@@ -1274,6 +1274,37 @@ POST_PASSES = [
         ("clock_alignments_reverse_not_migrated", "  reverse, the exact inverse of its forward: NOT MIGRATED"),
         ("clock_alignments_reverse_kept", "  reverse with no forward, or not its inverse: KEPT"),
     ]),
+    # [a calculation's time is its data's extent] (Jess Haley 2026-12-27,
+    # VH-Lab/DID-matlab#741): each calculation pass 1 timed "during the
+    # session" is framed by the one epoch its inputs' data come from. READ
+    # `on_session_time` FIRST: it is the denominator of every line under it.
+    # A calculation not re-framed is listed in the migration report
+    # (inputs_not_found) with its reason.
+    ("calculation_time_fold", "did2.convert.resolveCalculationTimes", [
+        ("documents_inspected", "documents inspected"),
+        ("documents_unreadable", "UNREADABLE"),
+        ("time_model", "the schema declares the time model (1) or not (0)"),
+        ("calculations_seen", "calculations"),
+        ("already_framed", "  not on the session's time (not touched)"),
+        ("on_session_time", "  on the session's time  <- THE DENOMINATOR"),
+        ("reframed", "REFRAMED by its inputs' epoch(s)"),
+        ("reframed_input_time", "  by its inputs' own time"),
+        ("reframed_epoch_during", "  during the epoch (no reading)"),
+        ("reframed_several_epochs", "  during its inputs' several epochs (no reading)"),
+        ("epoch_readings_not_combined", "  inputs' readings differ: not combined"),
+        ("not_found", "NOT FOUND (listed in the migration report)"),
+        ("not_found_no_input", "  names no input"),
+        ("not_found_input_absent", "  an input is not in the batch"),
+        ("not_found_input_session", "  an input is framed during the session"),
+        ("not_found_input_other_frame", "  an input's frame is not an epoch"),
+        ("not_found_input_no_time", "  an input has no time and names no epoch"),
+        ("not_found_input_unresolved", "  an input calculation's extent not found"),
+        ("not_found_cycle", "  inputs loop back to it"),
+        ("rebuild_quarantined", "found, but did not validate: KEPT on the session"),
+        ("times_added", "epoch times added"),
+        ("migrated_before", "batch before"),
+        ("migrated_after", "batch after"),
+    ]),
     # [an unnamed probe stays carried as v1] (Jess Haley 2026-12-20,
     # DID-matlab #706): READ `entities_unnamed` and the refusals beside
     # `entities_carried`.
