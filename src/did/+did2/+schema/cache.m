@@ -3535,10 +3535,15 @@ classdef cache < handle
                     % one aggregate term; each statistics entry one value
                     % form, numeric or count, one number per position. Only
                     % a cell whose class declares the fields gets here with
-                    % them: an undeclared field is refused above
+                    % them: an undeclared field is refused above. SUBS, the
+                    % cell's declaration, says whether a statistics entry
+                    % declares `conditions` ([a confidence interval is two
+                    % entries], Jess Haley, 2026-12-29; VH-Lab/DID-matlab#770);
+                    % where it does not, an entry's `conditions` is refused
+                    % above as any undeclared field
                     problems = did2.schema.statisticsProblems(el, ...
                         did2.schema.cache.readingsOf(el, subs, canonNames, shapeKind), ...
-                        elPath, excused);
+                        elPath, excused, subs);
                     if ~isempty(problems)
                         error('did2:validation:quantityShape', '%s (in a %s value cell)', ...
                             strjoin(problems, ' '), typeName);

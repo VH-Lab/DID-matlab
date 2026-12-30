@@ -103,6 +103,12 @@ function cells = valueCell(typeName, canonical, options)
 %                    shape), or in the one cell of a single reading; with
 %                    several cells (the old shape) they are refused
 %                    (did2:build:badOption).
+%                    An entry's 'Conditions' (did2.build.statistic: a
+%                    confidence limit's level, [a confidence interval is two
+%                    entries], Jess Haley, 2026-12-29; VH-Lab/DID-matlab#770)
+%                    are written only where the loaded schema declares
+%                    `conditions` on the statistics entry, and refused
+%                    elsewhere (did2:build:unknownField).
 %     'SchemaCache'  a did2.schema.cache; default the shared one.
 %   An option the type does not declare (e.g. 'SourceUnit' for count) is an
 %   error, as is any required cell field left unfilled (date.precision).
@@ -240,7 +246,7 @@ end
 
 oneCell = isNew && (isCell || isCount);
 extra = withStatistics(extra, options.Aggregate, options.Statistics, names, ...
-    typeName, n, oneCell || n == 1);
+    typeName, n, oneCell || n == 1, subDefs);
 
 if oneCell
     cells = fillField(def, seriesCell(canonName, canon, source, unit, approx, tol, extra), ...
@@ -352,9 +358,15 @@ end
 if ~isempty(a); s.approximate = a; end
 end
 
-function extra = withStatistics(extra, agg, stats, names, typeName, n, oneCell)
+function extra = withStatistics(extra, agg, stats, names, typeName, n, oneCell, subDefs)
 % 'Aggregate' and 'Statistics' into the cell's other fields, checked
-% ([a value carries its statistics], Jess Haley, 2026-12-27)
+% ([a value carries its statistics], Jess Haley, 2026-12-27). SUBDEFS, the
+% cell's declaration, tells did2.schema.statisticsProblems whether a
+% statistics entry declares `conditions` ([a confidence interval is two
+% entries], Jess Haley, 2026-12-29; VH-Lab/DID-matlab#770): where it does,
+% each entry's conditions are checked; where it does not, an entry with
+% `conditions` is refused by fillField as any undeclared field
+% (did2:build:unknownField)
 given = {};
 if ~isempty(agg); given{end+1} = 'aggregate'; end
 if ~isempty(stats); given{end+1} = 'statistics'; end
@@ -406,7 +418,7 @@ for k = 1:numel(extra)
     ag = [];
     if isfield(extra(k), 'aggregate'); ag = extra(k).aggregate; end
     problems = did2.schema.statisticsProblems(struct('aggregate', {ag}, ...
-        'statistics', {st}), n, [typeName '.value']);
+        'statistics', {st}), n, [typeName '.value'], {}, subDefs);
     if ~isempty(problems)
         error('did2:build:ruleViolated', 'valueCell: %s', strjoin(problems, ' '));
     end
