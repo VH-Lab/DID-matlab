@@ -560,6 +560,9 @@ report = struct( ...
     'wiring_epoch_groups_minted',     0, ...
     'wiring_group_memberships',       0, ...
     'wiring_rig_setups',              0, ...
+    'wiring_setup_epochs',            0, ...
+    'wiring_setups_multi_epoch',      0, ...
+    'wiring_setup_epochs_shared',     0, ...
     'wiring_relations_per_setup',     0, ...
     'wiring_parent_device',           0, ...
     'rig_devices_indexed',            0, ...
@@ -1942,6 +1945,9 @@ if acEpochsById.Count > 0
     report.wiring_epoch_groups_minted = report.wiring_epoch_groups_minted + gStats.groups;
     report.wiring_group_memberships = report.wiring_group_memberships + gStats.members;
     report.wiring_rig_setups = report.wiring_rig_setups + gStats.setups;
+    report.wiring_setup_epochs = report.wiring_setup_epochs + gStats.setup_epochs;
+    report.wiring_setups_multi_epoch = report.wiring_setups_multi_epoch + gStats.setups_multi;
+    report.wiring_setup_epochs_shared = report.wiring_setup_epochs_shared + gStats.setup_epochs_shared;
     report.wiring_relations_per_setup = report.wiring_relations_per_setup + gStats.split;
     report.wiring_relations_minted = report.wiring_relations_minted + gStats.split;
     % a wiring held across a rewiring is one relation per rig setup
@@ -3531,7 +3537,8 @@ function [acBodyById, out, stats, timeOfAc, docsOfTime, acOfEpoch, cloneOrigin, 
 %   ACOFEPOCH: '<wiring id>|<epoch id>' -> the relation of that wiring that
 %   holds in that epoch. ACEPOCHSBYID and ACSIDBYID are returned with each
 %   relation's own epochs and session.
-stats = struct('grouped', 0, 'groups', 0, 'members', 0, 'setups', 0, 'split', 0);
+stats = struct('grouped', 0, 'groups', 0, 'members', 0, 'setups', 0, 'split', 0, ...
+    'setup_epochs', 0, 'setups_multi', 0, 'setup_epochs_shared', 0);
 out = {};
 timeOfAc = containers.Map('KeyType', 'char', 'ValueType', 'char');
 docsOfTime = containers.Map('KeyType', 'char', 'ValueType', 'any');
@@ -3571,6 +3578,17 @@ for i = 1:numel(ek)
     epochsOfSetup(sk) = held;
 end
 stats.setups = double(epochsOfSetup.Count);
+% report only (census counters, 2026-12-30): the (session, rig, epoch)
+% holdings, the setups held in 2+ epochs, and the epochs those hold
+stats.setup_epochs = double(keysOf.Count);
+sv = epochsOfSetup.values;
+for i = 1:numel(sv)
+    ne = numel(unique(sv{i}));
+    if ne >= 2
+        stats.setups_multi = stats.setups_multi + 1;
+        stats.setup_epochs_shared = stats.setup_epochs_shared + ne;
+    end
+end
 for k = 1:numel(ids)
     acId = ids{k};
     if ~isKey(acBodyById, acId); continue; end

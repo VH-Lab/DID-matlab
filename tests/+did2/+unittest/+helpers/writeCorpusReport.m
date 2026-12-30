@@ -694,6 +694,21 @@ if isfield(result, 'calculation_time_fold')
     report.calculation_time_fold = result.calculation_time_fold;
 end
 
+% CENSUS COUNTERS (2026-12-30): report-only counts over the migrated
+% documents, each with its denominator (did2.unittest.helpers.censusCounters;
+% rendered first per corpus by tools/census_digest.py). A run without
+% `migrated` writes `not_measured`; a throw writes `audit_failed`. Neither
+% fails the run.
+if isfield(result, 'migrated')
+    try
+        report.census_counters = did2.unittest.helpers.censusCounters(result.migrated, result);
+    catch ccErr
+        report.census_counters = struct('audit_failed', ccErr.message);
+    end
+else
+    report.census_counters = struct('not_measured', 'the run result carries no migrated documents');
+end
+
 % FAILURE DOCUMENTS: the ids behind the failure counters, so
 % tools/extract_failure_fixtures.py can turn a red corpus run into a quick-suite
 % fixture without re-running the corpus. Best-effort: a throw here must not

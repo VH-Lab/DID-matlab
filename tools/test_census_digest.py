@@ -5319,6 +5319,94 @@ class TestTuningAxisNaming(unittest.TestCase):
         src = inspect.getsource(census_digest)
         self.assertIn("    render_tuning_axis_naming(r, out)\n", src)
 
+class TestCensusCounters(DigestCase):
+    """The 2026-12-30 report-only census counters: printed first per corpus,
+    each with its denominator; absent is NOT MEASURED, never 0; no failure."""
+
+    BLOCK = {
+        "documents_inspected": 16, "documents_unreadable": 0,
+        "documents_count_failed": 0,
+        "relation_epoch_id": {"directed_relations_inspected": 4, "with_epoch_id": 2,
+                              "member_of_total": 3, "member_of_with_epoch_id": 1,
+                              "member_of_framed_by_epoch": 1},
+        "rig_file_format_roles": {"format_assertions_total": 2, "with_role": 1},
+        "epoch_groups": {
+            "before": {"wiring_setup_epochs": 4, "wiring_rig_setups": 2,
+                       "wiring_setups_multi_epoch": 1, "wiring_setup_epochs_shared": 3},
+            "after": {"wiring_epoch_groups_minted": 1, "wiring_group_memberships": 3,
+                      "epoch_groups_in_output": 1, "epoch_memberships_in_output": 2}},
+        "lightsheet_levels": {"sampled_bodies_inspected": 4,
+                              "level_bodies_with_statistic": 3,
+                              "with_STATO_0000151": 1, "with_NCIT_C25564": 1},
+        "coordinate_system_reference_point": {"coordinate_systems_total": 3,
+                                              "reference_point_absent": 1,
+                                              "reference_point_C179711": 1},
+        "d4_fit_entries": {"not_measured": "no stored comparison is decided"},
+    }
+
+    def digest_of(self, block):
+        r = {"corpus": "A", "total": 1, "migrated_count": 1, "quarantine_count": 0}
+        if block is not None:
+            r["census_counters"] = block
+        self.write("A", r)
+        return self.run_digest()
+
+    def test_printed_first_per_corpus(self):
+        text, _ = self.digest_of(self.BLOCK)
+        lines = text.splitlines()
+        i = lines.index("--- A ---")
+        self.assertTrue(lines[i + 2].startswith("  CENSUS COUNTERS"), lines[i:i + 4])
+        self.assertIn("documents inspected: 16", text)
+
+    def test_relation_epoch_id(self):
+        text, _ = self.digest_of(self.BLOCK)
+        self.assertIn("[1] directed_relation carrying epoch_id: 2 / 4", text)
+        self.assertIn("member of carrying epoch_id: 1 / 3", text)
+        self.assertIn("member of framed (frame_id) by an epoch: 1 / 3", text)
+
+    def test_rig_roles(self):
+        text, _ = self.digest_of(self.BLOCK)
+        self.assertIn("with a role (EMPTY:0000600): 1 / 2", text)
+
+    def test_epoch_groups_before_and_after(self):
+        text, _ = self.digest_of(self.BLOCK)
+        self.assertIn("BEFORE: 4 v1 epoch holdings of 2 rig setup(s) <- DENOMINATOR; "
+                      "1 setup(s) held in 2+ epochs, holding 3 epoch(s)", text)
+        self.assertIn("AFTER: 1 group(s) minted, 3 membership(s) minted; in the output "
+                      "1 epoch group(s), 2 epoch membership(s)", text)
+
+    def test_lightsheet_levels(self):
+        text, _ = self.digest_of(self.BLOCK)
+        self.assertIn("4 sampled_body inspected): STATO:0000151 1 / 3; NCIT:C25564 1 / 3", text)
+
+    def test_coordinate_system(self):
+        text, _ = self.digest_of(self.BLOCK)
+        self.assertIn("reference_point absent: 1 / 3; NCIT:C179711: 1 / 3", text)
+
+    def test_d4_is_not_measured_with_its_reason(self):
+        text, _ = self.digest_of(self.BLOCK)
+        self.assertIn("[6] D4 fit entries identical across calculators: NOT MEASURED "
+                      "(no stored comparison is decided)", text)
+
+    def test_absent_block_is_not_measured_not_zero_and_no_failure(self):
+        text, failed = self.digest_of(None)
+        self.assertIn("NOT MEASURED: this report carries no census_counters block", text)
+        self.assertEqual([f for f in failed if "A-summary" in f], [])
+
+    def test_absent_counter_is_not_measured(self):
+        blk = dict(self.BLOCK)
+        del blk["rig_file_format_roles"]
+        blk["epoch_groups"] = {"before": {"not_measured": "no fold"}, "after": {}}
+        text, _ = self.digest_of(blk)
+        self.assertIn("with a role (EMPTY:0000600): NOT MEASURED", text)
+        self.assertIn("BEFORE: NOT MEASURED (no fold)", text)
+
+    def test_a_malformed_block_adds_no_failure(self):
+        text, failed = self.digest_of({"relation_epoch_id": "garbage"})
+        self.assertIn("CENSUS COUNTERS", text)
+        self.assertEqual([f for f in failed if "A-summary" in f], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
