@@ -496,6 +496,60 @@ r = did2.convert.roundtrip.wholeBatch(did2.unittest.helpers.withStatedRigParts(b
 verifyTrue(testCase, isfield(r.failures_by_class, 'epochfiles_ingested'), describe(r));
 end
 
+function testAClockMappingOnRetiredListsRebuildsTheirProbeMaps(testCase)
+% A measured clock mapping between two rigs on one ingested epoch (Soph's
+% shape): epochMint folds it into a clock_alignment, and each end's v1
+% `epochprobemap` is the probe map of that rig's epoch file list. Since
+% [ingested epochs keep their source files] (Jess Haley, 2026-12-29) the
+% lists RETIRE and no ingestion_manifest is stored; wholeBatch reads the
+% manifest each would have been back into the batch index, with no id (its
+% id is released). On V2 901937b7 the mapping inverse took only documents
+% with an id from that index, so both ends rebuilt an empty probe map (Soph
+% test-soph-corpus run 52714248946: every converted syncrule_mapping lost
+% epochnode_a.epochprobemap and epochnode_b.epochprobemap).
+prev = did2.schema.cache.strictMode('TermRegistry', false);
+testCase.addTeardown(@() did2.schema.cache.strictMode('TermRegistry', prev));
+sid = '41268b6f5c6a3d4e_00000000000000c1';
+pmA = sprintf('name\treference\ttype\tdevicestring\tsubjectstring\np\t1\tn-trode\tintan1:ai1-2\tL\n');
+pmB = sprintf('name\treference\ttype\tdevicestring\tsubjectstring\nq\t1\tn-trode\tintan2:ai3\tL\n');
+efiB = manifestV1('wb_m_efi2', sid, 't0001', 'wb_m_nav2', pmB);
+efiB.epochfiles_ingested.files{2} = '/data/t0001/b.rhd';
+bodies = {sessionV1('wb_m_sess_doc', sid), subjectV1('wb_m_spec', sid, 'L'), ...
+    elementV1('wb_m_p', sid, 'p', 1, 'n-trode', 'wb_m_spec'), ...
+    elementV1('wb_m_q', sid, 'q', 1, 'n-trode', 'wb_m_spec'), ...
+    daqsystemV1('wb_m_daq1', sid, 'intan1', 'wb_m_nav1'), ...
+    daqsystemV1('wb_m_daq2', sid, 'intan2', 'wb_m_nav2'), ...
+    manifestV1('wb_m_efi1', sid, 't0001', 'wb_m_nav1', pmA), efiB, ...
+    filematchRuleV1('wb_m_rule', sid)};
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+mapping = mappingV1('wb_m_map', sid, 'wb_m_rule', ...
+    mappingNode(sid, 't0001', 'intan1', pmA, [0 4429.871950000001]), ...
+    mappingNode(sid, 't0001', 'intan2', pmB, [0 4429.86]), ...
+    [1.00000241750492, -4.33176506573082]);
+bodies = [did2.unittest.helpers.withStatedRigParts(bodies), {jsondecode(jsonencode(mapping))}];
+result = did2.convert.v1_to_v2(bodies, 'Validate', false, 'TargetVersion', 'did_v2');
+[result, mint] = did2.convert.epochMint(result, 'Validate', false, 'TargetVersion', 'did_v2');
+assertEqual(testCase, mint.syncrule_folds_emitted, 1, 'premise: the mapping folds');
+[result, rep] = did2.convert.resolveEpochProbemap(result, 'Validate', true, ...
+    'TargetVersion', 'did_v2');
+assertEqual(testCase, rep.epochfiles_retired, 2, 'premise: both lists retire');
+r = did2.convert.roundtrip.wholeBatch(bodies, result);
+for f = {'changed_by_class', 'no_inverse_by_class', 'became_nothing_by_class', ...
+        'without_row_by_class', 'still_quarantined_by_class'}
+    assertFalse(testCase, isfield(r, f{1}) && isstruct(r.(f{1})) ...
+        && isfield(r.(f{1}), 'syncrule_mapping'), ...
+        ['premise: the mapping is compared, not counted in ' f{1} ': ' describe(r)]);
+end
+rows = r.lost_by_class_path;
+verifyFalse(testCase, ~isempty(rows) && any(strcmp({rows.class_name}, 'syncrule_mapping') ...
+    & endsWith({rows.path}, '.epochprobemap')), describe(r));
+for k = 1:numel(r.failures)
+    if strcmp(r.failures(k).source_id, 'wb_m_map')
+        verifyFalse(testCase, any(endsWith(r.failures(k).lost, '.epochprobemap')), describe(r));
+    end
+end
+end
+
 function testASessionDocumentIdIsAnAcceptedLoss(testCase)
 % [v1 session document id not kept] (Jess Haley, 2026-11-03): the own base.id
 % of a v1 `session` document is not kept (the session entity keeps the
@@ -2328,6 +2382,41 @@ v1.base = struct('id', id, 'session_id', sid, 'name', '', ...
     'datestamp', '2024-03-23T13:47:40.237Z');
 v1.epochfiles_ingested = struct('epoch_id', epochId, ...
     'files', {{['epochid://' epochId]; ['/data/' epochId '/a.rhd']}}, 'epochprobemap', pm);
+end
+
+function v1 = filematchRuleV1(id, sid)
+% a v1 filematch syncrule as +ndi/+time/syncrule.m newdocument writes it
+v1 = struct();
+v1.document_class = struct('class_name', 'syncrule', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+v1.depends_on = struct('name', {}, 'value', {});
+v1.base = struct('id', id, 'session_id', sid, 'name', '', ...
+    'datestamp', '2024-05-01T00:00:00.000Z');
+v1.syncrule = struct('ndi_syncrule_class', 'ndi.time.syncrule.filematch', ...
+    'parameters', struct('number_fullpath_matches', 2));
+end
+
+function n = mappingNode(sid, epochId, objectName, pm, t0t1)
+% +time/syncgraph.m: the seven epoch_node_fields, the probe map serialised
+n = struct('epoch_id', epochId, 'epoch_session_id', sid, ...
+    'epochprobemap', pm, 'epoch_clock', 'dev_local_time', 't0_t1', t0t1, ...
+    'objectname', objectName, 'objectclass', 'ndi.daq.system.mfdaq');
+end
+
+function v1 = mappingV1(id, sid, ruleId, nodeA, nodeB, coeffs)
+% a v1 syncrule_mapping as +time/syncgraph.m ingest writes it: cost,
+% mapping, the two nodes, the syncgraph and syncrule edges, and the files
+% block with no file
+v1 = struct();
+v1.document_class = struct('class_name', 'syncrule_mapping', 'class_version', '1.0.0', ...
+    'superclasses', struct('class_name', 'base', 'class_version', '1.0.0'));
+v1.depends_on = struct('name', {'syncgraph_id', 'syncrule_id'}, ...
+    'value', {'wb_m_graph', ruleId});
+v1.base = struct('id', id, 'session_id', sid, 'name', '', ...
+    'datestamp', '2024-05-01T00:00:00.000Z');
+v1.files = struct('file_list', {{}}, 'file_info', {{}});
+v1.syncrule_mapping = struct('cost', 1, 'mapping', coeffs, ...
+    'epochnode_a', nodeA, 'epochnode_b', nodeB);
 end
 
 function v1 = archiveV1(id, sid, epochId, readerId)
