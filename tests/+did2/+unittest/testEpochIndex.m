@@ -351,12 +351,12 @@ function testTheSchemaDecidesWhichClassesMayCarryTheEdge(testCase)
 %     directed_relation   [child_id, parent_id, time_reference_id, epoch_id]
 %     method              [software_id, entity_id, epoch_id, parent_id]
 %
-% `directed_relation.epoch_id` retires (Decided by Jess Haley, 2026-12-27
-% [the epoch of a relation is its time's frame]; did-schema#652 step 4): a
-% relation's epoch is the frame of its own inline time. Until did-schema
-% drops the edge the relation declares it; after, it does not. Which holds
-% is read from the loaded class file's own `depends_on` (not through the
-% index), and the index must agree with it either way.
+% `directed_relation.epoch_id` is retired ([the epoch of a relation is its
+% time's frame], Jess Haley, 2026-12-27; did-schema#652 step 4, #687): a
+% relation's epoch is the frame of its own inline time. The declaring set is
+% now TWO, ingestion_manifest and method. The relation's class file must
+% declare no `epoch_id` (read from its own `depends_on`, not through the
+% index), and the index must not let a relation be stamped.
 requireSchemaCache(testCase);
 idx = did2.convert.epochIndex();
 for c = {'ingestion_manifest', 'method'}
@@ -366,9 +366,10 @@ end
 rel = did2.schema.cache.shared().getClass('directed_relation');
 deps = rel.depends_on;
 if isstruct(deps); deps = num2cell(deps); end
-declared = any(cellfun(@(d) strcmp(char(d.name), 'epoch_id'), deps));
-verifyEqual(testCase, idx.classDeclaresEpochEdge('directed_relation'), declared, ...
-    'the index reads directed_relation''s epoch_id off the schema, before and after it retires');
+verifyFalse(testCase, any(cellfun(@(d) strcmp(char(d.name), 'epoch_id'), deps)), ...
+    'directed_relation declares no epoch_id: it is retired');
+verifyFalse(testCase, idx.classDeclaresEpochEdge('directed_relation'), ...
+    'the index must not let a directed_relation be stamped');
 % The carriers. Every one of these inherits `epochid` in did_v1 and NONE of
 % them can hold the edge -- that gap IS open item #60's remaining schema work.
 for c = {'spikewaves', 'stimulus_presentation', 'stimulus_parameter', ...
