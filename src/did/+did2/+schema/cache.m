@@ -3406,6 +3406,17 @@ classdef cache < handle
             %   says which slot) or the slot itself; either is a field under
             %   the cell. Whether a cell fills MORE than one slot is not
             %   checked here.
+            %   A FIT COEFFICIENT'S STATISTICS ([a value carries its
+            %   statistics], Decided by Jess Haley, 2026-12-27: "Fit
+            %   coefficients take the same `statistics`";
+            %   Waltham-Data-Science/did-schema#663). A list entry outside a
+            %   cell whose declaration declares `statistics` (a coefficient
+            %   of model_fit, of a named tuning calculator's fit entry, of
+            %   polynomial) has them checked by
+            %   did2.schema.entryStatisticsProblems, the rules of a cell's
+            %   statistics; such a structure is walked down to it
+            %   (holdsEntryStatistics). The entry's own other fields are not
+            %   judged here, as before.
             %   NOT CHECKED HERE:
             %     - a cell stating a unit and no number at all.
             %   Nor which units a cell admits ([allowed units are closed
@@ -3432,8 +3443,10 @@ classdef cache < handle
                 typeName = char(fieldDef.type);
             end
             strict = inCell || obj.namesValueClass(typeName);
-            if ~strict && ~obj.holdsValueCell(subs)
-                return;   % nothing below this structure is a value cell
+            if ~strict && ~obj.holdsValueCell(subs) && ~obj.holdsEntryStatistics(subs)
+                % nothing below this structure is a value cell, nor a list
+                % entry with `statistics` (a fit coefficient's)
+                return;
             end
             % [one shape for measured numbers] (Jess Haley, 2026-11-17,
             % did-schema did_v2_numeric_shape_plan.md), step 1: a value cell
@@ -3547,6 +3560,25 @@ classdef cache < handle
                     if ~isempty(problems)
                         error('did2:validation:quantityShape', '%s (in a %s value cell)', ...
                             strjoin(problems, ' '), typeName);
+                    end
+                end
+                if ~strict && any(strcmp(names, 'statistics')) && isfield(el, 'statistics')
+                    % a list entry outside a value cell that carries its own
+                    % number and `statistics`: a fit coefficient
+                    % (model_fit.coefficients(k), the six named tuning
+                    % calculators' fit entries, polynomial.coefficients(k)).
+                    % [a value carries its statistics] (Decided by Jess
+                    % Haley, 2026-12-27, did-schema
+                    % did_v2_go_forward_class_audit.md: "Fit coefficients
+                    % take the same `statistics`"): checked by the rules a
+                    % value cell's are, with the entry's declaration (SUBS),
+                    % so a statistic's `conditions` are checked where
+                    % declared (Waltham-Data-Science/did-schema#663). Under
+                    % QuantityShape, as a value cell's statistics are.
+                    problems = did2.schema.entryStatisticsProblems(el, subs, elPath, excused);
+                    if ~isempty(problems)
+                        error('did2:validation:quantityShape', '%s (in a fit coefficient)', ...
+                            strjoin(problems, ' '));
                     end
                 end
             end
@@ -3667,6 +3699,35 @@ classdef cache < handle
                 end
                 if isfield(d, 'fields') && ~isempty(d.fields) ...
                         && obj.holdsValueCell(obj.toCellArray(d.fields))
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
+        function tf = holdsEntryStatistics(obj, defs)
+            % holdsEntryStatistics - does DEFS, or any field below it,
+            %   declare `statistics` with sub-fields? Lets
+            %   validateQuantityCells walk a structure with no value cell in
+            %   it (model_fit, polynomial, a named tuning calculator's fit
+            %   entry) down to its coefficients, whose `statistics` it
+            %   checks ([a value carries its statistics]: "Fit coefficients
+            %   take the same `statistics`"; Waltham-Data-Science/did-schema#663).
+            tf = false;
+            for k = 1:numel(defs)
+                d = defs{k};
+                if ~isstruct(d) || ~isfield(d, 'fields') || isempty(d.fields)
+                    continue;
+                end
+                if isfield(d, 'name') && strcmp(char(d.name), 'statistics')
+                    tf = true;
+                    return;
+                end
+            end
+            for k = 1:numel(defs)
+                d = defs{k};
+                if isstruct(d) && isfield(d, 'fields') && ~isempty(d.fields) ...
+                        && obj.holdsEntryStatistics(obj.toCellArray(d.fields))
                     tf = true;
                     return;
                 end

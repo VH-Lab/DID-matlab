@@ -10,6 +10,11 @@ function d = declaredField(className, fieldPath, options)
 %                  ...), '' when not declared or untyped
 %     D.names      the names of the sub-fields it declares (a cellstr; {}
 %                  when it declares none or is not declared)
+%     D.fields     the sub-fields' definitions, as the schema cache gives
+%                  them (a cell, in D.names' order; {} as for D.names): what
+%                  a check that reads a sub-field's own declaration needs
+%                  (did2.build.fitEntry passes a coefficient's to
+%                  did2.schema.entryStatisticsProblems)
 %   A field the schema does not declare is D.declared false, never an error.
 %   A FIELDPATH that starts 'value' starts at the class's value cell, under
 %   whatever name the schema gives it (did2.schema.cache/valueCellField).
@@ -31,7 +36,7 @@ arguments
     fieldPath (1,:) char
     options.SchemaCache = []
 end
-d = struct('declared', false, 'type', '', 'names', {{}});
+d = struct('declared', false, 'type', '', 'names', {{}}, 'fields', {{}});
 try
     cache = schemaCache(options.SchemaCache);
 catch
@@ -87,5 +92,6 @@ end
 if isfield(def, 'fields') && ~isempty(def.fields)
     defs = asDefs(def.fields);
     d.names = cellfun(@(x) char(x.name), defs, 'UniformOutput', false);
+    d.fields = defs;
 end
 end
