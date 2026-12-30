@@ -207,9 +207,9 @@ for k = ctxReferrers(ctx, childIds{1})
     if ~contains(txt, 'EMPTY:0000548') || ~contains(txt, 'EMPTY:0000555'); continue; end
     c = getIn(b, 'conditions');
     if isempty(c); c = getIn(did2.document.blockOf(b, 'statement'), 'conditions'); end
-    if iscell(c); c = [c{:}]; end
-    if isstruct(c) && isscalar(c) && isfield(c, 'text')
-        hits{end+1} = char(c.text); %#ok<AGROW>
+    p = patternCondition(asCell(c));
+    if ~isempty(p)
+        hits{end+1} = p; %#ok<AGROW>
     end
 end
 if ~isscalar(hits); return; end
@@ -217,4 +217,29 @@ p = hits{1};
 slash = find(p == '/', 1, 'last');
 if ~isempty(slash); p = p(slash+1:end); end
 f = regexprep(p, '\\(.)', '$1');
+end
+
+function p = patternCondition(conds)
+% the file pattern a format assertion's conditions hold: the text of its
+% "Regular expression" (EDAM:data_1352) condition. Since [rig file kinds
+% state their role] (Decided by Jess Haley, 2026-12-27; [a file's role is
+% what it holds], 2026-12-28) the assertion holds a second condition, its
+% "epoch file role" term (migrators_j private/jRigFormatAssertion), so the
+% pattern is chosen by its variable; a rig migrated before the roles holds
+% the pattern as its only condition. '' when no single one holds it.
+p = '';
+texts = {};
+for j = 1:numel(conds)
+    cj = conds{j};
+    if ~isstruct(cj) || ~isscalar(cj) || ~isfield(cj, 'text') || isEmptyValue(cj.text)
+        continue;
+    end
+    [node, ~] = termParts(getIn(cj, 'variable'));
+    if isscalar(conds) || strcmp(node, 'EDAM:data_1352')
+        texts{end+1} = char(cj.text); %#ok<AGROW>
+    end
+end
+if isscalar(texts)
+    p = texts{1};
+end
 end

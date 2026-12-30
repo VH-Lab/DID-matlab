@@ -117,6 +117,16 @@ for k = 1:n
         case 'relative_time_reference'
             if any(strcmp(id, anchors))
                 used(k) = true;
+            elseif isSessionTime(b, base.session_id)
+                % the session's time pass 1 gave the calculation
+                % (jCalculation, jSessionAnchor), which
+                % did2.convert.resolveCalculationTimes re-points at its
+                % inputs' epoch (Decided by Jess Haley, 2026-12-27 [a
+                % calculation's time is its data's extent], did-schema
+                % did_v2_go_forward_class_audit.md); the session's time
+                % stays in the batch (other documents name it) and holds
+                % nothing of the v1 calculator but its session
+                used(k) = true;
             end
         case 'entity'
             for r = 1:numel(roles)

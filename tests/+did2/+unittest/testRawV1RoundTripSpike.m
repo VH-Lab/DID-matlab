@@ -394,10 +394,95 @@ verifyFalse(testCase, r.ok);
 verifyNotEmpty(testCase, r.unplaced);
 end
 
+% ===================== a calculation re-framed by its inputs' epoch =========
+
+function testACalculationReframedByItsInputsEpochLeavesItsSessionTimePlaced(testCase)
+% Decided by Jess Haley, 2026-12-27 [a calculation's time is its data's
+% extent] (did-schema did_v2_go_forward_class_audit.md): the batch pass
+% did2.convert.resolveCalculationTimes re-points a calculation that pass 1
+% framed "during the session" (jCalculation, jSessionAnchor) at its inputs'
+% epoch; the session's time stays in the batch, and it is one of the
+% documents pass 1 recorded for the source. The inverse places it: it holds
+% nothing of the v1 calculator but its session. On V2 901937b7 every
+% re-framed calculator read "emitted document N (relative_time_reference)
+% has no role" (test-corpus run 52714245582, test-soph-corpus run
+% 52714248946). A time that is not the session's still needs a role.
+v1 = jrclustNoName();
+out = runRaw({v1});
+verifyEmpty(testCase, out.quarantine, quarantineText(out));
+docs = structs(out.migrated);
+ids = cellfun(@(d) char(did2.document.idOf(d)), docs, 'UniformOutput', false);
+iCalc = find(strcmp(ids, v1.base.id));
+assertNumElements(testCase, iCalc, 1, 'premise: the calculation keeps the v1 id');
+sessionTimeId = edgeValue(docs{iCalc}, 'time_reference_id');
+assertNumElements(testCase, find(strcmp(ids, sessionTimeId)), 1, ...
+    'premise: the calculation names the session time emitted with it');
+r = did2.convert.roundtrip.check(v1, docs);
+assertEmpty(testCase, r.unplaced, ['premise: clean before the pass: ' strjoin(r.unplaced, '; ')]);
+% the pass's re-pointing: the calculation now names its inputs' epoch's time
+epochTime = asStruct(did2.convert.epochDuringTime('epoch_1', v1.base.session_id));
+docs{iCalc} = withEdge(docs{iCalc}, 'time_reference_id', ...
+    char(did2.document.idOf(epochTime)));
+assertEqual(testCase, edgeValue(docs{iCalc}, 'time_reference_id'), ...
+    char(did2.document.idOf(epochTime)), 'premise: the calculation was re-pointed');
+r = did2.convert.roundtrip.check(v1, docs);
+verifyEmpty(testCase, r.unplaced, strjoin(r.unplaced, '; '));
+verifyEmpty(testCase, lostPaths(r), describeLost(r));
+verifyTrue(testCase, r.ok, 'the re-framed calculator round trips');
+% control: a time that is not the session's (another epoch's) has no role
+other = asStruct(did2.convert.epochDuringTime('epoch_2', v1.base.session_id));
+r = did2.convert.roundtrip.check(v1, [reshape(docs, 1, []), {other}]);
+verifyFalse(testCase, r.ok, 'a time that is not the session''s is unplaced');
+verifyNotEmpty(testCase, r.unplaced);
+end
+
 % ===================== helpers =========================================
 
 function out = runRaw(batch)
 out = did2.convert.v1_to_v2(batch, 'Validate', false, 'TargetVersion', 'did_v2');
+end
+
+function s = asStruct(d)
+s = d;
+if isa(d, 'did2.document')
+    s = d.toStruct();
+end
+end
+
+function v = edgeValue(doc, name)
+% the id DOC's one depends_on edge NAME names ('' when none), read as the
+% inverses read it (private/edgeIds: did2.convert.v1read.readDependsOn, which
+% takes every key spelling of the target: value, id, document_id)
+v = '';
+deps = did2.convert.v1read.readDependsOn(doc, 'Name', ['^' name '$']);
+if isscalar(deps)
+    v = char(deps.document_id);
+end
+end
+
+function doc = withEdge(doc, name, value)
+% DOC with its depends_on edge NAME set to VALUE, in whichever key spelling
+% the edge already has (as did2.convert.resolveCalculationTimes repointTime)
+deps = doc.depends_on;
+wasCell = iscell(deps);
+if ~wasCell; deps = num2cell(reshape(deps, 1, [])); end
+for k = 1:numel(deps)
+    e = deps{k};
+    if ~isstruct(e) || ~isfield(e, 'name') || ~strcmp(char(e.name), name)
+        continue;
+    end
+    for f = {'document_id', 'value', 'id'}
+        if isfield(e, f{1}) && (ischar(e.(f{1})) || isstring(e.(f{1}))) && ~isempty(e.(f{1}))
+            e.(f{1}) = value;
+        end
+    end
+    deps{k} = e;
+end
+if wasCell
+    doc.depends_on = deps;
+else
+    doc.depends_on = [deps{:}];
+end
 end
 
 function docs = own(migrated)

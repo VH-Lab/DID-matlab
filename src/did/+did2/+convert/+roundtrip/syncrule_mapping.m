@@ -303,11 +303,16 @@ for r = 1:numel(refIds)
             epochStrings{end+1} = fieldText(did2.document.blockOf(h, 'entity'), 'local_identifier'); %#ok<AGROW>
         end
     end
-    % the renamed manifests name their epoch
+    % the renamed manifests name their epoch. Since [ingested epochs keep
+    % their source files] (Decided by Jess Haley, 2026-12-29) no
+    % ingestion_manifest is stored: the manifest a RETIRED epochfiles_ingested
+    % would have been is read back into CTX by did2.convert.roundtrip.
+    % wholeBatch (withRetiredManifests, private/retiredManifest) with no id
+    % (its v1 id is released), so it is kept here by its place in CTX
     for e = 1:numel(epochIds)
         for k = ctxReferrers(ctx, epochIds{e})
             if strcmp(classNameOf(ctx.docs{k}), 'ingestion_manifest')
-                [docs, seen] = addDoc(docs, seen, ctx.docs{k});
+                [docs, seen] = addDoc(docs, seen, ctx.docs{k}, sprintf('ctx-doc-%d', k));
             end
         end
     end
@@ -371,11 +376,22 @@ for a = ctxReferrers(ctx, devId)
 end
 end
 
-function [docs, seen] = addDoc(docs, seen, b)
-if isempty(b) || isempty(did2.document.idOf(b))
+function [docs, seen] = addDoc(docs, seen, b, keyIfNoId)
+% B added to DOCS once, by its id; a document with no id (a retired
+% manifest read back into CTX) only when KEYIFNOID names it, by that key
+if nargin < 4
+    keyIfNoId = '';
+end
+if isempty(b)
     return;
 end
 id = char(did2.document.idOf(b));
+if isempty(id)
+    id = keyIfNoId;
+end
+if isempty(id)
+    return;
+end
 if isKey(seen, id)
     return;
 end

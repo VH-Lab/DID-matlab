@@ -109,6 +109,49 @@ verifyFalse(testCase, contains(txt, 'vhintan_intan2spike2time'), 'the file name 
 verifyEqual(testCase, countClass(out, 'clock_alignment_configuration'), 0);
 end
 
+function testAFilefindRulesFileNameIsRebuiltBesideItsFileRole(testCase)
+% [rig clock alignment shape] (2) (Jess Haley, 2026-12-11): "the file name is
+% not stored, since NDI finds the file among the child rig's epoch files by
+% its format term", so the round trip rebuilds syncfilename from the pattern
+% of the Intan rig's "linear clock mapping text format" file kind. Since [rig
+% file kinds state their role] (Jess Haley, 2026-12-27) that format
+% assertion holds a second condition, its "epoch file role"; on V2 901937b7
+% the inverse read only an assertion with one condition, and every filefind
+% rule lost its syncfilename (test-corpus run 52714245582: B 13, 20211116 1).
+bodies = [intanRig(), visRig(), {filefindRule()}];
+bodies = cellfun(@(b) jsondecode(jsonencode(b)), bodies, 'UniformOutput', false);
+out = runJ(bodies);
+clock = {};
+for k = 1:numel(out.migrated)
+    txt = jsonencode(out.migrated{k}.toStruct());
+    if contains(txt, 'EMPTY:0000548') && contains(txt, 'EMPTY:0000555')
+        clock{end+1} = txt; %#ok<AGROW>
+    end
+end
+assertNumElements(testCase, clock, 1, 'premise: one clock file kind, on the Intan rig');
+assertTrue(testCase, contains(clock{1}, 'EDAM:data_1352') && contains(clock{1}, 'EMPTY:0000600'), ...
+    'premise: the kind states its pattern and its role');
+r = did2.convert.roundtrip.wholeBatch(bodies, out);
+% premise: the rule is compared (no reason not to compare it names its class)
+for f = {'changed_by_class', 'no_inverse_by_class', 'became_nothing_by_class', ...
+        'without_row_by_class', 'still_quarantined_by_class'}
+    assertFalse(testCase, isfield(r, f{1}) && isstruct(r.(f{1})) && isfield(r.(f{1}), 'syncrule'), ...
+        ['premise: the syncrule is compared, not counted in ' f{1}]);
+end
+rows = r.lost_by_class_path;
+verifyFalse(testCase, ~isempty(rows) && any(strcmp({rows.class_name}, 'syncrule') ...
+    & strcmp({rows.path}, 'syncrule.parameters.syncfilename')), ...
+    'the filefind rule''s syncfilename is rebuilt');
+lostHere = {};
+for k = 1:numel(r.failures)
+    if strcmp(r.failures(k).source_id, 'rule_filefind')
+        lostHere = [lostHere, reshape(cellstr(r.failures(k).lost), 1, [])]; %#ok<AGROW>
+    end
+end
+verifyFalse(testCase, any(strcmp(lostHere, 'syncrule.parameters.syncfilename')), ...
+    strjoin(lostHere, ', '));
+end
+
 function testFilematchRelatesEveryPairOfDevices(testCase)
 out = runJ([intanRig(), visRig(), spike2Rig(), {filematchRule()}]);
 rels = {};
