@@ -423,6 +423,8 @@ assertEmpty(testCase, r.unplaced, ['premise: clean before the pass: ' strjoin(r.
 epochTime = asStruct(did2.convert.epochDuringTime('epoch_1', v1.base.session_id));
 docs{iCalc} = withEdge(docs{iCalc}, 'time_reference_id', ...
     char(did2.document.idOf(epochTime)));
+assertEqual(testCase, edgeValue(docs{iCalc}, 'time_reference_id'), ...
+    char(did2.document.idOf(epochTime)), 'premise: the calculation was re-pointed');
 r = did2.convert.roundtrip.check(v1, docs);
 verifyEmpty(testCase, r.unplaced, strjoin(r.unplaced, '; '));
 verifyEmpty(testCase, lostPaths(r), describeLost(r));
@@ -448,32 +450,39 @@ end
 end
 
 function v = edgeValue(doc, name)
-% the value of DOC's one depends_on edge NAME ('' when none)
+% the id DOC's one depends_on edge NAME names ('' when none), read as the
+% inverses read it (private/edgeIds: did2.convert.v1read.readDependsOn, which
+% takes every key spelling of the target: value, id, document_id)
 v = '';
-deps = doc.depends_on;
-if iscell(deps); deps = [deps{:}]; end
-for k = 1:numel(deps)
-    if strcmp(char(deps(k).name), name)
-        v = char(deps(k).value);
-        return;
-    end
+deps = did2.convert.v1read.readDependsOn(doc, 'Name', ['^' name '$']);
+if isscalar(deps)
+    v = char(deps.document_id);
 end
 end
 
 function doc = withEdge(doc, name, value)
-% DOC with its depends_on edge NAME set to VALUE
+% DOC with its depends_on edge NAME set to VALUE, in whichever key spelling
+% the edge already has (as did2.convert.resolveCalculationTimes repointTime)
 deps = doc.depends_on;
 wasCell = iscell(deps);
-if wasCell; deps = [deps{:}]; end
+if ~wasCell; deps = num2cell(reshape(deps, 1, [])); end
 for k = 1:numel(deps)
-    if strcmp(char(deps(k).name), name)
-        deps(k).value = value;
+    e = deps{k};
+    if ~isstruct(e) || ~isfield(e, 'name') || ~strcmp(char(e.name), name)
+        continue;
     end
+    for f = {'document_id', 'value', 'id'}
+        if isfield(e, f{1}) && (ischar(e.(f{1})) || isstring(e.(f{1}))) && ~isempty(e.(f{1}))
+            e.(f{1}) = value;
+        end
+    end
+    deps{k} = e;
 end
 if wasCell
-    deps = num2cell(deps);
+    doc.depends_on = deps;
+else
+    doc.depends_on = [deps{:}];
 end
-doc.depends_on = deps;
 end
 
 function docs = own(migrated)
