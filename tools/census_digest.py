@@ -735,6 +735,10 @@ POST_PASSES = [
         # setup is the set of wirings it holds in an epoch; the setups are the
         # groups' denominator (a one-epoch setup makes no group)
         ("wiring_rig_setups", "  rig setups seen (session, rig, set of wirings)  <- GROUP DENOMINATOR"),
+        # census counters (2026-12-30, report only): the setups' epochs
+        ("wiring_setup_epochs", "    (session, rig, epoch) holdings of those setups (the v1 epochs)"),
+        ("wiring_setups_multi_epoch", "    setups held in 2+ epochs (each one group)"),
+        ("wiring_setup_epochs_shared", "    epochs held by those setups"),
         ("wiring_relations_per_setup", "  relations added for a wiring held across a rewiring (one per further setup)"),
         # [acquisition system is a device entity] (Jess Haley 2026-11-19,
         # did-schema did_v2_standing_wiring_plan.md): the wiring's parent is
@@ -6473,6 +6477,92 @@ def rollup_epoch_string_retention(reports, out):
              ", ".join("%s %s/%s" % t for t in u["per_corpus"])))
 
 
+# --- CENSUS COUNTERS (2026-12-30) -------------------------------------------
+# Report-only counts over each corpus's migrated documents, written by
+# did2.unittest.helpers.censusCounters into `census_counters`. Printed FIRST per
+# corpus, each as "count / denominator". A report without the block, or a
+# counter the run could not measure, prints NOT MEASURED -- never 0. Nothing
+# here adds a failure condition or changes a verdict.
+
+def _cc_frac(blk, num, den):
+    """'n / d' from blk, or NOT MEASURED when either is absent."""
+    if not isinstance(blk, dict) or num not in blk or den not in blk:
+        return "NOT MEASURED"
+    return "%s / %s" % (blk[num], blk[den])
+
+
+def census_counters(r):
+    """The report's `census_counters` block: a dict, or None when absent."""
+    cc = r.get("census_counters")
+    return cc if isinstance(cc, dict) else None
+
+
+def render_census_counters(r, out):
+    p = lambda s="": out.append(s)
+    cc = census_counters(r)
+    p("  CENSUS COUNTERS (report only; count / denominator):")
+    if cc is None:
+        p("    NOT MEASURED: this report carries no census_counters block")
+        return
+    for k in ("audit_failed", "not_measured"):
+        if k in cc:
+            p("    %s: %s" % ("AUDIT FAILED" if k == "audit_failed" else "NOT MEASURED",
+                              cc[k]))
+            return
+    p("    documents inspected: %s (unreadable %s, a counter threw on %s)"
+      % (cc.get("documents_inspected", "?"), cc.get("documents_unreadable", "?"),
+         cc.get("documents_count_failed", "?")))
+    if cc.get("documents_inspected") == 0:
+        p("    *** 0 documents inspected: every count below is vacuous")
+    rel = cc.get("relation_epoch_id")
+    p("    [1] directed_relation carrying epoch_id: %s"
+      % _cc_frac(rel, "with_epoch_id", "directed_relations_inspected"))
+    p("        member of carrying epoch_id: %s; member of framed (frame_id) by an epoch: %s"
+      % (_cc_frac(rel, "member_of_with_epoch_id", "member_of_total"),
+         _cc_frac(rel, "member_of_framed_by_epoch", "member_of_total")))
+    p("    [2] rig file-format assertions with a role (EMPTY:0000600): %s"
+      % _cc_frac(cc.get("rig_file_format_roles"), "with_role", "format_assertions_total"))
+    g = cc.get("epoch_groups") if isinstance(cc.get("epoch_groups"), dict) else {}
+    b = g.get("before") if isinstance(g.get("before"), dict) else None
+    a = g.get("after") if isinstance(g.get("after"), dict) else None
+    if b is None or "not_measured" in b:
+        p("    [3] epoch groups BEFORE: NOT MEASURED%s"
+          % ((" (%s)" % b["not_measured"]) if b else ""))
+    else:
+        p("    [3] epoch groups BEFORE: %s v1 epoch holdings of %s rig setup(s) "
+          "<- DENOMINATOR; %s setup(s) held in 2+ epochs, holding %s epoch(s)"
+          % (b.get("wiring_setup_epochs", "NOT MEASURED"),
+             b.get("wiring_rig_setups", "NOT MEASURED"),
+             b.get("wiring_setups_multi_epoch", "NOT MEASURED"),
+             b.get("wiring_setup_epochs_shared", "NOT MEASURED")))
+    if a is None:
+        p("        epoch groups AFTER: NOT MEASURED")
+    else:
+        p("        epoch groups AFTER: %s group(s) minted, %s membership(s) minted; "
+          "in the output %s epoch group(s), %s epoch membership(s)"
+          % (a.get("wiring_epoch_groups_minted", "NOT MEASURED"),
+             a.get("wiring_group_memberships", "NOT MEASURED"),
+             a.get("epoch_groups_in_output", "NOT MEASURED"),
+             a.get("epoch_memberships_in_output", "NOT MEASURED")))
+    ls = cc.get("lightsheet_levels")
+    p("    [4] light-sheet levels (sampled_body with a STATO:0000039 statistic; "
+      "%s sampled_body inspected): STATO:0000151 %s; NCIT:C25564 %s"
+      % (ls.get("sampled_bodies_inspected", "?") if isinstance(ls, dict) else "?",
+         _cc_frac(ls, "with_STATO_0000151", "level_bodies_with_statistic"),
+         _cc_frac(ls, "with_NCIT_C25564", "level_bodies_with_statistic")))
+    cs = cc.get("coordinate_system_reference_point")
+    p("    [5] coordinate_system.reference_point absent: %s; NCIT:C179711: %s"
+      % (_cc_frac(cs, "reference_point_absent", "coordinate_systems_total"),
+         _cc_frac(cs, "reference_point_C179711", "coordinate_systems_total")))
+    d4 = cc.get("d4_fit_entries")
+    if isinstance(d4, dict) and "not_measured" not in d4 and "compared" in d4:
+        p("    [6] D4 fit entries differing: %s" % _cc_frac(d4, "differing", "compared"))
+    else:
+        p("    [6] D4 fit entries identical across calculators: NOT MEASURED%s"
+          % ((" (%s)" % d4["not_measured"]) if isinstance(d4, dict)
+             and "not_measured" in d4 else ""))
+
+
 def render_report(r, out):
     """Render one corpus report. Raises on malformed input; the caller isolates."""
     p = lambda s="": out.append(s)
@@ -6482,6 +6572,12 @@ def render_report(r, out):
     p("  total=%s  migrated=%s  quarantine=%s"
       % (r.get("total", "?"), r.get("migrated_count", "?"),
          r.get("quarantine_count", "?")))
+    # FIRST per corpus, and isolated: a malformed block must not cost the
+    # corpus the rest of its digest (report only).
+    try:
+        render_census_counters(r, out)
+    except Exception as exc:
+        p("  CENSUS COUNTERS: RENDER FAILED (%s)" % exc)
     # IMMEDIATELY BESIDE THE QUARANTINE COUNT, because the gate is quoted as
     # one thing -- "0 quarantine + 0 orphans" -- and for every run to date this
     # digest has printed the first half and nothing at all about the second.

@@ -3333,6 +3333,11 @@ function testAGroupIsOneRigSetupAndARewiringStartsANewGroup(testCase)
 v1 = setupWiring({{'p'}, {'p'}, {'p', 'q'}, {'p', 'q'}});
 [out, rep] = decompose(v1);
 verifyEqual(testCase, rep.wiring_rig_setups, 2, 'the denominator: the rig''s setups');
+% census counters (report only): before, the (session, rig, epoch) holdings
+% and the setups held in 2+ epochs with their epochs; after, the groups above
+verifyEqual(testCase, rep.wiring_setup_epochs, 4, 'four epochs of the rig');
+verifyEqual(testCase, rep.wiring_setups_multi_epoch, 2, 'both setups held in 2+ epochs');
+verifyEqual(testCase, rep.wiring_setup_epochs_shared, 4, 'the epochs those setups hold');
 verifyEqual(testCase, rep.wiring_epoch_groups_minted, 2);
 verifyEqual(testCase, rep.wiring_group_memberships, 4);
 verifyEqual(testCase, rep.wiring_relations_per_setup, 1, 'p is held across the rewiring');
@@ -3378,6 +3383,9 @@ v1 = setupWiring({{'p'}, {'p', 'q'}});
 [out, rep] = decompose(v1);
 verifyEqual(testCase, rep.wiring_rig_setups, 2);
 verifyEqual(testCase, rep.wiring_epoch_groups_minted, 0);
+verifyEqual(testCase, rep.wiring_setup_epochs, 2, 'census counter: two epochs of the rig');
+verifyEqual(testCase, rep.wiring_setups_multi_epoch, 0, 'census counter: no setup in 2+ epochs');
+verifyEqual(testCase, rep.wiring_setup_epochs_shared, 0);
 verifyEqual(testCase, rep.wiring_relations_grouped, 0);
 verifyEqual(testCase, rep.wiring_relations_per_setup, 1);
 verifyEmpty(testCase, groupEntities(out));
