@@ -253,3 +253,4 @@ function f = fieldsOf(doc)
 f = did2.document.blockOf(doc, 'directed_relation');
 f = rmfield(f, 'depends_on');
 end
+% Test-only branch for did-schema #687: runs these tests against the same-named did-schema branch.
