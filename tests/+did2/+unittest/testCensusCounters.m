@@ -9,6 +9,7 @@ end
 function testEmptyRunInspectsNothing(testCase)
 c = did2.unittest.helpers.censusCounters({}, struct());
 verifyEqual(testCase, c.documents_inspected, 0);
+verifyEqual(testCase, c.epoch_entities_indexed, 0);
 verifyEqual(testCase, c.relation_epoch_id.directed_relations_inspected, 0);
 verifyTrue(testCase, isfield(c.epoch_groups.before, 'not_measured'), ...
     'no fold report is "not measured", never 0');
@@ -17,12 +18,44 @@ end
 
 function testRelationEpochId(testCase)
 c = did2.unittest.helpers.censusCounters(fixture(), struct());
+verifyEqual(testCase, c.epoch_entities_indexed, 2, 'the epoch index');
 r = c.relation_epoch_id;
 verifyEqual(testCase, r.directed_relations_inspected, 4, 'the denominator');
 verifyEqual(testCase, r.with_epoch_id, 2);
 verifyEqual(testCase, r.member_of_total, 3);
 verifyEqual(testCase, r.member_of_with_epoch_id, 1);
 verifyEqual(testCase, r.member_of_framed_by_epoch, 1);
+end
+
+function testEpochIndexOnTheBuiltShape(testCase)
+% the epoch, the group and its memberships as the code that emits them
+% builds them: the epoch by epochMint's did2.build.document('entity', ...)
+% call with its registered EMPTY:0000383 type, the group and member_of by
+% resolveEpochProbemap groupWirings' calls. Run 52772209320 read
+% "0 epoch group(s) in the output" on B because the edges were read from
+% `value`, which the builder never writes (it writes `document_id`).
+sid = 'sess_cc';
+epochType = did2.convert.registeredTerm( ...
+    did2.build.vocabulary('entity_type', 'epoch'), 'recording epoch');
+groupType = did2.convert.registeredTerm(did2.build.vocabulary('entity_type', 'group'), 'Group');
+memberOf = did2.build.term(did2.build.vocabulary('relation', 'member_of'), 'member of');
+docs = {did2.build.document('entity', struct('type', epochType, 'local_identifier', 't0s1'), ...
+        'Id', 'ep_a', 'SessionId', sid, 'Validate', false), ...
+    did2.build.document('entity', struct('type', epochType, 'local_identifier', 't0s2'), ...
+        'Id', 'ep_b', 'SessionId', sid, 'Validate', false)};
+groupDoc = did2.build.document('entity', struct('type', groupType, 'name', 'epochs t0s1, t0s2'), ...
+    'Id', 'grp_a', 'SessionId', sid, 'Validate', false);
+docs{end+1} = groupDoc;
+for e = {'ep_a', 'ep_b'}
+    docs{end+1} = did2.build.directedRelation(e{1}, 'grp_a', memberOf, ...
+        'Id', ['m_' e{1}], 'SessionId', sid, 'Validate', false, 'Endpoints', {groupDoc}); %#ok<AGROW>
+end
+c = did2.unittest.helpers.censusCounters(docs, struct());
+verifyEqual(testCase, c.documents_inspected, 5, 'the denominator');
+verifyEqual(testCase, c.epoch_entities_indexed, 2, 'both built epochs are indexed');
+verifyEqual(testCase, c.relation_epoch_id.member_of_total, 2);
+verifyEqual(testCase, c.epoch_groups.after.epoch_memberships_in_output, 2);
+verifyEqual(testCase, c.epoch_groups.after.epoch_groups_in_output, 1);
 end
 
 function testRigFileFormatRoles(testCase)
@@ -90,7 +123,7 @@ end
 function d = base(id, cls, supers)
 sc = cellfun(@(n) struct('class_name', n), supers, 'UniformOutput', false);
 d = struct('id', id, 'document_class', struct('class_name', cls, 'superclasses', {sc}));
-d.depends_on = struct('name', {}, 'value', {});
+d.depends_on = struct('name', {}, 'document_id', {});
 end
 
 function d = entity(id, typeNode)
@@ -101,7 +134,8 @@ end
 function d = relation(id, node, name, deps)
 d = base(id, 'directed_relation', {'relation', 'document'});
 d.relation = struct('node', node, 'name', name);
-d.depends_on = struct('name', deps(:, 1)', 'value', deps(:, 2)');
+% the v2 edge shape did2.build.document writes: {name, document_id}
+d.depends_on = struct('name', deps(:, 1)', 'document_id', deps(:, 2)');
 end
 
 function d = rigFormat(id, withRole)

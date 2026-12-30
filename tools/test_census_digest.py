@@ -5325,7 +5325,7 @@ class TestCensusCounters(DigestCase):
 
     BLOCK = {
         "documents_inspected": 16, "documents_unreadable": 0,
-        "documents_count_failed": 0,
+        "documents_count_failed": 0, "epoch_entities_indexed": 2,
         "relation_epoch_id": {"directed_relations_inspected": 4, "with_epoch_id": 2,
                               "member_of_total": 3, "member_of_with_epoch_id": 1,
                               "member_of_framed_by_epoch": 1},
@@ -5357,6 +5357,18 @@ class TestCensusCounters(DigestCase):
         i = lines.index("--- A ---")
         self.assertTrue(lines[i + 2].startswith("  CENSUS COUNTERS"), lines[i:i + 4])
         self.assertIn("documents inspected: 16", text)
+
+    def test_the_epoch_index_is_printed_beside_its_denominator(self):
+        text, _ = self.digest_of(self.BLOCK)
+        self.assertIn("epoch entities indexed: 2", text)
+        blk = dict(self.BLOCK, epoch_entities_indexed=0)
+        text, failed = self.digest_of(blk)
+        self.assertIn("*** 0 epochs indexed", text)
+        self.assertEqual([f for f in failed if "A-summary" in f], [])
+        blk = dict(self.BLOCK)
+        del blk["epoch_entities_indexed"]
+        text, _ = self.digest_of(blk)
+        self.assertIn("epoch entities indexed: NOT MEASURED", text)
 
     def test_relation_epoch_id(self):
         text, _ = self.digest_of(self.BLOCK)
