@@ -116,6 +116,11 @@ end
 if isfield(result, 'entity_requires')
     report.entity_requires = result.entity_requires;
 end
+% Kind-statement census, REPORT-ONLY ([kind-defining statements], Jess Haley,
+% 2026-12-27; VH-Lab/DID-matlab#747). Absent is not zero.
+if isfield(result, 'kind_statements')
+    report.kind_statements = result.kind_statements;
+end
 % Dose ingredient_in_formulation census (counts only). Absent is not zero.
 if isfield(result, 'dose_ingredients')
     report.dose_ingredients = result.dose_ingredients;

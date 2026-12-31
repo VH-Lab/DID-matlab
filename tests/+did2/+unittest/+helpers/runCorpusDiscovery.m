@@ -877,6 +877,21 @@ catch erErr
     fprintf('entity requires census skipped: %s\n', erErr.message);
 end
 
+% KIND-STATEMENT CENSUS -- REPORT-ONLY ([kind-defining statements], Jess
+% Haley, 2026-12-27: "the writer and the corpus checks warn, never refuse, on
+% an entity of such a type with no kind statement"; VH-Lab/DID-matlab#747).
+% Per kind row (binding_registry_meta.json `kind_defining` + `kind_of`, or the
+% old `subject_defining`): entities of that type inspected, and those with no
+% assertion of the kind variable, by id. A warning: nothing quarantines and
+% nothing fails on it. Over the FINAL set. Best-effort.
+try
+    result.kind_statements = did2.validate.kindStatements(result.migrated);
+    did2.unittest.helpers.printKindStatements(corpusName, result.kind_statements);
+catch ksErr
+    result.kind_statements = struct('audit_failed', ksErr.message);
+    fprintf('kind statement census skipped: %s\n', ksErr.message);
+end
+
 % DOSE `ingredient_in_formulation`, a batch census (Jess Haley, 2026-10-21
 % [dose per ingredient]): every dose with its formulation run through
 % did2.build.checkDoseIngredients. Counts, denominator first; best-effort.
