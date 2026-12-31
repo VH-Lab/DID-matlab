@@ -1,4 +1,4 @@
-function t = registeredTerm(node, name)
+function t = registeredTerm(node, name, within)
 %REGISTEREDTERM A term as the schema's term registry writes it (tenet T19).
 %
 %   T = did2.convert.registeredTerm(NODE, NAME). The name a migrator writes for
