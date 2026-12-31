@@ -29,12 +29,15 @@ function [canonicalValue, canonicalUnit, conversion] = toCanonical(value, source
 %               value class's, e.g. dose.amount_per_body_mass); or '' for no
 %               kind: the unit's own canonical unit, with no field.
 %
-%   CANONICALVALUE  VALUE * factor ([] when VALUE is []).
+%   CANONICALVALUE  VALUE * factor + offset ([] when VALUE is []).
 %   CANONICALUNIT   the registered canonical unit, a term {node, name}.
 %   CONVERSION      a struct: field (the canonical field of VALUEKIND the
-%                   value goes in; '' with no kind), factor, source_value
-%                   (VALUE, unchanged), source_unit (SOURCEUNIT as its
-%                   registered term) and reason ('' when converted).
+%                   value goes in; '' with no kind), factor, offset (0
+%                   unless the unit's row gives one; [] on a refusal, as
+%                   factor), source_value (VALUE, unchanged), source_unit
+%                   (SOURCEUNIT as its registered term) and reason (''
+%                   when converted). A caller that multiplies by factor
+%                   itself must also add offset.
 %
 %   THE RULE, in order:
 %     1. A source unit that IS one of the kind's canonical units converts with
@@ -48,7 +51,16 @@ function [canonicalValue, canonicalUnit, conversion] = toCanonical(value, source
 %        row's (did-schema #602). The fraction is the canonical unit of the
 %        `fraction` value kind, read from that class.
 %     3. Otherwise the registry row's canonical_unit and factor, when the
-%        canonical unit is one of the kind's canonical units.
+%        canonical unit is one of the kind's canonical units, and its
+%        offset: canonical = factor * value + offset. A row with no `offset`
+%        column has offset 0. Only a unit whose zero is not its canonical
+%        unit's zero has one: kelvin (factor 1, offset -273.15) and degree
+%        Fahrenheit (factor 5/9, offset -160/9) to degree Celsius
+%        ([common units are registered], Jess Haley, 2026-12-27: "kelvin and
+%        [degree Fahrenheit] need an offset rule so DID-matlab
+%        `did2.convert.toCanonical` converts temperature, and the converter
+%        lands first"; VH-Lab/DID-matlab#743, Waltham-Data-Science/did-schema#659).
+%        Rules 1 and 2 have offset 0.
 %
 %   REFUSALS. A unit the registry does not hold ('did2:convert:toCanonical:unknownUnit'),
 %   a registered unit whose row records no conversion (canonical_unit false:
@@ -80,6 +92,13 @@ function [canonicalValue, canonicalUnit, conversion] = toCanonical(value, source
 %                           that is registered and converts, but not to one
 %                           of VALUEKIND's canonical units, converts to its
 %                           own canonical unit (the entry's unit is its own);
+%                         - an entry whose unit converts with an OFFSET
+%                           (kelvin, degree Fahrenheit) is refused
+%                           ('did2:convert:toCanonical:offsetStatistic'): a
+%                           spread (a standard deviation, a standard error)
+%                           converts with the factor alone, a level (a
+%                           range's ends) with the offset too, and the entry
+%                           does not say which it is. Nothing is guessed;
 %                         - an entry with a `source_numeric` and no unit is
 %                           a unitless statistic: `numeric` is the number as
 %                           written, with no `unit`;
@@ -121,7 +140,7 @@ function [canonicalValue, canonicalUnit, conversion] = convertValue(value, sourc
 
 canonicalValue = [];
 canonicalUnit = [];
-conversion = struct('field', '', 'factor', [], 'source_value', value, ...
+conversion = struct('field', '', 'factor', [], 'offset', [], 'source_value', value, ...
     'source_unit', [], 'reason', '', 'identifier', '');
 
 ix = did2.schema.termIndex();
@@ -151,7 +170,7 @@ end
 % rule 1: the source unit is one of the kind's canonical units
 hit = canonIndex(canon, row.node);
 if ~isempty(hit)
-    [canonicalValue, canonicalUnit, conversion] = converted(value, 1, ...
+    [canonicalValue, canonicalUnit, conversion] = converted(value, 1, 0, ...
         canon(hit).unit, canon(hit).field, conversion);
     return;
 end
@@ -177,11 +196,12 @@ if sameNode(row.node, 'om:percent')
         field = canon(hit).field;
         target = canon(hit).unit;
     end
-    [canonicalValue, canonicalUnit, conversion] = converted(value, 0.01, target, field, conversion);
+    [canonicalValue, canonicalUnit, conversion] = converted(value, 0.01, 0, target, field, conversion);
     return;
 end
 
-% rule 3: the registry row's canonical unit and factor
+% rule 3: the registry row's canonical unit, factor and offset
+offset = rowOffset(row);
 if isempty(row.canonical_unit) || isempty(row.factor)
     conversion = refuse(conversion, options, 'unconvertible', sprintf( ...
         'the term registry records no conversion for unit %s (%s): its canonical_unit and factor are false', ...
@@ -189,7 +209,7 @@ if isempty(row.canonical_unit) || isempty(row.factor)
     return;
 end
 if isEmptyKind(valueKind)
-    [canonicalValue, canonicalUnit, conversion] = converted(value, row.factor, ...
+    [canonicalValue, canonicalUnit, conversion] = converted(value, row.factor, offset, ...
         row.canonical_unit, '', conversion);
     return;
 end
@@ -200,7 +220,7 @@ if isempty(hit)
         row.node, row.name, row.canonical_unit.node, row.canonical_unit.name, kindText));
     return;
 end
-[canonicalValue, canonicalUnit, conversion] = converted(value, row.factor, ...
+[canonicalValue, canonicalUnit, conversion] = converted(value, row.factor, offset, ...
     canon(hit).unit, canon(hit).field, conversion);
 end
 
@@ -254,6 +274,16 @@ for k = 1:numel(entries)
         % entry's unit is its own
         [v, u, c] = convertValue(src, e.source_unit, '', quiet);
     end
+    if ~isempty(c.factor) && ~isempty(c.offset) && c.offset ~= 0
+        % a unit with an offset: a spread takes the factor alone, a level
+        % the offset too, and the entry does not say which (see STATISTICS)
+        c.reason = sprintf(['its unit %s converts with an offset (%g), and a statistic ' ...
+            'does not say whether it is a spread (factor only) or a level (factor and ' ...
+            'offset); give its numeric in the canonical unit'], ...
+            termText(c.source_unit), c.offset);
+        c.identifier = 'did2:convert:toCanonical:offsetStatistic';
+        c.factor = [];
+    end
     if isempty(c.factor)
         reasons{k} = c.reason;
         if strcmp(options.OnRefusal, 'error')
@@ -276,16 +306,36 @@ end
 
 % ===================== helpers =============================================
 
-function [v, u, conversion] = converted(value, factor, unit, field, conversion)
-% the converted value, its canonical unit, and the record of the conversion
+function [v, u, conversion] = converted(value, factor, offset, unit, field, conversion)
+% the converted value (factor, then offset), its canonical unit, and the
+% record of the conversion
 if isempty(value)
     v = [];
 else
-    v = double(value) * factor;
+    v = double(value) * factor + offset;
 end
 u = struct('node', char(unit.node), 'name', char(unit.name));
 conversion.field = char(field);
 conversion.factor = factor;
+conversion.offset = offset;
+end
+
+function x = rowOffset(row)
+% the registry row's offset (did2.schema.termIndex): 0 when the index
+% predates the column or the row gives none
+x = 0;
+if isfield(row, 'offset') && isnumeric(row.offset) && isscalar(row.offset) ...
+        && isfinite(row.offset)
+    x = double(row.offset);
+end
+end
+
+function s = termText(t)
+% a registered term as text, for a message
+s = '(none)';
+if isstruct(t) && isscalar(t) && isfield(t, 'node')
+    s = sprintf('%s (%s)', char(t.node), char(t.name));
+end
 end
 
 function conversion = refuse(conversion, options, id, why)
@@ -297,6 +347,7 @@ end
 conversion.reason = why;
 conversion.identifier = identifier;
 conversion.factor = [];
+conversion.offset = [];
 end
 
 function [row, given] = registryRow(ix, unit)

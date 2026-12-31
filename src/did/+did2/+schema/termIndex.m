@@ -29,6 +29,14 @@ function ix = termIndex(registry)
 %   multiplies it into that unit): the row's columns of the same names, []
 %   when the row says false or predates them. did2.convert.toCanonical reads
 %   them ([units convert through the registry], Jess Haley, 2026-12-21).
+%   It also carries `offset` (0, or the number added after the factor, so
+%   canonical = factor * value + offset): the row's `offset` column, 0 when
+%   the row has none, says false or predates it. Only a unit whose zero is
+%   not its canonical unit's zero has one: kelvin and degree Fahrenheit to
+%   degree Celsius ([common units are registered], Jess Haley, 2026-12-27:
+%   "kelvin and [degree Fahrenheit] need an offset rule so DID-matlab
+%   `did2.convert.toCanonical` converts temperature"; VH-Lab/DID-matlab#743,
+%   Waltham-Data-Science/did-schema#659).
 %   byEquivalent and bySynonym are for a READER resolving what a user typed
 %   ([entity search resolves a term through the registry], Jess Haley,
 %   2026-11-30; VH-Lab/NDI-matlab#1332). termRegistered and registeredTerm
@@ -94,7 +102,8 @@ for k = 1:numel(terms)
     e = struct('node', textOf(t, 'node'), 'name', textOf(t, 'name'), ...
         'status', textOf(t, 'status'), 'number_unit', unitOf(t), ...
         'equivalent', {listOf(t, 'equivalent')}, 'synonyms', {listOf(t, 'synonyms')}, ...
-        'canonical_unit', termOf(t, 'canonical_unit'), 'factor', factorOf(t));
+        'canonical_unit', termOf(t, 'canonical_unit'), 'factor', factorOf(t), ...
+        'offset', offsetOf(t));
     if ~isempty(e.node)
         ix.byNode(did2.schema.curieKey(e.node)) = e;
     end
@@ -169,6 +178,17 @@ x = [];
 if isfield(s, 'factor') && isnumeric(s.factor) && isscalar(s.factor) ...
         && isfinite(s.factor) && s.factor > 0
     x = double(s.factor);
+end
+end
+
+function x = offsetOf(s)
+% The row's `offset`: a finite number, or 0 (absent, false, empty, or not a
+% finite number). It is added after the factor: canonical = factor * value +
+% offset (degree Celsius = kelvin - 273.15).
+x = 0;
+if isfield(s, 'offset') && isnumeric(s.offset) && isscalar(s.offset) ...
+        && isfinite(s.offset)
+    x = double(s.offset);
 end
 end
 
