@@ -42,21 +42,37 @@ function [formProblems, listProblems, governed] = conditionBindingProblems(condi
 %                         variable, and, when `values` is given, its term is
 %                         one of them (a level's filter is named only beside
 %                         the reduction that uses it)
-%     required            (optional, logical, only with requires_condition)
-%                         true: a document whose `conditions` hold the
-%                         requires_condition must also give a condition of
-%                         this variable. did-schema#643 (Decided by Jess
-%                         Haley, 2026-12-26 [a decimated level names its
-%                         filter]: a level whose statistic is anti-aliased
+%     required            (optional, logical; true only with
+%                         requires_condition or required_when) true: a
+%                         document the row governs that meets the row's
+%                         requires_condition and its required_when (each
+%                         when given) must give a condition of this
+%                         variable. did-schema#643 (Decided by Jess Haley,
+%                         2026-12-26 [a decimated level names its filter]:
+%                         a level whose statistic is anti-aliased
 %                         decimation must record its filter type, filter
 %                         order and cutoff)
+%     required_when       (optional, only with `required` true) {field,
+%                         node}: the row is required only on a document
+%                         whose field FIELD is a term whose node is NODE
+%                         (matched as a variable is, by did2.schema.
+%                         curieKey), e.g. {field: "variable", node:
+%                         "EMPTY:0000548"}: a rig's epoch file format
+%                         assertion gives its epoch file role. A document
+%                         that does not give FIELD, or gives another term,
+%                         is not required to. A row without the key is
+%                         checked as before. For did-schema#653 ([rig file
+%                         kinds state their role], Jess Haley,
+%                         2026-12-27); the key's name and shape are the
+%                         builder's
 %
 %   CONDITIONS is the document's `conditions` (a struct array, or a cell of
 %   structs as jsondecode gives rows of unlike shape). CHAIN is its class
 %   chain (cellstr). REGISTRY is the parsed binding_registry_meta.json ([] =
 %   the shared schema cache's). DOCUMENT (optional) is the flat document the
-%   conditions belong to, read only for a row's `values_when`; omitted, it
-%   gives no field, so a `values_when` list governs nothing.
+%   conditions belong to, read only for a row's `values_when` and
+%   `required_when`; omitted, it gives no field, so a `values_when` list
+%   governs nothing and a `required_when` row requires nothing.
 %
 %   FORMPROBLEMS (cellstr) are value-form, requires_condition and required
 %   breaks,
@@ -72,8 +88,10 @@ function [formProblems, listProblems, governed] = conditionBindingProblems(condi
 %   spelling or synonym, ignoring case), else, when the condition's variable
 %   has no node, by name ignoring case. A row naming an unknown value_form,
 %   a `values` list on a form other than `term`, a `values_when` that is not
-%   {field, equals} or has no `values` beside it, or a `required` that is
-%   not one logical or has no requires_condition beside it, is an error
+%   {field, equals} or has no `values` beside it, a `required` that is not
+%   one logical or is true with neither requires_condition nor
+%   required_when beside it, or a `required_when` that is not {field, node}
+%   or stands on a row that is not `required` true, is an error
 %   (did2:schema:badConditionBinding): a row the checker cannot read is not
 %   skipped.
 %
@@ -156,18 +174,33 @@ for k = 1:numel(entries)
     end
 end
 % a required condition: a row whose requires_condition the conditions hold
+% and whose required_when the document meets (each when given)
 for r = 1:numel(rows)
     row = rows{r};
     if ~isstruct(row) || ~isfield(row, 'variable') || ~isfield(row, 'class') ...
             || ~any(ismember(cellstr(row.class), chain)) || ~isRequired(row)
         continue;
     end
-    need = row.requires_condition;
-    if ~beside(entries, need) || hasCondition(entries, row.variable)
+    why = {};
+    if hasNeed(row)
+        need = row.requires_condition;
+        if ~beside(entries, need)
+            continue;
+        end
+        why{end+1} = sprintf('the conditions hold %s', describeNeed(need)); %#ok<AGROW>
+    end
+    if isfield(row, 'required_when')
+        w = requiredWhen(row);
+        if ~fieldIsNode(document, w.field, w.node)
+            continue;
+        end
+        why{end+1} = sprintf('the document''s `%s` is %s', w.field, w.node); %#ok<AGROW>
+    end
+    if hasCondition(entries, row.variable)
         continue;
     end
-    formProblems{end+1} = sprintf('the conditions hold %s, so they must also give a "%s" condition', ...
-        describeNeed(need), textOf(row.variable, 'name')); %#ok<AGROW>
+    formProblems{end+1} = sprintf('%s, so they must also give a "%s" condition', ...
+        strjoin(why, ' and '), textOf(row.variable, 'name')); %#ok<AGROW>
 end
 end
 
@@ -192,20 +225,65 @@ end
 function tf = isRequired(row)
 % ROW's `required`, checked: one logical, and only beside requires_condition
 tf = false;
+varName = textOf(row.variable, 'name');
+if isfield(row, 'required_when')
+    requiredWhen(row);
+    if ~isfield(row, 'required') || ~isequal(row.required, true)
+        error('did2:schema:badConditionBinding', ...
+            'condition_bindings row "%s" has a `required_when` but is not `required` true.', varName);
+    end
+end
 if ~isfield(row, 'required')
     return;
 end
-varName = textOf(row.variable, 'name');
 if ~islogical(row.required) || ~isscalar(row.required)
     error('did2:schema:badConditionBinding', ...
         'condition_bindings row "%s" has a `required` that is not true or false.', varName);
 end
 tf = row.required;
-if tf && ~(isfield(row, 'requires_condition') && isstruct(row.requires_condition) ...
-        && ~isempty(row.requires_condition))
+if tf && ~hasNeed(row) && ~isfield(row, 'required_when')
     error('did2:schema:badConditionBinding', ...
-        'condition_bindings row "%s" is `required` with no requires_condition beside it.', varName);
+        ['condition_bindings row "%s" is `required` with neither a requires_condition ' ...
+         'nor a required_when beside it.'], varName);
 end
+end
+
+function tf = hasNeed(row)
+% does ROW name a requires_condition?
+tf = isfield(row, 'requires_condition') && isstruct(row.requires_condition) ...
+    && ~isempty(row.requires_condition);
+end
+
+function w = requiredWhen(row)
+% ROW's `required_when`, checked: exactly {field, node}, each non-empty
+% text; returned with both as char
+varName = textOf(row.variable, 'name');
+w = row.required_when;
+if ~isstruct(w) || ~isscalar(w) || ~isempty(setdiff(fieldnames(w), {'field', 'node'})) ...
+        || isempty(textOf(w, 'field')) || isempty(textOf(w, 'node'))
+    error('did2:schema:badConditionBinding', ...
+        ['condition_bindings row "%s" has a `required_when` that is not {field, node} ' ...
+         '(a field name and a term node).'], varName);
+end
+w = struct('field', textOf(w, 'field'), 'node', textOf(w, 'node'));
+end
+
+function tf = fieldIsNode(document, field, node)
+% does DOCUMENT give FIELD as a term (or a bare node) whose node is NODE?
+tf = false;
+if ~isfield(document, field)
+    return;
+end
+v = document.(field);
+if iscell(v) && isscalar(v)
+    v = v{1};
+end
+if ischar(v) || isstring(v)
+    given = strtrim(char(v));
+else
+    given = textOf(v, 'node');
+end
+tf = ~isempty(given) && strcmp(did2.schema.curieKey(given), did2.schema.curieKey(node));
 end
 
 function tf = hasCondition(entries, variable)

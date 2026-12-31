@@ -147,7 +147,9 @@
 %     whose variable has a did-schema `condition_bindings` row for a class in
 %     the chain carries the row's value form, stands beside the condition its
 %     requires_condition names, is given when its row is `required` and that
-%     condition is, and takes its term from the row's closed list (on a
+%     condition is and the document meets the row's `required_when` (a
+%     field's term node, e.g. `variable` EMPTY:0000548, did-schema#653), and
+%     takes its term from the row's closed list (on a
 %     document matching the row's `values_when`, e.g. a redundant body)
 %     (condition_binding, did2.schema.conditionBindingProblems;
 %     did-schema#628, did-schema#643).
