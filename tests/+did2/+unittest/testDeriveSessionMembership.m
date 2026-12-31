@@ -173,6 +173,27 @@ verifyEqual(testCase, got, sort({'MT|S1|method'; 'V|S1|value'; 'CS|S1|coordinate
 verifyEqual(testCase, report.without_membership.migration, 1, 'a migration has no session');
 end
 
+function testAMethodNamedByARelationTakesTheRelationsSessions(testCase)
+% a relation's optional `method_id` (did-schema relation.json, did-schema
+% #712) makes it a user of the method, as a statement, a data body or a
+% standalone value is: R (timed on day 2: S2) names MR, so MR is in S2. A
+% migration naming a method is not read (its meaning is an open team
+% question), so no migration is in this graph.
+docs = instantGraph();
+k = find(strcmp({docs.id}, 'R'));
+docs(k).edges(end+1) = struct('name', 'method_id', 'target', 'MR');
+docs = [docs, fact('MR', {'method', 'base'}, {})];
+[rows, report] = did2.database.deriveSessionMembership(docs, passes());
+got = keysOf(rows);
+verifyTrue(testCase, any(strcmp(got, 'R|S2|relation_time')), strjoin(got, ', '));
+verifyEqual(testCase, got(strcmp(rows.document_id, 'MR')), {'MR|S2|method'}, strjoin(got, ', '));
+verifyEqual(testCase, report.documents, numel(docs));
+% CONTROL: the same method named by nothing has no session
+docs(k).edges(strcmp({docs(k).edges.name}, 'method_id')) = [];
+rows = did2.database.deriveSessionMembership(docs, passes());
+verifyFalse(testCase, any(strcmp(rows.document_id, 'MR')), 'a method named by nothing has no session');
+end
+
 function testAChemicalTakesItsFormulationsSessions(testCase)
 % [a chemical takes its formulations' sessions] (Jess Haley, 2026-12-22;
 % VH-Lab/DID-matlab#724): a chemical takes the sessions of every

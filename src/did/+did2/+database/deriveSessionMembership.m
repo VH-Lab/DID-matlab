@@ -150,8 +150,8 @@ function [rows, report, deps, units] = deriveSessionMembership(docs, passes, pre
 %                             session
 %     method                  a method, or a pipeline entity, through an
 %                             interaction that names it by `method_id`; a
-%                             method also through a data body or a
-%                             standalone value naming it
+%                             method also through a data body, a
+%                             standalone value or a relation naming it
 %     relation_epoch          a relation with an `epoch_id` (retiring: did-schema#652):
 %                             that epoch's session
 %     relation_time           a timed relation (a shared time, or its own
@@ -308,7 +308,11 @@ function [rows, report, deps, units] = deriveSessionMembership(docs, passes, pre
 %   by `coordinate_system_id`, is a user of it too, so the method or
 %   coordinate_system also takes the body's or value's sessions ([a body or
 %   value passes its sessions to what it names]; a body's sessions come from
-%   its owner).
+%   its owner). A relation naming a method by its optional `method_id`
+%   (did-schema relation.json, did-schema #712) is a user of it too: the
+%   method takes the relation's sessions. A migration's `method_id` (the same
+%   PR) is not read here: what a migration's method means for membership is
+%   an open team question, and a migration has no session of its own.
 %
 %   A SHARED CLOCK. Two readings are on one clock when both are instants (a
 %   date with `Z` or a named zone), both are local wall-clock dates on the same
@@ -714,11 +718,13 @@ end
 
 % 10. a method or coordinate_system: the sessions of what names it (a
 % statement, a data body or a standalone value: [a body or value passes its
-% sessions to what it names])
+% sessions to what it names]; a method also a relation, by its optional
+% `method_id`, did-schema #712). A migration naming a method is NOT a user
+% here: its meaning is an open team question (see A SUPPORTING DOCUMENT).
 for kX = find(ismember(kinds, {'method', 'coordinate_system'}) & compute)
     read(kX, ['in:' ids{kX}]);
 end
-usedBy('method_id', {'interaction', 'dated_manipulation', 'data_body', 'value'}, 'method');
+usedBy('method_id', {'interaction', 'dated_manipulation', 'data_body', 'value', 'relation'}, 'method');
 usedBy('coordinate_system_id', {'interaction', 'dated_manipulation', 'assertion', ...
     'data_body', 'value'}, ...
     'coordinate_system');

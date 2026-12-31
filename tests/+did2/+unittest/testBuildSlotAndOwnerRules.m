@@ -11,7 +11,12 @@ function tests = testBuildSlotAndOwnerRules
 %                                   [one shape for measured numbers],
 %                                   did-schema did_v2_numeric_shape_plan.md:
 %                                   "Kept: concentration: exactly one
-%                                   canonical field filled".
+%                                   canonical field filled". The groups come
+%                                   from every value class whose `canonical`
+%                                   list has more than one entry, so a gain's
+%                                   `decibels` and `ratio` are one (did-schema
+%                                   gain.json, [gain takes a ratio], Jess
+%                                   Haley, 2026-12-27; did-schema #712).
 %     osmolarity_osmolar_slot       a formulation's `osmolarity` fills only
 %                                   the `osmolar` slot (did-schema
 %                                   formulation.json: "(the `osmolar` slot)").
@@ -21,7 +26,7 @@ function tests = testBuildSlotAndOwnerRules
 %                                   inline `time_reference` only").
 %
 %   setupOnce copies the loaded schema set and, in the COPY only, adds each
-%   rule to its class's `rules` (concentration, dose, formulation,
+%   rule to its class's `rules` (concentration, gain, dose, formulation,
 %   interaction) unless the class already declares it. A missing anchor is an
 %   error, never a skip. Once did-schema declares the rules, the copy is left
 %   as it is and the same tests run on the real classes.
@@ -44,6 +49,7 @@ mkdir(tmp);
 did2.schema.cache.copySchemaSet(src, tmp);
 testCase.addTeardown(@() rmdir(tmp, 's'));
 declareRule(tmp, 'concentration', 'one_canonical_slot');
+declareRule(tmp, 'gain', 'one_canonical_slot');
 declareRule(tmp, 'dose', 'one_canonical_slot');
 declareRule(tmp, 'formulation', 'one_canonical_slot');
 declareRule(tmp, 'formulation', 'osmolarity_osmolar_slot');
@@ -67,6 +73,29 @@ end
 function testAConcentrationInTwoSlotsIsRefused(testCase)
 verifyRule(testCase, @() concentrationObservation(testCase, ...
     struct('molar', 1e-3, 'grams_per_liter', 0.1, 'source_numeric', 1)), 'one_canonical_slot');
+end
+
+% ===================== one_canonical_slot: gain =============================
+% The gain tests need the schema's gain to have its `ratio` slot (did-schema
+% #712). On a schema without it they FAIL, naming the missing slot: a skip
+% would read as a pass.
+
+function testAGainInDecibelsBuilds(testCase)
+requireGainRatioSlot(testCase);
+doc = gainObservation(testCase, struct('decibels', 6, 'source_numeric', 6));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(doc).decibels, 6);
+end
+
+function testAGainAsARatioBuilds(testCase)
+requireGainRatioSlot(testCase);
+doc = gainObservation(testCase, struct('ratio', 2, 'source_numeric', 2));
+verifyEqual(testCase, did2.unittest.helpers.valueCell(doc).ratio, 2);
+end
+
+function testAGainInBothSlotsIsRefused(testCase)
+requireGainRatioSlot(testCase);
+verifyRule(testCase, @() gainObservation(testCase, ...
+    struct('decibels', 6, 'ratio', 2, 'source_numeric', 2)), 'one_canonical_slot');
 end
 
 % ===================== one_canonical_slot: dose =============================
@@ -145,6 +174,28 @@ function doc = concentrationObservation(testCase, cell)
 doc = did2.build.statement('observation', newId(), substance(), cell, ...
     'TimeReferenceIds', {newId()}, 'SessionId', testCase.TestData.sid, ...
     'ValueKind', 'concentration', 'Validate', false);
+end
+
+function doc = gainObservation(testCase, cell)
+doc = did2.build.statement('observation', newId(), 'gain', cell, ...
+    'TimeReferenceIds', {newId()}, 'SessionId', testCase.TestData.sid, ...
+    'ValueKind', 'gain', 'Validate', false);
+end
+
+function requireGainRatioSlot(testCase)
+% the loaded schema copy's gain lists `ratio` among its canonical slots
+c = did2.schema.cache.shared();
+assertTrue(testCase, c.hasClass('gain'), 'the schema has no gain class.');
+g = c.getClass('gain');
+slots = {};
+if isfield(g, 'canonical') && ~isempty(g.canonical)
+    defs = g.canonical;
+    if isstruct(defs); defs = num2cell(defs); end
+    slots = cellfun(@(d) char(d.field), defs, 'UniformOutput', false);
+end
+assertTrue(testCase, any(strcmp(slots, 'ratio')) && any(strcmp(slots, 'decibels')), ...
+    sprintf(['the schema''s gain lists canonical slots {%s}, not decibels and ratio: ' ...
+     'these tests need did-schema #712 (gain takes a ratio).'], strjoin(slots, ', ')));
 end
 
 function doc = dose(testCase, value, ingredientIds)
