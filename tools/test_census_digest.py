@@ -5610,6 +5610,51 @@ def test_entity_requires_prints_denominator_then_rows():
     assert "session" in out[1] and "inspected" in out[1] and "missing" in out[1]
 
 
+def test_kind_statements_absent_failed_or_unread_is_not_measured():
+    for r in ({}, {"kind_statements": {"audit_failed": "boom"}},
+              {"kind_statements": {"registry_unavailable": True, "docs_inspected": 4,
+                                   "registry_rows": 0}}):
+        out = []
+        census_digest.render_kind_statements(r, out)
+        assert len(out) == 1 and "NOT MEASURED" in out[0], out
+        assert "with no kind statement" not in out[0]
+
+
+def test_kind_statements_prints_denominator_then_rows_then_ids():
+    r = {"kind_statements": {
+        "docs_inspected": 12, "docs_unreadable": 0, "entities_inspected": 4,
+        "assertions_inspected": 3, "registry_rows": 24, "kind_rows": 5,
+        "flag": "subject_defining", "kind_defined": 3, "missing_total": 1,
+        "registry_unavailable": False,
+        "by_type": [{"entity_type": "organism", "node": "COB:0000022",
+                     "variable": {"node": "NCIT:C45293", "name": "Species"},
+                     "inspected": 2, "missing": 1, "missing_ids": "e2"},
+                    {"entity_type": "device", "node": "COB:0001300",
+                     "variable": {"node": "NCIT:C178920", "name": "Equipment Type"},
+                     "inspected": 1, "missing": 0, "missing_ids": []}]}}
+    out = []
+    census_digest.render_kind_statements(r, out)
+    assert "12 doc(s) inspected" in out[0] and "1 with no kind statement" in out[0]
+    assert out[0].index("12 doc(s)") < out[0].index("1 with no kind statement")
+    assert "subject_defining" in out[0]
+    assert "organism" in out[1] and "Species" in out[1] and "missing" in out[1]
+    assert "device" in out[2]
+    assert out[3].strip() == "no Species: organism e2"
+    assert len(out) == 4
+
+
+def test_kind_statements_lists_the_first_five_ids_and_counts_the_rest():
+    ids = ["e%d" % k for k in range(8)]
+    r = {"kind_statements": {"docs_inspected": 8, "entities_inspected": 8,
+         "kind_rows": 1, "kind_defined": 8, "missing_total": 8,
+         "by_type": {"entity_type": "cell", "variable": {"name": "cell type"},
+                     "inspected": 8, "missing": 8, "missing_ids": ids}}}
+    out = []
+    census_digest.render_kind_statements(r, out)
+    assert sum("no cell type" in line for line in out) == 5
+    assert "3 more" in out[-1]
+
+
 def test_dose_ingredients_absent_is_not_measured_and_present_prints_denominator():
     out = []
     census_digest.render_dose_ingredients({}, out)

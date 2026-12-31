@@ -3263,6 +3263,53 @@ def render_entity_requires(r, out):
              row.get("inspected", "?"), row.get("missing", "?")))
 
 
+def render_kind_statements(r, out):
+    """The kind-statement census, REPORT-ONLY ([kind-defining statements],
+    Jess Haley, 2026-12-27; VH-Lab/DID-matlab#747): per kind row, the
+    entities of its type inspected and those with no kind statement, then
+    the first ids. A warning, never a failure. Denominator first; an absent
+    block, a failed audit or no kind row read is NOT MEASURED, never a zero."""
+    p = out.append if isinstance(out, list) else out
+    ks = r.get("kind_statements")
+    if ks is None:
+        p("    kind statements (REPORT-ONLY): NOT MEASURED -- this report carries "
+          "no kind_statements block")
+        return
+    if not isinstance(ks, dict) or "audit_failed" in ks:
+        why = ks.get("audit_failed") if isinstance(ks, dict) else type(ks).__name__
+        p("    kind statements (REPORT-ONLY): NOT MEASURED -- audit failed (%s)" % why)
+        return
+    if ks.get("registry_unavailable"):
+        p("    kind statements (REPORT-ONLY): NOT MEASURED -- no kind row read "
+          "(%s doc(s) inspected, %s registry row(s) read)"
+          % (ks.get("docs_inspected", "?"), ks.get("registry_rows", "?")))
+        return
+    p("    kind statements (REPORT-ONLY): %s doc(s) inspected, %s entity(ies), "
+      "%s assertion(s); %s kind row(s) (%s); %s entity(ies) of a kind-defined "
+      "type, %s with no kind statement"
+      % (ks.get("docs_inspected", "?"), ks.get("entities_inspected", "?"),
+         ks.get("assertions_inspected", "?"), ks.get("kind_rows", "?"),
+         ks.get("flag", "?"), ks.get("kind_defined", "?"),
+         ks.get("missing_total", "?")))
+    rows = ks.get("by_type") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    for row in rows:
+        var = row.get("variable") or {}
+        p("      %-10s %-16s inspected %6s  missing %6s"
+          % (row.get("entity_type", "?"), var.get("name", "?"),
+             row.get("inspected", "?"), row.get("missing", "?")))
+    for row in rows:
+        ids = row.get("missing_ids") or []
+        if isinstance(ids, str):
+            ids = [ids]
+        var = row.get("variable") or {}
+        for i in ids[:5]:
+            p("        no %s: %s %s" % (var.get("name", "?"), row.get("entity_type", "?"), i))
+        if len(ids) > 5:
+            p("        ... and %d more (the corpus report lists every one)" % (len(ids) - 5))
+
+
 def render_edge_arity(r, out):
     """Render one corpus's edge-arity block. Denominator first."""
     p = lambda s="": out.append(s)
@@ -6765,6 +6812,7 @@ def render_report(r, out):
     # wide question came to be recorded as unmeasured.
     render_edge_arity(r, out)
     render_entity_requires(r, out)
+    render_kind_statements(r, out)
     render_dose_ingredients(r, out)
     render_relation_endpoints(r, out)
     render_relation_terms(r, out)
