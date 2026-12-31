@@ -285,9 +285,10 @@ function checkRules(cache, className, doc, chain, written)
 %   them on concentration, dose and formulation (siblings first):
 %        one_canonical_slot       no cell in the document's value fills more
 %                                 than one canonical slot of a several-slot
-%                                 cell: a concentration's (the `canonical`
-%                                 list of did-schema concentration.json) or
-%                                 an amount per body mass (grams_per_gram,
+%                                 cell: one of a value class whose
+%                                 `canonical` list has more than one entry
+%                                 (did-schema concentration.json, gain.json)
+%                                 or an amount per body mass (grams_per_gram,
 %                                 liters_per_gram, moles_per_gram). A cell
 %                                 that fills none is the canonical check's
 %                                 (did2.schema.cache: absent only when the
@@ -1968,24 +1969,33 @@ tf = ~strcmp(name, 'value') && cache.hasClass(name) ...
 end
 
 function groups = canonicalSlotGroups(cache)
-% the slot names of each several-slot cell: a concentration's canonical list
-% (read from the schema, so a renamed slot follows it) and an amount per
-% body mass's three slots (did-schema dose.json)
+% the slot names of each several-slot cell: the `canonical` list of every
+% value class that lists more than one (read from the schema, so a renamed or
+% added slot follows it: a concentration's, a gain's decibels and ratio
+% (did-schema gain.json [gain takes a ratio])), and an amount per body mass's
+% three slots (did-schema dose.json)
 groups = {{'grams_per_gram', 'liters_per_gram', 'moles_per_gram'}};
-if cache.hasClass('concentration')
-    c = cache.getClass('concentration');
-    if isfield(c, 'canonical') && ~isempty(c.canonical)
-        defs = c.canonical;
-        if isstruct(defs); defs = num2cell(defs); end
-        names = {};
-        for k = 1:numel(defs)
-            if isstruct(defs{k}) && isfield(defs{k}, 'field')
-                names{end+1} = char(defs{k}.field); %#ok<AGROW>
-            end
-        end
-        if numel(names) > 1
-            groups{end+1} = names;
-        end
+cache.loadAllSchemas();
+names = cache.loadedClasses.keys();   % sorted: the groups come in a fixed order
+for k = 1:numel(names)
+    slots = canonicalFieldNames(cache.loadedClasses(names{k}));
+    if numel(slots) > 1 && isValueKindName(cache, names{k})
+        groups{end+1} = slots; %#ok<AGROW>
+    end
+end
+end
+
+function names = canonicalFieldNames(c)
+% the `field` of each entry of class struct C's `canonical` list
+names = {};
+if ~isstruct(c) || ~isfield(c, 'canonical') || isempty(c.canonical)
+    return;
+end
+defs = c.canonical;
+if isstruct(defs); defs = num2cell(defs); end
+for k = 1:numel(defs)
+    if isstruct(defs{k}) && isfield(defs{k}, 'field')
+        names{end+1} = char(defs{k}.field); %#ok<AGROW>
     end
 end
 end
@@ -2024,16 +2034,18 @@ function osmolaritySlot(cache, v, ruleName, className)
 if ~isstruct(v) || ~isfield(v, 'osmolarity') || isAbsent(v.osmolarity) || ~isstruct(v.osmolarity)
     return;
 end
-groups = canonicalSlotGroups(cache);
+if ~cache.hasClass('concentration')
+    return;
+end
+% the concentration cell's slots only: the other several-slot groups
+% (canonicalSlotGroups) are not an osmolarity's
+other = setdiff(canonicalFieldNames(cache.getClass('concentration')), {'osmolar'}, 'stable');
 o = v.osmolarity;
-for g = 2:numel(groups)
-    other = setdiff(groups{g}, {'osmolar'}, 'stable');
-    filled = other(cellfun(@(f) isfield(o, f) && ~isAbsent(o.(f)), other));
-    if ~isempty(filled)
-        violated(ruleName, className, sprintf( ...
-            ['`value.osmolarity` fills %s: an osmolarity is stated in the `osmolar` ' ...
-             'slot only.'], strjoin(filled, ', ')));
-    end
+filled = other(cellfun(@(f) isfield(o, f) && ~isAbsent(o.(f)), other));
+if ~isempty(filled)
+    violated(ruleName, className, sprintf( ...
+        ['`value.osmolarity` fills %s: an osmolarity is stated in the `osmolar` ' ...
+         'slot only.'], strjoin(filled, ', ')));
 end
 end
 
