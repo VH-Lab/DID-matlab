@@ -366,7 +366,10 @@ function checkRules(cache, className, doc, chain, written)
 %                                 value_form (a count one whole number >= 0),
 %                                 stands beside its requires_condition, is
 %                                 given when the row is `required` and its
-%                                 requires_condition is (did-schema#643), and
+%                                 requires_condition is (did-schema#643) and
+%                                 the document meets its `required_when`
+%                                 (a field's term node, e.g. `variable`
+%                                 EMPTY:0000548; did-schema#653), and
 %                                 takes its term from the row's `values`
 %                                 (only on a document whose field matches
 %                                 the row's `values_when`, e.g. a redundant
@@ -829,12 +832,16 @@ function conditionBindings(cache, conditions, className, chain, doc)
 % `redundant` true), and a `required` row's condition must be given beside
 % its requires_condition (did-schema#643; Decided by Jess Haley, 2026-12-26
 % [the statistics a pyramid level names], [a decimated level names its
-% filter]); DOC is the flat document, for `values_when`. The value form and
+% filter]); a `required` row may hold only on a document whose field is a
+% given term (`required_when` {field, node}, e.g. a rig's epoch file format
+% assertion, `variable` EMPTY:0000548, gives its epoch file role;
+% did-schema#653), so a document with no conditions is checked too. DOC is
+% the flat document, for `values_when` and `required_when`. The value form and
 % requires_condition are armed with strictMode('BindingConformance'); the
 % closed list with strictMode('TermRegistry'), as value_in_set, so a
 % migration that disarms the term registry disarms it too.
 if isAbsent(conditions)
-    return;
+    conditions = [];   % a required_when row may still require one
 end
 checkForm = did2.schema.cache.strictMode('BindingConformance');
 checkList = did2.schema.cache.strictMode('TermRegistry');
