@@ -110,21 +110,25 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   V_eta_recording_observation_plan.md): migrated recordings link their epoch
 %   files as data bodies, matching native v2 (NDI
 %   ndi.setup.V2.recordingDocuments): one observation per element per epoch,
-%   `data_body` true, an `opaque_body` per epoch file by location (ingested
+%   `external` true (`data_body` until [data_body flag is external]; the
+%   builder's 'DataBody' option), an `opaque_body` per epoch file by location (ingested
 %   archives as attached), SHARED by the electrodes recorded in it, with the
 %   channel map; a file named but absent is still recorded by location.
 %
 %   This pass is where that is buildable from the document batch, because the
 %   epochfiles_ingested document names the epoch, its probe-map rows (which
 %   electrode, which channels) AND its files. So every recording observation
-%   minted here says `data_body: true`, and, per epoch:
+%   minted here says `external: true`, and, per epoch:
 %
 %     INGESTED   the epoch's `daqreader_*_epochdata_ingested` document carries
 %                the recording as attached file series (`ai_group1_seg.nbf_#`,
-%                `channel_list.bin`, ...). Joined through the acquisition
-%                system: epochfiles_ingested.filenavigator_id =
-%                acquisition_system.epoch_file_pattern_id, whose reader_id =
-%                the archive's daqreader_id, at the same epoch string. One
+%                `channel_list.bin`, ...). Joined through the stated rig
+%                (did2.convert.statedRigRows; [DAQ setup is statements about
+%                the rig], Jess Haley, 2026-12-10: no acquisition_system
+%                document is written): epochfiles_ingested.filenavigator_id =
+%                the rig's navigator_id (the v1 filenavigator id), whose
+%                reader_id = the archive's daqreader_id, at the same epoch
+%                string. One
 %                opaque_body per attached series, its members carried AS
 %                ATTACHED (locations verbatim) as body_data_0..N-1.
 %     OTHERWISE  one opaque_body per file the cache names (`epochid://` entries
@@ -819,8 +823,9 @@ report.rig_devices_indexed = double(rigDeviceIds.Count);
 %     the probe's own direct recording of the SAME specimen and modality, so the
 %     subject and the class must be in the key. A cell of {index} per triple.
 obs30ByTriple = containers.Map('KeyType', 'char', 'ValueType', 'any');
-% (e) 2026-10-21, the file bodies: acquisition_system.epoch_file_pattern_id (the
-%     v1 filenavigator id, preserved) -> its reader_id (the v1 daqreader id),
+% (e) 2026-10-21, the file bodies: a stated rig's navigator_id (the v1
+%     filenavigator id; did2.convert.statedRigRows, which replaced the
+%     acquisition_system's epoch_file_pattern_id) -> its reader_id (the v1 daqreader id),
 %     and each `daqreader_*_epochdata_ingested` archive by (session, reader,
 %     epoch string). (f) the loose `observes` relations, by (child, parent).
 readerIdByNavId = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -1330,7 +1335,8 @@ for k = 1:n
                 else
                     % [rig minting with edges] (Jess Haley 2026-10-22, 2a): a
                     % system is only ever the one migrated from the rig's v1
-                    % daqsystem, with its reader_id and epoch_file_pattern_id;
+                    % daqsystem, with its reader and navigator (a stated rig's
+                    % reader_id and navigator_id, did2.convert.statedRigRows);
                     % a rig with no daqsystem document gets NO system (never a
                     % name-only one) and is counted, once per (session, rig)
                     report.device_acqsystem_unresolved = ...
@@ -3080,32 +3086,9 @@ end
 
 function t = recordingVariable(name)
 %RECORDINGVARIABLE The recording observation's variable term for the modality
-%   variable NAME. Decided by Jess Haley, 2026-11-03 [voltage AFO, current
-%   NCIT] (did-schema did_v2_go_forward_class_audit.md): "the recording
-%   observation's variable for a voltage is AFO:AFR_0001916 "voltage" and for
-%   a current NCIT:C48434 "Electrical Current"". Written by node and name, so
-%   the node is there before did-schema registers AFO:AFR_0001916 (siblings
-%   first). Decided by Jess Haley, 2026-11-30 [imaging intensity is the
-%   registered term]: an imaging row's variable is NCIT:C221750 "Imaging Signal
-%   Intensity" (localModality names it). A `spikes` row's spike times
-%   (localModality's 'spike') are GO:0001508 "action potential" (registered),
-%   the variable a sorted unit's train takes too: [spike times share one variable, the subject decides]
-%   (Jess Haley, 2026-11-30, same document); the row's observation is about
-%   the row's subject (the animal), which tells it from a unit's train. It was
-%   the bare name "spike", with no node, before. Any other variable is looked
-%   up by name, as before.
-switch char(name)
-    case 'voltage'
-        t = did2.convert.registeredTerm('AFO:AFR_0001916', 'voltage');
-    case 'current'
-        t = did2.convert.registeredTerm('NCIT:C48434', 'Electrical Current');
-    case 'spike'
-        t = did2.convert.registeredTerm('GO:0001508', 'action potential');
-    case 'Imaging Signal Intensity'
-        t = did2.convert.registeredTerm('NCIT:C221750', 'Imaging Signal Intensity');
-    otherwise
-        t = did2.convert.registeredTerm('', name);
-end
+%   variable NAME: did2.convert.recordingVariable (moved there so NDI's v2
+%   epoch writer reads the same table; VH-Lab/NDI-matlab#1270).
+t = did2.convert.recordingVariable(name);
 end
 
 function node = modeNodeOf(modeMethod)
@@ -3887,96 +3870,12 @@ end
 % ===================== the modality map ================================
 
 function [entries, disposition] = localModality(elementType)
-%LOCALMODALITY DUPLICATE of +migrators_j/private/jRecordingModality's type map,
-%   reconstructed here because that private helper is unreachable from +convert.
-%   Its rows are pinned against jRecordingModality's by
-%   testResolveEpochProbemap.m so the two cannot drift. Covers the SAME rows;
-%   `multichannel` is dropped (this pass mints no body, so there is no axis to
-%   flag). Since 2026-10-21 there is NO divergence: imaging maps to
-%   an observation of intensity with disposition 'recording', as in jRecordingModality
-%   (it was 'image_deferred'; see the note below). If jRecordingModality gains a
-%   row, add it here and update that test.
-if nargin < 1 || isempty(elementType); elementType = ''; end
-key = lower(strtrim(char(elementType)));
-
-entries = emptyEntries();
-disposition = 'unresolved';
-if isempty(key); return; end
-
-% ONE READING (code audit batch 1 (C13), Jess Haley, 2026-11-26, under [one
-% correct reading]; jRecordingModality's header): 'event' is no longer read as
-% a stimulator, and a bare 'patch' / 'sharp' no longer as both voltage and
-% current. All three are 'unresolved', so the row writes nothing and its
-% epoch's v1 epochfiles_ingested is carried whole (rows_unresolved_modality).
-if any(strcmp(key, {'stimulator', 'intraoral-cannula', ...
-        'optogenetic-fiber', 'display', 'stim-n-trode', 'n-led'}))
-    disposition = 'stimulator';
-    return;
-end
-
-% multi-site electrode families: 'n-trode' and any '...electrode-' stem
-if strcmp(key, 'n-trode') || ~isempty(regexp(key, '^([a-z0-9_]*_)?electrode-', 'once'))
-    entries = mkEntry('voltage', 'voltage');
-    disposition = 'recording';
-    return;
-end
-
-% IMAGE IS DEFERRED, NOT UNRESOLVED. Imaging types ARE a recognised modality --
-% jRecordingModality maps them to an intensity `observation` and the entry below records
-% that mapping so the map still mirrors it -- but they cannot be emitted VALIDLY
-% in increment 1. `image` is the one data_type whose `value` cell is
-% mustBeNonEmpty, and a probemap row carries NO raster metadata, so every
-% descriptor (dtype/axes/color_model) is genuinely unknown. A blank `value` cell
-% is REFUSED by the #38 NonVacuousFields gate (armed by default: +did2/+schema/
-% cache.m validateField -> did2:validation:vacuousField), and inventing a dtype
-% to satisfy it is exactly the guess R6/#30 wrote their rule against. So imaging
-% is COUNTED (rows_image_deferred) and left to the second pass, which reaches the
-% raster metadata -- never emitted as a vacuous husk. This differs from
-% jRecordingModality only in the DISPOSITION (the type->leaf mapping is identical);
-% jRecordingObservation carries the same latent blank-cell shape, untested because
-% its own tests validate with Validate=false.
-%
-% NO LONGER DEFERRED, 2026-10-21 (the paragraph above is history): #88 maps a
-% camera frame to an observation of `intensity` (jRecordingModality, row for row), and
-% with the frames in the epoch's file bodies (`data_body` true) no value cell is
-% needed, so there is nothing to leave blank.
-if any(strcmp(key, {'wide-field-imaging', 'two-photon-imaging', ...
-        'one-photon-imaging', 'brightfield-imaging'}))
-    % [imaging intensity is the registered term] (Decided by Jess Haley,
-    % 2026-11-30, did-schema docs/plans/did_v2_go_forward_class_audit.md): the
-    % variable is NCIT:C221750 "Imaging Signal Intensity" (recordingVariable),
-    % no longer the bare name "intensity"; the value kind stays `intensity`
-    entries = mkEntry('intensity', 'Imaging Signal Intensity');
-    disposition = 'recording';
-    return;
-end
-
-switch key
-    case {'patch-vm', 'patch-attached', 'sharp-vm'}
-        entries = mkEntry('voltage', 'voltage');
-    case {'patch-i', 'sharp-i', 'sharp-im'}
-        entries = mkEntry('current', 'current');
-    case 'spikes'
-        entries = mkEntry('time', 'spike');
-    case {'ecg', 'eeg'}
-        entries = mkEntry('voltage', 'voltage');
-    case 'accelerometer'
-        entries = mkEntry('acceleration', 'acceleration');
-    case 'thermometer'
-        entries = mkEntry('temperature', 'temperature');
-    otherwise
-        return;   % 'lick-spout', 'reward-well', 'ppg', 'patch', 'sharp', 'event', anything new -> unresolved
-end
-disposition = 'recording';
-end
-
-function e = emptyEntries()
-e = struct('class', {}, 'mixin', {}, 'variable', {});
-end
-
-function e = mkEntry(mixin, variable)
-% did-schema #88: an `observation` (the direction) listing ONE value-kind mixin
-e = struct('class', 'observation', 'mixin', mixin, 'variable', variable);
+%LOCALMODALITY The recording modality of a probe-map row's type:
+%   did2.convert.recordingModality, the one table (moved there so NDI's v2
+%   epoch writer reads the same rows; VH-Lab/NDI-matlab#1270). Its rows are
+%   still pinned against jRecordingModality by testResolveEpochProbemap.m.
+if nargin < 1; elementType = ''; end
+[entries, disposition] = did2.convert.recordingModality(elementType);
 end
 
 % ===================== probemap parsing ================================
@@ -4806,9 +4705,9 @@ function [stmt, report] = groupOwner(prefix, group, slot, archive, sp, ctx, repo
 %   THE ACQUISITION SYSTEM AS AN ENTITY is the rig's device ([acquisition
 %   system is a device entity], Jess Haley, 2026-11-19, did-schema
 %   docs/plans/did_v2_standing_wiring_plan.md): the `device_id` of the
-%   acquisition_system that reads the epoch's files (the system whose
-%   epoch_file_pattern_id is the epochfiles_ingested's filenavigator_id). It
-%   is the entity where no device is wired.
+%   stated rig that reads the epoch's files (the rig whose navigator_id is
+%   the epochfiles_ingested's filenavigator_id, did2.convert.statedRigRows).
+%   It is the entity where no device is wired.
 %
 %   THE INSTRUMENT, the acquisition system, is named by
 %   `acquisition_system_id`, as NDI-matlab's unpacked event channel

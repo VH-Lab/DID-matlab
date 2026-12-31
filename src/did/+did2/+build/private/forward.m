@@ -53,6 +53,14 @@ end
 if isfield(options, 'Gaps') && ~isempty(options.Gaps)
     kindOpt = [kindOpt, {'Gaps', options.Gaps}];
 end
+% 'Documents' and 'Database' (where the builder looks up the documents a
+% check needs: the method and software of an interaction, [two software
+% links]) likewise, only by a wrapper that declares them and only when given
+for name = {'Documents', 'Database'}
+    if isfield(options, name{1}) && ~isempty(options.(name{1}))
+        kindOpt = [kindOpt, {name{1}, options.(name{1})}]; %#ok<AGROW>
+    end
+end
 doc = did2.build.document(className, fields, ...
     'SessionId', options.SessionId, 'Edges', edges, 'Files', options.Files, ...
     'Id', options.Id, 'CreationTimestamp', options.CreationTimestamp, ...
