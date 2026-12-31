@@ -111,6 +111,21 @@ function doc = document(className, fields, options)
 %                          (`base.needs_info` dropped) and [gap accepted when
 %                          the report lists it]. With no run held, the first
 %                          gap begins one.
+%     'Documents'          a cell (or struct array) of documents the caller
+%                          holds, and 'Database' a database to read others
+%                          from (an object with get(id), e.g.
+%                          did2.database.sqlitedb): where the builder looks
+%                          up the documents a check beyond this one needs.
+%                          Today one check reads them: an interaction that
+%                          names `software_id` and a shared method
+%                          (`method_id`) whose `software_id` names a
+%                          different program (by name, version ignored)
+%                          WARNS did2:build:softwareDiffers, never refuses
+%                          (did2.build.checkSoftwareMatch; [two software
+%                          links], Jess Haley, 2026-12-27). A method or
+%                          software entity found in neither is not
+%                          compared, silently; with neither option given
+%                          nothing is looked up.
 %
 %   VALUE KINDS. On a schema where a direction declares `value_kind`
 %   (did-schema V_eta_entity_composition_plan.md sec. 1, 2026-10-08), the
@@ -165,6 +180,8 @@ arguments
     options.SchemaCache = []
     options.ValueKind (1,:) char = ''
     options.Gaps = struct('field', {}, 'reason', {})
+    options.Documents = {}
+    options.Database = []
 end
 
 cache = schemaCache(options.SchemaCache);
@@ -268,6 +285,13 @@ end
 checkRules(cache, className, ruleView(doc, cellName), chain, doc);
 if options.Validate
     cache.validateDocument(doc);
+end
+% [two software links] (Jess Haley, 2026-12-27; VH-Lab/DID-matlab#749): an
+% interaction whose software and its shared method's name different programs
+% is warned about, never refused; with nothing to look the method up in,
+% nothing is compared
+if ~isempty(options.Documents) || ~isempty(options.Database)
+    softwareMatch(cache, className, doc, options.Documents, options.Database);
 end
 if stated && ~isempty(options.SessionId) && (did2.convert.migrationReport('inProgress') ...
         || did2.convert.sessionLedger('inPass'))

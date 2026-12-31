@@ -82,6 +82,12 @@ function doc = statement(leafClass, subjectId, variable, value, options)
 %     'SchemaCache', 'Gaps' -- as did2.build.document ('Gaps': the facts the
 %     source never stated, listed in the run's migration report, [gap
 %     accepted when the report lists it]).
+%     'Documents', 'Database'  documents the caller holds, and a database to
+%                         read others from (did2.build.document): with
+%                         'SoftwareId' and 'MethodId', the method and both
+%                         software entities are looked up there and a
+%                         different program WARNS did2:build:softwareDiffers,
+%                         never refuses ([two software links])
 %
 %   Example:
 %     doc = did2.build.statement('observation', subjectId, 'voltage', ...
@@ -130,6 +136,8 @@ arguments
     options.SchemaCache = []
     options.ValueKind (1,:) char = ''
     options.Gaps = struct('field', {}, 'reason', {})
+    options.Documents = {}
+    options.Database = []
 end
 
 fields = struct();

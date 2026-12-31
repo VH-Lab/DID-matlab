@@ -24,8 +24,11 @@ function [same, why] = checkSoftwareMatch(statement, method, docs)
 %   holding the software entities (other documents are ignored). An inline
 %   method has no software edge (did-schema interaction.json `method`:
 %   {term, parameters}), so only a shared method (`method_id`) is compared.
-%   A caller that holds the documents (a migrator, an import, a writer) runs
-%   it, as did2.build.checkMethodSharedAndOwn.
+%   did2.build.document (and did2.build.statement) runs it on every
+%   interaction it builds when given 'Documents' (the documents the caller
+%   holds) or 'Database' (one to read them from), looking the method and both
+%   software entities up there; a caller that holds the documents some other
+%   way can run it directly.
 %
 %   [two software links] (Jess Haley, 2026-12-27, did-schema
 %   docs/plans/did_v2_go_forward_class_audit.md): "`method.software_id` names

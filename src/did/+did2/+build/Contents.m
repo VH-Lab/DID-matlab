@@ -119,7 +119,9 @@
 %     checkSoftwareMatch     a statement's software and its shared method's
 %                            software name the same program, versions free
 %                            to differ; WARNS (did2:build:softwareDiffers),
-%                            never refuses ([two software links])
+%                            never refuses ([two software links]);
+%                            did2.build.document runs it on an interaction
+%                            given 'Documents' or 'Database'
 %
 %   Checks beyond per-field types (the list lives in private/checkRules.m):
 %     the schema's own `rules` (data_type_when_bytes, clock_with_start,
