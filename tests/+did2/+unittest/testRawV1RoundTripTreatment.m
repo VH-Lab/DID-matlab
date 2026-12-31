@@ -541,16 +541,20 @@ verifyTrue(testCase, any(strcmp('treatment_drug.mixture_table', {r.lost.path})),
 end
 
 function testATreatmentMolarVolumeUnitUnderAnotherNameIsAsGiven(testCase)
-% CONTROL: OM:MolarVolumeUnit under another name ("mM") states another unit
-% and is not in the table: it is written as given. "mM" is not a unit the
+% CONTROL: OM:MolarVolumeUnit under another name ("pM") states another unit
+% and is not in the table: it is written as given. "pM" is not a unit the
 % unit table converts (jSourceUnit), so the treatment is carried whole as v1
 % under carry-155, its mixture table unchanged.
-u = did2.convert.bathTermCorrections('unit', 'OM:MolarVolumeUnit', 'mM');
+% CHANGED 2026-12-31: the other name was "mM" until om:millimolar was
+% registered ([common units are registered], Jess Haley, 2026-12-27) and
+% jSourceUnit gained its row; om:picomolar is not registered, so "pM" is the
+% same case.
+u = did2.convert.bathTermCorrections('unit', 'OM:MolarVolumeUnit', 'pM');
 verifyEqual(testCase, u.node, 'OM:MolarVolumeUnit');
-verifyEqual(testCase, u.name, 'mM');
+verifyEqual(testCase, u.name, 'pM');
 v1 = statesNoDuration(birrenCno());
 v1.treatment_drug.mixture_table = strrep(v1.treatment_drug.mixture_table, ...
-    'OM:MolarVolumeUnit,Molar', 'OM:MolarVolumeUnit,mM');
+    'OM:MolarVolumeUnit,Molar', 'OM:MolarVolumeUnit,pM');
 out = runRaw(v1);
 verifyEmpty(testCase, out.quarantine);
 r = did2.convert.roundtrip.check(v1, out.migrated);
@@ -558,7 +562,7 @@ verifyTrue(testCase, r.carried, 'carried whole as v1');
 verifyEmpty(testCase, r.lost, describeLost(r));
 d = strjoin(cellstr(out.summary.migration_notes.carried_as_v1.distinct_details), ' || ');
 verifyNotEmpty(testCase, strfind(d, '[carry-155]'), d);
-verifyNotEmpty(testCase, strfind(d, '"mM"'), d);
+verifyNotEmpty(testCase, strfind(d, '"pM"'), d);
 end
 
 function testATreatmentNonMolarUnitIsUnchanged(testCase)
