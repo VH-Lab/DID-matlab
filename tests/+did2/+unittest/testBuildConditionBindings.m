@@ -15,6 +15,11 @@ function tests = testBuildConditionBindings
 %   `redundant` body; [a decimated level names its filter]: a level whose
 %   statistic is anti-aliased decimation must record its filter type, filter
 %   order and cutoff).
+%   did-schema#653 ([rig file kinds state their role], Jess Haley,
+%   2026-12-27): a row's `required_when` {field, node} makes it required
+%   only on a document whose field is that term, e.g. a rig's epoch file
+%   format assertion (`variable` EMPTY:0000548) gives its epoch file role
+%   (EMPTY:0000600). The key's name and shape are the builder's.
 %
 %   The match rule (did2.schema.conditionBindingProblems) is tested on a
 %   registry written here. The builder is tested on a temporary copy of the
@@ -264,7 +269,135 @@ for k = 1:numel(bad)
 end
 end
 
+% ----- did-schema#653: required only where the document's variable is X ----
+
+function testAFormatAssertionWithoutItsRoleIsAProblem(testCase)
+for c = {{pattern()}, {}}
+    [f, l, n] = did2.schema.conditionBindingProblems(c{1}, assertionChain(), registry(), ...
+        struct('variable', fileFormat()));
+    verifyEqual(testCase, n, 0, 'the pattern has no row; a missing condition is not governed');
+    verifyEmpty(testCase, l);
+    verifyNumElements(testCase, f, 1);
+    verifySubstring(testCase, f{1}, 'the document''s `variable` is EMPTY:0000548');
+    verifySubstring(testCase, f{1}, 'so they must also give a "epoch file role" condition');
+end
+end
+
+function testAFormatAssertionWithItsRolePasses(testCase)
+c = {pattern(), cond(role(), 'term', recordedSignals())};
+[f, l, n] = did2.schema.conditionBindingProblems(c, assertionChain(), registry(), ...
+    struct('variable', fileFormat()));
+verifyEmpty(testCase, f);
+verifyEmpty(testCase, l);
+verifyEqual(testCase, n, 1);
+end
+
+function testTheFormatIsMatchedByNode(testCase)
+% by did2.schema.curieKey, as a variable is; a bare node is a term too
+for v = {term('empty:0000548', 'Epoch File Format'), 'EMPTY:0000548', {fileFormat()}}
+    [f, ~] = did2.schema.conditionBindingProblems({pattern()}, assertionChain(), registry(), ...
+        struct('variable', v{1}));
+    verifyNumElements(testCase, f, 1, 'the role is required');
+end
+end
+
+function testAnotherVariableNeedsNoRole(testCase)
+for doc = {struct('variable', term('EMPTY:0000354', 'material type')), ...
+        struct('variable', term('', 'epoch file format')), struct('format', 'x'), []}
+    if isempty(doc{1})
+        [f, l] = did2.schema.conditionBindingProblems({pattern()}, assertionChain(), registry());
+    else
+        [f, l] = did2.schema.conditionBindingProblems({pattern()}, assertionChain(), registry(), doc{1});
+    end
+    verifyEmpty(testCase, f);
+    verifyEmpty(testCase, l);
+end
+% a role given on another assertion is still checked against its list
+[~, l] = did2.schema.conditionBindingProblems({cond(role(), 'term', butterworth())}, ...
+    assertionChain(), registry(), struct('variable', term('EMPTY:0000354', 'material type')));
+verifyNumElements(testCase, l, 1);
+end
+
+function testRequiredWhenAndRequiresConditionMustBothHold(testCase)
+% a row with both keys is required only where both hold
+reg = registry();
+reg.condition_bindings{5}.requires_condition = struct('variable', ...
+    term('EDAM:data_1352', 'Regular expression'));
+doc = struct('variable', fileFormat());
+[f, ~] = did2.schema.conditionBindingProblems({pattern()}, assertionChain(), reg, doc);
+verifyNumElements(testCase, f, 1);
+verifySubstring(testCase, f{1}, 'the conditions hold a "Regular expression" condition and the document''s `variable` is EMPTY:0000548');
+[f, ~] = did2.schema.conditionBindingProblems({}, assertionChain(), reg, doc);
+verifyEmpty(testCase, f, 'no pattern: the requires_condition does not hold');
+[f, ~] = did2.schema.conditionBindingProblems({pattern()}, assertionChain(), reg, ...
+    struct('variable', term('EMPTY:0000354', 'material type')));
+verifyEmpty(testCase, f, 'another variable: the required_when does not hold');
+end
+
+function testARowWithoutTheKeyIsUnchanged(testCase)
+% the row did-schema holds today: optional, no required_when
+reg = registry();
+reg.condition_bindings{5} = rmfield(reg.condition_bindings{5}, 'required_when');
+reg.condition_bindings{5}.required = false;
+[f, l] = did2.schema.conditionBindingProblems({pattern()}, assertionChain(), reg, ...
+    struct('variable', fileFormat()));
+verifyEmpty(testCase, f);
+verifyEmpty(testCase, l);
+reg.condition_bindings{5} = rmfield(reg.condition_bindings{5}, 'required');
+[f, ~] = did2.schema.conditionBindingProblems({pattern()}, assertionChain(), reg, ...
+    struct('variable', fileFormat()));
+verifyEmpty(testCase, f);
+end
+
+function testARequiredWhenTheCheckerCannotReadIsAnError(testCase)
+bad = {'EMPTY:0000548', struct('field', 'variable'), struct('node', 'EMPTY:0000548'), ...
+    struct('field', '', 'node', 'EMPTY:0000548'), struct('field', 'variable', 'node', ''), ...
+    struct('field', 'variable', 'node', 'EMPTY:0000548', 'equals', true), ...
+    struct('field', {'variable', 'variable'}, 'node', 'EMPTY:0000548')};
+for k = 1:numel(bad)
+    reg = registry();
+    reg.condition_bindings{5}.required_when = bad{k};
+    verifyBadRow(testCase, reg, 'is not {field, node}', sprintf('required_when %d', k));
+end
+reg = registry();
+reg.condition_bindings{5}.required = false;
+verifyBadRow(testCase, reg, 'but is not `required` true', 'required false');
+reg = registry();
+reg.condition_bindings{5} = rmfield(reg.condition_bindings{5}, 'required');
+verifyBadRow(testCase, reg, 'but is not `required` true', 'no required');
+reg = registry();
+reg.condition_bindings{5} = rmfield(reg.condition_bindings{5}, 'required_when');
+verifyBadRow(testCase, reg, 'neither a requires_condition nor a required_when', 'required alone');
+end
+
 % ===================== the builder ==========================================
+
+function testTheBuilderBuildsAFormatAssertionWithItsRole(testCase)
+doc = formatAssertion(testCase, did2.build.list(builtPattern(), ...
+    did2.build.condition(role(), 'Term', recordedSignals())));
+verifyNotEmpty(testCase, doc);
+end
+
+function testTheBuilderRefusesAFormatAssertionWithoutItsRole(testCase)
+verifyRule(testCase, @() formatAssertion(testCase, did2.build.list(builtPattern())), ...
+    'condition_binding');
+verifyRule(testCase, @() formatAssertion(testCase, []), 'condition_binding');
+end
+
+function testTheBuilderTakesAnotherAssertionWithoutARole(testCase)
+doc = did2.build.statement('assertion', did.ido.unique_id(), ...
+    did2.build.term('EMPTY:0000354', 'material type'), ...
+    did2.build.term('EMPTY:0000321', 'assay plate'), 'SessionId', testCase.TestData.sid, ...
+    'ValueKind', 'term');
+verifyNotEmpty(testCase, doc);
+end
+
+function testDisarmedTheBuilderTakesAFormatAssertionWithoutItsRole(testCase)
+did2.schema.cache.strictMode('BindingConformance', false);
+doc = formatAssertion(testCase, did2.build.list(builtPattern()));
+verifyNotEmpty(testCase, doc);
+end
+
 
 function testTheBuilderBuildsADecimatedLevel(testCase)
 body = level(testCase, did2.build.list( ...
@@ -362,6 +495,53 @@ function c = bodyChain()
 c = {'base', 'data', 'data_body', 'sampled_body'};
 end
 
+function c = assertionChain()
+c = {'base', 'statement', 'assertion', 'term'};
+end
+
+function verifyBadRow(testCase, reg, wanted, label)
+try
+    did2.schema.conditionBindingProblems({pattern()}, assertionChain(), reg, ...
+        struct('variable', fileFormat()));
+    verifyFail(testCase, sprintf('%s: no error; wanted did2:schema:badConditionBinding', label));
+catch err
+    verifyEqual(testCase, err.identifier, 'did2:schema:badConditionBinding', label);
+    verifySubstring(testCase, err.message, wanted, label);
+    verifySubstring(testCase, err.message, '"epoch file role"', label);
+end
+end
+
+function doc = formatAssertion(testCase, conditions)
+% a rig's epoch file format assertion (did2.convert's jRigFormatAssertion
+% shape) with these conditions ([] = none)
+args = {'SessionId', testCase.TestData.sid, 'ValueKind', 'term'};
+if ~isempty(conditions)
+    args = [args, {'Conditions', conditions}];
+end
+doc = did2.build.statement('assertion', did.ido.unique_id(), fileFormat(), ...
+    term('EDAM:format_3997', 'MPEG-4'), args{:});
+end
+
+function c = pattern()
+c = cond(term('EDAM:data_1352', 'Regular expression'), 'text', '[^/]+\.mp4');
+end
+
+function c = builtPattern()
+c = did2.build.condition(term('EDAM:data_1352', 'Regular expression'), 'Text', '[^/]+\.mp4');
+end
+
+function t = fileFormat()
+t = term('EMPTY:0000548', 'epoch file format');
+end
+
+function t = role()
+t = term('EMPTY:0000600', 'epoch file role');
+end
+
+function t = recordedSignals()
+t = term('EMPTY:0000601', 'recorded signals');
+end
+
 function c = cond(variable, form, value)
 c = struct('variable', variable, 'term', [], 'numeric', [], 'count', [], 'text', '');
 c.(form) = value;
@@ -442,7 +622,10 @@ s = ['{"condition_bindings": [' ...
     ' "values": [{"node": "wikidata:Q1018162", "name": "Butterworth filter"},' ...
     '  {"node": "EMPTY:0000387", "name": "Chebyshev type I filter"}], ' need ', "required": true},' ...
     '{"variable": {"node": "EMPTY:0000394", "name": "filter order"}, "class": ["data_body"], "value_form": "count", ' need ', "required": true},' ...
-    '{"variable": {"node": "NCIT:C94895", "name": "Filter Cutoff Frequency"}, "class": "data_body", "value_form": "numeric", ' need ', "required": true}' ...
+    '{"variable": {"node": "NCIT:C94895", "name": "Filter Cutoff Frequency"}, "class": "data_body", "value_form": "numeric", ' need ', "required": true},' ...
+    '{"variable": {"node": "EMPTY:0000600", "name": "epoch file role"}, "class": "assertion", "value_form": "term",' ...
+    ' "values": [{"node": "EMPTY:0000601", "name": "recorded signals"}, {"node": "EMPTY:0000602", "name": "probe map"}],' ...
+    ' "required": true, "required_when": {"field": "variable", "node": "EMPTY:0000548"}}' ...
     ']}'];
 end
 
@@ -485,6 +668,6 @@ fid = fopen(f, 'w');
 fwrite(fid, txt);
 fclose(fid);
 check = jsondecode(fileread(f));
-assert(isfield(check, 'condition_bindings') && numel(check.condition_bindings) == 4, ...
+assert(isfield(check, 'condition_bindings') && numel(check.condition_bindings) == 5, ...
     'testBuildConditionBindings: the patched registry does not read back.');
 end
