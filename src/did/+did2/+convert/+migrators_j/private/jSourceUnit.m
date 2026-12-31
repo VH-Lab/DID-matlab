@@ -189,9 +189,16 @@ function [factor, slot] = registryFactor(term, kind)
 % canonical field it goes in (did2.convert.toCanonical; [units convert
 % through the registry], Jess Haley, 2026-12-21). A refusal (the registry in
 % use does not hold the row, or records no conversion) gives [] and '':
-% the caller then writes no canonical value rather than a guessed one.
+% the caller then writes no canonical value rather than a guessed one. So
+% does a unit that converts with an offset (kelvin, degree Fahrenheit:
+% [common units are registered], Jess Haley, 2026-12-27; VH-Lab/DID-matlab#743):
+% this function's callers multiply by FACTOR alone, and no spelling in the
+% table above names such a unit.
 [~, ~, c] = did2.convert.toCanonical([], term, kind, 'OnRefusal', 'empty');
 factor = c.factor;
+if ~isempty(factor) && isfield(c, 'offset') && ~isempty(c.offset) && c.offset ~= 0
+    factor = [];
+end
 slot = '';
 if ~isempty(factor)
     slot = c.field;
