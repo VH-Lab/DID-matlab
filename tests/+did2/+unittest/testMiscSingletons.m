@@ -859,7 +859,9 @@ function testNoMigratorCarryTableHoldsTheNineClasses(testCase)
 % the NDIcalc-vis-matlab bootstrap calculation ([bootstrap classes carried
 % for now], Jess Haley, 2026-12-09, carry-204), and NDI main's imageROI and
 % imageFieldRegistration ([imageROI and imageFieldRegistration carry as v1],
-% Jess Haley, 2026-12-15, carry-218 and carry-219). `ensemble` (NDI's
+% Jess Haley, 2026-12-15, carry-218 and carry-219), and NDIcalc-vis-matlab's
+% orientation_direction_tuning_bootstrap ([the oridir bootstrap is carried as
+% v1], Jess Haley, 2026-12-31, carry-223). `ensemble` (NDI's
 % second pass) and `generic_file` (foldGenericFiles) keep their conversions
 % and are not listed ([ensemble and generic_file keep their conversions]).
 % hartley_reverse_correlation, reverse_correlation and speed_tuning_bootstrap
@@ -870,10 +872,14 @@ function testNoMigratorCarryTableHoldsTheNineClasses(testCase)
 verifyEqual(testCase, sort(names), sort({'animalsubject', 'demoNDISeries', ...
     'demoNDISeriesMixed', 'imageCollection', 'projectvar', ...
     'stimulus_parameter_table', 'valid_interval', ...
-    'speedtuning_bootstrap_calc', 'imageROI', 'imageFieldRegistration'}));
+    'speedtuning_bootstrap_calc', 'orientation_direction_tuning_bootstrap', ...
+    'imageROI', 'imageFieldRegistration'}));
 verifyEqual(testCase, numel(unique(rows)), numel(rows), 'one row per class');
-verifyEqual(testCase, numel(rows), 10);
+verifyEqual(testCase, numel(rows), 11);
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('speedtuning_bootstrap_calc'), '[carry-204]');
+% [the oridir bootstrap is carried as v1] (Jess Haley, 2026-12-31, did-schema
+% #564): its own awaiting_home row, like speedtuning_bootstrap_calc's
+verifyEqual(testCase, did2.convert.noMigratorCarryRows('orientation_direction_tuning_bootstrap'), '[carry-223]');
 % [imageROI and imageFieldRegistration carry as v1] (Jess Haley, 2026-12-15,
 % did-schema #548): each its own awaiting_home row
 verifyEqual(testCase, did2.convert.noMigratorCarryRows('imageROI'), '[carry-218]');

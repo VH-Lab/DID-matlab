@@ -53,6 +53,15 @@ function [names, rows] = noMigratorCarryRows(v1Name)
 %   [corpora first] the migration report lists each by id, why 'waits for its
 %   v2 home'. No corpus holds either.
 %
+%   AND the NDIcalc-vis-matlab template added at 33c0b86,
+%   orientation_direction_tuning_bootstrap (a bootstrap of one element's
+%   orientation / direction fit; read by vis.oridir.cellmap.bootstrapTable):
+%   Decided by Jess Haley, 2026-12-31 [the oridir bootstrap is carried as v1]
+%   (did-schema #564), "Ok": it "is handled like `speed_tuning_bootstrap`:
+%   carried whole as v1 until a dataset holds it". Its own awaiting_home row
+%   (carry-223), as speedtuning_bootstrap_calc has carry-204; without a row
+%   here v1_to_v2 quarantined it (no migrator). No corpus holds one.
+%
 %   NOT LISTED since 2026-12-11: hartley_reverse_correlation,
 %   reverse_correlation and speed_tuning_bootstrap, which this table carried
 %   with rows of their own ([last rename-pass classes], [bootstrap classes
@@ -76,6 +85,7 @@ table = { ...
     'stimulus_parameter_table', '[carry-163]'; ...
     'valid_interval',           '[carry-164]'; ...
     'speedtuning_bootstrap_calc', '[carry-204]'; ...
+    'orientation_direction_tuning_bootstrap', '[carry-223]'; ...
     'imageROI',                 '[carry-218]'; ...
     'imageFieldRegistration',   '[carry-219]'};
 
