@@ -62,6 +62,30 @@ function checkRules(cache, className, doc, chain, written)
 %                                     variable and the curve's covariate along
 %                                     it agree on the unit
 %
+%      fixed_unit ([fixed units are machine-readable], Jess Haley,
+%      2026-12-27, did-schema did_v2_go_forward_class_audit.md: "each
+%      fixed-unit field of the named calculators (today only "Unit: ..." in
+%      its description) gets a machine-readable unit the builder checks";
+%      VH-Lab/DID-matlab#744, Waltham-Data-Science/did-schema#660; the rule
+%      NAME and the attribute's form are the builder's): a field declaration
+%      may carry `fixed_unit`, the term {node, name} its number is always in
+%      (degree, hertz, cycles per degree, one). The number carries no unit of
+%      its own, so what one document can show is the unit of the axis it is
+%      read along: a filled fixed-unit field inside a fit entry (an entry
+%      holding `independent_variables`) is checked against that fit's
+%      independent variables, any other against the document's covariates.
+%      A stated unit of the SAME KIND as the fixed unit (both convert,
+%      through did2.convert.toCanonical, to one canonical unit) must be the
+%      fixed unit itself: a temporal frequency preference fixed in hertz
+%      beside a covariate in kilohertz is refused. A unit of another kind
+%      (a time axis beside a frequency) is not compared, nor is a fixed
+%      unit the term registry cannot convert (one with no node yet, an
+%      octave), nor a dimensionless one (canonical om:one: a p-value or an
+%      index is not read along an axis). A `fixed_unit` that is not a term,
+%      or on a field with fields of its own, is did2:build:badSchema. It
+%      lands here before did-schema declares it on the named calculators
+%      (siblings first).
+%
 %      fit_symbols_named (Decided by Jess Haley, 2026-12-03, did-schema
 %      did_v2_go_forward_class_audit.md [a fit with an equation names every
 %      symbol], S1; the rule NAME is Proposed (not decided)): a fit whose
@@ -375,6 +399,7 @@ edgeNames = {};
 if isfield(doc, 'depends_on') && ~isempty(doc.depends_on)
     edgeNames = {doc.depends_on.name};
 end
+fixedUnitChecked = false;   % fixed_unit reads the whole chain once
 
 % ---- 1. the schema's rules ------------------------------------------------
 for c = 1:numel(chain)
@@ -557,6 +582,16 @@ for c = 1:numel(chain)
                 continue;
             case 'fit_metric_unit'
                 fitMetricUnit(doc, a6, ruleName, className);
+            case 'fixed_unit'
+                % [fixed units are machine-readable] (Jess Haley,
+                % 2026-12-27; VH-Lab/DID-matlab#744): see the header. The
+                % fields of every class in the chain are read, once, in the
+                % document as written (its fields under their declared
+                % names)
+                if ~fixedUnitChecked
+                    fixedUnit(cache, chain, written, a6, ruleName, className);
+                    fixedUnitChecked = true;
+                end
             case 'one_canonical_slot'
                 % [one shape for measured numbers]: see the header
                 oneCanonicalSlot(cache, fieldOf(doc, 'value'), ruleName, className);
@@ -1367,16 +1402,22 @@ end
 end
 
 function fitMetricUnit(doc, a6, ruleName, className)
-%FITMETRICUNIT did-schema tuning_curve.json rule `fit_metric_unit` (Jess Haley
-%   2026-10-22 [calculator units]): a fit metric with no fixed unit
-%   (preferred_value, half_maximum_below, half_maximum_above, bandwidth) is in
-%   the `unit` of the curve's covariate along the tuned dimension. The metrics
-%   carry no unit of their own, so what one document can show is that the fit
-%   and the curve agree on it: a fit stating any of those metrics whose
-%   `independent_variables` entry names a covariate's variable (by node, else
-%   label) must give that covariate's `unit` (both blank for a unitless
-%   variable). The fixed units (degrees, cycles per degree, hertz) have no
-%   field to check.
+%FITMETRICUNIT did-schema rule `fit_metric_unit` (Jess Haley 2026-10-22
+%   [calculator units]), declared by the named calculators that read a fit
+%   along the tuned axis (contrast_tuning_calculation,
+%   spatial_frequency_tuning_calculation and
+%   temporal_frequency_tuning_calculation at did-schema main 2f0d1f3;
+%   tuning_curve.json declared it before [one real class per calculator]): a
+%   fit metric read along the tuned axis (preferred_value,
+%   half_maximum_below, half_maximum_above, bandwidth) is in the `unit` of
+%   the curve's covariate along the tuned dimension. The metrics carry no
+%   unit of their own, so what one document can show is that the fit and
+%   the curve agree on it: a fit stating any of those metrics whose
+%   `independent_variables` entry names a covariate's variable (by node,
+%   else label) must give that covariate's `unit` (both blank for a
+%   unitless variable). A metric whose declaration states its fixed unit
+%   (`fixed_unit`) is checked against it by rule fixed_unit (fixedUnit
+%   below).
 metricNames = {'preferred_value', 'half_maximum_below', 'half_maximum_above', 'bandwidth'};
 covs = a6Field(doc, a6, 'covariates');
 if ~isstruct(covs) || ~isfield(covs, 'variable')
@@ -1436,6 +1477,185 @@ for b = 1:numel(lists)
             end
         end
     end
+end
+end
+
+function fixedUnit(cache, chain, written, a6, ruleName, className)
+%FIXEDUNIT rule fixed_unit (see the header): every filled field of WRITTEN
+%   whose declaration, in any class of CHAIN, carries `fixed_unit`, checked
+%   against the units of the axis it is read along.
+covs = a6Field(written, a6, 'covariates');
+curveUnits = statedUnits(covs, 'the curve''s covariate');
+for c = 1:numel(chain)
+    s = cache.getClass(chain{c});
+    if ~isfield(s, 'fields') || isempty(s.fields)
+        continue;
+    end
+    fixedUnitWalk(asDefs(s.fields), written, '', curveUnits, ruleName, className);
+end
+end
+
+function fixedUnitWalk(defs, holder, where, stated, ruleName, className)
+% the declarations DEFS over the struct HOLDER (at WHERE); STATED the units
+% of the axes a fixed-unit number here is read along (statedUnits)
+for d = 1:numel(defs)
+    def = defs{d};
+    if ~isstruct(def) || ~isfield(def, 'name') || ~isfield(holder, char(def.name))
+        continue;
+    end
+    name = char(def.name);
+    v = holder.(name);
+    at = name;
+    if ~isempty(where)
+        at = [where '.' name];
+    end
+    children = {};
+    if isfield(def, 'fields') && ~isempty(def.fields)
+        children = asDefs(def.fields);
+    end
+    if isfield(def, 'fixed_unit') && ~isAbsent(def.fixed_unit)
+        unit = declaredFixedUnit(def.fixed_unit, at, ~isempty(children));
+        if isFilledNumber(v)
+            fixedUnitAgrees(unit, stated, at, ruleName, className);
+        end
+    end
+    if isempty(children) || ~(isstruct(v) || iscell(v))
+        continue;
+    end
+    if iscell(v)
+        items = reshape(v, 1, []);
+    else
+        items = num2cell(reshape(v, 1, []));
+    end
+    for k = 1:numel(items)
+        e = items{k};
+        if ~isstruct(e) || ~isscalar(e)
+            continue;
+        end
+        here = at;
+        if numel(items) > 1
+            here = sprintf('%s %d', at, k - 1);
+        end
+        inner = stated;
+        if isfield(e, 'independent_variables')
+            % a fit entry: its numbers are read along its own independent
+            % variables
+            inner = statedUnits(e.independent_variables, 'the fit''s independent variable');
+        end
+        fixedUnitWalk(children, e, here, inner, ruleName, className);
+    end
+end
+end
+
+function unit = declaredFixedUnit(u, at, hasChildren)
+% the declaration's `fixed_unit` as a term {node, name}; a malformed one, or
+% one on a field with fields of its own, is a schema error
+if hasChildren
+    error('did2:build:badSchema', ['%s declares `fixed_unit`, but it has fields of its ' ...
+        'own; a fixed unit is on a number.'], at);
+end
+node = '';
+name = '';
+if isstruct(u) && isscalar(u)
+    if isfield(u, 'node') && (ischar(u.node) || isstring(u.node)); node = strtrim(char(u.node)); end
+    if isfield(u, 'name') && (ischar(u.name) || isstring(u.name)); name = strtrim(char(u.name)); end
+end
+if isempty(node) && isempty(name)
+    error('did2:build:badSchema', ['%s declares `fixed_unit`, which is not a unit term ' ...
+        '{node, name} with a node or a name.'], at);
+end
+unit = struct('node', node, 'name', name);
+end
+
+function tf = isFilledNumber(v)
+% a number is given: a non-empty numeric with a value that is not NaN (an
+% infinite bound is a real result)
+tf = (isnumeric(v) || islogical(v)) && ~isempty(v) && ~all(isnan(double(v(:))));
+end
+
+function stated = statedUnits(list, what)
+% the units LIST (covariates, or a fit's independent variables) states: a
+% struct array {variable, unit, what}, blank units left out
+stated = struct('variable', {}, 'unit', {}, 'what', {});
+if iscell(list)
+    items = reshape(list, 1, []);
+elseif isstruct(list)
+    items = num2cell(reshape(list, 1, []));
+else
+    return;
+end
+for k = 1:numel(items)
+    e = items{k};
+    if ~isstruct(e) || ~isscalar(e) || ~isfield(e, 'unit')
+        continue;
+    end
+    u = unitTerm(e.unit);
+    if isempty(u.node) && isempty(u.name)
+        continue;
+    end
+    var = '';
+    if isfield(e, 'variable'); var = termKey(e.variable); end
+    stated(end+1) = struct('variable', var, 'unit', u, 'what', what); %#ok<AGROW>
+end
+end
+
+function fixedUnitAgrees(unit, stated, at, ruleName, className)
+% UNIT (a field's fixed unit) against each STATED axis unit of the same kind
+[fixedNode, kind] = unitIdentity(unit);
+if isempty(kind) || strcmp(kind, did2.schema.curieKey('om:one'))
+    return;   % not convertible, or dimensionless: compared with nothing
+end
+for k = 1:numel(stated)
+    other = stated(k).unit;
+    [otherNode, otherKind] = unitIdentity(other);
+    if ~strcmp(otherKind, kind)
+        continue;   % another kind of quantity, or not convertible
+    end
+    if strcmp(otherNode, fixedNode)
+        continue;   % the fixed unit itself
+    end
+    violated(ruleName, sprintf('%s %s', className, at), sprintf( ...
+        ['the field''s fixed unit is "%s", but %s "%s" is in "%s", a unit of the same ' ...
+         'kind; a number read along it would be in "%s", not in the fixed unit.'], ...
+        unitText(unit), stated(k).what, stated(k).variable, unitText(other), unitText(other)));
+end
+end
+
+function [node, kind] = unitIdentity(unit)
+% the curieKey of the registered unit UNIT names (by node, else by name or
+% synonym: did2.convert.toCanonical's lookup) and of the canonical unit it
+% converts to; '' for each the term registry cannot give
+node = '';
+kind = '';
+try
+    [~, cu, c] = did2.convert.toCanonical([], unit, '', 'OnRefusal', 'empty');
+catch
+    return;
+end
+if isstruct(c.source_unit) && isfield(c.source_unit, 'node') && ~isempty(c.source_unit.node)
+    node = did2.schema.curieKey(char(c.source_unit.node));
+end
+if ~isempty(c.factor) && isstruct(cu) && isfield(cu, 'node') && ~isempty(cu.node)
+    kind = did2.schema.curieKey(char(cu.node));
+end
+end
+
+function u = unitTerm(v)
+% a unit as a term {node, name}: a term as given, a text as its name
+u = struct('node', '', 'name', '');
+if isstruct(v) && isscalar(v)
+    if isfield(v, 'node') && (ischar(v.node) || isstring(v.node)); u.node = strtrim(char(v.node)); end
+    if isfield(v, 'name') && (ischar(v.name) || isstring(v.name)); u.name = strtrim(char(v.name)); end
+elseif ischar(v) || (isstring(v) && isscalar(v))
+    u.name = strtrim(char(v));
+end
+end
+
+function s = unitText(u)
+% a unit as text, for a message
+s = u.name;
+if ~isempty(u.node)
+    s = sprintf('%s (%s)', u.name, u.node);
 end
 end
 

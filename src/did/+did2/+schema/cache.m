@@ -539,8 +539,9 @@ classdef cache < handle
             %   next. `jsondecode` returns a CELL ARRAY of structs, not a
             %   struct array, whenever the objects in a JSON array carry
             %   DIFFERENT keys -- which is exactly `subject_statement.conditions`
-            %   (one entry with `count`, another with `quantity`) and is
-            %   about to be written everywhere by the data_body tier.
+            %   (one entry with `count`, another with `quantity`), and every
+            %   list of entries in the one entry shape conditions, covariates
+            %   and method parameters share (T6) can be written that way.
             %
             %   NOT SILENT ABOUT WHAT IT CANNOT DO: an unknown class is
             %   returned unchanged rather than error, because reading must
@@ -969,7 +970,8 @@ classdef cache < handle
             %   external], Jess Haley, 2026-12-01), declared by `value` and so
             %   at the top level of a flat document beside the cell, never in
             %   it ([external is declared on value, not in the kind cell],
-            %   2026-12-03), or today's `data_body` true; NAME is
+            %   2026-12-03), or `data_body` true (the flag's name before
+            %   [data_body flag is external], still read); NAME is
             %   the cell's field name. A document stamped did_v1, or of a class
             %   this schema does not hold, has none.
             arguments
@@ -1710,8 +1712,9 @@ classdef cache < handle
                 end
             end
             % ---- value_inline_or_body (did-schema data_body AMENDMENT 5) ---
-            % Jess Haley, signed 2026-10-21: a value is inline (`value`
-            % filled) or in data bodies (`data_body` true), never neither; a
+            % Jess Haley, signed 2026-10-21: a value is inline (its value
+            % cell filled) or in data bodies (`external` true, `data_body`
+            % before [data_body flag is external]), never neither; a
             % statement may instead take its value from a shared value
             % document through a non-empty `value_id` edge (clarification,
             % same day). The rule on `value` replaces the per-class required
@@ -1723,7 +1726,7 @@ classdef cache < handle
                     && obj.valueIsNowhere(s, info, [{className}, expectedAncestors])
                 error('did2:validation:valueNowhere', ...
                     ['Class "%s" is a value (rule value_inline_or_body): its ' ...
-                     '`value` is empty, `data_body` is not true, and no ' ...
+                     'value cell is empty, `external` is not true, and no ' ...
                      '`value_id` edge names a shared value document, so the ' ...
                      'value is nowhere.'], className);
             end
@@ -4267,7 +4270,8 @@ classdef cache < handle
         function tf = valueIsNowhere(obj, s, info, ancestors)
             % valueIsNowhere - true when a document of a class declaring
             %   rule `value_inline_or_body` (on `value`) has a blank inline
-            %   value, `data_body` not true, and no non-empty `value_id` edge.
+            %   value, `external` (or the old `data_body`) not true, and no
+            %   non-empty `value_id` edge.
             tf = false;
             if ~any(strcmp(ancestors, 'value')) || ~obj.hasClass('value')
                 return;
@@ -4285,9 +4289,9 @@ classdef cache < handle
             if ~any(strcmp(names, 'value_inline_or_body'))
                 return;
             end
-            % the value cell and its data-body flag, in either layout and
-            % under either name (valueCellIn: `value` and `data_body` today,
-            % the kind cell and `external` once did-schema declares them)
+            % the value cell and its data-body flag (valueCellIn: the cell
+            % under the name the schema gives it, and the flag `external`,
+            % or `data_body`, its name before [data_body flag is external])
             [value, external] = obj.valueCellIn(s);
             if external
                 return;
