@@ -110,21 +110,25 @@ function [result, report] = resolveEpochProbemap(result, options)
 %   V_eta_recording_observation_plan.md): migrated recordings link their epoch
 %   files as data bodies, matching native v2 (NDI
 %   ndi.setup.V2.recordingDocuments): one observation per element per epoch,
-%   `data_body` true, an `opaque_body` per epoch file by location (ingested
+%   `external` true (`data_body` until [data_body flag is external]; the
+%   builder's 'DataBody' option), an `opaque_body` per epoch file by location (ingested
 %   archives as attached), SHARED by the electrodes recorded in it, with the
 %   channel map; a file named but absent is still recorded by location.
 %
 %   This pass is where that is buildable from the document batch, because the
 %   epochfiles_ingested document names the epoch, its probe-map rows (which
 %   electrode, which channels) AND its files. So every recording observation
-%   minted here says `data_body: true`, and, per epoch:
+%   minted here says `external: true`, and, per epoch:
 %
 %     INGESTED   the epoch's `daqreader_*_epochdata_ingested` document carries
 %                the recording as attached file series (`ai_group1_seg.nbf_#`,
-%                `channel_list.bin`, ...). Joined through the acquisition
-%                system: epochfiles_ingested.filenavigator_id =
-%                acquisition_system.epoch_file_pattern_id, whose reader_id =
-%                the archive's daqreader_id, at the same epoch string. One
+%                `channel_list.bin`, ...). Joined through the stated rig
+%                (did2.convert.statedRigRows; [DAQ setup is statements about
+%                the rig], Jess Haley, 2026-12-10: no acquisition_system
+%                document is written): epochfiles_ingested.filenavigator_id =
+%                the rig's navigator_id (the v1 filenavigator id), whose
+%                reader_id = the archive's daqreader_id, at the same epoch
+%                string. One
 %                opaque_body per attached series, its members carried AS
 %                ATTACHED (locations verbatim) as body_data_0..N-1.
 %     OTHERWISE  one opaque_body per file the cache names (`epochid://` entries
@@ -819,8 +823,9 @@ report.rig_devices_indexed = double(rigDeviceIds.Count);
 %     the probe's own direct recording of the SAME specimen and modality, so the
 %     subject and the class must be in the key. A cell of {index} per triple.
 obs30ByTriple = containers.Map('KeyType', 'char', 'ValueType', 'any');
-% (e) 2026-10-21, the file bodies: acquisition_system.epoch_file_pattern_id (the
-%     v1 filenavigator id, preserved) -> its reader_id (the v1 daqreader id),
+% (e) 2026-10-21, the file bodies: a stated rig's navigator_id (the v1
+%     filenavigator id; did2.convert.statedRigRows, which replaced the
+%     acquisition_system's epoch_file_pattern_id) -> its reader_id (the v1 daqreader id),
 %     and each `daqreader_*_epochdata_ingested` archive by (session, reader,
 %     epoch string). (f) the loose `observes` relations, by (child, parent).
 readerIdByNavId = containers.Map('KeyType', 'char', 'ValueType', 'char');
@@ -1330,7 +1335,8 @@ for k = 1:n
                 else
                     % [rig minting with edges] (Jess Haley 2026-10-22, 2a): a
                     % system is only ever the one migrated from the rig's v1
-                    % daqsystem, with its reader_id and epoch_file_pattern_id;
+                    % daqsystem, with its reader and navigator (a stated rig's
+                    % reader_id and navigator_id, did2.convert.statedRigRows);
                     % a rig with no daqsystem document gets NO system (never a
                     % name-only one) and is counted, once per (session, rig)
                     report.device_acqsystem_unresolved = ...
@@ -4806,9 +4812,9 @@ function [stmt, report] = groupOwner(prefix, group, slot, archive, sp, ctx, repo
 %   THE ACQUISITION SYSTEM AS AN ENTITY is the rig's device ([acquisition
 %   system is a device entity], Jess Haley, 2026-11-19, did-schema
 %   docs/plans/did_v2_standing_wiring_plan.md): the `device_id` of the
-%   acquisition_system that reads the epoch's files (the system whose
-%   epoch_file_pattern_id is the epochfiles_ingested's filenavigator_id). It
-%   is the entity where no device is wired.
+%   stated rig that reads the epoch's files (the rig whose navigator_id is
+%   the epochfiles_ingested's filenavigator_id, did2.convert.statedRigRows).
+%   It is the entity where no device is wired.
 %
 %   THE INSTRUMENT, the acquisition system, is named by
 %   `acquisition_system_id`, as NDI-matlab's unpacked event channel
