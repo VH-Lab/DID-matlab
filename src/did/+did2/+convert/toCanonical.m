@@ -66,7 +66,10 @@ function [canonicalValue, canonicalUnit, conversion] = toCanonical(value, source
 %   a registered unit whose row records no conversion (canonical_unit false:
 %   pixel, frame, ...; 'did2:convert:toCanonical:unconvertible'), a unit whose
 %   canonical unit is not one of the kind's ('did2:convert:toCanonical:wrongKind'),
-%   a kind that declares no canonical list ('did2:convert:toCanonical:noCanonical')
+%   a kind that declares no canonical list ('did2:convert:toCanonical:noCanonical'),
+%   a unit given by a name several registered terms share
+%   ('did2:convert:toCanonical:ambiguousUnit': the message names each node;
+%   [one name per term, per value list], Jess Haley, 2026-12-31)
 %   and a schema with no term registry ('did2:convert:toCanonical:noRegistry')
 %   are errors whose message says why. Nothing is guessed.
 %   With 'OnRefusal', 'empty' a refusal is not an error: CANONICALVALUE and
@@ -151,7 +154,11 @@ if ~isstruct(ix) || ~isfield(ix, 'present') || ~ix.present
 end
 
 % ---- the source unit's registry row ----------------------------------------
-[row, given] = registryRow(ix, sourceUnit);
+[row, given, ambiguous] = registryRow(ix, sourceUnit);
+if ~isempty(ambiguous)
+    conversion = refuse(conversion, options, 'ambiguousUnit', ambiguous);
+    return;
+end
 if isempty(row)
     conversion = refuse(conversion, options, 'unknownUnit', ...
         sprintf('unit %s is not in the term registry', given));
@@ -350,9 +357,12 @@ conversion.factor = [];
 conversion.offset = [];
 end
 
-function [row, given] = registryRow(ix, unit)
-% the registered row SOURCEUNIT names: by node, else by name, else by synonym
+function [row, given, ambiguous] = registryRow(ix, unit)
+% the registered row SOURCEUNIT names: by node, else by name, else by synonym.
+% AMBIGUOUS is '' or, for a name several registered terms share, the refusal
+% text naming each by its node (did2.schema.ambiguousTermNameText)
 row = [];
+ambiguous = '';
 node = '';
 name = '';
 if isstruct(unit) && isscalar(unit)
@@ -376,7 +386,10 @@ if isempty(name)
 end
 key = did2.schema.termNameKey(name);
 if isKey(ix.byName, key)
-    row = ix.byName(key);
+    [row, rows] = did2.schema.termByName(ix, name, {}, 'OnAmbiguous', 'empty');
+    if isempty(row)
+        ambiguous = did2.schema.ambiguousTermNameText(name, rows);
+    end
 elseif isfield(ix, 'bySynonym') && isKey(ix.bySynonym, key)
     row = ix.bySynonym(key);
 end

@@ -10,7 +10,9 @@ function [tf, reason] = termRegistered(t, ix)
 %     - T has no node and its name is a registered term that has no node
 %       either (a STAGED term: named, its node still to be found or minted).
 %   A name registered WITH a node, given without it, is not the registered
-%   term: the node is what makes two datasets' terms the same.
+%   term: the node is what makes two datasets' terms the same. A name
+%   several registered terms share is not registered by name alone either:
+%   REASON names every match by its node (did2.schema.ambiguousTermNameText).
 %   REASON says why TF is false ('' when true). A schema with no registry
 %   (IX.present false) registers nothing, so the caller decides whether to ask.
 %
@@ -42,11 +44,17 @@ if ~isempty(node)
     tf = true;
     return;
 end
-if ~isKey(ix.byName, did2.schema.termNameKey(name))
+[e, rows] = did2.schema.termByName(ix, name, {}, 'OnAmbiguous', 'empty');
+if isempty(rows)
     reason = sprintf('"%s" is not in the term registry', name);
     return;
 end
-e = ix.byName(did2.schema.termNameKey(name));
+if isempty(e)
+    % a name several registered terms share ([one name per term, per value
+    % list], Jess Haley, 2026-12-31): every match, by node
+    reason = did2.schema.ambiguousTermNameText(name, rows);
+    return;
+end
 if ~isempty(e.node)
     reason = sprintf('"%s" is registered with node %s; give the node', name, e.node);
     return;

@@ -359,8 +359,10 @@ if ~isempty(node)
     catch
     end
 end
-if isempty(e) && ~isempty(label) && isKey(ix.byName, did2.schema.termNameKey(label))
-    e = ix.byName(did2.schema.termNameKey(label));
+if isempty(e) && ~isempty(label)
+    % a label several registered terms share is refused, not read as one of
+    % them ([one name per term, per value list], Jess Haley, 2026-12-31)
+    e = did2.schema.termByName(ix, label);
 end
 if isempty(e) || ~isfield(e, 'number_unit') || isempty(e.number_unit); return; end
 [~, ~, unitKind] = jSourceUnit(e.number_unit.name);

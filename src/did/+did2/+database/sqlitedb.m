@@ -6445,13 +6445,15 @@ classdef sqlitedb < handle
                 note = 'no term registry';
                 return;
             end
-            key = did2.schema.termNameKey(name);
-            if ~isKey(ix.byName, key)
+            [e, rows] = did2.schema.termByName(ix, name, {}, 'OnAmbiguous', 'empty');
+            if isempty(rows)
                 note = 'not registered';
                 return;
             end
-            e = ix.byName(key);
-            if isempty(strtrim(char(e.node)))
+            if isempty(e)
+                % a name several registered terms share: every node
+                note = did2.schema.ambiguousTermNameText(name, rows);
+            elseif isempty(strtrim(char(e.node)))
                 note = 'staged';
             else
                 note = sprintf('registered as %s', char(e.node));
