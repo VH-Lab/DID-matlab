@@ -408,7 +408,8 @@ function t = completeFromValueSet(def, t)
 %   cannot be refused while the schema's nodes are empty: the binding check
 %   (did2.schema.cache, 'bindingValueNotInSet') admits a value whose node is
 %   in no member when its NAME is, and checkTerm skips a field with its own
-%   value list. Once did-schema fills the nodes, step 1 matches by node and
+%   closed (`required`) value list; a `preferred` list's term is checked
+%   against the term registry (VH-Lab/DID-matlab#788). Once did-schema fills the nodes, step 1 matches by node and
 %   the document takes the schema's name (the label) with no change here.
 constraints = getOr(def, 'constraints', struct());
 if ~isstruct(constraints) || ~isfield(constraints, 'binding') ...

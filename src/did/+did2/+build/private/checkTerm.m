@@ -11,8 +11,21 @@ function checkTerm(def, t, path)
 %
 %   Not checked:
 %     - a schema with no term registry (did-schema main);
-%     - a field whose binding lists its own values (entity.type, a
-%       relation, a clock): that list already governs it;
+%     - a field whose binding is a CLOSED list: its `values` with strength
+%       `required` (entity.entity_type, a relation, a time reference's
+%       origin_relation, a fit's response_transform). That list governs it,
+%       through strictMode('BindingConformance') (did2.schema.cache), which
+%       enforces exactly the `required` lists.
+%
+%   A PREFERRED list (strength `preferred`, or no strength) is open: it names
+%   the usual terms and admits others, so the list governs nothing and the
+%   field's term is checked here like any vocabulary slot's (did-schema
+%   TEAM-SIGN-OFF [term registry], docs/plans/did_v2_term_registry_plan.md:
+%   did2.build refuses a term the registry does not hold; triage of
+%   did-schema #697). These are a value's `aggregate`, a relation's `roles`,
+%   coordinate_system.reference_point, .axes.axis and
+%   .axes.positive_direction, and a tuning curve's response_type. Until
+%   VH-Lab/DID-matlab#788 every field with a list was exempt.
 %
 %   A model fit's variable, coefficient and constraint names
 %   (independent_variables.variable, dependent_variable.variable,
@@ -41,7 +54,7 @@ collecting = did2.build.unregisteredTerms('-collecting');
 if ~armed && ~collecting
     return;
 end
-if hasValueSet(def)
+if hasClosedValueSet(def)
     return;
 end
 ix = did2.schema.termIndex();
@@ -64,13 +77,24 @@ if armed
 end
 end
 
-function tf = hasValueSet(def)
+function tf = hasClosedValueSet(def)
+% true for a binding that lists `values` with strength `required`: the one
+% kind of list did2.schema.cache's BindingConformance check enforces
 arguments
     def struct
 end
-tf = isfield(def, 'constraints') && isstruct(def.constraints) ...
-    && isfield(def.constraints, 'binding') && isstruct(def.constraints.binding) ...
-    && isfield(def.constraints.binding, 'values') && ~isempty(def.constraints.binding.values);
+tf = false;
+if ~(isfield(def, 'constraints') && isstruct(def.constraints) ...
+        && isfield(def.constraints, 'binding') && isstruct(def.constraints.binding) ...
+        && isscalar(def.constraints.binding))
+    return;
+end
+b = def.constraints.binding;
+if ~isfield(b, 'values') || isempty(b.values)
+    return;
+end
+tf = isfield(b, 'strength') && (ischar(b.strength) || isstring(b.strength)) ...
+    && strcmp(strtrim(char(b.strength)), 'required');
 end
 
 function v = textOf(s, f)
