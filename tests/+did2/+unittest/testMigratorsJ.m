@@ -1389,6 +1389,85 @@ for c = 1:size(cases, 1)
 end
 end
 
+function testPrefixedMolarConcentrationRowsGetTheirMolar(testCase)
+% The unit table's millimolar, micromolar and nanomolar rows (jSourceUnit:
+% mM, millimolar, Millimolar -> om:millimolar; uM, micromolar, Micromolar ->
+% om:micromolar; nM, nanomolar, Nanomolar -> om:nanomolar). The three are
+% registered ([common units are registered], Jess Haley, 2026-12-27,
+% did-schema did_v2_go_forward_class_audit.md) with canonical unit om:molar,
+% and the factor is the registry's ([units convert through the registry]).
+% Each spelling, in an immersion (bath) and in a dose (a UBERON site), fills
+% `molar` with the number times the factor; the formulation names no gap for
+% it and the document is not carried ([canonical absent only as needs info];
+% carry-155 is resolved_by "a new row in the unit table"). The micro-sign and
+% mu spellings are in testMicroSignMolarConcentrationRowsGetTheirMolar.
+% {ontologyUnit, unitName, number, molar}
+cases = { ...
+    '', 'mM', 125, 0.125; ...
+    '', 'millimolar', 2.5, 0.0025; ...
+    '', 'Millimolar', 2.5, 0.0025; ...
+    'om:millimolar', 'millimolar', 2.5, 0.0025; ...
+    '', 'uM', 10, 1e-5; ...
+    '', 'micromolar', 3, 3e-6; ...
+    '', 'Micromolar', 3, 3e-6; ...
+    'om:micromolar', 'micromolar', 3, 3e-6; ...
+    '', 'nM', 200, 2e-7; ...
+    '', 'nanomolar', 200, 2e-7; ...
+    '', 'Nanomolar', 200, 2e-7; ...
+    'om:nanomolar', 'nanomolar', 200, 2e-7};
+verifyPrefixedMolarRows(testCase, cases);
+end
+
+function testMicroSignMolarConcentrationRowsGetTheirMolar(testCase)
+% As testPrefixedMolarConcentrationRowsGetTheirMolar, for micromolar written
+% with the micro sign (char 181) and the Greek small mu (char 956). Kept
+% apart because Octave, which runs these tests in session tooling, rejects
+% char(181) as invalid UTF-8 in regexp (testRegisteredSourceUnitsCarryTheirNode);
+% MATLAB reads both.
+cases = { ...
+    '', [char(181) 'M'], 10, 1e-5; ...
+    '', [char(956) 'M'], 10, 1e-5};
+verifyPrefixedMolarRows(testCase, cases);
+end
+
+function verifyPrefixedMolarRows(testCase, cases)
+% CASES {ontologyUnit, unitName, number, molar}: each row as a clozapine
+% N-oxide treatment_drug, in a bath and at a UBERON site
+locs = {'NCIm:C0179246', 'bath'; 'uberon:0002436', 'primary visual cortex'};
+for c = 1:size(cases, 1)
+    for L = 1:size(locs, 1)
+        label = sprintf('%s/%s at %s', cases{c, 1}, cases{c, 2}, locs{L, 2});
+        v1 = treatmentDrugDoc('td_prefixed_molar', sprintf(['ontologyName,name,value,ontologyUnit,unitName\n' ...
+            'NCIm:C0212364,clozapine N-oxide,%s,%s,%s'], num2str(cases{c, 3}, 17), ...
+            cases{c, 1}, cases{c, 2}), locs{L, 1}, locs{L, 2});
+        out = runJ(v1);
+        verifyEmpty(testCase, out.quarantine, label);
+        verifyFalse(testCase, isfield(out.summary, 'migration_notes') ...
+            && isfield(out.summary.migration_notes, 'carried_as_v1'), ...
+            [label ': a known concentration unit does not carry']);
+        form = firstOfClassJ(out.migrated, 'formulation');
+        assertNotEmpty(testCase, form, label);
+        conc = did2.unittest.helpers.valueCell(form).ingredients(1).concentration;
+        verifyEqual(testCase, conc.source_numeric, cases{c, 3}, label);
+        verifyTrue(testCase, isfield(conc, 'molar'), [label ': molar filled']);
+        if isfield(conc, 'molar')
+            verifyEqual(testCase, conc.molar, cases{c, 4}, 'RelTol', 1e-12, label);
+        end
+        % the source unit is the term the row gives, as in
+        % testMolarConcentrationRowsGetTheirCanonical
+        given = did2.convert.bathTermCorrections('unit', cases{c, 1}, cases{c, 2});
+        verifyEqual(testCase, char(conc.source_unit.name), char(given.name), ...
+            [label ': the source unit is the term the row gives']);
+        writtenNode = '';
+        if isfield(conc.source_unit, 'node'); writtenNode = char(conc.source_unit.node); end
+        verifyEqual(testCase, writtenNode, char(given.node), [label ': the source unit node']);
+        fs = form.toStruct();
+        verifyFalse(testCase, any(contains(gapFieldsJ(fs), 'concentration')), ...
+            [label ': no gap for a computed canonical']);
+    end
+end
+end
+
 function testPercentVolumePerVolumeFillsLitersPerLiter(testCase)
 % [percent volume per volume converted] (Decided by Jess Haley, 2026-11-01,
 % did-schema did_v2_go_forward_class_audit.md; docs/V2_PLAN.md G72): Babu's
@@ -1424,11 +1503,15 @@ end
 function testAnUnknownConcentrationUnitIsCarried(testCase)
 % carry-155 ([canonical absent only as needs info], Decided by Jess Haley,
 % 2026-10-30): "A unit spelling the migrator does not recognise is carried for
-% mapping, not written without a canonical." mM is exact, but om:millimolar
+% mapping, not written without a canonical." pM is exact, but om:picomolar
 % is not a registered term, so the unit table has no row for it yet; a row in
-% mM (here in a bath) carries the document whole as v1. So does a mass
+% pM (here in a bath) carries the document whole as v1. So does a mass
 % concentration with no molar mass (mg/ml), in a dose.
-cases = {'', 'mM', 'NCIm:C0179246', 'bath'; ...
+% CHANGED 2026-12-31: the bath row was in mM until om:millimolar was
+% registered ([common units are registered], Jess Haley, 2026-12-27) and the
+% unit table gained its row (testPrefixedMolarConcentrationRowsGetTheirMolar);
+% pM is the same case with a unit the registry still does not hold.
+cases = {'', 'pM', 'NCIm:C0179246', 'bath'; ...
     '', 'mg/ml', 'uberon:0002436', 'primary visual cortex'};
 for c = 1:size(cases, 1)
     v1 = treatmentDrugDoc('td_unknown_conc', sprintf(['ontologyName,name,value,ontologyUnit,unitName\n' ...

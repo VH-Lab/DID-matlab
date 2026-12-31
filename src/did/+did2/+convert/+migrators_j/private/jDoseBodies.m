@@ -32,7 +32,7 @@ function [docs, formulationId] = jDoseBodies(preBody, chemicals)
 %       no number is still not written, as before (it was dropped beside the
 %       NaN too);
 %     - a number WITH a concentration unit jSourceUnit knows (kind
-%       'concentration': Molar, molar, M): `concentration` {molar,
+%       'concentration': Molar, molar, M, mM, uM, nM, ...): `concentration` {molar,
 %       source_value, source_unit}, the canonical `molar` the number times the
 %       row's factor. A unit given as a term (jMixtureTable) is looked up by
 %       its NAME, as jDoseValue's amountSlot does: NDI's writers name molar

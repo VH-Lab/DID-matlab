@@ -49,7 +49,7 @@ function [docs, route, unplaced] = jTreatmentBodies(preBody, variable, chemicals
 %   without a canonical."). A row with a finite number and a unit, still on
 %   its row when the formulation is built (not taken by jDoseValue as an
 %   amount), is an ingredient's concentration; when jSourceUnit does not know
-%   its unit (by name) as a concentration (Molar, molar, M), nothing is built
+%   its unit (by name) as a concentration (Molar, molar, M, mM, uM, nM, ...), nothing is built
 %   and UNPLACED names the row. A virus injection's `dilution` is a number
 %   with NO unit, not a unit the table fails to know: jDoseBodies names its
 %   canonical as a gap ([virus dilution needs info], Decided by Jess
