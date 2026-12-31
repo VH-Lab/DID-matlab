@@ -14,9 +14,16 @@ function ix = termIndex(registry)
 %              the ids in other vocabularies that mean the same thing, {} when
 %              the row states none or the registry predates the column --
 %              [term equivalents recorded], Jess Haley, 2026-10-27)
-%     byName   did2.schema.termNameKey(name) -> the registered term, for every
-%              term (case, spaces, underscores and hyphens ignored: [term
-%              names match ignoring spacing], Jess Haley, 2026-10-29)
+%     byName   did2.schema.termNameKey(name) -> EVERY registered term of that
+%              name, a 1xN struct array in registry order (case, spaces,
+%              underscores and hyphens ignored: [term names match ignoring
+%              spacing], Jess Haley, 2026-10-29). N is 1 for a name one term
+%              has, so the value is then the one term, as before. Two terms
+%              may share a name when no one value list holds both ([one name
+%              per term, per value list], Jess Haley, 2026-12-31;
+%              VH-Lab/DID-matlab#785): no row hides another. Look a name up
+%              with did2.schema.termByName, which resolves it within a value
+%              list and refuses a name several terms share when there is none.
 %     byEquivalent  curieKey(id) -> the registered term, for each id in a
 %              row's `equivalent` list (a node a document written before the
 %              row's node was chosen may still hold, e.g. NCIm:CL1445492 for
@@ -47,7 +54,8 @@ function ix = termIndex(registry)
 %   REGISTRY ([] = the shared schema cache's) is the struct jsondecode makes of
 %   the file. With REGISTRY empty the index is built once per shared cache.
 %
-%   See also did2.schema.termRegistered, did2.build.unregisteredTerms.
+%   See also did2.schema.termByName, did2.schema.termRegistered,
+%   did2.build.unregisteredTerms.
 
 arguments
     registry = []   % a parsed term_registry_meta.json, or [] for the shared cache's
@@ -108,7 +116,12 @@ for k = 1:numel(terms)
         ix.byNode(did2.schema.curieKey(e.node)) = e;
     end
     if ~isempty(e.name)
-        ix.byName(did2.schema.termNameKey(e.name)) = e;
+        key = did2.schema.termNameKey(e.name);
+        if isKey(ix.byName, key)
+            ix.byName(key) = [ix.byName(key), e];   % a shared name keeps every row
+        else
+            ix.byName(key) = e;
+        end
     end
     rows{end+1} = e; %#ok<AGROW>
 end

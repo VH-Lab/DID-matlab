@@ -302,6 +302,7 @@ if ~isempty(spelling)
     want{end+1} = did2.schema.termNameKey(spelling);
 end
 for pass = 1:2
+    hits = struct('node', {}, 'name', {});
     for k = 1:numel(rows)
         r = rows{k};
         if ~isstruct(r) || ~isfield(r, 'name'); continue; end
@@ -313,10 +314,27 @@ for pass = 1:2
         if any(ismember(cellfun(@did2.schema.termNameKey, names, 'UniformOutput', false), want))
             node = '';
             if isfield(r, 'node') && ~isempty(r.node); node = char(r.node); end
-            t = struct('node', node, 'name', char(r.name));
-            return;
+            hits(end+1) = struct('node', node, 'name', char(r.name)); %#ok<AGROW>
+            if pass == 2
+                break;   % a synonym: the first row that lists it, as before
+            end
         end
     end
+    if isempty(hits)
+        continue;
+    end
+    % a name several registered terms share is refused, never resolved to
+    % one of them ([one name per term, per value list], Jess Haley,
+    % 2026-12-31; VH-Lab/DID-matlab#785); rows of different names (NAME's
+    % and SPELLING's) are not a shared name, and the first is taken as before
+    keys = cellfun(@did2.schema.termNameKey, {hits.name}, 'UniformOutput', false);
+    first = strcmp(keys, keys{1});
+    if nnz(first) > 1
+        error('did2:schema:ambiguousTermName', '%s.', ...
+            did2.schema.ambiguousTermNameText(hits(1).name, hits(first)));
+    end
+    t = hits(1);
+    return;
 end
 end
 

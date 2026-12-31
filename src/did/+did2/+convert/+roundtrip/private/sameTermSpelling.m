@@ -34,8 +34,11 @@ tf = any(strcmp(lower(strtrim(a)), lower(strtrim(spellings))));
 end
 
 function row = registryRow(name)
-% The term registry row whose name is NAME exactly ([] when none).
+% The term registry row whose name is NAME exactly ([] when none). A name
+% several rows share is refused, not read as the first of them ([one name per
+% term, per value list], Jess Haley, 2026-12-31; VH-Lab/DID-matlab#785).
 row = [];
+hits = struct('node', {}, 'name', {});
 try
     reg = did2.schema.cache.shared().termRegistry;
 catch
@@ -51,9 +54,15 @@ end
 for k = 1:numel(terms)
     t = terms{k};
     if isstruct(t) && isscalar(t) && strcmp(textOf(t, 'name'), name)
-        row = t;
-        return;
+        if isempty(row)
+            row = t;
+        end
+        hits(end+1) = struct('node', textOf(t, 'node'), 'name', textOf(t, 'name')); %#ok<AGROW>
     end
+end
+if numel(hits) > 1
+    error('did2:schema:ambiguousTermName', '%s.', ...
+        did2.schema.ambiguousTermNameText(name, hits));
 end
 end
 
