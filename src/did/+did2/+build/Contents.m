@@ -156,7 +156,10 @@
 %   And every ontology term in a vocabulary slot (a variable, method, unit,
 %   condition, parameter, dimension or covariate) and every value term (term.value, a
 %   chemical's substance) must be in the schema's term registry (tenet T19;
-%   strictMode 'TermRegistry', armed): did2:build:unregisteredTerm. A model
+%   strictMode 'TermRegistry', armed): did2:build:unregisteredTerm. A field
+%   whose binding is a closed (`required`) value list is governed by that list
+%   instead (BindingConformance); a `preferred` list is open, so its term is
+%   checked like any other (VH-Lab/DID-matlab#788). A model
 %   fit's variable, coefficient and constraint names are the fit's own
 %   symbols and are not checked ([unbound term fields sorted], [tuning fit coefficients named
 %   by symbol]).
